@@ -8,6 +8,8 @@ An arena gives several agents the same prompt and leaves the comparison to the r
 
 ## Decision
 
+- **An entry needs a provider before any branch is created.** The launcher takes the ready agents from the current host and keeps a model choice per lane. A catalog refresh cannot replace a choice or a recovered request. A demo session or an explicit demo preference can offer the demo agent. A missing provider cannot start it. The daemon checks every lane first, so a bad second lane leaves no first worktree behind.
+
 - **An arena can have a check**, a command such as the project's tests. It runs in each entry's folder when its session finishes a turn, and the entry shows whether it passed and the end of what a failed one printed. It can be run again, from the entry or with `kaji arena check`.
 - **A new turn outdates the check.** A run that is going is ended and its outcome is cleared, so a green mark never belongs to older work. A run that the end of the daemon cut short starts over.
 - **The check informs and does not decide.** An entry that fails can be kept, since the test may be what is wrong.

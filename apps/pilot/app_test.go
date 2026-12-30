@@ -68,3 +68,23 @@ func TestFocusedPilot(t *testing.T) {
 	a.Press("id:focus-back")
 	a.WaitFor("id:home-dispatch", wait)
 }
+
+func TestLiveProjectDispatch(t *testing.T) {
+	a := focused.Live(t, shell.Client)
+	prompt, value := a.FileChallenge(t)
+	const wait = 30 * time.Second
+	a.WaitFor("id:home-dispatch-bar >> text:payments", wait)
+	a.Type("id:home-dispatch", prompt)
+	a.Press("id:home-dispatch >> role:button >> text:Dispatch")
+	result := a.WaitForReply(t, value)
+	workspaces, err := a.Client.ListWorkspaces(t.Context(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range workspaces {
+		if w.ID == result.WorkspaceID && w.ProjectID == a.Workspace.ProjectID && w.Cwd == result.Cwd && (result.ProjectID == "" || result.ProjectID == w.ProjectID) {
+			return
+		}
+	}
+	t.Fatal("the reply did not come from a checkout of the selected project")
+}

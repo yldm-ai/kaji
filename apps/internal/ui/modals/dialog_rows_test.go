@@ -53,20 +53,35 @@ func TestArenaLaneShowsItsProvider(t *testing.T) {
 	app, st, _, _ := modalstest.StartRefusing(t, core.IdiomDesktop, protocol.MsgCreateSessionReq, arenaLauncherDialog)
 	st.Providers.Set([]protocol.ProviderSnapshotEntry{
 		{Provider: "demo", Label: "Demo", Enabled: true, Status: protocol.ProviderStatusReady, Models: []protocol.AgentModelDefinition{{ID: "kaji-fast"}}},
-		{Provider: "codex", Label: "Codex", Enabled: true, Status: protocol.ProviderStatusReady, Models: []protocol.AgentModelDefinition{{ID: "gpt-6"}}},
+		{Provider: "codex", Label: "Codex", Enabled: true, Status: protocol.ProviderStatusReady, Models: []protocol.AgentModelDefinition{{ID: "gpt-6", IsDefault: true}}},
+		{Provider: "claude", Enabled: true, Status: protocol.ProviderStatusReady, Models: []protocol.AgentModelDefinition{{ID: "opus", IsDefault: true}}},
 	})
 	st.ArenaLauncherOpen.Set(true)
-	app.WaitFor("id:arena-slot-slot-1 >> text:demo · kaji-fast", 3*time.Second)
-	app.Press("id:arena-slot-slot-1 >> text:Switch Provider")
+	app.WaitFor("id:arena-slot-slot-1 >> text:codex · gpt-6", 3*time.Second)
+	app.Press("id:arena-model-slot-1")
+	app.WaitFor("id:arena-option-claude-opus", 3*time.Second)
+	app.Press("id:arena-option-claude-opus")
+	st.Providers.Set(append([]protocol.ProviderSnapshotEntry(nil), st.Providers.GetUntracked()...))
 	app.Settle()
-	if !app.Exists("id:arena-slot-slot-1 >> text:codex · gpt-6") {
+	if !app.Exists("id:arena-slot-slot-1 >> text:claude · opus") {
 		t.Error("the lane does not name the agent it was switched to")
 	}
+	if !app.Exists("id:arena-slot-slot-2 >> text:codex · gpt-6") {
+		t.Fatal("switching the first lane also changed the second")
+	}
+	if app.Exists("id:arena-setup-agent") {
+		t.Fatal("a configured lane still needs setup")
+	}
+
 }
 
 // TestArenaLanesKeepNamesOfTheirOwn removes the first of two lanes, adds one and switches its agent.
 func TestArenaLanesKeepNamesOfTheirOwn(t *testing.T) {
 	app, st, _, _ := modalstest.StartRefusing(t, core.IdiomDesktop, protocol.MsgCreateSessionReq, arenaLauncherDialog)
+	st.Providers.Set([]protocol.ProviderSnapshotEntry{
+		{Provider: "codex", Enabled: true, Status: protocol.ProviderStatusReady},
+		{Provider: "claude", Enabled: true, Status: protocol.ProviderStatusReady},
+	})
 	st.ArenaLauncherOpen.Set(true)
 	app.WaitFor("id:arena-slot-slot-1", 3*time.Second)
 	app.Press("id:arena-slot-slot-1 >> label:Remove lane")
@@ -77,7 +92,8 @@ func TestArenaLanesKeepNamesOfTheirOwn(t *testing.T) {
 		if !app.Exists("id:arena-slot-slot-2 >> text:/Lane B/") || !app.Exists("id:arena-slot-slot-3 >> text:/Lane A/") {
 			t.Fatal("two lanes have the same name")
 		}
-		app.Press("id:arena-slot-slot-2 >> text:Switch Provider")
+		app.Press("id:arena-model-slot-2")
+		app.Press("id:arena-option-claude-")
 		app.Settle()
 	}
 }
@@ -127,11 +143,28 @@ func TestSwitchedOffAgentsAreNotOffered(t *testing.T) {
 
 	st.ArenaLauncherOpen.Set(true)
 	app.WaitFor("id:arena-slot-slot-1", 3*time.Second)
-	for range 2 {
-		app.Press("id:arena-slot-slot-1 >> text:Switch Provider")
-		app.Settle()
-		if app.Exists("id:arena-slot-slot-1 >> text:/pi · /") {
-			t.Fatal("a lane switches to the agent that is switched off")
-		}
+	app.Press("id:arena-model-slot-1")
+	app.WaitFor("id:arena-option-codex-one", 3*time.Second)
+	if app.Exists("id:arena-option-pi-one") {
+		t.Fatal("the lane offers a switched-off agent")
+	}
+	app.Press("id:arena-option-codex-one")
+	app.WaitFor("id:arena-slot-slot-1 >> text:codex · one", 3*time.Second)
+
+}
+
+func TestArenaNeedsAReadyAgent(t *testing.T) {
+	app, st, _, _ := modalstest.StartRefusing(t, core.IdiomDesktop, protocol.MsgCreateSessionReq, arenaLauncherDialog)
+	st.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: "demo", Enabled: true, Status: protocol.ProviderStatusReady}})
+	st.ArenaLauncherOpen.Set(true)
+	app.WaitFor("id:arena-launch-submit", 3*time.Second)
+	app.WaitFor("id:arena-setup-agent", 3*time.Second)
+	if app.Enabled("id:arena-launch-submit") {
+		t.Fatal("dispatched without a configured agent")
+	}
+	st.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: "codex", Enabled: true, Status: protocol.ProviderStatusReady}})
+	app.WaitFor("id:arena-slot-slot-2 >> text:/codex/", 3*time.Second)
+	if !app.Enabled("id:arena-launch-submit") {
+		t.Fatal("available agent did not enable launch")
 	}
 }

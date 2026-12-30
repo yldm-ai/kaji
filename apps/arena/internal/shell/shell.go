@@ -12,6 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/screens"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"slices"
 )
 
 var Client = focus.Client("Arena", lucide.Trophy, state.NavFleet, page)
@@ -74,6 +75,10 @@ func page(cx *core.Scope, a *state.AppState) core.Node {
 			}),
 		}}
 	}, Else: func(cx *core.Scope) core.Node {
-		return focus.Empty(cx, func() string { return locales.FocusCompare(cx) }, launch())
+		return focus.Empty(cx, func() string { return locales.FocusCompare(cx) }, core.Show{When: func() bool {
+			return slices.ContainsFunc(a.Workspaces.Get(), func(w protocol.Workspace) bool { return !w.Archived })
+		}, Then: func(*core.Scope) core.Node { return launch() }, Else: func(cx *core.Scope) core.Node {
+			return motion.Action{TestID: "arena-new-workspace", Icon: lucide.FolderPlus, TextFunc: func() string { return locales.NewWorkspace(cx) }, Variant: ui.ButtonPrimary, OnPress: func() { a.NewWorkspaceOpen.Set(true) }}
+		}})
 	}}
 }

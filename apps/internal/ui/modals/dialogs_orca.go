@@ -75,10 +75,8 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 	selectedWSID := core.NewSignal(cx, "")
 	prompt := core.NewSignal(cx, "")
 	check := core.NewSignal(cx, "")
-	slots := core.NewSignalFunc(cx, []formdata.ArenaSlotDraft{
-		{ID: "slot-1", Provider: "demo", Model: "kaji-fast", Label: "Lane A · Fast"},
-		{ID: "slot-2", Provider: "demo", Model: "kaji-pro", Label: "Lane B · Pro"},
-	}, nil)
+	initial := []formdata.ArenaSlotDraft{{ID: "slot-1", Label: "Lane A"}, {ID: "slot-2", Label: "Lane B"}}
+	slots := core.NewSignalFunc(cx, initial, nil)
 	slotSeq := 2
 	var session uint64
 	host := app.ActiveHostID.GetUntracked()
@@ -89,6 +87,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 		session++
 		if current := app.ActiveHostID.Get(); current != host {
 			host = current
+			slots.Set(initial)
 			selectedWSID.Set("")
 			prompt.Set("")
 			check.Set("")
@@ -125,76 +124,125 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	})
 
+	// The demo agent is opt-in. Opening a real project must never manufacture a provider.
+	sample := func() bool {
+		active := app.SelectedSession()
+		return active != nil && active.Provider == "demo" && active.WorkspaceID != "" && active.WorkspaceID == selectedWSID.Get()
+	}
 	availableProviders := func() []protocol.ProviderSnapshotEntry {
-		all := app.Providers.GetUntracked()
+		allowDemo := sample() || app.Chat.Preferences.Get().Provider == "demo"
 		var out []protocol.ProviderSnapshotEntry
-		for _, p := range all {
-			if p.Enabled && (p.Status == protocol.ProviderStatusReady || p.Provider == "demo") {
+		for _, p := range app.Providers.Get() {
+			if p.Enabled && p.Status == protocol.ProviderStatusReady && (p.Provider != "demo" || allowDemo) {
 				out = append(out, p)
 			}
 		}
-		if len(out) == 0 {
-			out = append(out, protocol.ProviderSnapshotEntry{
-				Provider: "demo",
-				Label:    "Kaji Demo Agent",
-				Models: []protocol.AgentModelDefinition{
-					{ID: "kaji-fast", Label: "Kaji Demo Fast"},
-					{ID: "kaji-pro", Label: "Kaji Demo Pro"},
-				},
-			})
-		}
 		return out
 	}
+	agentModel := func(p protocol.ProviderSnapshotEntry) string {
+		cfg := app.NewSessionConfig(p.Provider, protocol.ProjectAgent{})
+		if cfg.Model != "" || len(p.Models) == 0 {
+			return cfg.Model
+		}
+		for _, m := range p.Models {
+			if m.IsDefault {
+				return m.ID
+			}
+		}
+		return ""
+	}
+	// Providers can arrive after the dialog. Do not overwrite a lane the user chose or a retry restored.
+	cx.Effect(func() {
+		if !app.ArenaLauncherOpen.Get() {
+			return
+		}
+		providers := availableProviders()
+		if len(providers) == 0 {
+			return
+		}
+		preferred := app.DefaultNewSessionProvider()
+		if sample() {
+			preferred = "demo"
+		}
+		p := providers[0]
+		for _, entry := range providers {
+			if entry.Provider == preferred {
+				p = entry
+				break
+			}
+		}
+		list := slices.Clone(slots.GetUntracked())
+		changed := false
+		for i := range list {
+			if list[i].Provider == "" {
+				list[i].Provider = p.Provider
+				list[i].Model = agentModel(p)
+				changed = true
+			}
+		}
+		if changed {
+			slots.Set(list)
+		}
+	})
+	unavailable := func() bool {
+		providers := availableProviders()
+		for _, slot := range slots.Get() {
+			if !slices.ContainsFunc(providers, func(p protocol.ProviderSnapshotEntry) bool { return p.Provider == slot.Provider }) {
+				return true
+			}
+		}
+		return false
+	}
 
-	// switchSlotProvider gives the slot the provider next names from the current one.
-	switchSlotProvider := func(slotID string, next func(current string) protocol.ProviderSnapshotEntry) {
+	type choice struct{ Provider, Model string }
+	setChoice := func(id string, v choice) {
 		slots.Update(func(list []formdata.ArenaSlotDraft) []formdata.ArenaSlotDraft {
-			out := append([]formdata.ArenaSlotDraft(nil), list...)
+			out := slices.Clone(list)
 			for i := range out {
-				if out[i].ID == slotID {
-					nextP := next(out[i].Provider)
-					out[i].Provider = nextP.Provider
-					if len(nextP.Models) > 0 {
-						out[i].Model = nextP.Models[0].ID
-					} else {
-						out[i].Model = ""
-					}
-					lane, _, _ := strings.Cut(out[i].Label, " · ")
-					out[i].Label = lane + " · " + nextP.Provider
+				if out[i].ID == id {
+					out[i].Provider = v.Provider
+					out[i].Model = v.Model
 					break
 				}
 			}
 			return out
 		})
 	}
-	cycleSlotProvider := func(slotID string) {
-		provs := availableProviders()
-		switchSlotProvider(slotID, func(current string) protocol.ProviderSnapshotEntry {
-			for j, p := range provs {
-				if p.Provider == current {
-					return provs[(j+1)%len(provs)]
+	choices := func() []ui.Option[choice] {
+		var out []ui.Option[choice]
+		for _, p := range availableProviders() {
+			add := func(model string) {
+				name := model
+				if name == "" {
+					name = locales.ComposerModelDefault(cx)
+				}
+				out = append(out, ui.Option[choice]{TestID: "arena-option-" + p.Provider + "-" + model, Value: choice{p.Provider, model}, Label: p.Provider + " · " + name, Leading: theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 14}})
+			}
+			add("")
+			for _, m := range p.Models {
+				if m.ID != "" {
+					add(m.ID)
 				}
 			}
-			return provs[0]
-		})
+		}
+		return out
 	}
-
 	addSlot := func() {
 		if len(slots.GetUntracked()) >= 4 {
 			return
 		}
-		slotSeq++
-		provs := availableProviders()
-		p := provs[slotSeq%len(provs)]
-		model := ""
-		if len(p.Models) > 0 {
-			model = p.Models[slotSeq%len(p.Models)].ID
+		provs := core.Untracked(cx, availableProviders)
+		if len(provs) == 0 {
+			return
 		}
+		slotSeq++
+		p := provs[len(slots.GetUntracked())%len(provs)]
+		model := agentModel(p)
 		slots.Update(func(list []formdata.ArenaSlotDraft) []formdata.ArenaSlotDraft {
 			// A lane removed before leaves its letter free, and the workspaces of two lanes of one name could not be told apart.
 			letter := 'A'
 			for slices.ContainsFunc(list, func(s formdata.ArenaSlotDraft) bool {
-				return strings.HasPrefix(s.Label, fmt.Sprintf("Lane %c · ", letter))
+				return strings.SplitN(s.Label, " · ", 2)[0] == fmt.Sprintf("Lane %c", letter)
 			}) {
 				letter++
 			}
@@ -202,7 +250,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 				ID:       fmt.Sprintf("slot-%d", slotSeq),
 				Provider: p.Provider,
 				Model:    model,
-				Label:    fmt.Sprintf("Lane %c · %s", letter, p.Provider),
+				Label:    fmt.Sprintf("Lane %c", letter),
 			})
 		})
 	}
@@ -224,6 +272,10 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 	checks := func() bool { return app.ServerInfo.Get().Features.ArenaChecks }
 	launch := func() {
+		if core.Untracked(cx, unavailable) {
+			app.NotifyError(locales.SettingsProviderNotSetUp(cx))
+			return
+		}
 		txt := strings.TrimSpace(prompt.GetUntracked())
 		if txt == "" {
 			app.NotifyError(locales.ArenaPromptRequired(cx))
@@ -285,9 +337,9 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 	if s := sheetViews.Use(cx); s != nil {
 		return s.Arena(cx, app, formdata.ArenaForm{
-			Base: selectedWSID, Prompt: prompt, Check: check, Checks: checks, Slots: slots.Get, Workspaces: activeWorkspaces, Providers: availableProviders,
+			Base: selectedWSID, Prompt: prompt, Check: check, Checks: checks, Slots: slots.Get, Workspaces: activeWorkspaces, Providers: availableProviders, Unavailable: unavailable,
 			SetProvider: func(slotID string, p protocol.ProviderSnapshotEntry) {
-				switchSlotProvider(slotID, func(string) protocol.ProviderSnapshotEntry { return p })
+				setChoice(slotID, choice{p.Provider, agentModel(p)})
 			},
 			Add: addSlot, Remove: removeSlot, Launch: launch,
 		})
@@ -385,6 +437,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 									theme.Textf(func() string { return locales.ArenaLanesHeading(cx, fmt.Sprint(len(slots.Get())), "4") }, 12, ui.Medium, colors.Text),
 									motion.Action{
 										TestID:   "btn-arena-add-slot",
+										Disabled: func() bool { return len(slots.Get()) >= 4 || len(availableProviders()) == 0 },
 										TextFunc: func() string { return locales.ArenaAddSlot(cx) },
 										Icon:     lucide.Plus,
 										Variant:  ui.ButtonGhost,
@@ -417,10 +470,12 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 												Children: []core.Node{
 													theme.Icon(lucide.GitBranch, 13, colors.Accent),
 													theme.Textf(func() string { return item().Label }, 12.5, ui.Medium, colors.Text),
-													core.Dynamic(func(*core.Scope) core.Node {
-														return theme.ProviderMark{Provider: item().Provider, Extends: app.ProviderExtends(item().Provider), Size: 14}
-													}),
-													motion.Badge{TextFunc: func() string { return item().Provider + " · " + item().Model }},
+													motion.Select[choice]{
+														TestID: "arena-model-" + s.ID, Style: core.Style{Width: core.Pt(254), MaxWidth: core.Pct(100)}, OptionsFunc: choices, Searchable: true,
+														Value:    func() choice { return choice{item().Provider, item().Model} },
+														OnChange: func(v choice) { setChoice(s.ID, v) },
+														Disabled: func() bool { return len(availableProviders()) == 0 },
+													},
 													core.Show{
 														When: func() bool { _, ok := app.ArenaStanding(item().Provider, item().Model); return ok },
 														Then: func(cx *core.Scope) core.Node {
@@ -435,12 +490,6 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 											core.View{
 												Style: core.Style{Direction: core.Row, Gap: 4, FlexShrink: core.NoShrink},
 												Children: []core.Node{
-													motion.Action{
-														TextFunc: func() string { return locales.ArenaSwitchProvider(cx) },
-														Variant:  ui.ButtonOutline,
-														Size:     ui.SizeSmall,
-														OnPress:  func() { cycleSlotProvider(s.ID) },
-													},
 													motion.IconButton{
 														Icon:      lucide.X,
 														Size:      24,
@@ -459,6 +508,12 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8, Margin: core.Edges{Top: 4}},
 						Children: []core.Node{
+							core.Show{When: unavailable, Then: func(cx *core.Scope) core.Node {
+								return motion.Action{TestID: "arena-setup-agent", Icon: lucide.Settings, Size: ui.SizeSmall, TextFunc: func() string { return locales.AgentSetUp(cx) }, OnPress: func() {
+									app.ArenaLauncherOpen.Set(false)
+									app.OpenSetting(state.SettingsProviders)
+								}}
+							}},
 							motion.Action{
 								TestID:   "arena-launch-cancel",
 								TextFunc: func() string { return locales.ActionCancel(cx) },
@@ -468,6 +523,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 							},
 							motion.Action{
 								TestID:   "arena-launch-submit",
+								Disabled: unavailable,
 								TextFunc: func() string { return locales.ArenaLaunchBtn(cx) },
 								Icon:     lucide.GitFork,
 								Variant:  ui.ButtonPrimary,

@@ -16,6 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/desktop"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/apps/internal/uitest/focused"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -208,4 +209,56 @@ func TestPlannerWorksAfterReconnect(t *testing.T) {
 	app.WaitUntil(30*time.Second, func() bool {
 		return app.Exists("id:flow-create-selected") || app.Exists("id:flow-generate >> text:Try again")
 	})
+}
+
+func TestLiveFlowDelivery(t *testing.T) {
+	a := focused.Live(t, shell.Client)
+	prompt, value := a.FileChallenge(t)
+	ctx := t.Context()
+	boards, err := a.Client.ListBoards(ctx, a.Workspace.ProjectID)
+	if err != nil || len(boards) != 1 {
+		t.Fatalf("default board: %v", err)
+	}
+	board := boards[0]
+	board.Provider, board.Model = "codex", ""
+	if _, err := a.Client.UpsertBoard(ctx, board); err != nil {
+		t.Fatal(err)
+	}
+	const wait = 30 * time.Second
+	a.WaitFor("id:flow-new", wait)
+	a.WaitUntil(wait, func() bool { return a.Enabled("id:flow-new") })
+	a.Press("id:flow-new")
+	a.WaitFor("id:board-card-form", wait)
+	a.Type("id:board-card-title", "Verify the release identifier")
+	a.Type("id:board-card-prompt", prompt)
+	a.Press("id:board-card-save")
+	a.WaitForGone("id:board-card-form", wait)
+	var card protocol.BoardCard
+	read := func() bool {
+		cards, err := a.Client.ListBoardCards(ctx, board.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cards.Cards) != 1 {
+			return false
+		}
+		card = cards.Cards[0]
+		if card.Error != "" {
+			t.Fatal(card.Error)
+		}
+		return true
+	}
+	a.WaitUntil(wait, read)
+	a.WaitFor("id:flow-start-"+card.ID, wait)
+	a.Press("id:flow-start-" + card.ID)
+	result := a.WaitForReply(t, value)
+	a.WaitUntil(wait, func() bool { return read() && card.Status == protocol.BoardInReview })
+	if result.ID != card.SessionID || card.WorkspaceID == a.Workspace.ID || result.WorkspaceID != card.WorkspaceID {
+		t.Fatal("card did not run in its own checkout")
+	}
+	a.Press("id:flow-open-" + card.ID)
+	a.WaitFor("id:session-conversation >> text:/"+value+"/ >> nth=0", wait)
+	a.WaitFor("id:flow-accept", wait)
+	a.Press("id:flow-accept")
+	a.WaitUntil(wait, func() bool { return read() && card.Status == protocol.BoardDone })
 }

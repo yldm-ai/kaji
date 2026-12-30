@@ -381,6 +381,10 @@ func OrcaFeaturesVisualAcceptance(t *testing.T) {
 	// 1. Open Parallel Worktree Arena Launcher Modal & launch 2 concurrent worktree lanes
 	fixture.RunPaletteCommand(app, "Arena…")
 	app.WaitFor("id:arena-launcher-dialog", 3*time.Second)
+	// A sample checkout must never dispatch the tutorial prompt to a signed-in provider.
+	for _, lane := range []string{"slot-1", "slot-2"} {
+		app.WaitFor("id:arena-slot-"+lane+" >> text:/demo/", 3*time.Second)
+	}
 	app.Type("id:arena-prompt-input", "Compare two caching implementations across parallel worktrees")
 	app.Type("id:arena-check-input", "echo cache.go is missing; exit 1")
 	app.Screenshot("37-desktop-arena-launcher")
