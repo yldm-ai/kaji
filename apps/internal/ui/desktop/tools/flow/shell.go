@@ -16,15 +16,23 @@ type reviewDraft struct {
 	sending *core.Signal[bool]
 }
 
-// Reviews retains unsent feedback across visits within one Desktop window.
-type Reviews map[reviewKey]reviewDraft
+// Board keeps the chosen view and unsent review feedback across visits within one Muse window.
+type Board struct {
+	reviews    map[reviewKey]reviewDraft
+	publishing *core.Signal[bool]
+}
+
+func NewBoard(cx *core.Scope) *Board {
+	return &Board{reviews: make(map[reviewKey]reviewDraft), publishing: core.NewSignal(cx, false)}
+}
 
 type flow struct {
-	reviews Reviews
+	*Board
 	*state.AppState
 	query, focus *core.Signal[string]
 	form         *core.Signal[*protocol.BoardCard]
 	planning     *core.Signal[bool]
+	editing      *core.Signal[*protocol.BoardCard]
 }
 
 func (f *flow) board() protocol.Board       { bd, _ := f.Boards.Current(); return bd }
@@ -34,12 +42,12 @@ func (f *flow) back() {
 	f.ActiveNav.Set(state.NavFleet)
 	f.ActivePane.Set(state.PaneChat)
 }
-func (reviews Reviews) Page(cx *core.Scope, app *state.AppState) core.Node {
+func (b *Board) Page(cx *core.Scope, app *state.AppState) core.Node {
 	motion.Flat.Provide(cx, func() bool { return true })
-	f := &flow{AppState: app, reviews: reviews, query: core.NewSignal(cx, ""), focus: core.NewSignal(cx, ""), form: core.NewSignal[*protocol.BoardCard](cx, nil), planning: core.NewSignal(cx, false)}
+	f := &flow{AppState: app, Board: b, editing: core.NewSignal[*protocol.BoardCard](cx, nil), query: core.NewSignal(cx, ""), focus: core.NewSignal(cx, ""), form: core.NewSignal[*protocol.BoardCard](cx, nil), planning: core.NewSignal(cx, false)}
 	boards := app.Boards
 	cx.Effect(func() {
-		if id := app.SelectedProjID.Get(); id != "" {
+		if id := app.SelectedProjID.Get(); id != "" && id != boards.ProjectID.GetUntracked() {
 			cx.Untrack(func() { boards.ProjectID.Set(id); boards.BoardID.Set("") })
 		}
 	})
@@ -59,6 +67,7 @@ func (reviews Reviews) Page(cx *core.Scope, app *state.AppState) core.Node {
 			f.focus.Set("")
 			f.query.Set("")
 			f.form.Set(nil)
+			f.editing.Set(nil)
 			f.planning.Set(false)
 		})
 	})
@@ -69,7 +78,7 @@ func (reviews Reviews) Page(cx *core.Scope, app *state.AppState) core.Node {
 		}, Else: func(*core.Scope) core.Node {
 			return core.Show{When: func() bool { return f.focus.Get() != "" }, Then: f.detail, Else: f.overview}
 		}},
-		f.cardForm(cx), f.planner(cx),
+		f.cardForm(cx), f.planner(cx), f.publicationForm(cx),
 	}}
 	return content
 }

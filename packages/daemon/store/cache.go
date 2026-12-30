@@ -2706,6 +2706,10 @@ func (c *storeCache) deleteWorkflow(id string) {
 // --- Boards & Board Cards cache ---
 
 func cloneBoardCard(c protocol.BoardCard) protocol.BoardCard {
+	if c.Publication != nil {
+		plan := *c.Publication
+		c.Publication = &plan
+	}
 	if c.Attachments != nil {
 		c.Attachments = slices.Clone(c.Attachments)
 	}
@@ -2731,7 +2735,7 @@ func cloneBoardCards(src []protocol.BoardCard) []protocol.BoardCard {
 	}
 	out := make([]protocol.BoardCard, len(src))
 	copy(out, src)
-	var nTimes, nIssues, nAtts int
+	var nTimes, nIssues, nAtts, nPlans int
 	for i := range out {
 		c := &out[i]
 		if c.StartedAt != nil {
@@ -2747,6 +2751,9 @@ func cloneBoardCards(src []protocol.BoardCard) []protocol.BoardCard {
 			}
 		}
 		nAtts += len(c.Attachments)
+		if c.Publication != nil {
+			nPlans++
+		}
 	}
 	var timeSlab []time.Time
 	if nTimes > 0 {
@@ -2760,9 +2767,15 @@ func cloneBoardCards(src []protocol.BoardCard) []protocol.BoardCard {
 	if nAtts > 0 {
 		attSlab = make([]protocol.SessionAttachment, nAtts)
 	}
+	plans := make([]protocol.BoardPublication, nPlans)
 	ti, ii, ai := 0, 0, 0
 	for i := range out {
 		c := &out[i]
+		if c.Publication != nil {
+			plans[0] = *c.Publication
+			c.Publication = &plans[0]
+			plans = plans[1:]
+		}
 		if c.Attachments != nil {
 			if len(c.Attachments) == 0 {
 				c.Attachments = []protocol.SessionAttachment{}

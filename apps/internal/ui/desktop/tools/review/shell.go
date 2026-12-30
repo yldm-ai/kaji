@@ -34,7 +34,7 @@ func Page(cx *core.Scope, a *state.AppState) core.Node {
 				return core.Group{
 					motion.Action{TestID: "review-choose", Icon: lucide.GitBranch, Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string {
 						if w := a.SelectedWorkspace(); w != nil {
-							return w.Title
+							return a.WorkspaceChoice(*w)
 						}
 						return ""
 					}, OnPress: func() { choosing.Set(true) }},

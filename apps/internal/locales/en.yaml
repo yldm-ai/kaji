@@ -11777,3 +11777,53 @@ focusStart:
   message: "Start a task"
 focusNoSessions:
   message: "No sessions yet"
+pubAgenda:
+  message: "Publishing"
+pubChannel:
+  message: "Channel"
+pubTime:
+  message: "Planned time · local"
+pubAssets:
+  message: "Asset links · one per line"
+pubLive:
+  message: "Published URL"
+pubViews:
+  message: "Views"
+pubConversions:
+  message: "Conversions"
+pubNotes:
+  message: "Review notes"
+pubDraft:
+  message: "Unscheduled"
+pubScheduled:
+  message: "Scheduled"
+pubDue:
+  message: "Due"
+pubPublished:
+  message: "Published"
+pubRemove:
+  message: "Remove plan"
+pubConfirm:
+  message: "Confirm removal"
+pubBadTime:
+  message: "Enter local time as YYYY-MM-DD HH:mm"
+pubBadLink:
+  message: "Use HTTP or HTTPS links without credentials"
+pubBadCount:
+  message: "Add a published URL and use whole numbers for metrics"
+pubInvalid:
+  message: "Check the channel and field lengths"
+pubEmpty:
+  message: "Create a task to plan its publication"
+pubFind:
+  message: "Search tasks or channels"
+pubCopy:
+  message: "Copy publication link"
+pubNew:
+  message: "Plan publication"
+pubEdit:
+  message: "Edit publication"
+pubLocal:
+  message: "Record only · no automatic posting"
+opsActivity:
+  message: "Active tasks"

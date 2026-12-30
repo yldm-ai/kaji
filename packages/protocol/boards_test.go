@@ -87,3 +87,21 @@ func TestBoardCardIssueSame(t *testing.T) {
 		t.Errorf("Ref = %q", got)
 	}
 }
+
+func TestPublicationValidation(t *testing.T) {
+	plan := BoardPublication{Channel: "Newsletter", PlannedAt: "2027-01-02T10:00:00+09:00", Assets: "https://example.org/cover\nhttps://example.org/body"}
+	if err := plan.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []BoardPublication{
+		{Channel: " "}, {Channel: "A", PlannedAt: "2027-02-29T12:00:00Z"},
+		{Channel: "A", Assets: "https://example.org\nfile:///etc/passwd"},
+		{Channel: "A", LiveURL: "https://who:secret@example.org"},
+		{Channel: "A", LiveURL: "javascript:alert(1)"},
+		{Channel: "A", Views: "1"}, {Channel: "A", LiveURL: "https://example.org", Conversions: "-2"},
+	} {
+		if bad.Validate() == nil {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+}

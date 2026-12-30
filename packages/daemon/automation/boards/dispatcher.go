@@ -1499,3 +1499,34 @@ func nonEmpty(v, fallback string) string {
 	}
 	return fallback
 }
+
+// EditPublication never replaces a task's instructions, attachments, or run state.
+func (d *Dispatcher) EditPublication(boardID, cardID string, edit protocol.BoardPublicationEdit) (protocol.BoardCard, error) {
+	if edit.Next != nil {
+		if err := edit.Next.Validate(); err != nil {
+			return protocol.BoardCard{}, err
+		}
+	}
+	d.mu.Lock()
+	cur, err := d.card(cardID)
+	if err != nil {
+		d.mu.Unlock()
+		return protocol.BoardCard{}, err
+	}
+	if cur.BoardID != boardID {
+		d.mu.Unlock()
+		return protocol.BoardCard{}, errors.New("card does not belong to this board")
+	}
+	if (cur.Publication == nil) != (edit.Previous == nil) || cur.Publication != nil && *cur.Publication != *edit.Previous {
+		d.mu.Unlock()
+		return protocol.BoardCard{}, errors.New("publication changed in another window. Reopen the plan to review it")
+	}
+	cur.Publication = edit.Next
+	saved, err := d.saveBoardCardLocked(cur)
+	d.mu.Unlock()
+	if err != nil {
+		return protocol.BoardCard{}, err
+	}
+	d.cardsChanged(saved)
+	return d.withNeedsYou(saved), nil
+}

@@ -3,6 +3,7 @@ package protocol
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -169,6 +170,7 @@ type BoardCardItem struct {
 
 // BoardCard is one planned piece of work. Status is a Fleet board column (todo, in_progress, in_review or done); Order sorts cards within their column, lowest first, and is fractional so a card can go between two others. Provider, Model, ModeID and ThinkingOptionID override the board's (empty: the board's). WorkspaceID and SessionID are set once the card started, LastMessage holds the session's last words when the card went to review, and Error the reason the card failed to start or its session's last turn failed. NeedsYou is derived when the card is read: its session waits on a permission or a question.
 type BoardCard struct {
+	Publication *BoardPublication    `json:"publication,omitempty"`
 	ID          string               `json:"id"`
 	BoardID     string               `json:"boardId"`
 	Title       string               `json:"title"`
@@ -299,7 +301,9 @@ type BoardCardListResponse struct {
 
 // BoardCardUpsertRequest adds a card to To do (no ID) or edits a card's title, prompt, attachments and session overrides; status, order and run state change only through their own requests.
 type BoardCardUpsertRequest struct {
-	Card BoardCard `json:"card"`
+	// Publication only edits the publication on a named card. Leave the title empty so older daemons reject this request.
+	Publication *BoardPublicationEdit `json:"publication,omitempty"`
+	Card        BoardCard             `json:"card"`
 	// Issue makes the new card from an issue: an empty title is the issue's, and an empty prompt the project's issue prompt filled with it. When a board of the project already has a card for the issue, that card is the answer and none is added.
 	Issue *ForgeIssue `json:"issue,omitempty"`
 }
@@ -475,4 +479,56 @@ func BoardOrderBetween(prev, next *float64) float64 {
 		return *prev + 1
 	}
 	return (*prev + *next) / 2
+}
+
+// BoardPublication records a human publication alongside a task. A planned instant never triggers distribution. Empty counts mean unreported, while "0" records an observed zero.
+type BoardPublication struct {
+	Channel     string `json:"channel"`
+	PlannedAt   string `json:"plannedAt,omitempty"`
+	Assets      string `json:"assets,omitempty"`
+	LiveURL     string `json:"liveURL,omitempty"`
+	Views       string `json:"views,omitempty"`
+	Conversions string `json:"conversions,omitempty"`
+	Notes       string `json:"notes,omitempty"`
+}
+
+// BoardPublicationEdit compares only the publication so that an agent updating the card at the same time does not conflict.
+type BoardPublicationEdit struct {
+	Previous *BoardPublication `json:"previous,omitempty"`
+	Next     *BoardPublication `json:"next,omitempty"`
+}
+
+func PublicationLink(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && u.User == nil && !strings.ContainsAny(s, " \t\r\n")
+}
+
+func (p BoardPublication) Validate() error {
+	if strings.TrimSpace(p.Channel) == "" || len(p.Channel) > 256 || strings.ContainsAny(p.Channel, "\r\n") {
+		return errors.New("invalid publication channel")
+	}
+	if p.PlannedAt != "" {
+		if _, err := time.Parse(time.RFC3339, p.PlannedAt); err != nil {
+			return errors.New("invalid publication time")
+		}
+	}
+	if len(p.Assets) > 16384 || len(p.Notes) > 16384 || len(p.LiveURL) > 4096 {
+		return errors.New("publication field too long")
+	}
+	for link := range strings.Lines(p.Assets) {
+		if s := strings.TrimSpace(link); s != "" && !PublicationLink(s) {
+			return errors.New("invalid asset link")
+		}
+	}
+	if p.LiveURL != "" && !PublicationLink(p.LiveURL) {
+		return errors.New("invalid publication link")
+	}
+	for _, n := range []string{p.Views, p.Conversions} {
+		if n != "" {
+			if _, err := strconv.ParseUint(n, 10, 53); err != nil || p.LiveURL == "" {
+				return errors.New("metrics require a publication link and nonnegative integer counts")
+			}
+		}
+	}
+	return nil
 }

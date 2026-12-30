@@ -895,7 +895,7 @@ func EqualUsageSnapshot(a, b protocol.UsageSnapshot) bool {
 }
 
 func EqualBoardCard(a, b protocol.BoardCard) bool {
-	return a.ID == b.ID &&
+	return EqualPtr(a.Publication, b.Publication) && a.ID == b.ID &&
 		a.BoardID == b.BoardID &&
 		a.Title == b.Title &&
 		a.Prompt == b.Prompt &&

@@ -6808,6 +6808,31 @@ const (
 	textFocusSession
 	textFocusStart
 	textFocusNoSessions
+	textPubAgenda
+	textPubChannel
+	textPubTime
+	textPubAssets
+	textPubLive
+	textPubViews
+	textPubConversions
+	textPubNotes
+	textPubDraft
+	textPubScheduled
+	textPubDue
+	textPubPublished
+	textPubRemove
+	textPubConfirm
+	textPubBadTime
+	textPubBadLink
+	textPubBadCount
+	textPubInvalid
+	textPubEmpty
+	textPubFind
+	textPubCopy
+	textPubNew
+	textPubEdit
+	textPubLocal
+	textOpsActivity
 	numTexts
 )
 
@@ -11664,6 +11689,31 @@ var keyOfText = [numTexts]string{
 	"focusSession",
 	"focusStart",
 	"focusNoSessions",
+	"pubAgenda",
+	"pubChannel",
+	"pubTime",
+	"pubAssets",
+	"pubLive",
+	"pubViews",
+	"pubConversions",
+	"pubNotes",
+	"pubDraft",
+	"pubScheduled",
+	"pubDue",
+	"pubPublished",
+	"pubRemove",
+	"pubConfirm",
+	"pubBadTime",
+	"pubBadLink",
+	"pubBadCount",
+	"pubInvalid",
+	"pubEmpty",
+	"pubFind",
+	"pubCopy",
+	"pubNew",
+	"pubEdit",
+	"pubLocal",
+	"opsActivity",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -16518,6 +16568,31 @@ Background tasks
 Session
 Start a task
 No sessions yet
+Publishing
+Channel
+Planned time · local
+Asset links · one per line
+Published URL
+Views
+Conversions
+Review notes
+Unscheduled
+Scheduled
+Due
+Published
+Remove plan
+Confirm removal
+Enter local time as YYYY-MM-DD HH:mm
+Use HTTP or HTTPS links without credentials
+Add a published URL and use whole numbers for metrics
+Check the channel and field lengths
+Create a task to plan its publication
+Search tasks or channels
+Copy publication link
+Plan publication
+Edit publication
+Record only · no automatic posting
+Active tasks
 `)
 
 // textsJa are the messages without arguments in ja, one a line.
@@ -21372,6 +21447,31 @@ Cloudflare リソースを読み込み中…
 セッション
 タスクを開始
 セッションはまだありません
+公開予定
+チャンネル
+予定日時 · 現地時間
+素材リンク · 1 行に 1 件
+公開先 URL
+閲覧数
+コンバージョン数
+振り返り
+未設定
+予定あり
+要確認
+公開済み
+予定を削除
+削除を確定
+現地時間を YYYY-MM-DD HH:mm で入力してください
+認証情報を含まない HTTP または HTTPS リンクを指定してください
+公開先 URL と 0 以上の整数を入力してください
+チャンネルと各項目の長さを確認してください
+タスクを作成して公開を計画できます
+タスクやチャンネルを検索
+公開先リンクをコピー
+公開を計画
+公開記録を編集
+記録のみ · 自動投稿なし
+実行中のタスク
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -26226,6 +26326,31 @@ Pull Request
 会话
 发起任务
 暂无会话
+发布排期
+渠道
+计划时间 · 本地时区
+素材链接 · 每行一个
+已发布链接
+浏览量
+转化量
+复盘记录
+待排期
+已排期
+待跟进
+已发布
+移除计划
+确认移除
+请按 YYYY-MM-DD HH:mm 输入本地时间
+请使用不含登录信息的 HTTP 或 HTTPS 链接
+请先填写已发布链接，数据需为非负整数
+请检查渠道和字段长度
+创建任务后即可安排发布
+搜索任务或渠道
+复制已发布链接
+安排发布
+编辑发布记录
+仅记录排期，不会自动发布
+进行中的任务
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -111556,6 +111681,181 @@ func FocusNoSessions(cx *core.Scope) string { return textFor(cx, textFocusNoSess
 
 // FocusNoSessions is the package's FocusNoSessions in the language of msgs.
 func (msgs Messages) FocusNoSessions() string { return msgs.text(textFocusNoSessions) }
+
+// PubAgenda says "Publishing"
+// in the language the app shows under cx.
+func PubAgenda(cx *core.Scope) string { return textFor(cx, textPubAgenda) }
+
+// PubAgenda is the package's PubAgenda in the language of msgs.
+func (msgs Messages) PubAgenda() string { return msgs.text(textPubAgenda) }
+
+// PubChannel says "Channel"
+// in the language the app shows under cx.
+func PubChannel(cx *core.Scope) string { return textFor(cx, textPubChannel) }
+
+// PubChannel is the package's PubChannel in the language of msgs.
+func (msgs Messages) PubChannel() string { return msgs.text(textPubChannel) }
+
+// PubTime says "Planned time · local"
+// in the language the app shows under cx.
+func PubTime(cx *core.Scope) string { return textFor(cx, textPubTime) }
+
+// PubTime is the package's PubTime in the language of msgs.
+func (msgs Messages) PubTime() string { return msgs.text(textPubTime) }
+
+// PubAssets says "Asset links · one per line"
+// in the language the app shows under cx.
+func PubAssets(cx *core.Scope) string { return textFor(cx, textPubAssets) }
+
+// PubAssets is the package's PubAssets in the language of msgs.
+func (msgs Messages) PubAssets() string { return msgs.text(textPubAssets) }
+
+// PubLive says "Published URL"
+// in the language the app shows under cx.
+func PubLive(cx *core.Scope) string { return textFor(cx, textPubLive) }
+
+// PubLive is the package's PubLive in the language of msgs.
+func (msgs Messages) PubLive() string { return msgs.text(textPubLive) }
+
+// PubViews says "Views"
+// in the language the app shows under cx.
+func PubViews(cx *core.Scope) string { return textFor(cx, textPubViews) }
+
+// PubViews is the package's PubViews in the language of msgs.
+func (msgs Messages) PubViews() string { return msgs.text(textPubViews) }
+
+// PubConversions says "Conversions"
+// in the language the app shows under cx.
+func PubConversions(cx *core.Scope) string { return textFor(cx, textPubConversions) }
+
+// PubConversions is the package's PubConversions in the language of msgs.
+func (msgs Messages) PubConversions() string { return msgs.text(textPubConversions) }
+
+// PubNotes says "Review notes"
+// in the language the app shows under cx.
+func PubNotes(cx *core.Scope) string { return textFor(cx, textPubNotes) }
+
+// PubNotes is the package's PubNotes in the language of msgs.
+func (msgs Messages) PubNotes() string { return msgs.text(textPubNotes) }
+
+// PubDraft says "Unscheduled"
+// in the language the app shows under cx.
+func PubDraft(cx *core.Scope) string { return textFor(cx, textPubDraft) }
+
+// PubDraft is the package's PubDraft in the language of msgs.
+func (msgs Messages) PubDraft() string { return msgs.text(textPubDraft) }
+
+// PubScheduled says "Scheduled"
+// in the language the app shows under cx.
+func PubScheduled(cx *core.Scope) string { return textFor(cx, textPubScheduled) }
+
+// PubScheduled is the package's PubScheduled in the language of msgs.
+func (msgs Messages) PubScheduled() string { return msgs.text(textPubScheduled) }
+
+// PubDue says "Due"
+// in the language the app shows under cx.
+func PubDue(cx *core.Scope) string { return textFor(cx, textPubDue) }
+
+// PubDue is the package's PubDue in the language of msgs.
+func (msgs Messages) PubDue() string { return msgs.text(textPubDue) }
+
+// PubPublished says "Published"
+// in the language the app shows under cx.
+func PubPublished(cx *core.Scope) string { return textFor(cx, textPubPublished) }
+
+// PubPublished is the package's PubPublished in the language of msgs.
+func (msgs Messages) PubPublished() string { return msgs.text(textPubPublished) }
+
+// PubRemove says "Remove plan"
+// in the language the app shows under cx.
+func PubRemove(cx *core.Scope) string { return textFor(cx, textPubRemove) }
+
+// PubRemove is the package's PubRemove in the language of msgs.
+func (msgs Messages) PubRemove() string { return msgs.text(textPubRemove) }
+
+// PubConfirm says "Confirm removal"
+// in the language the app shows under cx.
+func PubConfirm(cx *core.Scope) string { return textFor(cx, textPubConfirm) }
+
+// PubConfirm is the package's PubConfirm in the language of msgs.
+func (msgs Messages) PubConfirm() string { return msgs.text(textPubConfirm) }
+
+// PubBadTime says "Enter local time as YYYY-MM-DD HH:mm"
+// in the language the app shows under cx.
+func PubBadTime(cx *core.Scope) string { return textFor(cx, textPubBadTime) }
+
+// PubBadTime is the package's PubBadTime in the language of msgs.
+func (msgs Messages) PubBadTime() string { return msgs.text(textPubBadTime) }
+
+// PubBadLink says "Use HTTP or HTTPS links without credentials"
+// in the language the app shows under cx.
+func PubBadLink(cx *core.Scope) string { return textFor(cx, textPubBadLink) }
+
+// PubBadLink is the package's PubBadLink in the language of msgs.
+func (msgs Messages) PubBadLink() string { return msgs.text(textPubBadLink) }
+
+// PubBadCount says "Add a published URL and use whole numbers for metrics"
+// in the language the app shows under cx.
+func PubBadCount(cx *core.Scope) string { return textFor(cx, textPubBadCount) }
+
+// PubBadCount is the package's PubBadCount in the language of msgs.
+func (msgs Messages) PubBadCount() string { return msgs.text(textPubBadCount) }
+
+// PubInvalid says "Check the channel and field lengths"
+// in the language the app shows under cx.
+func PubInvalid(cx *core.Scope) string { return textFor(cx, textPubInvalid) }
+
+// PubInvalid is the package's PubInvalid in the language of msgs.
+func (msgs Messages) PubInvalid() string { return msgs.text(textPubInvalid) }
+
+// PubEmpty says "Create a task to plan its publication"
+// in the language the app shows under cx.
+func PubEmpty(cx *core.Scope) string { return textFor(cx, textPubEmpty) }
+
+// PubEmpty is the package's PubEmpty in the language of msgs.
+func (msgs Messages) PubEmpty() string { return msgs.text(textPubEmpty) }
+
+// PubFind says "Search tasks or channels"
+// in the language the app shows under cx.
+func PubFind(cx *core.Scope) string { return textFor(cx, textPubFind) }
+
+// PubFind is the package's PubFind in the language of msgs.
+func (msgs Messages) PubFind() string { return msgs.text(textPubFind) }
+
+// PubCopy says "Copy publication link"
+// in the language the app shows under cx.
+func PubCopy(cx *core.Scope) string { return textFor(cx, textPubCopy) }
+
+// PubCopy is the package's PubCopy in the language of msgs.
+func (msgs Messages) PubCopy() string { return msgs.text(textPubCopy) }
+
+// PubNew says "Plan publication"
+// in the language the app shows under cx.
+func PubNew(cx *core.Scope) string { return textFor(cx, textPubNew) }
+
+// PubNew is the package's PubNew in the language of msgs.
+func (msgs Messages) PubNew() string { return msgs.text(textPubNew) }
+
+// PubEdit says "Edit publication"
+// in the language the app shows under cx.
+func PubEdit(cx *core.Scope) string { return textFor(cx, textPubEdit) }
+
+// PubEdit is the package's PubEdit in the language of msgs.
+func (msgs Messages) PubEdit() string { return msgs.text(textPubEdit) }
+
+// PubLocal says "Record only · no automatic posting"
+// in the language the app shows under cx.
+func PubLocal(cx *core.Scope) string { return textFor(cx, textPubLocal) }
+
+// PubLocal is the package's PubLocal in the language of msgs.
+func (msgs Messages) PubLocal() string { return msgs.text(textPubLocal) }
+
+// OpsActivity says "Active tasks"
+// in the language the app shows under cx.
+func OpsActivity(cx *core.Scope) string { return textFor(cx, textOpsActivity) }
+
+// OpsActivity is the package's OpsActivity in the language of msgs.
+func (msgs Messages) OpsActivity() string { return msgs.text(textOpsActivity) }
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {
