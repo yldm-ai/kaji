@@ -257,7 +257,7 @@ func (c *ControlState) count() map[ControlFilter]int {
 	return counts
 }
 
-// Waiting is how many rows ask the user something (tracked), which the Control tab's dot shows. The filter ControlWaiting also has those that came to a stop and go on once the user writes.
+// Waiting is how many rows wait on the user to act (tracked), matching ControlWaiting and control needs-input.
 func (c *ControlState) Waiting() int {
 	if c.rowIndex != nil {
 		return c.rowIndex.Get().waiting
@@ -466,7 +466,15 @@ func (c *ControlState) Open(r ControlRow) {
 	case r.Status == protocol.TaskArchived:
 		s.openArchived(r)
 	case r.HostID != "":
-		s.OpenRemoteAttention(r.HostID, r.Workspace.ID)
+		if r.Session.ID != "" {
+			s.openOnRemoteHost(r.HostID, r.Workspace.ID, func(ws string) {
+				if !s.OpenSession(r.Session.ID) {
+					s.OpenAttention(ws)
+				}
+			})
+		} else {
+			s.OpenRemoteAttention(r.HostID, r.Workspace.ID)
+		}
 	case r.Session.ID != "" && s.OpenSession(r.Session.ID):
 	case r.Workspace.ID != "":
 		s.SelectWorkspace(r.Workspace.ID)

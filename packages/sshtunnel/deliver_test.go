@@ -231,6 +231,48 @@ func TestRunDeliveredLetsTheHostDownload(t *testing.T) {
 	})
 }
 
+func TestRunDeliveredUsesTheHostsConfiguredProxy(t *testing.T) {
+	home, _ := setupFakeSSH(t)
+	if err := os.MkdirAll(filepath.Join(home, ".kaji"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".kaji", "config.yaml"), []byte("proxy:\n  url: http://127.0.0.1:7890\n  bypass: localhost,127.0.0.1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	content := []byte("#!/bin/sh\necho proxy-ok\n")
+	path := filepath.Join(t.TempDir(), "kaji")
+	if err := os.WriteFile(path, content, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(content)
+	bin := LocalBinary{Path: filepath.Join(t.TempDir(), "missing"), SHA256: hex.EncodeToString(sum[:]), Size: int64(len(content))}
+	seen := filepath.Join(t.TempDir(), "proxy-env")
+	t.Setenv("SEEN_PROXY", seen)
+	t.Setenv("BUILD", path)
+	tools := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tools, "wget"), []byte(`#!/bin/sh
+	if [ "$1" = "--version" ]; then exit 0; fi
+	echo "$HTTP_PROXY|$HTTPS_PROXY|$ALL_PROXY|$NO_PROXY" >"$SEEN_PROXY"
+	while [ "$#" -gt 0 ]; do
+		if [ "$1" = "-O" ]; then out=$2; shift 2; continue; fi
+		shift
+	done
+	cat "$BUILD" >"$out"
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	onlyTools(t)
+	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
+	link := func(context.Context) (string, error) { return "https://builds.example/kaji", nil }
+	out, err := RunDelivered(t.Context(), Target{Host: "box"}, bin, "", "proxy-build", link, "apply")
+	if err != nil || !strings.Contains(out, "PROGRESS downloading build via host proxy") {
+		t.Fatalf("output %q, error %v", out, err)
+	}
+	if got, err := os.ReadFile(seen); err != nil || string(got) != "http://127.0.0.1:7890|http://127.0.0.1:7890|http://127.0.0.1:7890|localhost,127.0.0.1\n" {
+		t.Fatalf("proxy environment %q, error %v", got, err)
+	}
+}
+
 // Other users of the host see the arguments of its programs, and the address may be signed.
 func TestDownloadAddressIsNoArgument(t *testing.T) {
 	content := []byte("#!/bin/sh\necho \"ran $*\"\nexit 0\n")
@@ -279,4 +321,128 @@ func onlyTools(t *testing.T, extra ...string) {
 		}
 	}
 	t.Setenv("PATH", dir)
+}
+
+func TestRunDeliveredResumesPartialTransfer(t *testing.T) {
+	home, _ := setupFakeSSH(t)
+	content := "#!/bin/sh\necho \"resumed $*\"\nexit 0\n" + strings.Repeat("0123456789abcdef", 2000)
+	path := filepath.Join(t.TempDir(), "kaji")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(content))
+	wantSHA := hex.EncodeToString(sum[:])
+	bin := LocalBinary{Path: path, SHA256: wantSHA, Size: int64(len(content))}
+	builds := filepath.Join(home, ".kaji", "daemon-builds")
+	if err := os.MkdirAll(builds, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	// Case 1: valid partial file exists on host -> resumes remaining bytes and cleans stale partials.
+	partialPath := filepath.Join(builds, ".partial-"+wantSHA)
+	stalePath := filepath.Join(builds, ".partial-"+strings.Repeat("a", 64))
+	splitAt := len(content) / 2
+	if err := os.WriteFile(partialPath, []byte(content[:splitAt]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stalePath, []byte("stale"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := RunDelivered(t.Context(), Target{Host: "box"}, bin, "", "1.0-resumed", nil, "apply")
+	if err != nil || !strings.HasSuffix(out, "resumed --home "+home+"/.kaji apply\n") {
+		t.Fatalf("resume valid partial: %q, %v", out, err)
+	}
+	if _, err := os.Stat(stalePath); !os.IsNotExist(err) {
+		t.Fatalf("stale partial was not cleaned: %v", err)
+	}
+	if _, err := os.Stat(partialPath); !os.IsNotExist(err) {
+		t.Fatalf("partial was not moved into place: %v", err)
+	}
+	installed := filepath.Join(builds, "versions", "1.0-resumed", "kaji-cli")
+	if got, err := os.ReadFile(installed); err != nil || string(got) != content {
+		t.Fatalf("installed bytes differ after resume: len=%d, err=%v", len(got), err)
+	}
+
+	// Case 2: corrupted partial file exists -> SHA mismatch forces clean full transfer.
+	corrupt := []byte(strings.Repeat("X", splitAt))
+	if err := os.WriteFile(partialPath, corrupt, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err = RunDelivered(t.Context(), Target{Host: "box"}, bin, "", "1.0-corrupt-partial", nil, "apply")
+	if err != nil || !strings.HasSuffix(out, "resumed --home "+home+"/.kaji apply\n") {
+		t.Fatalf("recover corrupt partial: %q, %v", out, err)
+	}
+
+	// Case 3: partial file already has all bytes with valid SHA-256 -> promotes directly without re-sending.
+	if err := os.WriteFile(partialPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gone := bin
+	gone.Path = filepath.Join(t.TempDir(), "gone")
+	out, err = RunDelivered(t.Context(), Target{Host: "box"}, gone, "", "1.0-complete-partial", nil, "apply")
+	if err != nil || !strings.HasSuffix(out, "resumed --home "+home+"/.kaji apply\n") {
+		t.Fatalf("promote complete partial: %q, %v", out, err)
+	}
+
+	// Case 4: truncated stdin transfer keeps partial on disk so next call resumes and succeeds.
+	truncPath := filepath.Join(t.TempDir(), "trunc")
+	if err := os.WriteFile(truncPath, []byte(content[:splitAt]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	truncBin := LocalBinary{Path: truncPath, SHA256: wantSHA, Size: int64(len(content))}
+	_, err = RunDelivered(t.Context(), Target{Host: "box"}, truncBin, "", "1.0-interrupted", nil, "apply")
+	var be *BootstrapError
+	if !errors.As(err, &be) || be.Code != "transfer_incomplete" {
+		t.Fatalf("truncated transfer error = %v, want transfer_incomplete", err)
+	}
+	info, err := os.Stat(partialPath)
+	if err != nil || info.Size() != int64(splitAt) {
+		t.Fatalf("expected partial of %d bytes to stay on disk, got info=%v err=%v", splitAt, info, err)
+	}
+	out, err = RunDelivered(t.Context(), Target{Host: "box"}, bin, "", "1.0-interrupted", nil, "apply")
+	if err != nil || !strings.HasSuffix(out, "resumed --home "+home+"/.kaji apply\n") {
+		t.Fatalf("resume after interrupted transfer: %q, %v", out, err)
+	}
+}
+
+func TestPacedWithOffsetExtendsActiveResumableChunkAndReportsResume(t *testing.T) {
+	const total = 191e6
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Minute)
+		defer cancel()
+		r, pctx, stop := pacedWithOffset(ctx, slowReader(56e3), total, 10e6)
+		defer stop()
+		start, buf := time.Now(), make([]byte, 2e6)
+		for sent := int64(0); sent < total-10e6 && pctx.Err() == nil && time.Since(start) < 10*time.Minute; {
+			n, _ := r.Read(buf)
+			sent += int64(n)
+		}
+		if pctx.Err() == nil {
+			t.Fatal("expected slow 56 KB/s transfer to yield after chunk window")
+		}
+		took := time.Since(start).Round(10 * time.Second)
+		if took != 5*time.Minute {
+			t.Fatalf("56 KB/s chunk yielded after %s, want 5m0s", took)
+		}
+		cause := context.Cause(pctx).Error()
+		if !strings.Contains(cause, "resumed from 10 MB") || !strings.Contains(cause, "partial kept for resume") {
+			t.Fatalf("unexpected cause: %s", cause)
+		}
+	})
+}
+
+func TestRunDeliveredEmptyLinkFallsBackToSSH(t *testing.T) {
+	home, _ := setupFakeSSH(t)
+	content := "#!/bin/sh\necho \"fallback $*\"\nexit 0\n"
+	path := filepath.Join(t.TempDir(), "kaji")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(content))
+	bin := LocalBinary{Path: path, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(content))}
+	emptyLink := func(context.Context) (string, error) { return "", nil }
+	out, err := RunDelivered(t.Context(), Target{Host: "box"}, bin, "", "1.0-empty-link", emptyLink, "apply")
+	if err != nil || !strings.HasSuffix(out, "fallback --home "+home+"/.kaji apply\n") {
+		t.Fatalf("empty link fallback: %q, %v", out, err)
+	}
 }

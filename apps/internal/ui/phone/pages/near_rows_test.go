@@ -20,7 +20,7 @@ func manyWorkspaces(n int, archived bool, at time.Time) ([]protocol.Workspace, [
 	for i := range n {
 		id, when := fmt.Sprintf("w%03d", i), at.Add(-time.Duration(i)*time.Minute)
 		spaces[i] = protocol.Workspace{ID: id, Title: "Talk " + id, Branch: "feat/" + id, ProjectID: fmt.Sprintf("p%d", i%5), Archived: archived, CreatedAt: when, UpdatedAt: when}
-		sessions[i] = protocol.SessionSnapshot{ID: "se-" + id, WorkspaceID: id, Title: "Task " + id, Provider: "claude", Status: protocol.SessionStatusIdle, Archived: archived, UpdatedAt: when}
+		sessions[i] = protocol.SessionSnapshot{ID: "se-" + id, WorkspaceID: id, Title: "Task " + id, Provider: "claude", Status: protocol.SessionStatusRunning, Archived: archived, UpdatedAt: when}
 	}
 	return spaces, sessions
 }

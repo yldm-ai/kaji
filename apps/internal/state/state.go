@@ -2435,21 +2435,21 @@ func (s *AppState) TimelinePageCounter(sessionID string, rows []protocol.Timelin
 	return meta.applySeq, meta.pageSeq, true
 }
 
-// ActiveHostName names the active host: a paired or hub host by its name, the local daemon as Local (tracked).
+// ActiveHostName names the active host: a paired or hub host by its readable name, the local daemon as Local (tracked).
 func (s *AppState) ActiveHostName() string {
 	id := s.ActiveHostID.Get()
 	for _, h := range s.Hosts.Get() {
 		if h.ID == id {
-			return h.Name
+			return cmp.Or(ReadableHostName(h.Name, h.URL), h.Name, h.ID)
 		}
 	}
 	// One that is not saved: another computer passes the app on to it, or the app enters by it in place of its own.
-	if h := s.dialed.Get(); h.ID == id && h.Name != "" {
-		return h.Name
+	if h := s.dialed.Get(); h.ID == id && (h.Name != "" || h.URL != "") {
+		return cmp.Or(ReadableHostName(h.Name, h.URL), h.Name)
 	}
 	for _, h := range s.HubHosts.Get() {
 		if h.ID == id {
-			return h.Name
+			return cmp.Or(ReadableHostName(h.Name, h.URL), h.Name, h.ID)
 		}
 	}
 	return locales.HostLocal(s.Scope)

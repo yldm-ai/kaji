@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +20,8 @@ import (
 	"time"
 
 	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/usage"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/stdiorpc"
@@ -178,14 +179,30 @@ func (l *lockedBuffer) String() string {
 	return l.b.String()
 }
 
+var claudeSessionJSONOpts = jsonv1.DefaultOptionsV1()
+
+type claudeLineEncoder struct {
+	buf bytes.Buffer
+	enc *jsontext.Encoder
+}
+
+var claudeLineEncPool = sync.Pool{
+	New: func() any {
+		p := &claudeLineEncoder{}
+		p.buf.Grow(512)
+		p.enc = jsontext.NewEncoder(&p.buf, claudeSessionJSONOpts)
+		return p
+	},
+}
+
 // claudeSessionKey fingerprints everything passed on the command line; a turn with a different fingerprint needs a new process.
 func claudeSessionKey(bin string, prefix []string, req TurnRequest, partial bool) string {
-	mcp, _ := json.Marshal(req.McpServers)
-	// Process-level environment is fixed at spawn, so launch and per-agent env overrides are part of the fingerprint too (json.Marshal sorts map keys).
-	launchEnv, _ := json.Marshal(req.Launch.Env)
-	turnEnv, _ := json.Marshal(req.Env)
+	mcp, _ := jsonv2.Marshal(req.McpServers, claudeSessionJSONOpts)
+	// Process-level environment is fixed at spawn, so launch and per-agent env overrides are part of the fingerprint too (DefaultOptionsV1 sorts map keys).
+	launchEnv, _ := jsonv2.Marshal(req.Launch.Env, claudeSessionJSONOpts)
+	turnEnv, _ := jsonv2.Marshal(req.Env, claudeSessionJSONOpts)
 	// Claude Code learns at its start whether it calls for hooks at all.
-	hooks, _ := json.Marshal(claudeHooks(req))
+	hooks, _ := jsonv2.Marshal(claudeHooks(req), claudeSessionJSONOpts)
 	// --resume is excluded: reusableFor matches the live session id separately, and it changes after the first turn.
 	keyReq := req
 	keyReq.Resume = nil
@@ -454,13 +471,28 @@ func (s *claudeSession) close() {
 }
 
 func (s *claudeSession) writeLine(v any) {
-	b, err := json.Marshal(v)
-	if err != nil {
+	pe := claudeLineEncPool.Get().(*claudeLineEncoder)
+	pe.buf.Reset()
+	pe.enc.Reset(&pe.buf, claudeSessionJSONOpts)
+	if err := jsonv2.MarshalEncode(pe.enc, v); err != nil {
+		if pe.buf.Cap() <= 256*1024 {
+			pe.buf.Reset()
+			claudeLineEncPool.Put(pe)
+		}
 		return
 	}
+	b := pe.buf.Bytes()
+	if len(b) == 0 || b[len(b)-1] != '\n' {
+		pe.buf.WriteByte('\n')
+		b = pe.buf.Bytes()
+	}
 	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	_, _ = s.stdin.Write(append(b, '\n'))
+	_, _ = s.stdin.Write(b)
+	s.writeMu.Unlock()
+	if pe.buf.Cap() <= 256*1024 {
+		pe.buf.Reset()
+		claudeLineEncPool.Put(pe)
+	}
 }
 
 // control sends a control_request to Claude and waits for its control_response.

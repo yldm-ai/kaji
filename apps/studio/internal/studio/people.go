@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/scene3d"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // seatLabel is the name of a seat state in the language of the screen.
@@ -64,17 +65,27 @@ func (w *world) people(cam *scene3d.Camera, width, height float32, f Floor) []pe
 	sp := newScreenProjector(cam, width, height)
 	floorPlan := w.storey()
 	hires := f.ActiveHires()
+	fullHires := hires >= protocol.MaxStudioHires
 	for idx := range f.Crews {
-		c := f.Crews[idx]
+		c := &f.Crews[idx]
 		r, ok := floorPlan.room(c.Room)
 		if !ok {
 			continue
 		}
-		if c.Room == f.Room {
-			c.Names = f.Names
+		var tmp Crew
+		if !fullHires {
+			tmp = *c
+			if tmp.Room == f.Room {
+				tmp.Names = f.Names
+			}
+			vacate(&tmp, r.seatsFor(hires))
+			c = &tmp
 		}
-		vacate(&c, r.seatsFor(hires))
-		buf, n := w.livePeopleBuf(r, c, c.Names)
+		names := c.Names
+		if fullHires && c.Room == f.Room {
+			names = f.Names
+		}
+		buf, n := w.livePeopleBufPtr(r, c, names)
 		for pi := range n {
 			p := buf[pi]
 			if f.FirstPerson && p.pos.Sub(w.player).LenSq() > 36 {
@@ -93,7 +104,7 @@ func (w *world) people(cam *scene3d.Camera, width, height float32, f Floor) []pe
 			if f.ControlRoom {
 				reach = max(16, reach)
 			}
-			out = append(out, personHit{room: c.Room, title: c.Title, name: p.name, status: resolvedSeatStatus(c, p.seat), seat: p.seat, head: top, depth: depth,
+			out = append(out, personHit{room: c.Room, title: c.Title, name: p.name, status: resolvedSeatStatusPtr(c, p.seat), seat: p.seat, head: top, depth: depth,
 				x0: head.X - reach, y0: head.Y - 15, x1: head.X + reach, y1: foot.Y + 5})
 		}
 	}

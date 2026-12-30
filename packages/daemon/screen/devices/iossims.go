@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	jsonv2 "github.com/go-json-experiment/json"
 	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -37,31 +36,33 @@ func (m iosMaker) installed(ctx context.Context) []installed {
 
 // parseInstalledSims reads `simctl list -j devices available`, the newest iOS first, leaving out watches and TVs as parseSimulators does.
 func parseInstalledSims(out []byte) []installed {
-	var listed struct {
-		Devices map[string][]bootedSim `json:"devices"`
-	}
-	if jsonv2.Unmarshal(out, &listed, devicesJSONOpts) != nil {
+	var sims []installed
+	var lastRuntime, lastSystem string
+	if parseSimulatorsStream(out, func(runtime string, d bootedSim) {
+		state, ok := installedSimStates[d.State]
+		if !ok {
+			return
+		}
+		if runtime != lastRuntime {
+			_, version, has := strings.Cut(runtime, ".iOS-")
+			if !has {
+				return
+			}
+			lastRuntime = runtime
+			lastSystem = "iOS " + strings.ReplaceAll(version, "-", ".")
+		}
+		sims = append(sims, installed{id: d.UDID, name: d.Name, system: lastSystem, state: state, key: "ios:" + d.UDID})
+	}) != nil {
 		return nil
 	}
-	var sims []installed
-	for runtime, list := range listed.Devices {
-		_, version, ok := strings.Cut(runtime, ".iOS-")
-		if !ok {
-			continue
-		}
-		system := "iOS " + strings.ReplaceAll(version, "-", ".")
-		for _, d := range list {
-			if state, ok := installedSimStates[d.State]; ok {
-				sims = append(sims, installed{id: d.UDID, name: d.Name, system: system, state: state, key: "ios:" + d.UDID})
+	if len(sims) > 1 {
+		slices.SortFunc(sims, func(a, b installed) int {
+			if c := strings.Compare(b.system, a.system); c != 0 {
+				return c
 			}
-		}
+			return compareConcat(a.name, a.id, b.name, b.id)
+		})
 	}
-	slices.SortFunc(sims, func(a, b installed) int {
-		if c := strings.Compare(b.system, a.system); c != 0 {
-			return c
-		}
-		return compareConcat(a.name, a.id, b.name, b.id)
-	})
 	return sims
 }
 

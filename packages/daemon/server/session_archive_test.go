@@ -317,3 +317,59 @@ func TestControlCenterFollowsAutoArchive(t *testing.T) {
 		t.Fatalf("after archiving by hand: %+v, %v", res, err)
 	}
 }
+
+// Reproduces the ghost waiting_input bot home session (se-e1a532ef): an idle bot home session without pending questions is never waiting_input, and stale waiting_input sessions reconcile through the supported state path so control digest reports 0 needs-input and 0 waiting_input ghosts.
+func TestGhostWaitingInputBotHomeAndStaleReconcile(t *testing.T) {
+	center, cl, _ := startControlCenter(t, "[session.state]")
+	host := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	archiveAfterDay(t, host)
+	addControlHost(t, center, cl, "macbook-pro", host)
+
+	// 1. Bot home session with no messages and no pending questions (exact se-e1a532ef shape).
+	botHome, err := host.sessions.Create(protocol.CreateSessionRequest{
+		Cwd:    t.TempDir(),
+		Config: protocol.SessionConfig{Provider: "demo", Labels: map[string]string{"kaji.bot_handle": "kaji", "kaji.bot_role": "home"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state := protocol.SessionHookState(botHome); state != protocol.HookStateDone {
+		t.Fatalf("idle bot home session state = %s, want %s", state, protocol.HookStateDone)
+	}
+
+	// 2. Stale unused non-bot session (LastSequence == 0) with no pending questions.
+	staleUnused, err := host.sessions.Create(protocol.CreateSessionRequest{
+		Cwd:    t.TempDir(),
+		Config: protocol.SessionConfig{Provider: "demo"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state := protocol.SessionHookState(staleUnused); state != protocol.HookStateWaitingInput {
+		t.Fatalf("fresh unused session state = %s, want %s", state, protocol.HookStateWaitingInput)
+	}
+
+	// Run stale wait reconciliation 25h later through the supported daemon path.
+	if err := host.reconcileStaleWaits(t.Context(), time.Now().Add(25*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := host.sessions.Get(staleUnused.ID); !got.Archived || protocol.SessionHookState(got) != protocol.HookStateArchived {
+		t.Fatalf("stale unused waiting_input session was not archived: archived=%v state=%s", got.Archived, protocol.SessionHookState(got))
+	}
+	if got, _ := host.sessions.Get(botHome.ID); got.Archived || protocol.SessionHookState(got) != protocol.HookStateDone {
+		t.Fatalf("bot home session should stay unarchived and done: archived=%v state=%s", got.Archived, protocol.SessionHookState(got))
+	}
+
+	waitFor(t, 15*time.Second, "control digest to show 0 waiting_input and 0 needs_input", func() bool {
+		digest, err := cl.ControlDigest(t.Context(), false)
+		if err != nil || len(digest.NeedsInput) != 0 {
+			return false
+		}
+		for _, h := range digest.Hosts {
+			if h.Sessions[protocol.HookStateWaitingInput] != 0 || h.Sessions[protocol.HookStateNeedsInput] != 0 {
+				return false
+			}
+		}
+		return true
+	})
+}

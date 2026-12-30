@@ -85,7 +85,7 @@ func TestControlCountsAddUp(t *testing.T) {
 	rows := buildControl(ControlInput{Workspaces: spaces, Sessions: sessions, Missions: missions})
 	rows = append(rows, BuildControlArchive([]protocol.TaskRecord{archivedTask("self", "x", 1), archivedTask("far", "y", 1)}, "self", spaces, sessions, nil)...)
 	counts := CountControl(rows)
-	want := map[ControlFilter]int{ControlActive: 6, ControlAll: 13, ControlRunning: 3, ControlWaiting: 3, ControlDone: 3, ControlFailed: 2, ControlArchived: 2, ControlSnoozed: 1}
+	want := map[ControlFilter]int{ControlActive: 5, ControlAll: 13, ControlRunning: 3, ControlWaiting: 2, ControlDone: 4, ControlFailed: 2, ControlArchived: 2, ControlSnoozed: 1}
 	sum := 0
 	for _, f := range ControlStatuses {
 		sum += counts[f]

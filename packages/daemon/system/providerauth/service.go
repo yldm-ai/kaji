@@ -8,6 +8,7 @@ package providerauth
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -105,13 +106,15 @@ type Options struct {
 }
 
 type providerDef struct {
-	ID           string
-	Name         string
-	AuthURL      string
-	TokenURL     string
-	APIURL       string
-	UserInfoURL  string
-	Scopes       []string
+	ID          string
+	Name        string
+	AuthURL     string
+	TokenURL    string
+	APIURL      string
+	UserInfoURL string
+	Scopes      []string
+	// ScopeSep goes between the scopes, "" for the space of OAuth 2.0.
+	ScopeSep     string
 	ExtraAuth    map[string]string
 	TokenHelpURL string
 	EnvClientID  string
@@ -155,6 +158,7 @@ var providerDefs = map[string]providerDef{
 		TokenURL:     "https://api.linear.app/oauth/token",
 		APIURL:       "https://api.linear.app/graphql",
 		Scopes:       []string{"read", "write"},
+		ScopeSep:     ",",
 		TokenHelpURL: "https://linear.app/settings/api",
 		EnvClientID:  "KAJI_LINEAR_CLIENT_ID",
 		DefaultCID:   &DefaultLinearClientID,
@@ -461,7 +465,7 @@ func (s *Service) Start(ctx context.Context, req protocol.ProviderAuthStartReque
 	q.Set("code_challenge", challenge)
 	q.Set("code_challenge_method", "S256")
 	if len(def.Scopes) > 0 {
-		q.Set("scope", strings.Join(def.Scopes, " "))
+		q.Set("scope", strings.Join(def.Scopes, cmp.Or(def.ScopeSep, " ")))
 	}
 	for k, v := range def.ExtraAuth {
 		q.Set(k, v)

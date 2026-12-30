@@ -30,11 +30,11 @@ const (
 	PhaseFailed    = "failed" // the remaining nodes keep their version until the next commit
 )
 
-// Default watch intervals. DefaultQuiet is zero so merges roll out immediately; when a caller sets a quiet period, DefaultLimit caps how long continuous merges can defer a rollout.
+// Default watch intervals. DefaultQuiet coalesces rapid merges into a single rollout build, and DefaultLimit caps how long continuous merges can defer a rollout.
 const (
 	DefaultPoll  = 30 * time.Second
-	DefaultQuiet = time.Duration(0)
-	DefaultLimit = 2 * time.Minute
+	DefaultQuiet = time.Minute
+	DefaultLimit = 5 * time.Minute
 )
 
 // DefaultMinFree is how many GB the disk needs before a build starts (see Source.MinFree).
@@ -59,6 +59,12 @@ type Pending struct {
 	// Since is when the first commit after the last rollout was seen, and Changed when this one was.
 	Since   time.Time `json:"since"`
 	Changed time.Time `json:"changed"`
+	// WaitReason is the plain reason why building this pending commit is currently paused or backing off.
+	WaitReason string `json:"waitReason,omitempty"`
+	// RetryAt is when a failed retryable build/check will be tried again.
+	RetryAt *time.Time `json:"retryAt,omitempty"`
+	// Retries is how many retryable build/check attempts have failed for this commit.
+	Retries int `json:"retries,omitempty"`
 }
 
 // due reports whether no commit came for quiet, or commits kept coming for limit.
@@ -120,8 +126,10 @@ type Runner struct {
 	// Before reports whether the history of one fetched commit has another. It may be nil, for a branch that only grows.
 	Before func(ctx context.Context, older, newer string) (bool, error)
 	// Room returns why the build of a commit has to wait, and may be nil. A watch goes on with everything else meanwhile.
-	Room  func(ctx context.Context, commit string) error
-	Nodes func(ctx context.Context) ([]Node, error)
+	Room func(ctx context.Context, commit string) error
+	// CanPrepare reports whether the host has enough headroom to speculatively build the next merge while rolling out the current one. Nil defaults to true.
+	CanPrepare func(ctx context.Context) bool
+	Nodes      func(ctx context.Context) ([]Node, error)
 	// Target gets each build before the first node does. A Promoter gets it after it worked on the nodes, beside the next rollouts. It is nil when builds only go to the nodes, over SSH.
 	Target Target
 	Log    func(format string, args ...any)
@@ -129,8 +137,8 @@ type Runner struct {
 	Changes    func(ctx context.Context, from, to string) ([]protocol.RolloutPullRequest, int, error)
 	Repository string
 	Tell       func(eventType string, r protocol.HookRollout)
-	// Poll is how often the branch is looked at. Quiet and Limit are the debounce (see Pending). Retry is how soon waiting nodes are tried again, and Check how often all nodes are checked after a rollout.
-	Poll, Quiet, Limit, Retry, Check time.Duration
+	// Poll is how often the branch is looked at. Quiet and Limit are the debounce (see Pending). Retry is how soon waiting nodes and retryable builds are tried again, BuildRetryMax caps exponential backoff for retryable builds (default 10m), and Check is how often all nodes are checked after a rollout.
+	Poll, Quiet, Limit, Retry, BuildRetryMax, Check time.Duration
 
 	state State
 	// next is when the nodes are looked at again.
@@ -148,8 +156,8 @@ type Runner struct {
 	watching    bool
 	prepared    *preparedBuild
 	seenPending *Pending
-	// waits is set while the pending commit waits for room.
-	waits bool
+	// waitsFor is what the pending commit was last logged to wait for (see waitKind), or empty.
+	waitsFor string
 }
 
 type preparedBuild struct {
@@ -262,23 +270,30 @@ func (r *Runner) step(ctx context.Context) error {
 		if time.Now().Before(r.uploadAt) {
 			return err
 		}
-		if r.preparedFirst(ctx, p.Commit) {
-			return errors.Join(err, r.start(ctx, r.prepared.commit))
-		}
-		if !p.due(time.Now(), r.Quiet, r.Limit) {
-			return err
-		}
-		if r.hasRoom(ctx, p.Commit) {
-			// Nodes that still wait for the last build skip it.
-			return errors.Join(err, r.start(ctx, p.Commit))
-		}
-		// That can take long, so the nodes get the last build meanwhile. One that was not finished is not for them.
-		if ro := r.state.Rollout; ro == nil || ro.Phase == PhaseBuilding || ro.Phase == PhaseUploading {
-			return err
+		if p.RetryAt != nil && time.Now().Before(*p.RetryAt) {
+			// Waiting on retry backoff for this pending commit; still let a previously built rollout finish reaching waiting nodes.
+			if ro := r.state.Rollout; ro == nil || ro.Phase == PhaseBuilding || ro.Phase == PhaseUploading || (ro.Phase == PhaseWaiting && ro.Version == "" && ro.Commit == p.Commit) {
+				return err
+			}
+		} else {
+			if r.preparedFirst(ctx, p.Commit) {
+				return errors.Join(err, r.start(ctx, r.prepared.commit))
+			}
+			if !p.due(time.Now(), r.Quiet, r.Limit) {
+				return err
+			}
+			if r.hasRoom(ctx, p.Commit) {
+				// Nodes that still wait for the last build skip it.
+				return errors.Join(err, r.start(ctx, p.Commit))
+			}
+			// That can take long, so the nodes get the last build meanwhile. One that was not finished is not for them.
+			if ro := r.state.Rollout; ro == nil || ro.Phase == PhaseBuilding || ro.Phase == PhaseUploading || (ro.Phase == PhaseWaiting && ro.Version == "" && ro.Commit == p.Commit) {
+				return err
+			}
 		}
 	}
 	ro := r.state.Rollout
-	if ro == nil || ro.Phase == PhaseFailed || time.Now().Before(r.next) {
+	if ro == nil || ro.Phase == PhaseFailed || (ro.Phase == PhaseWaiting && ro.Version == "" && r.state.Pending != nil && r.state.Pending.Commit == ro.Commit) || time.Now().Before(r.next) {
 		return err
 	}
 	// Its build can be gone. With a pending commit, that one is what the log tells about.
@@ -288,19 +303,41 @@ func (r *Runner) step(ctx context.Context) error {
 	return errors.Join(err, r.resume(ctx))
 }
 
-// hasRoom reports whether the pending commit can be built now, and says once that it waits and once that it goes on.
+// hasRoom reports whether the pending commit can be built now, and says once that it waits (and again if the reason changes) and once that it goes on.
 func (r *Runner) hasRoom(ctx context.Context, commit string) bool {
 	var err error
 	if r.prepared == nil || r.prepared.commit != commit {
 		err = r.room(ctx, commit)
 	}
-	if err != nil && !r.waits {
-		r.Log("%s waits: %v", short(commit), err)
-	} else if err == nil && r.waits {
-		r.Log("the disk has room for %s again", short(commit))
+	if err != nil {
+		p := r.state.Pending
+		changed := waitKind(err) != r.waitsFor
+		if changed {
+			r.Log("%s waits: %v", short(commit), err)
+		}
+		if changed || p != nil && p.Commit == commit && p.WaitReason == "" {
+			r.keepWaiting(commit, err)
+		}
+		return false
 	}
-	r.waits = err != nil
-	return !r.waits
+	if r.waitsFor != "" {
+		r.Log("%s waits no longer", short(commit))
+		r.waitsFor = ""
+	}
+	if p := r.state.Pending; p != nil && p.Commit == commit && p.WaitReason != "" {
+		p.WaitReason = ""
+		_ = r.save()
+	}
+	return true
+}
+
+// keepWaiting notes why the build of commit has to wait.
+func (r *Runner) keepWaiting(commit string, why error) {
+	r.waitsFor = waitKind(why)
+	if p := r.state.Pending; p != nil && p.Commit == commit && p.WaitReason != why.Error() {
+		p.WaitReason = why.Error()
+		_ = r.save()
+	}
 }
 
 func (r *Runner) room(ctx context.Context, commit string) error {
@@ -352,6 +389,7 @@ func (r *Runner) observe(head string) error {
 		}
 	default:
 		r.state.Pending.Commit, r.state.Pending.Changed = head, now
+		r.state.Pending.WaitReason, r.state.Pending.RetryAt, r.state.Pending.Retries = "", nil, 0
 		if seen != nil && seen.Commit == head {
 			r.state.Pending.Changed = seen.Changed
 		}
@@ -409,10 +447,14 @@ func (r *Runner) start(ctx context.Context, commit string) error {
 		// The state may be from a version that did not keep it.
 		r.state.Live = last.Commit
 	}
-	// An upload that is tried again and a watch that was stopped while it built go on with what was reported.
-	again := last != nil && last.Commit == commit && (last.Phase == PhaseBuilding || last.Phase == PhaseUploading)
+	// An upload or transient check retry, or a watch stopped while building, goes on with what was reported.
+	again := last != nil && last.Commit == commit && (last.Phase == PhaseBuilding || last.Phase == PhaseUploading || (last.Phase == PhaseWaiting && last.Version == ""))
 	if again {
 		ro.StartedAt, ro.Told = last.StartedAt, last.Told
+	}
+	if p := r.state.Pending; p != nil && p.Commit == commit {
+		p.RetryAt = nil
+		p.WaitReason = ""
 	}
 	r.brings(ctx, ro)
 	r.state.Rollout = ro
@@ -445,10 +487,33 @@ func (r *Runner) start(ctx context.Context, commit string) error {
 	}
 	if noRoom(err) {
 		// The commit stays pending, or gives way to a newer one.
-		r.waits = true
+		r.keepWaiting(commit, err)
 		return nil
 	}
 	if err != nil {
+		if rerr, ok := asRetryableBuild(err); ok && r.watching {
+			p := r.state.Pending
+			if p == nil {
+				now := time.Now()
+				p = &Pending{Commit: commit, Since: now, Changed: now}
+				r.state.Pending = p
+			} else if p.Commit != commit {
+				ro.Phase, ro.Error = PhaseWaiting, "build: "+err.Error()
+				r.Log("the rollout build of %s failed transiently and yields to newer %s: %s", short(commit), short(p.Commit), rerr.summary())
+				return r.save()
+			}
+			p.Retries++
+			if rerr.maxRetries == 0 || p.Retries <= rerr.maxRetries {
+				delay := r.buildRetryDelay(p.Retries)
+				retryAt := time.Now().Add(delay)
+				p.RetryAt = &retryAt
+				p.WaitReason = fmt.Sprintf("retry %d in %s after %s", p.Retries, delay.Round(time.Second), rerr.summary())
+				ro.Phase, ro.Error = PhaseWaiting, "build: "+err.Error()
+				r.Log("the rollout build of %s failed transiently and will retry in %s (attempt %d): %s", short(commit), delay.Round(time.Second), p.Retries, rerr.summary())
+				r.tellWaiting(ro, p.WaitReason)
+				return r.save()
+			}
+		}
 		r.built(commit)
 		return r.fail(ro, "build: "+err.Error(), nil)
 	}
@@ -496,7 +561,7 @@ func (r *Runner) resume(ctx context.Context) error {
 		return ctx.Err()
 	}
 	if noRoom(err) {
-		r.waits = true
+		r.waitsFor = waitKind(err)
 		return nil
 	}
 	if err != nil {
@@ -706,14 +771,16 @@ func (r *Runner) buildNext(ctx, watch context.Context, current string, next *Pen
 			case next.Commit != head:
 				next.Commit, next.Changed = head, now
 			}
-			if next.due(now, r.Quiet, r.Limit) && r.room(watch, head) == nil {
+			if next.due(now, r.Quiet, r.Limit) && r.canPrepare(watch) && r.room(watch, head) == nil {
 				if err := r.Fetch(watch); err == nil {
 					build, err := r.Build(ctx, head)
 					if ctx.Err() != nil {
 						return preparedNext{}
 					}
 					if !noRoom(err) {
-						return preparedNext{build: &preparedBuild{commit: head, build: build, err: err}, pending: next}
+						if _, retryable := asRetryableBuild(err); !retryable {
+							return preparedNext{build: &preparedBuild{commit: head, build: build, err: err}, pending: next}
+						}
 					}
 				}
 			}
@@ -751,6 +818,33 @@ func Describe(r Result) string {
 		text += " (" + r.Detail + ")"
 	}
 	return text
+}
+
+func (r *Runner) buildRetryDelay(attempt int) time.Duration {
+	base := r.Retry
+	if base <= 0 {
+		base = time.Minute
+	}
+	capDelay := r.BuildRetryMax
+	if capDelay <= 0 {
+		capDelay = 10 * time.Minute
+	}
+	if base > capDelay {
+		return base
+	}
+	shift := max(0, min(attempt-1, 4))
+	d := base << shift
+	if d > capDelay || d <= 0 {
+		return capDelay
+	}
+	return d
+}
+
+func (r *Runner) canPrepare(ctx context.Context) bool {
+	if r.CanPrepare == nil {
+		return true
+	}
+	return r.CanPrepare(ctx)
 }
 
 func short(commit string) string { return commit[:min(len(commit), 8)] }

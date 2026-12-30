@@ -30,18 +30,41 @@ type OpenCodeProvider struct {
 }
 
 func NewOpenCodeProvider(conf protocol.ProviderUserConf) *OpenCodeProvider {
-	return &OpenCodeProvider{
-		ACPProvider: NewACPProvider(ACPProviderSpec{
-			ID:             "opencode",
-			Label:          "OpenCode",
-			Description:    "OpenCode 2 coding agent",
-			Command:        "opencode",
-			Args:           []string{"acp"},
-			DocsURL:        "https://opencode.ai",
-			InstallCommand: "curl -fsSL https://opencode.ai/install | bash",
-		}, conf),
-		majors: make(map[string]int),
+	acp := NewACPProvider(ACPProviderSpec{
+		ID:             "opencode",
+		Label:          "OpenCode",
+		Description:    "OpenCode 2 coding agent",
+		Command:        "opencode",
+		Args:           []string{"acp"},
+		DocsURL:        "https://opencode.ai",
+		InstallCommand: "curl -fsSL https://opencode.ai/install | bash",
+	}, conf)
+	acp.awaitModels, acp.chooseModel = openCodeModelsReady, openCodeModel
+	return &OpenCodeProvider{ACPProvider: acp, majors: make(map[string]int)}
+}
+
+// everyAPIRouter is the model with which EveryAPI itself picks one for each request.
+const everyAPIRouter = "everyapi/smart-everyapi"
+
+var errEveryAPIModelsMissing = errors.New("OpenCode did not load the models of EveryAPI, and its own would not run through EveryAPI")
+
+// openCodeModelsReady waits for the providers of OpenCode's configuration. A session lists only OpenCode's free models until they are read, and through EveryAPI none of those may answer.
+func openCodeModelsReady(launch LaunchOverride, model string, opt *acpConfigOption, late bool) (bool, error) {
+	if everyAPITool(launch.Command) == "opencode" && !slices.ContainsFunc(opt.Options, func(c acpConfigChoice) bool { return strings.HasPrefix(c.Value, everyAPICommand) }) {
+		if late {
+			return false, errEveryAPIModelsMissing
+		}
+		return false, nil
 	}
+	return model == "" || model == "default" || opt.hasValue(model), nil
+}
+
+// openCodeModel takes EveryAPI's router where OpenCode merely took the first model of the list, because EveryAPI names none in a launch without a terminal. A model from the user's configuration stays.
+func openCodeModel(launch LaunchOverride, opt *acpConfigOption) string {
+	if everyAPITool(launch.Command) != "opencode" || len(opt.Options) == 0 || opt.CurrentValue != opt.Options[0].Value || !opt.hasValue(everyAPIRouter) {
+		return ""
+	}
+	return everyAPIRouter
 }
 
 func (o *OpenCodeProvider) Capabilities() protocol.AgentCapabilityFlags {
@@ -122,8 +145,18 @@ func openCodeMajor(version string) (int, bool) {
 	return 0, false
 }
 
+// openCodeOutdatedError refuses an OpenCode older than version 2.
+type openCodeOutdatedError struct{ version string }
+
+func (e *openCodeOutdatedError) Error() string {
+	return fmt.Sprintf("OpenCode %s is not supported; Kaji needs OpenCode 2 or later (curl -fsSL https://opencode.ai/install | bash)", e.version)
+}
+
 func openCodeOutdated(version string) error {
-	return fmt.Errorf("OpenCode %s is not supported; Kaji needs OpenCode 2 or later (curl -fsSL https://opencode.ai/install | bash)", strings.TrimPrefix(strings.TrimSpace(version), "opencode "))
+	// EveryAPI writes a line of its own before the output of the program.
+	version = strings.TrimSpace(version)
+	version = strings.TrimSpace(version[strings.LastIndexByte(version, '\n')+1:])
+	return &openCodeOutdatedError{strings.TrimPrefix(version, "opencode ")}
 }
 
 // prepare refuses an OpenCode older than version 2 and adds the acp subcommand to a profile command, which replaces the ACP client's own arguments. A version that cannot be read is let through. With an old one first on the PATH, a newer one after it runs instead.

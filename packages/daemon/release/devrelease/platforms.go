@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
+	"github.com/yldm-ai/kaji/packages/daemon/system/resources"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -38,7 +40,12 @@ type PlatformBuild struct {
 	SignTool bool
 	// MacKey is the file with the key that signs the programs for Macs, usually MacKeyFile in the Kaji home. It is made when it is missing.
 	MacKey string
+	// HostState overrides live host pressure sampling when non-nil (for tests).
+	HostState func(context.Context) resources.HostState
 }
+
+// MinBuildProcs is how many processors the build of a rollout uses however busy the host is. Whether it starts at all then is decided before.
+const MinBuildProcs = 2
 
 // BuildPlatforms builds the kaji CLI of commit rev for each platform below out, from a snapshot of the commit. repo may be bare. A development build gets the version that localVersion counts; a release is built as backend-release.yml does it. It returns the version they share, or fails without a usable set when one platform does not build.
 func BuildPlatforms(ctx context.Context, repo, rev, out string, o PlatformBuild) (version string, built map[string]PlatformBinary, err error) {
@@ -51,11 +58,13 @@ func BuildPlatforms(ctx context.Context, repo, rev, out string, o PlatformBuild)
 	if err := os.MkdirAll(out, 0o700); err != nil {
 		return "", nil, err
 	}
+	MarkNoIndex(out)
 	src, err := os.MkdirTemp(out, ".source-")
 	if err != nil {
 		return "", nil, err
 	}
 	defer os.RemoveAll(src)
+	MarkNoIndex(src)
 	excludes, err := daemonArchiveExcludes(ctx, repo, rev)
 	if err != nil {
 		return "", nil, err
@@ -76,6 +85,7 @@ func BuildPlatforms(ctx context.Context, repo, rev, out string, o PlatformBuild)
 		return "", nil, err
 	}
 	defer os.RemoveAll(temp)
+	MarkNoIndex(temp)
 	if temp, err = filepath.Abs(temp); err != nil {
 		return "", nil, err
 	}
@@ -88,8 +98,19 @@ func BuildPlatforms(ctx context.Context, repo, rev, out string, o PlatformBuild)
 	if memory == nil {
 		memory = SharedBudget
 	}
-	lanes := memory.Lanes(ctx, min(o.Procs/2, len(o.Platforms)), linkMemory)
-	limit := fmt.Sprintf("-p=%d", max(1, o.Procs/lanes))
+	procs := o.Procs
+	if procs <= 0 {
+		procs = runtime.GOMAXPROCS(0)
+	}
+	asked := procs
+	if o.HostState != nil {
+		procs = resources.BuildParallelism(procs, o.HostState(ctx), resources.DefaultThresholds())
+	} else {
+		procs = EffectiveBuildProcs(ctx, procs, out)
+	}
+	procs = max(min(MinBuildProcs, asked), procs)
+	lanes := memory.Lanes(ctx, min(max(1, procs/2), len(o.Platforms)), linkMemory)
+	limit := fmt.Sprintf("-p=%d", max(1, procs/lanes))
 	g, ctx := errgroup.WithContext(ctx)
 	g.SetLimit(lanes)
 	build := func(env []string, args ...string) error {

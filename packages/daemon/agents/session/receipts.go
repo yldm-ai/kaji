@@ -3,12 +3,15 @@
 package session
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"sync"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -61,14 +64,46 @@ func (r *messageReceipts) lock(sessionID, messageID string) func() {
 	}
 }
 
+var fingerprintJSONOpts = jsonv1.DefaultOptionsV1()
+
+type fingerprintPayload struct {
+	Text        string                       `json:"text"`
+	Attachments []protocol.SessionAttachment `json:"attachments,omitempty"`
+}
+
+type fingerprintScratch struct {
+	buf bytes.Buffer
+	enc *jsontext.Encoder
+}
+
+var fingerprintScratchPool = sync.Pool{
+	New: func() any {
+		sc := &fingerprintScratch{}
+		sc.buf.Grow(256)
+		sc.enc = jsontext.NewEncoder(&sc.buf, fingerprintJSONOpts)
+		return sc
+	},
+}
+
 // messageFingerprint identifies the request a client message ID was first used for.
 func messageFingerprint(req protocol.SendSessionMessageRequest) string {
-	b, _ := json.Marshal(struct {
-		Text        string                       `json:"text"`
-		Attachments []protocol.SessionAttachment `json:"attachments,omitempty"`
-	}{req.Text, req.Attachments})
+	sc := fingerprintScratchPool.Get().(*fingerprintScratch)
+	sc.buf.Reset()
+	sc.enc.Reset(&sc.buf, fingerprintJSONOpts)
+	payload := fingerprintPayload{Text: req.Text, Attachments: req.Attachments}
+	_ = jsonv2.MarshalEncode(sc.enc, &payload)
+	b := sc.buf.Bytes()
+	if len(b) > 0 && b[len(b)-1] == '\n' {
+		b = b[:len(b)-1]
+	}
 	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
+	if sc.buf.Cap() <= 256*1024 {
+		sc.buf.Reset()
+		fingerprintScratchPool.Put(sc)
+	}
+	var hexBuf [sha256.Size * 2]byte
+	hex.Encode(hexBuf[:], sum[:])
+	return string(hexBuf[:])
 }
 
 // withReceipt runs deliver at most once per client message ID and hands it that ID, which is "" for a message without one. A completed retry returns the session's current snapshot; a retry with different content is rejected. deliver must not send with a receipt again.

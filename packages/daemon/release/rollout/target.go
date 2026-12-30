@@ -40,6 +40,11 @@ type Promoter interface {
 	Promote(ctx context.Context, b Build) error
 }
 
+// PublishedLinker is an optional interface on a Promoter that returns a download URL for an already-published release without triggering a new upload. Slow SSH hosts can pull from it once background publication completes, and otherwise fall back to resumable SSH delivery.
+type PublishedLinker interface {
+	PublishedLink(ctx context.Context, b Build, platform string) (string, error)
+}
+
 // NewTarget returns the target c names and checks that it is set up and that there are credentials for it. It is nil when the nodes receive builds over SSH. source is the URL of the repository that is followed.
 func NewTarget(ctx context.Context, c protocol.RolloutConfig, source string) (Target, error) {
 	if err := c.Validate(); err != nil {

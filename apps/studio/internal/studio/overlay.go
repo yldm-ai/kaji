@@ -1,10 +1,8 @@
 package studio
 
 import (
-	"cmp"
 	"fmt"
 	"math"
-	"slices"
 	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/apps/internal/ui/screens/company"
@@ -75,6 +73,32 @@ func (sp screenProjector) anchor(p vec) (math3d.Vec2, float32, bool) {
 type truncKey struct {
 	name     string
 	maxRunes int
+}
+
+type textWidthKey struct {
+	text   string
+	size   core.Points
+	weight core.FontWeight
+}
+
+func (w *world) textWidth(d *core.Drawing, text string, font core.Font) float32 {
+	if text == "" {
+		return 0
+	}
+	key := textWidthKey{text: text, size: font.Size, weight: font.Weight}
+	if w.textWidthCache != nil {
+		if got, ok := w.textWidthCache[key]; ok {
+			return got
+		}
+	}
+	got := float32(d.TextMetrics(text, font).Width)
+	if w.textWidthCache == nil {
+		w.textWidthCache = make(map[textWidthKey]float32, 64)
+	} else if len(w.textWidthCache) >= 512 {
+		clear(w.textWidthCache)
+	}
+	w.textWidthCache[key] = got
+	return got
 }
 
 func (w *world) truncateCached(name string, maxRunes int) string {
@@ -181,7 +205,7 @@ func (w *world) labels(d *core.Drawing, width, height float32, f Floor) {
 			continue
 		}
 		name := w.truncateCached(f.Names[i], 12)
-		tw := float32(d.TextMetrics(name, font).Width)
+		tw := w.textWidth(d, name, font)
 		x, y := pt.X, pt.Y
 		d.SetFillColor(core.RGBA(0x142543, .86)).BeginPath().RoundRect(x-tw/2-13, y-19, tw+26, 26, 13).Fill()
 		d.SetFillColor(core.RGB(0xffffff)).FillText(name, x-tw/2, y, font)
@@ -295,6 +319,10 @@ func SeatStatusColor(status string) core.Color {
 }
 
 func resolvedSeatStatus(c Crew, n int) string {
+	return resolvedSeatStatusPtr(&c, n)
+}
+
+func resolvedSeatStatusPtr(c *Crew, n int) string {
 	if n < 0 || n >= len(c.Names) || c.Names[n] == "" {
 		return ""
 	}
@@ -405,7 +433,11 @@ func roomPeople(r *roomLayout, c Crew, names [4]string) []person {
 
 // livePeopleBuf is livePeople backed by a stack array to avoid per-room heap allocations.
 func (w *world) livePeopleBuf(r *roomLayout, c Crew, names [4]string) ([4]person, int) {
-	buf, n := roomPeopleBuf(r, c, names)
+	return w.livePeopleBufPtr(r, &c, names)
+}
+
+func (w *world) livePeopleBufPtr(r *roomLayout, c *Crew, names [4]string) ([4]person, int) {
+	buf, n := roomPeopleBufPtr(r, c, names)
 	for i := range n {
 		if sp, ok := w.crewSpot(r.ID, buf[i].seat); ok {
 			buf[i].pos, buf[i].standing = sp.Pos, sp.Standing
@@ -615,13 +647,19 @@ func (w *world) officeLabelsWith(d *core.Drawing, sp screenProjector, f Floor) b
 	tags := w.tagScratch[:0]
 	hires := f.ActiveHires()
 	if f.ControlRoom {
+		fullHires := hires >= protocol.MaxStudioHires
 		for idx := range f.Crews {
-			c := f.Crews[idx]
+			c := &f.Crews[idx]
 			r, ok := floorPlan.room(c.Room)
 			if !ok {
 				continue
 			}
-			vacate(&c, r.seatsFor(hires))
+			var tmp Crew
+			if !fullHires {
+				tmp = *c
+				vacate(&tmp, r.seatsFor(hires))
+				c = &tmp
+			}
 			names := c.Names
 			if c.Room == f.Room && f.Names != ([4]string{}) {
 				// Keep live preview names if the current room has them and crew doesn't.
@@ -631,10 +669,10 @@ func (w *world) officeLabelsWith(d *core.Drawing, sp screenProjector, f Floor) b
 					}
 				}
 			}
-			buf, n := w.livePeopleBuf(r, c, names)
+			buf, n := w.livePeopleBufPtr(r, c, names)
 			for i := range n {
 				p := buf[i]
-				status := resolvedSeatStatus(c, p.seat)
+				status := resolvedSeatStatusPtr(c, p.seat)
 				sel := (f.SelectedEmployee != "" && c.Employees[p.seat] == f.SelectedEmployee) ||
 					(f.FocusRoom == c.Room && f.FocusSeat == p.seat)
 				tags = w.addControlTagVP(d, sp, tags, c.Room, p, status, sel)
@@ -749,10 +787,10 @@ func (w *world) drawSignMeta(d *core.Drawing, x, y float32, c signMeta, kind str
 		count = headcountLabels[headcount]
 	}
 	countFont := core.Font{Size: core.Points(size - 1), Weight: core.FontWeightMedium}
-	tw := float32(d.TextMetrics(c.title, font).Width)
+	tw := w.textWidth(d, c.title, font)
 	cw := float32(0)
 	if count != "" {
-		cw = float32(d.TextMetrics(count, countFont).Width)
+		cw = w.textWidth(d, count, countFont)
 	}
 	pad, dot := h*.42, h*.17
 	width := pad + 2*dot + 7 + iconSize + 6 + tw + 9 + cw + pad
@@ -821,7 +859,7 @@ func (w *world) addTagVP(d *core.Drawing, sp screenProjector, tags []tag, room s
 		return tags
 	}
 	name := w.truncateCached(p.name, 12)
-	tw := float32(d.TextMetrics(name, tagFont).Width)
+	tw := w.textWidth(d, name, tagFont)
 	return append(tags, tag{room: room, p: p, name: name, x: pt.X, y: pt.Y, w: tw + 26, marked: marked, active: active})
 }
 
@@ -832,7 +870,7 @@ func (w *world) addControlTagVP(d *core.Drawing, sp screenProjector, tags []tag,
 		return tags
 	}
 	name := w.truncateCached(p.name, 10)
-	tw := float32(d.TextMetrics(name, controlTagFont).Width)
+	tw := w.textWidth(d, name, controlTagFont)
 	return append(tags, tag{
 		room:     room,
 		p:        p,
@@ -865,33 +903,48 @@ func (w *world) spreadTagsBuf(tags []tag) {
 
 func spreadTagsWith(tags []tag, order []int) {
 	const gap = 4
+	n := len(tags)
+	if n <= 1 {
+		return
+	}
 	for i := range order {
 		order[i] = i
 	}
-	// Bottom-most first: nearer tags keep their place and push the ones behind them upward.
-	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(tags[b].y, tags[a].y) })
+	// Bottom-most first: stable insertion sort avoids generic sort closure overhead on <=48 tags.
+	for i := 1; i < n; i++ {
+		cur := order[i]
+		cy := tags[cur].y
+		j := i - 1
+		for j >= 0 && tags[order[j]].y < cy {
+			order[j+1] = order[j]
+			j--
+		}
+		order[j+1] = cur
+	}
+	var topBuf [64]float32
+	var tops []float32
+	if n <= len(topBuf) {
+		tops = topBuf[:n]
+	} else {
+		tops = make([]float32, n)
+	}
 	for k, i := range order {
 		a := &tags[i]
-		for pass := 0; pass < len(order); pass++ {
-			moved := false
-			for _, j := range order[:k] {
-				b := &tags[j]
-				if absf(a.x-b.x) >= (a.w+b.w)/2+gap {
-					continue
-				}
-				top := b.y - tagH - gap
-				if b.bubble || b.marked {
-					top -= 30
-				}
-				if a.y > top {
-					a.y = top
-					moved = true
-				}
-			}
-			if !moved {
-				break
+		ax := a.x
+		aHalfGap := a.w*.5 + gap
+		ay := a.y
+		for m := range k {
+			b := &tags[order[m]]
+			if absf(ax-b.x) < aHalfGap+b.w*.5 && ay > tops[m] {
+				ay = tops[m]
 			}
 		}
+		a.y = ay
+		top := ay - tagH - gap
+		if a.bubble || a.marked {
+			top -= 30
+		}
+		tops[k] = top
 	}
 }
 
@@ -936,7 +989,7 @@ func (w *world) drawTagWithPulse(d *core.Drawing, t tag, pulse55, pulse5 float32
 			by := top - 11 + 2.5*(2*pulse5-1)
 			d.SetFillColor(beaconColor).BeginPath().Ellipse(x, by, 8.5, 8.5).Fill()
 			bFont := core.Font{Size: 12, Weight: core.FontWeightBold}
-			btw := float32(d.TextMetrics("!", bFont).Width)
+			btw := w.textWidth(d, "!", bFont)
 			d.SetFillColor(core.RGB(0x1b0f05)).FillText("!", x-btw/2, by+4.2, bFont)
 		}
 		return
@@ -1143,7 +1196,7 @@ func (w *world) drawBubble(d *core.Drawing, x, y float32) {
 	font := core.Font{Size: 17, Weight: core.FontWeightBold}
 	d.SetFillColor(core.RGB(0xffb648)).BeginPath().Ellipse(x, y, 14, 14).Fill()
 	d.BeginPath().MoveTo(x-5, y+11).LineTo(x, y+21).LineTo(x+5, y+11).ClosePath().Fill()
-	tw := float32(d.TextMetrics("!", font).Width)
+	tw := w.textWidth(d, "!", font)
 	d.SetFillColor(core.RGB(0x2a1a05)).FillText("!", x-tw/2, y+6, font)
 }
 
@@ -1205,8 +1258,25 @@ func (cp *chartProj) projectXZ(x, z float32) math3d.Vec2 {
 }
 
 func (cp *chartProj) addQuad(x0, z0, x1, z1 float32) {
-	a, b, c, e := cp.projectXZ(x0, z0), cp.projectXZ(x1, z0), cp.projectXZ(x1, z1), cp.projectXZ(x0, z1)
-	cp.d.MoveTo(a.X, a.Y).LineTo(b.X, b.Y).LineTo(c.X, c.Y).LineTo(e.X, e.Y).ClosePath()
+	x0m0, x1m0 := cp.m0*x0+cp.m12, cp.m0*x1+cp.m12
+	x0m1, x1m1 := cp.m1*x0+cp.m13, cp.m1*x1+cp.m13
+	x0m3, x1m3 := cp.m3*x0+cp.m15, cp.m3*x1+cp.m15
+	z0m8, z1m8 := cp.m8*z0, cp.m8*z1
+	z0m9, z1m9 := cp.m9*z0, cp.m9*z1
+	z0m11, z1m11 := cp.m11*z0, cp.m11*z1
+	proj := func(xm0, xm1, xm3, zm8, zm9, zm11 float32) (float32, float32) {
+		cw := xm3 + zm11
+		if cw <= 1e-6 {
+			return 0, 0
+		}
+		invW := 1 / cw
+		return ((xm0+zm8)*invW + 1) * cp.halfW, (1 - (xm1+zm9)*invW) * cp.halfH
+	}
+	ax, ay := proj(x0m0, x0m1, x0m3, z0m8, z0m9, z0m11)
+	bx, by := proj(x1m0, x1m1, x1m3, z0m8, z0m9, z0m11)
+	cx, cy := proj(x1m0, x1m1, x1m3, z1m8, z1m9, z1m11)
+	ex, ey := proj(x0m0, x0m1, x0m3, z1m8, z1m9, z1m11)
+	cp.d.MoveTo(ax, ay).LineTo(bx, by).LineTo(cx, cy).LineTo(ex, ey).ClosePath()
 }
 
 func (cp *chartProj) addLine(x0, z0, x1, z1 float32) {

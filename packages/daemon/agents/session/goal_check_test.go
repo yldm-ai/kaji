@@ -49,6 +49,25 @@ func setCheckedGoal(t *testing.T, m *Manager, id string) {
 	}
 }
 
+// achievedGoal waits for the divider of the completed goal, which is written after the end of the goal is announced.
+func achievedGoal(t *testing.T, st *store.Store, id string) *protocol.TimelineGoal {
+	t.Helper()
+	var goal *protocol.TimelineGoal
+	waitFor(t, "the divider for the goal", func() bool {
+		rows, _, _, err := st.FetchTimeline(id, 0, 100, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			if r.Item.Type == protocol.TimelineGoalAchieved {
+				goal = r.Item.Goal
+			}
+		}
+		return goal != nil
+	})
+	return goal
+}
+
 func TestGoalIsCompleteOnceItsCheckPasses(t *testing.T) {
 	p := &goalProvider{Provider: providers.NewMockProvider(), verdicts: []string{"continue", "complete", "complete"}}
 	m, st, ag := newGoalManager(t, p)
@@ -69,19 +88,10 @@ func TestGoalIsCompleteOnceItsCheckPasses(t *testing.T) {
 			t.Errorf("the turn after the failed check lacks %q: %s", want, got[2])
 		}
 	}
-	rows, _, _, err := st.FetchTimeline(ag.ID, 0, 100, false)
-	if err != nil {
-		t.Fatal(err)
+	goal := achievedGoal(t, st, ag.ID)
+	if goal.Check != "make test" {
+		t.Errorf("the divider does not name the check: %+v", goal)
 	}
-	for _, r := range rows {
-		if r.Item.Type == protocol.TimelineGoalAchieved {
-			if r.Item.Goal.Check != "make test" {
-				t.Errorf("the divider does not name the check: %+v", r.Item.Goal)
-			}
-			return
-		}
-	}
-	t.Error("no divider for the goal")
 }
 
 func TestGoalWaitsForAPersonAfterThreeFailedChecks(t *testing.T) {
@@ -317,17 +327,7 @@ func TestCheckStartsOverForATurnInAWorker(t *testing.T) {
 	waitSession(t, next, ag.ID, func(s protocol.SessionSnapshot) bool {
 		return s.Goal == nil && s.Status == protocol.SessionStatusIdle
 	})
-	rows, _, _, err := st.FetchTimeline(ag.ID, 0, 100, false)
-	if err != nil {
-		t.Fatal(err)
+	if g := achievedGoal(t, st, ag.ID); g.Turns != 1 || g.TokensUsed != 100 || ran.Load() != 1 {
+		t.Fatalf("after %d checks: %+v", ran.Load(), g)
 	}
-	for _, r := range rows {
-		if g := r.Item.Goal; r.Item.Type == protocol.TimelineGoalAchieved {
-			if g.Turns != 1 || g.TokensUsed != 100 || ran.Load() != 1 {
-				t.Fatalf("after %d checks: %+v", ran.Load(), g)
-			}
-			return
-		}
-	}
-	t.Fatal("no divider for the goal")
 }

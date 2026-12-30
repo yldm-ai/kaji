@@ -77,6 +77,8 @@ func TestKajiPhoneUsageOfEveryComputer(t *testing.T)     { hosts.PhoneUsageOfEve
 func TestAnyTLSHost(t *testing.T)                        { hosts.AnyTLSHost(t) }
 func TestRemoteDesktopShowsWindows(t *testing.T)         { hosts.RemoteDesktopShowsWindows(t) }
 func TestRemoteDesktopPicksComputer(t *testing.T)        { hosts.RemoteDesktopPicksComputer(t) }
+func TestRemoteDesktopTellsComputersApart(t *testing.T)  { hosts.RemoteDesktopTellsComputersApart(t) }
+func TestRemoteDesktopRefusesDevice(t *testing.T)        { hosts.RemoteDesktopRefusesDevice(t) }
 func TestRemoteDesktopVideoFromPhone(t *testing.T)       { hosts.RemoteDesktopVideoFromPhone(t) }
 func TestRemoteDesktopKeepsThePhoneOn(t *testing.T)      { hosts.RemoteDesktopKeepsThePhoneOn(t) }
 func TestRemoteDesktopPhoneClipboard(t *testing.T)       { hosts.RemoteDesktopPhoneClipboard(t) }

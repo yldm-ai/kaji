@@ -5232,6 +5232,8 @@ const (
 	textRemoteDesktopUnsupported
 	textRemoteDesktopOff
 	textRemoteDesktopNeedsGrant
+	textRemoteDesktopNotAllowed
+	textRemoteDesktopNotAllowedHint
 	textRemoteDesktopTypePlaceholder
 	textRemoteDesktopDot
 	textRemoteComputersChoose
@@ -10083,6 +10085,8 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopUnsupported",
 	"remoteDesktopOff",
 	"remoteDesktopNeedsGrant",
+	"remoteDesktopNotAllowed",
+	"remoteDesktopNotAllowedHint",
 	"remoteDesktopTypePlaceholder",
 	"remoteDesktopDot",
 	"remoteComputersChoose",
@@ -14932,6 +14936,8 @@ Kaji on this computer needs an update for remote control
 This computer cannot be controlled remotely
 Remote control is off on this computer
 The computer has not allowed screen recording or control yet
+This device may not control this computer
+To allow it, make this device an owner in the paired devices of the computer.
 Type text to send
 Being controlled remotely
 Choose a computer
@@ -19781,6 +19787,8 @@ Web UI の URL をコピー
 このコンピュータはリモート操作に対応していません
 このコンピュータのリモート操作はオフです
 このコンピュータは画面収録または操作をまだ許可していません
+このデバイスにはこのコンピュータの操作が許可されていません
+許可するには、コンピュータのペアリング済みデバイスでこのデバイスをオーナーにします。
 送信するテキストを入力
 リモート操作中
 コンピュータを選択
@@ -24630,6 +24638,8 @@ Logcat
 这台电脑不支持远程控制
 这台电脑没有开启远程控制
 这台电脑还没有允许屏幕录制或辅助功能
+此设备无权控制这台电脑
+如需允许，请在电脑的已配对设备中将此设备设为所有者。
 输入要发送的文字
 正在被远程控制
 选择电脑
@@ -88118,6 +88128,24 @@ func RemoteDesktopNeedsGrant(cx *core.Scope) string { return textFor(cx, textRem
 
 // RemoteDesktopNeedsGrant is the package's RemoteDesktopNeedsGrant in the language of msgs.
 func (msgs Messages) RemoteDesktopNeedsGrant() string { return msgs.text(textRemoteDesktopNeedsGrant) }
+
+// RemoteDesktopNotAllowed says "This device may not control this computer"
+// in the language the app shows under cx.
+func RemoteDesktopNotAllowed(cx *core.Scope) string { return textFor(cx, textRemoteDesktopNotAllowed) }
+
+// RemoteDesktopNotAllowed is the package's RemoteDesktopNotAllowed in the language of msgs.
+func (msgs Messages) RemoteDesktopNotAllowed() string { return msgs.text(textRemoteDesktopNotAllowed) }
+
+// RemoteDesktopNotAllowedHint says "To allow it, make this device an owner in the paired devices of the computer."
+// in the language the app shows under cx.
+func RemoteDesktopNotAllowedHint(cx *core.Scope) string {
+	return textFor(cx, textRemoteDesktopNotAllowedHint)
+}
+
+// RemoteDesktopNotAllowedHint is the package's RemoteDesktopNotAllowedHint in the language of msgs.
+func (msgs Messages) RemoteDesktopNotAllowedHint() string {
+	return msgs.text(textRemoteDesktopNotAllowedHint)
+}
 
 // RemoteDesktopScreenLabel says "Screen of {name}"
 // in the language the app shows under cx.

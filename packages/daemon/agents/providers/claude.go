@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/usage"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -150,7 +151,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 			continue
 		}
 		var ev map[string]any
-		if err := json.Unmarshal(line, &ev); err != nil {
+		if err := jsonv2.Unmarshal(line, &ev, jsonv2Compat); err != nil {
 			continue
 		}
 		if sid, _ := ev["session_id"].(string); sid != "" {
@@ -497,28 +498,66 @@ func readClaudeSessionMeta(path string) (cwd, title string, notTheirs bool) {
 		if lines++; lines > pastSessionHeadLines {
 			return cwd, title, false
 		}
-		var row struct {
-			claudeHistoryRow
-			Cwd         string `json:"cwd"`
-			Entrypoint  string `json:"entrypoint"`
-			CustomTitle string `json:"customTitle"`
-		}
-		if json.Unmarshal(line, &row) != nil {
+		if !gjson.ValidBytes(line) {
 			continue
 		}
-		if strings.HasPrefix(row.Entrypoint, "sdk-") {
+		root := gjson.ParseBytes(line)
+		if !root.IsObject() {
+			continue
+		}
+		var (
+			rowType, rowCwd, entrypoint, customTitle string
+			isMeta, isSidechain, isCompactSummary    bool
+			hasMsg                                   bool
+			msgContent                               gjson.Result
+		)
+		root.ForEach(func(k, v gjson.Result) bool {
+			switch k.Str {
+			case "entrypoint":
+				if v.Type == gjson.String {
+					entrypoint = v.Str
+				}
+			case "cwd":
+				if v.Type == gjson.String {
+					rowCwd = v.Str
+				}
+			case "type":
+				if v.Type == gjson.String {
+					rowType = v.Str
+				}
+			case "customTitle":
+				if v.Type == gjson.String {
+					customTitle = v.Str
+				}
+			case "isMeta":
+				isMeta = v.Type == gjson.True
+			case "isSidechain":
+				isSidechain = v.Type == gjson.True
+			case "isCompactSummary":
+				isCompactSummary = v.Type == gjson.True
+			case "message":
+				if v.IsObject() {
+					hasMsg = true
+					if title == "" {
+						msgContent = v.Get("content")
+					}
+				}
+			}
+			return true
+		})
+		if strings.HasPrefix(entrypoint, "sdk-") {
 			return "", "", true
 		}
-		if cwd == "" {
-			cwd = row.Cwd
+		if cwd == "" && rowCwd != "" {
+			cwd = strings.Clone(rowCwd)
 		}
-		said = said || row.Message != nil && (row.Type == "user" || row.Type == "assistant")
+		said = said || hasMsg && (rowType == "user" || rowType == "assistant")
 		switch {
 		case title != "":
-		case row.Type == "custom-title":
-			title = firstAsk(row.CustomTitle)
-		case row.Type == "user" && !row.IsMeta && !row.IsSidechain && !row.IsCompactSummary && row.Message != nil:
-			title = firstAsk(extractBlockTextRaw(row.Message.Content))
+		case rowType == "custom-title":
+			title = strings.Clone(firstAsk(customTitle))
+		case rowType == "user" && !isMeta && !isSidechain && !isCompactSummary && hasMsg:
+			title = strings.Clone(firstAsk(extractTextBlocksResult(msgContent, false)))
 		}
 		if said && cwd != "" && title != "" {
 			break
@@ -650,10 +689,10 @@ func stringifyToolContent(v any) string {
 		if content, ok := x["content"].([]any); ok {
 			return stringifyToolContent(content)
 		}
-		b, _ := json.Marshal(v)
+		b, _ := jsonv2.Marshal(v, jsonv2Compat)
 		return string(b)
 	default:
-		b, _ := json.Marshal(v)
+		b, _ := jsonv2.Marshal(v, jsonv2Compat)
 		return string(b)
 	}
 }
@@ -664,7 +703,7 @@ func writeTempMCPConfig(servers map[string]protocol.McpServerConfig) (string, er
 		return "", err
 	}
 	payload := map[string]any{"mcpServers": servers}
-	b, err := json.Marshal(payload)
+	b, err := jsonv2.Marshal(payload, jsonv2Compat)
 	if err != nil {
 		_ = f.Close()
 		_ = os.Remove(f.Name())

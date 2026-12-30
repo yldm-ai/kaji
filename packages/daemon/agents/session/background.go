@@ -400,7 +400,16 @@ func (r *sessionReporter) OnSubagent(ev providers.SubagentEvent) {
 }
 
 func (r *sessionReporter) StartAutonomousTurn() (context.Context, providers.EventSink, func(providers.TurnResult, error), bool) {
-	return r.m.startAutonomousTurn(r.sessionID, "turn-"+uuid.NewString()[:8])
+	ctx, sink, done, ok := r.m.startAutonomousTurn(r.sessionID, "turn-"+uuid.NewString()[:8])
+	if !ok {
+		return nil, nil, nil, false
+	}
+	// It runs in this daemon. One of a worker (ResumeAutonomousTurn) goes on without the daemon, and nobody says so.
+	over := sync.OnceFunc(r.m.beginRun())
+	return ctx, sink, func(res providers.TurnResult, err error) {
+		defer over()
+		done(res, err)
+	}, true
 }
 
 // ResumeAutonomousTurn implements providers.AutonomousTurnResumer.

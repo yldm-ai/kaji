@@ -99,6 +99,7 @@ type officeScene struct {
 	builtForOffice bool
 	// Twelve departments plus a possible visiting crew, reused sequentially by lighting and posing.
 	crewScratch    [13]Crew
+	crewPtrScratch [13]*Crew
 	feeds          map[string]*roomFeed
 	reportKeyValid bool
 	lastReportKey  reportSyncKey
@@ -118,6 +119,14 @@ type officeScene struct {
 	officePosed      bool
 	officePosedLevel int
 	officePosedUpper bool
+	modeApplied      bool
+	modeOffice       bool
+	// sightline cache avoids rescanning all cutWalls when camera and player are stationary.
+	sightValid       bool
+	sightControlRoom bool
+	sightFollow      bool
+	sightEye         vec
+	sightTarget      vec
 	// campus are the open-air backdrop, the old room sets and the campus lights, hidden in office mode.
 	campus []*scene3d.Node
 	// Cached direct node pointers for per-frame pose() and sceneMode().
@@ -671,8 +680,20 @@ func (w *world) sceneMode(f Floor) {
 	} else {
 		w.showCeiling(0)
 	}
-	for _, n := range s.office {
-		n.SetVisible(w.office)
+	if !s.modeApplied || s.modeOffice != w.office {
+		for _, n := range s.office {
+			n.SetVisible(w.office)
+		}
+		if w.office {
+			for _, n := range s.campus {
+				n.SetVisible(false)
+			}
+		}
+		s.modeApplied = true
+		s.modeOffice = w.office
+	} else if w.office && s.hall != nil && s.hall.Visible {
+		// pose() sets hall visible in office mode; restore its hidden state.
+		s.hall.SetVisible(false)
 	}
 	if !w.office {
 		// Campus districts keep exactly the state pose leaves them in; only the always-on backdrop and lights are restored.
@@ -687,9 +708,6 @@ func (w *world) sceneMode(f Floor) {
 		}
 		w.built.Environment.Ambient.Intensity = s.ambient
 		return
-	}
-	for _, n := range s.campus {
-		n.SetVisible(false)
 	}
 	var rawCrewByRoom [16]*Crew
 	if f.Crews != nil {
@@ -730,6 +748,7 @@ func (w *world) sceneMode(f Floor) {
 		}
 	}
 	if s.evening != f.Evening || s.upper != f.Upper || s.finish != f.Finish {
+		s.sightValid = false
 		s.finish = f.Finish
 		s.evening, s.upper = f.Evening, f.Upper
 		for _, p := range s.wood {
@@ -765,15 +784,15 @@ func (w *world) sceneMode(f Floor) {
 		}
 	}
 	floorPlan := w.storey()
-	crews := officeCrewsPlan(f, floorPlan, &s.crewScratch)
+	crews := officeCrewsPtrs(f, floorPlan, &s.crewScratch, &s.crewPtrScratch)
 	var crewByRoom [16]*Crew
 	var opsCrew *Crew
-	for i := range crews {
-		if idx := roomSlot(crews[i].Room); idx >= 0 && idx < len(crewByRoom) {
-			crewByRoom[idx] = &crews[i]
+	for _, c := range crews {
+		if idx := roomSlot(c.Room); idx >= 0 && idx < len(crewByRoom) {
+			crewByRoom[idx] = c
 		}
-		if crews[i].Room == "ops" {
-			opsCrew = &crews[i]
+		if c.Room == "ops" {
+			opsCrew = c
 		}
 	}
 	const movieRows = movieFrames / movieColumns
@@ -791,9 +810,9 @@ func (w *world) sceneMode(f Floor) {
 				crew = c
 			}
 		} else {
-			for i := range crews {
-				if crews[i].Room == group.room {
-					crew = &crews[i]
+			for _, c := range crews {
+				if c.Room == group.room {
+					crew = c
 					break
 				}
 			}
@@ -828,7 +847,7 @@ func (w *world) sceneMode(f Floor) {
 			}
 		}
 	}
-	s.pulseStrips(crews, w.elapsed)
+	s.pulseStripsPtrs(crews, w.elapsed)
 	for i, leaves := range s.liftLeaves {
 		s.liftDigits[i][0].SetVisible(!f.Upper)
 		s.liftDigits[i][1].SetVisible(f.Upper && f.Level < 2)
@@ -855,9 +874,9 @@ func (w *world) sceneMode(f Floor) {
 		for _, chair := range s.reserve {
 			r, _ := floorPlan.room(chair.room)
 			occupied := false
-			for i := range crews {
-				if crews[i].Room == chair.room {
-					occupied = crews[i].Names[chair.slot] != ""
+			for _, c := range crews {
+				if c.Room == chair.room {
+					occupied = c.Names[chair.slot] != ""
 					break
 				}
 			}
@@ -953,6 +972,14 @@ func aabbOverlap(a, b math3d.AABB) bool {
 
 // Fade only meshes crossing the camera-to-player segment. Never transform the wall or its artwork.
 func (s *officeScene) wallSightline(eye, player vec, follow bool) {
+	if s.sightValid && !s.sightControlRoom && s.sightFollow == follow && s.sightEye == eye && s.sightTarget == player {
+		return
+	}
+	s.sightValid = true
+	s.sightControlRoom = false
+	s.sightFollow = follow
+	s.sightEye = eye
+	s.sightTarget = player
 	target := player.Add(vec{Y: .85})
 	ray := math3d.Ray{Origin: eye, Dir: target.Sub(eye)}
 	segBox := math3d.AABB{
@@ -986,6 +1013,13 @@ func (s *officeScene) wallSightline(eye, player vec, follow bool) {
 
 // controlRoomWalls fades camera-facing perimeter facades and tall sightline walls so all 12 rooms remain readable in the tactical overview.
 func (s *officeScene) controlRoomWalls(eye, focus vec) {
+	if s.sightValid && s.sightControlRoom && s.sightEye == eye && s.sightTarget == focus {
+		return
+	}
+	s.sightValid = true
+	s.sightControlRoom = true
+	s.sightEye = eye
+	s.sightTarget = focus
 	target := focus.Add(vec{Y: .6})
 	ray := math3d.Ray{Origin: eye, Dir: target.Sub(eye)}
 	segBox := math3d.AABB{
@@ -1097,6 +1131,15 @@ func stripStylePtr(c *Crew, n int) (vec, float32, bool) {
 
 // pulseStrips pulses each active employee's desk strip colour-coded by live state. Idle strips retain the room's lighting.
 func (s *officeScene) pulseStrips(crews []Crew, t float32) {
+	var ptrs [13]*Crew
+	n := min(len(crews), len(ptrs))
+	for i := range n {
+		ptrs[i] = &crews[i]
+	}
+	s.pulseStripsPtrs(ptrs[:n], t)
+}
+
+func (s *officeScene) pulseStripsPtrs(crews []*Crew, t float32) {
 	// Precompute pulse envelopes lazily per frequency so 48 working desks share one sin() call instead of 48.
 	var kWork, kThink, kAttn, kErr, kCeleb float32
 	var hWork, hThink, hAttn, hErr, hCeleb bool
@@ -1107,8 +1150,7 @@ func (s *officeScene) pulseStrips(crews []Crew, t float32) {
 		}
 		return *cached
 	}
-	for ci := range crews {
-		c := &crews[ci]
+	for _, c := range crews {
 		var seats *[4][]roomPaint
 		var activeMask *uint8
 		if ri := roomSlot(c.Room); ri >= 0 && ri < len(s.stripsByIdx) {
@@ -1187,6 +1229,7 @@ func (s *officeScene) shadeRoomIdx(idx int, id string, dark bool) {
 		}
 		s.darkByIdx[idx] = dark
 		s.dark[id] = dark
+		s.sightValid = false
 		if m := s.stripActiveByIdx[idx]; m != nil {
 			*m = 0
 		}
@@ -1207,6 +1250,7 @@ func (s *officeScene) shadeRoomIdx(idx int, id string, dark bool) {
 		return
 	}
 	s.dark[id] = dark
+	s.sightValid = false
 	if s.stripActive != nil {
 		if m := s.stripActive[id]; m != nil {
 			*m = 0

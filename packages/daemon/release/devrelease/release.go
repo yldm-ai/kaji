@@ -30,6 +30,10 @@ import (
 type Store struct {
 	Root    string
 	Desktop bool
+	// Force bypasses non-urgent local build deferral under severe host pressure, active rollout builds, or running simulator tests.
+	Force bool
+	// Backpressure overrides the default local build deferral check when non-nil.
+	Backpressure func(context.Context) error
 }
 
 const (
@@ -355,6 +359,9 @@ func Resolve(ctx context.Context, directory, ref string) (string, string, error)
 
 // Pack builds a Git snapshot, so concurrent working tree changes cannot mix revisions.
 func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) {
+	if err := l.checkBackpressure(ctx); err != nil {
+		return "", err
+	}
 	repo, rev, err := Resolve(ctx, directory, ref)
 	if err != nil {
 		return "", err
@@ -367,6 +374,7 @@ func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) 
 		return "", err
 	}
 	defer os.RemoveAll(temp)
+	MarkNoIndex(temp)
 	src, out := filepath.Join(temp, "source"), filepath.Join(temp, "bin")
 	for _, p := range []string{src, out, filepath.Join(l.Root, "versions")} {
 		if err = os.MkdirAll(p, 0700); err != nil {
@@ -391,6 +399,7 @@ func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) 
 		return "", err
 	}
 	env := append(os.Environ(), "GOWORK="+filepath.Join(src, "go.work"), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
+	buildLimit := fmt.Sprintf("-p=%d", EffectiveBuildProcs(ctx, runtime.GOMAXPROCS(0), l.Root))
 	for _, target := range []struct {
 		pkg, name string
 		sum       *string
@@ -402,7 +411,7 @@ func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) 
 			const nsgo = " -X github.com/nsgo-dev/nsgo/core."
 			ld += nsgo + "appName=Kaji" + nsgo + "appID=dev.yldm.kaji" + nsgo + "appVersion=" + Version(m) + nsgo + "appURLSchemes=kaji,paseo"
 		}
-		if _, err = runIn(ctx, src, env, "go", "build", "-buildvcs=false", "-trimpath", "-ldflags", ld, "-o", path, target.pkg); err != nil {
+		if _, err = runIn(ctx, src, env, "go", "build", buildLimit, "-buildvcs=false", "-trimpath", "-ldflags", ld, "-o", path, target.pkg); err != nil {
 			return "", err
 		}
 		if target.name == "kaji-cli" {
@@ -419,6 +428,9 @@ func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) 
 
 // PackDaemon builds only the backend CLI/daemon (./apps/cli -> kaji-cli) from a Git snapshot without building the desktop UI.
 func (l Store) PackDaemon(ctx context.Context, directory, ref string) (string, error) {
+	if err := l.checkBackpressure(ctx); err != nil {
+		return "", err
+	}
 	repo, rev, err := Resolve(ctx, directory, ref)
 	if err != nil {
 		return "", err
@@ -431,6 +443,7 @@ func (l Store) PackDaemon(ctx context.Context, directory, ref string) (string, e
 		return "", err
 	}
 	defer os.RemoveAll(temp)
+	MarkNoIndex(temp)
 	src, out := filepath.Join(temp, "source"), filepath.Join(temp, "bin")
 	for _, p := range []string{src, out, filepath.Join(l.Root, "versions")} {
 		if err = os.MkdirAll(p, 0700); err != nil {
@@ -459,7 +472,8 @@ func (l Store) PackDaemon(ctx context.Context, directory, ref string) (string, e
 	}
 	path := Binary(out, "kaji-cli")
 	ld := "-s -w -X github.com/yldm-ai/kaji/packages/daemon/server.Version=" + Version(m) + " -X github.com/yldm-ai/kaji/packages/daemon/server.Commit=" + rev + " -X main.developmentRevision=" + rev
-	if _, err = runIn(ctx, src, env, "go", "build", "-buildvcs=false", "-trimpath", "-ldflags", ld, "-o", path, "./apps/cli"); err != nil {
+	buildLimit := fmt.Sprintf("-p=%d", EffectiveBuildProcs(ctx, runtime.GOMAXPROCS(0), l.Root))
+	if _, err = runIn(ctx, src, env, "go", "build", buildLimit, "-buildvcs=false", "-trimpath", "-ldflags", ld, "-o", path, "./apps/cli"); err != nil {
 		return "", err
 	}
 	if err = l.signForMac(path); err != nil {

@@ -80,6 +80,13 @@ func SessionHookState(a SessionSnapshot) string {
 	return HookStateDone
 }
 
+// isStandingBotSession reports whether a is a bot's long-lived home or group session.
+// Being idle with no messages yet is normal for a standing bot session and does not mean it waits for input.
+func isStandingBotSession(a SessionSnapshot) bool {
+	role := a.Labels["kaji.bot_role"]
+	return role == "home" || role == "group"
+}
+
 // waitsForInput reports whether a session without a turn or a failure is not done: someone has to write to it, resume it or decide something first. Nothing has asked the user a question, which is SessionNeedsInput.
 func waitsForInput(a SessionSnapshot) bool {
 	if a.MoveProposal != nil || a.SkillProposal != nil || len(a.RuleProposals) > 0 {
@@ -89,8 +96,10 @@ func waitsForInput(a SessionSnapshot) bool {
 		return false
 	}
 	switch {
-	case a.LastSequence == 0, len(a.QueuedMessages) > 0:
+	case len(a.QueuedMessages) > 0:
 		return true
+	case a.LastSequence == 0:
+		return !isStandingBotSession(a)
 	case a.LastError != "":
 		// The turn was cut off, as by a crash of the daemon.
 		return true

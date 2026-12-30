@@ -273,7 +273,11 @@ func (m *Manager) startCompactionLocked(la *liveSession, text, trigger string, s
 	}
 	m.broadcastUpdate(snap)
 	m.watchCompaction(la, snap.ID, turnID, row, time.Now())
-	go m.executeCompaction(ctx, la, turnID, row)
+	over := m.beginRun()
+	go func() {
+		defer over()
+		m.executeCompaction(ctx, la, turnID, row)
+	}()
 	return snap, nil
 }
 

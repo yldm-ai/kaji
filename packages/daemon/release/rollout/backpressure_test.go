@@ -1,0 +1,610 @@
+//go:build !js && !ios && !android
+
+package rollout
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/yldm-ai/kaji/packages/daemon/system/resources"
+)
+
+func TestRunnerSurfacesPlainWaitReasonAndSkipsPrepareUnderPressure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		f := &fixture{head: "c0", nodes: []Node{rolled()}, start: time.Now()}
+		r := f.runner(t, dir)
+		r.Poll, r.Quiet, r.Limit = 10*time.Second, 20*time.Second, time.Minute
+
+		var (
+			mu         sync.Mutex
+			roomErr    error
+			logged     []string
+			canPrepare = false
+		)
+		r.Room = func(context.Context, string) error {
+			mu.Lock()
+			defer mu.Unlock()
+			return roomErr
+		}
+		r.CanPrepare = func(context.Context) bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return canPrepare
+		}
+		r.Log = func(format string, args ...any) {
+			mu.Lock()
+			logged = append(logged, fmt.Sprintf(format, args...))
+			mu.Unlock()
+		}
+
+		watchWith(t, r, func() {
+			pause(time.Second)
+
+			mu.Lock()
+			roomErr = noRoomError{reason: "iOS simulator test (YldmKeyboardTestHost) is running"}
+			f.head = "c1"
+			mu.Unlock()
+			pause(time.Minute)
+
+			st := state(t, dir)
+			if st.Pending == nil || st.Pending.Commit != "c1" || !strings.Contains(st.Pending.WaitReason, "YldmKeyboardTestHost") {
+				t.Fatalf("pending = %+v, want WaitReason naming YldmKeyboardTestHost", st.Pending)
+			}
+
+			// Reason changes to CPU pressure: state and log update with the new plain reason.
+			mu.Lock()
+			roomErr = noRoomError{reason: "host CPU pressure is severe (load 45.0 on 10 cores)"}
+			mu.Unlock()
+			pause(30 * time.Second)
+
+			st = state(t, dir)
+			if st.Pending == nil || !strings.Contains(st.Pending.WaitReason, "CPU pressure is severe") {
+				t.Fatalf("pending = %+v, want updated WaitReason for CPU pressure", st.Pending)
+			}
+
+			// Pressure clears: build proceeds and WaitReason clears.
+			mu.Lock()
+			roomErr = nil
+			mu.Unlock()
+			pause(time.Minute)
+
+			st = state(t, dir)
+			if st.Pending != nil || st.Rollout == nil || st.Rollout.Commit != "c1" || st.Rollout.Phase != PhaseDone {
+				t.Fatalf("after clear: state = %+v", st)
+			}
+		})
+
+		mu.Lock()
+		allLogs := strings.Join(logged, "\n")
+		mu.Unlock()
+		if !strings.Contains(allLogs, "c1 waits: iOS simulator test (YldmKeyboardTestHost) is running") {
+			t.Errorf("missing simulator wait log:\n%s", allLogs)
+		}
+		if !strings.Contains(allLogs, "c1 waits: host CPU pressure is severe") {
+			t.Errorf("missing CPU wait log:\n%s", allLogs)
+		}
+		if !strings.Contains(allLogs, "c1 waits no longer") {
+			t.Errorf("missing recovery log:\n%s", allLogs)
+		}
+	})
+
+	// Speculative prepareNext does not build when CanPrepare returns false (host pressure warning/severe).
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		f := &fixture{head: "c0", start: time.Now()}
+		r := f.runner(t, dir)
+		r.Poll, r.Quiet, r.Limit = 10*time.Second, 20*time.Second, time.Minute
+		var canPrepare atomic.Bool
+		canPrepare.Store(false)
+		r.CanPrepare = func(context.Context) bool { return canPrepare.Load() }
+
+		rolling := make(chan struct{})
+		releaseRoll := make(chan struct{})
+		var once sync.Once
+		f.nodes = []Node{&slowNode{fakeNode: fakeNode{id: "a"}, roll: func() {
+			once.Do(func() {
+				close(rolling)
+				<-releaseRoll
+			})
+		}}}
+
+		watchWith(t, r, func() {
+			pause(time.Second)
+			f.head = "c1"
+			<-rolling
+			// Merge c2 while c1 is rolling and wait well past Quiet+Limit.
+			f.head = "c2"
+			pause(3 * time.Minute)
+			if len(f.builds) != 1 {
+				t.Fatalf("speculative build ran while CanPrepare=false: built %v", f.builds)
+			}
+			close(releaseRoll)
+			pause(time.Minute)
+			if len(f.builds) != 2 || f.builds[1] != "c2" {
+				t.Fatalf("expected c2 to build after roll ended, built %v", f.builds)
+			}
+		})
+	})
+}
+
+func TestSourceBackpressureBlocksSimulatorAndSevereHostPressure(t *testing.T) {
+	dir := t.TempDir()
+	okLoad := 2.0
+	warnLoad := 18.0
+	severeLoad := 45.0
+
+	var (
+		loadVal = okLoad
+		simMsg  = ""
+	)
+	s := Source{
+		Dir:     dir,
+		MinFree: 12e9,
+		free:    func(string) (int64, error) { return 50e9, nil },
+		hostState: func(context.Context) resources.HostState {
+			v := loadVal
+			return resources.HostState{Cores: 10, Load1: &v}
+		},
+		simRunning: func(context.Context) (string, bool) {
+			return simMsg, simMsg != ""
+		},
+	}
+
+	if err := s.Room(t.Context(), "abc12345"); err != nil {
+		t.Fatalf("healthy host blocked: %v", err)
+	}
+	if !s.CanPrepare(t.Context()) {
+		t.Fatal("healthy host should allow CanPrepare")
+	}
+	if got := s.effectiveProcs(t.Context(), 10); got != 10 {
+		t.Fatalf("idle effectiveProcs = %d, want 10", got)
+	}
+
+	// Warning load: still allowed to build, but capped parallelism and no speculative prepareNext.
+	loadVal = warnLoad
+	if err := s.Room(t.Context(), "abc12345"); err != nil {
+		t.Fatalf("warning load should not block main rollout: %v", err)
+	}
+	if s.CanPrepare(t.Context()) {
+		t.Fatal("warning load should disable speculative CanPrepare")
+	}
+	if got := s.effectiveProcs(t.Context(), 10); got > 3 {
+		t.Fatalf("warning load effectiveProcs = %d, want <= 3", got)
+	}
+
+	// Severe load: blocks with plain reason and leaves the least that a build gets done with.
+	loadVal = severeLoad
+	err := s.Room(t.Context(), "abc12345")
+	if !noRoom(err) || !strings.Contains(err.Error(), "CPU pressure is severe") {
+		t.Fatalf("severe load Room = %v, want noRoomError with CPU pressure reason", err)
+	}
+	if got := s.effectiveProcs(t.Context(), 10); got != 2 {
+		t.Fatalf("severe load effectiveProcs = %d, want 2", got)
+	}
+
+	// Simulator test running: blocks even when CPU load is healthy.
+	loadVal = okLoad
+	simMsg = "iOS simulator test (YldmKeyboardTestHost) is running"
+	err = s.Room(t.Context(), "abc12345")
+	if !noRoom(err) || !strings.Contains(err.Error(), "YldmKeyboardTestHost") {
+		t.Fatalf("simulator running Room = %v, want noRoomError naming YldmKeyboardTestHost", err)
+	}
+	if s.CanPrepare(t.Context()) {
+		t.Fatal("running simulator test should disable CanPrepare")
+	}
+}
+
+// A host that is never idle would hold the releases back for good. Builds give way to it for busyWait together, however many commits are merged meanwhile.
+func TestABusyHostHoldsBuildsBackOnlySoLong(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		var (
+			mu     sync.Mutex
+			load   = 361.0
+			free   = int64(50e9)
+			sim    string
+			logged []string
+		)
+		set := func(change func()) {
+			mu.Lock()
+			defer mu.Unlock()
+			change()
+		}
+		note := func(format string, args ...any) {
+			set(func() { logged = append(logged, fmt.Sprintf(format, args...)) })
+		}
+		s := Source{Dir: dir, MinFree: 12e9, Log: note,
+			free: func(string) (int64, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				return free, nil
+			},
+			hostState: func(context.Context) resources.HostState {
+				mu.Lock()
+				defer mu.Unlock()
+				load++ // no two looks find the same load
+				v := load
+				return resources.HostState{Cores: 10, Load1: &v}
+			},
+			simRunning: func(context.Context) (string, bool) {
+				mu.Lock()
+				defer mu.Unlock()
+				return sim, sim != ""
+			},
+		}
+		f := &fixture{head: "c0", nodes: []Node{rolled()}, start: time.Now()}
+		watch := func(fn func()) {
+			r := f.runner(t, dir)
+			r.Quiet, r.Limit, r.Log, r.Room, r.CanPrepare = 0, 0, note, s.Room, s.CanPrepare
+			build := r.Build
+			r.Build = func(ctx context.Context, commit string) (Build, error) {
+				if !slices.Contains(f.builds, commit) {
+					if err := s.waitToBuild(ctx, commit); err != nil {
+						return Build{}, err
+					}
+				}
+				return build(ctx, commit)
+			}
+			watchWith(t, r, fn)
+		}
+		merge := func(commit string, d time.Duration) {
+			handoff.Lock()
+			f.head = commit
+			handoff.Unlock()
+			pause(d)
+		}
+		built := func(when, want string) {
+			t.Helper()
+			if got := fmt.Sprint(f.builds); got != want {
+				mu.Lock()
+				defer mu.Unlock()
+				t.Fatalf("%s: built %s, want %s, logged %s", when, got, want, strings.Join(logged, "\n"))
+			}
+		}
+
+		// Each merge comes before the last one waited long enough by itself, and the watch starts again in between.
+		watch(func() {
+			pause(time.Second)
+			merge("c1", 4*time.Minute)
+			merge("c2", 4*time.Minute)
+			built("after 8 minutes", "[]")
+			if st := state(t, dir); st.Pending == nil || st.Pending.Commit != "c2" || !strings.Contains(st.Pending.WaitReason, "CPU pressure is severe") {
+				t.Fatalf("pending %+v", st.Pending)
+			}
+		})
+		watch(func() {
+			merge("c3", time.Minute)
+			built("after 9 minutes", "[]")
+			pause(2 * time.Minute)
+			built("after 11 minutes", "[c3]")
+		})
+		set(func() {
+			text := strings.Join(logged, "\n")
+			if strings.Count(text, " waits: host CPU pressure is severe") != 2 || !strings.Contains(text, "c3 is built although the host is busy: builds waited 10m") {
+				t.Fatalf("logged %s", text)
+			}
+			logged = nil
+		})
+
+		watch(func() {
+			// The next build gives way anew. A disk that is full holds it back for as long as it takes.
+			merge("c4", 8*time.Minute)
+			built("c4 after 8 minutes", "[c3]")
+			set(func() { free = 5e9 })
+			pause(time.Hour)
+			built("with a full disk", "[c3]")
+			set(func() { free = 50e9 })
+			pause(time.Minute)
+			built("once the disk has room", "[c3 c4]")
+
+			// Tests in a simulator that never end hold a build back as long as a busy processor does.
+			set(func() { load, sim = -1e6, "iOS simulator test (YldmKeyboardTestHost) is running" })
+			merge("c5", 9*time.Minute)
+			built("c5 after 9 minutes", "[c3 c4]")
+			pause(2 * time.Minute)
+			built("c5 after 11 minutes", "[c3 c4 c5]")
+
+			// An idle host ends the wait, and the next one begins anew.
+			merge("c6", 5*time.Minute)
+			set(func() { sim = "" })
+			pause(time.Minute)
+			built("on an idle host", "[c3 c4 c5 c6]")
+			set(func() { sim = "xcodebuild is running" })
+			merge("c7", 9*time.Minute)
+			built("c7 after 9 minutes", "[c3 c4 c5 c6]")
+		})
+	})
+}
+
+// The tests of a check keep the host busy themselves, so a check that began does not wait for that.
+func TestACheckDoesNotWaitForABusyHost(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		load := 400.0
+		s := Source{Dir: t.TempDir(), MinFree: 12e9,
+			free:       func(string) (int64, error) { return 50e9, nil },
+			hostState:  func(context.Context) resources.HostState { return resources.HostState{Cores: 10, Load1: &load} },
+			simRunning: func(context.Context) (string, bool) { return "xcodebuild is running", true },
+		}
+		began := time.Now()
+		if err := errors.Join(s.waitToCheck(t.Context(), "abc", t.TempDir()), s.waitForSpace(t.Context(), "abc")); err != nil || time.Since(began) != 0 {
+			t.Fatalf("%v after %s", err, time.Since(began))
+		}
+	})
+}
+
+func TestCheckReusesPersistentCheckoutAcrossCommits(t *testing.T) {
+	origin, run := newOrigin(t)
+	write := func(name, content string) string {
+		t.Helper()
+		p := filepath.Join(origin, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, []byte(content), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+		run("add", ".")
+		run("commit", "--quiet", "-m", name)
+		return run("rev-parse", "HEAD")
+	}
+	write("go.work", "go 1.27\n\nuse (\n\t./apps/cli\n\t./apps/kaji\n\t./packages/daemon\n)\n")
+	write("packages/daemon/go.mod", "module github.com/yldm-ai/kaji/packages/daemon\n\ngo 1.27\n")
+	c1 := write("packages/daemon/sample/sample_test.go", "package sample\n\nimport \"testing\"\n\nfunc TestOK(t *testing.T) {}\n")
+
+	s := Source{URL: origin, Branch: "main", Dir: filepath.Join(t.TempDir(), "rollouts")}
+	if _, err := s.Head(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Fetch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Check(t.Context(), c1); err != nil {
+		t.Fatalf("first check: %v", err)
+	}
+	workGit := filepath.Join(s.Dir, "check-work", "source", ".git")
+	info1, err := os.Stat(workGit)
+	if err != nil {
+		t.Fatalf("expected persistent check-work/source checkout: %v", err)
+	}
+
+	// Second commit reuses the same check-work/source checkout (same .git directory).
+	c2 := write("packages/daemon/sample/sample_test.go", "package sample\n\nimport \"testing\"\n\nfunc TestOK(t *testing.T) { t.Log(\"v2\") }\n")
+	if err := s.Fetch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Check(t.Context(), c2); err != nil {
+		t.Fatalf("second check: %v", err)
+	}
+	info2, err := os.Stat(workGit)
+	if err != nil {
+		t.Fatalf("persistent checkout missing after second check: %v", err)
+	}
+	if !os.SameFile(info1, info2) {
+		t.Fatalf("expected second check to reuse persistent check-work/source .git dir")
+	}
+
+	// Verify temporary .check-* dirs were still cleaned up.
+	if left, _ := filepath.Glob(filepath.Join(s.Dir, ".check-*")); len(left) != 0 {
+		t.Fatalf("ephemeral .check-* left behind: %v", left)
+	}
+}
+
+func TestRunnerRetriesLoadSensitiveBuildFailureWithBackoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir, node := t.TempDir(), rolled()
+		f := &fixture{head: "c0", nodes: []Node{node}, start: time.Now()}
+		r := f.runner(t, dir)
+		r.Poll, r.Quiet, r.Limit, r.Retry = 10*time.Second, 20*time.Second, time.Minute, time.Minute
+
+		var (
+			mu       sync.Mutex
+			attempts int
+			failFor  = 2
+			logged   []string
+		)
+		build := r.Build
+		r.Build = func(ctx context.Context, commit string) (Build, error) {
+			mu.Lock()
+			attempts++
+			n := attempts
+			limit := failFor
+			mu.Unlock()
+			if n <= limit {
+				return Build{}, fmt.Errorf("check the commit: %w", retryableBuildError{
+					reason:        "check github.com/yldm-ai/kaji/apps/cli failed under host pressure (host CPU pressure is severe (load 34.0 on 10 cores)): TestCLIRunOnTheLeastLoadedHost",
+					cause:         errors.New("go test github.com/yldm-ai/kaji/apps/cli: --- FAIL: TestCLIRunOnTheLeastLoadedHost"),
+					loadSensitive: true,
+				})
+			}
+			return build(ctx, commit)
+		}
+		r.Log = func(format string, args ...any) {
+			mu.Lock()
+			logged = append(logged, fmt.Sprintf(format, args...))
+			mu.Unlock()
+		}
+
+		watchWith(t, r, func() {
+			pause(time.Second)
+			f.head = "c1"
+			// First attempt fails after Quiet (20s), schedules retry 1 in 1m.
+			pause(35 * time.Second)
+
+			st := state(t, dir)
+			if st.Rollout == nil || st.Rollout.Phase != PhaseWaiting {
+				t.Fatalf("after 1st load-sensitive failure: rollout = %+v, want PhaseWaiting", st.Rollout)
+			}
+			if st.Pending == nil || st.Pending.Commit != "c1" || st.Pending.Retries != 1 || st.Pending.RetryAt == nil {
+				t.Fatalf("after 1st failure: pending = %+v, want retries=1 with RetryAt", st.Pending)
+			}
+			if !strings.Contains(st.Pending.WaitReason, "TestCLIRunOnTheLeastLoadedHost") || !strings.Contains(st.Pending.WaitReason, "retry 1 in 1m") {
+				t.Fatalf("WaitReason = %q, want exact test name and retry backoff", st.Pending.WaitReason)
+			}
+
+			// During 1m backoff, no retry runs yet.
+			pause(30 * time.Second)
+			mu.Lock()
+			gotAttempts := attempts
+			mu.Unlock()
+			if gotAttempts != 1 {
+				t.Fatalf("retried too early during 1m backoff: attempts = %d", gotAttempts)
+			}
+
+			// After 1m backoff passes, 2nd attempt runs and fails, scheduling retry 2 in 2m.
+			pause(45 * time.Second)
+			st = state(t, dir)
+			if st.Pending == nil || st.Pending.Retries != 2 || !strings.Contains(st.Pending.WaitReason, "retry 2 in 2m") {
+				t.Fatalf("after 2nd failure: pending = %+v, want retries=2 with 2m backoff", st.Pending)
+			}
+
+			// After 2m backoff passes, 3rd attempt succeeds and completes rollout without needing another merge!
+			pause(2*time.Minute + 20*time.Second)
+			st = state(t, dir)
+			if st.Pending != nil || st.Rollout == nil || st.Rollout.Commit != "c1" || st.Rollout.Phase != PhaseDone {
+				t.Fatalf("after 3rd attempt recovery: state = %+v", st)
+			}
+		})
+
+		mu.Lock()
+		allLogs := strings.Join(logged, "\n")
+		mu.Unlock()
+		if !strings.Contains(allLogs, "failed transiently and will retry in 1m") || !strings.Contains(allLogs, "failed transiently and will retry in 2m") {
+			t.Errorf("missing backoff retry logs:\n%s", allLogs)
+		}
+	})
+
+	// A newer merge arriving during retry backoff coalesces cleanly and resets backoff.
+	synctest.Test(t, func(t *testing.T) {
+		dir, node := t.TempDir(), rolled()
+		f := &fixture{head: "c0", nodes: []Node{node}, start: time.Now()}
+		r := f.runner(t, dir)
+		r.Poll, r.Quiet, r.Limit, r.Retry = 10*time.Second, 20*time.Second, time.Minute, 5*time.Minute
+		build := r.Build
+		r.Build = func(ctx context.Context, commit string) (Build, error) {
+			if commit == "c1" {
+				return Build{}, retryableBuildError{
+					reason:        "check apps/cli failed under host pressure",
+					cause:         errors.New("go test apps/cli: timed out"),
+					loadSensitive: true,
+				}
+			}
+			return build(ctx, commit)
+		}
+		watchWith(t, r, func() {
+			pause(time.Second)
+			f.head = "c1"
+			pause(35 * time.Second)
+			st := state(t, dir)
+			if st.Pending == nil || st.Pending.Retries != 1 || st.Pending.RetryAt == nil {
+				t.Fatalf("expected c1 in backoff: %+v", st.Pending)
+			}
+			// Newer commit c2 arrives during the 5m backoff: resets retry backoff and rolls out after Quiet (20s).
+			f.head = "c2"
+			pause(45 * time.Second)
+			st = state(t, dir)
+			if st.Pending != nil || st.Rollout == nil || st.Rollout.Commit != "c2" || st.Rollout.Phase != PhaseDone {
+				t.Fatalf("expected newer commit c2 to coalesce and succeed: %+v", st)
+			}
+		})
+	})
+
+	// Bounded non-load-sensitive check failure retries up to maxRetries then marks PhaseFailed.
+	synctest.Test(t, func(t *testing.T) {
+		dir, node := t.TempDir(), rolled()
+		f := &fixture{head: "c0", nodes: []Node{node}, start: time.Now()}
+		r := f.runner(t, dir)
+		r.Poll, r.Quiet, r.Limit, r.Retry = 10*time.Second, 20*time.Second, time.Minute, 30*time.Second
+		var attempts atomic.Int32
+		r.Build = func(context.Context, string) (Build, error) {
+			attempts.Add(1)
+			return Build{}, retryableBuildError{
+				reason:     "check pkg/x failed: TestBroken",
+				cause:      errors.New("go test pkg/x: FAIL TestBroken"),
+				maxRetries: 2,
+			}
+		}
+		watchWith(t, r, func() {
+			pause(time.Second)
+			f.head = "c1"
+			// Attempt 1 -> 30s backoff -> attempt 2 -> 1m backoff -> attempt 3 -> PhaseFailed.
+			pause(3 * time.Minute)
+			st := state(t, dir)
+			if got := attempts.Load(); got != 3 {
+				t.Fatalf("attempts = %d, want 3 (1 initial + 2 retries)", got)
+			}
+			if st.Pending != nil || st.Rollout == nil || st.Rollout.Phase != PhaseFailed {
+				t.Fatalf("after exhausting bounded retries: state = %+v", st)
+			}
+		})
+	})
+}
+
+func TestCheckUnderHostPressureBacksOffAndReturnsRetryableError(t *testing.T) {
+	oldBackoff, oldSettle := checkRetryBackoff, checkRetrySettleWait
+	checkRetryBackoff, checkRetrySettleWait = 10*time.Millisecond, 30*time.Millisecond
+	t.Cleanup(func() { checkRetryBackoff, checkRetrySettleWait = oldBackoff, oldSettle })
+
+	origin, run := newOrigin(t)
+	write := func(name, content string) string {
+		t.Helper()
+		p := filepath.Join(origin, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, []byte(content), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+		run("add", ".")
+		run("commit", "--quiet", "-m", name)
+		return run("rev-parse", "HEAD")
+	}
+	write("go.work", "go 1.27\n\nuse (\n\t./apps/cli\n\t./apps/kaji\n\t./packages/daemon\n)\n")
+	write("packages/daemon/go.mod", "module github.com/yldm-ai/kaji/packages/daemon\n\ngo 1.27\n")
+	commit := write("packages/daemon/flaky/flaky_test.go", "package flaky\n\nimport \"testing\"\n\nfunc TestAlwaysFails(t *testing.T) { t.Fatal(\"boom under load\") }\n")
+
+	warnLoad := 16.0
+	var logged []string
+	var logMu sync.Mutex
+	s := Source{
+		URL:    origin,
+		Branch: "main",
+		Dir:    filepath.Join(t.TempDir(), "rollouts"),
+		hostState: func(context.Context) resources.HostState {
+			v := warnLoad
+			return resources.HostState{Cores: 10, Load1: &v}
+		},
+		Log: func(format string, args ...any) {
+			logMu.Lock()
+			logged = append(logged, fmt.Sprintf(format, args...))
+			logMu.Unlock()
+		},
+	}
+	if _, err := s.Head(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Fetch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	err := s.Check(t.Context(), commit)
+	if err == nil {
+		t.Fatal("expected check error")
+	}
+	rerr, ok := asRetryableBuild(err)
+	if !ok || !rerr.loadSensitive || rerr.maxRetries != 0 {
+		t.Fatalf("expected loadSensitive retryableBuildError, got ok=%v rerr=%+v err=%v", ok, rerr, err)
+	}
+	if !strings.Contains(rerr.summary(), "host pressure") || !strings.Contains(rerr.summary(), "packages/daemon/flaky") {
+		t.Fatalf("unexpected retryable summary: %q", rerr.summary())
+	}
+	logMu.Lock()
+	allLogs := strings.Join(logged, "\n")
+	logMu.Unlock()
+	if !strings.Contains(allLogs, "waits before retrying failed checks") {
+		t.Errorf("expected pressure settle backoff log, got:\n%s", allLogs)
+	}
+}

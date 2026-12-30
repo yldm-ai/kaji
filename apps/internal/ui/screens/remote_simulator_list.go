@@ -16,7 +16,7 @@ import (
 // remoteOffersSimulators reports whether the view lists the host's simulators in place of a screen: when they were asked for, and on a computer that has no screen of its own.
 func remoteOffersSimulators(rd *state.RemoteDesktopState) bool {
 	s := st(rd)
-	return s != nil && s.Enabled && len(rd.Simulators.List.Get()) > 0 && (rd.SimulatorsPage.Get() || !s.Supported)
+	return !rd.Refused() && s != nil && s.Enabled && len(rd.Simulators.List.Get()) > 0 && (rd.SimulatorsPage.Get() || !s.Supported)
 }
 
 // remoteSimulatorList is the host's simulators by name. A press shows one, starting it first.

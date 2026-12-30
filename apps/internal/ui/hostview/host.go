@@ -53,7 +53,7 @@ func Address(app *state.AppState, h state.HostEntry) string {
 	if h.Transport == state.HostTransportAnyTLS {
 		return h.Address()
 	}
-	if hostPort, _, ok := state.URLHost(h.URL); ok {
+	if hostPort, _, ok := state.URLHost(cmp.Or(h.URL, app.LinkedURL(h))); ok {
 		return hostPort
 	}
 	return ""

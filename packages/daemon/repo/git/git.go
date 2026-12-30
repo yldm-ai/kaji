@@ -1601,7 +1601,7 @@ func (s *Service) FinishWorktreeRemoval(ctx context.Context, repoRoot, worktreeD
 	if err := os.Remove(worktreeDir); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return &PartialRemovalError{Err: err}
 	}
-	return s.PruneWorktrees(ctx, repoRoot)
+	return s.ForgetWorktree(ctx, repoRoot, worktreeDir)
 }
 
 // refuseLosingWork fails when worktreeDir, whose removal was cut short, has changed or new files. A tracked file that is missing went with the removal, which git begins only once it has found no such files; a .gitignore may be gone too then, so new files say nothing any more.

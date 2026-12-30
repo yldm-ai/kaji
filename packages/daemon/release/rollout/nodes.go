@@ -52,13 +52,17 @@ type NodeOptions struct {
 
 // Nodes returns the local daemon, which proves a build first, and then a node for each saved host.
 func Nodes(hosts []protocol.ConnectedHost, o NodeOptions) []Node {
+	var published PublishedLinker
 	if _, ok := o.Target.(Promoter); ok {
+		if pl, ok := o.Target.(PublishedLinker); ok {
+			published = pl
+		}
 		o.Target = nil
 	}
 	nodes := make([]Node, 1, len(hosts)+1)
 	nodes[0] = localNode{o}
 	for _, h := range hosts {
-		n := sshNode{host: h, opts: o}
+		n := sshNode{host: h, opts: o, published: published}
 		switch {
 		case h.Disabled:
 			n.skip = turnedOff
@@ -95,9 +99,10 @@ func (n localNode) Roll(ctx context.Context, b Build, retry, watch bool) Result 
 }
 
 type sshNode struct {
-	host   protocol.ConnectedHost
-	target sshtunnel.Target
-	opts   NodeOptions
+	host      protocol.ConnectedHost
+	target    sshtunnel.Target
+	opts      NodeOptions
+	published PublishedLinker
 	// skip says why the node takes no builds.
 	skip string
 }
@@ -140,10 +145,29 @@ func (n sshNode) Roll(ctx context.Context, b Build, retry, watch bool) Result {
 		args = append(args, "--watch")
 	}
 	var link sshtunnel.Link
+	opportunisticLink := false
 	if n.opts.Target != nil {
 		link = func(ctx context.Context) (string, error) { return n.opts.Target.Link(ctx, b, platform) }
+	} else if n.published != nil {
+		opportunisticLink = true
+		link = func(ctx context.Context) (string, error) {
+			url, err := n.published.PublishedLink(ctx, b, platform)
+			if err != nil {
+				// Never block SSH delivery on a transient GitHub API error.
+				return "", nil
+			}
+			return url, nil
+		}
 	}
-	out, err := sshtunnel.RunDelivered(ctx, n.target, sshtunnel.LocalBinary{Path: bin.Path, Platform: probe.Platform, Version: b.Version, SHA256: bin.SHA256, Size: bin.Size}, probe.Home, b.name(platform), link, args...)
+	localBin := sshtunnel.LocalBinary{Path: bin.Path, Platform: probe.Platform, Version: b.Version, SHA256: bin.SHA256, Size: bin.Size}
+	out, err := sshtunnel.RunDelivered(ctx, n.target, localBin, probe.Home, b.name(platform), link, args...)
+	if err != nil && opportunisticLink {
+		// If the host cannot reach the published release URL (for example no outbound internet), fall back to resumable SSH delivery.
+		var be *sshtunnel.BootstrapError
+		if errors.As(err, &be) && be.Code == sshtunnel.ErrDownloadFailed {
+			out, err = sshtunnel.RunDelivered(ctx, n.target, localBin, probe.Home, b.name(platform), nil, args...)
+		}
+	}
 	if err != nil {
 		return undelivered(err)
 	}
@@ -151,7 +175,28 @@ func (n sshNode) Roll(ctx context.Context, b Build, retry, watch bool) Result {
 	if err != nil {
 		return Result{Outcome: Failed, Version: probe.DaemonVersion, Detail: err.Error()}
 	}
+	if transfer := deliveryProgress(out); transfer != "" {
+		if res.Detail != "" {
+			res.Detail += "; "
+		}
+		res.Detail += transfer
+	}
 	return res
+}
+
+// deliveryProgress keeps the path chosen by deliver.sh visible in rollout
+// status. It deliberately returns only the final plain status line, never a
+// signed URL or downloader diagnostics.
+func deliveryProgress(out string) string {
+	const prefix = "PROGRESS "
+	var status string
+	for line := range strings.Lines(out) {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, prefix) {
+			status = strings.TrimPrefix(line, prefix)
+		}
+	}
+	return status
 }
 
 // undelivered is the result for a node that could not be told to roll, or whose answer got lost. The daemon there is healthy or being brought back by its service manager, and the next try finds out which version runs.

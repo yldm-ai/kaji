@@ -216,11 +216,131 @@ func TestTurnStoppedWhileTheDaemonClosesIsNotContinued(t *testing.T) {
 	}
 }
 
+// leavingProvider returns from its turn as one does whose worker the closing daemon let go of.
+type leavingProvider struct {
+	recordingProvider
+	started, release chan struct{}
+}
+
+func (p *leavingProvider) RunTurn(context.Context, providers.TurnRequest, providers.EventSink) (providers.TurnResult, error) {
+	close(p.started)
+	<-p.release
+	return providers.TurnResult{}, providers.ErrTurnDetached
+}
+
+// The next daemon goes on with a turn that was left, unless the user stopped it before the close.
+func TestLeftTurnIsOnlyContinuedWhenNobodyStoppedIt(t *testing.T) {
+	for _, stopped := range []bool{false, true} {
+		alpha := &leavingProvider{recordingProvider{id: "alpha"}, make(chan struct{}), make(chan struct{})}
+		mgr, st := newRewindTestManager(t, alpha)
+		ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "alpha"}, Prompt: "one"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-alpha.started
+		if stopped {
+			if err := mgr.Abort(ag.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		mgr.HoldTurnsForClose()
+		mgr.CaptureRunningForRestart()
+		mgr.CutTurnsForClose()
+		close(alpha.release)
+		mgr.WaitForCutTurns()
+		reg := providers.NewRegistry(protocol.DaemonConfig{})
+		reg.Register(&recordingProvider{id: "alpha"})
+		next, err := NewManager(st, reg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := 1
+		if stopped {
+			want = 0
+		}
+		if n := next.ResumeRecoveredSessions(""); n != want {
+			t.Fatalf("stopped %v: %d sessions go on, want %d", stopped, n, want)
+		}
+		waitFor(t, "the session to be idle", func() bool { s, _ := next.Get(ag.ID); return s.Status == protocol.SessionStatusIdle })
+	}
+}
+
 // A session that was to go on after a restart and cannot is over for whoever waits for it.
 func TestWorkThatCannotGoOnAfterARestartIsOver(t *testing.T) {
 	mgr, id := interruptTurn(t, protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, ID: "msg-1", TurnID: "turn-1", Text: "half"})
 	mgr.releaseContinuations(map[string]error{id: errors.New("no room")})
 	if _, err := mgr.WaitForWork(t.Context(), id); err == nil || !strings.Contains(err.Error(), "no room") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// A turn in a worker goes on without the daemon, so nobody says that it ended here. One that runs in the daemon is waited for.
+func TestClosingDaemonDoesNotWaitForTurnsOfWorkers(t *testing.T) {
+	mgr := newOpsTestManager(t)
+	begin := func(start func(*sessionReporter) (context.Context, providers.EventSink, func(providers.TurnResult, error), bool)) (context.Context, func(providers.TurnResult, error)) {
+		t.Helper()
+		ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, _, done, ok := start(&sessionReporter{m: mgr, sessionID: ag.ID, provider: "demo"})
+		if !ok {
+			t.Fatal("the turn did not start")
+		}
+		return ctx, done
+	}
+	worker, _ := begin(func(r *sessionReporter) (context.Context, providers.EventSink, func(providers.TurnResult, error), bool) {
+		return r.ResumeAutonomousTurn("turn-worker")
+	})
+	if n := mgr.running.Load(); n != 0 {
+		t.Fatalf("%d turns are waited for beside the one of the worker", n)
+	}
+	_, done := begin((*sessionReporter).StartAutonomousTurn)
+	if n := mgr.running.Load(); n != 1 {
+		t.Fatalf("%d turns are waited for, want the one in the daemon", n)
+	}
+	mgr.HoldTurnsForClose()
+	mgr.CaptureRunningForRestart()
+	mgr.CutTurnsForClose()
+	if worker.Err() != nil {
+		t.Fatal("the turn of the worker was stopped")
+	}
+	done(providers.TurnResult{}, errors.New("signal: killed"))
+	if n := mgr.running.Load(); n != 0 {
+		t.Fatalf("%d turns are waited for after the end", n)
+	}
+}
+
+// slowHooks holds a turn before its agent gets the prompt.
+type slowHooks struct {
+	fakeHooks
+	reached, release chan struct{}
+	stopped          error
+}
+
+func (h *slowHooks) BeforeTurn(ctx context.Context, _ protocol.SessionSnapshot, _ string, prompt TurnPrompt) TurnPromptResult {
+	close(h.reached)
+	<-h.release
+	h.stopped = ctx.Err()
+	return TurnPromptResult{Text: prompt.Text}
+}
+
+// The next daemon sends the prompt of a turn that had not begun once more, unless this one says that the turn ended.
+func TestClosingDaemonLeavesATurnThatHasNotBegun(t *testing.T) {
+	alpha := &recordingProvider{id: "alpha"}
+	mgr, _ := newRewindTestManager(t, alpha)
+	h := &slowHooks{reached: make(chan struct{}), release: make(chan struct{})}
+	mgr.SetLifecycleHooks(h)
+	if _, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "alpha"}, Prompt: "one"}); err != nil {
+		t.Fatal(err)
+	}
+	<-h.reached
+	mgr.HoldTurnsForClose()
+	mgr.CaptureRunningForRestart()
+	mgr.CutTurnsForClose()
+	close(h.release)
+	mgr.WaitForCutTurns()
+	if h.stopped != nil {
+		t.Fatalf("the turn was stopped before its agent had the prompt: %v", h.stopped)
 	}
 }

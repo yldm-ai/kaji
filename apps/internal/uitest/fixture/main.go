@@ -26,7 +26,13 @@ func Main(m *testing.M) {
 	// Metadata generation (workspace and session naming, diff file order, commit drafts) would otherwise pick a coding agent CLI installed on this machine in Automatic mode. Tests that exercise it configure a fake provider as a Manual list.
 	_ = os.Setenv("KAJI_METADATA_GENERATION", "manual")
 	nsgotest.MainFunc(func() int {
-		remove, err := ownHome()
+		remove, err := ownTemp()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "a temporary directory for the tests:", err)
+			return 1
+		}
+		defer remove()
+		remove, err = ownHome()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "a home for the tests:", err)
 			return 1
@@ -61,6 +67,14 @@ func standInAgents() (remove func(), err error) {
 		return func() {}, nil
 	}
 	return daemontest.StandInAgents()
+}
+
+// ownTemp gives the tests a temporary directory of their own, where the demo projects that they make go with it. An app on a phone has one that is only its own.
+func ownTemp() (remove func(), err error) {
+	if runtime.GOOS == "ios" || runtime.GOOS == "android" {
+		return func() {}, nil
+	}
+	return daemontest.OwnTemp()
 }
 
 // ownHome gives the tests a home folder of their own, and remove takes it away. Their daemons would otherwise list the agent sessions, skills and settings of whoever runs them, which change results and show in pictures. A test that needs something in the home sets one itself. A phone has no user's home.

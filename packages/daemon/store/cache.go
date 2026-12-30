@@ -3630,6 +3630,12 @@ type preparedStmts struct {
 	upsertProfile               *sql.Stmt
 	deleteProfile               *sql.Stmt
 	upsertPluginSettings        *sql.Stmt
+	upsertReviewRun             *sql.Stmt
+	upsertRestack               *sql.Stmt
+	upsertSessionMove           *sql.Stmt
+	upsertSessionImport         *sql.Stmt
+	upsertMirror                *sql.Stmt
+	upsertParkedSession         *sql.Stmt
 
 	// Reader statements (on s.roDB(), safe for concurrent use)
 	getProject              *sql.Stmt
@@ -3726,6 +3732,16 @@ type preparedStmts struct {
 	getPluginSettings       *sql.Stmt
 	listFleetMembers        *sql.Stmt
 	listConnectedHosts      *sql.Stmt
+	getReviewRunByID        *sql.Stmt
+	getReviewRunByReviewer  *sql.Stmt
+	getRestack              *sql.Stmt
+	listPendingRestacks     *sql.Stmt
+	listSessionMoves        *sql.Stmt
+	getSessionImport        *sql.Stmt
+	getStoreMeta            *sql.Stmt
+	getScheduleRun          *sql.Stmt
+	listMirrors             *sql.Stmt
+	listPromptUses          *sql.Stmt
 }
 
 func (s *Store) prepareHotStmts() error {
@@ -3818,6 +3834,12 @@ func (s *Store) prepareHotStmts() error {
 	prep(w, &ps.upsertProfile, `INSERT INTO session_profiles(id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.deleteProfile, `DELETE FROM session_profiles WHERE id = ?`)
 	prep(w, &ps.upsertPluginSettings, `INSERT INTO plugin_settings(plugin_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(plugin_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
+	prep(w, &ps.upsertReviewRun, `INSERT INTO review_runs(id, workspace_id, session_id, reviewer_session_id, status, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET workspace_id=excluded.workspace_id, session_id=excluded.session_id, reviewer_session_id=excluded.reviewer_session_id, status=excluded.status, data=excluded.data`)
+	prep(w, &ps.upsertRestack, `INSERT INTO restacks(id, workspace_id, status, data, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET workspace_id=excluded.workspace_id, status=excluded.status, data=excluded.data`)
+	prep(w, &ps.upsertSessionMove, `INSERT INTO session_moves(id, session_id, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
+	prep(w, &ps.upsertSessionImport, `INSERT INTO session_imports(copy_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(copy_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
+	prep(w, &ps.upsertMirror, `INSERT INTO mirrors(id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
+	prep(w, &ps.upsertParkedSession, `INSERT INTO session_parked_sessions(session_id, provider, parked_seq, parked_at, persistence_json) VALUES (?, ?, ?, ?, ?) ON CONFLICT(session_id, provider) DO UPDATE SET parked_seq=excluded.parked_seq, parked_at=excluded.parked_at, persistence_json=excluded.persistence_json`)
 
 	// Reader statements
 	prep(r, &ps.getProject, `SELECT data FROM projects WHERE id = ?`)
@@ -3913,6 +3935,16 @@ func (s *Store) prepareHotStmts() error {
 	prep(r, &ps.getPluginSettings, `SELECT data FROM plugin_settings WHERE plugin_id = ?`)
 	prep(r, &ps.listFleetMembers, `SELECT server_id, name, joined_at, removed_at, control_at, entry_addresses, entry_key, entry_at FROM fleet_members`)
 	prep(r, &ps.listConnectedHosts, `SELECT id, data FROM connected_hosts ORDER BY updated_at DESC`)
+	prep(r, &ps.getReviewRunByID, `SELECT data FROM review_runs WHERE id = ? ORDER BY created_at DESC LIMIT 1`)
+	prep(r, &ps.getReviewRunByReviewer, `SELECT data FROM review_runs WHERE reviewer_session_id = ? ORDER BY created_at DESC LIMIT 1`)
+	prep(r, &ps.getRestack, `SELECT data FROM restacks WHERE id = ?`)
+	prep(r, &ps.listPendingRestacks, `SELECT data FROM restacks WHERE status = ? ORDER BY created_at ASC, rowid ASC`)
+	prep(r, &ps.listSessionMoves, `SELECT data FROM session_moves ORDER BY updated_at DESC LIMIT ?`)
+	prep(r, &ps.getSessionImport, `SELECT data FROM session_imports WHERE copy_id = ?`)
+	prep(r, &ps.getStoreMeta, `SELECT value FROM store_meta WHERE key = ?`)
+	prep(r, &ps.getScheduleRun, `SELECT data FROM schedule_runs WHERE id = ?`)
+	prep(r, &ps.listMirrors, `SELECT id, data FROM mirrors ORDER BY rowid`)
+	prep(r, &ps.listPromptUses, `SELECT data FROM prompt_uses WHERE prompt = ?1 AND (?2 = '' OR scope = '' OR (scope = ?2 AND repository = ?3)) ORDER BY at DESC, rowid DESC`)
 	if s.searchFTS {
 		prep(r, &ps.searchTextFTSSingleTerm, `
 			SELECT s.session_id, s.seq, s.kind, s.ts
@@ -3958,6 +3990,8 @@ func (ps *preparedStmts) closeReadStmts() {
 		ps.taskRecordByID, ps.taskRecordOfSession, ps.arenaResultsAll, ps.arenaResultsByProject,
 		ps.listSavedPrompts, ps.getReviewNote, ps.listReviewNotes, ps.getLaunchConfig, ps.getPrincipal, ps.listPrincipals,
 		ps.listLabels, ps.listProfiles, ps.getPluginSettings, ps.listFleetMembers, ps.listConnectedHosts,
+		ps.getReviewRunByID, ps.getReviewRunByReviewer, ps.getRestack, ps.listPendingRestacks,
+		ps.listSessionMoves, ps.getSessionImport, ps.getStoreMeta, ps.getScheduleRun, ps.listMirrors, ps.listPromptUses,
 	} {
 		if st != nil {
 			_ = st.Close()
@@ -3990,6 +4024,7 @@ func (ps *preparedStmts) closeWriteStmts() {
 		ps.getSavedPromptID, ps.upsertSavedPrompt, ps.deleteSavedPrompt,
 		ps.upsertReviewNote, ps.deleteReviewNotesWS, ps.upsertLaunchConfig, ps.deleteLaunchConfig, ps.updatePrincipal,
 		ps.upsertLabel, ps.upsertProfile, ps.deleteProfile, ps.upsertPluginSettings,
+		ps.upsertReviewRun, ps.upsertRestack, ps.upsertSessionMove, ps.upsertSessionImport, ps.upsertMirror, ps.upsertParkedSession,
 	} {
 		if st != nil {
 			_ = st.Close()

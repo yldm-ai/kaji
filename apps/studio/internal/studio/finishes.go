@@ -196,72 +196,50 @@ func droppedDisplay(content string) *scenemodel.Texture {
 	}
 }
 
-// finishSurfaces textures the office surfaces and programs its screens for a company type (companyLook), returning the display program cache and a parallel prewarmer for station panels.
-func finishSurfaces(scene *scenemodel.Built, company string) (func(string) *scenemodel.Texture, func([]string)) {
-	maps := map[string]*scenemodel.Texture{}
-	art := map[string]image.Image{}
-	if gameKind(company) {
-		type artJob struct {
-			name   string
-			img    image.Image
-			packed *render3d.EncodedImage
-		}
-		var jobs []artJob
-		seenArt := map[string]bool{}
-		for _, d := range scene.Drawables {
-			if (d.Object == "room_lobby" || d.Object == "room_marketing") && (strings.HasPrefix(d.Node.Name, "guide-") || strings.HasPrefix(d.Node.Name, "party-") || d.Node.Name == "harbor") {
-				for _, p := range d.Parts {
-					if t := p.Material.BaseColorTexture; t != nil && t.Image != nil && !seenArt[d.Node.Name] {
-						seenArt[d.Node.Name] = true
-						packed, _ := t.Image.(*render3d.EncodedImage)
-						jobs = append(jobs, artJob{name: d.Node.Name, img: t.Image, packed: packed})
-					}
-				}
-			}
-		}
-		if len(jobs) > 1 {
-			workers := min(len(jobs), runtime.GOMAXPROCS(0))
-			work := make(chan int, len(jobs))
-			for i := range jobs {
-				work <- i
-			}
-			close(work)
-			var wg sync.WaitGroup
-			wg.Add(workers)
-			for range workers {
-				go func() {
-					defer wg.Done()
-					for idx := range work {
-						if jobs[idx].packed != nil {
-							if img, err := jobs[idx].packed.Decode(); err == nil {
-								jobs[idx].img = img
-							}
-						}
-					}
-				}()
-			}
-			wg.Wait()
-		} else if len(jobs) == 1 && jobs[0].packed != nil {
-			if img, err := jobs[0].packed.Decode(); err == nil {
-				jobs[0].img = img
-			}
-		}
-		for _, j := range jobs {
-			art[j.name] = j.img
+type surfaceFinishJob struct {
+	company         string
+	maps            map[string]*scenemodel.Texture
+	art             map[string]image.Image
+	pendingDisplays []pendingDisplayPart
+	pendingPosters  []pendingPosterPart
+	done            chan struct{}
+}
+
+type pendingDisplayPart struct {
+	part    *scenemodel.Part
+	content string
+}
+
+type pendingPosterPart struct {
+	part *scenemodel.Part
+	key  string
+	room string
+	node string
+}
+
+func (j *surfaceFinishJob) apply() (func(string) *scenemodel.Texture, func([]string)) {
+	<-j.done
+	for _, pd := range j.pendingDisplays {
+		m := &pd.part.Material
+		m.BaseColorTexture = j.maps["display-"+pd.content]
+		if !strings.HasPrefix(m.BaseColorTexture.Name, "studio-print-") {
+			setDisplayFrame(m, 0, 0)
 		}
 	}
-
-	prewarmDisplays := func(contents []string) {
+	for _, pp := range j.pendingPosters {
+		pp.part.Material.BaseColorTexture = j.maps[pp.key]
+	}
+	prewarm := func(contents []string) {
 		var missing []string
 		seen := map[string]bool{}
 		for _, raw := range contents {
-			c := canonicalDisplayContent(company, raw)
+			c := canonicalDisplayContent(j.company, raw)
 			key := "display-" + c
-			if maps[key] != nil || seen[c] {
+			if j.maps[key] != nil || seen[c] {
 				continue
 			}
 			if isLiveOnlyDisplay(c) {
-				maps[key] = droppedDisplay(c)
+				j.maps[key] = droppedDisplay(c)
 				continue
 			}
 			seen[c] = true
@@ -271,13 +249,11 @@ func finishSurfaces(scene *scenemodel.Built, company string) (func(string) *scen
 			return
 		}
 		results := make([]*scenemodel.Texture, len(missing))
-		// Cap display synthesis concurrency and give each worker a local reusable scratch canvas
-		// so GOGC=30 loadLean cycles do not churn sync.Pool buffers and zero memory is retained after load.
 		workers := min(len(missing), runtime.GOMAXPROCS(0), 6)
 		if workers <= 1 {
 			var sc displayScratch
 			for i, c := range missing {
-				results[i] = workstationDisplayWith(company, c, art, &sc)
+				results[i] = workstationDisplayWith(j.company, c, j.art, &sc)
 			}
 		} else {
 			work := make(chan int, len(missing))
@@ -292,40 +268,63 @@ func finishSurfaces(scene *scenemodel.Built, company string) (func(string) *scen
 					defer wg.Done()
 					var sc displayScratch
 					for idx := range work {
-						results[idx] = workstationDisplayWith(company, missing[idx], art, &sc)
+						results[idx] = workstationDisplayWith(j.company, missing[idx], j.art, &sc)
 					}
 				}()
 			}
 			wg.Wait()
 		}
 		for i, c := range missing {
-			maps["display-"+c] = results[i]
+			j.maps["display-"+c] = results[i]
 		}
 	}
-
 	display := func(content string) *scenemodel.Texture {
-		content = canonicalDisplayContent(company, content)
+		content = canonicalDisplayContent(j.company, content)
 		key := "display-" + content
-		if maps[key] == nil {
+		if j.maps[key] == nil {
 			if isLiveOnlyDisplay(content) {
-				maps[key] = droppedDisplay(content)
+				j.maps[key] = droppedDisplay(content)
 			} else {
-				maps[key] = workstationDisplay(company, content, art)
+				j.maps[key] = workstationDisplay(j.company, content, j.art)
 			}
 		}
-		return maps[key]
+		return j.maps[key]
+	}
+	return display, prewarm
+}
+
+// finishSurfaces textures the office surfaces and programs its screens for a company type (companyLook), returning the display program cache and a parallel prewarmer for station panels.
+func finishSurfaces(scene *scenemodel.Built, company string) (func(string) *scenemodel.Texture, func([]string)) {
+	return startFinishSurfaces(scene, company, nil).apply()
+}
+
+// startFinishSurfaces performs the fast scene-graph UV/material pass synchronously and launches
+// art decoding, display synthesis, and poster synthesis in the background so they overlap with
+// mesh refinement and procedural fittings construction.
+func startFinishSurfaces(scene *scenemodel.Built, company string, extraDisplays []string) *surfaceFinishJob {
+	maps := map[string]*scenemodel.Texture{}
+	art := map[string]image.Image{}
+	type artJob struct {
+		name   string
+		img    image.Image
+		packed *render3d.EncodedImage
+	}
+	var artJobs []artJob
+	if gameKind(company) {
+		seenArt := map[string]bool{}
+		for _, d := range scene.Drawables {
+			if (d.Object == "room_lobby" || d.Object == "room_marketing") && (strings.HasPrefix(d.Node.Name, "guide-") || strings.HasPrefix(d.Node.Name, "party-") || d.Node.Name == "harbor") {
+				for _, p := range d.Parts {
+					if t := p.Material.BaseColorTexture; t != nil && t.Image != nil && !seenArt[d.Node.Name] {
+						seenArt[d.Node.Name] = true
+						packed, _ := t.Image.(*render3d.EncodedImage)
+						artJobs = append(artJobs, artJob{name: d.Node.Name, img: t.Image, packed: packed})
+					}
+				}
+			}
+		}
 	}
 
-	type pendingDisplay struct {
-		part    *scenemodel.Part
-		content string
-	}
-	type pendingPoster struct {
-		part *scenemodel.Part
-		key  string
-		room string
-		node string
-	}
 	type screenMesh struct {
 		meshID uint32
 		uvs    []math3d.Vec2
@@ -334,9 +333,9 @@ func finishSurfaces(scene *scenemodel.Built, company string) (func(string) *scen
 		meshID uint32
 		right  bool
 	}
-	var pendingDisplays []pendingDisplay
+	var pendingDisplays []pendingDisplayPart
 	var pendingDisplayContents []string
-	var pendingPosters []pendingPoster
+	var pendingPosters []pendingPosterPart
 	screenMeshes := make(map[uint32]screenMesh, 16)
 	doorMeshes := make(map[doorMeshKey]screenMesh, 4)
 	synthMeshes := make(map[uint32]screenMesh, 8)
@@ -475,14 +474,14 @@ func finishSurfaces(scene *scenemodel.Built, company string) (func(string) *scen
 			m.BaseColor = linearTint(0xffffff)
 			m.Emissive = vec{}
 			m.Unlit = true
-			pendingDisplays = append(pendingDisplays, pendingDisplay{part: p, content: content})
+			pendingDisplays = append(pendingDisplays, pendingDisplayPart{part: p, content: content})
 			pendingDisplayContents = append(pendingDisplayContents, content)
 			return
 		case !gameKind(company) && strings.HasPrefix(d.Object, "room_") && characterArt(d.Node.Name) && m.BaseColorTexture != nil:
 			// Another company type hangs its own posters in the game studio's character art frames, keeping each frame's shape.
 			splitMaterial(scene, p)
 			key := "poster-" + room + "-" + d.Node.Name
-			pendingPosters = append(pendingPosters, pendingPoster{part: p, key: key, room: room, node: d.Node.Name})
+			pendingPosters = append(pendingPosters, pendingPosterPart{part: p, key: key, room: room, node: d.Node.Name})
 			return
 		case m.BaseColorTexture != nil:
 			return
@@ -562,37 +561,53 @@ func finishSurfaces(scene *scenemodel.Built, company string) (func(string) *scen
 		m.BaseColorTexture = maps[kind]
 	})
 
-	prewarmDisplays(pendingDisplayContents)
-	for _, pd := range pendingDisplays {
-		m := &pd.part.Material
-		m.BaseColorTexture = maps["display-"+pd.content]
-		if !strings.HasPrefix(m.BaseColorTexture.Name, "studio-print-") {
-			setDisplayFrame(m, 0, 0)
+	pendingDisplayContents = append(pendingDisplayContents, extraDisplays...)
+	var missingDisplays []string
+	seenDisplay := map[string]bool{}
+	for _, raw := range pendingDisplayContents {
+		c := canonicalDisplayContent(company, raw)
+		key := "display-" + c
+		if maps[key] != nil || seenDisplay[c] {
+			continue
+		}
+		if isLiveOnlyDisplay(c) {
+			maps[key] = droppedDisplay(c)
+			continue
+		}
+		seenDisplay[c] = true
+		missingDisplays = append(missingDisplays, c)
+	}
+	type posterJob struct {
+		key, room, node string
+		tex             *scenemodel.Texture
+	}
+	var posterJobs []posterJob
+	if len(pendingPosters) > 0 {
+		seenPoster := map[string]bool{}
+		for _, pp := range pendingPosters {
+			if seenPoster[pp.key] {
+				continue
+			}
+			seenPoster[pp.key] = true
+			posterJobs = append(posterJobs, posterJob{key: pp.key, room: pp.room, node: pp.node})
 		}
 	}
 
-	if len(pendingPosters) > 0 {
-		type posterJob struct {
-			key, room, node string
-			tex             *scenemodel.Texture
-		}
-		var jobs []posterJob
-		seen := map[string]bool{}
-		for _, pp := range pendingPosters {
-			if seen[pp.key] {
-				continue
-			}
-			seen[pp.key] = true
-			jobs = append(jobs, posterJob{key: pp.key, room: pp.room, node: pp.node})
-		}
-		workers := min(len(jobs), runtime.GOMAXPROCS(0))
-		if workers <= 1 {
-			for i := range jobs {
-				jobs[i].tex = companyPoster(company, jobs[i].room, jobs[i].node)
-			}
-		} else {
-			work := make(chan int, len(jobs))
-			for i := range jobs {
+	job := &surfaceFinishJob{
+		company:         company,
+		maps:            maps,
+		art:             art,
+		pendingDisplays: pendingDisplays,
+		pendingPosters:  pendingPosters,
+		done:            make(chan struct{}),
+	}
+
+	go func() {
+		defer close(job.done)
+		if len(artJobs) > 1 {
+			workers := min(len(artJobs), runtime.GOMAXPROCS(0))
+			work := make(chan int, len(artJobs))
+			for i := range artJobs {
 				work <- i
 			}
 			close(work)
@@ -602,21 +617,73 @@ func finishSurfaces(scene *scenemodel.Built, company string) (func(string) *scen
 				go func() {
 					defer wg.Done()
 					for idx := range work {
-						jobs[idx].tex = companyPoster(company, jobs[idx].room, jobs[idx].node)
+						if artJobs[idx].packed != nil {
+							if img, err := artJobs[idx].packed.Decode(); err == nil {
+								artJobs[idx].img = img
+							}
+						}
+					}
+				}()
+			}
+			wg.Wait()
+		} else if len(artJobs) == 1 && artJobs[0].packed != nil {
+			if img, err := artJobs[0].packed.Decode(); err == nil {
+				artJobs[0].img = img
+			}
+		}
+		for _, aj := range artJobs {
+			art[aj.name] = aj.img
+		}
+
+		totalTasks := len(missingDisplays) + len(posterJobs)
+		if totalTasks == 0 {
+			return
+		}
+		displayResults := make([]*scenemodel.Texture, len(missingDisplays))
+		// Cap display synthesis concurrency and give each worker a local reusable scratch canvas
+		// so GOGC=30 loadLean cycles do not churn sync.Pool buffers and zero memory is retained after load.
+		workers := min(totalTasks, runtime.GOMAXPROCS(0), 6)
+		if workers <= 1 {
+			var sc displayScratch
+			for i, c := range missingDisplays {
+				displayResults[i] = workstationDisplayWith(company, c, art, &sc)
+			}
+			for i := range posterJobs {
+				posterJobs[i].tex = companyPoster(company, posterJobs[i].room, posterJobs[i].node)
+			}
+		} else {
+			work := make(chan int, totalTasks)
+			for i := range totalTasks {
+				work <- i
+			}
+			close(work)
+			var wg sync.WaitGroup
+			wg.Add(workers)
+			for range workers {
+				go func() {
+					defer wg.Done()
+					var sc displayScratch
+					for idx := range work {
+						if idx < len(missingDisplays) {
+							displayResults[idx] = workstationDisplayWith(company, missingDisplays[idx], art, &sc)
+						} else {
+							pj := &posterJobs[idx-len(missingDisplays)]
+							pj.tex = companyPoster(company, pj.room, pj.node)
+						}
 					}
 				}()
 			}
 			wg.Wait()
 		}
-		for _, j := range jobs {
-			maps[j.key] = j.tex
+		for i, c := range missingDisplays {
+			maps["display-"+c] = displayResults[i]
 		}
-		for _, pp := range pendingPosters {
-			pp.part.Material.BaseColorTexture = maps[pp.key]
+		for _, pj := range posterJobs {
+			maps[pj.key] = pj.tex
 		}
-	}
+	}()
 
-	return display, prewarmDisplays
+	return job
 }
 
 // A copied glTF part retains its private instancing keys. Give displays, lift panels and floor finishes independent UVs and bindings.

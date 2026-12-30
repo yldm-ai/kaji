@@ -1,16 +1,56 @@
 package browsertools
 
 import (
+	"bytes"
 	"crypto/rand"
-	"encoding/json"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
+	"sync"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+var (
+	browserJSONOpts     = jsonv1.DefaultOptionsV1()
+	browserLogsJSONOpts = jsonv2.JoinOptions(jsonv1.DefaultOptionsV1(), jsontext.WithIndent("  "))
+)
+
+type browserJSONEncoder struct {
+	buf bytes.Buffer
+	enc *jsontext.Encoder
+}
+
+var browserJSONEncPool = sync.Pool{
+	New: func() any {
+		p := &browserJSONEncoder{}
+		p.buf.Grow(512)
+		p.enc = jsontext.NewEncoder(&p.buf, browserJSONOpts)
+		return p
+	},
+}
+
+func getBrowserJSONEncoder() *browserJSONEncoder {
+	pe := browserJSONEncPool.Get().(*browserJSONEncoder)
+	pe.buf.Reset()
+	return pe
+}
+
+func putBrowserJSONEncoder(pe *browserJSONEncoder) {
+	if pe.buf.Cap() > 256*1024 {
+		return
+	}
+	pe.buf.Reset()
+	browserJSONEncPool.Put(pe)
+}
+
+type logsSummaryPayload struct {
+	Console []protocol.BrowserConsoleLogEntry `json:"console"`
+	Network []protocol.BrowserNetworkLogEntry `json:"network"`
+}
 
 // Summarize renders a broker response as the text sessions read, following Paseo's browser tool summaries.
 func Summarize(resp protocol.BrowserAutomationResponse) string {
@@ -329,96 +369,16 @@ func writeLogsHeader(b *strings.Builder, c, n int) {
 
 // writeLogsJSON writes indented JSON matching json.MarshalIndent(logsSummaryPayload{Console, Network}, "", "  ") byte-for-byte.
 func writeLogsJSON(b *strings.Builder, console []protocol.BrowserConsoleLogEntry, network []protocol.BrowserNetworkLogEntry) {
-	b.WriteString("{\n  \"console\": ")
-	if console == nil {
-		b.WriteString("null")
-	} else if len(console) == 0 {
-		b.WriteString("[]")
-	} else {
-		b.WriteString("[\n")
-		for i := range console {
-			e := &console[i]
-			if i > 0 {
-				b.WriteString(",\n")
-			}
-			b.WriteString("    {\n      \"level\": ")
-			writeJSONString(b, e.Level)
-			b.WriteString(",\n      \"message\": ")
-			writeJSONString(b, e.Message)
-			if e.Source != "" {
-				b.WriteString(",\n      \"source\": ")
-				writeJSONString(b, e.Source)
-			}
-			if e.Line != 0 {
-				b.WriteString(",\n      \"line\": ")
-				writeInt(b, e.Line)
-			}
-			b.WriteString(",\n      \"timestamp\": ")
-			writeJSONFloat(b, e.Timestamp)
-			b.WriteString("\n    }")
-		}
-		b.WriteString("\n  ]")
-	}
-	b.WriteString(",\n  \"network\": ")
-	if network == nil {
-		b.WriteString("null")
-	} else if len(network) == 0 {
-		b.WriteString("[]")
-	} else {
-		b.WriteString("[\n")
-		for i := range network {
-			e := &network[i]
-			if i > 0 {
-				b.WriteString(",\n")
-			}
-			b.WriteString("    {\n      \"url\": ")
-			writeJSONString(b, e.URL)
-			if e.Method != "" {
-				b.WriteString(",\n      \"method\": ")
-				writeJSONString(b, e.Method)
-			}
-			if e.Status != 0 {
-				b.WriteString(",\n      \"status\": ")
-				writeInt(b, e.Status)
-			}
-			if e.Type != "" {
-				b.WriteString(",\n      \"type\": ")
-				writeJSONString(b, e.Type)
-			}
-			b.WriteString(",\n      \"startTime\": ")
-			writeJSONFloat(b, e.StartTime)
-			b.WriteString(",\n      \"duration\": ")
-			writeJSONFloat(b, e.Duration)
-			if e.TransferSize != 0 {
-				b.WriteString(",\n      \"transferSize\": ")
-				writeJSONFloat(b, e.TransferSize)
-			}
-			b.WriteString("\n    }")
-		}
-		b.WriteString("\n  ]")
-	}
-	b.WriteString("\n}")
-}
-
-func writeJSONFloat(b *strings.Builder, f float64) {
-	if math.IsInf(f, 0) || math.IsNaN(f) {
-		b.WriteString("null")
+	pe := getBrowserJSONEncoder()
+	defer putBrowserJSONEncoder(pe)
+	pe.enc.Reset(&pe.buf, browserLogsJSONOpts)
+	payload := logsSummaryPayload{Console: console, Network: network}
+	if err := jsonv2.MarshalEncode(pe.enc, &payload); err != nil {
 		return
 	}
-	abs := math.Abs(f)
-	fmtByte := byte('f')
-	if abs != 0 && (abs < 1e-6 || abs >= 1e21) {
-		fmtByte = 'e'
-	}
-	var buf [32]byte
-	out := strconv.AppendFloat(buf[:0], f, fmtByte, -1, 64)
-	if fmtByte == 'e' {
-		// Match encoding/json: strip leading zero in negative two-digit exponent (e.g. e-07 -> e-7).
-		n := len(out)
-		if n >= 4 && out[n-4] == 'e' && out[n-3] == '-' && out[n-2] == '0' {
-			out[n-2] = out[n-1]
-			out = out[:n-1]
-		}
+	out := pe.buf.Bytes()
+	if len(out) > 0 && out[len(out)-1] == '\n' {
+		out = out[:len(out)-1]
 	}
 	b.Write(out)
 }
@@ -529,92 +489,19 @@ func writeHost(b *strings.Builder, h protocol.BrowserHostTarget) {
 	}
 }
 
-const lowerHex = "0123456789abcdef"
-
-// writeJSONString writes s as a JSON string matching encoding/json.Marshal (with HTML escaping) without intermediate allocations.
+// writeJSONString writes s as a JSON string matching encoding/json.Marshal (with HTML escaping).
 func writeJSONString(b *strings.Builder, s string) {
-	first := -1
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c < 0x20 || c >= utf8.RuneSelf || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' {
-			first = i
-			break
-		}
-	}
-	if first < 0 {
-		b.WriteByte('"')
-		b.WriteString(s)
-		b.WriteByte('"')
+	pe := getBrowserJSONEncoder()
+	defer putBrowserJSONEncoder(pe)
+	pe.enc.Reset(&pe.buf, browserJSONOpts)
+	if err := pe.enc.WriteToken(jsontext.String(s)); err != nil {
 		return
 	}
-	// Check for Go-version-sensitive edge cases (\b, \f, invalid UTF-8) from first onward before writing into b.
-	for i := first; i < len(s); {
-		c := s[i]
-		if c < utf8.RuneSelf {
-			if c == '\b' || c == '\f' {
-				encoded, _ := json.Marshal(s)
-				b.Write(encoded)
-				return
-			}
-			i++
-			continue
-		}
-		r, size := utf8.DecodeRuneInString(s[i:])
-		if r == utf8.RuneError && size == 1 {
-			encoded, _ := json.Marshal(s)
-			b.Write(encoded)
-			return
-		}
-		i += size
+	out := pe.buf.Bytes()
+	if len(out) > 0 && out[len(out)-1] == '\n' {
+		out = out[:len(out)-1]
 	}
-	b.WriteByte('"')
-	start := 0
-	for i := first; i < len(s); {
-		c := s[i]
-		if c < utf8.RuneSelf {
-			if c >= 0x20 && c != '"' && c != '\\' && c != '<' && c != '>' && c != '&' {
-				i++
-				continue
-			}
-			if start < i {
-				b.WriteString(s[start:i])
-			}
-			switch c {
-			case '\\', '"':
-				b.WriteByte('\\')
-				b.WriteByte(c)
-			case '\n':
-				b.WriteString(`\n`)
-			case '\r':
-				b.WriteString(`\r`)
-			case '\t':
-				b.WriteString(`\t`)
-			default:
-				b.WriteString(`\u00`)
-				b.WriteByte(lowerHex[c>>4])
-				b.WriteByte(lowerHex[c&0x0f])
-			}
-			i++
-			start = i
-			continue
-		}
-		r, size := utf8.DecodeRuneInString(s[i:])
-		if r == '\u2028' || r == '\u2029' {
-			if start < i {
-				b.WriteString(s[start:i])
-			}
-			b.WriteString(`\u202`)
-			b.WriteByte(lowerHex[r&0x0f])
-			i += size
-			start = i
-			continue
-		}
-		i += size
-	}
-	if start < len(s) {
-		b.WriteString(s[start:])
-	}
-	b.WriteByte('"')
+	b.Write(out)
 }
 
 func writeNum(b *strings.Builder, f float64) {

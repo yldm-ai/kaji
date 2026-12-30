@@ -533,7 +533,7 @@ func TestWatchDoesNotWaitForeverWhileMergesKeepComing(t *testing.T) {
 	})
 }
 
-func TestWatchDefaultsRollOutImmediatelyUnderContinuousMerges(t *testing.T) {
+func TestWatchDefaultsCoalesceRapidMerges(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		dir := t.TempDir()
 		f := &fixture{head: "c0", nodes: []Node{rolled()}, start: time.Now()}
@@ -545,21 +545,34 @@ func TestWatchDefaultsRollOutImmediatelyUnderContinuousMerges(t *testing.T) {
 		}
 		watchWith(t, r, func() {
 			pause(time.Second)
-			for i := range 10 {
-				f.head = fmt.Sprintf("m%d", i)
-				pause(45 * time.Second)
+			// Rapid burst of 4 merges 15 seconds apart must coalesce into a single build.
+			for i := range 4 {
+				f.head = fmt.Sprintf("b%d", i)
+				pause(15 * time.Second)
 			}
+			pause(2 * time.Minute)
 		})
-		if len(f.builds) < 2 {
-			t.Fatalf("expected immediate rollouts under continuous merges, built %v at %v", f.builds, f.builtAt)
+		if len(f.builds) != 1 || f.builds[0] != "b3" {
+			t.Fatalf("expected burst to coalesce into one build of b3, built %v at %v", f.builds, f.builtAt)
 		}
-		if f.builtAt[0] > DefaultPoll+time.Second {
-			t.Fatalf("first merge waited %v before building (poll=%v)", f.builtAt[0], DefaultPoll)
+		if !strings.Contains(strings.Join(logs, "\n"), "waiting for more") {
+			t.Fatalf("expected coalescing log, got %q", logs)
 		}
-		for _, line := range logs {
-			if strings.Contains(line, "waiting for more") {
-				t.Fatalf("unexpected waiting log with default immediate rollout: %q", line)
-			}
+	})
+
+	// Explicit zero quiet period still rolls out immediately without waiting.
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		f := &fixture{head: "c0", nodes: []Node{rolled()}, start: time.Now()}
+		r := f.runner(t, dir)
+		r.Poll, r.Quiet, r.Limit = DefaultPoll, 0, DefaultLimit
+		watchWith(t, r, func() {
+			pause(time.Second)
+			f.head = "m1"
+			pause(DefaultPoll + time.Second)
+		})
+		if len(f.builds) != 1 || f.builds[0] != "m1" || f.builtAt[0] > DefaultPoll+time.Second {
+			t.Fatalf("explicit quiet=0 built %v at %v", f.builds, f.builtAt)
 		}
 	})
 }
@@ -764,7 +777,7 @@ func TestAShortDiskHoldsOnlyTheNextBuildBack(t *testing.T) {
 		if err := <-done; err != nil {
 			t.Fatal(err)
 		}
-		if text := strings.Join(logged, "\n"); strings.Count(text, " waits: no room") != 1 || strings.Count(text, "has room for c3 again") != 1 {
+		if text := strings.Join(logged, "\n"); strings.Count(text, " waits: no room") != 1 || strings.Count(text, "c3 waits no longer") != 1 {
 			t.Errorf("logged %s", text)
 		}
 	})
@@ -940,6 +953,16 @@ func TestResultSurvivesALoginBanner(t *testing.T) {
 	}
 	if _, err := ParseResult("Welcome!\n"); err == nil {
 		t.Fatal("no result was accepted")
+	}
+}
+
+func TestDeliveryProgressKeepsOnlyTheLastTransferPath(t *testing.T) {
+	got := deliveryProgress("PROGRESS downloading directly\nPROGRESS downloading build via host proxy\n" + FormatResult(Result{Outcome: Rolled}))
+	if got != "downloading build via host proxy" {
+		t.Fatalf("progress %q", got)
+	}
+	if got := deliveryProgress(FormatResult(Result{Outcome: Rolled})); got != "" {
+		t.Fatalf("progress on result-only output %q", got)
 	}
 }
 

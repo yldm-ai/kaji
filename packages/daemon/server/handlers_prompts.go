@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"log"
 
 	"github.com/yldm-ai/kaji/packages/daemon/agents/prompts"
@@ -16,7 +15,7 @@ func (d *Daemon) handlePromptsRPC(ctx context.Context, client *wsClient, sm prot
 	switch sm.Type {
 	case protocol.MsgPromptListReq:
 		var req protocol.PromptListRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgPromptListResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -24,7 +23,7 @@ func (d *Daemon) handlePromptsRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgPromptListResp, sm.RequestID, resp, err)
 	case protocol.MsgPromptUpsertReq:
 		var req protocol.PromptUpsertRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgPromptUpsertResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -35,7 +34,7 @@ func (d *Daemon) handlePromptsRPC(ctx context.Context, client *wsClient, sm prot
 		}
 	case protocol.MsgPromptDeleteReq:
 		var req protocol.PromptDeleteRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgPromptDeleteResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -46,7 +45,7 @@ func (d *Daemon) handlePromptsRPC(ctx context.Context, client *wsClient, sm prot
 		}
 	case protocol.MsgPromptOrderReq:
 		var req protocol.OrderRequest
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			err = d.prompts.Order(req.IDs)
 		}
@@ -56,7 +55,7 @@ func (d *Daemon) handlePromptsRPC(ctx context.Context, client *wsClient, sm prot
 		}
 	case protocol.MsgPromptRenderReq:
 		var req protocol.PromptRenderRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgPromptRenderResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -68,7 +67,7 @@ func (d *Daemon) handlePromptsRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgPromptRenderResp, sm.RequestID, resp, err)
 	case protocol.MsgPromptRunReq:
 		var req protocol.PromptRunRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgPromptRunResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -80,7 +79,7 @@ func (d *Daemon) handlePromptsRPC(ctx context.Context, client *wsClient, sm prot
 		d.wakeOnUserInput(resp.Session, err, resp.Text)
 	case protocol.MsgPromptExportReq:
 		var req protocol.PromptExportRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgPromptExportResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -88,7 +87,7 @@ func (d *Daemon) handlePromptsRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgPromptExportResp, sm.RequestID, file, err)
 	case protocol.MsgPromptImportReq:
 		var req protocol.PromptImportRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgPromptImportResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -99,7 +98,7 @@ func (d *Daemon) handlePromptsRPC(ctx context.Context, client *wsClient, sm prot
 		}
 	case protocol.MsgPromptUsesReq:
 		var req protocol.PromptUsesRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgPromptUsesResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -107,7 +106,7 @@ func (d *Daemon) handlePromptsRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgPromptUsesResp, sm.RequestID, protocol.PromptUsesResponse{Uses: uses}, err)
 	case protocol.MsgPromptUsesForgetReq:
 		var req protocol.PromptUsesForgetRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgPromptUsesForgetResp, sm.RequestID, nil, err)
 			return true
 		}

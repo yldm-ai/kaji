@@ -139,3 +139,62 @@ func TestOpenRequestsAreNotRechecked(t *testing.T) {
 		t.Errorf("state %s, %+v", protocol.SessionHookState(got), got.Finish)
 	}
 }
+
+func TestReconcileStaleWaitingInput(t *testing.T) {
+	mgr, _, start := recheckBench(t)
+	now := time.Now().UTC()
+
+	// Stale cut-turn LastError on an idle session reconciles to done after the threshold, not before.
+	cut := start()
+	la, _ := mgr.lookup(cut.ID)
+	la.mu.Lock()
+	la.snap.LastError = protocol.TurnCutByExitText
+	la.snap.Finish = nil
+	la.snap.UpdatedAt = now.Add(-25 * time.Hour)
+	la.mu.Unlock()
+	if protocol.SessionHookState(la.snap) != protocol.HookStateWaitingInput {
+		t.Fatalf("cut session state = %s, want waiting_input", protocol.SessionHookState(la.snap))
+	}
+	if settled, err := mgr.ReconcileStaleWaitingInput(cut.ID, now, 30*time.Hour, true); settled || err != nil {
+		t.Fatalf("before threshold: settled = %v, %v", settled, err)
+	}
+	if settled, err := mgr.ReconcileStaleWaitingInput(cut.ID, now, StaleWaitingInputAfter, true); !settled || err != nil {
+		t.Fatalf("after threshold: settled = %v, %v", settled, err)
+	}
+	if got, _ := mgr.Get(cut.ID); protocol.SessionHookState(got) != protocol.HookStateDone || got.LastError != "" || got.Finish == nil {
+		t.Errorf("after reconciling cut turn: state=%s lastError=%q finish=%+v", protocol.SessionHookState(got), got.LastError, got.Finish)
+	}
+
+	// Stale unused session (LastSequence == 0) with no question archives when archiveUnused is true.
+	unused, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "closing"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	la, _ = mgr.lookup(unused.ID)
+	la.mu.Lock()
+	la.snap.CreatedAt = now.Add(-25 * time.Hour)
+	la.snap.UpdatedAt = now.Add(-25 * time.Hour)
+	la.mu.Unlock()
+	if settled, err := mgr.ReconcileStaleWaitingInput(unused.ID, now, StaleWaitingInputAfter, false); settled || err != nil {
+		t.Fatalf("archiveUnused=false: settled = %v, %v", settled, err)
+	}
+	if settled, err := mgr.ReconcileStaleWaitingInput(unused.ID, now, StaleWaitingInputAfter, true); !settled || err != nil {
+		t.Fatalf("archiveUnused=true: settled = %v, %v", settled, err)
+	}
+	if got, _ := mgr.Get(unused.ID); !got.Archived || protocol.SessionHookState(got) != protocol.HookStateArchived {
+		t.Errorf("after archiving stale unused session: archived=%v state=%s", got.Archived, protocol.SessionHookState(got))
+	}
+
+	// A session with an open question or reported need is never cleared as stale waiting_input.
+	asked := start(protocol.SessionNeed{Kind: protocol.NeedInput, Text: "Which branch?"})
+	la, _ = mgr.lookup(asked.ID)
+	la.mu.Lock()
+	la.snap.UpdatedAt = now.Add(-48 * time.Hour)
+	la.mu.Unlock()
+	if settled, err := mgr.ReconcileStaleWaitingInput(asked.ID, now, StaleWaitingInputAfter, true); settled || err != nil {
+		t.Fatalf("session with reported need: settled = %v, %v", settled, err)
+	}
+	if got, _ := mgr.Get(asked.ID); protocol.SessionHookState(got) != protocol.HookStateNeedsInput {
+		t.Errorf("reported need state changed to %s", protocol.SessionHookState(got))
+	}
+}

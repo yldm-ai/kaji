@@ -58,7 +58,7 @@ func TestMain(m *testing.M) {
 	}
 	_ = os.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	_ = os.Setenv("KAJI_METADATA_GENERATION", "manual")
-	os.Exit(m.Run())
+	os.Exit(daemontest.Run(m))
 }
 
 // hungryBuild uses more memory than TestOwnSliceHoldsAWorkerAndItsPrograms allows. It stops at 256 MB should the limit not hold.

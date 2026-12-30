@@ -8154,6 +8154,10 @@ remoteDesktopOff:
   message: "Remote control is off on this computer"
 remoteDesktopNeedsGrant:
   message: "The computer has not allowed screen recording or control yet"
+remoteDesktopNotAllowed:
+  message: "This device may not control this computer"
+remoteDesktopNotAllowedHint:
+  message: "To allow it, make this device an owner in the paired devices of the computer."
 remoteDesktopScreenLabel:
   message: "Screen of {name}"
 remoteDesktopTypePlaceholder:

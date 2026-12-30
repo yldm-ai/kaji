@@ -39,7 +39,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv(helperEnv) == "1" {
 		os.Exit(runHelperDaemon(os.Args[1:]))
 	}
-	os.Exit(m.Run())
+	os.Exit(daemontest.Run(m))
 }
 
 func runHelperDaemon(args []string) int {

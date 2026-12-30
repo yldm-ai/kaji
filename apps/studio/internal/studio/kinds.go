@@ -890,9 +890,9 @@ func companyFilm(company, kind string) image.Image {
 
 func companyFilmWith(company, kind string, sc *displayScratch) image.Image {
 	w, h := movieTileWidth, movieTileHeight
-	crop := image.Rect(0, 0, 768, 432)
+	srcH := 432
 	if kind == "lobby" {
-		h, crop.Max.Y = movieTileHeight/2, 216
+		h, srcH = movieTileHeight/2, 216
 	}
 	sheet := image.NewRGBA(image.Rect(0, 0, w*movieColumns, h*(movieFrames/movieColumns)))
 	var canvas *image.RGBA
@@ -904,10 +904,117 @@ func companyFilmWith(company, kind string, sc *displayScratch) image.Image {
 	}
 	s := newSketch(canvas, company)
 	s.scratch.cachePano = true
+
+	// Fast path for content/play: header (rows 0..37) is static across all 30 frames,
+	// panorama (rows 38..379) downscales directly from the cached panorama without copying 40 MB into canvas,
+	// and only row 38 + bottom bar (rows 380..431) are drawn per frame.
+	if company == protocol.StudioKindContent && kind == "play" {
+		companyFrame(company, kind, s, 0)
+		baseTile := sc.getTile(w, h)
+		scaleRGBA4x1Region(baseTile, 0, 0, canvas, 0, 0, 0, 0, w, h)
+		pano := s.scratch.panoImg
+		wide := s.scratch.panoW
+		const headerRows = 9 // dy=0..8 sample sy=1..34 (< 38)
+		const panoStart = 10 // dy=10..94 sample sy=41..378 (within 38..379)
+		const footerStart = 95
+		for i := range movieFrames {
+			ox, oy := i%movieColumns*w, i/movieColumns*h
+			if i == 0 {
+				copyMovieTile(sheet, ox, oy, baseTile)
+				continue
+			}
+			// Copy static header rows (dy=0..8) from baseTile.
+			for dy := range headerRows {
+				dOff := (oy+dy)*sheet.Stride + ox*4
+				sOff := dy * baseTile.Stride
+				copy(sheet.Pix[dOff:dOff+w*4], baseTile.Pix[sOff:sOff+w*4])
+			}
+			off := int(float64(wide-768) * float64(i) / movieFrames)
+			// Row dy=9 straddles sy=37 (static header) and sy=38 (panorama): update only canvas row 38.
+			copy(canvas.Pix[38*canvas.Stride:38*canvas.Stride+768*4], pano.Pix[38*pano.Stride+off*4:38*pano.Stride+(off+768)*4])
+			scaleRGBA4x1Region(sheet, ox, oy, canvas, 0, 0, 0, headerRows, w, panoStart)
+			// Downscale panorama rows dy=10..94 directly from panoImg.
+			scaleRGBA4x1Region(sheet, ox, oy, pano, off, 0, 0, panoStart, w, footerStart)
+			// Redraw only the bottom control bar (rows 380..431) and scale dy=95..107.
+			s.rect(0, 380, 768, 52, scrNavy)
+			s.poly(scrWhite, [2]float32{20, 392}, [2]float32{20, 420}, [2]float32{44, 406})
+			s.rect(64, 402, 520, 6, scrSlate)
+			s.rect(64, 402, 520*i/movieFrames, 6, scrRed)
+			t := 754 + i*720/movieFrames
+			s.label(604, 394, 2, scrWhite, fmt.Sprintf("%02d:%02d", t/60, t%60))
+			scaleRGBA4x1Region(sheet, ox, oy, canvas, 0, 0, 0, footerStart, w, h)
+		}
+		return sheet
+	}
+
+	// Fast path for lobby: left 326 px (cols dx=0..80) are static across all 30 frames;
+	// copy them from baseTile and only copy/scale the right panorama + mark region (dx=81..191).
+	if kind == "lobby" {
+		companyFrame(company, kind, s, 0)
+		baseTile := sc.getTile(w, h)
+		scaleRGBA4x1Region(baseTile, 0, 0, canvas, 0, 0, 0, 0, w, h)
+		pano := s.scratch.panoImg
+		wide := s.scratch.panoW
+		const leftCols = 81 // dx=0..80 sample sx=1..322 (< 326)
+		const leftBytes = leftCols * 4
+		const rightSrcX = 326
+		const rightSrcBytes = (768 - rightSrcX) * 4
+		var drawMark func(frame int)
+		switch company {
+		case protocol.StudioKindAgency:
+			drawMark = func(frame int) {
+				mx := 470 + int(40*math.Sin(2*math.Pi*float64(frame)/movieFrames))
+				s.disc(float32(mx+42), 66+42, 42, scrCoral)
+				s.disc(float32(mx+42), 66+42, 22, scrPaper)
+			}
+		case protocol.StudioKindContent:
+			drawMark = func(frame int) {
+				mx := 470 + int(40*math.Sin(2*math.Pi*float64(frame)/movieFrames))
+				if frame*8/movieFrames%2 == 0 {
+					s.disc(float32(mx+42), 66+42, 18, scrRed)
+				}
+				s.label(mx+66, 66+28, 2, scrWhite, "LIVE")
+			}
+		default:
+			drawMark = func(frame int) {
+				mx := 470 + int(40*math.Sin(2*math.Pi*float64(frame)/movieFrames))
+				s.rect(mx, 66, 84, 84, scrCyan)
+				s.rect(mx+18, 66+20, 48, 8, scrNavy)
+				s.rect(mx+18, 66+38, 34, 8, scrNavy)
+				s.rect(mx+18, 66+56, 42, 8, scrNavy)
+			}
+		}
+		for i := range movieFrames {
+			ox, oy := i%movieColumns*w, i/movieColumns*h
+			if i == 0 {
+				for dy := range h {
+					dOff := (oy+dy)*sheet.Stride + ox*4
+					sOff := dy * baseTile.Stride
+					copy(sheet.Pix[dOff:dOff+w*4], baseTile.Pix[sOff:sOff+w*4])
+				}
+				continue
+			}
+			for dy := range h {
+				dOff := (oy+dy)*sheet.Stride + ox*4
+				sOff := dy * baseTile.Stride
+				copy(sheet.Pix[dOff:dOff+leftBytes], baseTile.Pix[sOff:sOff+leftBytes])
+			}
+			off := int(float64(wide-768) * float64(i) / movieFrames)
+			for yy := range srcH {
+				dOff := yy*canvas.Stride + rightSrcX*4
+				sOff := yy*pano.Stride + (off+rightSrcX)*4
+				copy(canvas.Pix[dOff:dOff+rightSrcBytes], pano.Pix[sOff:sOff+rightSrcBytes])
+			}
+			drawMark(i)
+			scaleRGBA4x1Region(sheet, ox, oy, canvas, 0, 0, leftCols, 0, w, h)
+		}
+		return sheet
+	}
+
 	for i := range movieFrames {
 		companyFrame(company, kind, s, i)
 		x, y := i%movieColumns*w, i/movieColumns*h
-		xdraw.ApproxBiLinear.Scale(sheet, image.Rect(x, y, x+w, y+h), canvas, crop, draw.Src, nil)
+		scaleRGBA4x1Region(sheet, x, y, canvas, 0, 0, 0, 0, w, h)
 	}
 	return sheet
 }

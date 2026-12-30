@@ -18,6 +18,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"testing"
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/repository"
@@ -63,8 +65,114 @@ type Source struct {
 	MinFree int64
 	// free returns the free bytes of the disk of a directory; nil asks the system.
 	free func(dir string) (int64, error)
+	// hostState overrides live host load/memory sampling when non-nil (for tests).
+	hostState func(context.Context) resources.HostState
+	// simRunning overrides live simulator/Xcode test detection when non-nil (for tests).
+	simRunning func(context.Context) (string, bool)
 	// memory is what the commands of a build and of its check share; nil means devrelease.SharedBudget.
 	memory *devrelease.Budget
+}
+
+// dirBuildLocks serializes Source.Build and Source.complete within the same rollout directory even when Source is copied by value.
+var dirBuildLocks sync.Map // clean dir -> chan struct{} (cap 1)
+
+func (s Source) lockBuild(ctx context.Context) (func(), error) {
+	if s.Dir == "" {
+		return func() {}, nil
+	}
+	key := filepath.Clean(s.Dir)
+	chAny, _ := dirBuildLocks.LoadOrStore(key, make(chan struct{}, 1))
+	ch := chAny.(chan struct{})
+	select {
+	case ch <- struct{}{}:
+		return func() { <-ch }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (s Source) readHostState(ctx context.Context) resources.HostState {
+	if s.hostState != nil {
+		return s.hostState(ctx)
+	}
+	if testing.Testing() {
+		return resources.HostState{Cores: max(1, runtime.NumCPU())}
+	}
+	return resources.ReadHostState(ctx, "")
+}
+
+func (s Source) runningSimulatorTest(ctx context.Context) (string, bool) {
+	if s.simRunning != nil {
+		return s.simRunning(ctx)
+	}
+	if testing.Testing() {
+		return "", false
+	}
+	return resources.RunningSimulatorTest(ctx)
+}
+
+// effectiveProcs is how many of maxProcs the work of a rollout uses beside what else keeps the host busy: devrelease.MinBuildProcs at least, so that a build which was let through on a busy host gets done.
+func (s Source) effectiveProcs(ctx context.Context, maxProcs int) int {
+	if maxProcs <= 1 {
+		return 1
+	}
+	if s.hostState == nil && testing.Testing() {
+		return maxProcs
+	}
+	return max(min(devrelease.MinBuildProcs, maxProcs), resources.BuildParallelism(maxProcs, s.readHostState(ctx), resources.DefaultThresholds()))
+}
+
+func (s Source) pressureActive(ctx context.Context) (resources.PressureAssessment, bool) {
+	if s.hostState == nil && testing.Testing() {
+		return resources.PressureAssessment{}, false
+	}
+	p := resources.AssessPressure(s.readHostState(ctx), resources.DefaultThresholds())
+	return p, p.Active()
+}
+
+// waitForPressureSettle pauses up to maxWait while host CPU/memory pressure is active before retrying a failed test, returning noRoomError if a newer commit supersedes this one.
+func (s Source) waitForPressureSettle(ctx context.Context, commit string, maxWait time.Duration) error {
+	p, active := s.pressureActive(ctx)
+	if !active || maxWait <= 0 {
+		return ctx.Err()
+	}
+	s.log("%s waits before retrying failed checks: %s", short(commit), p.Reason)
+	deadline := time.Now().Add(maxWait)
+	poll := min(spacePoll, checkRetryBackoff)
+	if poll <= 0 {
+		poll = 50 * time.Millisecond
+	}
+	for {
+		rem := time.Until(deadline)
+		if rem <= 0 {
+			return ctx.Err()
+		}
+		wait := min(poll, rem)
+		select {
+		case <-ctx.Done():
+			return noRoomError{reason: p.Reason, cause: ctx.Err()}
+		case <-time.After(wait):
+		}
+		if head, err := s.Head(ctx); err == nil && head != commit {
+			return noRoomError{reason: p.Reason, cause: errOutdated}
+		}
+		p, active = s.pressureActive(ctx)
+		if !active {
+			s.log("host pressure settled for %s; retrying failed checks", short(commit))
+			return nil
+		}
+	}
+}
+
+// CanPrepare reports whether the host has headroom to speculatively build the next merge while rolling out the current one.
+func (s Source) CanPrepare(ctx context.Context) bool {
+	if s.diskFull(s.space) != nil || s.hostBusy(ctx) != nil {
+		return false
+	}
+	if s.hostState == nil && testing.Testing() {
+		return true
+	}
+	return !resources.AssessPressure(s.readHostState(ctx), resources.DefaultThresholds()).Active()
 }
 
 func (s Source) macKey() string {
@@ -225,9 +333,20 @@ func (s Source) Build(ctx context.Context, commit string) (Build, error) {
 	if b, err := s.Load(commit); err == nil && s.usable(ctx, b) {
 		return b, nil
 	}
-	if err := s.waitForSpace(ctx, commit); err != nil {
+	unlock, err := s.lockBuild(ctx)
+	if err != nil {
 		return Build{}, err
 	}
+	defer unlock()
+	if b, err := s.Load(commit); err == nil && s.usable(ctx, b) {
+		return b, nil
+	}
+	if err := s.waitToBuild(ctx, commit); err != nil {
+		return Build{}, err
+	}
+	devrelease.MarkNoIndex(s.Dir)
+	unmark, _ := devrelease.MarkRolloutBuild(s.Dir, devrelease.ActiveRollout{Commit: commit, Stage: "build"})
+	defer unmark()
 	dir := s.buildDir(s.buildName(commit))
 	if err := os.RemoveAll(dir); err != nil {
 		return Build{}, err
@@ -302,15 +421,29 @@ func (s Source) complete(ctx context.Context, b Build) (Build, error) {
 	if len(missing) == 0 && (s.Key == nil || b.Index != "") {
 		return b, nil
 	}
+	unlock, err := s.lockBuild(ctx)
+	if err != nil {
+		return b, err
+	}
+	defer unlock()
 	if err := s.waitForSpace(ctx, b.Commit); err != nil {
 		return b, err
 	}
+	unmark, _ := devrelease.MarkRolloutBuild(s.Dir, devrelease.ActiveRollout{Commit: b.Commit, Version: b.Version, Stage: "release"})
+	defer unmark()
 	dir := filepath.Join(s.buildDir(s.buildName(b.Commit)), "release")
 	if err := os.RemoveAll(dir); err != nil {
 		return b, err
 	}
-	// The next merge may be built beside this.
-	_, built, err := devrelease.BuildPlatforms(ctx, s.repo(), b.Commit, dir, devrelease.PlatformBuild{Release: b.Version, Platforms: missing, Procs: max(1, runtime.GOMAXPROCS(0)/4), Memory: s.memory, SignTool: s.Key != nil, MacKey: s.macKey()})
+	_, built, err := devrelease.BuildPlatforms(ctx, s.repo(), b.Commit, dir, devrelease.PlatformBuild{
+		Release:   b.Version,
+		Platforms: missing,
+		Procs:     s.effectiveProcs(ctx, max(1, runtime.GOMAXPROCS(0)/4)),
+		Memory:    s.memory,
+		SignTool:  s.Key != nil,
+		MacKey:    s.macKey(),
+		HostState: s.hostState,
+	})
 	if err != nil {
 		return b, fmt.Errorf("build the rest of the release: %w", err)
 	}
@@ -339,30 +472,183 @@ var checkSpaceWait = 10 * time.Minute
 // errOutdated ends the wait of a check when a newer commit was merged.
 var errOutdated = errors.New("a newer commit was merged")
 
-// noRoomError says that the disk has too little free space for a build. cause is set when a wait for it ended.
+// noRoomError says that the host cannot start or continue a build right now (low disk, severe CPU/memory pressure, or an active simulator test). cause is set when a wait for it ended.
 type noRoomError struct {
-	min   int64
-	cause error
+	min int64
+	// kind stays the same while the numbers in reason change. It is empty when the reason has none.
+	kind   string
+	reason string
+	cause  error
 }
 
 func (e noRoomError) Error() string {
+	if e.reason != "" {
+		return e.reason
+	}
 	return fmt.Sprintf("the disk has less than %.1f GB free, which a build needs", float64(e.min)/1e9)
 }
 
 func (e noRoomError) Unwrap() error { return e.cause }
 
-// noRoom reports whether err only says that the disk was too full, which is no verdict about the commit.
+// noRoom reports whether err only says that the host was temporarily unable to build (disk, pressure, or simulator test), which is no verdict about the commit.
 func noRoom(err error) bool { return errors.As(err, new(noRoomError)) }
 
-// Room returns an error while the disk has too little free space to build commit. A build that exists already needs none.
+// defaultCheckFailureRetries is how many runner-level backoff retries a compiled test failure gets even when host load did not read as elevated.
+const defaultCheckFailureRetries = 3
+
+// retryableBuildError marks a build or check failure that the rollout runner should retry with backoff instead of abandoning the commit until the next merge.
+type retryableBuildError struct {
+	reason        string
+	cause         error
+	loadSensitive bool
+	maxRetries    int
+}
+
+func (e retryableBuildError) Error() string {
+	if e.cause != nil {
+		return e.cause.Error()
+	}
+	return e.reason
+}
+
+func (e retryableBuildError) Unwrap() error { return e.cause }
+
+func (e retryableBuildError) summary() string {
+	if e.reason != "" {
+		return e.reason
+	}
+	if e.cause != nil {
+		return firstLine(e.cause.Error())
+	}
+	return "transient check failure"
+}
+
+func firstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = strings.TrimSpace(s[:i])
+	}
+	if len(s) > 220 {
+		s = s[:220] + "..."
+	}
+	return s
+}
+
+// isLoadSensitiveFailure reports whether err matches load starvation, test/RPC timeouts, OOM kills, or lost Go cache entries.
+func isLoadSensitiveFailure(err error) bool {
+	if err == nil {
+		return false
+	}
+	text := strings.ToLower(err.Error())
+	return strings.Contains(text, killed) ||
+		strings.Contains(text, "test timed out") ||
+		strings.Contains(text, "timed out waiting for") ||
+		strings.Contains(text, "context deadline exceeded") ||
+		lostCache(err.Error())
+}
+
+// asRetryableBuild unwraps a retryableBuildError or classifies load-sensitive failures (timeouts, OOM kills, lost cache) as retryable with backoff.
+func asRetryableBuild(err error) (retryableBuildError, bool) {
+	if err == nil {
+		return retryableBuildError{}, false
+	}
+	var rerr retryableBuildError
+	if errors.As(err, &rerr) {
+		return rerr, true
+	}
+	if isLoadSensitiveFailure(err) {
+		return retryableBuildError{
+			reason:        "load-sensitive build/check failure: " + firstLine(err.Error()),
+			cause:         err,
+			loadSensitive: true,
+		}, true
+	}
+	return retryableBuildError{}, false
+}
+
+// waitKind names what a build waits for. A wait is logged again when that changes, and not whenever the load does.
+func waitKind(err error) string {
+	if e := (noRoomError{}); errors.As(err, &e) && e.kind != "" {
+		return e.kind
+	}
+	return err.Error()
+}
+
+// diskFull returns an error while the disk has too little free space.
+func (s Source) diskFull(space func() (int64, bool)) error {
+	left, ok := space()
+	if ok {
+		return nil
+	}
+	return noRoomError{min: s.MinFree, kind: protocol.PressureDisk, reason: fmt.Sprintf("the disk has %.1f GB free, and a build starts from %.1f GB on", float64(left)/1e9, float64(s.MinFree)/1e9)}
+}
+
+// hostBusy returns an error while a simulator/Xcode test runs or the CPU or memory pressure of the host is severe.
+func (s Source) hostBusy(ctx context.Context) error {
+	if reason, running := s.runningSimulatorTest(ctx); running {
+		return noRoomError{reason: reason}
+	}
+	if s.hostState != nil || !testing.Testing() {
+		if p := resources.AssessPressure(s.readHostState(ctx), resources.DefaultThresholds()); p.Severe() {
+			return noRoomError{kind: p.Kind, reason: p.Reason}
+		}
+	}
+	return nil
+}
+
+// busyWait is how long builds give way to other work on a busy host. Some hosts are never idle: without an end, nothing would be released from them.
+const busyWait = 10 * time.Minute
+
+// busyNote is kept in the file busy.json while a build waits for a busy host.
+type busyNote struct {
+	Since time.Time `json:"since"`
+}
+
+func (s Source) busyPath() string { return filepath.Join(s.Dir, "busy.json") }
+
+// waitedForHost returns how long builds have waited for a busy host since the last one started. All commits share that time, because each merge would begin a new wait otherwise, and it outlasts a restart of the watch.
+func (s Source) waitedForHost() time.Duration {
+	var note busyNote
+	if data, err := os.ReadFile(s.busyPath()); err == nil && jsonv2.Unmarshal(data, &note, rolloutJSONUnmarshalOpts) == nil && !note.Since.IsZero() {
+		if waited := time.Since(note.Since); waited >= 0 {
+			return waited
+		}
+	}
+	if err := devrelease.WriteJSON(s.busyPath(), busyNote{Since: time.Now().UTC()}); err != nil {
+		// A wait that cannot be measured would not end.
+		s.log("note since when builds wait: %v", err)
+		return busyWait
+	}
+	return 0
+}
+
+// giveWay returns an error while a build gives way to other work on a busy host. After busyWait it returns none, and says why the build starts all the same.
+func (s Source) giveWay(ctx context.Context) (allTheSame string, err error) {
+	busy := s.hostBusy(ctx)
+	if busy == nil {
+		_ = os.Remove(s.busyPath())
+		return "", nil
+	}
+	if waited := s.waitedForHost(); waited >= busyWait {
+		return fmt.Sprintf("builds waited %s for it, and %v", waited.Round(time.Second), busy), nil
+	}
+	return "", busy
+}
+
+// Room returns an error while the host cannot start a build of commit (low disk space, severe host pressure, or a running simulator/Xcode test). A build that exists already needs none.
 func (s Source) Room(ctx context.Context, commit string) error {
-	if _, ok := s.space(); ok {
+	if s.diskFull(s.space) == nil && s.hostBusy(ctx) == nil {
+		_ = os.Remove(s.busyPath())
 		return nil
 	}
 	if b, err := s.Load(commit); err == nil && s.usable(ctx, b) {
 		return nil
 	}
-	return noRoomError{min: s.MinFree}
+	if err := s.diskFull(s.space); err != nil {
+		return err
+	}
+	_, err := s.giveWay(ctx)
+	return err
 }
 
 // space returns the free bytes of the disk, and whether they are enough for a build and its check, which use a few gigabytes for a while. A disk that cannot be asked holds nothing up.
@@ -380,7 +666,27 @@ func (s Source) space() (left int64, ok bool) {
 
 // waitForSpace waits until the disk has room. That it is full says nothing about the commit.
 func (s Source) waitForSpace(ctx context.Context, commit string) error {
-	return s.waitUntil(ctx, commit, s.space, func() bool { return false })
+	return s.waitUntil(ctx, commit, func() error { return s.diskFull(s.space) }, func() bool { return false })
+}
+
+// waitToBuild is waitForSpace for a new build, which gives way to other work on a busy host as well. What has begun does not: it would hold everything up for longer, and find the host busy with its own tests.
+func (s Source) waitToBuild(ctx context.Context, commit string) error {
+	var allTheSame string
+	err := s.waitUntil(ctx, commit, func() (err error) {
+		if err := s.diskFull(s.space); err != nil {
+			return err
+		}
+		allTheSame, err = s.giveWay(ctx)
+		return err
+	}, func() bool { return false })
+	if err != nil {
+		return err
+	}
+	if allTheSame != "" {
+		s.log("%s is built although the host is busy: %s", short(commit), allTheSame)
+	}
+	_ = os.Remove(s.busyPath()) // the next build gives way again
+	return nil
 }
 
 // checkSpace is space for a check that runs already in dir. Its files and those of the build beside it count as free, because they go when it ends: without them, it would give way to a build that starts at once and gets no further.
@@ -407,32 +713,48 @@ func (s Source) checkSpace(commit, dir string) (left int64, ok bool) {
 func (s Source) waitToCheck(ctx context.Context, commit, dir string) error {
 	ctx, cancel := context.WithTimeout(ctx, checkSpaceWait)
 	defer cancel()
-	return s.waitUntil(ctx, commit, func() (int64, bool) { return s.checkSpace(commit, dir) }, func() bool {
+	return s.waitUntil(ctx, commit, func() error { return s.diskFull(func() (int64, bool) { return s.checkSpace(commit, dir) }) }, func() bool {
 		head, err := s.Head(ctx)
 		return err == nil && head != commit
 	})
 }
 
-// waitUntil waits until space reports that there is enough, ctx ends or the commit is outdated.
-func (s Source) waitUntil(ctx context.Context, commit string, space func() (int64, bool), outdated func() bool) error {
-	for waited := false; ; waited = true {
-		left, ok := space()
-		if ok {
-			if waited {
+// waitUntil waits until blocked returns no error, ctx ends or the commit is outdated.
+func (s Source) waitUntil(ctx context.Context, commit string, blocked func() error, outdated func() bool) error {
+	var last string
+	for {
+		err := blocked()
+		if err == nil {
+			switch last {
+			case "":
+			case protocol.PressureDisk:
 				s.log("the disk has room for %s again", short(commit))
+			default:
+				s.log("%s waits no longer", short(commit))
 			}
 			return ctx.Err()
 		}
-		if !waited {
-			s.log("%s waits: the disk has %.1f GB free, and a build starts from %.1f GB on", short(commit), float64(left)/1e9, float64(s.MinFree)/1e9)
+		if kind := waitKind(err); kind != last {
+			s.log("%s waits: %v", short(commit), err)
+			last = kind
+		}
+		ended := func(cause error) error {
+			why := noRoomError{min: s.MinFree}
+			errors.As(err, &why)
+			if why.kind == protocol.PressureDisk {
+				// How much was free at the last look says less than how much it takes.
+				why.reason = ""
+			}
+			why.cause = cause
+			return why
 		}
 		select {
 		case <-ctx.Done():
-			return noRoomError{min: s.MinFree, cause: ctx.Err()}
+			return ended(ctx.Err())
 		case <-time.After(spacePoll):
 		}
 		if outdated() {
-			return noRoomError{min: s.MinFree, cause: errOutdated}
+			return ended(errOutdated)
 		}
 	}
 }
@@ -461,7 +783,14 @@ func (s Source) buildAndCheck(ctx context.Context, commit, dir, release string) 
 		if slices.Contains(protocol.RolloutPlatforms, hostPlatform) && !slices.Contains(platforms, hostPlatform) {
 			platforms = append(slices.Clone(platforms), hostPlatform)
 		}
-		version, binaries, err := devrelease.BuildPlatforms(ctx, s.repo(), commit, dir, devrelease.PlatformBuild{Release: release, Platforms: platforms, Procs: procs, Memory: s.memory, MacKey: s.macKey()})
+		version, binaries, err := devrelease.BuildPlatforms(ctx, s.repo(), commit, dir, devrelease.PlatformBuild{
+			Release:   release,
+			Platforms: platforms,
+			Procs:     s.effectiveProcs(ctx, procs),
+			Memory:    s.memory,
+			MacKey:    s.macKey(),
+			HostState: s.hostState,
+		})
 		if err != nil {
 			return err
 		}

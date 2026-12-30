@@ -16,13 +16,13 @@ To open it on a phone, run `kaji demo --lan` and scan the QR code with Kaji in t
 
 ## Agents through EveryAPI
 
-If the [EveryAPI](https://docs.everyapi.ai/) CLI is installed on the host and signed in (`everyapi auth login`), pick **Claude Code (EveryAPI)**, **Codex (EveryAPI)**, **Antigravity (EveryAPI)** or **Pi (EveryAPI)** like any other agent, or use `everyapi-claude`, `everyapi-codex`, `everyapi-antigravity` and `everyapi-pi` on the command line:
+If the [EveryAPI](https://docs.everyapi.ai/) CLI is installed on the host and signed in (`everyapi auth login`), pick **Claude Code (EveryAPI)**, **Codex (EveryAPI)**, **Antigravity (EveryAPI)**, **Pi (EveryAPI)** or **OpenCode (EveryAPI)** like any other agent, or use `everyapi-claude`, `everyapi-codex`, `everyapi-antigravity`, `everyapi-pi` and `everyapi-opencode` on the command line:
 
 ```sh
 kaji-cli run --provider everyapi-claude --model opus "<task>"
 ```
 
-EveryAPI starts the agent program installed on the host, so `claude`, `codex`, `agy` or `pi` has to be there too; a provider is unavailable while either is missing, and `kaji-cli provider diagnostic everyapi-codex` says which. Codex and Pi list the models your EveryAPI key can use, so a small task can go to a cheap one (`--provider everyapi-pi --model deepseek-v4.1-flash`), and Antigravity those of `agy`. Like EveryAPI's own launches, these sessions skip approvals: they start in the mode `full-access` unless you choose another. Plain **Pi** runs through EveryAPI in the same way as long as it has no account or key of its own. The mode chosen in Kaji always applies. To be asked by default, set `default_mode_id: default` for the provider in `config.yaml`, or run `everyapi settings set dangerous_mode false`. Claude Code refuses to skip approvals as root, so it asks there.
+EveryAPI starts the agent program installed on the host, so `claude`, `codex`, `agy`, `pi` or `opencode` has to be there too; a provider is unavailable while either is missing, and `kaji-cli provider diagnostic everyapi-codex` says which. Codex and Pi list the models your EveryAPI key can use, so a small task can go to a cheap one (`--provider everyapi-pi --model deepseek-v4.1-flash`), and Antigravity those of `agy`. OpenCode uses `everyapi/smart-everyapi`, with which EveryAPI picks a model for each request, unless you choose one. Like EveryAPI's own launches, these sessions skip approvals: they start in the mode `full-access` unless you choose another. Plain **Pi** runs through EveryAPI in the same way as long as it has no account or key of its own. The mode chosen in Kaji always applies. To be asked by default, set `default_mode_id: default` for the provider in `config.yaml`, or run `everyapi settings set dangerous_mode false`. Claude Code refuses to skip approvals as root, so it asks there.
 
 To pass options to EveryAPI, such as a routing group, set the whole command in `config.yaml`. A command set there always wins, for these providers and for `claude` or `codex` themselves:
 

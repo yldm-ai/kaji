@@ -46,7 +46,16 @@ type cacheWatch struct {
 
 // capCaches cuts the build caches down to their limit if anything was added to them since they were last there: as soon as no build runs, and every gcCapBuildingInterval while one does, which keeps what a build may be reading. It is asked every few seconds, so that it finds the short time between two builds of a busy host and also sees what a build added that nobody saw run.
 func (d *Daemon) capCaches(ctx context.Context, w *cacheWatch, now time.Time) error {
-	if cfg := d.gcConfig(); !cfg.Auto || cfg.BuildCacheMaxGB <= 0 || now.Sub(w.tried) < gcCapTick {
+	cfg := d.gcConfig()
+	if !cfg.Auto || cfg.BuildCacheMaxGB <= 0 || now.Sub(w.tried) < gcCapTick {
+		return nil
+	}
+	// Avoid walking and pruning build caches every few seconds during severe CPU/memory pressure unless disk space is actually low.
+	severe := d.isSevereCPUMemPressure()
+	if severe && !d.gcDiskLow(cfg) {
+		return nil
+	}
+	if severe && now.Sub(w.building) < gcCapBuildingInterval {
 		return nil
 	}
 	d.gc.mu.Lock()

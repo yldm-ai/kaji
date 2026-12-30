@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -17,7 +16,7 @@ func (d *Daemon) handleBackgroundWorkRPC(ctx context.Context, client *wsClient, 
 	switch sm.Type {
 	case protocol.MsgBackgroundWorkListReq:
 		var req protocol.BackgroundWorkListRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgBackgroundWorkListResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -27,7 +26,7 @@ func (d *Daemon) handleBackgroundWorkRPC(ctx context.Context, client *wsClient, 
 
 	case protocol.MsgBackgroundWorkOutputReq:
 		var req protocol.BackgroundWorkOutputRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgBackgroundWorkOutputResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -37,7 +36,7 @@ func (d *Daemon) handleBackgroundWorkRPC(ctx context.Context, client *wsClient, 
 
 	case protocol.MsgBackgroundWorkStopReq:
 		var req protocol.BackgroundWorkStopRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgBackgroundWorkStopResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -47,7 +46,7 @@ func (d *Daemon) handleBackgroundWorkRPC(ctx context.Context, client *wsClient, 
 
 	case protocol.MsgProviderSubagentsListReq:
 		var req protocol.ProviderSubagentListRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgProviderSubagentsListResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -57,7 +56,7 @@ func (d *Daemon) handleBackgroundWorkRPC(ctx context.Context, client *wsClient, 
 
 	case protocol.MsgProviderSubagentTimelineReq:
 		var req protocol.ProviderSubagentTimelineRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgProviderSubagentTimelineResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -67,7 +66,7 @@ func (d *Daemon) handleBackgroundWorkRPC(ctx context.Context, client *wsClient, 
 
 	case protocol.MsgProviderSubagentsDismissReq:
 		var req protocol.ProviderSubagentDismissRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgProviderSubagentsDismissResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -77,7 +76,7 @@ func (d *Daemon) handleBackgroundWorkRPC(ctx context.Context, client *wsClient, 
 
 	case protocol.MsgSessionDetachReq:
 		var req protocol.DetachSessionRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSessionDetachResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -87,7 +86,7 @@ func (d *Daemon) handleBackgroundWorkRPC(ctx context.Context, client *wsClient, 
 
 	case protocol.MsgArchiveFinishedSubagentsReq:
 		var req protocol.ArchiveFinishedSubagentsRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgArchiveFinishedSubagentsResp, sm.RequestID, nil, err)
 			return true
 		}

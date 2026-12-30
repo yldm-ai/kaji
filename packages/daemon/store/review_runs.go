@@ -4,7 +4,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -41,30 +40,47 @@ func (s *Store) SaveReviewRun(r protocol.ReviewRun) (protocol.ReviewRun, error) 
 		r.CreatedAt = now
 	}
 	r.UpdatedAt = now
-	b, err := json.Marshal(r)
+	pb, b, err := encodePooledJSON(&r)
 	if err != nil {
 		return r, err
 	}
-	_, err = s.db.Exec(`
-		INSERT INTO review_runs(id, workspace_id, session_id, reviewer_session_id, status, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET workspace_id=excluded.workspace_id, session_id=excluded.session_id, reviewer_session_id=excluded.reviewer_session_id, status=excluded.status, data=excluded.data
-	`, r.ID, r.WorkspaceID, r.SessionID, r.ReviewerSessionID, string(r.Status), string(b), r.CreatedAt.UnixNano())
+	defer putPooledJSON(pb)
+	if s.stmts != nil && s.stmts.upsertReviewRun != nil {
+		_, err = s.stmts.upsertReviewRun.Exec(r.ID, r.WorkspaceID, r.SessionID, r.ReviewerSessionID, string(r.Status), bytesToString(b), r.CreatedAt.UnixNano())
+	} else {
+		_, err = s.db.Exec(`
+			INSERT INTO review_runs(id, workspace_id, session_id, reviewer_session_id, status, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET workspace_id=excluded.workspace_id, session_id=excluded.session_id, reviewer_session_id=excluded.reviewer_session_id, status=excluded.status, data=excluded.data
+		`, r.ID, r.WorkspaceID, r.SessionID, r.ReviewerSessionID, string(r.Status), bytesToString(b), r.CreatedAt.UnixNano())
+	}
 	return r, err
 }
 
 // GetReviewRun returns one run by ID.
 func (s *Store) GetReviewRun(id string) (protocol.ReviewRun, bool, error) {
-	return s.reviewRunWhere(`id = ?`, id)
+	var raw []byte
+	var err error
+	if s.stmts != nil && s.stmts.getReviewRunByID != nil {
+		err = s.stmts.getReviewRunByID.QueryRow(id).Scan(&raw)
+	} else {
+		err = s.roDB().QueryRow(`SELECT data FROM review_runs WHERE id = ? ORDER BY created_at DESC LIMIT 1`, id).Scan(&raw)
+	}
+	return decodeReviewRunRow(raw, err)
 }
 
 // ReviewRunByReviewer returns the run whose reviewer session is sessionID.
 func (s *Store) ReviewRunByReviewer(sessionID string) (protocol.ReviewRun, bool, error) {
-	return s.reviewRunWhere(`reviewer_session_id = ?`, sessionID)
+	var raw []byte
+	var err error
+	if s.stmts != nil && s.stmts.getReviewRunByReviewer != nil {
+		err = s.stmts.getReviewRunByReviewer.QueryRow(sessionID).Scan(&raw)
+	} else {
+		err = s.roDB().QueryRow(`SELECT data FROM review_runs WHERE reviewer_session_id = ? ORDER BY created_at DESC LIMIT 1`, sessionID).Scan(&raw)
+	}
+	return decodeReviewRunRow(raw, err)
 }
 
-func (s *Store) reviewRunWhere(cond string, arg string) (protocol.ReviewRun, bool, error) {
-	var raw []byte
-	err := s.roDB().QueryRow(`SELECT data FROM review_runs WHERE `+cond+` ORDER BY created_at DESC LIMIT 1`, arg).Scan(&raw)
+func decodeReviewRunRow(raw []byte, err error) (protocol.ReviewRun, bool, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.ReviewRun{}, false, nil
 	}
@@ -72,7 +88,7 @@ func (s *Store) reviewRunWhere(cond string, arg string) (protocol.ReviewRun, boo
 		return protocol.ReviewRun{}, false, err
 	}
 	var r protocol.ReviewRun
-	return r, true, json.Unmarshal(raw, &r)
+	return r, true, unmarshalStoreJSON(raw, &r)
 }
 
 // ListReviewRuns returns a workspace's newest runs first, at most limit of them.

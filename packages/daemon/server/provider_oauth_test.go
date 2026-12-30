@@ -285,3 +285,46 @@ func TestConnectedAccountsSignInToGitHub(t *testing.T) {
 		t.Fatalf("repositories: %+v, %v", repos, err)
 	}
 }
+
+// With the client ID of Kaji's own app in the build, neither dialog asks for one, and an own app still wins.
+func TestTheGitHubAppOfTheBuildNeedsNoSetup(t *testing.T) {
+	t.Setenv("KAJI_GITHUB_CLIENT_ID", "")
+	gh := githubtest.New(t)
+	d, err := server.Start(server.Options{
+		HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0",
+		GitHub: &server.GitHubOptions{WebURL: gh.URL, APIURL: gh.APIURL(), ClientID: githubtest.ClientID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	cl := client.New(client.Options{URL: d.WSURL(), ClientID: "github-default-app-test"}, client.EventHandlers{})
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+
+	list, err := cl.ProviderAuthList(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range list {
+		if st.Provider == protocol.ProviderAuthGitHub && (!st.OAuthReady || st.ClientID != githubtest.ClientID) {
+			t.Fatalf("Connected accounts asks for a client ID: %+v", st)
+		}
+	}
+	if st, err := cl.GitHubStatus(ctx); err != nil || st.ClientID != githubtest.ClientID {
+		t.Fatalf("Add project asks for a client ID: %+v, %v", st, err)
+	}
+	start, err := cl.ProviderAuthStart(ctx, protocol.ProviderAuthStartRequest{Provider: protocol.ProviderAuthGitHub, ShowsDeviceCode: true})
+	if err != nil || start.Device == nil {
+		t.Fatalf("start: %+v, %v", start, err)
+	}
+
+	t.Setenv("KAJI_GITHUB_CLIENT_ID", "own-app")
+	if st, err := cl.GitHubStatus(ctx); err != nil || st.ClientID != "own-app" {
+		t.Fatalf("an own app does not win: %+v, %v", st, err)
+	}
+}

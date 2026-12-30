@@ -24,7 +24,7 @@ func TestMain(m *testing.M) {
 	EndWithTests()
 	switch os.Getenv(roleEnv) {
 	case "":
-		os.Exit(m.Run())
+		os.Exit(Run(m))
 	case "tests":
 		daemon := exec.Command(os.Args[0])
 		daemon.Env = append(os.Environ(), roleEnv+"="+os.Getenv("DAEMONTEST_DAEMON"))

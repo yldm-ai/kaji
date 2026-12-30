@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -214,7 +215,7 @@ func stringOf(v any) string {
 	case nil:
 		return ""
 	}
-	b, _ := json.Marshal(v)
+	b, _ := jsonv2.Marshal(v, jsonv2Compat)
 	return string(b)
 }
 
@@ -399,7 +400,7 @@ func HopliteRunPhase(method string, params json.RawMessage, sink EventSink) bool
 		Phase *string `json:"phase"`
 		Label *string `json:"label"`
 	}
-	if json.Unmarshal(params, &p) != nil || p.RunID == "" {
+	if jsonv2.Unmarshal(params, &p, jsonv2Compat) != nil || p.RunID == "" {
 		return false
 	}
 	id := "hoplite-run-phase:" + p.RunID
