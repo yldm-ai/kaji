@@ -34,7 +34,7 @@ func TestMain(m *testing.M) {
 		runFakeDaemon()
 		return
 	}
-	os.Exit(m.Run())
+	os.Exit(daemontest.Run(m))
 }
 
 func runFakeDaemon() {

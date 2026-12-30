@@ -16,14 +16,14 @@ func TestMain(m *testing.M) {
 		// That test is about a real agent, which only these two settings keep to itself.
 		_ = os.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 		_ = os.Setenv("KAJI_METADATA_GENERATION", "manual")
-		os.Exit(m.Run())
+		os.Exit(daemontest.Run(m))
 	}
 	remove, err := daemontest.StandInAgents()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	code := m.Run()
+	code := daemontest.Run(m)
 	remove()
 	os.Exit(code)
 }
