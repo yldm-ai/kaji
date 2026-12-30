@@ -55,7 +55,9 @@ func DesktopSessionActivity(t *testing.T) {
 	app.WaitForGone("id:ws-activity-relay", 3*time.Second)
 	// One that nothing comes from any more does not look like one that works.
 	fixture.SetActivities(app, st, clock, map[string]protocol.ActivityKind{"search": protocol.ActivityQuiet})
-	app.WaitFor("id:ws-activity-search >> text:Gone quiet", 3*time.Second)
+	fixture.WaitState(t, app, 3*time.Second, func() bool {
+		return app.Exists("id:ws-activity-search") && app.Find("id:ws-activity-search").Text == "Gone quiet"
+	})
 	app.Screenshot("session-activity/quiet")
 	if quiet := app.Find(title).Frame.Size.Width; busy != quiet {
 		t.Errorf("the name of a workspace is %v wide while its session writes code, and %v otherwise", busy, quiet)

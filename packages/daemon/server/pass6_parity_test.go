@@ -71,8 +71,8 @@ func populateReflectValueServer(v reflect.Value, seed int) {
 func TestPass6ServerFastCodecsFieldByFieldParity(t *testing.T) {
 	t.Run("SessionSnapshot_AllFields", func(t *testing.T) {
 		st := reflect.TypeFor[protocol.SessionSnapshot]()
-		if st.NumField() != 62 {
-			t.Fatalf("expected 62 fields, got %d", st.NumField())
+		if st.NumField() != 63 {
+			t.Fatalf("expected 63 fields, got %d", st.NumField())
 		}
 		for i := 0; i < st.NumField(); i++ {
 			f := st.Field(i)
