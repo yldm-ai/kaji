@@ -1337,13 +1337,13 @@ pressureCPUTitle:
 pressureStop:
   message: "停止"
 pressureHide:
-  message: "隐藏"
+  message: "提醒选项"
 pressureHideUntilClear:
-  message: "直到恢复"
+  message: "关闭提醒"
 pressureHideHour:
-  message: "1 小时"
+  message: "1 小时内不再提醒"
 pressureHideTomorrow:
-  message: "直到明天"
+  message: "明天前不再提醒"
 workflowsSubtitle:
   message: 编写并运行 YAML 工作流：既可以是步骤列表，也可以是带状态转换、循环、人工审批闸门以及 cron／钩子触发的状态机。
 workflowsSaved:
@@ -9994,6 +9994,42 @@ phHostLinked:
   message: "由 {host} 连接"
 phHostNoLoad:
   message: "离线时无法显示负载"
+phHostHighCPU:
+  message: "CPU 占用较高"
+phHostLowMemory:
+  message: "内存紧张"
+phHostLowDisk:
+  message: "磁盘空间不足"
+phHostAlertOptions:
+  message: "提醒选项"
+phHostAlertOpen:
+  message: "查看主机详情"
+phHostAlertDismiss:
+  message: "关闭提醒"
+phHostAlertMuteHour:
+  message: "1 小时内不再提醒"
+phHostAlertTurnOff:
+  message: "关闭负载提醒"
+phHostHeavyTasks:
+  message: "高占用任务"
+phHostStatusFinishing:
+  message: "收尾中"
+phHostTasksPaused:
+  message: "已暂停自动任务"
+phHostTasksRestarting:
+  message: "正在重启"
+phHostTasksBusy:
+  message: "当前较忙"
+phHostTasksNeedsUpdate:
+  message: "需要更新"
+phHostTasksRestricted:
+  message: "仅接收指定任务"
+phHostTasksNotReady:
+  message: "暂不可自动分配"
+phHostTasksNotLinked:
+  message: "未连接到当前主机"
+phHostCapacity:
+  message: "容量占用"
 phNotifyOn:
   message: "通知已开启"
 phNotifyOnDetail:

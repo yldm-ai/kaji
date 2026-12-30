@@ -4,7 +4,6 @@ import (
 	"math"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 )
@@ -68,17 +67,15 @@ func fitted(t *core.Text) {
 	t.MaxFontSizeMultiplier, t.AdjustsFontSizeToFit, t.MinimumFontScale = meterScale, true, .7
 }
 
-// loadLabel names a reading, with a warning after the name that tells a high one without its color: a triangle, and an octagon when it is critical.
+// loadLabel names a reading, with a quiet status dot beside it when high or critical.
 func loadLabel(cx *core.Scope, name core.Text, tone func() LoadTone) core.Node {
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
+	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5}, Children: []core.Node{
 		name,
 		core.Show{When: func() bool { return tone() != LoadCalm }, Then: func(cx *core.Scope) core.Node {
-			return core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{theme.IconOf(func() *core.SVG {
-				if tone() == LoadCritical {
-					return lucide.OctagonAlert()
-				}
-				return lucide.TriangleAlert()
-			}, 13, func() core.Color { return LoadColor(cx, tone()) })}}
+			return core.View{
+				Style:     core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, FlexShrink: core.NoShrink},
+				StyleFunc: theme.Filled(func() core.Color { return LoadColor(cx, tone()) }),
+			}
 		}},
 	}}
 }

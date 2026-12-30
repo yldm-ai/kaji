@@ -482,3 +482,19 @@ func (n *NodesState) read(id string, call nodeCall) {
 		n.readings.Set(next)
 	})
 }
+
+// SetReadingForTest seeds one node's daemon status and machine reading without a live daemon RPC.
+func (n *NodesState) SetReadingForTest(id string, status *protocol.DaemonStatus, machine *protocol.MachineStatus) {
+	next := maps.Clone(n.readings.GetUntracked())
+	next[id] = (nodeReading{status: status, machine: machine}).follow(next[id])
+	n.readings.Set(next)
+}
+
+// SetPlacementForTest seeds the active daemon's placement view without a live daemon RPC.
+func (n *NodesState) SetPlacementForTest(hosts ...protocol.PlacementHost) {
+	next := make(map[string]protocol.PlacementHost, len(hosts))
+	for _, h := range hosts {
+		next[h.ServerID] = h
+	}
+	n.placement.Set(next)
+}

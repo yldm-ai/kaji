@@ -1337,13 +1337,13 @@ pressureCPUTitle:
 pressureStop:
   message: "停止"
 pressureHide:
-  message: "非表示"
+  message: "警告オプション"
 pressureHideUntilClear:
-  message: "解消するまで"
+  message: "警告を閉じる"
 pressureHideHour:
-  message: "1 時間"
+  message: "1 時間警告をオフ"
 pressureHideTomorrow:
-  message: "明日まで"
+  message: "明日まで警告をオフ"
 workflowsSubtitle:
   message: YAML ワークフローを作成・実行します。ステップ列のほか、遷移・ループ・承認ゲート・cron／フックトリガーを持つステートマシンにも対応します。
 workflowsSaved:
@@ -9994,6 +9994,42 @@ phHostLinked:
   message: "{host} からリンク"
 phHostNoLoad:
   message: "オフラインの間は負荷を表示できません"
+phHostHighCPU:
+  message: "CPU 使用率が高い"
+phHostLowMemory:
+  message: "メモリ残量が少ない"
+phHostLowDisk:
+  message: "ディスク容量が少ない"
+phHostAlertOptions:
+  message: "警告オプション"
+phHostAlertOpen:
+  message: "ホストの詳細を開く"
+phHostAlertDismiss:
+  message: "警告を閉じる"
+phHostAlertMuteHour:
+  message: "1 時間警告をオフ"
+phHostAlertTurnOff:
+  message: "負荷の警告をオフにする"
+phHostHeavyTasks:
+  message: "負荷の高いタスク"
+phHostStatusFinishing:
+  message: "終了準備中"
+phHostTasksPaused:
+  message: "自動タスクを一時停止中"
+phHostTasksRestarting:
+  message: "再起動中"
+phHostTasksBusy:
+  message: "混雑中"
+phHostTasksNeedsUpdate:
+  message: "アップデートが必要"
+phHostTasksRestricted:
+  message: "指定されたタスクのみ"
+phHostTasksNotReady:
+  message: "自動タスクの準備未完了"
+phHostTasksNotLinked:
+  message: "現在のホストに未接続"
+phHostCapacity:
+  message: "使用容量"
 phNotifyOn:
   message: "通知はオンです"
 phNotifyOnDetail:

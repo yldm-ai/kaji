@@ -1380,13 +1380,13 @@ pressureCPUTitle:
 pressureStop:
   message: "Stop"
 pressureHide:
-  message: "Hide"
+  message: "Warning options"
 pressureHideUntilClear:
-  message: "Until it clears"
+  message: "Dismiss warning"
 pressureHideHour:
-  message: "For 1 hour"
+  message: "Mute warnings for 1 hour"
 pressureHideTomorrow:
-  message: "Until tomorrow"
+  message: "Mute warnings until tomorrow"
 workflowsSubtitle:
   message: Author and run YAML workflows, as step lists or state machines with transitions, loops, approval gates, cron and hook triggers.
 workflowsSaved:
@@ -10246,6 +10246,42 @@ phHostLinked:
   message: "Linked by {host}"
 phHostNoLoad:
   message: "No load while it is offline"
+phHostHighCPU:
+  message: "High CPU"
+phHostLowMemory:
+  message: "Low memory"
+phHostLowDisk:
+  message: "Low disk space"
+phHostAlertOptions:
+  message: "Warning options"
+phHostAlertOpen:
+  message: "Open host details"
+phHostAlertDismiss:
+  message: "Dismiss warning"
+phHostAlertMuteHour:
+  message: "Mute warnings for 1 hour"
+phHostAlertTurnOff:
+  message: "Turn off load warnings"
+phHostHeavyTasks:
+  message: "Heavy tasks"
+phHostStatusFinishing:
+  message: "Finishing up"
+phHostTasksPaused:
+  message: "Paused for automatic tasks"
+phHostTasksRestarting:
+  message: "Restarting"
+phHostTasksBusy:
+  message: "Busy"
+phHostTasksNeedsUpdate:
+  message: "Update needed"
+phHostTasksRestricted:
+  message: "Only selected tasks"
+phHostTasksNotReady:
+  message: "Not ready for automatic tasks"
+phHostTasksNotLinked:
+  message: "Not connected to current host"
+phHostCapacity:
+  message: "Capacity"
 phNotifyOn:
   message: "Notifications are on"
 phNotifyOnDetail:

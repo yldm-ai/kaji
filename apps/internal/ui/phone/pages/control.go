@@ -337,7 +337,11 @@ func (c *controlPage) build() controlView {
 	c.held = !fresh && (c.touched || c.scrolled)
 	switch {
 	case !fresh && c.touched:
+		pressure := next.Pressure
 		next = c.last.frozen(c.app.Control.Rows.Get(), c.app.Home.Dispatches())
+		if !pressure {
+			next.Pressure = false
+		}
 	case !fresh && c.scrolled:
 		next.Rows = state.HoldControl(c.last.Rows, next.Rows)
 	}

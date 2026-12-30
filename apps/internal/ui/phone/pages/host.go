@@ -50,7 +50,7 @@ func PhoneHostPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 			core.Show{When: gone, Then: func(cx *core.Scope) core.Node {
 				return phone.Empty(cx, "host-gone", lucide.ServerOff, func() string { return locales.PhHostGone(cx) }, func() string { return locales.PhHostGoneDetail(cx) })
 			}, Else: func(cx *core.Scope) core.Node {
-				list := phone.Column("host-page-list", hostStatus(cx, app, node), hostCharts(cx, node), hostDisks(cx, node), hostWork(cx, node), hostTasks(cx, node))
+				list := phone.Column("host-page-list", hostStatus(cx, app, node), hostHeavyTasks(cx, app, node), hostCharts(cx, node), hostDisks(cx, node), hostWork(cx, node), hostTasks(cx, node))
 				list.OnRefresh = app.Nodes.Refresh
 				return phone.UnderBar(cx, list)
 			}},
@@ -163,7 +163,7 @@ func hostTasks(cx *core.Scope, node func() state.Node) core.Node {
 		colors := phone.ColorsOf(cx)
 		words := func() string {
 			if p := node().Placement; p != nil {
-				return hostview.PlacementWords(cx, *p)
+				return phonePlacementWords(cx, *p, false)
 			}
 			return ""
 		}
@@ -176,7 +176,7 @@ func hostTasks(cx *core.Scope, node func() state.Node) core.Node {
 				return core.Group{
 					core.View{Style: core.Style{Padding: core.Symmetric(12, phone.Inset)}, Children: []core.Node{phone.Meter{
 						TestID: "host-tasks-limits",
-						Label:  func() string { return locales.PhHostLimits(cx) },
+						Label:  func() string { return locales.PhHostCapacity(cx) },
 						Value:  func() string { return hostview.Percent(100 * load().Score) },
 						Share:  func() float64 { return max(load().Score, 0) },
 						Tone: func() phone.LoadTone {

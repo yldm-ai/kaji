@@ -24,6 +24,8 @@ func PhoneHosts(cx *core.Scope, app *state.AppState) core.Node {
 	})
 	nodes := core.NewMemoFunc(cx, func() []state.Node { return hostOrder(app.Nodes.List(), app.ActiveHostID.Get()) }, nil).Get
 	some := core.NewMemo(cx, func() bool { return len(nodes()) > 0 }).Get
+	alertMenuHost := core.NewSignal(cx, "")
+	openAlertMenu := func(id string) { alertMenuHost.Set(id) }
 	add := func() string { return locales.PhoneAddComputer(cx) }
 	return phone.TabPage(cx, func(cx *core.Scope) core.Node {
 		list := phone.Column("hosts-list", core.Show{When: some, Then: func(cx *core.Scope) core.Node {
@@ -37,9 +39,8 @@ func PhoneHosts(cx *core.Scope, app *state.AppState) core.Node {
 					}
 					return locales.PhHostsOnline(cx, strconv.Itoa(online), strconv.Itoa(len(nodes())))
 				}, Style: phone.TypeMeta.Merge(core.Style{Padding: core.Symmetric(0, phone.Inset)}), StyleFunc: func() core.Style { return core.Style{Color: phone.ColorsOf(cx).Muted()} }},
-				core.Show{When: func() bool { return hostview.PressureShown(app) }, Then: func(cx *core.Scope) core.Node { return PhonePressure(cx, app) }},
 				phone.Pad(12, core.Each(nodes, func(n state.Node) string { return n.ID }, func(cx *core.Scope, item func() state.Node, _ func() int) core.Node {
-					return hostCard(cx, app, item)
+					return hostCard(cx, app, item, openAlertMenu)
 				})),
 				phone.GlassRows(cx, "", phone.ActionRow{TestID: "hosts-tab-add", Icon: lucide.Plus, Text: add, OnPress: app.OpenAddHost}),
 			}}
@@ -54,7 +55,9 @@ func PhoneHosts(cx *core.Scope, app *state.AppState) core.Node {
 		list.OnRefresh = app.Nodes.Refresh
 		list = phone.KeepOffset(cx, list)
 		return core.View{TestID: "hosts-surface", Style: phone.Fill, Children: []core.Node{
-			phone.TabHeader(cx, app, func() string { return locales.SettingsHosts(cx) }), phone.UnderBar(cx, list, phone.Barred(app)),
+			phone.TabHeader(cx, app, func() string { return locales.SettingsHosts(cx) }),
+			phone.UnderBar(cx, list, phone.Barred(app)),
+			hostAlertSheet(cx, app, alertMenuHost),
 		}}
 	})
 }
@@ -99,7 +102,56 @@ func hostWords(cx *core.Scope, app *state.AppState, node func() state.Node) func
 				return hostview.Words(cx, app, h, now.Get())
 			}
 		}
-		return hostview.PhaseWords(cx, n.Phase)
+		return phonePhaseWords(cx, n.Phase)
+	}
+}
+
+// phonePhaseWords translates daemon phases into plain language on the phone.
+func phonePhaseWords(cx *core.Scope, p state.NodePhase) string {
+	if p == state.NodeDraining {
+		return locales.PhHostStatusFinishing(cx)
+	}
+	return hostview.PhaseWords(cx, p)
+}
+
+// phonePlacementWords describes task availability in plain language without scheduler jargon.
+// When onCard is true, resource-pressure reasons are omitted because the card's meters and quiet status line already show them.
+func phonePlacementWords(cx *core.Scope, p protocol.PlacementHost, onCard bool) string {
+	switch p.Reason {
+	case "":
+		if onCard {
+			return ""
+		}
+		return hostview.PlacementWords(cx, p)
+	case protocol.PlacementCPU:
+		if onCard {
+			return ""
+		}
+		return locales.PhHostHighCPU(cx)
+	case protocol.PlacementMemory:
+		if onCard {
+			return ""
+		}
+		return locales.PhHostLowMemory(cx)
+	case protocol.PlacementDisk:
+		if onCard {
+			return ""
+		}
+		return locales.PhHostLowDisk(cx)
+	case protocol.PlacementOff, protocol.PlacementControlOnly:
+		return locales.PhHostTasksPaused(cx)
+	case protocol.PlacementDraining:
+		return locales.PhHostTasksRestarting(cx)
+	case protocol.PlacementSessions, protocol.PlacementNoSlot:
+		return locales.PhHostTasksBusy(cx)
+	case protocol.PlacementOutdated:
+		return locales.PhHostTasksNeedsUpdate(cx)
+	case protocol.PlacementTaint, protocol.PlacementLabels:
+		return locales.PhHostTasksRestricted(cx)
+	case state.NodeNotLinked:
+		return locales.PhHostTasksNotLinked(cx)
+	default:
+		return locales.PhHostTasksNotReady(cx)
 	}
 }
 
@@ -153,7 +205,7 @@ func diskMeter(cx *core.Scope, id string, label func() string, disk func() (prot
 }
 
 // hostCard is one computer in the list: how it is, how busy it is, the room on its fullest disk and its sessions. One that does not answer is a short card with its name and since when.
-func hostCard(cx *core.Scope, app *state.AppState, item func() state.Node) core.Node {
+func hostCard(cx *core.Scope, app *state.AppState, item func() state.Node, onAlertMenu func(string)) core.Node {
 	colors := phone.ColorsOf(cx)
 	id := "host-card-" + core.Untracked(cx, item).ID
 	name := func() string { return item().Name }
@@ -161,10 +213,10 @@ func hostCard(cx *core.Scope, app *state.AppState, item func() state.Node) core.
 	// The meters stand there from the start, so the cards below keep their place when the first answer comes.
 	load := func() bool { n := item(); return n.Machine != nil || n.Phase == state.NodeChecking && n.Status == nil }
 	sessions := func() string { return hostview.Sessions(cx, item()) }
-	// Only what keeps work away is worth a line here. The computer's page tells the rest.
+	// Only what keeps automatic tasks away (beyond live load) is worth a plain note here.
 	held := func() string {
 		if p := item().Placement; p != nil && p.Reason != "" {
-			return hostview.PlacementWords(cx, *p)
+			return phonePlacementWords(cx, *p, true)
 		}
 		return ""
 	}
@@ -205,6 +257,7 @@ func hostCard(cx *core.Scope, app *state.AppState, item func() state.Node) core.
 			}},
 			phone.Facts(cx, phone.Fact{Icon: lucide.MessagesSquare, Text: sessions}, phone.Fact{Icon: lucide.Route, Text: held}),
 		},
+		Alert:   hostAlertBar(cx, app, item, onAlertMenu),
 		Current: func() bool { return item().ID == app.ActiveHostID.Get() },
 		OnPress: func() { navigation.Of(app.Shell).OpenPhoneDetail(navigation.PhoneHost, core.Untracked(cx, item).ID) },
 		Label: func() string {
