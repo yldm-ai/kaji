@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS task_records (
 );
 CREATE INDEX IF NOT EXISTS idx_task_records_rev ON task_records(server_id, rev);
 CREATE INDEX IF NOT EXISTS idx_task_records_session ON task_records(session_id);
+CREATE INDEX IF NOT EXISTS idx_task_records_server_session ON task_records(server_id, session_id, rev DESC);
 `
 
 const taskAcceptanceNeedle = `"acceptance"`
@@ -42,14 +43,19 @@ func (s *Store) SaveTaskRecord(r protocol.TaskRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	nowMicro := time.Now().UnixMicro()
+	var rev int64
 	if s.stmts != nil && s.stmts.saveTaskRecord != nil {
-		_, err = s.stmts.saveTaskRecord.Exec(r.ServerID, r.ID, r.SessionID, nowMicro, bytesToString(b))
+		err = s.stmts.saveTaskRecord.QueryRow(r.ServerID, r.ID, r.SessionID, nowMicro, bytesToString(b)).Scan(&rev)
 	} else {
-		_, err = s.db.Exec(`
+		err = s.db.QueryRow(`
 			INSERT INTO task_records(server_id, id, session_id, rev, data)
 			VALUES (?1, ?2, ?3, max(?4, (SELECT coalesce(max(rev), 0) + 1 FROM task_records WHERE server_id = ?1)), ?5)
 			ON CONFLICT(server_id, id) DO UPDATE SET session_id=excluded.session_id, rev=excluded.rev, data=excluded.data
-		`, r.ServerID, r.ID, r.SessionID, nowMicro, bytesToString(b))
+			RETURNING rev
+		`, r.ServerID, r.ID, r.SessionID, nowMicro, bytesToString(b)).Scan(&rev)
+	}
+	if err == nil && s.cache != nil {
+		s.cache.upsertTaskRecord(r.ServerID, r, rev)
 	}
 	return err
 }
@@ -226,6 +232,10 @@ func (s *Store) CopyTaskRecords(serverID string, records []protocol.TaskRecord, 
 	}
 	defer putPooledJSON(pb)
 
+	var finalRecs []protocol.TaskRecord
+	if s.cache != nil {
+		finalRecs = make([]protocol.TaskRecord, len(records))
+	}
 	for i := range records {
 		r := records[i]
 		r.ServerID = serverID
@@ -239,6 +249,9 @@ func (s *Store) CopyTaskRecords(serverID string, records []protocol.TaskRecord, 
 				existingAccept = make(map[string]*protocol.TaskAcceptance, 4)
 			}
 			existingAccept[r.ID] = r.Acceptance
+		}
+		if finalRecs != nil {
+			finalRecs[i] = r
 		}
 		off, end, encErr := pb.encode(&r)
 		if encErr != nil {
@@ -280,13 +293,22 @@ func (s *Store) CopyTaskRecords(serverID string, records []protocol.TaskRecord, 
 			return err
 		}
 		directCommit = true
+		if s.cache != nil {
+			s.cache.upsertTaskRecords(serverID, finalRecs, revs)
+		}
 		return nil
 	}
 	for _, st := range closeOnReturn {
 		_ = st.Close()
 	}
 	closeOnReturn = nil
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if s.cache != nil {
+		s.cache.upsertTaskRecords(serverID, finalRecs, revs)
+	}
+	return nil
 }
 
 // ReplaceTaskCopy changes the copy of a record without a new revision, so that the next sync goes on where the last one ended.
@@ -303,11 +325,19 @@ func (s *Store) ReplaceTaskCopy(r protocol.TaskRecord) error {
 	} else {
 		_, err = s.db.Exec(`UPDATE task_records SET data = ? WHERE server_id = ? AND id = ?`, bytesToString(b), r.ServerID, r.ID)
 	}
+	if err == nil && s.cache != nil {
+		s.cache.replaceTaskRecordCopy(r.ServerID, r)
+	}
 	return err
 }
 
 // TaskRevision is the highest revision stored for a daemon, 0 without records.
 func (s *Store) TaskRevision(serverID string) (rev int64, err error) {
+	if s.cache != nil {
+		if cached, hit := s.cache.getTaskRevision(serverID); hit {
+			return cached, nil
+		}
+	}
 	if s.stmts != nil && s.stmts.taskRevision != nil {
 		err = s.stmts.taskRevision.QueryRow(serverID).Scan(&rev)
 	} else {
@@ -330,20 +360,44 @@ func (s *Store) TaskRecordsAfter(serverID string, rev int64, limit int) ([]proto
 
 // TaskRecords returns the records of all daemons.
 func (s *Store) TaskRecords() ([]protocol.TaskRecord, error) {
-	if s.stmts != nil && s.stmts.taskRecordsAll != nil {
-		rows, err := s.stmts.taskRecordsAll.Query()
-		if err != nil {
-			return nil, err
+	var cacheGen uint64
+	if s.cache != nil {
+		if out, hit, gen := s.cache.getAllTaskRecords(); hit {
+			return out, nil
+		} else {
+			cacheGen = gen
 		}
-		out, _, err := scanTaskRecords(rows, 32)
-		return out, err
 	}
-	out, _, err := s.queryTaskRecords(`SELECT data, rev FROM task_records`)
-	return out, err
+	var (
+		out  []protocol.TaskRecord
+		revs []int64
+		err  error
+	)
+	if s.stmts != nil && s.stmts.taskRecordsAll != nil {
+		rows, qerr := s.stmts.taskRecordsAll.Query()
+		if qerr != nil {
+			return nil, qerr
+		}
+		out, revs, err = scanTaskRecords(rows, 32)
+	} else {
+		out, revs, err = s.queryTaskRecords(`SELECT data, rev FROM task_records`)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if s.cache != nil {
+		s.cache.setAllTaskRecords(cacheGen, out, revs)
+	}
+	return out, nil
 }
 
 // OwnTaskRecords returns the records of one daemon.
 func (s *Store) OwnTaskRecords(serverID string) ([]protocol.TaskRecord, error) {
+	if s.cache != nil {
+		if out, hit := s.cache.getOwnTaskRecords(serverID); hit {
+			return out, nil
+		}
+	}
 	if s.stmts != nil && s.stmts.ownTaskRecords != nil {
 		rows, err := s.stmts.ownTaskRecords.Query(serverID)
 		if err != nil {
@@ -358,6 +412,11 @@ func (s *Store) OwnTaskRecords(serverID string) ([]protocol.TaskRecord, error) {
 
 // TaskRecord returns the record of a daemon by its ID.
 func (s *Store) TaskRecord(serverID, id string) (protocol.TaskRecord, bool, error) {
+	if s.cache != nil {
+		if rec, ok, hit := s.cache.getTaskRecord(serverID, id); hit {
+			return rec, ok, nil
+		}
+	}
 	if s.stmts != nil && s.stmts.taskRecordByID != nil {
 		rows, err := s.stmts.taskRecordByID.Query(serverID, id)
 		if err != nil {
@@ -370,6 +429,11 @@ func (s *Store) TaskRecord(serverID, id string) (protocol.TaskRecord, bool, erro
 
 // TaskRecordOfSession returns the record a session of a daemon works on.
 func (s *Store) TaskRecordOfSession(serverID, sessionID string) (protocol.TaskRecord, bool, error) {
+	if s.cache != nil {
+		if rec, ok, hit := s.cache.getTaskRecordOfSession(serverID, sessionID); hit {
+			return rec, ok, nil
+		}
+	}
 	if s.stmts != nil && s.stmts.taskRecordOfSession != nil {
 		rows, err := s.stmts.taskRecordOfSession.Query(serverID, sessionID)
 		if err != nil {
