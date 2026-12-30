@@ -7910,9 +7910,11 @@ remoteDesktopDotBy:
 remoteComputersChoose:
   message: "コンピュータを選択"
 remoteComputersNone:
-  message: "今、画面を表示できるコンピュータはありません"
-remoteComputersMore:
-  message: "ほか {count} 台はオフラインか画面がありません"
+  message: "今、オンラインのコンピュータはありません"
+remoteComputersOffline:
+  message: "オフライン: {names}"
+remoteComputerNoScreen:
+  message: "オンライン（画面もシミュレータもありません）"
 remoteComputerReady:
   message: "操作できます"
 remoteComputerChecking:

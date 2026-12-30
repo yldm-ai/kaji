@@ -11,7 +11,7 @@ The remote desktop showed the screen of the active host and of no other. Its pag
 - **On a phone or tablet that knows several computers the page opens with their list.** A press shows that screen. With one computer it connects at once, as before, and so does a desktop.
 - **The computer's name at the top is a menu of the same computers**, everywhere, so that going from one screen to the next takes two presses.
 - **The list is `AppState.Computers`**, which [the phone's header shows too](../bug-fix/2026-12-28-the-phone-names-the-whole-fleet.md), asked for `remote_desktop.status`: a saved computer over the background session to it, a linked one through the daemon that leads there. A linked computer counts as in reach when the daemon that leads there says so, not the active host, which may have no way to it although the app has. All are asked again every ten seconds while the list shows.
-- **It offers what can be connected to.** A computer with remote control off or without a grant is offered with those words, because its page is where both are put right. One without a screen of its own is offered when it has [a simulator to show](2026-12-30-servers-with-simulators-are-listed.md). Every other one without a screen, or out of reach, is only counted, in a line below. One that gives no answer to the question is offered, as an older daemon does not know it and the page says what is missing.
+- **It offers what can be connected to.** A computer with remote control off or without a grant is offered with those words, because its page is where both are put right. One without a screen of its own is offered when it has [a simulator to show](2026-12-30-servers-with-simulators-are-listed.md). [One in reach that has neither](../bug-fix/2026-12-30-the-remote-desktop-tells-away-from-screenless.md) stands below the others, and those out of reach are named in a line at the end. One that gives no answer to the question is offered, as an older daemon does not know it and the page says what is missing.
 - **Choosing a computer makes it the active host.** `RemoteComputersState` keeps the chosen one as `target` and starts the stream when the app's connection to it is up, not before. A failure shows its reason, and the screen still starts if the app gets through later by itself.
 - **Only the chosen computer's screen starts.** When the app enters the fleet by another computer because the chosen one is away, the view ends and says so. Input meant for one computer must not reach another.
 - **What belongs to a computer is dropped with it**: the display, the picture, the privacy screen, the view of one window, and the lists of windows and simulators.
@@ -21,7 +21,7 @@ The remote desktop showed the screen of the active host and of no other. Its pag
 
 - **A connection of its own for the remote desktop**, so that the active host stays. Its settings, grants, windows, simulators, reconnecting and unlocking all go through the active host, and the app would hold two connections to different computers under one name at the top.
 - **Showing the active host at once and offering only the menu.** On a phone paired with a server the page would open with an error.
-- **Listing every computer, those without a screen greyed out.** In a fleet of servers the few with a screen would be hard to find.
+- **Listing every computer in one order, those without a screen greyed out.** In a fleet of servers the few with a screen would be hard to find.
 
 ## Consequences
 

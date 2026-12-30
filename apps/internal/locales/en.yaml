@@ -8151,9 +8151,11 @@ remoteDesktopDotBy:
 remoteComputersChoose:
   message: "Choose a computer"
 remoteComputersNone:
-  message: "None of your computers has a screen to show right now"
-remoteComputersMore:
-  message: "{count, plural, one {# more is offline or has no screen} other {# more are offline or have no screen}}"
+  message: "None of your computers is online right now"
+remoteComputersOffline:
+  message: "Offline: {names}"
+remoteComputerNoScreen:
+  message: "Online, no screen or simulator"
 remoteComputerReady:
   message: "Ready"
 remoteComputerChecking:
