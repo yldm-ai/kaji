@@ -97,6 +97,12 @@ func (s *AppState) justResumedWall() bool {
 // Regaining reports whether the connection was lost, or the app started or came back, so recently that a host that does not answer is not offline yet (tracked). It can outlast the moment the host answers, while its lists are on their way.
 func (s *AppState) Regaining() bool { return s.regaining.Get() }
 
+// Connected reports whether the active host answers (tracked). It runs its reader again for every new connection, also for one that took the place of another while ConnStatus stayed "connected": what was asked for or subscribed to on the one before is lost with it.
+func (s *AppState) Connected() bool {
+	s.ConnGen.Get()
+	return s.ConnStatus.Get() == "connected"
+}
+
 // SilentResuming reports whether a connection lost around a background suspend is reconnecting without flashing connecting or offline (tracked).
 func (s *AppState) SilentResuming() bool {
 	return s.ConnStatus.Get() != "connected" && s.ActiveHostID.Get() != "" && s.silent.Get()

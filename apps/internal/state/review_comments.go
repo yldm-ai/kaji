@@ -275,15 +275,18 @@ func (r *ReviewNotesState) ReloadPR() {
 // watchPR loads the checkout's change request's activity while the Review or the PR pane shows, and again when the forge reports the request changed.
 func (r *ReviewNotesState) watchPR(cx *core.Scope) {
 	s := r.app
-	loaded := ""
+	loaded, asked := "", uint64(0)
 	cx.Effect(func() {
 		shown := func(k PaneKind) bool { return s.ActivePane.Get() == k || s.SplitPane.Get() == k }
 		if s.ActiveNav.Get() != NavWorkspace || !shown(PaneDiff) && !shown(PaneGit) {
 			return
 		}
-		if s.ConnStatus.Get() != "connected" {
-			// Nothing answers now, and what was on its way may have been lost with the connection.
-			loaded = ""
+		online := s.Connected()
+		if gen := s.ConnGen.GetUntracked(); !online || gen != asked {
+			// What was on its way may have been lost with the connection before.
+			loaded, asked = "", gen
+		}
+		if !online {
 			return
 		}
 		pr := r.PR()

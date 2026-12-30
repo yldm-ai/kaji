@@ -19,7 +19,7 @@ func (s *AppState) GitMissing() bool {
 // watchForGit looks again whether the open workspace and the project on Home have git, when one is opened and when the user comes back to the window: git is installed in another one. The daemon corrects what it knows of the project by itself.
 func (s *AppState) watchForGit(cx *core.Scope) {
 	cx.Effect(func() {
-		if cx.Env().Lifecycle() != core.LifecycleActive || s.ConnStatus.Get() != "connected" {
+		if cx.Env().Lifecycle() != core.LifecycleActive || !s.Connected() {
 			return
 		}
 		cx.Untrack(func() {
@@ -29,7 +29,7 @@ func (s *AppState) watchForGit(cx *core.Scope) {
 		})
 	})
 	cx.Effect(func() {
-		if cx.Env().Lifecycle() != core.LifecycleActive || s.ConnStatus.Get() != "connected" || (!s.HomeShown() && !s.Shell.OnboardingOpen.Get()) {
+		if cx.Env().Lifecycle() != core.LifecycleActive || !s.Connected() || (!s.HomeShown() && !s.Shell.OnboardingOpen.Get()) {
 			return
 		}
 		p := s.Home.Project()

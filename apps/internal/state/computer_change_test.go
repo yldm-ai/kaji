@@ -223,6 +223,11 @@ func TestPRActivityLoadsOnceConnected(t *testing.T) {
 	d := connectPromptDaemon(t, s, protocol.ServerFeatures{})
 	app.Post(func() { s.ConnStatus.Set("connected") })
 	app.Settle()
+	d.nextOf(t, protocol.MsgForgePRTimelineReq)
+	// Another connection takes the place of that one before it answers.
+	d = connectPromptDaemon(t, s, protocol.ServerFeatures{})
+	app.Post(func() { s.ConnGen.Update(func(n uint64) uint64 { return n + 1 }) })
+	app.Settle()
 	d.answerWith(d.nextOf(t, protocol.MsgForgePRTimelineReq), protocol.PRTimeline{})
 	app.WaitUntil(5*time.Second, func() bool {
 		return core.Untracked(s.Scope, s.ReviewNotes.PRTimeline) != nil && !s.ReviewNotes.PRLoading.GetUntracked()

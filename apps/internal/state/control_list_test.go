@@ -363,6 +363,7 @@ func TestControlAnswerIsHeldAndOffersTheNext(t *testing.T) {
 	s.SinglePane = core.NewSignal(cx, true)
 	s.ActiveHostID, s.SelectedWorkspaceID, s.ConnStatus = core.NewSignal(cx, "local"), core.NewSignal(cx, "one"), core.NewSignal(cx, "connected")
 	s.regaining, s.silent = core.NewSignal(cx, false), core.NewSignal(cx, false)
+	s.ConnGen = core.NewSignal(cx, uint64(0))
 	s.Workspaces = core.NewSignalFunc(cx, controlSpaces("one", "two"), nil)
 	first, second := controlSession("a", "one", 5, asksAgo("p1", 5)), controlSession("b", "two", 3, asksAgo("p2", 3))
 	s.Sessions = core.NewSignalFunc(cx, []protocol.SessionSnapshot{first, second}, nil)

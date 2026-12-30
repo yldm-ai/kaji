@@ -62,7 +62,7 @@ func settingsGitHubAccounts(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 	cx.Effect(func() {
-		if app.ConnStatus.Get() == "connected" {
+		if app.Connected() {
 			app.ActiveHostID.Get()
 			cx.Untrack(load)
 		}
@@ -600,7 +600,7 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 	loadVoices := func() { app.LoadSpeechVoices(voices.Set) }
 	onHostChange(cx, app, func() { voices.Set(nil) })
 	cx.Effect(func() {
-		if app.ActiveHostID.Get(); hasKey() && app.ConnStatus.Get() == "connected" {
+		if app.ActiveHostID.Get(); hasKey() && app.Connected() {
 			cx.Untrack(loadVoices)
 		}
 	})
