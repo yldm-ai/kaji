@@ -517,8 +517,19 @@ type sessionListOptions struct {
 
 // filterSessions applies Paseo's `ls` scoping: without -g/-a only sessions in active (non-archived) workspaces, without -a no archived sessions, then label/thinking/status/cwd filters, sorted by state as in sessionStates and newest first.
 func filterSessions(list []protocol.SessionSnapshot, activeWorkspaces map[string]bool, o sessionListOptions, labelFilter map[string]string) []protocol.SessionSnapshot {
-	var out []protocol.SessionSnapshot
-	for _, a := range list {
+	var cleanRoot string
+	var winRoot bool
+	if o.cwd != "" {
+		cleanRoot, winRoot = normalizeRootPath(o.cwd)
+	}
+	type rankedIdx struct {
+		idx       int
+		rank      int
+		createdAt time.Time
+	}
+	matched := make([]rankedIdx, 0, len(list))
+	for i := range list {
+		a := &list[i]
 		if !o.all && a.Archived {
 			continue
 		}
@@ -528,10 +539,14 @@ func filterSessions(list []protocol.SessionSnapshot, activeWorkspaces map[string
 		if o.thinking != "" && a.ThinkingOption != o.thinking {
 			continue
 		}
-		if o.status != "" && sessionState(a) != o.status {
-			continue
+		var state string
+		if o.status != "" {
+			state = protocol.SessionHookState(*a)
+			if state != o.status {
+				continue
+			}
 		}
-		if o.cwd != "" && !isSameOrDescendant(o.cwd, a.Cwd) {
+		if cleanRoot != "" && !isSameOrDescendantClean(cleanRoot, winRoot, a.Cwd) {
 			continue
 		}
 		match := true
@@ -542,26 +557,64 @@ func filterSessions(list []protocol.SessionSnapshot, activeWorkspaces map[string
 			}
 		}
 		if match {
-			out = append(out, a)
+			if state == "" {
+				state = protocol.SessionHookState(*a)
+			}
+			matched = append(matched, rankedIdx{
+				idx:       i,
+				rank:      sessionStateRank(state),
+				createdAt: a.CreatedAt,
+			})
 		}
 	}
-	slices.SortStableFunc(out, func(a, b protocol.SessionSnapshot) int {
-		return cmp.Or(cmp.Compare(slices.Index(sessionStates, sessionState(a)), slices.Index(sessionStates, sessionState(b))), b.CreatedAt.Compare(a.CreatedAt))
+	if len(matched) == 0 {
+		return nil
+	}
+	slices.SortStableFunc(matched, func(a, b rankedIdx) int {
+		if a.rank != b.rank {
+			return cmp.Compare(a.rank, b.rank)
+		}
+		return b.createdAt.Compare(a.createdAt)
 	})
+	out := make([]protocol.SessionSnapshot, len(matched))
+	for i, m := range matched {
+		out[i] = list[m.idx]
+	}
 	return out
 }
 
-func isSameOrDescendant(root, path string) bool {
-	if filepath.Separator == '/' && cmdutil.IsWindowsPath(root) {
-		root, path = strings.ReplaceAll(root, `\`, "/"), strings.ReplaceAll(path, `\`, "/")
+func normalizeRootPath(root string) (string, bool) {
+	win := filepath.Separator == '/' && cmdutil.IsWindowsPath(root)
+	if win {
+		root = strings.ReplaceAll(root, `\`, "/")
 	}
-	root = filepath.Clean(root)
+	return filepath.Clean(root), win
+}
+
+func isSameOrDescendantClean(cleanRoot string, winRoot bool, path string) bool {
+	if winRoot {
+		path = strings.ReplaceAll(path, `\`, "/")
+	}
 	path = filepath.Clean(path)
-	if root == path {
+	if cleanRoot == path {
 		return true
 	}
-	rel, err := filepath.Rel(root, path)
+	// Fast prefix check avoids filepath.Rel allocations for standard absolute/relative paths.
+	if strings.HasPrefix(path, cleanRoot) {
+		if len(cleanRoot) > 0 && cleanRoot[len(cleanRoot)-1] == filepath.Separator {
+			return true
+		}
+		if len(path) > len(cleanRoot) && path[len(cleanRoot)] == filepath.Separator {
+			return true
+		}
+	}
+	rel, err := filepath.Rel(cleanRoot, path)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func isSameOrDescendant(root, path string) bool {
+	cleanRoot, winRoot := normalizeRootPath(root)
+	return isSameOrDescendantClean(cleanRoot, winRoot, path)
 }
 
 // listSessions returns the sessions the options ask for, each with its Activity filled in as protocol.SessionActivity reads it, so structured output says it for every session.
@@ -597,29 +650,56 @@ type listedSession struct {
 }
 
 func printSessionList(sessions []protocol.SessionSnapshot, all bool) {
-	listed := make([]listedSession, 0, len(sessions))
-	for _, a := range sessions {
-		listed = append(listed, listedSession{a, sessionState(a)})
+	if cmdutil.StructuredOutput() {
+		listed := make([]listedSession, len(sessions))
+		for i := range sessions {
+			listed[i] = listedSession{sessions[i], sessionState(sessions[i])}
+		}
+		cmdutil.PrintOutput(listed, func() {})
+		return
 	}
-	cmdutil.PrintOutput(listed, func() {
+	if cmdutil.FlagQuiet {
+		for i := range sessions {
+			fmt.Println(sessions[i].ID)
+		}
+		return
+	}
+	cmdutil.PrintOutput(nil, func() {
 		if len(sessions) == 0 {
 			fmt.Println("No sessions found.")
 			return
 		}
-		rows := make([][]string, 0, len(sessions))
-		for _, a := range sessions {
-			row := []string{a.ID, stateLabel(a), cmdutil.OrDash(activityLabels[a.Activity]), a.Provider, cmdutil.OrDash(a.Model), cmdutil.OrDash(a.Title), cmdutil.OrDash(cmdutil.FirstNonEmpty(turnElapsed(a), waitingLabel(a.WaitingOn))), cmdutil.OrDash(a.Work.Plain())}
-			if all {
-				row = append(row, strconv.FormatBool(a.Archived))
-			}
-			row = append(row, cmdutil.OrDash(failureReason(a)))
-			rows = append(rows, row)
-		}
-		headers := []string{"SESSION ID", "STATUS", "ACTIVITY", "PROVIDER", "MODEL", "TITLE", "TURN", "WORK"}
+		cols := 9
 		if all {
-			headers = append(headers, "ARCHIVED")
+			cols = 10
 		}
-		headers = append(headers, "ERROR")
+		cells := make([]string, len(sessions)*cols)
+		rows := make([][]string, len(sessions))
+		for i := range sessions {
+			a := &sessions[i]
+			row := cells[i*cols : (i+1)*cols : (i+1)*cols]
+			row[0] = a.ID
+			row[1] = stateLabel(*a)
+			row[2] = cmdutil.OrDash(activityLabels[a.Activity])
+			row[3] = a.Provider
+			row[4] = cmdutil.OrDash(a.Model)
+			row[5] = cmdutil.OrDash(a.Title)
+			row[6] = cmdutil.OrDash(cmdutil.FirstNonEmpty(turnElapsed(*a), waitingLabel(a.WaitingOn)))
+			row[7] = cmdutil.OrDash(a.Work.Plain())
+			if all {
+				row[8] = strconv.FormatBool(a.Archived)
+				row[9] = cmdutil.OrDash(failureReason(*a))
+			} else {
+				row[8] = cmdutil.OrDash(failureReason(*a))
+			}
+			rows[i] = row
+		}
+		var headers []string
+		if all {
+			headers = []string{"SESSION ID", "STATUS", "ACTIVITY", "PROVIDER", "MODEL", "TITLE", "TURN", "WORK", "ARCHIVED", "ERROR"}
+		} else {
+			headers = []string{"SESSION ID", "STATUS", "ACTIVITY", "PROVIDER", "MODEL", "TITLE", "TURN", "WORK", "ERROR"}
+		}
 		cmdutil.PrintTable(headers, rows)
 	})
 }

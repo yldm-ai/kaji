@@ -31,7 +31,7 @@ const (
 	HookCloudApproved      = "cloud.approved"       // somebody accepted the price of a node, or the cloud pool ordered it within its budget
 	HookCloudCreated       = "cloud.created"        // the provider made its machine
 	HookCloudReady         = "cloud.ready"          // work can go there
-	HookCloudStepFailed    = "cloud.step_failed"    // a step of setting the node up failed
+	HookCloudStepFailed    = "cloud.step_failed"    // a step of setting the node up failed, or its unsaved work could not be copied
 	HookCloudDestroyed     = "cloud.destroyed"      // the machine is gone and costs nothing more
 	HookCloudDestroyFailed = "cloud.destroy_failed" // the machine could not be destroyed and goes on costing money
 	HookCloudPaused        = "cloud.paused"         // the machine is stopped until the budget allows it to go on
@@ -125,6 +125,8 @@ type HookCloud struct {
 	Error string `json:"error,omitempty"`
 	// CostUSD is what the node has cost so far, on cloud.paused, cloud.destroyed and cloud.destroy_failed. It is left out when no price is known.
 	CostUSD *float64 `json:"costUsd,omitempty"`
+	// Salvaged is the archive on the daemon's computer with the unsaved work of a destroyed node.
+	Salvaged string `json:"salvaged,omitempty"`
 	// Missing is what a ready node lacks of what it was meant to have.
 	Missing string `json:"missing,omitempty"`
 	// Pool says that the daemon ordered the node by itself, within the budget of the cloud pool.
@@ -617,7 +619,11 @@ func (c *HookCloud) describe(eventType string) string {
 		}
 		return out + "." + because(c.Error)
 	case HookCloudDestroyed:
-		return node + " is destroyed and costs nothing more." + c.cost() + because(c.Error)
+		out := node + " is destroyed and costs nothing more." + c.cost()
+		if c.Salvaged != "" {
+			out += " Its unsaved work is in " + c.Salvaged + "."
+		}
+		return out + because(c.Error)
 	case HookCloudDestroyFailed:
 		return node + " could not be destroyed and may go on costing money." + c.cost() + because(c.Error)
 	}

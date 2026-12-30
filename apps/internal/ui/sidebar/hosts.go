@@ -5,8 +5,8 @@ import (
 	"strconv"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // HostGroupKind is the most urgent of what a host's workspaces wait on, which its name shows while they are folded (tracked).

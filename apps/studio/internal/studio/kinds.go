@@ -23,7 +23,7 @@ func companyLook(kind string) string {
 	return kind
 }
 
-// companyProps are the kiln CAD props (their sources and build_props.sh live in the Studio asset library pinned by assets/studio/rebuild.py, which exports them to models/exhibit_<name>.glb, apart from the models/prop_*.glb furniture the layout places) a company type other than a game studio stands on the upper lobbies' two pedestals in place of the hero statues, and in the lounge in place of the arcade cabinet.
+// companyProps are the kiln CAD props (their sources and build_props.sh live in the Studio asset library pinned by apps/studio/internal/studio/models/rebuild.py, which exports them to models/exhibit_<name>.glb, apart from the models/prop_*.glb furniture the layout places) a company type other than a game studio stands on the upper lobbies' two pedestals in place of the hero statues, and in the lounge in place of the arcade cabinet.
 type companyProps struct {
 	exhibits [2]string
 	lounge   string

@@ -12,7 +12,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/audio/voice"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -25,7 +25,9 @@ const (
 	CallListening
 	// CallHearing is the user speaking.
 	CallHearing
+	CallTranscribing
 	CallThinking
+	CallPreparing
 	// CallSpeaking is the agent speaking.
 	CallSpeaking
 )
@@ -59,9 +61,10 @@ type CallState struct {
 
 	connected *core.Signal[bool]
 	hearing   *core.Signal[bool]
-	speaking  *core.Signal[bool]
-	// sending counts the user's utterances that are not yet with the agent.
-	sending *core.Signal[int]
+	playback  *core.Signal[CallPhase]
+	// Only the latest utterance owns the live transcript. Older requests can finish in the background.
+	utteranceID int
+	pending     *core.Signal[CallPhase]
 
 	line *callLine
 	// reader and read follow the replies: rows up to read are not read aloud (any more).
@@ -83,8 +86,8 @@ func newCallState(cx *core.Scope, app *AppState) *CallState {
 		Shrunk:     core.NewSignal(cx, false),
 		connected:  core.NewSignal(cx, false),
 		hearing:    core.NewSignal(cx, false),
-		speaking:   core.NewSignal(cx, false),
-		sending:    core.NewSignal(cx, 0),
+		playback:   core.NewSignal(cx, CallListening),
+		pending:    core.NewSignal(cx, CallListening),
 	}
 	// A call ends with its session, and with its host.
 	cx.Effect(func() {
@@ -121,10 +124,10 @@ func (c *CallState) Phase() CallPhase {
 		return CallConnecting
 	case c.hearing.Get():
 		return CallHearing
-	case c.speaking.Get():
-		return CallSpeaking
-	case c.sending.Get() > 0:
-		return CallThinking
+	case c.playback.Get() != CallListening:
+		return c.playback.Get()
+	case c.pending.Get() != CallListening:
+		return c.pending.Get()
 	}
 	if a := c.app.Session(c.SessionID.Get()); a != nil && (a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing) {
 		return CallThinking
@@ -221,7 +224,7 @@ func (c *CallState) Start(sessionID string) {
 		c.Problem.Set("")
 		c.Caption.Set("")
 		c.Level.Set(0)
-		c.sending.Set(0)
+		c.pending.Set(CallListening)
 		c.connected.Set(false)
 		c.Shrunk.Set(false)
 		c.SessionID.Set(sessionID)
@@ -243,8 +246,8 @@ func (c *CallState) HangUp() {
 		c.SessionID.Set("")
 		c.connected.Set(false)
 		c.hearing.Set(false)
-		c.speaking.Set(false)
-		c.sending.Set(0)
+		c.playback.Set(CallListening)
+		c.pending.Set(CallListening)
 		c.Level.Set(0)
 		c.Caption.Set("")
 	})
@@ -266,6 +269,7 @@ func (c *CallState) ToggleSpeaker() {
 		c.SpeakerOff.Set(off)
 		if off {
 			l.voice.hush()
+			c.playback.Set(CallListening)
 		}
 	}
 }
@@ -292,7 +296,7 @@ func (c *CallState) follow(ev protocol.SessionStreamEvent) {
 		}
 		if reply && (c.reader.seq == 0 || c.reader.seq == row.Sequence) {
 			c.reader.seq, c.reader.text = row.Sequence, row.Item.Text
-			c.say(false)
+			c.say(!row.Item.Streaming)
 		}
 	}
 	switch ev.Type {
@@ -305,13 +309,23 @@ func (c *CallState) say(done bool) {
 	if c.reader.seq == 0 {
 		return
 	}
-	if words := c.reader.next(done); !c.SpeakerOff.GetUntracked() {
-		c.line.voice.say(words)
+	words := c.reader.next(done)
+	if words == "" || c.hearing.GetUntracked() || c.pending.GetUntracked() == CallTranscribing {
+		return
+	}
+	if c.SpeakerOff.GetUntracked() {
+		c.Caption.Set(strings.TrimSpace(words))
+		return
+	}
+	if preview := c.line.voice.say(words); preview != "" {
+		c.Caption.Set(preview)
+		c.playback.Set(CallPreparing)
 	}
 }
 
 // interrupted stops reading the replies written so far, because the user speaks.
 func (c *CallState) interrupted() {
+	c.playback.Set(CallListening)
 	c.read = max(c.read, c.reader.seq)
 	c.reader = replyReader{}
 }
@@ -325,6 +339,10 @@ type CallSound interface {
 }
 
 func (c *CallState) openSound(cfg voice.Config) (CallSound, error) {
+	// iOS voice chat defaults to the receiver even when the call's speaker button is on.
+	if c.app.Scope.Env().OS() == core.OSIOS {
+		cfg.Route = voice.RouteSpeaker
+	}
 	if open := c.app.opts.OpenCallSound; open != nil {
 		return open(cfg)
 	}
@@ -407,7 +425,7 @@ func (l *callLine) open() {
 	}
 	f := sound.Format()
 	l.sound, l.rate, l.channels, l.echo = sound, f.SampleRate, f.Channels, !f.Processing.EchoCancellation
-	go l.voice.run(l.done)
+	go l.voice.run(l.ctx)
 	go l.listen()
 	if err := sound.Start(); err != nil {
 		l.fail(err)
@@ -453,6 +471,7 @@ func (l *callLine) listen() {
 	var lead []int16
 	leadMax := int(callLeadIn.Seconds() * float64(l.rate))
 	var utterance chan []int16
+	var serial int
 	push := func(samples []int16) {
 		select {
 		case utterance <- samples:
@@ -471,7 +490,7 @@ func (l *callLine) listen() {
 	var peak float32
 	var shown string
 	var loud float32
-	speaking := false
+	playback, previousTurn := CallListening, 0
 	tick := time.NewTicker(callTick)
 	defer tick.Stop()
 	for {
@@ -491,13 +510,17 @@ func (l *callLine) listen() {
 				utterance = make(chan []int16, 8192)
 				push(lead)
 				lead = nil
-				go l.transcribe(utterance)
+				serial++
+				id := serial
 				l.post(func() {
+					c.utteranceID = id
+					c.pending.Set(CallTranscribing)
 					c.interrupted()
 					c.hearing.Set(true)
 					c.Problem.Set("")
 					c.Caption.Set("")
 				})
+				go l.transcribe(utterance, id)
 			}
 			if utterance != nil {
 				push(samples)
@@ -513,20 +536,22 @@ func (l *callLine) listen() {
 				turns.reset()
 				end()
 			}
-			words, level, now := l.voice.now()
+			words, level, next, turn := l.voice.snapshot()
 			hearing := utterance != nil
-			if hearing || !now {
+			if hearing || next != CallSpeaking {
 				level = peak
 			}
 			peak = 0
 			// Between two sentences the agent is still speaking.
-			talks := now || speaking && !l.voice.idle()
-			changed := talks != speaking
-			speaking = talks
+			if next == CallPreparing && playback == CallSpeaking && turn == previousTurn {
+				next = CallSpeaking
+			}
+			changed := next != playback || turn != previousTurn
+			playback, previousTurn = next, turn
 			caption := ""
-			if now && words != shown {
+			if words != "" && words != shown {
 				shown, caption = words, words
-			} else if !talks {
+			} else if next == CallListening {
 				shown = ""
 			}
 			level = min(level*4, 1)
@@ -539,9 +564,12 @@ func (l *callLine) listen() {
 			}
 			loud = level
 			l.post(func() {
+				if !l.voice.current(turn) {
+					return
+				}
 				c.Level.Set(level)
 				if changed {
-					c.speaking.Set(talks)
+					c.playback.Set(next)
 				}
 				if caption != "" && !hearing {
 					c.Caption.Set(caption)
@@ -552,19 +580,31 @@ func (l *callLine) listen() {
 }
 
 // transcribe streams one utterance to the daemon and sends its words to the agent.
-func (l *callLine) transcribe(utterance <-chan []int16) {
+func (l *callLine) transcribe(utterance <-chan []int16, id int) {
 	c := l.state
-	l.post(func() { c.sending.Update(func(n int) int { return n + 1 }) })
-	err := l.converse(utterance)
+	err := l.converse(utterance, id)
 	l.post(func() {
-		c.sending.Update(func(n int) int { return max(n-1, 0) })
+		if c.utteranceID != id {
+			return
+		}
+		c.pending.Set(CallListening)
 		if err != nil {
 			c.Problem.Set(err.Error())
 		}
 	})
 }
 
-func (l *callLine) converse(utterance <-chan []int16) error {
+func (c *CallState) transcript(id int, text string, final bool) {
+	if id != c.utteranceID || c.pending.GetUntracked() != CallTranscribing {
+		return
+	}
+	c.Caption.Set(text)
+	if final {
+		c.pending.Set(CallThinking)
+	}
+}
+
+func (l *callLine) converse(utterance <-chan []int16, id int) error {
 	c := l.state
 	cl := c.app.Client()
 	if cl == nil {
@@ -573,7 +613,7 @@ func (l *callLine) converse(utterance <-chan []int16) error {
 	ctx, cancel := context.WithTimeout(l.ctx, callUtteranceMax+time.Minute)
 	defer cancel()
 	stream, err := cl.StartDictationStream(ctx, client.DictationStreamOptions{Site: protocol.SpeechSiteCall, Format: l.format(), OnPartial: func(text string) {
-		l.post(func() { c.Caption.Set(text) })
+		l.post(func() { c.transcript(id, text, false) })
 	}})
 	if err != nil {
 		return err
@@ -603,18 +643,18 @@ func (l *callLine) converse(utterance <-chan []int16) error {
 	if text = strings.TrimSpace(text); err != nil || text == "" {
 		return err
 	}
-	l.post(func() { c.Caption.Set(text) })
+	l.post(func() { c.transcript(id, text, true) })
 	// The user talks to the agent as it works, so the words join its turn instead of waiting for the end of it.
 	_, err = cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: l.session, Text: text, ClientMessageID: newClientMessageID(), ActiveTurnBehavior: protocol.ActiveTurnSteer, Spoken: true})
 	return err
 }
 
-func (l *callLine) synthesize(text string) ([]float32, error) {
+func (l *callLine) synthesize(parent context.Context, text string) ([]float32, error) {
 	cl := l.state.app.Client()
 	if cl == nil {
 		return nil, l.offline
 	}
-	ctx, cancel := context.WithTimeout(l.ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
 	res, err := cl.SpeechSynthesize(ctx, protocol.SpeechSynthesizeRequest{Text: text, Site: protocol.SpeechSiteCall})
 	if err != nil {

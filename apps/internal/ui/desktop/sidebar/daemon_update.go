@@ -4,11 +4,11 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/sidebar"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // daemonUpdateNotice shows the local daemon's pending update among the sidebar's notices (Alma's idle-gated update): what it waits for, a Restart now that asks first while work runs, and how a failed update ended. It shows only while the local host is active: the busy report and the sessions it names are the active host's, and Restart now acts on the local daemon.

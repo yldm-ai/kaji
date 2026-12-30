@@ -1,11 +1,15 @@
 package state
 
 import (
+	"context"
 	"errors"
 	"math"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestTurnDetector(t *testing.T) {
@@ -88,11 +92,120 @@ func TestReplyReader(t *testing.T) {
 	}
 }
 
+func TestReplyReaderSpeaksCompleteChineseBeforeTurnEnd(t *testing.T) {
+	r := replyReader{text: "我在查"}
+	if got := r.next(false); got != "" {
+		t.Fatalf("spoke a partial sentence %q", got)
+	}
+	r.text = "我在查。"
+	if got := r.next(false); got != "我在查。 " {
+		t.Fatalf("complete sentence still waiting for the next event: %q", got)
+	}
+	r.text += "找到了！"
+	if got := r.next(false); got != "找到了！ " {
+		t.Fatalf("continuation %q", got)
+	}
+	if got := r.next(true); got != "" {
+		t.Fatalf("repeated on completion: %q", got)
+	}
+}
+
+func TestCallSpeaksFinalRowBeforeTurnEnds(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{})
+	v := newCallVoice(nil, nil)
+	c := newCallState(cx, &AppState{Scope: cx, ActiveHostID: core.NewSignal(cx, "")})
+	c.line = &callLine{session: "active", voice: v}
+	row := protocol.TimelineRow{Sequence: 1, Item: protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: "明白", Streaming: true}}
+	ev := protocol.SessionStreamEvent{Type: protocol.StreamTimeline, SessionID: "active", Row: &row}
+	c.follow(ev)
+	if !v.idle() {
+		t.Fatal("unfinished word was spoken")
+	}
+	row.Item.Streaming = false
+	c.follow(ev)
+	if got := strings.TrimSpace(v.waiting); got != "明白。" {
+		t.Fatalf("complete message waiting for turn completion: %q", got)
+	}
+	c.connected.Set(true)
+	if c.Phase() != CallPreparing {
+		t.Fatal("caller cannot interrupt before the first audio tick")
+	}
+	if got := c.Caption.GetUntracked(); got != "明白。" {
+		t.Fatalf("missing caption before synthesis: %q", got)
+	}
+	queued := v.waiting
+	c.follow(protocol.SessionStreamEvent{SessionID: ev.SessionID, Type: protocol.StreamTurnCompleted})
+	if v.waiting != queued {
+		t.Fatal("turn completion repeated the reply")
+	}
+
+	_, turn, ctx := v.take(t.Context())
+	if _, _, phase, _ := v.snapshot(); phase != CallPreparing {
+		t.Fatalf("synthesis phase = %v", phase)
+	}
+	c.Interrupt()
+	if ctx.Err() == nil || !v.idle() || v.current(turn) {
+		t.Fatal("interrupted synthesis still active")
+	}
+	c.follow(ev)
+	if !v.idle() {
+		t.Fatal("interrupted row replayed")
+	}
+	c.ToggleSpeaker()
+	row.Sequence++
+	row.Item.Text = "只看字幕。"
+	c.follow(ev)
+	if got := c.Caption.GetUntracked(); got != row.Item.Text || !v.idle() {
+		t.Fatalf("silent reply: %q, idle %v", got, v.idle())
+	}
+	c.ToggleSpeaker()
+	c.follow(ev)
+	if !v.idle() {
+		t.Fatal("unmuting replayed silent captions")
+	}
+	row.Sequence++
+	row.Item.Text = "下一句。"
+	c.follow(ev)
+	if v.idle() || c.Caption.GetUntracked() != row.Item.Text {
+		t.Fatal("new reply did not resume after unmuting")
+	}
+}
+
+func TestCallTranscriptBelongsToLatestUtterance(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{})
+	c := newCallState(cx, &AppState{Scope: cx, ActiveHostID: core.NewSignal(cx, "")})
+	c.connected.Set(true)
+	c.utteranceID = 2
+	c.pending.Set(CallTranscribing)
+	c.transcript(2, "new", false)
+	c.transcript(1, "old", true)
+	if c.Caption.GetUntracked() != "new" || c.Phase() != CallTranscribing {
+		t.Fatal("late final transcript overwrote the current utterance")
+	}
+	c.transcript(2, "newest", true)
+	c.transcript(2, "new", false)
+	if c.Caption.GetUntracked() != "newest" || c.Phase() != CallThinking {
+		t.Fatal("late partial transcript overwrote the final transcript")
+	}
+}
+
+func TestCallStartsWithOneSentence(t *testing.T) {
+	v := newCallVoice(nil, nil)
+	if preview := v.say("好的。 这里是后面的内容。 "); preview != "好的。" {
+		t.Fatalf("caption ran ahead of the first audio clip: %q", preview)
+	}
+	first, _, _ := v.take(t.Context())
+	defer v.hush()
+	if first != "好的。" {
+		t.Fatalf("first synthesis waits for the whole answer: %q", first)
+	}
+}
+
 func TestCallVoice(t *testing.T) {
 	release := make(chan struct{})
 	asked := make(chan string, 8)
 	failures := make(chan error, 1)
-	v := newCallVoice(func(text string) ([]float32, error) {
+	v := newCallVoice(func(_ context.Context, text string) ([]float32, error) {
 		asked <- text
 		<-release
 		if text == "Broken." {
@@ -100,9 +213,7 @@ func TestCallVoice(t *testing.T) {
 		}
 		return []float32{.5, .5, .5}, nil
 	}, func(err error) { failures <- err })
-	done := make(chan struct{})
-	defer close(done)
-	go v.run(done)
+	go v.run(t.Context())
 	settle := func() {
 		t.Helper()
 		for end := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
@@ -172,5 +283,36 @@ func TestResampleMono(t *testing.T) {
 	}
 	if n := len(callMono(make([]float32, 9), 2)); n != 4 {
 		t.Fatalf("%d mono samples", n)
+	}
+}
+
+func TestCallInterruptionReleasesNextReply(t *testing.T) {
+	asked := make(chan string, 2)
+	v := newCallVoice(func(ctx context.Context, words string) ([]float32, error) {
+		asked <- words
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}, func(err error) { t.Errorf("interruption reported as failure: %v", err) })
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		v.run(ctx)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	for _, words := range []string{"原来的话。", "新的回答。"} {
+		v.say(words)
+		select {
+		case got := <-asked:
+			if got != words {
+				t.Fatalf("got %q, want %q", got, words)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("previous synthesis still blocks speech")
+		}
+		v.hush()
 	}
 }

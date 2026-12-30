@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	jsonv2 "github.com/go-json-experiment/json"
 	jsonv1 "github.com/go-json-experiment/json/v1"
@@ -126,7 +127,42 @@ func normalizeMatchToken(s string) string {
 	if strings.IndexByte(s, '/') >= 0 {
 		s = strings.ReplaceAll(s, "/", "__")
 	}
-	return strings.ToLower(s)
+	for i := 0; i < len(s); i++ {
+		if (s[i] >= 'A' && s[i] <= 'Z') || s[i] >= utf8.RuneSelf {
+			return strings.ToLower(s)
+		}
+	}
+	return s
+}
+
+// normalizeMatchTokenBuf writes the normalized ASCII form of s into buf[:0] and reports
+// whether s was pure ASCII and fit in buf, plus whether it contains any path.Match glob metacharacter.
+func normalizeMatchTokenBuf(s string, buf []byte) ([]byte, bool, bool) {
+	out := buf[:0]
+	hasGlob := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= utf8.RuneSelf {
+			return nil, false, false
+		}
+		if c == '/' {
+			if len(out)+2 > cap(out) {
+				return nil, false, false
+			}
+			out = append(out, '_', '_')
+			continue
+		}
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		} else if c == '*' || c == '?' || c == '[' || c == '\\' {
+			hasGlob = true
+		}
+		if len(out)+1 > cap(out) {
+			return nil, false, false
+		}
+		out = append(out, c)
+	}
+	return out, true, hasGlob
 }
 
 // matches reports whether the tools a hook names cover act.
@@ -134,27 +170,56 @@ func matches(tools string, act toolaction.Action) bool {
 	if strings.TrimSpace(tools) == "" {
 		return true
 	}
-	var actNorm string
-	actNormDone := false
-	for name := range strings.SplitSeq(tools, "|") {
-		name = strings.TrimSpace(name)
-		if name == "" {
-			continue
+	var (
+		actNorm     string
+		actBuf      [128]byte
+		actSlice    []byte
+		actASCII    bool
+		actNormDone bool
+		patBuf      [128]byte
+	)
+	for rest := tools; ; {
+		var name string
+		if bar := strings.IndexByte(rest, '|'); bar >= 0 {
+			name, rest = rest[:bar], rest[bar+1:]
+		} else {
+			name, rest = rest, ""
 		}
-		// Agents call the tools that run commands and change files by many names, so any of these stands for all of them.
-		switch kind := toolaction.KindOf(name); kind {
-		case toolaction.KindShell, toolaction.KindEdit:
-			if kind == act.Kind {
+		name = strings.TrimSpace(name)
+		if name != "" {
+			// Agents call the tools that run commands and change files by many names, so any of these stands for all of them.
+			switch kind := toolaction.KindOf(name); kind {
+			case toolaction.KindShell, toolaction.KindEdit:
+				if kind == act.Kind {
+					return true
+				}
+				goto next
+			}
+			if !actNormDone {
+				if b, ok, _ := normalizeMatchTokenBuf(act.Tool, actBuf[:]); ok {
+					actSlice = b
+					actASCII = true
+				} else {
+					actNorm = normalizeMatchToken(act.Tool)
+				}
+				actNormDone = true
+			}
+			if patSlice, ok, hasGlob := normalizeMatchTokenBuf(name, patBuf[:]); ok && actASCII && !hasGlob {
+				if bytes.Equal(patSlice, actSlice) {
+					return true
+				}
+				goto next
+			}
+			if actASCII && actNorm == "" && len(actSlice) > 0 {
+				actNorm = normalizeMatchToken(act.Tool)
+			}
+			if ok, err := path.Match(normalizeMatchToken(name), actNorm); ok && err == nil {
 				return true
 			}
-			continue
 		}
-		if !actNormDone {
-			actNorm = normalizeMatchToken(act.Tool)
-			actNormDone = true
-		}
-		if ok, err := path.Match(normalizeMatchToken(name), actNorm); ok && err == nil {
-			return true
+	next:
+		if rest == "" {
+			break
 		}
 	}
 	return false
@@ -212,6 +277,9 @@ func describe(when string, call Call, act toolaction.Action) []byte {
 
 // filesOf returns the files a call names, as absolute paths.
 func filesOf(act toolaction.Action) []string {
+	if len(act.Paths) == 0 {
+		return nil
+	}
 	out := make([]string, 0, len(act.Paths))
 	for _, p := range act.Paths {
 		if !filepath.IsAbs(p) {
@@ -336,9 +404,31 @@ func environment(goos string, process []string, session map[string]string, act t
 		}
 		env = append(env, kv)
 	}
+	var (
+		arena     strings.Builder
+		spanStack [32][2]int
+		spans     [][2]int
+	)
+	if len(session)+len(own) <= len(spanStack) {
+		spans = spanStack[:0]
+	} else {
+		spans = make([][2]int, 0, len(session)+len(own))
+	}
+	estArena := 0
+	for name, value := range session {
+		estArena += len(name) + 1 + len(value)
+	}
+	for _, v := range own {
+		estArena += len(v.name) + 1 + len(v.value)
+	}
+	arena.Grow(estArena)
 	for name, value := range session {
 		if keepHookEnv(isWindows, name) {
-			env = append(env, name+"="+value)
+			start := arena.Len()
+			arena.WriteString(name)
+			arena.WriteByte('=')
+			arena.WriteString(value)
+			spans = append(spans, [2]int{start, arena.Len()})
 		}
 	}
 	if isWindows {
@@ -354,7 +444,17 @@ func environment(goos string, process []string, session map[string]string, act t
 		case isWindows && !cmdSafe(v.value):
 			err = cmp.Or(err, fmt.Errorf("%s contains a character that the command prompt acts on: %q", v.name, v.value))
 		default:
-			env = append(env, v.name+"="+v.value)
+			start := arena.Len()
+			arena.WriteString(v.name)
+			arena.WriteByte('=')
+			arena.WriteString(v.value)
+			spans = append(spans, [2]int{start, arena.Len()})
+		}
+	}
+	if len(spans) > 0 {
+		packed := arena.String()
+		for _, sp := range spans {
+			env = append(env, packed[sp[0]:sp[1]])
 		}
 	}
 	return env, err

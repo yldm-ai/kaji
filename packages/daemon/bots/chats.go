@@ -545,8 +545,22 @@ var (
 	chatWhole = strings.NewReplacer("%25", "%", "%3A", ":")
 )
 
+func escapeChatPart(s string) string {
+	if strings.IndexByte(s, '%') < 0 && strings.IndexByte(s, ':') < 0 {
+		return s
+	}
+	return chatPart.Replace(s)
+}
+
+func unescapeChatPart(s string) string {
+	if strings.IndexByte(s, '%') < 0 {
+		return s
+	}
+	return chatWhole.Replace(s)
+}
+
 func chatRef(connID string, a chatapp.Address) string {
-	return chatPrefix + connID + ":" + chatPart.Replace(a.Chat) + ":" + chatPart.Replace(a.Thread) + ":" + chatPart.Replace(a.Message)
+	return chatPrefix + connID + ":" + escapeChatPart(a.Chat) + ":" + escapeChatPart(a.Thread) + ":" + escapeChatPart(a.Message)
 }
 
 func parseChatRef(ref string) (connID string, to chatapp.Address, ok bool) {
@@ -566,7 +580,7 @@ func parseChatRef(ref string) (connID string, to chatapp.Address, ok bool) {
 	if !ok || strings.IndexByte(msg, ':') >= 0 {
 		return "", chatapp.Address{}, false
 	}
-	return connID, chatapp.Address{Chat: chatWhole.Replace(chat), Thread: chatWhole.Replace(thread), Message: chatWhole.Replace(msg)}, true
+	return connID, chatapp.Address{Chat: unescapeChatPart(chat), Thread: unescapeChatPart(thread), Message: unescapeChatPart(msg)}, true
 }
 
 // chatSession finds the session that continues a conversation with the bot as it is set now.

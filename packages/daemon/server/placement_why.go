@@ -153,7 +153,7 @@ func passedOver(st protocol.PlacementStatus, refused map[string]string, noClone 
 			continue
 		}
 		out[h.ID] = placementReason(refused[h.ID], h.Load, rules)
-		if err := noClone[h.ID]; err != nil && refused[h.ID] == protocol.PlacementNoProject {
+		if err := noClone[h.ID]; err != nil && (refused[h.ID] == protocol.PlacementNoProject || refused[h.ID] == protocol.PlacementNoRepoAccess) {
 			words := []rune("could not clone the project: " + strings.Join(strings.Fields(err.Error()), " "))
 			if len(words) > maxRefusalWords {
 				words = append(words[:maxRefusalWords], '…')

@@ -16,7 +16,7 @@ Tokens live in `src/styles.css` under `@theme`. Use the tokens, never raw hex va
 | `ink`, `ink-soft`   | `#14171d`, `#545c6a` | Text on light ground                                                       |
 | `night`, `moon`     | `#12151b`, `#b3bbc9` | The board, Skyport's images and the footer, and the secondary text on them |
 
-`night` is the ground of Kaji's icon, and the blues come from its mark. The site has one appearance.
+Kaji's mark is the wing of the apps, in its colors for a light ground and, in the footer, for a dark one. The blues sit beside the mark's own and keep text readable on them. The site has one appearance.
 
 ## Type
 

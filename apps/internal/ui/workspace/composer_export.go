@@ -3,8 +3,8 @@ package workspace
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui/chat"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	"github.com/yldm-ai/kaji/apps/locales"
 )
 
 // DispatchCompletions are the "@" list and the other trigger lists of Home's dispatch bar, built from the workspace composer's completions (completions) over what a task in a project not opened yet can reference: other sessions after "@" and the host's skills after "$".

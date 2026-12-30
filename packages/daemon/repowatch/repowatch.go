@@ -380,19 +380,39 @@ func (w *Watcher) Pulls() []Known {
 		total += len(r.Pulls)
 	}
 	out := make([]Known, 0, total)
+	var spanBuf [128][2]int
+	var spans [][2]int
+	if total <= len(spanBuf) {
+		spans = spanBuf[:total]
+	} else {
+		spans = make([][2]int, total)
+	}
+	var failedSlab []string
 	for _, r := range w.repos {
 		for _, p := range r.Pulls {
+			idx := len(out)
 			k := Known{HookPullRequest: p.HookPullRequest, Owner: p.Owner, ChecksKnown: p.RunsETag != "", Settled: p.Settled, Mergeable: p.Mergeable, Behind: p.Behind != nil && *p.Behind, ReadAt: r.ReadAt}
 			if n := len(p.FailedRuns) + len(p.FailedStatuses); n > 0 {
-				k.Failed = make([]string, 0, n)
+				if failedSlab == nil {
+					failedSlab = make([]string, 0, max(n, total))
+				}
+				start := len(failedSlab)
 				for i := range p.FailedRuns {
-					k.Failed = append(k.Failed, p.FailedRuns[i].Name)
+					failedSlab = append(failedSlab, p.FailedRuns[i].Name)
 				}
 				for i := range p.FailedStatuses {
-					k.Failed = append(k.Failed, p.FailedStatuses[i].Name)
+					failedSlab = append(failedSlab, p.FailedStatuses[i].Name)
 				}
+				spans[idx] = [2]int{start, len(failedSlab)}
 			}
 			out = append(out, k)
+		}
+	}
+	if len(failedSlab) > 0 {
+		for i := range out {
+			if sp := spans[i]; sp[1] > sp[0] {
+				out[i].Failed = failedSlab[sp[0]:sp[1]:sp[1]]
+			}
 		}
 	}
 	return out

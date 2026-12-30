@@ -1,9 +1,7 @@
 package studio
 
 import (
-	"encoding/binary"
 	"fmt"
-	"hash/fnv"
 	"math"
 	"runtime"
 	"slices"
@@ -464,73 +462,24 @@ func dedupeRigidPropMeshes(scene *scenemodel.Built) {
 			slices.Equal(a.Indices, b.Indices) &&
 			slices.Equal(ca, cb)
 	}
-	hashMesh := func(m render3d.Mesh, colors []math3d.Vec4, hasNormal bool) uint64 {
-		h := fnv.New64a()
-		var buf [512]byte
-		pos := 0
-		flush := func() {
-			if pos > 0 {
-				_, _ = h.Write(buf[:pos])
-				pos = 0
-			}
+	type meshShapeKey struct {
+		pos, norm, uv, uv2, tan, idx, col int
+		hasNormal                         bool
+	}
+	shapeOf := func(m render3d.Mesh, colors []math3d.Vec4, hasNormal bool) meshShapeKey {
+		return meshShapeKey{
+			pos:       len(m.Positions),
+			norm:      len(m.Normals),
+			uv:        len(m.UVs),
+			uv2:       len(m.UV2s),
+			tan:       len(m.Tangents),
+			idx:       len(m.Indices),
+			col:       len(colors),
+			hasNormal: hasNormal,
 		}
-		putU32 := func(v uint32) {
-			if pos+4 > len(buf) {
-				flush()
-			}
-			binary.LittleEndian.PutUint32(buf[pos:], v)
-			pos += 4
-		}
-		putU32(uint32(len(m.Positions)))
-		putU32(uint32(len(m.Normals)))
-		putU32(uint32(len(m.UVs)))
-		putU32(uint32(len(m.UV2s)))
-		putU32(uint32(len(m.Tangents)))
-		putU32(uint32(len(m.Indices)))
-		putU32(uint32(len(colors)))
-		if hasNormal {
-			putU32(1)
-		} else {
-			putU32(0)
-		}
-		for _, v := range m.Positions {
-			putU32(math.Float32bits(v.X))
-			putU32(math.Float32bits(v.Y))
-			putU32(math.Float32bits(v.Z))
-		}
-		for _, v := range m.Normals {
-			putU32(math.Float32bits(v.X))
-			putU32(math.Float32bits(v.Y))
-			putU32(math.Float32bits(v.Z))
-		}
-		for _, v := range m.UVs {
-			putU32(math.Float32bits(v.X))
-			putU32(math.Float32bits(v.Y))
-		}
-		for _, v := range m.UV2s {
-			putU32(math.Float32bits(v.X))
-			putU32(math.Float32bits(v.Y))
-		}
-		for _, v := range m.Tangents {
-			putU32(math.Float32bits(v.X))
-			putU32(math.Float32bits(v.Y))
-			putU32(math.Float32bits(v.Z))
-			putU32(math.Float32bits(v.W))
-		}
-		for _, idx := range m.Indices {
-			putU32(idx)
-		}
-		for _, c := range colors {
-			putU32(math.Float32bits(c.X))
-			putU32(math.Float32bits(c.Y))
-			putU32(math.Float32bits(c.Z))
-			putU32(math.Float32bits(c.W))
-		}
-		flush()
-		return h.Sum64()
 	}
 
-	byHash := make(map[uint64][]meshEntry, 64)
+	byShape := make(map[meshShapeKey][]meshEntry, 64)
 	resolved := make(map[uint32]meshEntry, 64)
 	for _, d := range scene.Drawables {
 		if d.Skin != nil || !strings.HasPrefix(d.Object, "prop_") {
@@ -552,10 +501,10 @@ func dedupeRigidPropMeshes(scene *scenemodel.Built) {
 				}
 				continue
 			}
-			sum := hashMesh(p.Mesh, p.VertexColors, hasNormal)
+			key := shapeOf(p.Mesh, p.VertexColors, hasNormal)
 			var matched *meshEntry
-			for j := range byHash[sum] {
-				cand := &byHash[sum][j]
+			for j := range byShape[key] {
+				cand := &byShape[key][j]
 				if sameMesh(cand.mesh, p.Mesh, cand.colors, p.VertexColors, cand.hasNormal, hasNormal) {
 					matched = cand
 					break
@@ -570,7 +519,7 @@ func dedupeRigidPropMeshes(scene *scenemodel.Built) {
 				}
 			} else {
 				entry := meshEntry{meshID: p.MeshID, mesh: p.Mesh, colors: p.VertexColors, hasNormal: hasNormal}
-				byHash[sum] = append(byHash[sum], entry)
+				byShape[key] = append(byShape[key], entry)
 				resolved[p.MeshID] = entry
 			}
 		}

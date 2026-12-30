@@ -74,7 +74,7 @@ func TestSourceFollowsAndBuildsABranch(t *testing.T) {
 	if err := s.Fetch(ctx); err != nil {
 		t.Fatal(err)
 	}
-	version, built, err := devrelease.BuildPlatforms(ctx, s.repo(), head, t.TempDir(), devrelease.PlatformBuild{Platforms: protocol.RolloutPlatforms, Procs: 2})
+	version, built, err := devrelease.BuildPlatforms(ctx, s.repo(), head, t.TempDir(), devrelease.PlatformBuild{Platforms: protocol.RolloutPlatforms, Procs: 2, MacKey: filepath.Join(t.TempDir(), devrelease.MacKeyFile)})
 	if err != nil {
 		t.Fatal(err)
 	}

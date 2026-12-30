@@ -405,6 +405,11 @@ func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) 
 		if _, err = runIn(ctx, src, env, "go", "build", "-buildvcs=false", "-trimpath", "-ldflags", ld, "-o", path, target.pkg); err != nil {
 			return "", err
 		}
+		if target.name == "kaji-cli" {
+			if err = l.signForMac(path); err != nil {
+				return "", err
+			}
+		}
 		if *target.sum, err = Digest(path); err != nil {
 			return "", err
 		}
@@ -457,10 +462,25 @@ func (l Store) PackDaemon(ctx context.Context, directory, ref string) (string, e
 	if _, err = runIn(ctx, src, env, "go", "build", "-buildvcs=false", "-trimpath", "-ldflags", ld, "-o", path, "./apps/cli"); err != nil {
 		return "", err
 	}
+	if err = l.signForMac(path); err != nil {
+		return "", err
+	}
 	if m.Server, err = Digest(path); err != nil {
 		return "", err
 	}
 	return l.Publish(out, m)
+}
+
+// signForMac signs the kaji-cli at path when this computer is a Mac, with the key of the home that the builds are in.
+func (l Store) signForMac(path string) error {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	signer, err := openMacSigner(filepath.Join(filepath.Dir(l.Root), MacKeyFile))
+	if err != nil {
+		return err
+	}
+	return signer.sign(path)
 }
 
 // newManifest describes a build of rev. The desktop app and the daemon are numbered alike, because the app compares its version with that of a selected daemon.

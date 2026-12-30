@@ -16,39 +16,57 @@ import (
 
 // PlainText takes escape sequences and control characters out of text that somebody else wrote, such as an agent, a page or the name of a session, and leaves line breaks and tabs. On a terminal they could write to the clipboard, change the title, or move the cursor and show something else than what is there. The structured formats keep the text as it is.
 func PlainText(s string) string {
-	if !hasDrives(s) {
+	first := firstDriveIndex(s)
+	if first < 0 {
 		return s
 	}
-	if strings.IndexByte(s, '\x1b') >= 0 || strings.IndexByte(s, 0xc2) >= 0 {
-		s = ansi.Strip(s)
-		if !hasDrives(s) {
-			return s
-		}
-	}
-	return strings.Map(func(r rune) rune {
-		if drives(r) {
-			return -1
-		}
-		return r
-	}, s)
+	return stripDrivesFrom(s, first, false)
 }
 
 // PlainChunk is PlainText for a part of a text that is still being written. A sequence may go on in the next part, so only the characters that make it one are taken out.
 func PlainChunk(s string) string {
-	if !hasDrives(s) {
+	first := firstDriveIndex(s)
+	if first < 0 {
 		return s
 	}
-	return strings.Map(func(r rune) rune {
-		if drives(r) {
-			return -1
+	var b strings.Builder
+	b.Grow(len(s))
+	b.WriteString(s[:first])
+	rest := s[first:]
+	spanStart := 0
+	for i := 0; i < len(rest); {
+		c := rest[i]
+		if (c >= 0x20 && c < 0x7f) || c == '\n' || c == '\t' {
+			i++
+			continue
 		}
-		return r
-	}, s)
+		if c < 0x20 || c == 0x7f {
+			if i > spanStart {
+				b.WriteString(rest[spanStart:i])
+			}
+			i++
+			spanStart = i
+			continue
+		}
+		if c == 0xc2 && i+1 < len(rest) && rest[i+1] >= 0x80 && rest[i+1] <= 0x9f {
+			if i > spanStart {
+				b.WriteString(rest[spanStart:i])
+			}
+			i += 2
+			spanStart = i
+			continue
+		}
+		i++
+	}
+	if spanStart < len(rest) {
+		b.WriteString(rest[spanStart:])
+	}
+	return b.String()
 }
 
 func drives(r rune) bool { return r != '\n' && r != '\t' && unicode.IsControl(r) }
 
-func hasDrives(s string) bool {
+func firstDriveIndex(s string) int {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if c >= 0x20 && c < 0x7f {
@@ -56,19 +74,23 @@ func hasDrives(s string) bool {
 		}
 		if c < 0x20 {
 			if c != '\n' && c != '\t' {
-				return true
+				return i
 			}
 			continue
 		}
 		if c == 0x7f {
-			return true
+			return i
 		}
 		// Unicode C1 control characters U+0080..U+009F are UTF-8 encoded as 0xC2 0x80..0x9F.
 		if c == 0xc2 && i+1 < len(s) && s[i+1] >= 0x80 && s[i+1] <= 0x9f {
-			return true
+			return i
 		}
 	}
-	return false
+	return -1
+}
+
+func hasDrives(s string) bool {
+	return firstDriveIndex(s) >= 0
 }
 
 // NeedsPlainTextBytes reports whether b contains any control character that PlainText would remove.
@@ -152,13 +174,38 @@ func filtered(out io.Writer, print func()) {
 
 // colorsOnly takes out everything that drives a terminal, except for colors.
 func colorsOnly(s string) string {
-	if !hasDrives(s) {
+	first := firstDriveIndex(s)
+	if first < 0 {
 		return s
 	}
+	return stripDrivesFrom(s, first, true)
+}
+
+func stripDrivesFrom(s string, first int, keepSGR bool) string {
 	var b strings.Builder
 	b.Grow(len(s))
+	b.WriteString(s[:first])
+	s = s[first:]
 	var state byte
 	for s != "" {
+		if state == 0 {
+			i := 0
+			for i < len(s) {
+				c := s[i]
+				if (c >= 0x20 && c < 0x7f) || c == '\n' || c == '\t' {
+					i++
+					continue
+				}
+				break
+			}
+			if i > 0 {
+				b.WriteString(s[:i])
+				s = s[i:]
+				if s == "" {
+					break
+				}
+			}
+		}
 		seq, width, n, next := ansi.DecodeSequence(s, state, nil)
 		if n <= 0 {
 			break
@@ -167,7 +214,7 @@ func colorsOnly(s string) string {
 		switch {
 		case width > 0, seq == "\n", seq == "\t":
 			b.WriteString(seq)
-		case len(seq) >= 3 && seq[0] == '\x1b' && seq[1] == '[' && seq[len(seq)-1] == 'm' && isSGRParams(seq[2:len(seq)-1]):
+		case keepSGR && len(seq) >= 3 && seq[0] == '\x1b' && seq[1] == '[' && seq[len(seq)-1] == 'm' && isSGRParams(seq[2:len(seq)-1]):
 			b.WriteString(seq)
 		case !hasDrives(seq):
 			// Such as a mark that joins the letter before it.

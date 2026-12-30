@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm-ai/kaji/apps/locales"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 
 	// A company type relabels the fixed rooms: every room on 2F to 5F, and the three showcase rooms on 1F. Room IDs, the cycle and the scene stay the same, and an unknown type reads as a game studio. The tables follow levelLabels and departmentPitches: index 0 of a level row is the floor title and the rest follow the rooms order.
 	"github.com/yldm-ai/kaji/apps/internal/ui/officefloor"

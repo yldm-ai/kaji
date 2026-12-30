@@ -1,11 +1,13 @@
 package state
 
 import (
+	"context"
 	"math"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/clipperhouse/uax29/v2/sentences"
 	"github.com/yldm-ai/kaji/apps/internal/chatview"
@@ -19,7 +21,7 @@ const (
 
 	callSpeechAfter = 120 * time.Millisecond
 	callOverAfter   = 240 * time.Millisecond
-	callQuietAfter  = 700 * time.Millisecond
+	callQuietAfter  = 560 * time.Millisecond
 	// callLeadIn is the sound kept from before speech was noticed, so that its first syllable is not lost.
 	callLeadIn = 400 * time.Millisecond
 	// callUtteranceMax ends an utterance before EveryAPI's limit of 120 seconds does.
@@ -138,7 +140,13 @@ var unclosedMarks = strings.NewReplacer("**", "", "`", "")
 func (r *replyReader) next(done bool) string {
 	said := chatview.SpokenSentences(r.text)
 	if !done && len(said) > 0 {
-		said = said[:len(said)-1]
+		// SpokenSentences adds a pause even to unfinished text. Only trust an explicit terminator present in both the stream and the spoken sentence. A period can still become a decimal or part of a file name.
+		raw := strings.TrimSpace(r.text)
+		last := said[len(said)-1]
+		end, _ := utf8.DecodeLastRuneInString(last)
+		if !strings.HasSuffix(raw, last) || !strings.ContainsRune("。？！?!", end) {
+			said = said[:len(said)-1]
+		}
 	}
 	if r.read >= len(said) {
 		return ""
@@ -157,12 +165,13 @@ type callClip struct {
 
 // callVoice speaks what it is given, in order. Text that arrives while a piece is synthesized is spoken as one piece after it, which keeps the pauses natural and the requests few.
 type callVoice struct {
-	synthesize func(text string) ([]float32, error)
+	synthesize func(context.Context, string) ([]float32, error)
 	failed     func(error)
 
 	mu      sync.Mutex
 	waiting string
 	busy    bool
+	cancel  context.CancelFunc
 	clips   []callClip
 	level   float32
 	// turn counts the times the voice was silenced: speech that is ready only after that is dropped.
@@ -173,21 +182,30 @@ type callVoice struct {
 // callPieceMax is how many characters are synthesized at once.
 const callPieceMax = 240
 
-func newCallVoice(synthesize func(string) ([]float32, error), failed func(error)) *callVoice {
+func newCallVoice(synthesize func(context.Context, string) ([]float32, error), failed func(error)) *callVoice {
 	return &callVoice{synthesize: synthesize, failed: failed, wake: make(chan struct{}, 1)}
 }
 
-func (v *callVoice) say(words string) {
+// say returns the first caption when it starts a new queue.
+func (v *callVoice) say(words string) (preview string) {
 	if !strings.ContainsFunc(words, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }) {
-		return
+		return ""
 	}
 	v.mu.Lock()
+	if !v.busy && v.waiting == "" && len(v.clips) == 0 {
+		// Invalidate pending UI ticks even if synthesis finishes before the next tick.
+		v.turn++
+		if it := sentences.FromString(words); it.Next() {
+			preview = strings.TrimSpace(it.Value())
+		}
+	}
 	v.waiting += words
 	v.mu.Unlock()
 	select {
 	case v.wake <- struct{}{}:
 	default:
 	}
+	return preview
 }
 
 // hush stops speaking at once.
@@ -195,27 +213,36 @@ func (v *callVoice) hush() {
 	v.mu.Lock()
 	v.waiting, v.clips, v.level = "", nil, 0
 	v.turn++
+	v.busy = false
+	if v.cancel != nil {
+		v.cancel()
+	}
 	v.mu.Unlock()
 }
 
 // take removes the next piece from what waits.
-func (v *callVoice) take() (words string, turn int) {
+func (v *callVoice) take(parent context.Context) (words string, turn int, ctx context.Context) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	end := 0
 	for it := sentences.FromString(v.waiting); it.Next(); {
-		if end > 0 && end+len(it.Value()) > callPieceMax {
+		// Start playback with one sentence. Batch the rest while audio is already buffered.
+		if end > 0 && (len(v.clips) == 0 || end+len(it.Value()) > callPieceMax) {
 			break
 		}
 		end += len(it.Value())
 	}
 	words, v.waiting = strings.TrimSpace(v.waiting[:end]), v.waiting[end:]
 	v.busy = words != ""
-	return words, v.turn
+	if v.busy {
+		ctx, v.cancel = context.WithCancel(parent)
+	}
+	return words, v.turn, ctx
 }
 
-// run synthesizes until done is closed.
-func (v *callVoice) run(done <-chan struct{}) {
+// run synthesizes until the call ends.
+func (v *callVoice) run(parent context.Context) {
+	done := parent.Done()
 	for {
 		select {
 		case <-done:
@@ -223,12 +250,14 @@ func (v *callVoice) run(done <-chan struct{}) {
 		case <-v.wake:
 		}
 		for {
-			words, turn := v.take()
+			words, turn, ctx := v.take(parent)
 			if words == "" {
 				break
 			}
-			samples, err := v.synthesize(words)
+			samples, err := v.synthesize(ctx, words)
 			v.mu.Lock()
+			v.cancel()
+			v.cancel = nil
 			v.busy = false
 			current := turn == v.turn
 			if current && err == nil && len(samples) > 0 {
@@ -278,17 +307,31 @@ func (v *callVoice) render(buf []float32, channels int) int {
 
 // now tells the words being spoken with their level, and whether more is to come or being spoken.
 func (v *callVoice) now() (words string, level float32, active bool) {
+	words, level, phase, _ := v.snapshot()
+	return words, level, phase == CallSpeaking
+}
+
+// snapshot distinguishes queued work from audible speech without raising the microphone threshold during synthesis.
+func (v *callVoice) snapshot() (words string, level float32, phase CallPhase, turn int) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if len(v.clips) > 0 {
-		return v.clips[0].words, v.level, true
+		return v.clips[0].words, v.level, CallSpeaking, v.turn
 	}
-	return "", 0, false
+	if v.busy || v.waiting != "" {
+		return "", 0, CallPreparing, v.turn
+	}
+	return "", 0, CallListening, v.turn
+}
+
+func (v *callVoice) current(turn int) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return turn == v.turn
 }
 
 // idle reports that nothing is spoken, synthesized or waiting.
 func (v *callVoice) idle() bool {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	return !v.busy && v.waiting == "" && len(v.clips) == 0
+	_, _, phase, _ := v.snapshot()
+	return phase == CallListening
 }

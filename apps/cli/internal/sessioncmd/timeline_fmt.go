@@ -4,6 +4,7 @@ package sessioncmd
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"hash/maphash"
 	"io"
@@ -296,6 +297,89 @@ func digestBytes(b []byte) renderedDigest {
 		h2: maphash.Bytes(digestSeed2, b),
 		n:  len(b),
 	}
+}
+
+func appendTaggedStr(dst []byte, tag byte, s string) []byte {
+	if s == "" {
+		return dst
+	}
+	dst = append(dst, tag)
+	dst = binary.LittleEndian.AppendUint32(dst, uint32(len(s)))
+	return append(dst, s...)
+}
+
+func appendTaggedInt64(dst []byte, tag byte, v int64) []byte {
+	if v == 0 {
+		return dst
+	}
+	dst = append(dst, tag)
+	return binary.LittleEndian.AppendUint64(dst, uint64(v))
+}
+
+// digestTimelineItemFast hashes item's fields directly (ignoring CheckpointRef, EndCheckpointRef, and TurnDiff) when none of the rare/complex nested fields are populated, avoiding JSON serialization purely for deduplication.
+func digestTimelineItemFast(item *protocol.TimelineItem) (renderedDigest, bool) {
+	if len(item.Attachments) != 0 ||
+		item.Detail != nil ||
+		len(item.Todos) != 0 ||
+		item.Stall != nil ||
+		item.Limit != nil ||
+		item.Retry != nil ||
+		item.RemoteStop != nil ||
+		item.RemoteRuns != nil ||
+		item.ChatAnswer != nil ||
+		item.TurnUsage != nil ||
+		len(item.PluginData) != 0 ||
+		item.Goal != nil ||
+		item.AutoReview != nil ||
+		item.Compaction != nil ||
+		item.Cancel != nil ||
+		item.Restack != nil ||
+		item.Asked != nil {
+		return renderedDigest{}, false
+	}
+	var stack [512]byte
+	buf := stack[:0]
+	buf = append(buf, 0x01)
+	buf = appendTaggedStr(buf, 1, string(item.Type))
+	buf = appendTaggedStr(buf, 2, item.ID)
+	buf = appendTaggedStr(buf, 3, item.TurnID)
+	buf = appendTaggedStr(buf, 4, item.ProviderMessageID)
+	buf = appendTaggedStr(buf, 5, item.Text)
+	buf = appendTaggedStr(buf, 6, item.CallID)
+	buf = appendTaggedStr(buf, 7, item.ToolName)
+	buf = appendTaggedStr(buf, 8, string(item.ToolStatus))
+	buf = appendTaggedStr(buf, 9, item.ErrorCode)
+	if item.Repeat != nil {
+		buf = append(buf, 10)
+		buf = appendTaggedStr(buf, 11, item.Repeat.Tool)
+		buf = appendTaggedInt64(buf, 12, int64(item.Repeat.Calls))
+	}
+	buf = appendTaggedStr(buf, 13, item.Severity)
+	if item.Handover != nil {
+		buf = append(buf, 14)
+		buf = appendTaggedStr(buf, 15, item.Handover.FromModel)
+		buf = appendTaggedStr(buf, 16, item.Handover.ToModel)
+		buf = appendTaggedStr(buf, 17, item.Handover.Error)
+	}
+	buf = appendTaggedStr(buf, 18, item.FromProvider)
+	buf = appendTaggedStr(buf, 19, item.ToProvider)
+	buf = appendTaggedInt64(buf, 20, item.TurnDurationMs)
+	buf = appendTaggedInt64(buf, 21, int64(item.TurnToolCalls))
+	buf = appendTaggedStr(buf, 22, item.TurnModel)
+	if item.Streaming {
+		buf = append(buf, 23)
+	}
+	buf = appendTaggedStr(buf, 24, item.PluginID)
+	buf = appendTaggedStr(buf, 25, item.Title)
+	buf = appendTaggedStr(buf, 26, item.VisualID)
+	buf = appendTaggedInt64(buf, 27, int64(item.VisualHeight))
+	buf = appendTaggedStr(buf, 28, item.Interrupted)
+	// Use negative n (-1) so fast digests never collide with byte-length JSON digests (n >= 0).
+	return renderedDigest{
+		h1: maphash.Bytes(digestSeed1, buf),
+		h2: maphash.Bytes(digestSeed2, buf),
+		n:  -1,
+	}, true
 }
 
 const (
@@ -660,6 +744,14 @@ func (t *timelineWriter) emitRendered(item *protocol.TimelineItem, rendered []by
 	t.emitItem(item)
 }
 
+func (t *timelineWriter) digestJSONItem(item *protocol.TimelineItem) (renderedDigest, []byte) {
+	if dig, ok := digestTimelineItemFast(item); ok {
+		return dig, nil
+	}
+	rendered := t.marshalJSONIntoBuf(item, true)
+	return digestBytes(rendered), rendered
+}
+
 // rememberRows records persisted rows as already seen without printing them, so later stream updates of older rows are not reprinted.
 func (t *timelineWriter) rememberRows(rows []protocol.TimelineRow) {
 	t.initForBatch(rows, false)
@@ -695,6 +787,11 @@ func (t *timelineWriter) rememberRows(rows []protocol.TimelineRow) {
 		}
 		if r.Item.Type == protocol.TimelineToolCall {
 			t.setToolStatus(r.Sequence, r.Item.ToolStatus)
+			continue
+		}
+		if t.jsonLines {
+			dig, _ := t.digestJSONItem(&r.Item)
+			t.setPrinted(r.Sequence, dig, printedHint)
 			continue
 		}
 		t.setPrinted(r.Sequence, digestBytes(t.renderIntoBuf(&r.Item)), printedHint)
@@ -757,6 +854,18 @@ func (t *timelineWriter) writeHistory(rows []protocol.TimelineRow) {
 			t.setToolStatus(r.Sequence, r.Item.ToolStatus)
 			if matchesNormalizedTimelineFilter(&r.Item, t.filter) {
 				t.emitItem(&r.Item)
+			}
+			continue
+		}
+		if t.jsonLines {
+			dig, rendered := t.digestJSONItem(&r.Item)
+			t.setPrinted(r.Sequence, dig, printedHint)
+			if matchesNormalizedTimelineFilter(&r.Item, t.filter) {
+				if rendered != nil {
+					t.emitRendered(&r.Item, rendered)
+				} else {
+					t.emitItem(&r.Item)
+				}
 			}
 			continue
 		}
@@ -849,6 +958,22 @@ func (t *timelineWriter) handleRow(row *protocol.TimelineRow, delta string) {
 			return
 		}
 		t.emitItem(item)
+		return
+	}
+	if t.jsonLines {
+		dig, rendered := t.digestJSONItem(item)
+		if t.hasPrintedSame(row.Sequence, dig) {
+			return
+		}
+		t.setPrinted(row.Sequence, dig, 8)
+		if isText {
+			t.markStreamed(row.Sequence)
+		}
+		if rendered != nil {
+			t.emitRendered(item, rendered)
+		} else {
+			t.emitItem(item)
+		}
 		return
 	}
 	rendered := t.renderIntoBuf(item)
