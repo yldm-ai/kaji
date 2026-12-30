@@ -234,7 +234,7 @@ func (t *trialRun) install(ctx context.Context) (string, error) {
 	return Describe(res), err
 }
 
-// online checks that the control computer sees the node with the canary, and every host that it saw before.
+// online checks that the control computer sees the node with the canary, and every host that it saw before. A cloud node that is gone from the fleet is not missing, since the pool destroys those without work at any time.
 func (t *trialRun) online(ctx context.Context) (string, error) {
 	count, total := 0, 0
 	err := until(ctx, settleTimeout, func(ctx context.Context) (bool, string, error) {
@@ -243,8 +243,9 @@ func (t *trialRun) online(ctx context.Context) (string, error) {
 			return false, err.Error(), nil
 		}
 		count, total = 0, len(st.Hosts)
-		online := map[string]string{}
+		online, listed := map[string]string{}, map[string]bool{}
 		for _, h := range st.Hosts {
+			listed[h.HostID] = true
 			if h.Online {
 				online[h.HostID] = h.Version
 				count++
@@ -255,7 +256,7 @@ func (t *trialRun) online(ctx context.Context) (string, error) {
 			missing = append(missing, fmt.Sprintf("%s (runs %s)", t.a.Host, cmp.Or(online[t.host], "nothing that answers")))
 		}
 		for id, name := range t.before {
-			if _, ok := online[id]; !ok {
+			if _, ok := online[id]; !ok && (listed[id] || !strings.HasPrefix(id, cloudPrefix)) {
 				missing = append(missing, name)
 			}
 		}
