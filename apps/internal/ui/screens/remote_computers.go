@@ -58,7 +58,7 @@ func remoteComputerTitle(cx *core.Scope, app *state.AppState) core.Node {
 					core.Each(remoteConnectable(cx, app), func(c state.RemoteComputer) string { return c.Key }, func(cx *core.Scope, c func() state.RemoteComputer, _ func() int) core.Node {
 						return motion.MenuItem{
 							TestID:   "remote-computer-" + core.Untracked(cx, c).Key,
-							TextFunc: func() string { return remoteComputerName(app, c().Host) },
+							TextFunc: func() string { return remoteComputerName(cx, app, c().Host) },
 							Checked:  func() bool { return c().Current },
 							OnSelect: func() { computers.Choose(core.Untracked(cx, c).Host) },
 							Trailing: core.Text{
@@ -99,7 +99,7 @@ func remoteComputers(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 func remoteComputerRow(cx *core.Scope, app *state.AppState, c func() state.RemoteComputer, press func()) core.Node {
-	name := func() string { return hostview.Name(c().Host) }
+	name := func() string { return hostview.Name(cx, c().Host) }
 	words := func() string {
 		if address := hostview.Address(app, c().Host); address != "" {
 			return address + " · " + remoteComputerWords(cx, c())
@@ -134,11 +134,11 @@ func remoteComputerRow(cx *core.Scope, app *state.AppState, c func() state.Remot
 }
 
 // remoteComputerName is the name of h, with its address when another computer has the same name (tracked).
-func remoteComputerName(app *state.AppState, h state.HostEntry) string {
+func remoteComputerName(cx *core.Scope, app *state.AppState, h state.HostEntry) string {
 	if address := hostview.Address(app, h); address != "" {
-		return hostview.Name(h) + " · " + address
+		return hostview.Name(cx, h) + " · " + address
 	}
-	return hostview.Name(h)
+	return hostview.Name(cx, h)
 }
 
 // remoteConnectable are the computers in reach.
@@ -160,7 +160,7 @@ func remoteComputersRest(cx *core.Scope, app *state.AppState, color func() core.
 		var names []string
 		for _, c := range app.RemoteDesktop.Computers.List() {
 			if !c.Connectable() {
-				names = append(names, remoteComputerName(app, c.Host))
+				names = append(names, remoteComputerName(cx, app, c.Host))
 			}
 		}
 		return strings.Join(names, ", ")

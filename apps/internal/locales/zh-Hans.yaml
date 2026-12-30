@@ -68,6 +68,8 @@ gitInstall:
   message: "安装 Git"
 hostLocal:
   message: 本机
+hostUnnamed:
+  message: 电脑
 hostConnected:
   message: 已连接
 hostConnecting:

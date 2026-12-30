@@ -77,18 +77,18 @@ type ResourcesState struct {
 
 func newResourcesState(cx *core.Scope, app *AppState) *ResourcesState {
 	return &ResourcesState{
-		app:         app,
+		app:            app,
 		Pressure:       core.NewSignal(cx, (*protocol.HostPressure)(nil)),
 		Dismissal:      core.NewPersisted(cx, "kaji.hostPressureDismissal", PressureDismissal{}, core.PersistOptions{}),
 		HostDismissals: core.NewPersisted(cx, "kaji.hostLoadDismissals", map[string]PressureDismissal{}, core.PersistOptions{}),
-		UsageTab:    core.NewSignal(cx, UsageTabQuotas),
-		History:     newUsageHistoryState(cx, app),
-		Fleet:       newUsageFleet(cx, app),
-		Snapshot:    core.NewSignal(cx, (*protocol.ResourcesSnapshot)(nil)),
-		SnapshotErr: core.NewSignal(cx, ""),
-		Sort:        core.NewSignal(cx, ResourceSortMemory),
-		EndTarget:   core.NewSignal(cx, (*protocol.ResourceUsage)(nil)),
-		Machines:    core.NewSignalFunc(cx, map[string]HostMachine(nil), nil),
+		UsageTab:       core.NewSignal(cx, UsageTabQuotas),
+		History:        newUsageHistoryState(cx, app),
+		Fleet:          newUsageFleet(cx, app),
+		Snapshot:       core.NewSignal(cx, (*protocol.ResourcesSnapshot)(nil)),
+		SnapshotErr:    core.NewSignal(cx, ""),
+		Sort:           core.NewSignal(cx, ResourceSortMemory),
+		EndTarget:      core.NewSignal(cx, (*protocol.ResourceUsage)(nil)),
+		Machines:       core.NewSignalFunc(cx, map[string]HostMachine(nil), nil),
 	}
 }
 
@@ -142,37 +142,29 @@ func (r *ResourcesState) Notice() *protocol.HostPressure {
 	if p == nil {
 		return nil
 	}
-	now := time.Now()
-	if PressureDismissed(r.Dismissal.Get(), p, now) {
+	if PressureDismissed(r.dismissalOf(r.app.ActiveHostID.Get()), p, time.Now()) {
 		return nil
-	}
-	if active := r.app.ActiveHostID.Get(); active != "" {
-		if d, ok := r.HostDismissals.Get()[active]; ok && PressureDismissed(d, p, now) {
-			return nil
-		}
 	}
 	return p
 }
 
+// dismissalOf is what the user chose for the warnings of hostID (tracked). Dismissal is only for a daemon that is not in the list of computers: it does not say which one it was for, so it must not hide what a known computer warns of.
+func (r *ResourcesState) dismissalOf(hostID string) PressureDismissal {
+	if hostID == "" {
+		return r.Dismissal.Get()
+	}
+	return r.HostDismissals.Get()[hostID]
+}
+
 // HostDismissed reports whether load warnings for hostID are dismissed on this device (tracked).
 func (r *ResourcesState) HostDismissed(hostID string) bool {
-	now := time.Now()
 	active := r.app.ActiveHostID.Get()
+	hostID = cmp.Or(hostID, active)
 	var p *protocol.HostPressure
-	if hostID == "" || hostID == active {
+	if hostID == active {
 		p = r.Pressure.Get()
-		if HostLoadDismissed(r.Dismissal.Get(), p, now) {
-			return true
-		}
 	}
-	if hostID == "" {
-		hostID = active
-	}
-	if hostID == "" {
-		return false
-	}
-	d, ok := r.HostDismissals.Get()[hostID]
-	return ok && HostLoadDismissed(d, p, now)
+	return HostLoadDismissed(r.dismissalOf(hostID), p, time.Now())
 }
 
 // DismissHost hides load warnings for hostID on this device for span (PressureHideDismiss stays dismissed).
@@ -204,11 +196,10 @@ func (r *ResourcesState) DismissHost(hostID, span string) {
 		if err := r.HostDismissals.Set(next); err != nil {
 			r.app.NotifyError(err.Error())
 		}
+		return
 	}
-	if hostID == "" || hostID == active {
-		if err := r.Dismissal.Set(d); err != nil {
-			r.app.NotifyError(err.Error())
-		}
+	if err := r.Dismissal.Set(d); err != nil {
+		r.app.NotifyError(err.Error())
 	}
 }
 

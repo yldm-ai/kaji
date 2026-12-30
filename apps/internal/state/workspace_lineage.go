@@ -45,6 +45,16 @@ func (sh *ShellUIState) ProvenanceHidden(filter string) bool {
 	return containsID(sh.HiddenProvenance.Get(), filter)
 }
 
+// HiddenWorkspaces tells which workspaces the provenance filters leave out of the list (tracked).
+func (sh *ShellUIState) HiddenWorkspaces() func(protocol.Workspace) bool {
+	hidden := sh.HiddenProvenance.Get()
+	if len(hidden) == 0 {
+		return func(protocol.Workspace) bool { return false }
+	}
+	prov := newProvenanceIndex(sh.app.Sessions.Get(), hidden)
+	return prov.hiddenWorkspace
+}
+
 // ToggleProvenanceFilter turns a sidebar provenance filter on or off and remembers it across launches.
 func (sh *ShellUIState) ToggleProvenanceFilter(filter string) {
 	_ = sh.HiddenProvenance.Update(func(list []string) []string {

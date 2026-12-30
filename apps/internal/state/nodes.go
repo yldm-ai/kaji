@@ -259,7 +259,7 @@ func (n *NodesState) List() []Node {
 	}
 	for i := range hosts {
 		h := hosts[i]
-		name := nodeDisplayName(h, active, ServerName(info), locales.SettingsToolGroupComputer(s.Scope))
+		name := nodeDisplayName(h, active, ServerName(info), locales.HostUnnamed(s.Scope))
 		node := Node{ID: h.ID, Name: name}
 		var f nodeFacts
 		f.updating, f.updateFailed = s.hostUpdateState(h)
@@ -303,7 +303,7 @@ func (n *NodesState) List() []Node {
 			rh, ok := remote[h.ID]
 			f.reachable = ok && rh.Hub && rh.Status != RemoteOffline
 		}
-		name := nodeDisplayName(HostEntry{ID: h.ID, Name: h.Name, URL: h.URL}, active, "", locales.SettingsToolGroupComputer(s.Scope))
+		name := nodeDisplayName(HostEntry{ID: h.ID, Name: h.Name, URL: h.URL}, active, "", locales.HostUnnamed(s.Scope))
 		add(Node{ID: h.ID, Name: name, ServerID: h.ServerID, Hub: true, Through: h.through, URL: h.URL, Version: h.Version}, f)
 	}
 	markBehind(out, localdaemon.BundledVersion())

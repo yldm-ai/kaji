@@ -229,3 +229,25 @@ func TestSpacesOverviewHelpersParity(t *testing.T) {
 		}
 	}
 }
+
+// A tap on a card shows the workspaces that it counts, so it leaves out what the list hides.
+func TestPhoneSpacesProjectCardsCountTheList(t *testing.T) {
+	clock := core.NewManualClock(time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC))
+	now := clock.Now()
+	app, s := startSpacesOn(t, clock, false,
+		protocol.Workspace{ID: "w-one", ProjectID: "kaji", Title: "One", CreatedAt: now, UpdatedAt: now},
+		protocol.Workspace{ID: "w-cli", ProjectID: "billing", Title: "Two", CreatedBy: protocol.ProvenanceCLI, CreatedAt: now, UpdatedAt: now},
+	)
+	app.Post(func() {
+		s.Projects.Set([]protocol.Project{{ID: "kaji", Name: "kaji"}, {ID: "billing", Name: "billing-api"}})
+		s.Sessions.Set([]protocol.SessionSnapshot{
+			{ID: "s-one", WorkspaceID: "w-one", Provider: "codex", Status: protocol.SessionStatusRunning, UpdatedAt: now},
+			{ID: "s-cli", WorkspaceID: "w-cli", Provider: "codex", Status: protocol.SessionStatusRunning, UpdatedAt: now},
+		})
+	})
+	app.WaitFor("id:spaces-project-card-billing >> text:1 running", 3*time.Second)
+	app.Post(func() { s.Shell.ToggleProvenanceFilter(state.SidebarHideCLI) })
+	app.WaitForGone("id:ws-row-w-cli", 3*time.Second)
+	app.WaitFor("id:spaces-project-card-billing >> text:No active tasks", 3*time.Second)
+	app.Find("id:spaces-project-card-kaji >> text:1 running")
+}

@@ -68,6 +68,8 @@ gitInstall:
   message: "Git をインストール"
 hostLocal:
   message: ローカル
+hostUnnamed:
+  message: コンピューター
 hostConnected:
   message: 接続済み
 hostConnecting:

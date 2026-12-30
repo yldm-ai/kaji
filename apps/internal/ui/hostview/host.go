@@ -13,11 +13,11 @@ import (
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
-// Name is what a computer is called in a list.
-func Name(h state.HostEntry) string {
+// Name is what a computer is called in a list. One that is known only by an address has no name to show, and Address tells it from the others.
+func Name(cx *core.Scope, h state.HostEntry) string {
 	name := cmp.Or(state.ReadableHostName(h.Name, h.URL), h.ID)
 	if state.IsHostAddressName(name) {
-		return "Computer"
+		return locales.HostUnnamed(cx)
 	}
 	return name
 }
@@ -99,8 +99,12 @@ func ProposedLabel(app *state.AppState, p protocol.SessionMoveProposal) string {
 }
 
 func withAddress(name, address string) string {
-	if address == "" {
+	switch {
+	case address == "":
 		return name
+	case state.IsHostAddressName(name):
+		// The address says it all.
+		return address
 	}
 	return name + " · " + address
 }

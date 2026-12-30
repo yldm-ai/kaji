@@ -94,6 +94,15 @@ type hostNameEntry struct {
 	multi   bool
 }
 
+// shownHostName is the name that h shares with another computer when a list cannot tell the two apart by it. The ones that are known only by an address all have the same title there, so their name is "" here.
+func shownHostName(h HostEntry) string {
+	name := cmp.Or(ReadableHostName(h.Name, h.URL), h.ID)
+	if IsHostAddressName(name) {
+		return ""
+	}
+	return name
+}
+
 func buildHostNameIndex(hosts []HostEntry) map[string]hostNameEntry {
 	if len(hosts) == 0 {
 		return nil
@@ -101,7 +110,7 @@ func buildHostNameIndex(hosts []HostEntry) map[string]hostNameEntry {
 	idx := make(map[string]hostNameEntry, len(hosts))
 	for i := range hosts {
 		h := &hosts[i]
-		name := cmp.Or(ReadableHostName(h.Name, h.URL), h.ID)
+		name := shownHostName(*h)
 		if cur, ok := idx[name]; ok {
 			if cur.firstID != h.ID {
 				cur.multi = true
@@ -114,9 +123,9 @@ func buildHostNameIndex(hosts []HostEntry) map[string]hostNameEntry {
 	return idx
 }
 
-// HasDuplicateHostName reports whether another computer has the same readable name as h (tracked).
+// HasDuplicateHostName reports whether another computer is shown under the same name as h (tracked).
 func (s *AppState) HasDuplicateHostName(h HostEntry) bool {
-	name := cmp.Or(ReadableHostName(h.Name, h.URL), h.ID)
+	name := shownHostName(h)
 	if s.hostNameIndex != nil {
 		e, ok := s.hostNameIndex.Get()[name]
 		return ok && (e.multi || e.firstID != h.ID)
@@ -124,7 +133,7 @@ func (s *AppState) HasDuplicateHostName(h HostEntry) bool {
 	hosts := s.Computers()
 	for i := range hosts {
 		other := &hosts[i]
-		if other.ID != h.ID && cmp.Or(ReadableHostName(other.Name, other.URL), other.ID) == name {
+		if other.ID != h.ID && shownHostName(*other) == name {
 			return true
 		}
 	}

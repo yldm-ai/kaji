@@ -32,7 +32,7 @@ func settingsHostScreen(cx *core.Scope, app *state.AppState, id string) core.Nod
 		}
 		return last
 	}
-	title := func() string { return hostview.Name(host()) }
+	title := func() string { return hostview.Name(cx, host()) }
 	current := func() bool { return app.ActiveHostID.Get() == id }
 	online := func() bool { return hostview.StateOf(app, host()).Online }
 	connecting := func() bool { return hostview.StateOf(app, host()).Connecting }

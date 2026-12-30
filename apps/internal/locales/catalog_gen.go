@@ -1994,6 +1994,7 @@ const (
 	textGitMissingHere
 	textGitInstall
 	textHostLocal
+	textHostUnnamed
 	textHostConnected
 	textHostConnecting
 	textHostDisconnected
@@ -6911,6 +6912,7 @@ var keyOfText = [numTexts]string{
 	"gitMissingHere",
 	"gitInstall",
 	"hostLocal",
+	"hostUnnamed",
 	"hostConnected",
 	"hostConnecting",
 	"hostDisconnected",
@@ -11826,6 +11828,7 @@ Toggle explorer
 Git is not installed on this computer.
 Install Git
 Local
+Computer
 Connected
 Connecting...
 Disconnected
@@ -16741,6 +16744,7 @@ var textsJa = i18n.NewTextLines(`
 このコンピューターには Git がインストールされていません。
 Git をインストール
 ローカル
+コンピューター
 接続済み
 接続中...
 切断済み
@@ -21656,6 +21660,7 @@ var textsZhHans = i18n.NewTextLines(`
 这台电脑没有安装 Git。
 安装 Git
 本机
+电脑
 已连接
 连接中...
 已断开
@@ -30518,6 +30523,13 @@ func HostLocal(cx *core.Scope) string { return textFor(cx, textHostLocal) }
 
 // HostLocal is the package's HostLocal in the language of msgs.
 func (msgs Messages) HostLocal() string { return msgs.text(textHostLocal) }
+
+// HostUnnamed says "Computer"
+// in the language the app shows under cx.
+func HostUnnamed(cx *core.Scope) string { return textFor(cx, textHostUnnamed) }
+
+// HostUnnamed is the package's HostUnnamed in the language of msgs.
+func (msgs Messages) HostUnnamed() string { return msgs.text(textHostUnnamed) }
 
 // HostConnected says "Connected"
 // in the language the app shows under cx.
