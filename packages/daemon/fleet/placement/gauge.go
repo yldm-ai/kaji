@@ -40,8 +40,13 @@ const (
 
 // Reading is what the daemon knows about its machine and its work now. Nil values are unknown and do not limit anything.
 type Reading struct {
-	Cores         int
-	CPUPercent    *float64
+	Cores      int
+	CPUPercent *float64
+	// CPUFromLoad reports that CPUPercent was derived from Load1 because the
+	// host did not provide a busy percentage. A measured CPU percentage takes
+	// precedence over a stale load average when deciding whether a host has a
+	// free slot.
+	CPUFromLoad   bool
 	CPUStolen     *float64
 	Load1         *float64
 	MemoryTotal   uint64
@@ -347,8 +352,14 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 		l.Reason = protocol.PlacementSessions
 	}
 	l.Accepting = l.Reason == ""
-	// Processes that queue for the cores, or for the disk a full swap keeps busy, slow new work down even where the cores look partly idle. Work waits until the average is down again, which takes a minute or two after a burst.
-	queue := l.LoadPerCore()
+	// When CPU telemetry is unavailable, processes that queue for the cores (or
+	// for disk while a full swap keeps them busy) slow new work down even where
+	// the rest of the reading looks idle. Work waits until the average is down
+	// again, which takes a minute or two after a burst.
+	queue := 0.0
+	if r.CPUFromLoad {
+		queue = l.LoadPerCore()
+	}
 	if queue > 1 {
 		l.Score = max(l.Score, queue)
 	}

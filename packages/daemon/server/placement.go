@@ -106,6 +106,7 @@ func (d *Daemon) loadReading(ctx context.Context) placement.Reading {
 	if r.CPUPercent == nil && m.Load1 != nil && m.Cores > 0 {
 		perCore := 100 * *m.Load1 / float64(m.Cores)
 		r.CPUPercent = &perCore
+		r.CPUFromLoad = true
 	}
 	if m.MemoryTotal != nil && m.MemoryAvailable != nil && *m.MemoryTotal > 0 {
 		used := 100 * (1 - float64(*m.MemoryAvailable)/float64(*m.MemoryTotal))
