@@ -7897,6 +7897,12 @@ remoteDesktopUnsupported:
   message: "这台电脑不支持远程控制"
 remoteDesktopOff:
   message: "这台电脑没有开启远程控制"
+remoteDesktopNoPermission:
+  message: "此设备没有权限控制 {host} 或更改其远程控制设置。请使用“{role}”权限重新配对。"
+permissionNeedsOwner:
+  message: "此设备没有权限更改 {host} 的设置。请使用“{role}”权限重新配对。"
+permissionDeniedHost:
+  message: "此设备没有权限在 {host} 上执行此操作。"
 remoteDesktopNeedsGrant:
   message: "这台电脑还没有允许屏幕录制或辅助功能"
 remoteDesktopNotAllowed:

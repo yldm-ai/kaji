@@ -53,7 +53,7 @@ func remoteDesktopSettings(cx *core.Scope, app *state.AppState) core.Node {
 						return locales.SettingsRemoteDesktopDenied(cx)
 					}, 12.5, ui.Regular, colors.Muted),
 					core.Show{
-						When: func() bool { return value() == protocol.RemoteDesktopPermDenied },
+						When: func() bool { return value() == protocol.RemoteDesktopPermDenied && rd.CanManage() },
 						Then: func(cx *core.Scope) core.Node {
 							return motion.Action{TestID: "settings-remote-desktop-request-" + grant, TextFunc: func() string { return locales.SettingsRemoteDesktopRequest(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonSecondary, OnPress: func() { rd.RequestGrant(grant) }}
 						},
@@ -70,7 +70,7 @@ func remoteDesktopSettings(cx *core.Scope, app *state.AppState) core.Node {
 				Control: motion.Switch{
 					TestID:   "settings-remote-desktop-switch",
 					Checked:  func() bool { return app.DaemonConfig.Get().RemoteDesktop },
-					Disabled: func() bool { return !rd.Supported() },
+					Disabled: func() bool { return !rd.Supported() || !rd.CanManage() },
 					OnChange: rd.SetEnabled,
 				},
 			}),
@@ -81,6 +81,7 @@ func remoteDesktopSettings(cx *core.Scope, app *state.AppState) core.Node {
 					Control: motion.Switch{
 						TestID:   "settings-remote-desktop-locks-again-switch",
 						Checked:  func() bool { return !app.DaemonConfig.Get().RemoteDesktopStaysUnlocked },
+						Disabled: func() bool { return !rd.CanManage() },
 						OnChange: rd.SetLocksAgain,
 					},
 				})
@@ -91,7 +92,7 @@ func remoteDesktopSettings(cx *core.Scope, app *state.AppState) core.Node {
 				Control: motion.Switch{
 					TestID:   "settings-session-computer-use-switch",
 					Checked:  func() bool { return app.DaemonConfig.Get().SessionComputerUse },
-					Disabled: func() bool { return !rd.Supported() },
+					Disabled: func() bool { return !rd.Supported() || !rd.CanManage() },
 					OnChange: rd.SetSessionsEnabled,
 				},
 			}),
@@ -102,6 +103,7 @@ func remoteDesktopSettings(cx *core.Scope, app *state.AppState) core.Node {
 						Control: motion.Switch{
 							TestID:   "settings-computer-use-asks-switch",
 							Checked:  func() bool { return app.DaemonConfig.Get().ComputerUseAsks },
+							Disabled: func() bool { return !rd.CanManage() },
 							OnChange: rd.SetAsksForApps,
 						},
 					}),

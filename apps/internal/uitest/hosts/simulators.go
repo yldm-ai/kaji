@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"image/png"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -20,6 +21,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/screen/remotedesktop"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -324,6 +326,7 @@ func PhoneReachesTinydroidOnLinux(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
+	setRemoteDesktop(t, d, false)
 	env := core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}
 	var app *state.AppState
 	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
@@ -447,5 +450,124 @@ func PhoneOpensSimulatorsFromSettings(t *testing.T) {
 	}
 	if fixture.ReadState(ui, app.RemoteDesktop.SimulatorsPage.Get) {
 		t.Fatal("the list still covers the simulator")
+	}
+}
+
+// PhoneRemoteDesktopPermissionNoticeAndDedup verifies that a phone paired without daemon.manage
+// sees plain-language permission guidance instead of raw protocol permission strings or a broken
+// Enable button, repeated failures never stack duplicate error cards, and owner pairing issues an
+// Owner invitation by default.
+func PhoneRemoteDesktopPermissionNoticeAndDedup(t *testing.T) {
+	sims := &fakeSimulatorHost{list: []protocol.RemoteSimulator{
+		{ID: "tinydroid:default", Name: "Tinydroid", System: "Android 11 (API 30)", State: protocol.RemoteSimulatorOff},
+	}}
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "0.0.0.0:0", RemoteDesktopBackend: &noScreen{}, RemoteDesktopDevices: sims, RemoteSimulators: sims})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	parsedURL, err := url.Parse(d.WSURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	localWSURL := "ws://127.0.0.1:" + parsedURL.Port() + "/ws"
+	ownerCl := client.New(client.Options{URL: localWSURL}, client.EventHandlers{})
+	if err := ownerCl.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ownerCl.Close() })
+	cfg, err := ownerCl.GetDaemonConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.RemoteDesktop = false
+	if _, err := ownerCl.SetDaemonConfig(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. An owner phone opening Pair Device creates an Owner invitation so paired devices can manage remote desktop.
+	ownerEnv := core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}
+	var ownerApp *state.AppState
+	ownerUI := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		ownerApp = state.NewAppState(cx, state.BootOptions{DaemonURL: localWSURL, SkipFirstRun: true})
+		return fixture.RootOf(cx, ownerApp)
+	}, nsgotest.Size(390, 844), nsgotest.Idiom(ownerEnv.Idiom), nsgotest.Environment(ownerEnv), fixture.EnglishStorage(nil))
+	ownerUI.WaitUntil(10*time.Second, func() bool {
+		return fixture.ReadState(ownerUI, func() bool { return ownerApp.ConnStatus.Get() == "connected" })
+	})
+	ownerUI.Post(func() { ownerApp.PairDialogOpen.Set(true) })
+	ownerUI.WaitUntil(10*time.Second, func() bool {
+		return fixture.ReadState(ownerUI, func() string { return ownerApp.PairingLink.Get() }) != ""
+	})
+	invs, err := ownerCl.ListInvitations(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(invs) == 0 || !slices.Equal(protocol.NormalizePermissions(invs[0].Permissions), protocol.NormalizePermissions(protocol.AllDaemonPermissions)) {
+		t.Fatalf("pair dialog issued %+v, want full Owner permissions", invs)
+	}
+
+	// 2. A phone paired as an Operator (without daemon.manage) sees plain-language guidance and no stacked error cards.
+	home := fixture.StartTestDaemon(t)
+	inv, err := d.CreateInvitation(protocol.CreateInvitationRequest{Label: "Operator Phone", Preset: protocol.PresetOperator})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var app *state.AppState
+	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		app = state.NewAppState(cx, state.BootOptions{DaemonURL: home.WSURL(), SkipFirstRun: true})
+		return fixture.RootOf(cx, app)
+	}, nsgotest.Size(390, 844), nsgotest.Idiom(ownerEnv.Idiom), nsgotest.Environment(ownerEnv), fixture.EnglishStorage(nil))
+	ui.WaitUntil(10*time.Second, func() bool {
+		return fixture.ReadState(ui, func() bool { return app.ConnStatus.Get() == "connected" })
+	})
+	ui.Post(func() {
+		if err := app.AddHostFromPairing(inv.Link, "gcp-test"); err != nil {
+			t.Error(err)
+		}
+	})
+	ui.WaitUntil(10*time.Second, func() bool {
+		return fixture.ReadState(ui, func() bool {
+			return app.ActiveHostID.Get() == inv.Offer.ServerID && app.ConnStatus.Get() == "connected"
+		})
+	})
+	if fixture.ReadState(ui, app.RemoteDesktop.CanManage) {
+		t.Fatal("operator phone unexpectedly reports CanManage")
+	}
+
+	fixture.PressMobileTab(ui, "tab-settings")
+	ui.WaitFor("id:more-surface", 5*time.Second)
+	ui.Press("id:more-simulators")
+	ui.WaitFor("id:remote-computer-"+inv.Offer.ServerID, 5*time.Second)
+	ui.Press("id:remote-computer-" + inv.Offer.ServerID)
+	ui.WaitFor("id:remote-desktop-notice", 5*time.Second)
+	ui.WaitFor("text:This device may not control this computer", 5*time.Second)
+	ui.WaitFor("text:make this device an owner", 5*time.Second)
+	if ui.Exists("id:remote-desktop-enable") {
+		t.Fatal("operator phone should not be offered Enable button")
+	}
+	for _, raw := range []string{"daemon.manage", "remote_desktop.start.request", "set_daemon_config_request"} {
+		if ui.Exists("text:" + raw) {
+			t.Fatalf("simulators page leaked raw permission string %q", raw)
+		}
+	}
+
+	// Repeated attempts to enable remote desktop produce a single plain-language toast card.
+	ui.Post(func() {
+		app.RemoteDesktop.SetEnabled(true)
+		app.RemoteDesktop.SetEnabled(true)
+		app.RemoteDesktop.SetEnabled(true)
+	})
+	ui.Settle()
+	if got := len(ui.QueryMounted("text:Owner")); got == 0 {
+		t.Fatal("expected plain-language Owner guidance to be shown")
+	}
+	if waiting := fixture.ReadState(ui, func() int { return app.Toasts.Waiting() }); waiting != 0 {
+		t.Fatalf("repeated identical errors stacked %d queued toasts, want 0", waiting)
+	}
+	for _, raw := range []string{"daemon.manage", "set_daemon_config_request"} {
+		if ui.Exists("text:" + raw) {
+			t.Fatalf("toast leaked raw permission string %q", raw)
+		}
 	}
 }

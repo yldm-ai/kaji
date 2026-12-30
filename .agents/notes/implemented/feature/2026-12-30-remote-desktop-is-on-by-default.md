@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-- **`protocol.RemoteDesktopByDefault` decides by operating system**: on for macOS and Windows, off for Linux. These are the computers that people sit at. Kaji's cloud nodes all run Linux and [stay off](2026-12-30-cloud-nodes-come-with-tinydroid.md).
+- **`protocol.RemoteDesktopByDefault` decides by operating system**: on for macOS and Windows, off for plain Linux. Cloud nodes later moved to default on via `protocol.RemoteDesktopDefaultFor` and `remote_desktop_version: 2`; see [owner pairing and cloud-node remote desktop defaults](2026-12-30-owner-pairing-and-cloud-remote-desktop.md) (superseding the earlier cloud-node off default in [cloud nodes with Tinydroid](2026-12-30-cloud-nodes-come-with-tinydroid.md)).
 - **A config from before gets the new default once.** `protocol.MigrateRemoteDesktop` runs when the config is read, as the merged cleanup rule does, and `remote_desktop_version` records it. Switching remote desktop off afterwards lasts. A Linux computer that has it on keeps it.
 - **The daemon owns the marker.** `Manager.UpdateConfig` keeps it when a client sends the whole config back.
 - **Nothing else opens.** A client still needs the right to manage the daemon, macOS still asks for Screen Recording and Accessibility, and `session_computer_use` stays off.

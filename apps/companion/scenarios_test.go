@@ -85,6 +85,9 @@ func TestRemoteDesktopPhoneClipboard(t *testing.T)       { hosts.RemoteDesktopPh
 func TestRemoteDesktopFromPhone(t *testing.T)            { hosts.RemoteDesktopFromPhone(t) }
 func TestPhoneReachesTinydroidOnLinux(t *testing.T)      { hosts.PhoneReachesTinydroidOnLinux(t) }
 func TestPhoneOpensSimulatorsFromSettings(t *testing.T)  { hosts.PhoneOpensSimulatorsFromSettings(t) }
+func TestPhoneRemoteDesktopPermissionNoticeAndDedup(t *testing.T) {
+	hosts.PhoneRemoteDesktopPermissionNoticeAndDedup(t)
+}
 func TestRemoteDesktopFitsAWindow(t *testing.T)          { hosts.RemoteDesktopFitsAWindow(t) }
 func TestKajiPhoneSaveFile(t *testing.T)                 { hosts.PhoneSaveFile(t) }
 func TestKajiHostGroupsPhone(t *testing.T)               { hosts.HostGroupsPhone(t) }

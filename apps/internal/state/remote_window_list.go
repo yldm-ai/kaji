@@ -52,7 +52,7 @@ func (w *RemoteWindowsState) Show(win protocol.RemoteWindow) {
 			return
 		}
 		if err != nil {
-			w.rd.app.NotifyError(err.Error())
+			w.rd.app.NotifyError(w.rd.app.UserError(err))
 			w.Load()
 			return
 		}

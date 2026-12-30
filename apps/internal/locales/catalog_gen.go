@@ -840,6 +840,9 @@ var Parameters = map[string][]string{
 	"RemoteDesktopTransferProgress":     {"done", "total"},
 	"RemoteDesktopTransferFailed":       {"error_"},
 	"RemoteDesktopClipboardSkipped":     {"size", "limit"},
+	"RemoteDesktopNoPermission":         {"host", "role"},
+	"PermissionNeedsOwner":              {"host", "role"},
+	"PermissionDeniedHost":              {"host"},
 	"RemoteDesktopScreenLabel":          {"name"},
 	"RemoteDesktopDotBy":                {"name"},
 	"RemoteComputersOffline":            {"names"},
@@ -1725,6 +1728,9 @@ type Translation struct {
 	RemoteDesktopTransferProgress     func(done string, total string) string
 	RemoteDesktopTransferFailed       func(error_ string) string
 	RemoteDesktopClipboardSkipped     func(size string, limit string) string
+	RemoteDesktopNoPermission         func(host string, role string) string
+	PermissionNeedsOwner              func(host string, role string) string
+	PermissionDeniedHost              func(host string) string
 	RemoteDesktopScreenLabel          func(name string) string
 	RemoteDesktopDotBy                func(name string) string
 	RemoteComputersOffline            func(names string) string
@@ -26922,6 +26928,9 @@ func init() {
 		i18n.MessageSpec{Key: "remoteDesktopTransferProgress", Params: []i18n.Param{{Name: "done", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopTransferFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopClipboardSkipped", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteDesktopNoPermission", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}, {Name: "role", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "permissionNeedsOwner", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}, {Name: "role", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "permissionDeniedHost", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopScreenLabel", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopDotBy", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteComputersOffline", Params: []i18n.Param{{Name: "names", Kind: i18n.ParamString}}},
@@ -29163,6 +29172,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RemoteDesktopClipboardSkipped != nil {
 		s.RemoteDesktopClipboardSkipped = t.RemoteDesktopClipboardSkipped
+	}
+	if t.RemoteDesktopNoPermission != nil {
+		s.RemoteDesktopNoPermission = t.RemoteDesktopNoPermission
+	}
+	if t.PermissionNeedsOwner != nil {
+		s.PermissionNeedsOwner = t.PermissionNeedsOwner
+	}
+	if t.PermissionDeniedHost != nil {
+		s.PermissionDeniedHost = t.PermissionDeniedHost
 	}
 	if t.RemoteDesktopScreenLabel != nil {
 		s.RemoteDesktopScreenLabel = t.RemoteDesktopScreenLabel
@@ -87891,6 +87909,147 @@ func RemoteDesktopOff(cx *core.Scope) string { return textFor(cx, textRemoteDesk
 
 // RemoteDesktopOff is the package's RemoteDesktopOff in the language of msgs.
 func (msgs Messages) RemoteDesktopOff() string { return msgs.text(textRemoteDesktopOff) }
+
+// RemoteDesktopNoPermission says "This device doesn't have permission to control {host} or change its remote control settings. Pair it again with {role} access."
+// in the language the app shows under cx.
+func RemoteDesktopNoPermission(cx *core.Scope, host string, role string) string {
+	return For(cx).RemoteDesktopNoPermission(host, role)
+}
+
+// RemoteDesktopNoPermission is the package's RemoteDesktopNoPermission in the language of msgs.
+func (msgs Messages) RemoteDesktopNoPermission(host string, role string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteDesktopNoPermission(host, role))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteDesktopNoPermission", host, role); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteDesktopNoPermission; f != nil {
+					return f(host, role)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteDesktopNoPermission", host, role); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteDesktopNoPermission; f != nil {
+					return f(host, role)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "This device doesn't have permission to control " + msgs.arg(host) + " or change its remote control settings. Pair it again with " + msgs.arg(role) + " access."
+		case "ja":
+			return "このデバイスには " + host + " を操作したり、リモート操作の設定を変更したりする権限がありません。" + role + " 権限で再度ペアリングしてください。"
+		case "zh-Hans":
+			return "此设备没有权限控制 " + host + " 或更改其远程控制设置。请使用“" + role + "”权限重新配对。"
+		}
+	}
+}
+
+// PermissionNeedsOwner says "This device doesn't have permission to change settings on {host}. Pair it again with {role} access."
+// in the language the app shows under cx.
+func PermissionNeedsOwner(cx *core.Scope, host string, role string) string {
+	return For(cx).PermissionNeedsOwner(host, role)
+}
+
+// PermissionNeedsOwner is the package's PermissionNeedsOwner in the language of msgs.
+func (msgs Messages) PermissionNeedsOwner(host string, role string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PermissionNeedsOwner(host, role))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "permissionNeedsOwner", host, role); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PermissionNeedsOwner; f != nil {
+					return f(host, role)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "permissionNeedsOwner", host, role); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PermissionNeedsOwner; f != nil {
+					return f(host, role)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "This device doesn't have permission to change settings on " + msgs.arg(host) + ". Pair it again with " + msgs.arg(role) + " access."
+		case "ja":
+			return "このデバイスには " + host + " の設定を変更する権限がありません。" + role + " 権限で再度ペアリングしてください。"
+		case "zh-Hans":
+			return "此设备没有权限更改 " + host + " 的设置。请使用“" + role + "”权限重新配对。"
+		}
+	}
+}
+
+// PermissionDeniedHost says "This device doesn't have permission to do that on {host}."
+// in the language the app shows under cx.
+func PermissionDeniedHost(cx *core.Scope, host string) string {
+	return For(cx).PermissionDeniedHost(host)
+}
+
+// PermissionDeniedHost is the package's PermissionDeniedHost in the language of msgs.
+func (msgs Messages) PermissionDeniedHost(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PermissionDeniedHost(host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "permissionDeniedHost", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PermissionDeniedHost; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "permissionDeniedHost", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PermissionDeniedHost; f != nil {
+					return f(host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "This device doesn't have permission to do that on " + msgs.arg(host) + "."
+		case "ja":
+			return "このデバイスには " + host + " でこの操作を行う権限がありません。"
+		case "zh-Hans":
+			return "此设备没有权限在 " + host + " 上执行此操作。"
+		}
+	}
+}
 
 // RemoteDesktopNeedsGrant says "The computer has not allowed screen recording or control yet"
 // in the language the app shows under cx.

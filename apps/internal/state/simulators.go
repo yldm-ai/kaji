@@ -154,7 +154,7 @@ func (s *SimulatorsState) set(req protocol.RemoteSimulatorSetRequest) {
 		if s.show == req.ID {
 			s.show = ""
 		}
-		s.rd.app.NotifyError(err.Error())
+		s.rd.app.NotifyError(s.rd.app.UserError(err))
 	})
 }
 

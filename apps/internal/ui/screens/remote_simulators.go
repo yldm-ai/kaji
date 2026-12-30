@@ -30,9 +30,9 @@ func remoteSimulators(cx *core.Scope, app *state.AppState) core.Node {
 			cx.Untrack(sims.Load)
 		}
 	})
-	// listed is nothing while remote control is off, as the host then refuses what was listed before.
+	// listed is nothing while remote control is off or this device cannot manage the host, as the host then refuses what was listed before.
 	listed := func() []protocol.RemoteSimulator {
-		if !remoteSimulatorsEnabled(app) {
+		if !remoteSimulatorsEnabled(app) || !rd.CanManage() {
 			return nil
 		}
 		return sims.List.Get()
@@ -113,6 +113,7 @@ func remoteSimulatorsEnabled(app *state.AppState) bool {
 // remoteSimulatorsEmpty is what the menu says when it has no simulator to offer, and how to get one.
 func remoteSimulatorsEmpty(cx *core.Scope, app *state.AppState) core.Node {
 	rd := app.RemoteDesktop
+	canManage := rd.CanManage
 	off := func() bool { return !remoteSimulatorsEnabled(app) }
 	return core.View{
 		TestID: "remote-simulators-empty",
@@ -122,6 +123,8 @@ func remoteSimulatorsEmpty(cx *core.Scope, app *state.AppState) core.Node {
 				TestID: "remote-simulators-empty-text",
 				ContentFunc: func() string {
 					switch {
+					case !canManage():
+						return locales.RemoteDesktopNoPermission(cx, app.ActiveHostName(), locales.AccessPresetOwner(cx))
 					case off():
 						return locales.RemoteSimulatorsNeedsRemoteDesktop(cx)
 					case !rd.Simulators.Loaded.Get():
@@ -131,7 +134,7 @@ func remoteSimulatorsEmpty(cx *core.Scope, app *state.AppState) core.Node {
 				},
 				Style: core.Style{FontSize: 12.5}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted),
 			},
-			core.Show{When: off, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool { return off() && canManage() }, Then: func(cx *core.Scope) core.Node {
 				return motion.Action{TestID: "remote-simulators-enable", TextFunc: func() string { return locales.RemoteDesktopEnable(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { rd.SetEnabled(true) }}
 			}},
 		},

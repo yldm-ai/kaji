@@ -724,7 +724,11 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			var inv protocol.CreateInvitationResponse
 			if err == nil {
-				inv, err = cl.CreateInvitation(ctx, protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
+				preset := protocol.PresetOwner
+				if access := cl.ServerInfo().Access; access != nil && protocol.PresetFor(access.Permissions) != protocol.PresetOwner {
+					preset = protocol.PresetOperator
+				}
+				inv, err = cl.CreateInvitation(ctx, protocol.CreateInvitationRequest{Preset: preset})
 			}
 			cx.Post(func() {
 				if request != generation || app.Client() != cl {

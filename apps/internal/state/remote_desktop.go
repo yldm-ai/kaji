@@ -219,6 +219,15 @@ func (r *RemoteDesktopState) Refused() bool {
 	return access != nil && !access.Allows(protocol.PermDaemonManage)
 }
 
+// CanManage reports whether this device has permission to control the active host and change its remote desktop settings (tracked).
+func (r *RemoteDesktopState) CanManage() bool {
+	return !r.Refused()
+}
+
+func (r *RemoteDesktopState) noPermissionReason() string {
+	return locales.RemoteDesktopNoPermission(r.app.Scope, r.app.ActiveHostName(), locales.AccessPresetOwner(r.app.Scope))
+}
+
 // CanFit reports whether the active host can show the window in front in the shape of this screen. An attached device has no windows.
 func (r *RemoteDesktopState) CanFit() bool {
 	cl := r.app.Client()
@@ -299,7 +308,7 @@ func (r *RemoteDesktopState) loadStatus(read func(context.Context, *client.Clien
 			}
 			r.statusShown = n
 			if err != nil {
-				r.StatusErr.Set(err.Error())
+				r.StatusErr.Set(r.app.UserError(err))
 				return
 			}
 			r.StatusErr.Set("")
@@ -312,6 +321,10 @@ func (r *RemoteDesktopState) loadStatus(read func(context.Context, *client.Clien
 // SetEnabled turns remote desktop on or off on the active host.
 func (r *RemoteDesktopState) SetEnabled(on bool) {
 	if r.app.Client() == nil {
+		return
+	}
+	if !r.app.ServerInfo.GetUntracked().Access.Allows(protocol.PermDaemonManage) {
+		r.app.NotifyError(r.noPermissionReason())
 		return
 	}
 	r.app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.RemoteDesktop = on }, func(saved protocol.DaemonConfig) {
@@ -474,6 +487,12 @@ func (r *RemoteDesktopState) Start() {
 	}
 	if r.SimulatorsPage.GetUntracked() {
 		r.stop()
+		if !r.app.ServerInfo.GetUntracked().Access.Allows(protocol.PermDaemonManage) {
+			r.EndReason.Set(r.noPermissionReason())
+			r.Phase.Set(RemoteDesktopEnded)
+			r.RefreshStatus()
+			return
+		}
 		r.EndReason.Set("")
 		r.Phase.Set(RemoteDesktopEnded)
 		r.RefreshStatus()
@@ -488,6 +507,10 @@ func (r *RemoteDesktopState) start() {
 	cl := r.app.Client()
 	if cl == nil {
 		r.fail(errors.New("not connected to a computer"))
+		return
+	}
+	if !r.app.ServerInfo.GetUntracked().Access.Allows(protocol.PermDaemonManage) {
+		r.streamEnded(r.noPermissionReason(), true)
 		return
 	}
 	r.streamHost = r.app.ActiveHostID.GetUntracked()
@@ -530,7 +553,7 @@ func (r *RemoteDesktopState) startFrames(cl *client.Client) {
 				case r.cancel == nil || ctx.Err() != nil:
 				case fit:
 					// The whole display is still there to see.
-					r.app.NotifyError(err.Error())
+					r.app.NotifyError(r.app.UserError(err))
 					r.SetFit(false)
 				default:
 					r.cancel = nil
@@ -558,7 +581,7 @@ func (r *RemoteDesktopState) startFrames(cl *client.Client) {
 // remoteFrameMaxSide caps frames to a size phones decode and draw at the daemon's pace.
 const remoteFrameMaxSide = 1920
 
-func (r *RemoteDesktopState) fail(err error) { r.streamEnded(err.Error(), true) }
+func (r *RemoteDesktopState) fail(err error) { r.streamEnded(r.app.UserError(err), true) }
 
 // Stop ends the running stream, if any.
 func (r *RemoteDesktopState) Stop() {
@@ -596,7 +619,7 @@ func (r *RemoteDesktopState) StopAll() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := cl.StopAllRemoteDesktop(ctx); err != nil {
-			r.app.Scope.Post(func() { r.app.NotifyError(err.Error()) })
+			r.app.Scope.Post(func() { r.app.NotifyError(r.app.UserError(err)) })
 		}
 	}()
 }

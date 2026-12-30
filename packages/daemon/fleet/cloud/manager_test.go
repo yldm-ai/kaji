@@ -62,6 +62,8 @@ type world struct {
 	refusedTypes []string
 	types        []string // asked for
 	hosts        map[string]string
+	nodeConfig   map[string]protocol.DaemonConfig
+	configSets   int
 	activity     protocol.CloudActivity
 	quiet        int64  // seconds since a session last changed
 	onHold       func() // runs when a node is asked to take no new work
@@ -114,7 +116,7 @@ type world struct {
 }
 
 func newWorld() *world {
-	return &world{machines: map[string]string{}, records: map[string]store.CloudNodeRecord{}, secrets: map[string]string{}, hosts: map[string]string{}, tokens: map[string]string{}, unready: map[string]string{}, deployKeys: map[string]string{}, identity: [2]string{"Ada O'Neil", "ada@example.com"}, quiet: 1 << 30, stopped: map[string]bool{}}
+	return &world{machines: map[string]string{}, records: map[string]store.CloudNodeRecord{}, secrets: map[string]string{}, hosts: map[string]string{}, nodeConfig: map[string]protocol.DaemonConfig{}, tokens: map[string]string{}, unready: map[string]string{}, deployKeys: map[string]string{}, identity: [2]string{"Ada O'Neil", "ada@example.com"}, quiet: 1 << 30, stopped: map[string]bool{}}
 }
 
 func (w *world) lock() func() { w.mu.Lock(); return w.mu.Unlock }
@@ -332,6 +334,15 @@ func (w *world) Call(_ context.Context, id, msgType string, req, out any) error 
 			list = append(list, p)
 		}
 		*out.(*[]protocol.ProviderSnapshotEntry) = list
+	case protocol.MsgDaemonConfigGetReq:
+		*out.(*protocol.DaemonConfig) = w.nodeConfig[id]
+	case protocol.MsgDaemonConfigSetReq:
+		cfg := req.(protocol.DaemonConfig)
+		w.nodeConfig[id] = cfg
+		w.configSets++
+		if out != nil {
+			*out.(*protocol.DaemonConfig) = cfg
+		}
 	case protocol.MsgGitCloneReq:
 		w.cloned = append(w.cloned, req.(map[string]string)["repo"])
 	default:

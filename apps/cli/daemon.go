@@ -52,7 +52,7 @@ func newDaemonCmd() *cobra.Command {
 	runCmd.Flags().BoolVar(&webUI, "web-ui", false, "Serve the web app at the daemon's HTTP origin: the one built in, as in the Docker image, or that of the release, if it has one ($KAJI_WEB_UI_ENABLED)")
 	runCmd.Flags().StringVar(&webUIDir, "web-ui-dir", "", "Serve the web UI from this `nsgo build -target web` directory ($KAJI_WEB_UI_DIR)")
 
-	var anyTLSLink string
+	var anyTLSLink, pairPreset string
 	pairCmd := &cobra.Command{
 		Use:   "pair",
 		Short: "Print a pairing link for mobile or remote clients",
@@ -71,7 +71,14 @@ func newDaemonCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			inv, err := cl.CreateInvitation(ctx, protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
+			preset := protocol.AccessPreset(strings.TrimSpace(pairPreset))
+			if preset == "" {
+				preset = protocol.PresetOwner
+				if access := cl.ServerInfo().Access; access != nil && protocol.PresetFor(access.Permissions) != protocol.PresetOwner {
+					preset = protocol.PresetOperator
+				}
+			}
+			inv, err := cl.CreateInvitation(ctx, protocol.CreateInvitationRequest{Preset: preset})
 			if err != nil {
 				return err
 			}
@@ -93,6 +100,7 @@ func newDaemonCmd() *cobra.Command {
 	}
 
 	pairCmd.Flags().StringVar(&anyTLSLink, "anytls", "", "Lead the paired device through an AnyTLS server: anytls://password@server:port/?daemon=<this computer's LAN address>, or - to read the link from standard input. The pairing link then holds the AnyTLS password")
+	pairCmd.Flags().StringVar(&pairPreset, "preset", "", "Access preset for the paired device: owner, operator, or viewer (default owner)")
 
 	var removePassword bool
 	setPassCmd := &cobra.Command{
