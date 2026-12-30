@@ -17,27 +17,9 @@ import (
 
 var Client = focus.Client("Arena", lucide.Trophy, state.NavFleet, page)
 
-func groups(all []protocol.Workspace) []screens.ArenaGroupView {
-	var out []screens.ArenaGroupView
-	index := map[string]int{}
-	for _, w := range all {
-		id := w.ArenaGroupID
-		if id == "" || w.Archived {
-			continue
-		}
-		i, ok := index[id]
-		if !ok {
-			i = len(out)
-			index[id] = i
-			out = append(out, screens.ArenaGroupView{GroupID: id, Prompt: w.ArenaPrompt})
-		}
-		out[i].Lanes = append(out[i].Lanes, w)
-	}
-	return out
-}
 func page(cx *core.Scope, a *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	list := func() []screens.ArenaGroupView { return groups(a.Workspaces.Get()) }
+	list := func() []screens.ArenaGroupView { return screens.ArenaGroups(a.Workspaces.Get()) }
 	launch := func() core.Node {
 		return motion.Action{TestID: "arena-launch", Icon: lucide.Plus, TextFunc: func() string { return locales.FleetLaunchArena(cx) }, Variant: ui.ButtonPrimary, OnPress: func() { a.ArenaLauncherOpen.Set(true) }}
 	}

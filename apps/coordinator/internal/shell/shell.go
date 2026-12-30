@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/desktop"
+	"github.com/yldm-ai/kaji/apps/internal/ui/desktop/focus"
 	"github.com/yldm-ai/kaji/apps/internal/ui/desktop/workspace"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/screens"
@@ -17,10 +18,6 @@ var Client = desktop.Client{
 	Theme:  theme.DesktopTheme,
 	Limits: core.WindowConstraints{MinWidth: 860, MinHeight: 560},
 	Layout: layout,
-}
-
-func RootWithOptions(cx *core.Scope, opts state.BootOptions) core.Node {
-	return desktop.RootWithOptions(cx, Client, opts)
 }
 
 type desk struct {
@@ -126,7 +123,7 @@ func layout(cx *core.Scope, app *state.AppState) desktop.Surface {
 		}},
 		d.picker(cx), d.taskDialog(cx), d.renameDialog(cx),
 	}}
-	return desktop.Surface{Content: content, Overlay: core.Group{}, Visible: func() bool { return true }, Reveal: func() {}, BannerHeight: func() core.Points { return 0 }, OpenDesk: func(nav state.NavSection) { app.ActiveNav.Set(nav) }}
+	return focus.Surface(app, content)
 }
 
 func (d *desk) settings() bool { return d.ActiveNav.Get() == state.NavSettings }
