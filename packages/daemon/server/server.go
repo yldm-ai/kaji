@@ -1620,6 +1620,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Addresses:          addresses,
 		ServerID:           d.cfgMgr.ServerID(),
 		Hostname:           host,
+		Name:               d.fleetName(),
 		Version:            Version,
 		BuildSHA256:        developmentDigest(),
 		ProtocolVersion:    protocol.ProtocolVersion,

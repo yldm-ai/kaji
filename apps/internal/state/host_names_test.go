@@ -1,6 +1,10 @@
 package state
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
 
 func TestReadableHostName(t *testing.T) {
 	for _, c := range []struct{ name, address, want string }{
@@ -12,6 +16,30 @@ func TestReadableHostName(t *testing.T) {
 	} {
 		if got := ReadableHostName(c.name, c.address); got != c.want {
 			t.Errorf("ReadableHostName(%q, %q) = %q, want %q", c.name, c.address, got, c.want)
+		}
+	}
+}
+
+func TestServerName(t *testing.T) {
+	for _, c := range []struct{ fleet, system, want string }{
+		{"mac-studio", "Mac", "mac-studio"},
+		{"macbook-air", "842f574b78da", "macbook-air"},
+		{"", "blackmac.local", "blackmac.local"},
+		{"100.64.0.7", "blackmac", "blackmac"},
+		{"", "842f574b78da", ""},
+	} {
+		if got := ServerName(protocol.ServerInfoPayload{Name: c.fleet, Hostname: c.system}); got != c.want {
+			t.Errorf("ServerName(%q, %q) = %q, want %q", c.fleet, c.system, got, c.want)
+		}
+	}
+}
+
+// A name that somebody typed stays; what the pairing took from the computer gives way to the name in the fleet.
+func TestGivenName(t *testing.T) {
+	info := protocol.ServerInfoPayload{Name: "mac-studio", Hostname: "Mac"}
+	for name, want := range map[string]bool{"Study": true, "mac-studio": true, "": false, "100.64.0.7": false, "842f574b78da": false, "Mac": false, "mac": false} {
+		if got := givenName(name, info); got != want {
+			t.Errorf("givenName(%q) = %v, want %v", name, got, want)
 		}
 	}
 }

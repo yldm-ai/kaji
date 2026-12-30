@@ -301,7 +301,9 @@ type ServerInfoPayload struct {
 	Status      string `json:"status"` // "server_info"
 	ServerID    string `json:"serverId"`
 	Hostname    string `json:"hostname"`
-	Version     string `json:"version"`
+	// Name is what the computer is called in the list of hosts that its fleet shares, "" when it is in none. Hostname is what its system calls it, which can be "Mac" or the ID of a container.
+	Name    string `json:"name,omitempty"`
+	Version string `json:"version"`
 	// ProtocolVersion and MinProtocolVersion are the newest and the oldest wire protocol version the daemon speaks (see AnnouncedProtocols).
 	ProtocolVersion    int `json:"protocolVersion,omitempty"`
 	MinProtocolVersion int `json:"minProtocolVersion,omitempty"`

@@ -628,11 +628,11 @@ var Parameters = map[string][]string{
 	"PluginsChat":                       {"service"},
 	"PluginsHookPriority":               {"priority"},
 	"BrowserMiniOpen":                   {"page"},
-	"SignInReturns":                     {"port", "computer"},
-	"SignInPortTaken":                   {"port"},
 	"BrowserPayTitle":                   {"site"},
 	"BrowserPayPress":                   {"button"},
 	"BrowserPayAmount":                  {"amount"},
+	"SignInReturns":                     {"port", "computer"},
+	"SignInPortTaken":                   {"port"},
 	"BrowserWindowHeld":                 {"address"},
 	"BrowserDownloaded":                 {"name"},
 	"BrowserDownloadFailed":             {"name", "error_"},
@@ -842,7 +842,7 @@ var Parameters = map[string][]string{
 	"RemoteDesktopClipboardSkipped":     {"size", "limit"},
 	"RemoteDesktopScreenLabel":          {"name"},
 	"RemoteDesktopDotBy":                {"name"},
-	"RemoteComputersMore":               {"count"},
+	"RemoteComputersOffline":            {"names"},
 	"RemoteComputerAway":                {"host"},
 	"RemoteDesktopBeingControlledBy":    {"name"},
 	"ComputerAppUse":                    {"app"},
@@ -1509,11 +1509,11 @@ type Translation struct {
 	PluginsChat                       func(service string) string
 	PluginsHookPriority               func(priority string) string
 	BrowserMiniOpen                   func(page string) string
-	SignInReturns                     func(port string, computer string) string
-	SignInPortTaken                   func(port string) string
 	BrowserPayTitle                   func(site string) string
 	BrowserPayPress                   func(button string) string
 	BrowserPayAmount                  func(amount string) string
+	SignInReturns                     func(port string, computer string) string
+	SignInPortTaken                   func(port string) string
 	BrowserWindowHeld                 func(address string) string
 	BrowserDownloaded                 func(name string) string
 	BrowserDownloadFailed             func(name string, error_ string) string
@@ -1723,7 +1723,7 @@ type Translation struct {
 	RemoteDesktopClipboardSkipped     func(size string, limit string) string
 	RemoteDesktopScreenLabel          func(name string) string
 	RemoteDesktopDotBy                func(name string) string
-	RemoteComputersMore               func(count int) string
+	RemoteComputersOffline            func(names string) string
 	RemoteComputerAway                func(host string) string
 	RemoteDesktopBeingControlledBy    func(name string) string
 	ComputerAppUse                    func(app string) string
@@ -5217,6 +5217,7 @@ const (
 	textRemoteDesktopDot
 	textRemoteComputersChoose
 	textRemoteComputersNone
+	textRemoteComputerNoScreen
 	textRemoteComputerReady
 	textRemoteComputerChecking
 	textRemoteComputerOff
@@ -10051,6 +10052,7 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopDot",
 	"remoteComputersChoose",
 	"remoteComputersNone",
+	"remoteComputerNoScreen",
 	"remoteComputerReady",
 	"remoteComputerChecking",
 	"remoteComputerOff",
@@ -14882,7 +14884,8 @@ The computer has not allowed screen recording or control yet
 Type text to send
 Being controlled remotely
 Choose a computer
-None of your computers has a screen to show right now
+None of your computers is online right now
+Online, no screen or simulator
 Ready
 Checking…
 Remote control is off
@@ -19714,7 +19717,8 @@ Web UI の URL をコピー
 送信するテキストを入力
 リモート操作中
 コンピュータを選択
-今、画面を表示できるコンピュータはありません
+今、オンラインのコンピュータはありません
+オンライン（画面もシミュレータもありません）
 操作できます
 確認中…
 リモート操作はオフです
@@ -24546,7 +24550,8 @@ Logcat
 输入要发送的文字
 正在被远程控制
 选择电脑
-现在没有可以显示屏幕的电脑
+现在没有在线的电脑
+在线，没有屏幕或模拟器
 可以控制
 正在检查…
 远程控制已关闭
@@ -26622,11 +26627,11 @@ func init() {
 		i18n.MessageSpec{Key: "pluginsChat", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pluginsHookPriority", Params: []i18n.Param{{Name: "priority", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserMiniOpen", Params: []i18n.Param{{Name: "page", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "signInReturns", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}, {Name: "computer", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "signInPortTaken", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserPayTitle", Params: []i18n.Param{{Name: "site", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserPayPress", Params: []i18n.Param{{Name: "button", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserPayAmount", Params: []i18n.Param{{Name: "amount", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "signInReturns", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}, {Name: "computer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "signInPortTaken", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserWindowHeld", Params: []i18n.Param{{Name: "address", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDownloaded", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDownloadFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
@@ -26836,7 +26841,7 @@ func init() {
 		i18n.MessageSpec{Key: "remoteDesktopClipboardSkipped", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopScreenLabel", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopDotBy", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "remoteComputersMore", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "remoteComputersOffline", Params: []i18n.Param{{Name: "names", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteComputerAway", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopBeingControlledBy", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "computerAppUse", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
@@ -28436,12 +28441,6 @@ func Supply(lang string, t Translation) {
 	if t.BrowserMiniOpen != nil {
 		s.BrowserMiniOpen = t.BrowserMiniOpen
 	}
-	if t.SignInReturns != nil {
-		s.SignInReturns = t.SignInReturns
-	}
-	if t.SignInPortTaken != nil {
-		s.SignInPortTaken = t.SignInPortTaken
-	}
 	if t.BrowserPayTitle != nil {
 		s.BrowserPayTitle = t.BrowserPayTitle
 	}
@@ -28450,6 +28449,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BrowserPayAmount != nil {
 		s.BrowserPayAmount = t.BrowserPayAmount
+	}
+	if t.SignInReturns != nil {
+		s.SignInReturns = t.SignInReturns
+	}
+	if t.SignInPortTaken != nil {
+		s.SignInPortTaken = t.SignInPortTaken
 	}
 	if t.BrowserWindowHeld != nil {
 		s.BrowserWindowHeld = t.BrowserWindowHeld
@@ -29078,8 +29083,8 @@ func Supply(lang string, t Translation) {
 	if t.RemoteDesktopDotBy != nil {
 		s.RemoteDesktopDotBy = t.RemoteDesktopDotBy
 	}
-	if t.RemoteComputersMore != nil {
-		s.RemoteComputersMore = t.RemoteComputersMore
+	if t.RemoteComputersOffline != nil {
+		s.RemoteComputersOffline = t.RemoteComputersOffline
 	}
 	if t.RemoteComputerAway != nil {
 		s.RemoteComputerAway = t.RemoteComputerAway
@@ -87912,66 +87917,66 @@ func RemoteComputersChoose(cx *core.Scope) string { return textFor(cx, textRemot
 // RemoteComputersChoose is the package's RemoteComputersChoose in the language of msgs.
 func (msgs Messages) RemoteComputersChoose() string { return msgs.text(textRemoteComputersChoose) }
 
-// RemoteComputersNone says "None of your computers has a screen to show right now"
+// RemoteComputersNone says "None of your computers is online right now"
 // in the language the app shows under cx.
 func RemoteComputersNone(cx *core.Scope) string { return textFor(cx, textRemoteComputersNone) }
 
 // RemoteComputersNone is the package's RemoteComputersNone in the language of msgs.
 func (msgs Messages) RemoteComputersNone() string { return msgs.text(textRemoteComputersNone) }
 
-// RemoteComputersMore says "{count, plural, one {# more is offline or has no screen} other {# more are offline or have no screen}}"
+// RemoteComputersOffline says "Offline: {names}"
 // in the language the app shows under cx.
-func RemoteComputersMore(cx *core.Scope, count int) string { return For(cx).RemoteComputersMore(count) }
+func RemoteComputersOffline(cx *core.Scope, names string) string {
+	return For(cx).RemoteComputersOffline(names)
+}
 
-// RemoteComputersMore is the package's RemoteComputersMore in the language of msgs.
-func (msgs Messages) RemoteComputersMore(count int) string {
+// RemoteComputersOffline is the package's RemoteComputersOffline in the language of msgs.
+func (msgs Messages) RemoteComputersOffline(names string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteComputersMore(count))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteComputersOffline(names))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteComputersMore", count); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteComputersOffline", names); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].RemoteComputersMore; f != nil {
-					return f(count)
+				if f := (*s)[lang].RemoteComputersOffline; f != nil {
+					return f(names)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteComputersMore", count); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteComputersOffline", names); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].RemoteComputersMore; f != nil {
-					return f(count)
+				if f := (*s)[Source].RemoteComputersOffline; f != nil {
+					return f(names)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			var b strings.Builder
-			switch i18n.Cardinal("en", float64(count)) {
-			case i18n.One:
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" more is offline or has no screen")
-			default:
-				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" more are offline or have no screen")
-			}
-			return b.String()
+			return "Offline: " + msgs.arg(names)
 		case "ja":
-			return "ほか " + i18n.FormatNumber("ja", float64(count)) + " 台はオフラインか画面がありません"
+			return "オフライン: " + names
 		case "zh-Hans":
-			return "另有 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 台离线或没有屏幕"
+			return "离线：" + names
 		}
 	}
 }
+
+// RemoteComputerNoScreen says "Online, no screen or simulator"
+// in the language the app shows under cx.
+func RemoteComputerNoScreen(cx *core.Scope) string { return textFor(cx, textRemoteComputerNoScreen) }
+
+// RemoteComputerNoScreen is the package's RemoteComputerNoScreen in the language of msgs.
+func (msgs Messages) RemoteComputerNoScreen() string { return msgs.text(textRemoteComputerNoScreen) }
 
 // RemoteComputerReady says "Ready"
 // in the language the app shows under cx.

@@ -30,7 +30,7 @@ const (
 	RemoteComputerUnknown
 	// RemoteComputerSimulators has no screen of its own but simulators to show, as a server with Tinydroid.
 	RemoteComputerSimulators
-	// RemoteComputerNoScreen has nothing to show, as a server.
+	// RemoteComputerNoScreen is in reach and has neither a screen nor a simulator, as most servers.
 	RemoteComputerNoScreen
 	RemoteComputerOffline
 )
@@ -44,12 +44,12 @@ type RemoteComputer struct {
 	State   RemoteComputerState
 	// OS is its GOOS, "" while it is not known.
 	OS string
+	// Simulators says that it shows simulators alone, for want of a screen, also while remote control is off.
+	Simulators bool
 }
 
-// Connectable reports whether the list offers c.
-func (c RemoteComputer) Connectable() bool {
-	return c.State != RemoteComputerNoScreen && c.State != RemoteComputerOffline
-}
+// Connectable reports whether the list offers c. One without a screen is in reach, and its page says what it lacks.
+func (c RemoteComputer) Connectable() bool { return c.State != RemoteComputerOffline }
 
 // remoteComputerAnswer is what a computer other than the active one said of its screen; status is nil when it did not.
 type remoteComputerAnswer struct {
@@ -118,7 +118,8 @@ func (c *RemoteComputersState) reach(h HostEntry) (online, finding bool) {
 	}
 	for _, l := range links {
 		if cmp.Or(l.ServerID, l.ID) == h.ServerID {
-			return l.Status == "online", l.Status == "unknown"
+			// A busy one is on and answers late.
+			return l.Status == "online" || l.Status == "busy", l.Status == "unknown"
 		}
 	}
 	return false, links == nil
@@ -142,11 +143,25 @@ func (c *RemoteComputersState) List() []RemoteComputer {
 		case !online && !finding:
 			item.State = RemoteComputerOffline
 		case answered:
-			item.State = remoteComputerState(answer.status)
+			item.State, item.Simulators = remoteComputerState(answer.status), onlySimulators(answer.status)
 		}
 		out = append(out, item)
 	}
+	// Those with nothing to show would hide the others in a fleet of servers.
+	slices.SortStableFunc(out, func(a, b RemoteComputer) int {
+		return cmp.Compare(remoteComputerRank(a.State), remoteComputerRank(b.State))
+	})
 	return out
+}
+
+func remoteComputerRank(s RemoteComputerState) int {
+	switch s {
+	case RemoteComputerNoScreen:
+		return 1
+	case RemoteComputerOffline:
+		return 2
+	}
+	return 0
 }
 
 func (c *RemoteComputersState) current(h HostEntry) RemoteComputer {
@@ -157,7 +172,7 @@ func (c *RemoteComputersState) current(h HostEntry) RemoteComputer {
 		info := app.ServerInfo.Get()
 		item.OS = info.OS
 		if st := c.rd.Status.Get(); st != nil || !info.Features.RemoteDesktop {
-			item.State = remoteComputerState(st)
+			item.State, item.Simulators = remoteComputerState(st), onlySimulators(st)
 		}
 	case "connecting":
 	default:
@@ -166,11 +181,16 @@ func (c *RemoteComputersState) current(h HostEntry) RemoteComputer {
 	return item
 }
 
+// onlySimulators reports whether a computer without a screen has simulators to show.
+func onlySimulators(st *protocol.RemoteDesktopStatus) bool {
+	return st != nil && !st.Supported && (st.Simulators || slices.ContainsFunc(st.Displays, protocol.RemoteDisplay.IsDevice))
+}
+
 func remoteComputerState(st *protocol.RemoteDesktopStatus) RemoteComputerState {
 	switch {
 	case st == nil:
 		return RemoteComputerUnknown
-	case !st.Supported && !st.Simulators && !slices.ContainsFunc(st.Displays, protocol.RemoteDisplay.IsDevice):
+	case !st.Supported && !onlySimulators(st):
 		return RemoteComputerNoScreen
 	case !st.Enabled:
 		return RemoteComputerOff
