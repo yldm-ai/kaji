@@ -1301,8 +1301,8 @@ func PrimaryBotVisual(t *testing.T) {
 	}
 	app.Screenshot("primary-bot/01-bot-settings-primary-on")
 
-	// 2. Switch back to Home tab with Primary badge visible in header and sidebar.
-	app.Press("id:bot-tab-home")
+	// 2. Switch back to the Messages tab with Primary badge visible in header and sidebar.
+	app.Press("id:bot-tab-messages")
 	app.WaitFor("id:bot-chat-input", 5*time.Second)
 	app.Settle()
 	app.Screenshot("primary-bot/02-primary-bot-home")

@@ -16,6 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/handorder"
+	formdata "github.com/yldm-ai/kaji/apps/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone/navigation"
 	orderui "github.com/yldm-ai/kaji/apps/internal/ui/phone/orders"
@@ -75,6 +76,9 @@ func (t workTeam) page(cx *core.Scope) core.Node {
 	list := phone.KeepOffset(cx, phone.Column("team-list",
 		core.Show{When: func() bool { return !searching.Get() && app.Bots.PrimaryBot() != nil }, Then: t.primary},
 		core.Show{When: func() bool { return !searching.Get() }, Then: t.tiles},
+		core.Show{When: func() bool {
+			return !searching.Get() && phone.Online(app) && app.Bots.Enabled() && app.Bots.PrimaryBot() != nil && app.Bots.Alone() && len(rooms()) == 0
+		}, Then: t.firstTeam},
 		core.EachFunc(rooms, func(r teamRoom) string { return r.Key }, equalTeamRoom, func(cx *core.Scope, room func() teamRoom, _ func() int) core.Node {
 			return core.View{Children: []core.Node{
 				phone.SectionHeader(cx, func() string { return room().Name }, nil),
@@ -140,6 +144,21 @@ func (t workTeam) nobody(cx *core.Scope) core.Node {
 				phone.Button{TestID: "bots-empty-import-btn", Text: func() string { return locales.BotsModalTabImport(cx) }, OnPress: func() { app.Bots.OpenNewBot("import") }})
 		}}
 	}, Else: func(cx *core.Scope) core.Node { return phone.Unreached(cx, app) }}
+}
+
+// firstTeam offers teammates while the primary bot is all there is.
+func (t workTeam) firstTeam(cx *core.Scope) core.Node {
+	return phone.EmptyList(cx, lucide.UsersRound, func() string { return locales.BotsStarterTeamBody(cx) },
+		t.starter(cx),
+		phone.Button{TestID: "team-first-choose", Text: func() string { return locales.BotsNewBot(cx) }, OnPress: func() { t.app.Bots.OpenNewBot("templates") }})
+}
+
+// starter adds the starter team, on a device that may make bots.
+func (t workTeam) starter(cx *core.Scope) core.Node {
+	app := t.app
+	return core.Show{When: func() bool { return app.ServerInfo.Get().Access.Allows(protocol.PermWorkspaceWrite) }, Then: func(cx *core.Scope) core.Node {
+		return phone.Button{TestID: "bots-starter-team-btn", Kind: phone.Primary, Text: func() string { return locales.BotsStarterTeamAdd(cx) }, Disabled: app.Bots.Busy.Get, OnPress: func() { formdata.AddStarterTeam(cx, app) }}
+	}}
 }
 
 // add is a person or a bot who joins the company, a group, or bots kept in a folder.

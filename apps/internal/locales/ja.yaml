@@ -6950,6 +6950,14 @@ botsEmptyTitle:
   message: 常駐 AI チームメイト
 botsEmptyBody:
   message: 独自の Soul・Memory・作業アイテム・Look Around 提案・コネクターを持つボットを作成できます。
+botsStarterTeamTitle:
+  message: 最初のチームを作る
+botsStarterTeamBody:
+  message: バグ調査、プルリクエストのレビュー、スタンドアップのメモを担当するボットを、1 つのグループにまとめて追加します。定期実行は一時停止の状態で始まります。
+botsStarterTeamAdd:
+  message: スターターチームを追加
+botsStarterTeamName:
+  message: 最初のチーム
 botsTabHome:
   message: メッセージ
 botsTabMessages:

@@ -12,6 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/handorder"
+	formdata "github.com/yldm-ai/kaji/apps/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/reading"
 	"github.com/yldm-ai/kaji/apps/internal/ui/screens"
@@ -108,7 +109,7 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
 								TestID: "guild-party", StyleFunc: func() core.Style {
-									if len(app.Bots.Bots.Get()) <= 3 && len(app.Bots.Groups.Get()) == 0 {
+									if len(app.Bots.Bots.Get()) <= 3 && len(app.Bots.Groups.Get()) == 0 && !app.Bots.Alone() {
 										return core.Style{MinHeight: core.Pt(min(680, cx.Env().Window().Height*.70)), AlignItems: core.AlignCenter, AlignContent: core.AlignCenter}
 									}
 									return core.Style{}
@@ -158,6 +159,13 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 								}}
 						},
 					},
+					core.Show{When: func() bool { return app.Bots.PrimaryBot() != nil && app.Bots.Alone() }, Then: func(cx *core.Scope) core.Node {
+						return core.View{TestID: "bots-first-team", Style: core.Style{AlignItems: core.AlignCenter, Gap: 12}, Children: []core.Node{
+							core.Text{ContentFunc: func() string { return locales.BotsStarterTeamTitle(cx) }, Style: core.Style{FontSize: 20, FontWeight: core.FontWeightSemibold, TextAlign: core.TextAlignCenter}, StyleFunc: theme.Colored(colors.Text)},
+							core.Text{ContentFunc: func() string { return locales.BotsStarterTeamBody(cx) }, Style: core.Style{FontSize: 13.5, MaxWidth: core.Pt(460), TextAlign: core.TextAlignCenter}, StyleFunc: theme.Colored(colors.Muted)},
+							starterTeamButton(cx, app),
+						}}
+					}},
 					core.Show{
 						When: func() bool { return len(app.Bots.Groups.Get()) > 0 },
 						Then: func(cx *core.Scope) core.Node {
@@ -238,6 +246,19 @@ func botsEmptyScreen(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 	}
+}
+
+// starterTeamButton is for a device that may make bots.
+func starterTeamButton(cx *core.Scope, app *state.AppState) core.Node {
+	return core.Show{When: func() bool { return app.ServerInfo.Get().Access.Allows(protocol.PermWorkspaceWrite) }, Then: func(cx *core.Scope) core.Node {
+		return motion.Action{
+			TestID:   "bots-starter-team-btn",
+			TextFunc: func() string { return locales.BotsStarterTeamAdd(cx) },
+			Variant:  ui.ButtonPrimary,
+			Disabled: app.Bots.Busy.Get,
+			OnPress:  func() { formdata.AddStarterTeam(cx, app) },
+		}
+	}}
 }
 
 func botWorkspaceScreen(cx *core.Scope, app *state.AppState, confirmDeleteID *core.Signal[string]) core.Node {

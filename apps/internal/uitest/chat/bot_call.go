@@ -114,7 +114,7 @@ func PhoneBotCall(t *testing.T) {
 	}
 	app.Press("id:bot-tab-memory")
 	app.WaitFor("id:bot-memory-tab", 5*time.Second)
-	app.Press("id:bot-tab-home")
+	app.Press("id:bot-tab-messages")
 	app.WaitFor("id:bot-chat-input", 5*time.Second)
 	app.Press("id:call-return")
 	app.WaitFor("id:call-page", 5*time.Second)

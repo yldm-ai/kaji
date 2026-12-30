@@ -6,6 +6,8 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/i18n"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
+	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -81,4 +83,23 @@ func LocalizedTemplateText(cx *core.Scope, tpl protocol.BotTemplate) (name, line
 		}
 	}
 	return tpl.Name, tpl.Line, fmt.Sprintf("%s · %s", tpl.Watches, tpl.Reports)
+}
+
+// starterTeam are the templates of the bots that a new team begins with.
+var starterTeam = []string{"bug-investigation", "pr-review", "daily-standup"}
+
+// AddStarterTeam adds the starter bots, named in the language of the app, in a group of their own.
+func AddStarterTeam(cx *core.Scope, app *state.AppState) {
+	var members []protocol.BotCreateRequest
+	for _, id := range starterTeam {
+		req := protocol.BotCreateRequest{TemplateID: id}
+		// Without the list of templates the host names the bot itself.
+		for _, t := range app.Bots.Templates.GetUntracked() {
+			if t.ID == id {
+				req.Name, req.Purpose, _ = LocalizedTemplateText(cx, t)
+			}
+		}
+		members = append(members, req)
+	}
+	app.Bots.AddStarterTeam(members, protocol.BotGroup{Name: locales.BotsStarterTeamName(cx)})
 }

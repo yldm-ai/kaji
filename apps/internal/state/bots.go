@@ -410,6 +410,60 @@ func (b *BotsState) PrimaryBot() *protocol.Bot {
 	return nil
 }
 
+// Alone reports whether nobody but the primary bot is on the team yet (tracked).
+func (b *BotsState) Alone() bool {
+	return len(b.Groups.Get()) == 0 && !slices.ContainsFunc(b.Bots.Get(), func(bot protocol.Bot) bool { return !bot.IsPrimary })
+}
+
+// AddStarterTeam makes the bots of members and then group with them in it, led by the primary bot, without which it does nothing. They run on its agent and do not look around by themselves. Bots made before a failure stay.
+func (b *BotsState) AddStarterTeam(members []protocol.BotCreateRequest, group protocol.BotGroup) {
+	cl := b.app.Client()
+	p := b.PrimaryBot()
+	if cl == nil || p == nil || b.Busy.GetUntracked() {
+		return
+	}
+	for i := range members {
+		members[i].Provider, members[i].Model = p.Provider, p.Model
+	}
+	group.MemberBotIDs, group.LeadBotID, group.RoutingMode = []string{p.ID}, p.ID, protocol.BotGroupRoutingLead
+	b.Busy.Set(true)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		var made []protocol.Bot
+		var err error
+		for _, req := range members {
+			off := false
+			req.LookAroundEnabled = &off
+			var bot protocol.Bot
+			if bot, err = cl.CreateBot(ctx, req); err != nil {
+				break
+			}
+			made = append(made, bot)
+			group.MemberBotIDs = append(group.MemberBotIDs, bot.ID)
+		}
+		if err == nil {
+			group, err = cl.UpsertBotGroup(ctx, group)
+		}
+		b.app.Scope.Post(func() {
+			b.Busy.Set(false)
+			if b.app.Client() != cl {
+				return
+			}
+			b.app.Scope.Batch(func() {
+				for _, bot := range made {
+					b.ApplyBotChanged(protocol.BotChangedEvent{BotID: bot.ID, Bot: &bot})
+				}
+				if err != nil {
+					b.app.NotifyError(err.Error())
+					return
+				}
+				b.ApplyGroupChanged(protocol.BotGroupChangedEvent{GroupID: group.ID, Group: &group})
+			})
+		})
+	}()
+}
+
 // SortedBots returns all bots in the order the user gave them by hand, without one the primary bot first and the rest in creation order (tracked). The daemon lists bots most recently updated first and live events keep positions, so without a stable order a row would jump whenever its bot is paused, renamed or scanned.
 func (b *BotsState) SortedBots() []protocol.Bot {
 	list := b.Bots.Get()

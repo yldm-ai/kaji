@@ -6950,6 +6950,14 @@ botsEmptyTitle:
   message: 持久化 AI 队友
 botsEmptyBody:
   message: 创建拥有独立 Soul、Memory、工作项、只读巡检建议和外部连接器的机器人。
+botsStarterTeamTitle:
+  message: 组建你的第一支团队
+botsStarterTeamBody:
+  message: 添加负责缺陷排查、Pull Request 审查和站会纪要的机器人，并编入同一个群组。它们的定时任务默认处于暂停状态。
+botsStarterTeamAdd:
+  message: 添加入门团队
+botsStarterTeamName:
+  message: 第一支团队
 botsTabHome:
   message: 消息
 botsTabMessages:

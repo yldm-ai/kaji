@@ -162,3 +162,4 @@ func TestKajiMobileSessions(t *testing.T)    { phone.MobileSessions(t) }
 func TestKajiCampusPairing(t *testing.T)     { phone.CampusPairing(t) }
 func TestKajiMobilePairAgain(t *testing.T)   { phone.MobilePairAgain(t) }
 func TestKajiCampusLandscape(t *testing.T)   { navigation.CampusLandscape(t) }
+func TestKajiStarterTeam(t *testing.T)       { automation.StarterTeam(t, true) }
