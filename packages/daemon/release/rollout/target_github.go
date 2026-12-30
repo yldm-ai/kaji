@@ -14,9 +14,9 @@ import (
 	"time"
 
 	"github.com/cenkalti/backoff/v5"
-	"github.com/cli/go-gh/v2/pkg/auth"
 	"github.com/cli/go-gh/v2/pkg/repository"
 	"github.com/google/go-github/v94/github"
+	gitrepo "github.com/yldm-ai/kaji/packages/daemon/repo/git"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/sync/errgroup"
 )
@@ -47,7 +47,7 @@ func newGitHub(c protocol.RolloutGitHubConfig, source string) (*gitHub, error) {
 	if repo.Host != gitHubHost {
 		return nil, errors.New("rollout.github.repo must be a repository on github.com")
 	}
-	token, _ := auth.TokenForHost(gitHubHost)
+	token := gitrepo.GitHubCLIToken(gitHubHost)
 	if token == "" {
 		return nil, errors.New("no GitHub credentials: run `gh auth login`, or set GH_TOKEN to a token that may write the contents of " + repo.Owner + "/" + repo.Name)
 	}

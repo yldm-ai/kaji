@@ -109,3 +109,27 @@ func TestSignInCommandNamesOtherHosts(t *testing.T) {
 		}
 	}
 }
+
+// TestGitHubCLITokenIsTheCurrentOne: a cloud node gets the next token while its daemon runs.
+func TestGitHubCLITokenIsTheCurrentOne(t *testing.T) {
+	fakeGH(t)
+	dir := t.TempDir()
+	t.Setenv("GH_CONFIG_DIR", dir)
+	t.Setenv("GH_TOKEN", "")
+	t.Setenv("GITHUB_TOKEN", "")
+	hosts := filepath.Join(dir, "hosts.yml")
+	for _, want := range []string{"ghs_1", "ghs_2"} {
+		if err := os.WriteFile(hosts, []byte("github.com:\n    user: kaji[bot]\n    oauth_token: "+want+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := GitHubCLIToken("github.com"); got != want {
+			t.Fatalf("token %q, want %q", got, want)
+		}
+	}
+	if err := os.Remove(hosts); err != nil {
+		t.Fatal(err)
+	}
+	if got := GitHubCLIToken("github.com"); got != "" {
+		t.Fatalf("token %q after the sign-out", got)
+	}
+}

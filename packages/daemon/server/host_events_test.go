@@ -136,6 +136,16 @@ func TestAccessThatEndsIsReported(t *testing.T) {
 	b.after(2 * time.Hour)
 	b.want("its last quarter", "auth.expiring")
 
+	gh := t.TempDir()
+	t.Setenv("GH_CONFIG_DIR", gh)
+	t.Setenv("GH_TOKEN", "")
+	t.Setenv("GITHUB_TOKEN", "")
+	signIn := func(token string) {
+		if err := os.WriteFile(filepath.Join(gh, "hosts.yml"), []byte("github.com:\n    oauth_token: "+token+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	signIn("t")
 	b.d.pulls.mu.Lock()
 	b.d.pulls.token = "t"
 	b.d.pulls.mu.Unlock()
@@ -143,6 +153,15 @@ func TestAccessThatEndsIsReported(t *testing.T) {
 	b.after(time.Second)
 	if ev := b.want("GitHub refuses", "auth.expired")[0]; ev.Auth.Kind != protocol.AuthGitHub || ev.Auth.Error == "" {
 		t.Errorf("event = %+v", ev.Auth)
+	}
+	b.after(time.Minute)
+	b.want("refused still")
+	// The next token of a cloud node ends the report, also while no repository is read.
+	signIn("next")
+	b.after(time.Minute)
+	b.want("a new sign-in")
+	if _, problem := b.d.pulls.signIn(); problem != "" || b.d.hostEvents.state.Auth[protocol.AuthGitHub] != "" {
+		t.Errorf("problem %q, reported %v", problem, b.d.hostEvents.state.Auth)
 	}
 }
 
