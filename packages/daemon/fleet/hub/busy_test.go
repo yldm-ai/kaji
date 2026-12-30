@@ -90,6 +90,65 @@ func TestControlReportKeepsAHostOnlineAfterItsLocalDialFails(t *testing.T) {
 	}
 }
 
+// A control computer that was installed again is refused, because another daemon answers at its address. Its last report must neither hide that nor stand for the other hosts any longer.
+func TestARefusedControlComputerIsNotOnline(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		if _, _, err := conn.Read(r.Context()); err != nil {
+			return
+		}
+		info, _ := json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ServerID: "installed-again", Version: "1.2.3", ProtocolVersion: protocol.ProtocolVersion})
+		b, _ := json.Marshal(protocol.Envelope{Type: protocol.EnvelopeStatus, Payload: info})
+		_ = conn.Write(r.Context(), websocket.MessageText, b)
+		_, _, _ = conn.Read(r.Context())
+	}))
+	t.Cleanup(srv.Close)
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	control, err := st.SaveConnectedHost(protocol.ConnectedHost{ID: "control", Name: "studio", ServerID: "control", URL: "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := NewLinkManager(st, "local", nil)
+	t.Cleanup(m.Close)
+	m.SetStanding(func(h protocol.ConnectedHost) bool { return h.ID == "control" })
+	m.Report("control", []protocol.FleetMember{{ServerID: "control", Name: "studio", Online: true}, {ServerID: "beta", Name: "beta", Online: true}})
+	m.Sync()
+
+	var h protocol.ConnectedHost
+	for deadline := time.Now().Add(20 * time.Second); h.Status != LinkError; time.Sleep(5 * time.Millisecond) {
+		if h = m.Overlay([]protocol.ConnectedHost{control})[0]; time.Now().After(deadline) {
+			t.Fatalf("the refused control computer is %q", h.Status)
+		}
+	}
+	if h.Error == "" {
+		t.Error("nothing says why it was refused")
+	}
+	for deadline := time.Now().Add(5 * time.Second); m.Reachable("beta"); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("beta still counts as online because the refused computer said so")
+		}
+	}
+}
+
+// The control computer says nothing of how far away a host is from here, which a link that is up knows.
+func TestAConnectedHostKeepsWhatItsLinkKnows(t *testing.T) {
+	m := &LinkManager{
+		links:    map[string]*hostLink{"mac": {status: LinkOnline, serverID: "mac", latency: 12, version: "1.2.3"}},
+		reported: map[string]protocol.FleetMember{"mac": {ServerID: "mac", Online: true, Version: "1.2.2"}},
+	}
+	if h := m.Overlay([]protocol.ConnectedHost{{ID: "mac", ServerID: "mac"}})[0]; h.Status != LinkOnline || h.LatencyMs != 12 || h.Version != "1.2.3" {
+		t.Errorf("%+v", h)
+	}
+}
+
 func TestSSHThatIsNotGreetedRanOutOfTime(t *testing.T) {
 	for detail, want := range map[string]bool{
 		"Connection timed out during banner exchange":                  true,
