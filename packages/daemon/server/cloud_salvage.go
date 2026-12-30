@@ -32,6 +32,8 @@ type unsavedPlace struct {
 	dir  string
 	// trees are all checkouts of the repository, the main one first; empty for a folder that is none, or one that Git cannot read.
 	trees []string
+	// unsearched is set when dir has folders that nobody could look into, so that nothing says what would have to be copied.
+	unsearched bool
 }
 
 // cloudSalvage packs all unsaved work of this machine into one archive, for the owner of the node to fetch. It packs everything or fails.
@@ -47,6 +49,9 @@ func (d *Daemon) cloudSalvage(ctx context.Context) (protocol.CloudSalvage, error
 	}
 	if len(places) == 0 {
 		return out, errors.New("there is no unsaved work")
+	}
+	if i := slices.IndexFunc(places, func(p unsavedPlace) bool { return p.unsearched }); i >= 0 {
+		return out, errors.New("there are " + places[i].what)
 	}
 	// First, so that whatever changes while it is packed is noticed too.
 	state, err := d.stateOfPlaces(ctx, places)
@@ -84,6 +89,9 @@ func (d *Daemon) stateOfPlaces(ctx context.Context, places []unsavedPlace) (stri
 	seen := map[string]bool{}
 	for _, p := range places {
 		fmt.Fprintf(sum, "%q\n", p.what)
+		if p.unsearched {
+			continue
+		}
 		key := p.dir
 		if len(p.trees) > 0 {
 			key = p.trees[0]
