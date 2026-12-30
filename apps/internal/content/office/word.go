@@ -67,7 +67,8 @@ func (w *word) readStyles() {
 		return
 	}
 	defer releaseZipBuf(bp)
-	sc := newXMLScanner(data)
+	var sc xmlScanner
+	sc.init(data, bp != nil)
 	depth := 0
 	var inParaStyle bool
 	var styleID string
@@ -153,7 +154,8 @@ func (w *word) readLists() {
 	}
 	kinds := map[string][]lvlFmt{}
 	var nums []numRef
-	sc := newXMLScanner(data)
+	var sc xmlScanner
+	sc.init(data, bp != nil)
 	depth := 0
 	var curAbsID, curNumID, curNumAbs string
 	var curLvls []lvlFmt
@@ -462,7 +464,8 @@ func (w *word) scanDocument(part string) error {
 		sh.runSlab = make([]Run, estP+estP/2)
 		sh.textPatches = make([]runTextPatch, 0, estP+estP/2)
 	}
-	sc := newXMLScanner(data)
+	var sc xmlScanner
+	sc.init(data, bp != nil)
 	// Find root element.
 	sawRoot := false
 	sawBody := false

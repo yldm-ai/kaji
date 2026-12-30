@@ -42,23 +42,44 @@ type xmlAttrPair struct {
 type xmlScanner struct {
 	lex          *tparsexml.Lexer
 	attrs        []xmlAttrPair
+	attrsBuf     [8]xmlAttrPair
 	pendingClose []byte
 	depth        int
 	err          error
 }
 
 func newXMLScanner(data []byte) xmlScanner {
+	var sc xmlScanner
+	sc.init(data, false)
+	return sc
+}
+
+// init initializes s in place over data. When owned is true and cap(data) > len(data),
+// parse.NewInputBytes writes its NUL sentinel in place without copying data.
+func (s *xmlScanner) init(data []byte, owned bool) {
 	// Skip optional UTF-8 BOM.
 	if len(data) >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF {
 		data = data[3:]
 	}
-	// Cap the slice to len so parse.NewInputBytes appends its NUL sentinel into a private copy
-	// instead of mutating caller-owned or concurrently shared zip bytes.
-	in := parse.NewInputBytes(data[:len(data):len(data)])
-	return xmlScanner{lex: tparsexml.NewLexer(in)}
+	var in *parse.Input
+	if owned && cap(data) > len(data) {
+		in = parse.NewInputBytes(data)
+	} else {
+		// Cap the slice to len so parse.NewInputBytes appends its NUL sentinel into a private copy
+		// instead of mutating caller-owned or concurrently shared zip bytes.
+		in = parse.NewInputBytes(data[:len(data):len(data)])
+	}
+	s.lex = tparsexml.NewLexer(in)
+	s.attrs = s.attrsBuf[:0]
+	s.pendingClose = nil
+	s.depth = 0
+	s.err = nil
 }
 
 func xmlLocalName(raw []byte) []byte {
+	if len(raw) >= 2 && raw[0] != ':' && raw[1] == ':' {
+		return raw[2:]
+	}
 	if i := bytes.IndexByte(raw, ':'); i >= 0 {
 		return raw[i+1:]
 	}
@@ -198,13 +219,22 @@ func (s *xmlScanner) skipElement() bool {
 // If requirePrefix is true, only attributes with a namespace prefix (e.g. r:id) match.
 func xmlAttrRaw(attrs []xmlAttrPair, target string, requirePrefix bool) ([]byte, bool) {
 	for _, a := range attrs {
-		colon := bytes.IndexByte(a.key, ':')
+		key := a.key
+		if !requirePrefix && len(key) == len(target) && string(key) == target {
+			return a.val, true
+		}
+		var colon int
+		if len(key) >= 2 && key[0] != ':' && key[1] == ':' {
+			colon = 1
+		} else {
+			colon = bytes.IndexByte(key, ':')
+		}
 		if requirePrefix && colon < 0 {
 			continue
 		}
-		local := a.key
+		local := key
 		if colon >= 0 {
-			local = a.key[colon+1:]
+			local = key[colon+1:]
 		}
 		if len(local) == len(target) && string(local) == target {
 			return a.val, true
@@ -284,9 +314,6 @@ func xmlUnescapeString(b []byte) string {
 func scanCellAttrs(attrs []xmlAttrPair) (refBytes, tBytes []byte, styleID int) {
 	for _, a := range attrs {
 		key := a.key
-		if colon := bytes.IndexByte(key, ':'); colon >= 0 {
-			key = key[colon+1:]
-		}
 		if len(key) == 1 {
 			switch key[0] {
 			case 'r':
@@ -295,6 +322,20 @@ func scanCellAttrs(attrs []xmlAttrPair) (refBytes, tBytes []byte, styleID int) {
 				styleID, _ = parseBytesInt(a.val)
 			case 't':
 				tBytes = a.val
+			}
+			continue
+		}
+		if colon := bytes.IndexByte(key, ':'); colon >= 0 {
+			key = key[colon+1:]
+			if len(key) == 1 {
+				switch key[0] {
+				case 'r':
+					refBytes = a.val
+				case 's':
+					styleID, _ = parseBytesInt(a.val)
+				case 't':
+					tBytes = a.val
+				}
 			}
 		}
 	}

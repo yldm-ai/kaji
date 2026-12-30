@@ -8,6 +8,8 @@ import (
 	"image/png"
 	"strings"
 	"testing"
+
+	jsonv2 "github.com/go-json-experiment/json"
 )
 
 func TestParseSnapshotRendersAriaYAML(t *testing.T) {
@@ -289,6 +291,32 @@ func TestStitchLeavesNothingOfAnEarlierCapture(t *testing.T) {
 			if got := color.NRGBAModel.Convert(stitch(wide, narrow).At(15, 30)).(color.NRGBA); got.R != 0 {
 				t.Fatalf("%s: the uncovered part shows the earlier capture: %+v", name, got)
 			}
+		}
+	}
+}
+
+func TestWriteJSONStringParity(t *testing.T) {
+	samples := []string{
+		"",
+		"plain ASCII text 12345",
+		`quoted "hello" \ slash`,
+		"line1\nline2\r\t\x00\x1f",
+		`<script>a & b > c</script>`,
+		"unicode 日本語 🚀 emoji",
+		"line\u2028sep\u2029end",
+		"invalid\xffutf8\xfe",
+	}
+	qb := jsonQuotePool.Get().(*jsonQuoteBuf)
+	defer jsonQuotePool.Put(qb)
+	for _, s := range samples {
+		want, err := jsonv2.Marshal(s, snapshotJSONMarshalOpts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b strings.Builder
+		writeJSONString(&b, qb, s)
+		if got := b.String(); got != string(want) {
+			t.Errorf("writeJSONString(%q) = %s, want %s", s, got, want)
 		}
 	}
 }

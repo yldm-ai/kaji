@@ -177,7 +177,8 @@ func (a *archive) checkGrid() error {
 		if err != nil {
 			continue
 		}
-		sc := newXMLScanner(data)
+		var sc xmlScanner
+		sc.init(data, bp != nil)
 		col, last := 0, 0
 		for {
 			kind, name, attrs, _ := sc.next()
@@ -287,7 +288,7 @@ func (d *Document) loadWorkbook(data []byte, edits Edits) error {
 		if xmlPath, ok := sheetPaths[name]; ok {
 			if raw, ok := f.Pkg.Load(xmlPath); ok {
 				if rawBytes, ok := raw.([]byte); ok {
-					s = b.scanSheet(ctx, name, rawBytes)
+					s = b.scanSheet(ctx, name, rawBytes, false)
 				}
 			}
 		}
@@ -318,7 +319,7 @@ func (d *Document) loadWorkbookFast(data []byte) (bool, error) {
 	if err != nil {
 		return false, nil
 	}
-	sheets, isDate1904, ok := parseWorkbookXML(wbData)
+	sheets, isDate1904, ok := parseWorkbookXML(wbData, wbBP != nil)
 	releaseZipBuf(wbBP)
 	if !ok || len(sheets) == 0 {
 		return false, nil
@@ -334,7 +335,7 @@ func (d *Document) loadWorkbookFast(data []byte) (bool, error) {
 	}
 	if stylesPart := findLinkKind(links, "styles"); stylesPart != "" {
 		if sData, sBP, err := pkg.readPooled(stylesPart); err == nil {
-			b.parseStylesFast(sData)
+			b.parseStylesFast(sData, sBP != nil)
 			releaseZipBuf(sBP)
 		} else if pkg.files[stylesPart] != nil {
 			return false, fmt.Errorf("%s: %w", stylesPart, err)
@@ -348,7 +349,7 @@ func (d *Document) loadWorkbookFast(data []byte) (bool, error) {
 		var s *Sheet
 		if l, ok := links[sh.rid]; ok && l.kind == "worksheet" {
 			if raw, rawBP, err := pkg.readPooled(l.target); err == nil {
-				s = b.scanSheet(ctx, sh.name, raw)
+				s = b.scanSheet(ctx, sh.name, raw, rawBP != nil)
 				releaseZipBuf(rawBP)
 			}
 		}
@@ -367,8 +368,9 @@ func (d *Document) loadWorkbookFast(data []byte) (bool, error) {
 	return true, nil
 }
 
-func parseWorkbookXML(data []byte) (sheets []wbSheetRef, isDate1904 bool, ok bool) {
-	sc := newXMLScanner(data)
+func parseWorkbookXML(data []byte, owned bool) (sheets []wbSheetRef, isDate1904 bool, ok bool) {
+	var sc xmlScanner
+	sc.init(data, owned)
 	depth := 0
 	sawRoot := false
 	inSheets := false
@@ -458,7 +460,7 @@ func datedFormatCode(code string) bool {
 	return false
 }
 
-func (b *workbook) parseStylesFast(data []byte) {
+func (b *workbook) parseStylesFast(data []byte, owned bool) {
 	type fastFont struct {
 		bold, italic bool
 		color        string
@@ -484,7 +486,8 @@ func (b *workbook) parseStylesFast(data []byte) {
 	var fills []fastFill
 	var xfs []fastXf
 
-	sc := newXMLScanner(data)
+	var sc xmlScanner
+	sc.init(data, owned)
 	// Find root <styleSheet>
 	for {
 		kind, name, _, _ := sc.next()
@@ -848,7 +851,8 @@ func (b *workbook) loadSharedStrings() {
 	} else {
 		return
 	}
-	sc := newXMLScanner(data)
+	var sc xmlScanner
+	sc.init(data, bp != nil)
 	arena := make([]byte, 0, len(data)/3)
 	var spans [][2]int
 	for {
@@ -1093,8 +1097,9 @@ var sheetScratchPool = sync.Pool{
 	New: func() any { return &sheetScanScratch{} },
 }
 
-func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Sheet {
-	sc := newXMLScanner(raw)
+func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte, owned bool) *Sheet {
+	var sc xmlScanner
+	sc.init(raw, owned)
 	// Verify root element is <worksheet>.
 	sawRoot := false
 	for {
@@ -1433,7 +1438,7 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Shee
 								}
 							} else if !isCustom && nfID == 14 {
 								if n, err := parseFloatBytes(rawB); err == nil && n >= 0 {
-									if t, err := excelize.ExcelDateToTime(n, b.date1904()); err == nil {
+									if t, err := excelSerialToTime(n, b.date1904()); err == nil {
 										dispSpanStart = len(valArena)
 										m := int(t.Month())
 										d := t.Day()
@@ -2050,6 +2055,13 @@ func evalSimpleFormula(s *Sheet, formula string) (string, bool) {
 	return strconv.FormatFloat(out, 'f', -1, 64), true
 }
 
+func excelSerialToTime(n float64, use1904 bool) (time.Time, error) {
+	if !use1904 && n >= 61 && n < 2958466 && n == math.Trunc(n) {
+		return time.Unix((int64(n)-25569)*86400, 0).UTC(), nil
+	}
+	return excelize.ExcelDateToTime(n, use1904)
+}
+
 func (s *Sheet) findCell(r0, col int) *sheetCell {
 	if r0 < 0 || r0 >= len(s.cells) {
 		return nil
@@ -2058,15 +2070,32 @@ func (s *Sheet) findCell(r0, col int) *sheetCell {
 	if col > 0 && col <= len(row) && int(row[col-1].col) == col {
 		return &row[col-1]
 	}
-	idx, ok := slices.BinarySearchFunc(row, col, func(c sheetCell, target int) int { return int(c.col) - target })
-	if !ok {
-		return nil
-	}
-	return &row[idx]
+	return findCellBinary(row, int32(col))
 }
 
-func (s *Sheet) cellStyleID(r0, col int) int {
-	if c := s.findCell(r0, col); c != nil && c.style != 0 {
+func findCellBinary(row []sheetCell, c32 int32) *sheetCell {
+	n := len(row)
+	if n == 0 || c32 < row[0].col || c32 > row[n-1].col {
+		return nil
+	}
+	lo, hi := 0, n-1
+	for lo <= hi {
+		mid := int(uint(lo+hi) >> 1)
+		mc := row[mid].col
+		if mc == c32 {
+			return &row[mid]
+		}
+		if mc < c32 {
+			lo = mid + 1
+		} else {
+			hi = mid - 1
+		}
+	}
+	return nil
+}
+
+func (s *Sheet) styleIDForCell(c *sheetCell, r0, col int) int {
+	if c != nil && c.style != 0 {
 		return int(c.style)
 	}
 	if s.rowStyles != nil {
@@ -2080,6 +2109,10 @@ func (s *Sheet) cellStyleID(r0, col int) int {
 		}
 	}
 	return 0
+}
+
+func (s *Sheet) cellStyleID(r0, col int) int {
+	return s.styleIDForCell(s.findCell(r0, col), r0, col)
 }
 
 // mergeStart returns the top-left cell axis of the merge covering (col, row) (1-indexed), or "" if not merged.
@@ -2435,16 +2468,15 @@ func (b *workbook) input(key string) string {
 			}
 			return "FALSE"
 		case cellKindShared, cellKindInline:
-			styleID := s.cellStyleID(row-1, col)
+			styleID := s.styleIDForCell(c, row-1, col)
 			if !b.isPlainText(styleID, c.raw) || strings.HasPrefix(c.raw, "=") || strings.HasPrefix(c.raw, "'") {
 				return "'" + c.raw
 			}
 			return c.raw
 		}
-		if n, err := strconv.ParseFloat(c.raw, 64); err == nil {
-			styleID := s.cellStyleID(row-1, col)
-			if b.isDateStyle(styleID) {
-				if t, err := excelize.ExcelDateToTime(n, b.date1904()); err == nil {
+		if styleID := s.styleIDForCell(c, row-1, col); b.isDateStyle(styleID) {
+			if n, err := strconv.ParseFloat(c.raw, 64); err == nil {
+				if t, err := excelSerialToTime(n, b.date1904()); err == nil {
 					if t = t.Round(time.Second); n == math.Trunc(n) {
 						return formatISODate(t)
 					}

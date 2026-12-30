@@ -124,7 +124,6 @@ func parseGo(trace string) (sentry.Exception, bool) {
 		return sentry.Exception{}, false
 	}
 
-	re := goFile()
 	var frameBuf [maxFrames]sentry.Frame
 	nFrames := 0
 	for nFrames < maxFrames {
@@ -136,13 +135,11 @@ func parseGo(trace string) (sentry.Exception, bool) {
 		if !ok2 {
 			break
 		}
-		if len(fileLine) > 0 && fileLine[0] == '\t' {
-			if m := re.FindStringSubmatch(fileLine); m != nil {
-				frameBuf[nFrames] = goFrame(callLine, m[1], m[2])
-				nFrames++
-				rest = afterFile
-				continue
-			}
+		if file, line, ok := parseGoFileLine(fileLine); ok {
+			frameBuf[nFrames] = goFrame(callLine, file, line)
+			nFrames++
+			rest = afterFile
+			continue
 		}
 		rest = afterCall
 	}
@@ -190,6 +187,100 @@ func goFrame(call, file, line string) sentry.Frame {
 	}
 }
 
+// parseGoFileLine matches `^\t(.+):(\d+)(?: \+0x[0-9a-f]+)?$` without regexp overhead.
+func parseGoFileLine(line string) (file, lineno string, ok bool) {
+	if len(line) < 4 || line[0] != '\t' {
+		return "", "", false
+	}
+	s := line[1:]
+	// Strip optional trailing " +0x[0-9a-f]+".
+	hexStart := len(s)
+	for hexStart > 0 && isLowerHex(s[hexStart-1]) {
+		hexStart--
+	}
+	if hexStart < len(s) && hexStart >= 4 && s[hexStart-4:hexStart] == " +0x" {
+		s = s[:hexStart-4]
+	}
+	colon := strings.LastIndexByte(s, ':')
+	if colon <= 0 || colon+1 >= len(s) {
+		return "", "", false
+	}
+	num := s[colon+1:]
+	for i := range len(num) {
+		if num[i] < '0' || num[i] > '9' {
+			return "", "", false
+		}
+	}
+	return s[:colon], num, true
+}
+
+// parseObjCFrameLine matches `^(\d+) +(\S.*?) +0x[0-9a-f]+ (.+) \+ \d+$` without regexp overhead.
+func parseObjCFrameLine(line string) (index, module, fn string, ok bool) {
+	n := len(line)
+	i := 0
+	for i < n && line[i] >= '0' && line[i] <= '9' {
+		i++
+	}
+	if i == 0 {
+		return "", "", "", false
+	}
+	index = line[:i]
+	sp := i
+	for sp < n && line[sp] == ' ' {
+		sp++
+	}
+	if sp == i || sp >= n || isASCIIWhitespace(line[sp]) {
+		return "", "", "", false
+	}
+	modStart := sp
+	search := modStart + 1
+	for search < n {
+		rel := strings.Index(line[search:], " 0x")
+		if rel < 0 {
+			return "", "", "", false
+		}
+		addrPos := search + rel + 1
+		hexStart := addrPos + 2
+		h := hexStart
+		for h < n && isLowerHex(line[h]) {
+			h++
+		}
+		if h == hexStart || h >= n || line[h] != ' ' {
+			search = addrPos + 2
+			continue
+		}
+		modEnd := addrPos - 1
+		for modEnd > modStart && line[modEnd-1] == ' ' {
+			modEnd--
+		}
+		if modEnd <= modStart {
+			search = addrPos + 2
+			continue
+		}
+		rest := line[h+1:]
+		plus := strings.LastIndex(rest, " + ")
+		if plus <= 0 || plus+3 >= len(rest) {
+			return "", "", "", false
+		}
+		off := rest[plus+3:]
+		for j := range len(off) {
+			if off[j] < '0' || off[j] > '9' {
+				return "", "", "", false
+			}
+		}
+		return index, line[modStart:modEnd], rest[:plus], true
+	}
+	return "", "", "", false
+}
+
+func isLowerHex(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
+}
+
+func isASCIIWhitespace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'
+}
+
 // parseObjC reads "name: reason" and the stack after it. The reason may span lines and quote anything, so the stack is read from its end, back to its frame 0.
 func parseObjC(trace string) sentry.Exception {
 	e := sentry.Exception{Type: "NSException"}
@@ -209,7 +300,6 @@ func parseObjC(trace string) sentry.Exception {
 
 	// Bottom-up scanning yields frames outermost-first (highest index down to 0).
 	// Keeping the last maxFrames pushed into a fixed ring buffer matches taking the innermost maxFrames and ordering outermost-first for Sentry, in a single exact-sized allocation.
-	re := objcFrame()
 	var ring [maxFrames]sentry.Frame
 	total := 0
 	for len(body) > 0 {
@@ -228,13 +318,13 @@ func parseObjC(trace string) sentry.Exception {
 		if len(line) == 0 || line[0] < '0' || line[0] > '9' {
 			break
 		}
-		m := re.FindStringSubmatch(line)
-		if m == nil {
+		idx, mod, fn, matched := parseObjCFrameLine(line)
+		if !matched {
 			break
 		}
-		ring[total%maxFrames] = sentry.Frame{Function: m[3], Module: m[2]}
+		ring[total%maxFrames] = sentry.Frame{Function: fn, Module: mod}
 		total++
-		if m[1] == "0" {
+		if idx == "0" {
 			break
 		}
 	}

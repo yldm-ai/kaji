@@ -5,7 +5,6 @@ package localbuild
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +12,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
@@ -53,7 +55,7 @@ func (m Manager) Load() (Selection, error) {
 	if err != nil {
 		return sel, err
 	}
-	err = json.Unmarshal(data, &sel)
+	err = jsonv2.Unmarshal(data, &sel, jsonv1.DefaultOptionsV1())
 	return sel, err
 }
 
