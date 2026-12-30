@@ -49,7 +49,7 @@ jobs:
           done
           # A newer run contains this one, and starting this one again would take the newer one's place in the queue. Releases queue across tags.
           query=(-f per_page=1)
-          if [[ "$path" != .github/workflows/backend-release.yml* ]]; then query+=(-f "branch=$branch" -f "event=$event"); fi
+          if [[ "$path" != .github/workflows/backend-release.yml* && "$path" != .github/workflows/desktop-update.yml* ]]; then query+=(-f "branch=$branch" -f "event=$event"); fi
           newest=$(gh api --method GET "$api/workflows/$workflow/runs" "${query[@]}" --jq '.workflow_runs[0].id')
           if [[ "$newest" != "$RUN_ID" ]]; then
             echo "Run $newest is newer."

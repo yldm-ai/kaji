@@ -583,6 +583,10 @@ var Parameters = map[string][]string{
 	"DaemonUpdateFailed":                {"to"},
 	"DaemonUpdateRolledBack":            {"version"},
 	"DaemonUpdateLog":                   {"path"},
+	"AppUpdateReady":                    {"name", "version"},
+	"AppUpdateDone":                     {"name", "version"},
+	"AppUpdateFailed":                   {"name", "version"},
+	"AppUpdateKept":                     {"version"},
 	"QuitGuardSessionsRunning":          {"count"},
 	"QuitGuardDeploysRunning":           {"count"},
 	"QuitGuardPressAgain":               {"key"},
@@ -1471,6 +1475,10 @@ type Translation struct {
 	DaemonUpdateFailed                func(to string) string
 	DaemonUpdateRolledBack            func(version string) string
 	DaemonUpdateLog                   func(path string) string
+	AppUpdateReady                    func(name string, version string) string
+	AppUpdateDone                     func(name string, version string) string
+	AppUpdateFailed                   func(name string, version string) string
+	AppUpdateKept                     func(version string) string
 	QuitGuardSessionsRunning          func(count int) string
 	QuitGuardDeploysRunning           func(count int) string
 	QuitGuardPressAgain               func(key string) string
@@ -4181,6 +4189,9 @@ const (
 	textDaemonUpdateDismiss
 	textDaemonUpdateConfirmTitle
 	textDaemonUpdateConfirmStops
+	textAppUpdateWhenAway
+	textAppUpdateInUse
+	textAppUpdateRestarting
 	textQuitGuardCloudflareUnsaved
 	textQuitGuardKeepDaemon
 	textDaemonHome
@@ -9034,6 +9045,9 @@ var keyOfText = [numTexts]string{
 	"daemonUpdateDismiss",
 	"daemonUpdateConfirmTitle",
 	"daemonUpdateConfirmStops",
+	"appUpdateWhenAway",
+	"appUpdateInUse",
+	"appUpdateRestarting",
 	"quitGuardCloudflareUnsaved",
 	"quitGuardKeepDaemon",
 	"daemonHome",
@@ -13885,6 +13899,9 @@ Restart now
 Dismiss
 Restart the daemon now?
 Restarting now stops this work:
+Installs while you are away, or when you quit. Your sessions keep running.
+Waits until your call, browser work or unsaved changes are done.
+Restarting into the new version…
 Unsaved changes in Cloudflare
 Keep daemon & quit
 Kaji home
@@ -18736,6 +18753,9 @@ Kaji を閉じてもセッションが動き続けます
 閉じる
 今すぐデーモンを再起動しますか？
 今すぐ再起動すると次の作業が止まります:
+
+
+
 Cloudflare に未保存の内容があります
 デーモンを残して終了
 Kaji ホーム
@@ -23587,6 +23607,9 @@ Pull Request
 关闭
 立即重启守护进程？
 立即重启会停止以下工作：
+
+
+
 Cloudflare 有未保存的内容
 保留守护进程并退出
 Kaji 主目录
@@ -26686,6 +26709,10 @@ func init() {
 		i18n.MessageSpec{Key: "daemonUpdateFailed", Params: []i18n.Param{{Name: "to", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "daemonUpdateRolledBack", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "daemonUpdateLog", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "appUpdateReady", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "version", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "appUpdateDone", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "version", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "appUpdateFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "version", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "appUpdateKept", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "quitGuardSessionsRunning", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "quitGuardDeploysRunning", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "quitGuardPressAgain", Params: []i18n.Param{{Name: "key", Kind: i18n.ParamString}}},
@@ -28416,6 +28443,18 @@ func Supply(lang string, t Translation) {
 	}
 	if t.DaemonUpdateLog != nil {
 		s.DaemonUpdateLog = t.DaemonUpdateLog
+	}
+	if t.AppUpdateReady != nil {
+		s.AppUpdateReady = t.AppUpdateReady
+	}
+	if t.AppUpdateDone != nil {
+		s.AppUpdateDone = t.AppUpdateDone
+	}
+	if t.AppUpdateFailed != nil {
+		s.AppUpdateFailed = t.AppUpdateFailed
+	}
+	if t.AppUpdateKept != nil {
+		s.AppUpdateKept = t.AppUpdateKept
 	}
 	if t.QuitGuardSessionsRunning != nil {
 		s.QuitGuardSessionsRunning = t.QuitGuardSessionsRunning
@@ -67252,6 +67291,197 @@ func DaemonUpdateConfirmStops(cx *core.Scope) string {
 // DaemonUpdateConfirmStops is the package's DaemonUpdateConfirmStops in the language of msgs.
 func (msgs Messages) DaemonUpdateConfirmStops() string {
 	return msgs.text(textDaemonUpdateConfirmStops)
+}
+
+// AppUpdateReady says "{name} {version} is ready"
+// in the language the app shows under cx.
+func AppUpdateReady(cx *core.Scope, name string, version string) string {
+	return For(cx).AppUpdateReady(name, version)
+}
+
+// AppUpdateReady is the package's AppUpdateReady in the language of msgs.
+func (msgs Messages) AppUpdateReady(name string, version string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AppUpdateReady(name, version))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "appUpdateReady", name, version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].AppUpdateReady; f != nil {
+					return f(name, version)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "appUpdateReady", name, version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].AppUpdateReady; f != nil {
+					return f(name, version)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " " + msgs.arg(version) + " is ready"
+		}
+	}
+}
+
+// AppUpdateWhenAway says "Installs while you are away, or when you quit. Your sessions keep running."
+// in the language the app shows under cx.
+func AppUpdateWhenAway(cx *core.Scope) string { return textFor(cx, textAppUpdateWhenAway) }
+
+// AppUpdateWhenAway is the package's AppUpdateWhenAway in the language of msgs.
+func (msgs Messages) AppUpdateWhenAway() string { return msgs.text(textAppUpdateWhenAway) }
+
+// AppUpdateInUse says "Waits until your call, browser work or unsaved changes are done."
+// in the language the app shows under cx.
+func AppUpdateInUse(cx *core.Scope) string { return textFor(cx, textAppUpdateInUse) }
+
+// AppUpdateInUse is the package's AppUpdateInUse in the language of msgs.
+func (msgs Messages) AppUpdateInUse() string { return msgs.text(textAppUpdateInUse) }
+
+// AppUpdateRestarting says "Restarting into the new version…"
+// in the language the app shows under cx.
+func AppUpdateRestarting(cx *core.Scope) string { return textFor(cx, textAppUpdateRestarting) }
+
+// AppUpdateRestarting is the package's AppUpdateRestarting in the language of msgs.
+func (msgs Messages) AppUpdateRestarting() string { return msgs.text(textAppUpdateRestarting) }
+
+// AppUpdateDone says "{name} was updated to {version}"
+// in the language the app shows under cx.
+func AppUpdateDone(cx *core.Scope, name string, version string) string {
+	return For(cx).AppUpdateDone(name, version)
+}
+
+// AppUpdateDone is the package's AppUpdateDone in the language of msgs.
+func (msgs Messages) AppUpdateDone(name string, version string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AppUpdateDone(name, version))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "appUpdateDone", name, version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].AppUpdateDone; f != nil {
+					return f(name, version)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "appUpdateDone", name, version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].AppUpdateDone; f != nil {
+					return f(name, version)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " was updated to " + msgs.arg(version)
+		}
+	}
+}
+
+// AppUpdateFailed says "The update to {name} {version} did not work"
+// in the language the app shows under cx.
+func AppUpdateFailed(cx *core.Scope, name string, version string) string {
+	return For(cx).AppUpdateFailed(name, version)
+}
+
+// AppUpdateFailed is the package's AppUpdateFailed in the language of msgs.
+func (msgs Messages) AppUpdateFailed(name string, version string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AppUpdateFailed(name, version))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "appUpdateFailed", name, version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].AppUpdateFailed; f != nil {
+					return f(name, version)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "appUpdateFailed", name, version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].AppUpdateFailed; f != nil {
+					return f(name, version)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The update to " + msgs.arg(name) + " " + msgs.arg(version) + " did not work"
+		}
+	}
+}
+
+// AppUpdateKept says "You are on {version}. The next version is tried by itself."
+// in the language the app shows under cx.
+func AppUpdateKept(cx *core.Scope, version string) string { return For(cx).AppUpdateKept(version) }
+
+// AppUpdateKept is the package's AppUpdateKept in the language of msgs.
+func (msgs Messages) AppUpdateKept(version string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AppUpdateKept(version))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "appUpdateKept", version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].AppUpdateKept; f != nil {
+					return f(version)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "appUpdateKept", version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].AppUpdateKept; f != nil {
+					return f(version)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "You are on " + msgs.arg(version) + ". The next version is tried by itself."
+		}
+	}
 }
 
 // QuitGuardSessionsRunning says "{count, plural, one {# session running} other {# sessions running}}"

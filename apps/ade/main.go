@@ -31,6 +31,7 @@ func Root(cx *core.Scope) core.Node {
 	opts.StudioKey, _ = backendrelease.Key(projectConfig)
 	if !core.App().Development && developmentRevision == "" {
 		opts.BackendKey = opts.StudioKey
+		opts.AppUpdates = appUpdates()
 	}
 	if opts.DaemonURL == "" {
 		server, session := os.Getenv("KAJI_RESTART_SERVER"), os.Getenv("KAJI_RESTART_SESSION")
@@ -65,7 +66,7 @@ func main() {
 		fmt.Printf("%s %d", developmentRevision, protocol.ProtocolVersion)
 		return
 	}
-	if runCommand(os.Args[1:]) || localbuild.Forward() {
+	if runCommand(os.Args[1:]) || watchUpdate(os.Args[1:]) || localbuild.Forward() || startUpdated() {
 		return
 	}
 	nsgo.Run(appMain(Root), nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.WindowTitleBar(core.TitleBarHidden, ade.ADE.TitleBarHeight), nsgo.WindowConstraints(ade.ADE.Limits), nsgo.LaunchFiles(launchProjectPaths))

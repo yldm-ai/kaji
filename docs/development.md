@@ -44,7 +44,7 @@ gh workflow run ci.yml --ref <branch>      # backend, CLI, Docker image and stag
 gh workflow run site.yml --ref <branch>    # website; with -f deploy=true on main it is also deployed
 ```
 
-New versions reach daemons in one of two ways, and somebody starts both:
+New versions reach daemons in one of two ways, and somebody starts both. The desktop app [follows them by itself](#the-desktop-app-follows-the-daemon):
 
 - **A local build** goes to your own computers with [`kaji rollout`](#rolling-out-merges-without-ci). It builds on your computer and can upload the build to a Cloudflare R2 bucket, from which the hosts download it. No GitHub workflow runs.
 - **A GitHub release** goes to everybody. Start it by hand:
@@ -69,6 +69,17 @@ nsgo sign updates -o nsgo-update.yaml -app dev.yldm.kaji -version 0.2.1.120 linu
 ```
 
 It is all of them or none, because the signed list of a release names the packages of all. When they are not built, the installers of the release before are attached to the new release again, so downloads and the update check of installed apps go on working.
+
+### The desktop app follows the daemon
+
+When a `v*` release becomes a full release, as every rollout with `--target release` does, `desktop-update.yml` builds the desktop app of the same commit and number on GitHub. It tests, signs and notarizes it, puts it into that release and the latest one, and later releases carry it on. One run goes at a time and only the newest one waits, so several merges become one app. Installed apps look every hour, and on a Mac they restart into the new version by themselves while nobody is there.
+
+```sh
+gh run list --workflow desktop-update.yml                     # what was built
+gh workflow run desktop-update.yml --ref v0.2.4.110           # build the app for a release again
+```
+
+A run that fails publishes nothing, and the next release tries again. To take back a bad app, revert the change on `main`: apps only move to higher versions, except that a Mac on which a version does not start goes back by itself.
 
 **A client is released only from a commit whose client tests passed.** The daemon and the commands do not wait for them.
 

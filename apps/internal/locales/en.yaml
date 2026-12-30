@@ -5424,6 +5424,20 @@ daemonUpdateConfirmTitle:
   message: "Restart the daemon now?"
 daemonUpdateConfirmStops:
   message: "Restarting now stops this work:"
+appUpdateReady:
+  message: "{name} {version} is ready"
+appUpdateWhenAway:
+  message: "Installs while you are away, or when you quit. Your sessions keep running."
+appUpdateInUse:
+  message: "Waits until your call, browser work or unsaved changes are done."
+appUpdateRestarting:
+  message: "Restarting into the new version…"
+appUpdateDone:
+  message: "{name} was updated to {version}"
+appUpdateFailed:
+  message: "The update to {name} {version} did not work"
+appUpdateKept:
+  message: "You are on {version}. The next version is tried by itself."
 quitGuardSessionsRunning:
   message: "{count, plural, one {# session running} other {# sessions running}}"
 quitGuardDeploysRunning:
