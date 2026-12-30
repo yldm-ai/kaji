@@ -11,7 +11,7 @@ After a rollout, `~/.local/bin/kaji` went on naming the build it was once linked
 A daemon that takes over a home points `~/.local/bin/kaji` at the binary it runs. `followDaemon` in `apps/cli/internal/daemoncmd/clilink.go` does it when a standalone daemon has started. Rollouts, updates, `kaji daemon swap`, rollbacks and restarts all start a daemon there, so they need nothing of their own, and a stale link heals at the next start.
 
 - **Which daemon**: the one that runs as the user service, the one of the default home, or the one in whose `daemon-builds` the link already points. Others, such as trial daemons, never touch it. Neither does a test binary, which its build info gives away.
-- **What is replaced**: a link or a file that is a kaji CLI, by the main package in its Go build info, which is read without running it; and a dangling link to a file named `kaji` or `kaji-cli`. Everything else stays, and the log says so. A command that is not there is not created. The new link is renamed into place.
+- **What is replaced**: a link or a file that is a kaji CLI, by the main package in its Go build info, which is read without running it; and a dangling link to a file named `kaji` or `kaji-cli`. Everything else stays, and the log says so. A command that is not there is not created. The new link is renamed into place. A daemon that runs from the command itself leaves it as it is, since the link would lead to itself and the program would be gone.
 - **`kaji daemon link-cli`** does the same on request, and also creates the command.
 - **One line**: `kaji daemon status` and `kaji --version` name one version. When the daemon has another one, a single line has both and the command that makes them one. `kaji --version` writes that line to standard error.
 - **Cleanup** (`PruneVersions`) keeps the build that the link names.
@@ -34,4 +34,4 @@ A daemon that takes over a home points `~/.local/bin/kaji` at the binary it runs
 
 ## Verification
 
-`clilink_test.go` covers what is replaced, which daemon may do it and the version line. `TestPruneVersionsKeepsWhatIsNeeded` has a build that only the link needs. `TestSourceFollowsAndBuildsABranch` checks the signatures on a Mac. The kill with exit code 137 did not reproduce on macOS 26.7 on an Intel Mac, where unsigned, ad hoc signed and overwritten builds all ran.
+`clilink_test.go` covers what is replaced, a daemon that runs from the command itself, which daemon may do it and the version line. `TestPruneVersionsKeepsWhatIsNeeded` has a build that only the link needs. `TestSourceFollowsAndBuildsABranch` checks the signatures on a Mac. The kill with exit code 137 did not reproduce on macOS 26.7 on an Intel Mac, where unsigned, ad hoc signed and overwritten builds all ran.
