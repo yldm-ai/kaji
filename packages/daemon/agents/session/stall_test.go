@@ -69,7 +69,7 @@ func TestStallCounterSkipsSystemSleep(t *testing.T) {
 	}
 }
 
-// stallProvider hangs on prompts containing "hang" with a running Bash tool, asks for permission on "ask", and answers anything else at once.
+// stallProvider hangs on prompts containing "hang" with a running Bash tool, or on "hang for a session" in Kaji's tool for that, asks for permission on "ask", and answers anything else at once.
 type stallProvider struct {
 	ignoreCancel bool
 	release      chan struct{}
@@ -97,7 +97,11 @@ func (p *stallProvider) ListProviderSessions(context.Context, string) ([]protoco
 func (p *stallProvider) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
 	switch {
 	case strings.Contains(req.Prompt, "hang"):
-		sink.OnToolCallStart("call-hang", "Bash", &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Command: "tail -f build.log"})
+		if strings.Contains(req.Prompt, "for a session") {
+			sink.OnToolCallStart("call-hang", "mcp__kaji__wait_for_session", &protocol.ToolCallDetail{Type: protocol.ToolDetailUnknown})
+		} else {
+			sink.OnToolCallStart("call-hang", "Bash", &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Command: "tail -f build.log"})
+		}
 		if p.ignoreCancel {
 			defer close(p.returned)
 			<-p.release

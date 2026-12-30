@@ -107,6 +107,34 @@ func TestALeadHearsOfASubagentOnAnotherComputer(t *testing.T) {
 			t.Fatalf("the lead heard %q", got)
 		}
 	})
+	t.Run("the end of what the user made of it there", func(t *testing.T) {
+		f := startFarHosts(t)
+		id := f.startSubagent(t, "Alpha")
+		f.takeOver(t, id)
+		time.Sleep(2 * time.Second)
+		if got := f.heard(); len(got) != 0 {
+			t.Fatalf("the lead heard %q while it goes on", got)
+		}
+		if err := f.thereCl.AbortSession(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+		f.waitHeard(t, 1)
+	})
+	t.Run("its end after a stop that did not reach it", func(t *testing.T) {
+		f := startFarHosts(t)
+		id := f.startSubagent(t, "Alpha")
+		f.gate.set(false)
+		waitFor(t, 10*time.Second, "the link to be lost", func() bool { _, _, err := f.here.conn.links.Client(f.host); return err != nil })
+		if text, ok := f.call(t, "stop_session", map[string]any{"server_id": "Studio", "session_id": id}); ok {
+			t.Fatalf("stopped without a link: %s", text)
+		}
+		f.gate.set(true)
+		waitFor(t, 20*time.Second, "the link", func() bool { _, _, err := f.here.conn.links.Client(f.host); return err == nil })
+		if err := f.thereCl.AbortSession(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+		f.waitHeard(t, 1)
+	})
 	t.Run("its end while the link was down", func(t *testing.T) {
 		f := startFarHosts(t)
 		id := f.startSubagent(t, "Alpha")

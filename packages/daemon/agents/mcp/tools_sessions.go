@@ -553,11 +553,16 @@ func (s *Server) registerSessionTools(c *catalog) {
 		Description: "Abort the currently running turn of a session and the subagents it started (same as cancel_session)",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in stopSessionInput) (*sdkmcp.CallToolResult, any, error) {
 		if !s.remote.isLocal(in.ServerID) {
-			// As with a session here, the caller needs no message about the end it causes.
 			serverID, _ := s.remote.host(in.ServerID)
-			am.UnsubscribeFinish(c.caller, protocol.SessionRef(serverID, in.SessionID))
-		}
-		if res, ok, err := s.remote.forward(ctx, in.ServerID, protocol.MsgAbortSessionReq, map[string]string{"sessionId": in.SessionID}); ok {
+			ref := protocol.SessionRef(serverID, in.SessionID)
+			follows := am.FollowsElsewhere(c.caller, ref)
+			// As with a session here, the caller needs no message about the end it causes.
+			am.UnsubscribeFinish(c.caller, ref)
+			res, _, err := s.remote.forward(ctx, in.ServerID, protocol.MsgAbortSessionReq, map[string]string{"sessionId": in.SessionID})
+			if err != nil && follows {
+				// It goes on there.
+				am.FollowElsewhere(c.caller, ref)
+			}
 			return res, nil, err
 		}
 		if err := am.AbortFor(c.caller, in.SessionID); err != nil {
