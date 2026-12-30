@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -26,7 +25,7 @@ func (d *Daemon) handleBoardsRPC(ctx context.Context, client *wsClient, sm proto
 	case protocol.MsgBoardListReq:
 		respType = protocol.MsgBoardListResp
 		var req protocol.BoardListRequest
-		if err = json.Unmarshal(sm.Data, &req); err == nil {
+		if err = unmarshalWireJSON(sm.Data, &req); err == nil {
 			var list []protocol.Board
 			list, err = d.boards.ListBoards(req.ProjectID)
 			out = protocol.BoardListResponse{Boards: list}
@@ -34,19 +33,19 @@ func (d *Daemon) handleBoardsRPC(ctx context.Context, client *wsClient, sm proto
 	case protocol.MsgBoardUpsertReq:
 		respType = protocol.MsgBoardUpsertResp
 		var req protocol.BoardUpsertRequest
-		if err = json.Unmarshal(sm.Data, &req); err == nil {
+		if err = unmarshalWireJSON(sm.Data, &req); err == nil {
 			out, err = d.boards.UpsertBoard(req.Board)
 		}
 	case protocol.MsgBoardDeleteReq:
 		respType = protocol.MsgBoardDeleteResp
 		var req protocol.BoardDeleteRequest
-		if err = json.Unmarshal(sm.Data, &req); err == nil {
+		if err = unmarshalWireJSON(sm.Data, &req); err == nil {
 			out, err = rawJSONOKTrue, d.boards.DeleteBoard(req.BoardID)
 		}
 	case protocol.MsgBoardCardListReq:
 		respType = protocol.MsgBoardCardListResp
 		var req protocol.BoardCardListRequest
-		if err = json.Unmarshal(sm.Data, &req); err == nil {
+		if err = unmarshalWireJSON(sm.Data, &req); err == nil {
 			var b protocol.Board
 			var cards []protocol.BoardCard
 			b, cards, err = d.boards.Cards(req.BoardID)
@@ -55,7 +54,7 @@ func (d *Daemon) handleBoardsRPC(ctx context.Context, client *wsClient, sm proto
 	case protocol.MsgBoardCardUpsertReq:
 		respType = protocol.MsgBoardCardUpsertResp
 		var req protocol.BoardCardUpsertRequest
-		if err = json.Unmarshal(sm.Data, &req); err == nil {
+		if err = unmarshalWireJSON(sm.Data, &req); err == nil {
 			if req.Issue != nil {
 				out, err = d.boards.AddIssueCard(ctx, req.Card, *req.Issue)
 			} else {
@@ -65,43 +64,43 @@ func (d *Daemon) handleBoardsRPC(ctx context.Context, client *wsClient, sm proto
 	case protocol.MsgBoardCardDeleteReq:
 		respType = protocol.MsgBoardCardDeleteResp
 		var req protocol.BoardCardDeleteRequest
-		if err = json.Unmarshal(sm.Data, &req); err == nil {
+		if err = unmarshalWireJSON(sm.Data, &req); err == nil {
 			out, err = rawJSONOKTrue, d.boards.DeleteCard(req.CardID)
 		}
 	case protocol.MsgBoardCardMoveReq:
 		respType = protocol.MsgBoardCardMoveResp
 		var req protocol.BoardCardMoveRequest
-		if err = json.Unmarshal(sm.Data, &req); err == nil {
+		if err = unmarshalWireJSON(sm.Data, &req); err == nil {
 			out, err = d.boards.MoveCard(req)
 		}
 	case protocol.MsgBoardCardStartReq:
 		respType = protocol.MsgBoardCardStartResp
 		var req protocol.BoardCardStartRequest
-		if err = json.Unmarshal(sm.Data, &req); err == nil {
+		if err = unmarshalWireJSON(sm.Data, &req); err == nil {
 			out, err = d.boards.StartCard(context.WithoutCancel(ctx), req)
 		}
 	case protocol.MsgBoardCardSendBackReq:
 		respType = protocol.MsgBoardCardSendBackResp
 		var req protocol.BoardCardSendBackRequest
-		if err = json.Unmarshal(sm.Data, &req); err == nil {
+		if err = unmarshalWireJSON(sm.Data, &req); err == nil {
 			out, err = d.boards.SendBack(req)
 		}
 	case protocol.MsgBoardCardAcceptReq:
 		respType = protocol.MsgBoardCardAcceptResp
 		var req protocol.BoardCardAcceptRequest
-		if err = json.Unmarshal(sm.Data, &req); err == nil {
+		if err = unmarshalWireJSON(sm.Data, &req); err == nil {
 			out, err = d.boards.Accept(req)
 		}
 	case protocol.MsgBoardAutoRunSetReq:
 		respType = protocol.MsgBoardAutoRunSetResp
 		var req protocol.BoardAutoRunSetRequest
-		if err = json.Unmarshal(sm.Data, &req); err == nil {
+		if err = unmarshalWireJSON(sm.Data, &req); err == nil {
 			out, err = d.boards.SetAutoRun(req)
 		}
 	case protocol.MsgBoardProjectListReq:
 		respType = protocol.MsgBoardProjectListResp
 		var req protocol.BoardProjectListRequest
-		if err = json.Unmarshal(sm.Data, &req); err == nil {
+		if err = unmarshalWireJSON(sm.Data, &req); err == nil {
 			var list []protocol.BoardProject
 			list, err = d.boardProjects(ctx, req)
 			out = protocol.BoardProjectListResponse{Projects: list}
@@ -109,37 +108,37 @@ func (d *Daemon) handleBoardsRPC(ctx context.Context, client *wsClient, sm proto
 	case protocol.MsgBoardProjectSetReq:
 		respType = protocol.MsgBoardProjectSetResp
 		var req protocol.BoardProjectSetRequest
-		if err = json.Unmarshal(sm.Data, &req); err == nil {
+		if err = unmarshalWireJSON(sm.Data, &req); err == nil {
 			out, err = d.boards.SetProject(ctx, req)
 		}
 	case protocol.MsgBoardProjectSyncReq:
 		respType = protocol.MsgBoardProjectSyncResp
 		var req protocol.BoardProjectSyncRequest
-		if err = json.Unmarshal(sm.Data, &req); err == nil {
+		if err = unmarshalWireJSON(sm.Data, &req); err == nil {
 			out, err = d.boards.SyncProject(ctx, req.BoardID)
 		}
 	case protocol.MsgBoardProjectAddReq:
 		respType = protocol.MsgBoardProjectAddResp
 		var req protocol.BoardProjectAddRequest
-		if err = json.Unmarshal(sm.Data, &req); err == nil {
+		if err = unmarshalWireJSON(sm.Data, &req); err == nil {
 			out, err = d.boards.AddToProject(ctx, req.CardID)
 		}
 	case protocol.MsgBoardIssuesSetReq:
 		respType = protocol.MsgBoardIssuesSetResp
 		var req protocol.BoardIssuesSetRequest
-		if err = json.Unmarshal(sm.Data, &req); err == nil {
+		if err = unmarshalWireJSON(sm.Data, &req); err == nil {
 			out, err = d.boards.SetIssues(ctx, req)
 		}
 	case protocol.MsgBoardIssuesSyncReq:
 		respType = protocol.MsgBoardIssuesSyncResp
 		var req protocol.BoardIssuesSyncRequest
-		if err = json.Unmarshal(sm.Data, &req); err == nil {
+		if err = unmarshalWireJSON(sm.Data, &req); err == nil {
 			out, err = d.boards.SyncIssues(ctx, req.BoardID)
 		}
 	case protocol.MsgBoardIssueOpenReq:
 		respType = protocol.MsgBoardIssueOpenResp
 		var req protocol.BoardIssueOpenRequest
-		if err = json.Unmarshal(sm.Data, &req); err == nil {
+		if err = unmarshalWireJSON(sm.Data, &req); err == nil {
 			out, err = d.boards.OpenIssue(ctx, req.CardID)
 		}
 	default:

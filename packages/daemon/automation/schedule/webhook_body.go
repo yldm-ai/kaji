@@ -4,9 +4,6 @@ package schedule
 
 import (
 	"bytes"
-	"encoding/json"
-	"errors"
-	"io"
 	"mime"
 	"net/http"
 	"net/url"
@@ -20,6 +17,7 @@ import (
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/go-json-experiment/json/jsontext"
 	jsonv1 "github.com/go-json-experiment/json/v1"
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -37,17 +35,19 @@ const (
 // webhookPlaceholder matches {{payload}} and {{payload.some.field}} in a schedule's prompt; items of a list are named by their index, as in commits.0.message or commits[0].message.
 var webhookPlaceholder = regexp.MustCompile(`\{\{\s*payload((?:\.[\pL\pN_-]+|\[\d+\])*)\s*\}\}`)
 
+type bodyPathNode struct {
+	key      string
+	idx      int // >= 0 when key parses as a non-negative array index
+	pathIdx  int // index into compiledWebhookPrompt.unique, or -1
+	children []bodyPathNode
+}
+
 type compiledWebhookPrompt struct {
 	literals  []string
 	paths     []string
 	unique    []string
 	needWhole bool
-	topKeys   map[string]struct{}
-}
-
-type webhookBodyDecodeScratch struct {
-	br  bytes.Reader
-	dec jsontext.Decoder
+	trie      bodyPathNode
 }
 
 type webhookBodyEncodeScratch struct {
@@ -59,20 +59,11 @@ var (
 	webhookPromptCacheMu sync.RWMutex
 	webhookPromptCache   = make(map[string]*compiledWebhookPrompt, 32)
 
-	webhookBodyDecOpts = jsonv2.JoinOptions(
-		jsontext.AllowDuplicateNames(true),
-		jsontext.AllowInvalidUTF8(true),
-	)
 	webhookBodyEncOpts = jsonv2.JoinOptions(
 		jsonv1.DefaultOptionsV1(),
 		jsontext.EscapeForHTML(false),
 		jsontext.WithIndent("  "),
 	)
-	webhookBodyDecPool = sync.Pool{
-		New: func() any {
-			return &webhookBodyDecodeScratch{}
-		},
-	}
 	webhookBodyEncPool = sync.Pool{
 		New: func() any {
 			pe := &webhookBodyEncodeScratch{}
@@ -100,6 +91,7 @@ func getCompiledWebhookPrompt(prompt string) *compiledWebhookPrompt {
 			literals: make([]string, 0, len(locs)+1),
 			paths:    make([]string, 0, len(locs)),
 			unique:   make([]string, 0, min(len(locs), webhookBodyFields)),
+			trie:     bodyPathNode{idx: -1, pathIdx: -1},
 		}
 		seen := make(map[string]struct{}, min(len(locs), webhookBodyFields))
 		last := 0
@@ -109,15 +101,13 @@ func getCompiledWebhookPrompt(prompt string) *compiledWebhookPrompt {
 			cp.paths = append(cp.paths, p)
 			if _, dup := seen[p]; !dup && len(cp.unique) < webhookBodyFields {
 				seen[p] = struct{}{}
+				uIdx := len(cp.unique)
 				cp.unique = append(cp.unique, p)
 				if p == "" {
 					cp.needWhole = true
+					cp.trie.pathIdx = uIdx
 				} else {
-					top, _, _ := strings.Cut(p, ".")
-					if cp.topKeys == nil {
-						cp.topKeys = make(map[string]struct{}, 8)
-					}
-					cp.topKeys[top] = struct{}{}
+					insertBodyPathNode(&cp.trie, p, uIdx)
 				}
 			}
 			last = loc[1]
@@ -133,88 +123,6 @@ func getCompiledWebhookPrompt(prompt string) *compiledWebhookPrompt {
 	return cp
 }
 
-func decodeWebhookJSON(dec *jsontext.Decoder, topFilter map[string]struct{}, depth int) (any, error) {
-	if depth > 256 {
-		return nil, errors.New("json nesting too deep")
-	}
-	switch dec.PeekKind() {
-	case '{':
-		if _, err := dec.ReadToken(); err != nil {
-			return nil, err
-		}
-		m := make(map[string]any)
-		for dec.PeekKind() != '}' {
-			kTok, err := dec.ReadToken()
-			if err != nil {
-				return nil, err
-			}
-			key := kTok.String()
-			if topFilter != nil {
-				if _, want := topFilter[key]; !want {
-					if err := dec.SkipValue(); err != nil {
-						return nil, err
-					}
-					continue
-				}
-			}
-			v, err := decodeWebhookJSON(dec, nil, depth+1)
-			if err != nil {
-				return nil, err
-			}
-			m[key] = v
-		}
-		if _, err := dec.ReadToken(); err != nil {
-			return nil, err
-		}
-		return m, nil
-	case '[':
-		if _, err := dec.ReadToken(); err != nil {
-			return nil, err
-		}
-		arr := make([]any, 0)
-		for dec.PeekKind() != ']' {
-			v, err := decodeWebhookJSON(dec, nil, depth+1)
-			if err != nil {
-				return nil, err
-			}
-			arr = append(arr, v)
-		}
-		if _, err := dec.ReadToken(); err != nil {
-			return nil, err
-		}
-		return arr, nil
-	case '"':
-		tok, err := dec.ReadToken()
-		if err != nil {
-			return nil, err
-		}
-		return tok.String(), nil
-	case '0':
-		raw, err := dec.ReadValue()
-		if err != nil {
-			return nil, err
-		}
-		return json.Number(raw), nil
-	case 't', 'f':
-		tok, err := dec.ReadToken()
-		if err != nil {
-			return nil, err
-		}
-		return tok.Bool(), nil
-	case 'n':
-		if _, err := dec.ReadToken(); err != nil {
-			return nil, err
-		}
-		return nil, nil
-	default:
-		_, err := dec.ReadToken()
-		if err != nil {
-			return nil, err
-		}
-		return nil, errors.New("unexpected json token")
-	}
-}
-
 // WebhookBody is the request body a sender means: GitHub sends its JSON as the only field of a form unless the hook is set to JSON.
 func WebhookBody(h http.Header, body []byte) []byte {
 	const formType = "application/x-www-form-urlencoded"
@@ -228,10 +136,109 @@ func WebhookBody(h http.Header, body []byte) []byte {
 		}
 	}
 	form, err := url.ParseQuery(string(body))
-	if err != nil || len(form) != 1 || !json.Valid([]byte(form.Get("payload"))) {
+	if err != nil || len(form) != 1 || !gjson.Valid(form.Get("payload")) {
 		return body
 	}
 	return []byte(form.Get("payload"))
+}
+
+func insertBodyPathNode(root *bodyPathNode, path string, pathIdx int) {
+	cur := root
+	for rest := path; ; {
+		key, next, more := strings.Cut(rest, ".")
+		childIdx := -1
+		for i := range cur.children {
+			if cur.children[i].key == key {
+				childIdx = i
+				break
+			}
+		}
+		if childIdx < 0 {
+			idx := -1
+			if n, err := strconv.Atoi(key); err == nil && n >= 0 {
+				idx = n
+			}
+			cur.children = append(cur.children, bodyPathNode{key: key, idx: idx, pathIdx: -1})
+			childIdx = len(cur.children) - 1
+		}
+		cur = &cur.children[childIdx]
+		if !more {
+			cur.pathIdx = pathIdx
+			return
+		}
+		rest = next
+	}
+}
+
+// collectBodyTrie walks root once per object/array level, recording the last-seen gjson.Result for each requested path.
+func collectBodyTrie(cur gjson.Result, node *bodyPathNode, results []gjson.Result) {
+	if node.pathIdx >= 0 {
+		results[node.pathIdx] = cur
+	}
+	if len(node.children) == 0 {
+		return
+	}
+	if cur.IsObject() {
+		if len(node.children) == 1 {
+			child := &node.children[0]
+			var found gjson.Result
+			cur.ForEach(func(k, v gjson.Result) bool {
+				if k.Str == child.key {
+					found = v
+				}
+				return true
+			})
+			if found.Exists() {
+				collectBodyTrie(found, child, results)
+			}
+			return
+		}
+		// Keep last value per child key (matching encoding/json duplicate-key semantics) before descending.
+		var matchedBuf [8]gjson.Result
+		var matched []gjson.Result
+		if len(node.children) <= len(matchedBuf) {
+			matched = matchedBuf[:len(node.children)]
+		} else {
+			matched = make([]gjson.Result, len(node.children))
+		}
+		cur.ForEach(func(k, v gjson.Result) bool {
+			ks := k.Str
+			for i := range node.children {
+				if node.children[i].key == ks {
+					matched[i] = v
+					break
+				}
+			}
+			return true
+		})
+		for i := range node.children {
+			if matched[i].Exists() {
+				collectBodyTrie(matched[i], &node.children[i], results)
+			}
+		}
+		return
+	}
+	if cur.IsArray() {
+		maxIdx := -1
+		for i := range node.children {
+			if node.children[i].idx > maxIdx {
+				maxIdx = node.children[i].idx
+			}
+		}
+		if maxIdx < 0 {
+			return
+		}
+		pos := 0
+		cur.ForEach(func(_, v gjson.Result) bool {
+			for i := range node.children {
+				if node.children[i].idx == pos {
+					collectBodyTrie(v, &node.children[i], results)
+				}
+			}
+			pos++
+			return pos <= maxIdx
+		})
+	}
 }
 
 // webhookBodyValues reads from a request body what the placeholders of a prompt ask for. A prompt without one keeps nothing of the body.
@@ -240,34 +247,28 @@ func webhookBodyValues(prompt string, body []byte) map[string]string {
 	if cp == nil {
 		return nil
 	}
-	// Strings have to be decoded before cleanBodyText sees them: it does not know a credential in which a character is escaped.
-	var doc any
-	sc := webhookBodyDecPool.Get().(*webhookBodyDecodeScratch)
-	sc.br.Reset(body)
-	sc.dec.Reset(&sc.br, webhookBodyDecOpts)
-	var topFilter map[string]struct{}
-	if !cp.needWhole {
-		topFilter = cp.topKeys
-	}
-	parsed, err := decodeWebhookJSON(&sc.dec, topFilter, 0)
-	if err == nil {
-		if _, eofErr := sc.dec.ReadToken(); !errors.Is(eofErr, io.EOF) {
-			err = errors.New("trailing json tokens")
-		}
-	}
-	webhookBodyDecPool.Put(sc)
-	if err != nil {
-		doc = string(body)
-	} else {
-		doc = parsed
-	}
 	values := make(map[string]string, len(cp.unique))
-	for _, path := range cp.unique {
+	if !gjson.ValidBytes(body) {
+		raw := string(body)
+		for _, path := range cp.unique {
+			if path == "" {
+				values[""] = cleanBodyText(raw, webhookBodyLimit)
+			} else {
+				values[path] = ""
+			}
+		}
+		return values
+	}
+	root := gjson.ParseBytes(body)
+	var resBuf [webhookBodyFields]gjson.Result
+	results := resBuf[:len(cp.unique)]
+	collectBodyTrie(root, &cp.trie, results)
+	for i, path := range cp.unique {
 		limit := webhookBodyFieldLimit
 		if path == "" {
 			limit = webhookBodyLimit
 		}
-		values[path] = cleanBodyText(bodyText(bodyField(doc, path)), limit)
+		values[path] = cleanBodyText(gjsonBodyText(results[i]), limit)
 	}
 	return values
 }
@@ -296,57 +297,40 @@ func bodyPath(path string) string {
 	return b.String()
 }
 
-func bodyField(doc any, path string) any {
-	if path == "" {
-		return doc
-	}
-	for rest := path; ; {
-		key, next, more := strings.Cut(rest, ".")
-		switch v := doc.(type) {
-		case map[string]any:
-			doc = v[key]
-		case []any:
-			i, err := strconv.Atoi(key)
-			if err != nil || i < 0 || i >= len(v) {
-				return nil
-			}
-			doc = v[i]
-		default:
-			return nil
-		}
-		if !more {
-			return doc
-		}
-		rest = next
-	}
-}
-
-func bodyText(v any) string {
-	switch v := v.(type) {
-	case nil:
+func gjsonBodyText(r gjson.Result) string {
+	switch r.Type {
+	case gjson.Null:
 		return ""
-	case string:
-		return v
-	case json.Number:
-		return string(v)
-	case bool:
-		if v {
-			return "true"
-		}
+	case gjson.String:
+		return r.Str
+	case gjson.Number:
+		return r.Raw
+	case gjson.True:
+		return "true"
+	case gjson.False:
 		return "false"
+	case gjson.JSON:
+		dec := jsonv1.NewDecoder(strings.NewReader(r.Raw))
+		dec.UseNumber()
+		var v any
+		if err := dec.Decode(&v); err != nil {
+			return ""
+		}
+		pe := webhookBodyEncPool.Get().(*webhookBodyEncodeScratch)
+		pe.buf.Reset()
+		pe.enc.Reset(&pe.buf, webhookBodyEncOpts)
+		err := jsonv2.MarshalEncode(&pe.enc, v)
+		var out string
+		if err == nil {
+			out = pe.buf.String()
+		}
+		if pe.buf.Cap() <= 64<<10 {
+			webhookBodyEncPool.Put(pe)
+		}
+		return out
+	default:
+		return ""
 	}
-	pe := webhookBodyEncPool.Get().(*webhookBodyEncodeScratch)
-	pe.buf.Reset()
-	pe.enc.Reset(&pe.buf, webhookBodyEncOpts)
-	err := jsonv2.MarshalEncode(&pe.enc, v)
-	var out string
-	if err == nil {
-		out = pe.buf.String()
-	}
-	if pe.buf.Cap() <= 64<<10 {
-		webhookBodyEncPool.Put(pe)
-	}
-	return out
 }
 
 // cleanBodyText makes text of a request body safe to put into a prompt: no control characters apart from line breaks and tabs, credentials redacted, at most limit bytes.

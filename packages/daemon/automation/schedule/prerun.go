@@ -5,7 +5,6 @@ package schedule
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -15,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -256,7 +257,7 @@ func runPreRun(ctx context.Context, hook protocol.ScheduleHook, in protocol.Sche
 		}
 	}
 
-	payload, err := json.Marshal(in)
+	payload, err := jsonv2.Marshal(in, jsonv1.DefaultOptionsV1())
 	if err != nil {
 		return done(err.Error())
 	}

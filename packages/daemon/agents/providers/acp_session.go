@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -39,7 +40,7 @@ func (o *acpConfigOption) UnmarshalJSON(b []byte) error {
 		CurrentValue any               `json:"currentValue"`
 		Options      []json.RawMessage `json:"options"`
 	}
-	if err := json.Unmarshal(b, &raw); err != nil {
+	if err := jsonv2.Unmarshal(b, &raw, jsonv2Compat); err != nil {
 		return err
 	}
 	o.ID, o.Name, o.Category, o.Type = raw.ID, raw.Name, raw.Category, raw.Type
@@ -51,12 +52,12 @@ func (o *acpConfigOption) UnmarshalJSON(b []byte) error {
 		var group struct {
 			Options []acpConfigChoice `json:"options"`
 		}
-		if json.Unmarshal(rawOpt, &group) == nil && len(group.Options) > 0 {
+		if jsonv2.Unmarshal(rawOpt, &group, jsonv2Compat) == nil && len(group.Options) > 0 {
 			o.Options = append(o.Options, group.Options...)
 			continue
 		}
 		var choice acpConfigChoice
-		if json.Unmarshal(rawOpt, &choice) == nil && choice.Value != "" {
+		if jsonv2.Unmarshal(rawOpt, &choice, jsonv2Compat) == nil && choice.Value != "" {
 			o.Options = append(o.Options, choice)
 		}
 	}
@@ -96,7 +97,7 @@ func parseACPSessionState(providerID string, raw json.RawMessage) acpSessionStat
 		ConfigOptions []acpConfigOption `json:"configOptions"`
 	}
 	var st acpSessionState
-	if json.Unmarshal(raw, &resp) != nil {
+	if jsonv2.Unmarshal(raw, &resp, jsonv2Compat) != nil {
 		return st
 	}
 	st.ConfigOptions = resp.ConfigOptions
@@ -220,7 +221,7 @@ func (st *acpSessionState) applyConfigOptions(raw json.RawMessage) {
 	var payload struct {
 		ConfigOptions []acpConfigOption `json:"configOptions"`
 	}
-	if json.Unmarshal(raw, &payload) == nil && payload.ConfigOptions != nil {
+	if jsonv2.Unmarshal(raw, &payload, jsonv2Compat) == nil && payload.ConfigOptions != nil {
 		st.ConfigOptions = payload.ConfigOptions
 	}
 }
@@ -284,7 +285,7 @@ func parseACPCommands(raw json.RawMessage) []protocol.SlashCommand {
 			} `json:"availableCommands"`
 		} `json:"update"`
 	}
-	if json.Unmarshal(raw, &payload) != nil {
+	if jsonv2.Unmarshal(raw, &payload, jsonv2Compat) != nil {
 		return nil
 	}
 	out := make([]protocol.SlashCommand, 0, len(payload.Update.AvailableCommands))
@@ -377,7 +378,7 @@ func parseACPPromptUsage(raw json.RawMessage) *protocol.SessionUsage {
 			CachedWriteTokens int `json:"cachedWriteTokens"`
 		} `json:"usage"`
 	}
-	if json.Unmarshal(raw, &resp) != nil || resp.Usage == nil {
+	if jsonv2.Unmarshal(raw, &resp, jsonv2Compat) != nil || resp.Usage == nil {
 		return nil
 	}
 	u := resp.Usage
@@ -393,7 +394,7 @@ func (p *ACPProvider) handleACPSessionUpdate(raw json.RawMessage, sink EventSink
 	var params struct {
 		Update json.RawMessage `json:"update"`
 	}
-	if json.Unmarshal(raw, &params) != nil || len(params.Update) == 0 {
+	if jsonv2.Unmarshal(raw, &params, jsonv2Compat) != nil || len(params.Update) == 0 {
 		return
 	}
 	var u struct {
@@ -403,7 +404,7 @@ func (p *ACPProvider) handleACPSessionUpdate(raw json.RawMessage, sink EventSink
 		Used          float64 `json:"used"`
 		Size          float64 `json:"size"`
 	}
-	if json.Unmarshal(params.Update, &u) != nil {
+	if jsonv2.Unmarshal(params.Update, &u, jsonv2Compat) != nil {
 		return
 	}
 	switch u.SessionUpdate {
@@ -485,7 +486,7 @@ func (p *ACPProvider) FetchCatalogIn(ctx context.Context, launch LaunchOverride,
 				SessionUpdate string `json:"sessionUpdate"`
 			} `json:"update"`
 		}
-		if json.Unmarshal(params, &head) != nil || head.Update.SessionUpdate != "available_commands_update" {
+		if jsonv2.Unmarshal(params, &head, jsonv2Compat) != nil || head.Update.SessionUpdate != "available_commands_update" {
 			return
 		}
 		cmdMu.Lock()
