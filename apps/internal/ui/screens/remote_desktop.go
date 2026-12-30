@@ -82,7 +82,9 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 		Children: []core.Node{
 			core.View{
 				StyleFunc: func() core.Style {
-					s := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Edges{Top: insets.Top + 8, Bottom: 8, Left: insets.Left + side, Right: insets.Right + side}}
+					// The window's own buttons lie over the ends of the bar.
+					window := cx.Env().TitleBar()
+					s := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Edges{Top: insets.Top + 8, Bottom: 8, Left: insets.Left + window.Left + side, Right: insets.Right + window.Right + side}}
 					if rd.Full.Get() {
 						s.Display = core.DisplayNone
 					}
