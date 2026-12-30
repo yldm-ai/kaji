@@ -503,6 +503,10 @@ func (m *LinkManager) run(ctx context.Context, l *hostLink) {
 		if fatal := m.checkIdentity(l, cli.ServerInfo()); fatal != "" {
 			_ = cli.Close()
 			l.set(LinkError, fatal)
+			if id := l.config().ServerID; id != cli.ServerInfo().ServerID {
+				// Another daemon answers in its place, so nothing it said will be corrected any more.
+				m.lost(id)
+			}
 			m.notify()
 			// Identity problems need a change of the saved hosts, after which Sync restarts the link; do not spend retries on them.
 			<-ctx.Done()
@@ -790,7 +794,7 @@ func (m *LinkManager) hostStatus(h protocol.ConnectedHost) string {
 	if l == nil && !known {
 		return h.Status
 	}
-	if known && seen.Online || l == nil || known && l.opening() {
+	if l == nil || known && (l.opening() || seen.Online && !l.settledItself()) {
 		if seen.Online {
 			return LinkOnline
 		}
@@ -819,7 +823,7 @@ func (m *LinkManager) Overlay(hosts []protocol.ConnectedHost) []protocol.Connect
 		if l == nil && !known {
 			continue
 		}
-		if known && seen.Online || l == nil || known && l.opening() {
+		if l == nil || known && (l.opening() || seen.Online && !l.settledItself()) {
 			out[i].Status = LinkOffline
 			if seen.Online {
 				out[i].Status = LinkOnline
@@ -949,6 +953,13 @@ func (l *hostLink) opening() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.onDemand && l.status == LinkConnecting
+}
+
+// settledItself reports whether l knows more than the control computer says: it is connected, or was refused, which the user has to hear of.
+func (l *hostLink) settledItself() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.status == LinkOnline || l.status == LinkError
 }
 
 // IsLocal reports whether ref names the local daemon (empty, its serverId, or "local").
