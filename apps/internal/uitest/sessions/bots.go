@@ -17,6 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -924,7 +925,7 @@ func PrimaryBotLiveCodexCreatesGroup(t *testing.T) {
 
 // PrimaryBotLiveClaudeCreatesGroup verifies with real Claude Code that a single Primary Bot
 // can autonomously create specialist bots, create a multi-bot group chat, and kick off live discussion.
-// Run with: KAJI_LIVE_CLAUDE_GUI=1 NSGO_TEST_TARGET=macos go test -tags nsgotest -v -run TestKajiPrimaryBotLiveClaudeCreatesGroup ./apps/ade
+// Run with: KAJI_LIVE_CLAUDE_GUI=1 KAJI_LIVE_CLAUDE_HOME="$HOME" NSGO_TEST_TARGET=macos go test -tags nsgotest -v -run TestKajiPrimaryBotLiveClaudeCreatesGroup ./apps/ade
 func PrimaryBotLiveClaudeCreatesGroup(t *testing.T) {
 	if os.Getenv("KAJI_LIVE_CLAUDE_GUI") != "1" {
 		t.Skip("set KAJI_LIVE_CLAUDE_GUI=1 to run live Claude primary bot orchestration test")
@@ -938,8 +939,25 @@ func PrimaryBotLiveClaudeCreatesGroup(t *testing.T) {
 func runLivePrimaryBotCreatesGroupTest(t *testing.T, provider, shotPrefix string) {
 	t.Helper()
 
+	home := t.TempDir()
+	if provider == "claude" {
+		// Only Claude's subprocess needs the signed-in home. Keep the GUI and the daemon in the test home.
+		login := os.Getenv("KAJI_LIVE_CLAUDE_HOME")
+		if !filepath.IsAbs(login) {
+			t.Fatal("set KAJI_LIVE_CLAUDE_HOME to the absolute path of the user home signed in to Claude Code")
+		}
+		cfg, err := config.Open(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cfg.UpdateConfig(func(c *protocol.DaemonConfig) {
+			c.Providers = map[string]protocol.ProviderUserConf{"claude": {Env: map[string]string{"HOME": login}}}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	d, err := server.Start(server.Options{
-		HomeDir:    t.TempDir(),
+		HomeDir:    home,
 		ListenAddr: "127.0.0.1:0",
 	})
 	if err != nil {

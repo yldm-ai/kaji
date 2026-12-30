@@ -8,7 +8,7 @@ The way back through the window was on two keys and two buttons in the title bar
 
 ## Decision
 
-`destination-host` in `ui/desktop/root.go` takes the click of a side button and runs `nav.back` or `nav.forward`, the same actions as the keys. It sits below the dialogs, so a click over an open dialog does not change the page behind it.
+`destination-host` in `ui/desktop/root.go` takes the click of a side button and runs `nav.back` or `nav.forward`, the same actions as the keys. It sits below the dialogs, so a click over an open dialog does not change the page behind it. It records activity on mouse down to claim the press. Without a mouse down listener, macOS hands the side button to native navigation before the click reaches Kaji. Navigation still waits for the completed click so the browser can take it first.
 
 `BrowserTabLayer` takes the click over a page, turns the page of the site and keeps the click from the window. On Windows it only keeps it: WebView2 goes back and forward by itself. The page also follows a swipe with two fingers (`BackForwardGestures`), except on a phone, where the swipe from the edge leaves the browser.
 
