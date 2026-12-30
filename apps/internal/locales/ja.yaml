@@ -7727,6 +7727,14 @@ remoteDesktopVisibleAgain:
   message: "相手のコンピュータの画面が再び見えるようになりました。"
 remoteDesktopSimulators:
   message: "シミュレータ"
+remoteSimulatorsNone:
+  message: "このコンピュータにはシミュレータがインストールされていません。"
+remoteSimulatorsLoading:
+  message: "シミュレータを確認しています…"
+remoteSimulatorsNeedsRemoteDesktop:
+  message: "シミュレータを使うにはリモート操作をオンにしてください。"
+remoteSimulatorsInstallTinydroid:
+  message: "Tinydroid をインストール"
 remoteSimulatorShutDown:
   message: "終了"
 remoteSimulatorForeign:

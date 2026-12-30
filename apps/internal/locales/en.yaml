@@ -7952,6 +7952,14 @@ remoteDesktopVisibleAgain:
   message: "The computer's screen is visible again."
 remoteDesktopSimulators:
   message: "Simulators"
+remoteSimulatorsNone:
+  message: "No simulators are installed on this host."
+remoteSimulatorsLoading:
+  message: "Looking for simulators…"
+remoteSimulatorsNeedsRemoteDesktop:
+  message: "Turn on remote control to use simulators."
+remoteSimulatorsInstallTinydroid:
+  message: "Install Tinydroid"
 remoteSimulatorShutDown:
   message: "Shut down"
 remoteSimulatorForeign:

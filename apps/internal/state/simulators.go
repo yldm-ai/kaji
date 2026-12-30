@@ -21,6 +21,8 @@ const simulatorCheck = 2 * time.Second
 type SimulatorsState struct {
 	rd   *RemoteDesktopState
 	List *core.Signal[[]protocol.RemoteSimulator]
+	// Loaded is false until the active host has answered, so that an empty List says nothing yet.
+	Loaded *core.Signal[bool]
 
 	client *client.Client
 	// asked are what was last asked of simulators that are not there yet, by ID: whether to run.
@@ -31,7 +33,7 @@ type SimulatorsState struct {
 }
 
 func newSimulatorsState(cx *core.Scope, rd *RemoteDesktopState) *SimulatorsState {
-	return &SimulatorsState{rd: rd, List: core.NewSignalFunc(cx, []protocol.RemoteSimulator(nil), nil), asked: map[string]bool{}}
+	return &SimulatorsState{rd: rd, List: core.NewSignalFunc(cx, []protocol.RemoteSimulator(nil), nil), Loaded: core.NewSignal(cx, false), asked: map[string]bool{}}
 }
 
 // Load reads the list from the active host.
@@ -152,9 +154,11 @@ func (s *SimulatorsState) call(ask func(context.Context, *client.Client) ([]prot
 	if cl != s.client {
 		s.client, s.show = cl, ""
 		clear(s.asked)
-		s.List.Set(nil)
+		s.reset()
 	}
 	if cl == nil || !cl.ServerInfo().Features.RemoteSimulators {
+		// A daemon without the feature has nothing to answer.
+		s.Loaded.Set(cl != nil)
 		return
 	}
 	go func() {
@@ -165,6 +169,7 @@ func (s *SimulatorsState) call(ask func(context.Context, *client.Client) ([]prot
 			switch {
 			case s.client != cl:
 			case err != nil:
+				s.Loaded.Set(true)
 				failed(err)
 			default:
 				s.apply(list)
@@ -173,9 +178,16 @@ func (s *SimulatorsState) call(ask func(context.Context, *client.Client) ([]prot
 	}()
 }
 
+// reset forgets what the host before listed.
+func (s *SimulatorsState) reset() {
+	s.List.Set(nil)
+	s.Loaded.Set(false)
+}
+
 // apply takes a list from the host: it says what went wrong, shows what was asked for and looks again while something is under way.
 func (s *SimulatorsState) apply(list []protocol.RemoteSimulator) {
 	s.List.Set(list)
+	s.Loaded.Set(true)
 	busy := false
 	for _, sim := range list {
 		if sim.State == protocol.RemoteSimulatorStarting || sim.State == protocol.RemoteSimulatorStopping {

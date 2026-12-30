@@ -7727,6 +7727,14 @@ remoteDesktopVisibleAgain:
   message: "那台电脑的屏幕已恢复显示。"
 remoteDesktopSimulators:
   message: "模拟器"
+remoteSimulatorsNone:
+  message: "此电脑未安装模拟器。"
+remoteSimulatorsLoading:
+  message: "正在查找模拟器…"
+remoteSimulatorsNeedsRemoteDesktop:
+  message: "打开远程控制后才能使用模拟器。"
+remoteSimulatorsInstallTinydroid:
+  message: "安装 Tinydroid"
 remoteSimulatorShutDown:
   message: "关机"
 remoteSimulatorForeign:
