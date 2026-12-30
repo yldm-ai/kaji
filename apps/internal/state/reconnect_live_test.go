@@ -51,7 +51,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "stand-ins for the agents:", err)
 		os.Exit(1)
 	}
-	code := m.Run()
+	code := daemontest.Run(m)
 	remove()
 	os.Exit(code)
 }

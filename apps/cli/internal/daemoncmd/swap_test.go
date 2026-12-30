@@ -54,7 +54,7 @@ func TestMain(m *testing.M) {
 	if version := os.Getenv(forwardHelperEnv); version != "" {
 		os.Exit(runForwardHelper(version, os.Args[1:]))
 	}
-	os.Exit(m.Run())
+	os.Exit(daemontest.Run(m))
 }
 
 func runSwapHelperDaemon(args []string) int {

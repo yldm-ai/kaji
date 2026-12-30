@@ -159,7 +159,7 @@ func runFakeClaudeSession() {
 					map[string]any{"task_id": "agent-x", "task_type": "local_agent"},
 				}})
 				emit(map[string]any{"type": "user", "message": map[string]any{"content": []any{
-					map[string]any{"type": "tool_result", "tool_use_id": "toolu_bg", "content": "Command running in background with ID: bash-1. Output is being written to: " + claudeTestOutput + ". You will be notified when it completes."},
+					map[string]any{"type": "tool_result", "tool_use_id": "toolu_bg", "content": "Command running in background with ID: bash-1. Output is being written to: " + claudeTestOutput() + ". You will be notified when it completes."},
 				}}})
 			}
 			emit(map[string]any{"type": "assistant", "message": map[string]any{"content": []any{
@@ -171,7 +171,9 @@ func runFakeClaudeSession() {
 }
 
 // claudeTestOutput is where the test's Claude says that the background command writes to.
-var claudeTestOutput = filepath.Join(os.TempDir(), "claude tests", "tasks", "bash-1.output")
+func claudeTestOutput() string {
+	return filepath.Join(os.TempDir(), "claude tests", "tasks", "bash-1.output")
+}
 
 func TestClaudeOutputFile(t *testing.T) {
 	const told = "Command running in background with ID: b1. " + claudeOutputMark
@@ -219,7 +221,7 @@ func TestClaudeSessionPersistsAcrossTurnsWithBackgroundWorkAndSubagents(t *testi
 	}
 
 	bg := reporter.lastBackground()
-	if len(bg) != 1 || bg[0].ID != "bash-1" || bg[0].Kind != protocol.BackgroundWorkKindShell || !bg[0].CanStop || bg[0].Command != "sleep 100" || bg[0].Description != "Long sleep" || bg[0].OutputFile != claudeTestOutput {
+	if len(bg) != 1 || bg[0].ID != "bash-1" || bg[0].Kind != protocol.BackgroundWorkKindShell || !bg[0].CanStop || bg[0].Command != "sleep 100" || bg[0].Description != "Long sleep" || bg[0].OutputFile != claudeTestOutput() {
 		t.Fatalf("background inventory must list the shell with its command and skip subagent tasks: %+v", bg)
 	}
 

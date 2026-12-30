@@ -30,7 +30,7 @@ func DemoWorkspaceCwd(t *testing.T, d *server.Daemon) string {
 	return list[0].Cwd
 }
 
-// DemoWorkspaceDirs returns demo workspace directories created at or after since (the temp dir keeps earlier runs' demos).
+// DemoWorkspaceDirs returns demo workspace directories created at or after since (the temp dir keeps the demos of earlier tests).
 func DemoWorkspaceDirs(t *testing.T, since time.Time) []string {
 	t.Helper()
 	matches, _ := filepath.Glob(filepath.Join(os.TempDir(), "kaji-demo-*"))
