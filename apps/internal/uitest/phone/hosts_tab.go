@@ -112,7 +112,7 @@ func MobileHostsTab(t *testing.T) {
 			hostSays(t, app, card(current)+"-disk", "59%, 412 GB free")
 			hostSays(t, app, card(links.build), "Linked by")
 			hostSays(t, app, card(links.gone), "Offline")
-			hostSays(t, app, "id:host-alert-"+links.build, "Low memory")
+			hostSays(t, app, "id:host-alert-"+links.build+" >> text:Low memory", "Low memory")
 			if app.Exists(card(links.gone) + "-cpu") {
 				t.Error("a computer out of reach shows a load")
 			}
@@ -148,6 +148,11 @@ func MobileHostsTab(t *testing.T) {
 			hostSays(t, app, "id:host-sessions", "Sessions, 2")
 			app.ScrollIntoView("id:host-terminals")
 			shot("page-work")
+			// The numbers of its tasks come with an answer of their own.
+			app.WaitUntil(20*time.Second, func() bool {
+				app.Advance(time.Second)
+				return len(app.QueryMounted("id:host-tasks-queued")) == 1
+			})
 			app.ScrollIntoView("id:host-tasks-queued")
 			hostSays(t, app, "id:host-tasks-running", "of 8 sessions")
 			shot("page-tasks")
