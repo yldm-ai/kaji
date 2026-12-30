@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/repo/githubauth"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/githubauth/githubtest"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -154,7 +156,7 @@ func TestCloudflareOAuthPKCEAndProxy(t *testing.T) {
 		Now:        func() time.Time { return now },
 	})
 
-	start, err := svc.Start(protocol.ProviderAuthStartRequest{Provider: protocol.ProviderAuthCloudflare})
+	start, err := svc.Start(t.Context(), protocol.ProviderAuthStartRequest{Provider: protocol.ProviderAuthCloudflare})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -239,13 +241,11 @@ func TestCloudflareOAuthPKCEAndProxy(t *testing.T) {
 	}
 }
 
-func TestGitHubGoogleLinearOAuthAndFallbackTokens(t *testing.T) {
+func TestGoogleLinearOAuthAndFallbackTokens(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/gh/token":
-			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "gho_valid", "token_type": "bearer"})
 		case "/gh/user":
-			if r.Header.Get("Authorization") != "Bearer gho_valid" && r.Header.Get("Authorization") != "Bearer ghp_manual" {
+			if r.Header.Get("Authorization") != "Bearer ghp_manual" {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
@@ -279,9 +279,7 @@ func TestGitHubGoogleLinearOAuthAndFallbackTokens(t *testing.T) {
 		},
 		Endpoints: map[string]ProviderEndpoints{
 			protocol.ProviderAuthGitHub: {
-				AuthURL:  srv.URL + "/gh/auth",
-				TokenURL: srv.URL + "/gh/token",
-				APIURL:   srv.URL + "/gh",
+				APIURL: srv.URL + "/gh",
 			},
 			protocol.ProviderAuthGoogle: {
 				AuthURL:     srv.URL + "/google/auth",
@@ -297,18 +295,8 @@ func TestGitHubGoogleLinearOAuthAndFallbackTokens(t *testing.T) {
 		HTTPClient: srv.Client(),
 	})
 
-	// GitHub OAuth flow
-	ghStart, err := svc.Start(protocol.ProviderAuthStartRequest{Provider: protocol.ProviderAuthGitHub})
-	if err != nil {
-		t.Fatalf("GitHub Start: %v", err)
-	}
-	ghStatus, err := svc.Complete(context.Background(), protocol.ProviderAuthCompleteRequest{State: ghStart.State, Code: "gh-code"})
-	if err != nil || !ghStatus.Connected || ghStatus.Account != "@octocat" {
-		t.Fatalf("GitHub Complete: status=%+v err=%v", ghStatus, err)
-	}
-
 	// Google OAuth flow
-	gStart, err := svc.Start(protocol.ProviderAuthStartRequest{Provider: protocol.ProviderAuthGoogle})
+	gStart, err := svc.Start(t.Context(), protocol.ProviderAuthStartRequest{Provider: protocol.ProviderAuthGoogle})
 	if err != nil {
 		t.Fatalf("Google Start: %v", err)
 	}
@@ -332,5 +320,136 @@ func TestGitHubGoogleLinearOAuthAndFallbackTokens(t *testing.T) {
 		Token:    "bad-token",
 	}); !errors.Is(err, ErrInvalidToken) {
 		t.Fatalf("invalid token error = %v, want ErrInvalidToken", err)
+	}
+}
+
+// gitHubService signs in to a GitHub that, as github.com, exchanges a code of the web flow only with the app's secret.
+func gitHubService(t *testing.T, gh *githubtest.Server) (*Service, *memStore, chan protocol.ProviderAuthStatus) {
+	t.Helper()
+	store := newMemStore()
+	changed := make(chan protocol.ProviderAuthStatus, 16)
+	var svc *Service
+	device := githubauth.New(githubauth.Options{
+		Store: store, WebURL: gh.URL, APIURL: gh.APIURL(),
+		OnChanged: func(signedIn bool) { svc.GitHubChanged(signedIn) },
+	})
+	svc = New(Options{
+		Store: store, GitHub: device,
+		Endpoints:    map[string]ProviderEndpoints{protocol.ProviderAuthGitHub: {APIURL: gh.APIURL()}},
+		OnDisconnect: func(string) error { return device.Disconnect() },
+		OnChanged:    func(st protocol.ProviderAuthStatus) { changed <- st },
+	})
+	t.Cleanup(func() { device.Cancel() })
+	return svc, store, changed
+}
+
+func nextStatus(t *testing.T, changed chan protocol.ProviderAuthStatus, ok func(protocol.ProviderAuthStatus) bool) protocol.ProviderAuthStatus {
+	t.Helper()
+	for end := time.After(20 * time.Second); ; {
+		select {
+		case st := <-changed:
+			if ok(st) {
+				return st
+			}
+		case <-end:
+			t.Fatal("the expected status was not reported")
+		}
+	}
+}
+
+func TestGitHubRefusesTheWebFlowWithoutASecret(t *testing.T) {
+	gh := githubtest.New(t)
+	gh.Approve()
+	resp, err := http.PostForm(gh.URL+"/login/oauth/access_token", url.Values{
+		"grant_type": {"authorization_code"}, "client_id": {githubtest.ClientID}, "code": {"code"}, "code_verifier": {"verifier"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var got tokenResponse
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil || got.Error != "incorrect_client_credentials" || got.AccessToken != "" {
+		t.Fatalf("error %q, token given: %t, %v", got.Error, got.AccessToken != "", err)
+	}
+}
+
+func TestGitHubSignsInWithADeviceCode(t *testing.T) {
+	gh := githubtest.New(t)
+	svc, store, changed := gitHubService(t, gh)
+	req := protocol.ProviderAuthStartRequest{Provider: protocol.ProviderAuthGitHub, ClientID: githubtest.ClientID, ShowsDeviceCode: true}
+
+	if _, err := svc.Start(t.Context(), protocol.ProviderAuthStartRequest{Provider: protocol.ProviderAuthGitHub, ClientID: githubtest.ClientID}); !errors.Is(err, ErrNoDeviceCode) {
+		t.Fatalf("a client that cannot show the code: %v", err)
+	}
+	if _, err := svc.Start(t.Context(), protocol.ProviderAuthStartRequest{Provider: protocol.ProviderAuthGitHub, ShowsDeviceCode: true}); !errors.Is(err, ErrNoClientID) {
+		t.Fatalf("without a client ID: %v", err)
+	}
+
+	start, err := svc.Start(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if start.Device == nil || start.Device.UserCode != githubtest.UserCode || start.AuthorizeURL != gh.URL+"/login/device" || start.State != "" {
+		t.Fatalf("start: %+v", start)
+	}
+	if st, err := svc.Status(protocol.ProviderAuthGitHub); err != nil || !st.Pending || st.Device == nil || st.Connected {
+		t.Fatalf("while the code waits: %+v, %v", st, err)
+	}
+	gh.Approve()
+	st := nextStatus(t, changed, func(st protocol.ProviderAuthStatus) bool { return st.Connected })
+	if st.Account != "@"+githubtest.Login || st.Method != protocol.ProviderAuthMethodOAuth || st.Pending || st.Device != nil {
+		t.Fatalf("after the sign-in: %+v", st)
+	}
+
+	// Signing in again keeps the account until it is done, and cancelling leaves it.
+	gh.Answer("authorization_pending")
+	if _, err := svc.Start(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := svc.Status(protocol.ProviderAuthGitHub); !st.Connected || st.Device == nil {
+		t.Fatalf("while signing in again: %+v", st)
+	}
+	svc.Cancel(protocol.ProviderAuthGitHub)
+	if st, _ := svc.Status(protocol.ProviderAuthGitHub); !st.Connected || st.Pending || st.Device != nil {
+		t.Fatalf("after cancelling: %+v", st)
+	}
+
+	gh.Answer("access_denied")
+	if _, err := svc.Start(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	if st := nextStatus(t, changed, func(st protocol.ProviderAuthStatus) bool { return st.Error != "" }); !st.Connected || !strings.Contains(st.Error, "refused on GitHub") {
+		t.Fatalf("after signing in again was refused: %+v", st)
+	}
+
+	// A new sign-in takes the place of a pasted token.
+	if st, err := svc.SaveToken(t.Context(), protocol.ProviderAuthSaveTokenRequest{Provider: protocol.ProviderAuthGitHub, Token: githubtest.Token}); err != nil || st.Method != protocol.ProviderAuthMethodToken {
+		t.Fatalf("pasted: %+v, %v", st, err)
+	}
+	gh.Approve()
+	if _, err := svc.Start(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	nextStatus(t, changed, func(st protocol.ProviderAuthStatus) bool {
+		return !st.Pending && st.Method == protocol.ProviderAuthMethodOAuth
+	})
+
+	if err := svc.Disconnect(protocol.ProviderAuthGitHub); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := svc.Status(protocol.ProviderAuthGitHub); st.Connected || len(store.data) != 0 {
+		t.Fatalf("after disconnecting: %+v, %d secrets left", st, len(store.data))
+	}
+}
+
+func TestGitHubSignInThatIsRefused(t *testing.T) {
+	gh := githubtest.New(t)
+	gh.Answer("access_denied")
+	svc, _, changed := gitHubService(t, gh)
+	if _, err := svc.Start(t.Context(), protocol.ProviderAuthStartRequest{Provider: protocol.ProviderAuthGitHub, ClientID: githubtest.ClientID, ShowsDeviceCode: true}); err != nil {
+		t.Fatal(err)
+	}
+	if st := nextStatus(t, changed, func(st protocol.ProviderAuthStatus) bool { return st.Error != "" }); st.Connected || st.Pending || !strings.Contains(st.Error, "refused on GitHub") {
+		t.Fatalf("%+v", st)
 	}
 }

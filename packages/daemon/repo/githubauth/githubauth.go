@@ -35,7 +35,7 @@ const (
 	defaultLimit = 100
 )
 
-// DefaultClientID is the OAuth app a release of Kaji signs in with, set by the linker. A build without one needs protocol.ProjectsConfig.GitHubClientID.
+// DefaultClientID is the OAuth app, with device flow enabled, that Kaji signs in with. It is public, so it belongs here once the app is registered. Without one the user names an app of their own.
 var DefaultClientID = ""
 
 var (
@@ -56,6 +56,8 @@ type Options struct {
 	// ClientID is the configured OAuth app, "" for DefaultClientID.
 	ClientID func() string
 	Log      *slog.Logger
+	// OnChanged is called after a sign-in began, ended or was removed; signedIn is set when one has just succeeded.
+	OnChanged func(signedIn bool)
 	// WebURL and APIURL replace GitHub (tests).
 	WebURL string
 	APIURL string
@@ -182,11 +184,19 @@ func (s *Service) Status() (protocol.GitHubStatus, error) {
 
 // Start asks GitHub for a code and waits in the background until the user entered it. It replaces a sign-in that still waits; the account signed in so far stays until the new one is there.
 func (s *Service) Start(ctx context.Context) (protocol.GitHubDeviceCode, error) {
-	id := s.clientID()
+	return s.StartWith(ctx, "")
+}
+
+// StartWith is Start with the OAuth app clientID, or the configured one for "".
+func (s *Service) StartWith(ctx context.Context, clientID string) (protocol.GitHubDeviceCode, error) {
+	id := strings.TrimSpace(clientID)
+	if id == "" {
+		id = s.clientID()
+	}
 	if id == "" {
 		return protocol.GitHubDeviceCode{}, ErrNoClientID
 	}
-	s.Cancel()
+	s.cancel()
 	conf := s.oauth(id)
 	da, err := conf.DeviceAuth(httpContext(ctx))
 	if err != nil {
@@ -216,6 +226,7 @@ func (s *Service) Start(ctx context.Context) (protocol.GitHubDeviceCode, error) 
 	if prev != nil {
 		prev.cancel()
 	}
+	s.changed(false)
 	go s.finish(fctx, f, conf, da)
 	return f.code, nil
 }
@@ -228,13 +239,20 @@ func (s *Service) finish(ctx context.Context, f *flow, conf *oauth2.Config, da *
 	defer close(f.done)
 	defer f.cancel()
 	v, err := s.await(ctx, conf, da)
+	if counted, signedIn := s.settle(f, v, err); counted {
+		s.changed(signedIn)
+	}
+}
+
+// settle keeps the outcome of a sign-in, unless that one was cancelled or replaced.
+func (s *Service) settle(f *flow, v stored, err error) (counted, signedIn bool) {
 	s.tokenMu.Lock()
 	defer s.tokenMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Cancelled or replaced: its outcome is nobody's any more.
 	if s.pending != f {
-		return
+		return false, false
 	}
 	s.pending = nil
 	if err == nil {
@@ -243,9 +261,16 @@ func (s *Service) finish(ctx context.Context, f *flow, conf *oauth2.Config, da *
 	if err != nil {
 		s.lastErr = err.Error()
 		s.opts.Log.Warn("the GitHub sign-in did not finish", "err", err)
-		return
+		return true, false
 	}
 	s.repos, s.reposAt = nil, time.Time{}
+	return true, true
+}
+
+func (s *Service) changed(signedIn bool) {
+	if s.opts.OnChanged != nil {
+		s.opts.OnChanged(signedIn)
+	}
 }
 
 func (s *Service) await(ctx context.Context, conf *oauth2.Config, da *oauth2.DeviceAuthResponse) (stored, error) {
@@ -279,6 +304,14 @@ func (s *Service) await(ctx context.Context, conf *oauth2.Config, da *oauth2.Dev
 
 // Cancel ends a sign-in that waits for the user and reports whether there was one.
 func (s *Service) Cancel() bool {
+	if !s.cancel() {
+		return false
+	}
+	s.changed(false)
+	return true
+}
+
+func (s *Service) cancel() bool {
 	s.mu.Lock()
 	f := s.pending
 	s.pending = nil
@@ -299,10 +332,12 @@ func (s *Service) Pending() bool {
 
 // Disconnect deletes the token. GitHub takes an app's access back only on the user's settings page or with the app's secret, which Kaji does not have.
 func (s *Service) Disconnect() error {
-	s.Cancel()
+	s.cancel()
 	s.tokenMu.Lock()
-	defer s.tokenMu.Unlock()
-	return s.forget("")
+	err := s.forget("")
+	s.tokenMu.Unlock()
+	s.changed(false)
+	return err
 }
 
 // forget deletes the token; the caller holds tokenMu.

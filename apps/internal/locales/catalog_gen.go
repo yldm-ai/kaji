@@ -1045,6 +1045,7 @@ var Parameters = map[string][]string{
 	"PhUsageUnread":                     {"computers"},
 	"ProviderAuthSignInTitle":           {"name"},
 	"ProviderAuthSignInBody":            {"name"},
+	"ProviderAuthCodeBody":              {"name"},
 	"ProviderAuthConnectButton":         {"name"},
 	"ProviderAuthAdvancedBody":          {"name"},
 	"ProviderAuthClientIdHint":          {"name"},
@@ -1929,6 +1930,7 @@ type Translation struct {
 	PhUsageUnread                     func(computers string) string
 	ProviderAuthSignInTitle           func(name string) string
 	ProviderAuthSignInBody            func(name string) string
+	ProviderAuthCodeBody              func(name string) string
 	ProviderAuthConnectButton         func(name string) string
 	ProviderAuthAdvancedBody          func(name string) string
 	ProviderAuthClientIdHint          func(name string) string
@@ -27115,6 +27117,7 @@ func init() {
 		i18n.MessageSpec{Key: "phUsageUnread", Params: []i18n.Param{{Name: "computers", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerAuthSignInTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerAuthSignInBody", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerAuthCodeBody", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerAuthConnectButton", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerAuthAdvancedBody", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerAuthClientIdHint", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -29765,6 +29768,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ProviderAuthSignInBody != nil {
 		s.ProviderAuthSignInBody = t.ProviderAuthSignInBody
+	}
+	if t.ProviderAuthCodeBody != nil {
+		s.ProviderAuthCodeBody = t.ProviderAuthCodeBody
 	}
 	if t.ProviderAuthConnectButton != nil {
 		s.ProviderAuthConnectButton = t.ProviderAuthConnectButton
@@ -110094,6 +110100,53 @@ func (msgs Messages) ProviderAuthSignInBody(name string) string {
 			return "ブラウザで " + name + " を開いて Kaji を承認してください。完了すると自動的に戻り、コンピュータが安全に保存します。"
 		case "zh-Hans":
 			return "在浏览器中打开 " + name + " 授权 Kaji，完成后会自动返回，并由你的电脑安全保存登录状态。"
+		}
+	}
+}
+
+// ProviderAuthCodeBody says "{name} asks for a short code on its page. Kaji shows it to you and copies it. Your computer stores your sign-in securely."
+// in the language the app shows under cx.
+func ProviderAuthCodeBody(cx *core.Scope, name string) string {
+	return For(cx).ProviderAuthCodeBody(name)
+}
+
+// ProviderAuthCodeBody is the package's ProviderAuthCodeBody in the language of msgs.
+func (msgs Messages) ProviderAuthCodeBody(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderAuthCodeBody(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerAuthCodeBody", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderAuthCodeBody; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerAuthCodeBody", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderAuthCodeBody; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " asks for a short code on its page. Kaji shows it to you and copies it. Your computer stores your sign-in securely."
+		case "ja":
+			return name + " のページで短いコードの入力が求められます。Kaji がコードを表示してコピーします。サインイン情報はコンピュータが安全に保存します。"
+		case "zh-Hans":
+			return name + " 的页面会要求输入一段短代码。Kaji 会显示并复制这段代码，登录状态由你的电脑安全保存。"
 		}
 	}
 }
