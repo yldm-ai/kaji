@@ -558,6 +558,7 @@ func StudioCompany(t *testing.T) {
 	app.Press("id:nav-studio")
 	app.WaitFor("id:studio-company", 5*time.Second)
 	if !fixture.Headless() {
+		fixture.WaitOfficeOpen(app)
 		app.Advance(2 * time.Second)
 		app.Key("-")
 		app.Advance(1800 * time.Millisecond)

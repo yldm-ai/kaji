@@ -1379,7 +1379,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 		standing.Set([3]float32{w.player.X, w.player.Z, w.yaw})
 		frame.Set(frame.GetUntracked() + 1)
 	}}
-	limit = motion.StopWhileAway(cx, loop)
+	limit = motion.StopAfterOpening(cx, loop, opening.Get)
 	loop.Run(cx)
 	var posed Floor
 	cx.Effect(func() {

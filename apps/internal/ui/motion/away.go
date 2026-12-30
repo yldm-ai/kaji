@@ -41,3 +41,11 @@ func StopWhileAway(cx *core.Scope, loop *gameloop.Loop) (limit func(rate int) in
 	desktop.WatchIdle(cx, stopAfter, loop.SetPaused)
 	return RestWhileAway(cx, loop)
 }
+
+// StopAfterOpening keeps the clock running through the first frame and its fade. If the computer is already idle, the clock can stop as soon as the opening ends without waiting for another idle notification.
+func StopAfterOpening(cx *core.Scope, loop *gameloop.Loop, opening func() bool) (limit func(rate int) int) {
+	away := core.NewSignal(cx, false)
+	desktop.WatchIdle(cx, stopAfter, away.Set)
+	cx.Effect(func() { loop.SetPaused(away.Get() && !opening()) })
+	return RestWhileAway(cx, loop)
+}
