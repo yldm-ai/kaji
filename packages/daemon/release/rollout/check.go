@@ -461,7 +461,7 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 			return max(1, cur/2)
 		}
 	}
-	// What starts while the disk is full or the host is overloaded/running simulator tests pauses until room returns. Only one waits, and tells about it.
+	// What starts while the disk is full fails for that, twice in a row if it stays so. Only one waits, and tells about it. A busy host does not hold back what has begun (see Source.waitToBuild).
 	var waiting sync.Mutex
 	room := func() error {
 		waiting.Lock()
@@ -475,14 +475,14 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 		}
 		return err
 	}
-	// takeTest takes the memory for a test program once the host has room for it, and does not keep the memory from others while it waits.
+	// takeTest takes the memory for a test program once the disk has room for it, and does not keep the memory from others while it waits.
 	takeTest := func() (giveBack func(), err error) {
 		for {
 			_, giveBack, err := memory.Take(ctx, 1, testMemory)
 			if err != nil {
 				return nil, err
 			}
-			if _, _, blocked := s.backpressure(ctx, func() (int64, bool) { return s.checkSpace(commit, dir) }); !blocked {
+			if _, ok := s.checkSpace(commit, dir); ok {
 				return giveBack, nil
 			}
 			giveBack()
@@ -577,7 +577,8 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 		}
 		return cmp.Compare(a.pkg, b.pkg)
 	})
-	tests.SetLimit(max(1, memory.Lanes(ctx, s.effectiveProcs(ctx, runtime.GOMAXPROCS(0)), testMemory)))
+	// Test programs wait more than they compute, so a busy host takes half as many of them as it has processors. Fewer would take several times as long, and the next merges wait for that.
+	tests.SetLimit(max(1, memory.Lanes(ctx, max(s.effectiveProcs(ctx, runtime.GOMAXPROCS(0)), runtime.GOMAXPROCS(0)/2), testMemory)))
 	for _, p := range ready {
 		if ctx.Err() != nil {
 			break

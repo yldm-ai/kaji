@@ -111,6 +111,7 @@ func (s Source) runningSimulatorTest(ctx context.Context) (string, bool) {
 	return resources.RunningSimulatorTest(ctx)
 }
 
+// effectiveProcs is how many of maxProcs the work of a rollout uses beside what else keeps the host busy: devrelease.MinBuildProcs at least, so that a build which was let through on a busy host gets done.
 func (s Source) effectiveProcs(ctx context.Context, maxProcs int) int {
 	if maxProcs <= 1 {
 		return 1
@@ -118,12 +119,12 @@ func (s Source) effectiveProcs(ctx context.Context, maxProcs int) int {
 	if s.hostState == nil && testing.Testing() {
 		return maxProcs
 	}
-	return resources.BuildParallelism(maxProcs, s.readHostState(ctx), resources.DefaultThresholds())
+	return max(min(devrelease.MinBuildProcs, maxProcs), resources.BuildParallelism(maxProcs, s.readHostState(ctx), resources.DefaultThresholds()))
 }
 
 // CanPrepare reports whether the host has headroom to speculatively build the next merge while rolling out the current one.
 func (s Source) CanPrepare(ctx context.Context) bool {
-	if _, _, blocked := s.backpressure(ctx, s.space); blocked {
+	if s.diskFull(s.space) != nil || s.hostBusy(ctx) != nil {
 		return false
 	}
 	if s.hostState == nil && testing.Testing() {
@@ -298,7 +299,7 @@ func (s Source) Build(ctx context.Context, commit string) (Build, error) {
 	if b, err := s.Load(commit); err == nil && s.usable(ctx, b) {
 		return b, nil
 	}
-	if err := s.waitForSpace(ctx, commit); err != nil {
+	if err := s.waitToBuild(ctx, commit); err != nil {
 		return Build{}, err
 	}
 	devrelease.MarkNoIndex(s.Dir)
@@ -431,7 +432,9 @@ var errOutdated = errors.New("a newer commit was merged")
 
 // noRoomError says that the host cannot start or continue a build right now (low disk, severe CPU/memory pressure, or an active simulator test). cause is set when a wait for it ended.
 type noRoomError struct {
-	min    int64
+	min int64
+	// kind stays the same while the numbers in reason change. It is empty when the reason has none.
+	kind   string
 	reason string
 	cause  error
 }
@@ -448,35 +451,89 @@ func (e noRoomError) Unwrap() error { return e.cause }
 // noRoom reports whether err only says that the host was temporarily unable to build (disk, pressure, or simulator test), which is no verdict about the commit.
 func noRoom(err error) bool { return errors.As(err, new(noRoomError)) }
 
-// backpressure checks whether disk space, an active simulator/Xcode test, or severe host CPU/memory pressure should pause a build or check.
-func (s Source) backpressure(ctx context.Context, space func() (int64, bool)) (reason string, isDisk, blocked bool) {
-	if left, ok := space(); !ok {
-		return fmt.Sprintf("the disk has %.1f GB free, and a build starts from %.1f GB on", float64(left)/1e9, float64(s.MinFree)/1e9), true, true
+// waitKind names what a build waits for. A wait is logged again when that changes, and not whenever the load does.
+func waitKind(err error) string {
+	if e := (noRoomError{}); errors.As(err, &e) && e.kind != "" {
+		return e.kind
 	}
-	if simReason, running := s.runningSimulatorTest(ctx); running {
-		return simReason, false, true
+	return err.Error()
+}
+
+// diskFull returns an error while the disk has too little free space.
+func (s Source) diskFull(space func() (int64, bool)) error {
+	left, ok := space()
+	if ok {
+		return nil
+	}
+	return noRoomError{min: s.MinFree, kind: protocol.PressureDisk, reason: fmt.Sprintf("the disk has %.1f GB free, and a build starts from %.1f GB on", float64(left)/1e9, float64(s.MinFree)/1e9)}
+}
+
+// hostBusy returns an error while a simulator/Xcode test runs or the CPU or memory pressure of the host is severe.
+func (s Source) hostBusy(ctx context.Context) error {
+	if reason, running := s.runningSimulatorTest(ctx); running {
+		return noRoomError{reason: reason}
 	}
 	if s.hostState != nil || !testing.Testing() {
 		if p := resources.AssessPressure(s.readHostState(ctx), resources.DefaultThresholds()); p.Severe() {
-			return p.Reason, false, true
+			return noRoomError{kind: p.Kind, reason: p.Reason}
 		}
 	}
-	return "", false, false
+	return nil
+}
+
+// busyWait is how long builds give way to other work on a busy host. Some hosts are never idle: without an end, nothing would be released from them.
+const busyWait = 10 * time.Minute
+
+// busyNote is kept in the file busy.json while a build waits for a busy host.
+type busyNote struct {
+	Since time.Time `json:"since"`
+}
+
+func (s Source) busyPath() string { return filepath.Join(s.Dir, "busy.json") }
+
+// waitedForHost returns how long builds have waited for a busy host since the last one started. All commits share that time, because each merge would begin a new wait otherwise, and it outlasts a restart of the watch.
+func (s Source) waitedForHost() time.Duration {
+	var note busyNote
+	if data, err := os.ReadFile(s.busyPath()); err == nil && jsonv2.Unmarshal(data, &note, rolloutJSONUnmarshalOpts) == nil && !note.Since.IsZero() {
+		if waited := time.Since(note.Since); waited >= 0 {
+			return waited
+		}
+	}
+	if err := devrelease.WriteJSON(s.busyPath(), busyNote{Since: time.Now().UTC()}); err != nil {
+		// A wait that cannot be measured would not end.
+		s.log("note since when builds wait: %v", err)
+		return busyWait
+	}
+	return 0
+}
+
+// giveWay returns an error while a build gives way to other work on a busy host. After busyWait it returns none, and says why the build starts all the same.
+func (s Source) giveWay(ctx context.Context) (allTheSame string, err error) {
+	busy := s.hostBusy(ctx)
+	if busy == nil {
+		_ = os.Remove(s.busyPath())
+		return "", nil
+	}
+	if waited := s.waitedForHost(); waited >= busyWait {
+		return fmt.Sprintf("builds waited %s for it, and %v", waited.Round(time.Second), busy), nil
+	}
+	return "", busy
 }
 
 // Room returns an error while the host cannot start a build of commit (low disk space, severe host pressure, or a running simulator/Xcode test). A build that exists already needs none.
 func (s Source) Room(ctx context.Context, commit string) error {
-	reason, isDisk, blocked := s.backpressure(ctx, s.space)
-	if !blocked {
+	if s.diskFull(s.space) == nil && s.hostBusy(ctx) == nil {
+		_ = os.Remove(s.busyPath())
 		return nil
 	}
 	if b, err := s.Load(commit); err == nil && s.usable(ctx, b) {
 		return nil
 	}
-	if isDisk {
-		return noRoomError{min: s.MinFree}
+	if err := s.diskFull(s.space); err != nil {
+		return err
 	}
-	return noRoomError{reason: reason}
+	_, err := s.giveWay(ctx)
+	return err
 }
 
 // space returns the free bytes of the disk, and whether they are enough for a build and its check, which use a few gigabytes for a while. A disk that cannot be asked holds nothing up.
@@ -494,7 +551,27 @@ func (s Source) space() (left int64, ok bool) {
 
 // waitForSpace waits until the disk has room. That it is full says nothing about the commit.
 func (s Source) waitForSpace(ctx context.Context, commit string) error {
-	return s.waitUntil(ctx, commit, s.space, func() bool { return false })
+	return s.waitUntil(ctx, commit, func() error { return s.diskFull(s.space) }, func() bool { return false })
+}
+
+// waitToBuild is waitForSpace for a new build, which gives way to other work on a busy host as well. What has begun does not: it would hold everything up for longer, and find the host busy with its own tests.
+func (s Source) waitToBuild(ctx context.Context, commit string) error {
+	var allTheSame string
+	err := s.waitUntil(ctx, commit, func() (err error) {
+		if err := s.diskFull(s.space); err != nil {
+			return err
+		}
+		allTheSame, err = s.giveWay(ctx)
+		return err
+	}, func() bool { return false })
+	if err != nil {
+		return err
+	}
+	if allTheSame != "" {
+		s.log("%s is built although the host is busy: %s", short(commit), allTheSame)
+	}
+	_ = os.Remove(s.busyPath()) // the next build gives way again
+	return nil
 }
 
 // checkSpace is space for a check that runs already in dir. Its files and those of the build beside it count as free, because they go when it ends: without them, it would give way to a build that starts at once and gets no further.
@@ -521,49 +598,48 @@ func (s Source) checkSpace(commit, dir string) (left int64, ok bool) {
 func (s Source) waitToCheck(ctx context.Context, commit, dir string) error {
 	ctx, cancel := context.WithTimeout(ctx, checkSpaceWait)
 	defer cancel()
-	return s.waitUntil(ctx, commit, func() (int64, bool) { return s.checkSpace(commit, dir) }, func() bool {
+	return s.waitUntil(ctx, commit, func() error { return s.diskFull(func() (int64, bool) { return s.checkSpace(commit, dir) }) }, func() bool {
 		head, err := s.Head(ctx)
 		return err == nil && head != commit
 	})
 }
 
-// waitUntil waits until host backpressure clears, ctx ends or the commit is outdated.
-func (s Source) waitUntil(ctx context.Context, commit string, space func() (int64, bool), outdated func() bool) error {
-	var lastKey string
-	var wasDisk bool
+// waitUntil waits until blocked returns no error, ctx ends or the commit is outdated.
+func (s Source) waitUntil(ctx context.Context, commit string, blocked func() error, outdated func() bool) error {
+	var last string
 	for {
-		reason, isDisk, blocked := s.backpressure(ctx, space)
-		if !blocked {
-			if lastKey != "" {
-				if wasDisk {
-					s.log("the disk has room for %s again", short(commit))
-				} else {
-					s.log("the host has room for %s again", short(commit))
-				}
+		err := blocked()
+		if err == nil {
+			switch last {
+			case "":
+			case protocol.PressureDisk:
+				s.log("the disk has room for %s again", short(commit))
+			default:
+				s.log("%s waits no longer", short(commit))
 			}
 			return ctx.Err()
 		}
-		key := reason
-		if isDisk {
-			key = "disk"
+		if kind := waitKind(err); kind != last {
+			s.log("%s waits: %v", short(commit), err)
+			last = kind
 		}
-		if key != lastKey {
-			s.log("%s waits: %s", short(commit), reason)
-			lastKey, wasDisk = key, isDisk
+		ended := func(cause error) error {
+			why := noRoomError{min: s.MinFree}
+			errors.As(err, &why)
+			if why.kind == protocol.PressureDisk {
+				// How much was free at the last look says less than how much it takes.
+				why.reason = ""
+			}
+			why.cause = cause
+			return why
 		}
 		select {
 		case <-ctx.Done():
-			if isDisk {
-				return noRoomError{min: s.MinFree, cause: ctx.Err()}
-			}
-			return noRoomError{reason: reason, cause: ctx.Err()}
+			return ended(ctx.Err())
 		case <-time.After(spacePoll):
 		}
 		if outdated() {
-			if isDisk {
-				return noRoomError{min: s.MinFree, cause: errOutdated}
-			}
-			return noRoomError{reason: reason, cause: errOutdated}
+			return ended(errOutdated)
 		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -93,7 +94,7 @@ func TestRunnerSurfacesPlainWaitReasonAndSkipsPrepareUnderPressure(t *testing.T)
 		if !strings.Contains(allLogs, "c1 waits: host CPU pressure is severe") {
 			t.Errorf("missing CPU wait log:\n%s", allLogs)
 		}
-		if !strings.Contains(allLogs, "has room for c1 again") {
+		if !strings.Contains(allLogs, "c1 waits no longer") {
 			t.Errorf("missing recovery log:\n%s", allLogs)
 		}
 	})
@@ -182,14 +183,14 @@ func TestSourceBackpressureBlocksSimulatorAndSevereHostPressure(t *testing.T) {
 		t.Fatalf("warning load effectiveProcs = %d, want <= 3", got)
 	}
 
-	// Severe load: blocks with plain reason and caps parallelism to 1.
+	// Severe load: blocks with plain reason and leaves the least that a build gets done with.
 	loadVal = severeLoad
 	err := s.Room(t.Context(), "abc12345")
 	if !noRoom(err) || !strings.Contains(err.Error(), "CPU pressure is severe") {
 		t.Fatalf("severe load Room = %v, want noRoomError with CPU pressure reason", err)
 	}
-	if got := s.effectiveProcs(t.Context(), 10); got != 1 {
-		t.Fatalf("severe load effectiveProcs = %d, want 1", got)
+	if got := s.effectiveProcs(t.Context(), 10); got != 2 {
+		t.Fatalf("severe load effectiveProcs = %d, want 2", got)
 	}
 
 	// Simulator test running: blocks even when CPU load is healthy.
@@ -202,6 +203,144 @@ func TestSourceBackpressureBlocksSimulatorAndSevereHostPressure(t *testing.T) {
 	if s.CanPrepare(t.Context()) {
 		t.Fatal("running simulator test should disable CanPrepare")
 	}
+}
+
+// A host that is never idle would hold the releases back for good. Builds give way to it for busyWait together, however many commits are merged meanwhile.
+func TestABusyHostHoldsBuildsBackOnlySoLong(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		var (
+			mu     sync.Mutex
+			load   = 361.0
+			free   = int64(50e9)
+			sim    string
+			logged []string
+		)
+		set := func(change func()) {
+			mu.Lock()
+			defer mu.Unlock()
+			change()
+		}
+		note := func(format string, args ...any) {
+			set(func() { logged = append(logged, fmt.Sprintf(format, args...)) })
+		}
+		s := Source{Dir: dir, MinFree: 12e9, Log: note,
+			free: func(string) (int64, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				return free, nil
+			},
+			hostState: func(context.Context) resources.HostState {
+				mu.Lock()
+				defer mu.Unlock()
+				load++ // no two looks find the same load
+				v := load
+				return resources.HostState{Cores: 10, Load1: &v}
+			},
+			simRunning: func(context.Context) (string, bool) {
+				mu.Lock()
+				defer mu.Unlock()
+				return sim, sim != ""
+			},
+		}
+		f := &fixture{head: "c0", nodes: []Node{rolled()}, start: time.Now()}
+		watch := func(fn func()) {
+			r := f.runner(t, dir)
+			r.Quiet, r.Limit, r.Log, r.Room, r.CanPrepare = 0, 0, note, s.Room, s.CanPrepare
+			build := r.Build
+			r.Build = func(ctx context.Context, commit string) (Build, error) {
+				if !slices.Contains(f.builds, commit) {
+					if err := s.waitToBuild(ctx, commit); err != nil {
+						return Build{}, err
+					}
+				}
+				return build(ctx, commit)
+			}
+			watchWith(t, r, fn)
+		}
+		merge := func(commit string, d time.Duration) {
+			handoff.Lock()
+			f.head = commit
+			handoff.Unlock()
+			pause(d)
+		}
+		built := func(when, want string) {
+			t.Helper()
+			if got := fmt.Sprint(f.builds); got != want {
+				mu.Lock()
+				defer mu.Unlock()
+				t.Fatalf("%s: built %s, want %s, logged %s", when, got, want, strings.Join(logged, "\n"))
+			}
+		}
+
+		// Each merge comes before the last one waited long enough by itself, and the watch starts again in between.
+		watch(func() {
+			pause(time.Second)
+			merge("c1", 4*time.Minute)
+			merge("c2", 4*time.Minute)
+			built("after 8 minutes", "[]")
+			if st := state(t, dir); st.Pending == nil || st.Pending.Commit != "c2" || !strings.Contains(st.Pending.WaitReason, "CPU pressure is severe") {
+				t.Fatalf("pending %+v", st.Pending)
+			}
+		})
+		watch(func() {
+			merge("c3", time.Minute)
+			built("after 9 minutes", "[]")
+			pause(2 * time.Minute)
+			built("after 11 minutes", "[c3]")
+		})
+		set(func() {
+			text := strings.Join(logged, "\n")
+			if strings.Count(text, " waits: host CPU pressure is severe") != 2 || !strings.Contains(text, "c3 is built although the host is busy: builds waited 10m") {
+				t.Fatalf("logged %s", text)
+			}
+			logged = nil
+		})
+
+		watch(func() {
+			// The next build gives way anew. A disk that is full holds it back for as long as it takes.
+			merge("c4", 8*time.Minute)
+			built("c4 after 8 minutes", "[c3]")
+			set(func() { free = 5e9 })
+			pause(time.Hour)
+			built("with a full disk", "[c3]")
+			set(func() { free = 50e9 })
+			pause(time.Minute)
+			built("once the disk has room", "[c3 c4]")
+
+			// Tests in a simulator that never end hold a build back as long as a busy processor does.
+			set(func() { load, sim = -1e6, "iOS simulator test (YldmKeyboardTestHost) is running" })
+			merge("c5", 9*time.Minute)
+			built("c5 after 9 minutes", "[c3 c4]")
+			pause(2 * time.Minute)
+			built("c5 after 11 minutes", "[c3 c4 c5]")
+
+			// An idle host ends the wait, and the next one begins anew.
+			merge("c6", 5*time.Minute)
+			set(func() { sim = "" })
+			pause(time.Minute)
+			built("on an idle host", "[c3 c4 c5 c6]")
+			set(func() { sim = "xcodebuild is running" })
+			merge("c7", 9*time.Minute)
+			built("c7 after 9 minutes", "[c3 c4 c5 c6]")
+		})
+	})
+}
+
+// The tests of a check keep the host busy themselves, so a check that began does not wait for that.
+func TestACheckDoesNotWaitForABusyHost(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		load := 400.0
+		s := Source{Dir: t.TempDir(), MinFree: 12e9,
+			free:       func(string) (int64, error) { return 50e9, nil },
+			hostState:  func(context.Context) resources.HostState { return resources.HostState{Cores: 10, Load1: &load} },
+			simRunning: func(context.Context) (string, bool) { return "xcodebuild is running", true },
+		}
+		began := time.Now()
+		if err := errors.Join(s.waitToCheck(t.Context(), "abc", t.TempDir()), s.waitForSpace(t.Context(), "abc")); err != nil || time.Since(began) != 0 {
+			t.Fatalf("%v after %s", err, time.Since(began))
+		}
+	})
 }
 
 func TestCheckReusesPersistentCheckoutAcrossCommits(t *testing.T) {
