@@ -358,6 +358,45 @@ func TestWhatANodeDoesNotTakeIsRevoked(t *testing.T) {
 	}
 }
 
+// A link that drops while a node is given its credentials says nothing about the node, which gets them in the round a minute later. One that refused them is asked again when it is looked at the next time.
+func TestANodeThatCouldNotBeReachedIsTriedInTheNextRound(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		err   error
+		after time.Duration
+	}{
+		{"link dropped", fmt.Errorf("%w: connection closed", ErrUnreachable), roundInterval},
+		{"refused", errors.New("disk full"), checkInterval},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.refuse = c.err
+			w.round()
+			w.refuse = nil
+			// later does what a round finds when d has passed.
+			later := func(d time.Duration) {
+				w.m.mu.Lock()
+				for _, n := range w.m.nodes {
+					n.next = n.next.Add(-d)
+				}
+				w.m.mu.Unlock()
+				w.m.round()
+				w.m.wg.Wait()
+			}
+			later(settle)
+			if len(w.live()) != 0 {
+				t.Errorf("it was asked again at once: %+v", w.live())
+			}
+			if later(c.after - roundInterval); c.after > roundInterval && len(w.live()) != 0 {
+				t.Errorf("it was asked again before %s: %+v", c.after, w.live())
+			}
+			if later(roundInterval); len(w.live()) != 2 {
+				t.Errorf("after %s the node has %+v", c.after, w.live())
+			}
+		})
+	}
+}
+
 func TestTurningItOffClearsTheNode(t *testing.T) {
 	w := newWorld(t)
 	w.settings.Tools = []protocol.NodeToolCredential{{Name: "npm", Issue: "issue", Revoke: "revoke", File: ".npmrc"}}
