@@ -214,6 +214,14 @@ func (d *Daemon) handleProviderAuthRPC(ctx context.Context, client *wsClient, sm
 			resp, err = d.providerAuth.Proxy(ctx, req)
 		}
 		d.sendSessionReply(client, protocol.MsgProviderAuthProxyResp, sm.RequestID, resp, err)
+	case protocol.MsgProviderAuthCloudflareOverviewReq:
+		var req protocol.CloudflareOverviewRequest
+		err := decode(&req)
+		var ov protocol.CloudflareOverview
+		if err == nil {
+			ov, err = d.providerAuth.CloudflareOverview(ctx, req)
+		}
+		d.sendSessionReply(client, protocol.MsgProviderAuthCloudflareOverviewResp, sm.RequestID, protocol.CloudflareOverviewResponse{Overview: ov}, err)
 	default:
 		return false
 	}

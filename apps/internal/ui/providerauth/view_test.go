@@ -317,4 +317,208 @@ func TestRenderPhoneScreenshots(t *testing.T) {
 		}, nsgotest.Environment(phoneEnv()), nsgotest.Size(390, 844))
 		capture(t, app, "phone-04-github-connected-dark", true)
 	})
+
+	sampleOverview := func() *protocol.CloudflareOverview {
+		return &protocol.CloudflareOverview{
+			Connected:           true,
+			Method:              protocol.ProviderAuthMethodOAuth,
+			AccountLabel:        "alex@example.com",
+			SelectedAccountID:   "acct-prod",
+			SelectedAccountName: "Alex Production",
+			Accounts: []protocol.CloudflareAccountSummary{
+				{ID: "acct-prod", Name: "Alex Production"},
+				{ID: "acct-lab", Name: "Personal Lab"},
+			},
+			Zones: []protocol.CloudflareZoneSummary{
+				{ID: "z-1", Name: "kaji.app", Status: "active", Plan: "Pro"},
+				{ID: "z-2", Name: "docs.kaji.app", Status: "active", Plan: "Free"},
+			},
+			Workers: []protocol.CloudflareWorkerSummary{
+				{Name: "edge-api", ModifiedOn: "2026-12-29T18:30:00Z"},
+				{Name: "auth-gateway", ModifiedOn: "2026-12-27T09:15:00Z"},
+			},
+			R2Buckets: []protocol.CloudflareR2BucketSummary{
+				{Name: "release-artifacts", Location: "WNAM", CreationDate: "2026-08-14T12:00:00Z"},
+				{Name: "user-media", Location: "WEUR", CreationDate: "2026-11-02T15:00:00Z"},
+			},
+			D1Databases: []protocol.CloudflareD1DatabaseSummary{
+				{ID: "d1-1", Name: "app-production", NumTables: 12, FileSizeBytes: 3481600},
+				{ID: "d1-2", Name: "analytics-events", NumTables: 4, FileSizeBytes: 491520},
+			},
+		}
+	}
+
+	t.Run("cloudflare-service-light", func(t *testing.T) {
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			phoneTheme(cx, false)
+			ov := sampleOverview()
+			return CloudflareServiceView(cx, CloudflareServiceProps{
+				ShowHeader: true,
+				OnBack:     func() {},
+				OnRefresh:  func() {},
+				Status: func() protocol.ProviderAuthStatus {
+					return protocol.ProviderAuthStatus{
+						Provider:   protocol.ProviderAuthCloudflare,
+						Name:       "Cloudflare",
+						Connected:  true,
+						Method:     protocol.ProviderAuthMethodOAuth,
+						Account:    "alex@example.com",
+						OAuthReady: true,
+					}
+				},
+				Overview:        func() *protocol.CloudflareOverview { return ov },
+				OnSelectAccount: func(string) {},
+				OnAskAgent:      func(string) {},
+				OnReconnect:     func() {},
+				OnDisconnect:    func() {},
+				TestID:          "cloudflare-service",
+			})
+		}, nsgotest.Environment(phoneEnv()), nsgotest.Size(390, 844))
+		capture(t, app, "phone-06-cloudflare-service-light", false)
+
+		// Capture scrolled resources view showing Domains & DNS, Workers, R2 Storage, and D1 Databases.
+		app.ScrollIntoView("id:cloudflare-service-d1")
+		app.Settle()
+		capture(t, app, "phone-07-cloudflare-service-resources", false)
+	})
+
+	t.Run("cloudflare-service-dark", func(t *testing.T) {
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			phoneTheme(cx, true)
+			ov := sampleOverview()
+			return CloudflareServiceView(cx, CloudflareServiceProps{
+				ShowHeader: true,
+				OnBack:     func() {},
+				OnRefresh:  func() {},
+				Status: func() protocol.ProviderAuthStatus {
+					return protocol.ProviderAuthStatus{
+						Provider:   protocol.ProviderAuthCloudflare,
+						Name:       "Cloudflare",
+						Connected:  true,
+						Method:     protocol.ProviderAuthMethodOAuth,
+						Account:    "alex@example.com",
+						OAuthReady: true,
+					}
+				},
+				Overview:        func() *protocol.CloudflareOverview { return ov },
+				OnSelectAccount: func(string) {},
+				OnAskAgent:      func(string) {},
+				OnReconnect:     func() {},
+				OnDisconnect:    func() {},
+				TestID:          "cloudflare-service",
+			})
+		}, nsgotest.Environment(phoneEnv()), nsgotest.Size(390, 844))
+		capture(t, app, "phone-08-cloudflare-service-dark", true)
+	})
+}
+
+// TestCloudflareConnectedServiceView verifies account switching, refresh, Zones/Workers/R2/D1 rendering,
+// per-section error notices, one-tap agent prompts, and disconnect on Kaji's native Cloudflare page.
+func TestCloudflareConnectedServiceView(t *testing.T) {
+	var (
+		selectedAcct string
+		askedPrompt  string
+		refreshed    int
+		disconnected int
+	)
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		phoneTheme(cx, false)
+		ovSig := core.NewSignalFunc(cx, &protocol.CloudflareOverview{
+			Connected:           true,
+			Method:              protocol.ProviderAuthMethodOAuth,
+			AccountLabel:        "alex@example.com",
+			SelectedAccountID:   "acct-1",
+			SelectedAccountName: "Alex Production",
+			Accounts: []protocol.CloudflareAccountSummary{
+				{ID: "acct-1", Name: "Alex Production"},
+				{ID: "acct-2", Name: "Staging Lab"},
+			},
+			Zones: []protocol.CloudflareZoneSummary{
+				{ID: "z-1", Name: "example.com", Status: "active", Plan: "Pro"},
+			},
+			Workers: []protocol.CloudflareWorkerSummary{
+				{Name: "edge-api", ModifiedOn: "2026-12-29T10:00:00Z"},
+			},
+			R2Buckets: []protocol.CloudflareR2BucketSummary{
+				{Name: "uploads", Location: "WNAM"},
+			},
+			D1Databases: []protocol.CloudflareD1DatabaseSummary{
+				{ID: "d1-1", Name: "app-db", NumTables: 7, FileSizeBytes: 524288},
+			},
+			SectionErrors: map[string]string{
+				"r2": "Grant R2 read permission to list storage buckets.",
+			},
+		}, nil)
+		return CloudflareServiceView(cx, CloudflareServiceProps{
+			ShowHeader: true,
+			OnBack:     func() {},
+			OnRefresh:  func() { refreshed++ },
+			Status: func() protocol.ProviderAuthStatus {
+				return protocol.ProviderAuthStatus{
+					Provider:  protocol.ProviderAuthCloudflare,
+					Name:      "Cloudflare",
+					Connected: true,
+					Method:    protocol.ProviderAuthMethodOAuth,
+					Account:   "alex@example.com",
+				}
+			},
+			Overview: ovSig.Get,
+			OnSelectAccount: func(id string) {
+				selectedAcct = id
+			},
+			OnAskAgent: func(prompt string) {
+				askedPrompt = prompt
+			},
+			OnReconnect:  func() {},
+			OnDisconnect: func() { disconnected++ },
+			TestID:       "cloudflare-service",
+		})
+	}, nsgotest.Environment(phoneEnv()), nsgotest.Size(390, 844))
+
+	app.WaitFor("id:cloudflare-service-account-card", 2*time.Second)
+	app.WaitFor("id:cloudflare-service-actions", 2*time.Second)
+	app.WaitFor("id:cloudflare-service-zones", 2*time.Second)
+	app.WaitFor("id:cloudflare-service-workers", 2*time.Second)
+	app.WaitFor("id:cloudflare-service-r2-notice", 2*time.Second)
+	app.WaitFor("id:cloudflare-service-d1", 2*time.Second)
+
+	// Refresh button works
+	app.Press("id:cloudflare-service-refresh")
+	app.Settle()
+	if refreshed != 1 {
+		t.Fatalf("refreshed = %d, want 1", refreshed)
+	}
+
+	// Switching accounts invokes callback
+	app.Press("id:cloudflare-service-account-acct-2")
+	app.Settle()
+	if selectedAcct != "acct-2" {
+		t.Fatalf("selectedAcct = %q, want acct-2", selectedAcct)
+	}
+
+	// Tapping a domain row sends a plain-language prompt to an agent
+	app.ScrollIntoView("id:cloudflare-service-zone-z-1")
+	app.Press("id:cloudflare-service-zone-z-1")
+	app.Settle()
+	if askedPrompt == "" {
+		t.Fatal("expected tapping a zone to produce an agent prompt")
+	}
+
+	// Tapping an agent action updates the prompt
+	prev := askedPrompt
+	app.ScrollIntoView("id:cloudflare-service-action-purge")
+	app.Press("id:cloudflare-service-action-purge")
+	app.Settle()
+	if askedPrompt == "" || askedPrompt == prev {
+		t.Fatalf("expected tapping purge action to send purge prompt, got %q", askedPrompt)
+	}
+
+	// Disconnect works
+	app.ScrollIntoView("id:cloudflare-sign-out")
+	app.Press("id:cloudflare-sign-out")
+	app.Settle()
+	if disconnected != 1 {
+		t.Fatalf("disconnected = %d, want 1", disconnected)
+	}
 }

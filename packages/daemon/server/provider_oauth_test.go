@@ -44,6 +44,34 @@ func TestDaemonProviderOAuthFlowAndProxy(t *testing.T) {
 				"success": true,
 				"result":  []map[string]any{{"id": "acct-42", "name": "Alex Production"}},
 			})
+		case "/cf/api/zones":
+			if r.Header.Get("Authorization") != "Bearer cf_oauth_secret_token" {
+				http.Error(w, `{"success":false}`, http.StatusUnauthorized)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"result": []map[string]any{
+					{"id": "z-1", "name": "example.com", "status": "active", "plan": map[string]any{"name": "Pro"}},
+				},
+			})
+		case "/cf/api/accounts/acct-42/workers/scripts":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"result":  []map[string]any{{"id": "edge-api", "modified_on": "2026-12-29T10:00:00Z"}},
+			})
+		case "/cf/api/accounts/acct-42/r2/buckets":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"result": map[string]any{
+					"buckets": []map[string]any{{"name": "media-assets", "location": "WNAM"}},
+				},
+			})
+		case "/cf/api/accounts/acct-42/d1/database":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"result":  []map[string]any{{"uuid": "d1-1", "name": "app-prod", "num_tables": 6, "file_size": 245760}},
+			})
 		case "/gh/user":
 			if r.Header.Get("Authorization") != "Bearer ghp_fallback_token" {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -146,6 +174,30 @@ func TestDaemonProviderOAuthFlowAndProxy(t *testing.T) {
 	}
 	if proxied.Status != http.StatusOK || !strings.Contains(string(proxied.Body), "Alex Production") {
 		t.Fatalf("unexpected proxy result: status=%d body=%s", proxied.Status, string(proxied.Body))
+	}
+
+	// Fetch the native Cloudflare service overview (account, zones, Workers, R2, D1, agent actions).
+	ov, err := cl.CloudflareOverview(ctx, protocol.CloudflareOverviewRequest{})
+	if err != nil {
+		t.Fatalf("CloudflareOverview: %v", err)
+	}
+	if ov.SelectedAccountID != "acct-42" || ov.SelectedAccountName != "Alex Production" {
+		t.Fatalf("unexpected overview account: %+v", ov)
+	}
+	if len(ov.Zones) != 1 || ov.Zones[0].Name != "example.com" {
+		t.Fatalf("unexpected overview zones: %+v", ov.Zones)
+	}
+	if len(ov.Workers) != 1 || ov.Workers[0].Name != "edge-api" {
+		t.Fatalf("unexpected overview workers: %+v", ov.Workers)
+	}
+	if len(ov.R2Buckets) != 1 || ov.R2Buckets[0].Name != "media-assets" {
+		t.Fatalf("unexpected overview R2 buckets: %+v", ov.R2Buckets)
+	}
+	if len(ov.D1Databases) != 1 || ov.D1Databases[0].Name != "app-prod" {
+		t.Fatalf("unexpected overview D1 databases: %+v", ov.D1Databases)
+	}
+	if len(ov.AgentActions) == 0 {
+		t.Fatalf("expected agent actions in overview")
 	}
 
 	// Advanced fallback: save a GitHub token directly and verify daemon stores it without returning it.

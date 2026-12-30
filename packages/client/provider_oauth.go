@@ -57,3 +57,12 @@ func (c *Client) ProviderAuthProxy(ctx context.Context, req protocol.ProviderAut
 	var out protocol.ProviderAuthProxyResponse
 	return out, c.Call(ctx, protocol.MsgProviderAuthProxyReq, req, &out)
 }
+
+// CloudflareOverview returns the connected Cloudflare account, domains, Workers, R2 buckets, D1 databases, and agent actions.
+func (c *Client) CloudflareOverview(ctx context.Context, req protocol.CloudflareOverviewRequest) (protocol.CloudflareOverview, error) {
+	var out protocol.CloudflareOverviewResponse
+	if err := c.Call(ctx, protocol.MsgProviderAuthCloudflareOverviewReq, req, &out); err != nil {
+		return protocol.CloudflareOverview{}, err
+	}
+	return out.Overview, nil
+}

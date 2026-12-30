@@ -86,6 +86,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgProviderAuthSaveTokenReq,
 		protocol.MsgProviderAuthDisconnectReq,
 		protocol.MsgProviderAuthProxyReq,
+		protocol.MsgProviderAuthCloudflareOverviewReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleToolHooksRPC(c, sm)

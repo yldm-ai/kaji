@@ -190,6 +190,12 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"browser_save_download": protocol.PermWorkspaceWrite,
 	"browser_export":        protocol.PermWorkspaceWrite,
 
+	// Connected Cloudflare service tools (credentials stay sealed on the daemon).
+	"cloudflare_status":      protocol.PermWorkspaceRead,
+	"cloudflare_dns_records": protocol.PermWorkspaceRead,
+	"cloudflare_purge_cache": protocol.PermWorkspaceWrite,
+	"cloudflare_d1_query":    protocol.PermWorkspaceWrite,
+
 	// Visuals. They are only registered for Kaji sessions, so outside principals never see them.
 	"render_visual": protocol.PermWorkspaceWrite,
 	"make_picture":  protocol.PermWorkspaceWrite,

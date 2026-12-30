@@ -684,9 +684,10 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgProviderAuthStartReq:      reqDaemonManage,
 	protocol.MsgProviderAuthCompleteReq:   reqDaemonManage,
 	protocol.MsgProviderAuthCancelReq:     reqDaemonManage,
-	protocol.MsgProviderAuthSaveTokenReq:  reqDaemonManage,
-	protocol.MsgProviderAuthDisconnectReq: reqDaemonManage,
-	protocol.MsgProviderAuthProxyReq:      reqDaemonManage,
+	protocol.MsgProviderAuthSaveTokenReq:          reqDaemonManage,
+	protocol.MsgProviderAuthDisconnectReq:         reqDaemonManage,
+	protocol.MsgProviderAuthProxyReq:              reqDaemonManage,
+	protocol.MsgProviderAuthCloudflareOverviewReq: reqDaemonRead,
 }
 
 var outboundPermissions = map[string]permissionRequirement{

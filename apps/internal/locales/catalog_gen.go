@@ -1043,6 +1043,7 @@ var Parameters = map[string][]string{
 	"ProviderAuthAdvancedBody":          {"name"},
 	"ProviderAuthClientIdHint":          {"name"},
 	"ProviderAuthConnectedCount":        {"count"},
+	"CloudflareServiceTablesCount":      {"count"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -1920,6 +1921,7 @@ type Translation struct {
 	ProviderAuthAdvancedBody          func(name string) string
 	ProviderAuthClientIdHint          func(name string) string
 	ProviderAuthConnectedCount        func(count int) string
+	CloudflareServiceTablesCount      func(count int) string
 }
 
 var supplyMu sync.Mutex
@@ -6656,6 +6658,25 @@ const (
 	textProviderAuthSaveToken
 	textProviderAuthClientIdLabel
 	textProviderAuthOfflineHint
+	textCloudflareServiceConnectedBody
+	textCloudflareServiceRefresh
+	textCloudflareServiceReconnect
+	textCloudflareServiceAccountSection
+	textCloudflareServiceAgentsSection
+	textCloudflareServiceAgentsSubtitle
+	textCloudflareServiceAskAgent
+	textCloudflareServiceZonesSection
+	textCloudflareServiceZonesEmpty
+	textCloudflareServiceWorkersSection
+	textCloudflareServiceWorkersEmpty
+	textCloudflareServiceR2Section
+	textCloudflareServiceR2Empty
+	textCloudflareServiceD1Section
+	textCloudflareServiceD1Empty
+	textCloudflareServiceLoading
+	textCloudflareServiceStatusActive
+	textCloudflareServiceStatusPaused
+	textCloudflareServiceStatusPending
 	numTexts
 )
 
@@ -11390,6 +11411,25 @@ var keyOfText = [numTexts]string{
 	"providerAuthSaveToken",
 	"providerAuthClientIdLabel",
 	"providerAuthOfflineHint",
+	"cloudflareServiceConnectedBody",
+	"cloudflareServiceRefresh",
+	"cloudflareServiceReconnect",
+	"cloudflareServiceAccountSection",
+	"cloudflareServiceAgentsSection",
+	"cloudflareServiceAgentsSubtitle",
+	"cloudflareServiceAskAgent",
+	"cloudflareServiceZonesSection",
+	"cloudflareServiceZonesEmpty",
+	"cloudflareServiceWorkersSection",
+	"cloudflareServiceWorkersEmpty",
+	"cloudflareServiceR2Section",
+	"cloudflareServiceR2Empty",
+	"cloudflareServiceD1Section",
+	"cloudflareServiceD1Empty",
+	"cloudflareServiceLoading",
+	"cloudflareServiceStatusActive",
+	"cloudflareServiceStatusPaused",
+	"cloudflareServiceStatusPending",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -16122,6 +16162,25 @@ Create a token in browser
 Save token
 OAuth app ID
 Connect to your computer first to sign in.
+Your Cloudflare sign-in stays encrypted on your computer. Agents can inspect your sites and run actions without ever seeing your credentials.
+Refresh
+Reconnect
+Account
+What agents can do
+Tap any action to start an agent task using your connected Cloudflare account.
+Ask agent
+Domains & DNS
+No domains found in this account yet.
+Workers
+No Workers deployed in this account yet.
+R2 Storage
+No R2 buckets found in this account yet.
+D1 Databases
+No D1 databases found in this account yet.
+Loading your Cloudflare resources…
+Active
+Paused
+Pending
 `)
 
 // textsJa are the messages without arguments in ja, one a line.
@@ -20854,6 +20913,25 @@ API トークンを貼り付け
 トークンを保存
 OAuth アプリ ID
 サインインするには、まずコンピュータに接続してください。
+Cloudflare のサインイン情報はコンピュータに暗号化保存されます。エージェントは認証情報を見ずにサイトやリソースを扱えます。
+更新
+再接続
+アカウント
+エージェントができること
+項目をタップすると、接続済みの Cloudflare アカウントでエージェントに依頼できます。
+エージェントに依頼
+ドメインと DNS
+このアカウントにドメインはまだありません。
+Workers
+このアカウントにデプロイ済みの Workers はまだありません。
+R2 ストレージ
+このアカウントに R2 バケットはまだありません。
+D1 データベース
+このアカウントに D1 データベースはまだありません。
+Cloudflare リソースを読み込み中…
+有効
+一時停止
+保留中
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -25586,6 +25664,25 @@ DNS、域名、Workers 与 Pages
 保存令牌
 OAuth 应用 ID
 请先连接到你的电脑再登录。
+你的 Cloudflare 登录信息加密保存在你的电脑上。智能体可以查看站点并执行操作，而无需接触你的凭证。
+刷新
+重新连接
+账号
+智能体可执行的操作
+轻点任意操作，即可使用已连接的 Cloudflare 账号让智能体协助处理。
+让智能体处理
+域名与 DNS
+此账号中暂无域名。
+Workers
+此账号中暂无已部署的 Workers。
+R2 存储
+此账号中暂无 R2 存储桶。
+D1 数据库
+此账号中暂无 D1 数据库。
+正在加载 Cloudflare 资源…
+正常
+已暂停
+等待生效
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -26529,6 +26626,7 @@ func init() {
 		i18n.MessageSpec{Key: "providerAuthAdvancedBody", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerAuthClientIdHint", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerAuthConnectedCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "cloudflareServiceTablesCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 	)
 }
 
@@ -29168,6 +29266,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ProviderAuthConnectedCount != nil {
 		s.ProviderAuthConnectedCount = t.ProviderAuthConnectedCount
+	}
+	if t.CloudflareServiceTablesCount != nil {
+		s.CloudflareServiceTablesCount = t.CloudflareServiceTablesCount
 	}
 	next[lang] = s
 	supplied.Store(&next)
@@ -109164,6 +109265,262 @@ func (msgs Messages) ProviderAuthConnectedCount(count int) string {
 			return i18n.FormatNumber("ja", float64(count)) + " 件接続済み"
 		case "zh-Hans":
 			return "已连接 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 项"
+		}
+	}
+}
+
+// CloudflareServiceConnectedBody says "Your Cloudflare sign-in stays encrypted on your computer. Agents can inspect your sites and run actions without ever seeing your credentials."
+// in the language the app shows under cx.
+func CloudflareServiceConnectedBody(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceConnectedBody)
+}
+
+// CloudflareServiceConnectedBody is the package's CloudflareServiceConnectedBody in the language of msgs.
+func (msgs Messages) CloudflareServiceConnectedBody() string {
+	return msgs.text(textCloudflareServiceConnectedBody)
+}
+
+// CloudflareServiceRefresh says "Refresh"
+// in the language the app shows under cx.
+func CloudflareServiceRefresh(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceRefresh)
+}
+
+// CloudflareServiceRefresh is the package's CloudflareServiceRefresh in the language of msgs.
+func (msgs Messages) CloudflareServiceRefresh() string {
+	return msgs.text(textCloudflareServiceRefresh)
+}
+
+// CloudflareServiceReconnect says "Reconnect"
+// in the language the app shows under cx.
+func CloudflareServiceReconnect(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceReconnect)
+}
+
+// CloudflareServiceReconnect is the package's CloudflareServiceReconnect in the language of msgs.
+func (msgs Messages) CloudflareServiceReconnect() string {
+	return msgs.text(textCloudflareServiceReconnect)
+}
+
+// CloudflareServiceAccountSection says "Account"
+// in the language the app shows under cx.
+func CloudflareServiceAccountSection(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceAccountSection)
+}
+
+// CloudflareServiceAccountSection is the package's CloudflareServiceAccountSection in the language of msgs.
+func (msgs Messages) CloudflareServiceAccountSection() string {
+	return msgs.text(textCloudflareServiceAccountSection)
+}
+
+// CloudflareServiceAgentsSection says "What agents can do"
+// in the language the app shows under cx.
+func CloudflareServiceAgentsSection(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceAgentsSection)
+}
+
+// CloudflareServiceAgentsSection is the package's CloudflareServiceAgentsSection in the language of msgs.
+func (msgs Messages) CloudflareServiceAgentsSection() string {
+	return msgs.text(textCloudflareServiceAgentsSection)
+}
+
+// CloudflareServiceAgentsSubtitle says "Tap any action to start an agent task using your connected Cloudflare account."
+// in the language the app shows under cx.
+func CloudflareServiceAgentsSubtitle(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceAgentsSubtitle)
+}
+
+// CloudflareServiceAgentsSubtitle is the package's CloudflareServiceAgentsSubtitle in the language of msgs.
+func (msgs Messages) CloudflareServiceAgentsSubtitle() string {
+	return msgs.text(textCloudflareServiceAgentsSubtitle)
+}
+
+// CloudflareServiceAskAgent says "Ask agent"
+// in the language the app shows under cx.
+func CloudflareServiceAskAgent(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceAskAgent)
+}
+
+// CloudflareServiceAskAgent is the package's CloudflareServiceAskAgent in the language of msgs.
+func (msgs Messages) CloudflareServiceAskAgent() string {
+	return msgs.text(textCloudflareServiceAskAgent)
+}
+
+// CloudflareServiceZonesSection says "Domains & DNS"
+// in the language the app shows under cx.
+func CloudflareServiceZonesSection(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceZonesSection)
+}
+
+// CloudflareServiceZonesSection is the package's CloudflareServiceZonesSection in the language of msgs.
+func (msgs Messages) CloudflareServiceZonesSection() string {
+	return msgs.text(textCloudflareServiceZonesSection)
+}
+
+// CloudflareServiceZonesEmpty says "No domains found in this account yet."
+// in the language the app shows under cx.
+func CloudflareServiceZonesEmpty(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceZonesEmpty)
+}
+
+// CloudflareServiceZonesEmpty is the package's CloudflareServiceZonesEmpty in the language of msgs.
+func (msgs Messages) CloudflareServiceZonesEmpty() string {
+	return msgs.text(textCloudflareServiceZonesEmpty)
+}
+
+// CloudflareServiceWorkersSection says "Workers"
+// in the language the app shows under cx.
+func CloudflareServiceWorkersSection(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceWorkersSection)
+}
+
+// CloudflareServiceWorkersSection is the package's CloudflareServiceWorkersSection in the language of msgs.
+func (msgs Messages) CloudflareServiceWorkersSection() string {
+	return msgs.text(textCloudflareServiceWorkersSection)
+}
+
+// CloudflareServiceWorkersEmpty says "No Workers deployed in this account yet."
+// in the language the app shows under cx.
+func CloudflareServiceWorkersEmpty(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceWorkersEmpty)
+}
+
+// CloudflareServiceWorkersEmpty is the package's CloudflareServiceWorkersEmpty in the language of msgs.
+func (msgs Messages) CloudflareServiceWorkersEmpty() string {
+	return msgs.text(textCloudflareServiceWorkersEmpty)
+}
+
+// CloudflareServiceR2Section says "R2 Storage"
+// in the language the app shows under cx.
+func CloudflareServiceR2Section(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceR2Section)
+}
+
+// CloudflareServiceR2Section is the package's CloudflareServiceR2Section in the language of msgs.
+func (msgs Messages) CloudflareServiceR2Section() string {
+	return msgs.text(textCloudflareServiceR2Section)
+}
+
+// CloudflareServiceR2Empty says "No R2 buckets found in this account yet."
+// in the language the app shows under cx.
+func CloudflareServiceR2Empty(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceR2Empty)
+}
+
+// CloudflareServiceR2Empty is the package's CloudflareServiceR2Empty in the language of msgs.
+func (msgs Messages) CloudflareServiceR2Empty() string {
+	return msgs.text(textCloudflareServiceR2Empty)
+}
+
+// CloudflareServiceD1Section says "D1 Databases"
+// in the language the app shows under cx.
+func CloudflareServiceD1Section(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceD1Section)
+}
+
+// CloudflareServiceD1Section is the package's CloudflareServiceD1Section in the language of msgs.
+func (msgs Messages) CloudflareServiceD1Section() string {
+	return msgs.text(textCloudflareServiceD1Section)
+}
+
+// CloudflareServiceD1Empty says "No D1 databases found in this account yet."
+// in the language the app shows under cx.
+func CloudflareServiceD1Empty(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceD1Empty)
+}
+
+// CloudflareServiceD1Empty is the package's CloudflareServiceD1Empty in the language of msgs.
+func (msgs Messages) CloudflareServiceD1Empty() string {
+	return msgs.text(textCloudflareServiceD1Empty)
+}
+
+// CloudflareServiceLoading says "Loading your Cloudflare resources…"
+// in the language the app shows under cx.
+func CloudflareServiceLoading(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceLoading)
+}
+
+// CloudflareServiceLoading is the package's CloudflareServiceLoading in the language of msgs.
+func (msgs Messages) CloudflareServiceLoading() string {
+	return msgs.text(textCloudflareServiceLoading)
+}
+
+// CloudflareServiceStatusActive says "Active"
+// in the language the app shows under cx.
+func CloudflareServiceStatusActive(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceStatusActive)
+}
+
+// CloudflareServiceStatusActive is the package's CloudflareServiceStatusActive in the language of msgs.
+func (msgs Messages) CloudflareServiceStatusActive() string {
+	return msgs.text(textCloudflareServiceStatusActive)
+}
+
+// CloudflareServiceStatusPaused says "Paused"
+// in the language the app shows under cx.
+func CloudflareServiceStatusPaused(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceStatusPaused)
+}
+
+// CloudflareServiceStatusPaused is the package's CloudflareServiceStatusPaused in the language of msgs.
+func (msgs Messages) CloudflareServiceStatusPaused() string {
+	return msgs.text(textCloudflareServiceStatusPaused)
+}
+
+// CloudflareServiceStatusPending says "Pending"
+// in the language the app shows under cx.
+func CloudflareServiceStatusPending(cx *core.Scope) string {
+	return textFor(cx, textCloudflareServiceStatusPending)
+}
+
+// CloudflareServiceStatusPending is the package's CloudflareServiceStatusPending in the language of msgs.
+func (msgs Messages) CloudflareServiceStatusPending() string {
+	return msgs.text(textCloudflareServiceStatusPending)
+}
+
+// CloudflareServiceTablesCount says "{count} tables"
+// in the language the app shows under cx.
+func CloudflareServiceTablesCount(cx *core.Scope, count int) string {
+	return For(cx).CloudflareServiceTablesCount(count)
+}
+
+// CloudflareServiceTablesCount is the package's CloudflareServiceTablesCount in the language of msgs.
+func (msgs Messages) CloudflareServiceTablesCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CloudflareServiceTablesCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "cloudflareServiceTablesCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].CloudflareServiceTablesCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "cloudflareServiceTablesCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].CloudflareServiceTablesCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(i18n.FormatNumber("en", float64(count))) + " tables"
+		case "ja":
+			return i18n.FormatNumber("ja", float64(count)) + " テーブル"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 张表"
 		}
 	}
 }

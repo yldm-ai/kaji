@@ -11213,3 +11213,43 @@ providerAuthOfflineHint:
   message: "请先连接到你的电脑再登录。"
 providerAuthConnectedCount:
   message: "已连接 {count} 项"
+cloudflareServiceConnectedBody:
+  message: "你的 Cloudflare 登录信息加密保存在你的电脑上。智能体可以查看站点并执行操作，而无需接触你的凭证。"
+cloudflareServiceRefresh:
+  message: "刷新"
+cloudflareServiceReconnect:
+  message: "重新连接"
+cloudflareServiceAccountSection:
+  message: "账号"
+cloudflareServiceAgentsSection:
+  message: "智能体可执行的操作"
+cloudflareServiceAgentsSubtitle:
+  message: "轻点任意操作，即可使用已连接的 Cloudflare 账号让智能体协助处理。"
+cloudflareServiceAskAgent:
+  message: "让智能体处理"
+cloudflareServiceZonesSection:
+  message: "域名与 DNS"
+cloudflareServiceZonesEmpty:
+  message: "此账号中暂无域名。"
+cloudflareServiceWorkersSection:
+  message: "Workers"
+cloudflareServiceWorkersEmpty:
+  message: "此账号中暂无已部署的 Workers。"
+cloudflareServiceR2Section:
+  message: "R2 存储"
+cloudflareServiceR2Empty:
+  message: "此账号中暂无 R2 存储桶。"
+cloudflareServiceD1Section:
+  message: "D1 数据库"
+cloudflareServiceD1Empty:
+  message: "此账号中暂无 D1 数据库。"
+cloudflareServiceLoading:
+  message: "正在加载 Cloudflare 资源…"
+cloudflareServiceStatusActive:
+  message: "正常"
+cloudflareServiceStatusPaused:
+  message: "已暂停"
+cloudflareServiceStatusPending:
+  message: "等待生效"
+cloudflareServiceTablesCount:
+  message: "{count} 张表"

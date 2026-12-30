@@ -662,6 +662,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.mcp = mcp.NewServer(st, am, d.git, mcp.ExtendedDeps{
 		Profiles:       d.profiles,
 		Prompts:        d.prompts,
+		Cloudflare:     d.providerAuth,
 		Pictures:       d.pictureService,
 		Reviews:        d.reviews,
 		Workflows:      d.workflows,
