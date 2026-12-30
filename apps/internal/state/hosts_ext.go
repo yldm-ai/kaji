@@ -937,6 +937,7 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 			cancel()
 			s.upgradeHost(host, cl, err)
 			if err == nil {
+				s.setBackgroundClient(host.ID, cl, true)
 				if s.presence != nil {
 					hctx, hcancel := context.WithTimeout(ctx, 5*time.Second)
 					_ = cl.SendClientHeartbeat(hctx, s.presence.backgroundHeartbeat())
@@ -990,7 +991,6 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 			}
 			if lerr == nil {
 				attempt = 0
-				s.setBackgroundClient(host.ID, cl, true)
 				remote := remoteHostFromSaved(host, cl)
 				post(func() {
 					s.setHostWorkspaces(host.ID, host, list)
@@ -1031,8 +1031,8 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 						}
 					}
 				}
-				s.setBackgroundClient(host.ID, cl, false)
 			}
+			s.setBackgroundClient(host.ID, cl, false)
 			_ = cl.Close()
 		}
 		post(func() { s.hostUnreached(host.ID) })

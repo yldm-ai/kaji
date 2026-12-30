@@ -31,7 +31,7 @@ Minimizing and reopening the phone app reliably flashed "Offline", "Connecting",
 - Reopening the phone app after a short or long minimize no longer flashes "Offline", "Connecting", "Reconnecting", or "Updating messages" when the computer is reachable.
 - If the computer actually went offline while the app was minimized, the header and status chrome stay calm for 5 seconds (`silentGrace`), then show "Connecting" until 20 seconds (`regainGrace`), then show "Offline". Actionable errors (revoked pairing, local-network denial) still appear immediately.
 - Tapping an action during the brief `SilentResuming()` window before the socket finishes reconnecting still guards on the live `s.Client()` / `ConnStatus`, so nothing is silently sent into a dead socket.
-- Updates facts in [A new connection is dialed beside the check of the old one](./2026-12-27-dial-beside-the-check-after-sleep.md) (active-host hot-swap via `replaceHost`) and extends [A lost connection is not offline yet](./2026-12-29-a-lost-connection-is-not-offline-yet.md) (`silentGrace` and background timer pause).
+- Updates facts in [A new connection is dialed beside the check of the old one](./2026-12-27-dial-beside-the-check-after-sleep.md) (active-host hot-swap via `replaceHost`) and extends [A lost connection is not offline yet](./2026-12-29-a-lost-connection-is-not-offline-yet.md) (`silentGrace` and background timer pause). Extended to cover online host switches during session navigation in [Phone session navigation keeps connection without offline flash](./2026-12-30-phone-session-navigation-keeps-connection.md).
 
 ## Verification
 

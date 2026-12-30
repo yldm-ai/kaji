@@ -714,22 +714,25 @@ type AppState struct {
 	stopReading    context.CancelFunc // ends what is read aloud
 	micStream      *microphone.Stream
 	micSamples     []int16
-	client         *client.Client
-	clientHostID   string
-	clientHost     HostEntry // the connection configuration used by client; guarded by mu
-	localDaemon    *localdaemon.Handle
-	reconnectSeq   uint64
-	retrySeq       uint64        // the dial whose next try waits for its time, while it equals reconnectSeq
-	dialInBG       bool          // current dial ran while the app was in the background and may be frozen by suspension; guarded by mu
-	inBG           atomic.Bool   // whether the app lifecycle is currently LifecycleBackground
-	resumedWall    atomic.Int64  // wall unix nanos when the app last left LifecycleBackground, for fast reconnect backoff
-	directoryLimit time.Duration // how long the directory and the workspaces may each take to arrive in a refresh
-	refreshRetry   refreshRetry
-	listedFrom     *client.Client // the connection whose first sessions and workspaces are in (UI goroutine)
-	launchMu       sync.Mutex     // held while this computer's daemon starts
-	launched       chan struct{}  // tells WatchHostDaemon that launchLocalDaemon found a daemon
-	launchedURL    string         // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
-	shownDial      uint64         // the dial the connection's status is about (UI goroutine)
+	client          *client.Client
+	clientHostID    string
+	clientHost      HostEntry // the connection configuration used by client; guarded by mu
+	dialingHost     HostEntry // host currently being dialed by dialHost; guarded by mu
+	dialingSeq      uint64    // reconnectSeq of the active dialHost call, 0 when none is in flight; guarded by mu
+	localDaemon     *localdaemon.Handle
+	reconnectSeq    uint64
+	retrySeq        uint64        // the dial whose next try waits for its time, while it equals reconnectSeq
+	dialInBG        bool          // current dial ran while the app was in the background and may be frozen by suspension; guarded by mu
+	inBG            atomic.Bool   // whether the app lifecycle is currently LifecycleBackground
+	resumedWall     atomic.Int64  // wall unix nanos when the app last left LifecycleBackground, for fast reconnect backoff
+	directoryLimit  time.Duration // how long the directory and the workspaces may each take to arrive in a refresh
+	refreshRetry    refreshRetry
+	listedFrom      *client.Client // the connection whose first sessions and workspaces are in (UI goroutine)
+	launchMu        sync.Mutex     // held while this computer's daemon starts
+	launched        chan struct{}  // tells WatchHostDaemon that launchLocalDaemon found a daemon
+	launchedURL     string         // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
+	shownDial       uint64         // the dial the connection's status is about (UI goroutine)
+	switchingOnline bool           // next host switch targets a host currently known online (UI goroutine)
 	regainStop     func() bool    // ends the timer of regaining (UI goroutine)
 	silentStop     func() bool    // ends the timer of silent (UI goroutine)
 	resumedAt      time.Time      // Scope.Now when the app last left LifecycleBackground (UI goroutine)
@@ -1353,6 +1356,8 @@ func (s *AppState) shutdown() {
 	ld := s.localDaemon
 	s.client = nil
 	s.clientHost = HostEntry{}
+	s.dialingHost = HostEntry{}
+	s.dialingSeq = 0
 	s.localDaemon = nil
 	s.mu.Unlock()
 
@@ -1457,10 +1462,18 @@ func (s *AppState) WaitClient(timeout time.Duration) *client.Client {
 	}
 }
 
-// connectionHostsMatch reports whether two entries describe the same connection. Local hosts may have an empty URL before their daemon is resolved, so that field is ignored when either side is empty.
-func connectionHostsMatch(current, requested HostEntry) bool {
-	if current.ID != requested.ID || current.IsLocal != requested.IsLocal || current.Via != requested.Via || current.ServerID != requested.ServerID || current.TunnelPassword != requested.TunnelPassword {
+// connectionHostsMatch reports whether two entries describe the same connection. Local hosts may have an empty URL before their daemon is resolved, so that field is ignored when either side is empty. When one side omits ServerID, it matches only if the non-empty side matches liveServerID.
+func connectionHostsMatch(current, requested HostEntry, liveServerID string) bool {
+	if current.ID != requested.ID || current.IsLocal != requested.IsLocal || current.Via != requested.Via || current.TunnelPassword != requested.TunnelPassword {
 		return false
+	}
+	if current.ServerID != requested.ServerID {
+		if current.ServerID != "" && requested.ServerID != "" {
+			return false
+		}
+		if other := cmp.Or(current.ServerID, requested.ServerID); liveServerID == "" || other != liveServerID {
+			return false
+		}
 	}
 	if current.IsLocal && (current.URL == "" || requested.URL == "") {
 		return true
@@ -1468,19 +1481,35 @@ func connectionHostsMatch(current, requested HostEntry) bool {
 	return hostKey(current) == hostKey(requested)
 }
 
-// canReuseHost reports whether a request can keep the live client instead of starting another dial. It asks the client and not the state on screen, as dials are asked for on goroutines of their own.
+// canReuseHost reports whether a request can keep the live client or in-flight dial instead of starting another dial. It asks the client and not the state on screen, as dials are asked for on goroutines of their own.
 func (s *AppState) canReuseHost(host HostEntry) bool {
 	s.mu.Lock()
 	cl, current, repairing := s.client, s.clientHost, s.repairing
+	dialing, dialingSeq, reconnectSeq, retrySeq := s.dialingHost, s.dialingSeq, s.reconnectSeq, s.retrySeq
+	issued := s.issuedTokens[host.ID]
 	s.mu.Unlock()
-	if cl == nil || !cl.Connected() || repairing != nil {
+	if repairing != nil {
 		return false
 	}
-	if connectionHostsMatch(current, host) {
-		return true
+	norm := func(h HostEntry) HostEntry {
+		if issued != "" && h.ID == host.ID && (h.Token == "" || strings.HasPrefix(h.Token, protocol.InvitationTokenPrefix)) {
+			h.Token = issued
+		}
+		return h
 	}
-	// A session link can describe the same daemon through a different host entry. The live server identity is authoritative in that case.
-	return current.ID != host.ID && host.ServerID != "" && host.ServerID == cl.ServerInfo().ServerID
+	requested := norm(host)
+	if cl != nil && cl.Connected() {
+		liveServerID := cl.ServerInfo().ServerID
+		if connectionHostsMatch(norm(current), requested, liveServerID) {
+			return true
+		}
+		// A session link can describe the same daemon through a different host entry. The live server identity is authoritative in that case.
+		return current.ID != requested.ID && requested.ServerID != "" && requested.ServerID == liveServerID
+	}
+	if dialingSeq != 0 && dialingSeq == reconnectSeq && retrySeq != reconnectSeq {
+		return connectionHostsMatch(norm(dialing), requested, "")
+	}
+	return false
 }
 
 // ConnectHost connects to the given daemon host (over the embedded Tailscale node with Noise NK encryption when it was paired that way) and hydrates initial state, automatically reconnecting with jittered exponential backoff on drop.
@@ -1513,11 +1542,17 @@ func (s *AppState) dialHost(host HostEntry, attempt int, after uint64) {
 	old := s.client
 	s.client = nil
 	s.clientHost = HostEntry{}
+	s.dialingHost = host
+	s.dialingSeq = seq
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
 		if s.reconnectSeq == seq {
 			s.dialInBG = false
+		}
+		if s.dialingSeq == seq {
+			s.dialingHost = HostEntry{}
+			s.dialingSeq = 0
 		}
 		s.mu.Unlock()
 	}()
@@ -1545,12 +1580,16 @@ func (s *AppState) dialHost(host HostEntry, attempt int, after uint64) {
 		if seq < s.shownDial {
 			return
 		}
-		if s.ActiveHostID.GetUntracked() != shown.ID {
+		switching := s.ActiveHostID.GetUntracked() != shown.ID
+		if switching {
 			if _, saved := s.savedHost(shown.ID); saved {
 				// The app is on its own way again.
 				s.entries.host, s.entries.paired = HostEntry{}, ""
 			}
-			s.Scope.Batch(func() {
+		}
+		s.Scope.Batch(func() {
+			if switching {
+				s.switchingOnline = s.isHostKnownOnline(shown)
 				s.ConnHelp.Set("")
 				s.ConnError.Set("")
 				s.RefusedHostID.Set("")
@@ -1563,20 +1602,20 @@ func (s *AppState) dialHost(host HostEntry, attempt int, after uint64) {
 				s.leaveSSHJoin()
 				s.ActiveHostID.Set(shown.ID)
 				s.SyncBackgroundHosts()
-			})
-		}
-		s.PairingOffer.Set(nil)
-		s.PairingLink.Set("")
-		s.dialed.Set(shown)
-		s.shownDial = seq
-		s.connStopped = false
-		if attempt == 0 {
-			s.sshJoinDialing(host.ID)
-		}
-		// While the app keeps trying by itself, a failure stays on screen with its reason until the host answers.
-		if attempt == 0 || s.ConnStatus.GetUntracked() != "error" {
-			s.ConnStatus.Set("connecting")
-		}
+			}
+			s.PairingOffer.Set(nil)
+			s.PairingLink.Set("")
+			s.dialed.Set(shown)
+			s.shownDial = seq
+			s.connStopped = false
+			if attempt == 0 {
+				s.sshJoinDialing(host.ID)
+			}
+			// While the app keeps trying by itself, a failure stays on screen with its reason until the host answers.
+			if attempt == 0 || s.ConnStatus.GetUntracked() != "error" {
+				s.ConnStatus.Set("connecting")
+			}
+		})
 	})
 
 	if host.IsLocal && host.URL == "" {
@@ -1685,6 +1724,9 @@ func (s *AppState) dialHost(host HostEntry, attempt int, after uint64) {
 		s.mu.Unlock()
 		_ = cl.Close()
 		return
+	}
+	if issued := s.issuedTokens[host.ID]; issued != "" {
+		host.Token = issued
 	}
 	s.client = cl
 	s.clientHostID = host.ID
@@ -2023,6 +2065,9 @@ func (s *AppState) replaceHost(host HostEntry, old *client.Client, transport rel
 	s.reconnectSeq++
 	newSeq = s.reconnectSeq
 	swapped = true
+	if issued := s.issuedTokens[host.ID]; issued != "" {
+		host.Token = issued
+	}
 	s.client = cl
 	s.clientHostID = host.ID
 	s.clientHost = host
@@ -4043,6 +4088,8 @@ func (s *AppState) RemoveHost(id string) {
 	s.client = nil
 	s.clientHostID = ""
 	s.clientHost = HostEntry{}
+	s.dialingHost = HostEntry{}
+	s.dialingSeq = 0
 	s.mu.Unlock()
 	s.Scope.Batch(func() {
 		s.swapHostLists("")

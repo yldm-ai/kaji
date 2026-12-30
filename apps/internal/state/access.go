@@ -158,6 +158,12 @@ func (s *AppState) adoptIssuedCredential(host HostEntry, credential string) {
 		}
 		s.issuedTokens[host.ID] = credential
 		host.Token = credential
+		if s.clientHostID == host.ID {
+			s.clientHost.Token = credential
+		}
+		if s.dialingSeq != 0 && s.dialingHost.ID == host.ID {
+			s.dialingHost.Token = credential
+		}
 	}
 	s.mu.Unlock()
 	if credential == "" && !replaces {

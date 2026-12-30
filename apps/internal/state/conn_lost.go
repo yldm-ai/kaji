@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
@@ -127,6 +128,29 @@ func (s *AppState) ShownStatus() string {
 	return status
 }
 
+// isHostKnownOnline reports whether host is currently known reachable from remote or linked host state before switching to it (UI goroutine).
+func (s *AppState) isHostKnownOnline(host HostEntry) bool {
+	remotes := s.RemoteSessions.GetUntracked()
+	if h, ok := remotes[host.ID]; ok && h.Status != RemoteOffline {
+		return true
+	}
+	if host.ServerID != "" {
+		for _, h := range remotes {
+			if h.ServerID == host.ServerID && h.Status != RemoteOffline {
+				return true
+			}
+		}
+	}
+	if host.Transport == protocol.SessionTransportVia {
+		for _, c := range core.Untracked(s.Scope, s.linkedHosts) {
+			if (c.ID == host.ID || host.ServerID != "" && c.ServerID == host.ServerID) && c.Status == "online" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // watchLost keeps LostAt: when the active host's connection dropped, the zero time while it holds or before it first came up. It gives the connection regainGrace to come back after a drop, after the start of the app and after its return from the background.
 func (s *AppState) watchLost(cx *core.Scope) {
 	host, up := "", false
@@ -163,9 +187,16 @@ func (s *AppState) watchLost(cx *core.Scope) {
 		id, status := s.ActiveHostID.Get(), s.ConnStatus.Get()
 		cx.Untrack(func() {
 			if id != host {
-				s.endSilent()
-				if host == "" && status != "connected" {
+				quiet := s.switchingOnline
+				s.switchingOnline = false
+				switch {
+				case quiet && status != "connected":
+					s.startRegain(true)
+				case host == "" && status != "connected":
+					s.endSilent()
 					s.regain()
+				default:
+					s.endRegain()
 				}
 				host, up = id, false
 				s.LostAt.Set(time.Time{})
