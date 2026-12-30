@@ -449,6 +449,11 @@ func (r *RemoteDesktopState) ShowsDevice() bool {
 func (r *RemoteDesktopState) ShowDisplay(id int) {
 	was := r.ShowsDevice()
 	r.SimulatorsPage.Set(false)
+	if id != r.DisplayID.GetUntracked() {
+		// The picture of the display before is not what a click would land on.
+		r.Frame.Set(core.ImageSource{})
+		r.FrameSize.Set(core.Size{})
+	}
 	r.DisplayID.Set(id)
 	if r.ShowsDevice() {
 		r.Fit.Set(false)
@@ -457,6 +462,19 @@ func (r *RemoteDesktopState) ShowDisplay(id int) {
 		r.startTouch()
 	}
 	r.Start()
+}
+
+// shows takes the display that the host streams. A host without a display 0, such as a server with only a phone attached, answers with another one than the view asked for.
+func (r *RemoteDesktopState) shows(d protocol.RemoteDisplay) {
+	if d.ID == r.DisplayID.GetUntracked() {
+		return
+	}
+	was := r.ShowsDevice()
+	r.DisplayID.Set(d.ID)
+	if r.ShowsDevice() != was {
+		r.Fit.Set(false)
+		r.startTouch()
+	}
 }
 
 // startTouch takes the mode a finger starts in: it drags on a device, as it does on the device itself, and is on a computer what the user last chose of a trackpad and a touch screen.
@@ -571,6 +589,7 @@ func (r *RemoteDesktopState) startFrames(cl *client.Client) {
 				return
 			}
 			r.stream = stream
+			r.shows(stream.Info.Display)
 			r.Phase.Set(RemoteDesktopLive)
 		})
 		go r.sendInputs(ctx, stream, inputs)
