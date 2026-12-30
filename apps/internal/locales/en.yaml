@@ -3465,6 +3465,12 @@ gitIssuesEmpty:
   message: No open issues loaded (requires gh, glab, or tea signed in to this repository's forge)
 gitIssueStartWorktree:
   message: Start Worktree
+gitIssueInProgress:
+  message: In Progress
+  description: "On an issue in the issue list for which a workspace exists already. Pressing it opens that workspace."
+gitIssueStartAnother:
+  message: Start Another
+  description: "Starts one more worktree for an issue that a workspace works on already. Stands where Start Worktree stands otherwise."
 gitIssueToBoard:
   message: Add to Board
 gitIssueOnBoard:
@@ -3708,6 +3714,9 @@ activityTesting:
 activityBuilding:
   message: "Compiling"
   description: "Status of a session that compiles or bundles. Shown in the narrow workspace list, so keep it short."
+activityQuiet:
+  message: "Gone quiet"
+  description: "Status of a session whose running turn has given no sign of life for a while and may be stuck. Shown in the narrow workspace list, so keep it short."
 activityReading:
   message: "Reading"
   description: "Status of a session that reads or searches files or pages. Shown in the narrow workspace list, so keep it short."

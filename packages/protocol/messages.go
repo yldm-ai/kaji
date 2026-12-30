@@ -274,6 +274,8 @@ type CreateWorkspaceRequest struct {
 	OpenRepos bool `json:"-"`
 	// Issue starts the workspace from a forge or tracker issue: the daemon renders the repository's issue prompt (the git-ignored .kaji/issue-prompt override, else worktree.issuePrompt, else the default) into an empty InitialPrompt and derives an empty BranchName and Title from the issue.
 	Issue *ForgeIssue `json:"issue,omitempty"`
+	// FromIssue only names the issue the work is about, for Workspace.Issue. The daemon sets it from Issue, and passes it on to the host it places the work on, which gets the finished prompt.
+	FromIssue *BoardCardIssue `json:"fromIssue,omitempty"`
 	// Placement lets the daemon create the workspace on the least loaded host instead of its own; nil creates it here. CreateWorkspaceResponse.Host names the host when it is another one.
 	Placement *PlacementRequest `json:"placement,omitempty"`
 	// Reservation is the HostReserveResponse.ID this workspace uses up.
@@ -484,6 +486,8 @@ type WaitForFinishResponse struct {
 	TimedOut    bool            `json:"timedOut,omitempty"`
 	// Canceled is set when the turn was stopped before it finished; LastMessage is then what it said until then.
 	Canceled bool `json:"canceled,omitempty"`
+	// TurnID is the turn that ended, so that a host which follows the session tells one end from the next; empty when the wait timed out and from daemons that do not say.
+	TurnID string `json:"turnId,omitempty"`
 	// Withdrawn is set when the message named by QueuedMessageID was taken out of the queue without being run.
 	Withdrawn bool `json:"withdrawn,omitempty"`
 	// SwarmMessages answer SwarmHeard.

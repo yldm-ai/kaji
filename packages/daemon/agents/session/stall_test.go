@@ -323,8 +323,8 @@ func TestTurnStallLimitAndOverride(t *testing.T) {
 				return
 			}
 			requireStillRunning(t, mgr, ag.ID)
-			if _, ok := mgr.LastProgressAt(ag.ID); ok {
-				t.Fatal("LastProgressAt reports a watchdog for an unwatched turn")
+			if _, ok := mgr.LastProgressAt(ag.ID); !ok {
+				t.Fatal("LastProgressAt does not know a turn without a limit")
 			}
 			if err := mgr.Abort(ag.ID); err != nil {
 				t.Fatal(err)

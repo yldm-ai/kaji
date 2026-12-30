@@ -3401,6 +3401,8 @@ const (
 	textGitIssuesTitle
 	textGitIssuesEmpty
 	textGitIssueStartWorktree
+	textGitIssueInProgress
+	textGitIssueStartAnother
 	textGitIssueToBoard
 	textGitIssueOnBoard
 	textGitChecksSendSession
@@ -3502,6 +3504,7 @@ const (
 	textActivityWriting
 	textActivityTesting
 	textActivityBuilding
+	textActivityQuiet
 	textActivityReading
 	textActivityCommand
 	textActivityWaiting
@@ -8251,6 +8254,8 @@ var keyOfText = [numTexts]string{
 	"gitIssuesTitle",
 	"gitIssuesEmpty",
 	"gitIssueStartWorktree",
+	"gitIssueInProgress",
+	"gitIssueStartAnother",
 	"gitIssueToBoard",
 	"gitIssueOnBoard",
 	"gitChecksSendSession",
@@ -8352,6 +8357,7 @@ var keyOfText = [numTexts]string{
 	"activityWriting",
 	"activityTesting",
 	"activityBuilding",
+	"activityQuiet",
 	"activityReading",
 	"activityCommand",
 	"activityWaiting",
@@ -13099,6 +13105,8 @@ Connection lost
 Issues
 No open issues loaded (requires gh, glab, or tea signed in to this repository's forge)
 Start Worktree
+In Progress
+Start Another
 Add to Board
 On the Board
 Send Failing Checks to Session
@@ -13200,6 +13208,7 @@ Working
 Writing code
 Running tests
 Compiling
+Gone quiet
 Reading
 Running command
 Waiting
@@ -17947,6 +17956,8 @@ GitHub トークンを追加しました
 Issue
 Issue が読み込まれていません（リポジトリのホストにログイン済みの gh、glab、tea のいずれかが必要です）
 Worktree 作成
+作業中
+もう 1 つ作成
 ボードに追加
 ボードにあり
 失敗チェックをセッションに送信
@@ -18048,6 +18059,7 @@ Codex を実行するシェルで KAJI_MCP_TOKEN をエクスポートしたま�
 コードを編集中
 テストを実行中
 コンパイル中
+反応なし
 読み取り中
 コマンドを実行中
 待機中
@@ -22795,6 +22807,8 @@ GitHub 令牌
 Issues
 暂无已加载的 Issue（需要已登录该仓库所在平台的 gh、glab 或 tea）
 创建 Worktree
+进行中
+再开一个
 加入看板
 已在看板
 将失败检查交给会话修复
@@ -22896,6 +22910,7 @@ Codex CLI
 正在写代码
 正在跑测试
 正在编译
+没有动静
 正在阅读
 正在执行命令
 等待中
@@ -52857,6 +52872,24 @@ func GitIssueStartWorktree(cx *core.Scope) string { return textFor(cx, textGitIs
 // GitIssueStartWorktree is the package's GitIssueStartWorktree in the language of msgs.
 func (msgs Messages) GitIssueStartWorktree() string { return msgs.text(textGitIssueStartWorktree) }
 
+// GitIssueInProgress says "In Progress"
+// in the language the app shows under cx.
+//
+// On an issue in the issue list for which a workspace exists already. Pressing it opens that workspace.
+func GitIssueInProgress(cx *core.Scope) string { return textFor(cx, textGitIssueInProgress) }
+
+// GitIssueInProgress is the package's GitIssueInProgress in the language of msgs.
+func (msgs Messages) GitIssueInProgress() string { return msgs.text(textGitIssueInProgress) }
+
+// GitIssueStartAnother says "Start Another"
+// in the language the app shows under cx.
+//
+// Starts one more worktree for an issue that a workspace works on already. Stands where Start Worktree stands otherwise.
+func GitIssueStartAnother(cx *core.Scope) string { return textFor(cx, textGitIssueStartAnother) }
+
+// GitIssueStartAnother is the package's GitIssueStartAnother in the language of msgs.
+func (msgs Messages) GitIssueStartAnother() string { return msgs.text(textGitIssueStartAnother) }
+
 // GitIssueToBoard says "Add to Board"
 // in the language the app shows under cx.
 func GitIssueToBoard(cx *core.Scope) string { return textFor(cx, textGitIssueToBoard) }
@@ -54117,6 +54150,15 @@ func ActivityBuilding(cx *core.Scope) string { return textFor(cx, textActivityBu
 
 // ActivityBuilding is the package's ActivityBuilding in the language of msgs.
 func (msgs Messages) ActivityBuilding() string { return msgs.text(textActivityBuilding) }
+
+// ActivityQuiet says "Gone quiet"
+// in the language the app shows under cx.
+//
+// Status of a session whose running turn has given no sign of life for a while and may be stuck. Shown in the narrow workspace list, so keep it short.
+func ActivityQuiet(cx *core.Scope) string { return textFor(cx, textActivityQuiet) }
+
+// ActivityQuiet is the package's ActivityQuiet in the language of msgs.
+func (msgs Messages) ActivityQuiet() string { return msgs.text(textActivityQuiet) }
 
 // ActivityReading says "Reading"
 // in the language the app shows under cx.

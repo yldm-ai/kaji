@@ -17,6 +17,7 @@ func (d *Daemon) applyIssuePrompt(ctx context.Context, req protocol.CreateWorksp
 		return req
 	}
 	issue := *req.Issue
+	req.FromIssue = new(protocol.BoardCardIssueOf(issue))
 	if strings.TrimSpace(req.InitialPrompt) == "" {
 		req.InitialPrompt = worktree.RenderIssuePrompt(d.issuePromptTemplate(ctx, d.workspaceRequestDir(req)), issue)
 	}
@@ -28,6 +29,15 @@ func (d *Daemon) applyIssuePrompt(ctx context.Context, req protocol.CreateWorksp
 		req.TitleSource = protocol.TitleSourceAuto
 	}
 	return req
+}
+
+// issueOf is the issue that a workspace was started from, nil for none.
+func (d *Daemon) issueOf(workspaceID string) *protocol.BoardCardIssue {
+	ws, ok, err := d.store.GetWorkspace(workspaceID)
+	if err != nil || !ok {
+		return nil
+	}
+	return ws.Issue
 }
 
 // workspaceRequestDir is the checkout a workspace request starts from: its cwd, else its project's path.

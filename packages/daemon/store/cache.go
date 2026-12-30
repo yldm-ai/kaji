@@ -1027,6 +1027,9 @@ func cloneSessionSnapshot(a protocol.SessionSnapshot) protocol.SessionSnapshot {
 	if a.TurnStartedAt != nil {
 		a.TurnStartedAt = cloneTimePtr(a.TurnStartedAt)
 	}
+	if a.QuietSince != nil {
+		a.QuietSince = cloneTimePtr(a.QuietSince)
+	}
 	if a.WaitingOn != nil {
 		cp := *a.WaitingOn
 		if cp.SessionIDs != nil {
@@ -1165,6 +1168,10 @@ func cloneWorkspace(w protocol.Workspace) protocol.Workspace {
 	if w.UntrustedSource != nil {
 		cp := *w.UntrustedSource
 		w.UntrustedSource = &cp
+	}
+	if w.Issue != nil {
+		cp := *w.Issue
+		w.Issue = &cp
 	}
 	if w.ArenaCheck != nil {
 		cp := *w.ArenaCheck

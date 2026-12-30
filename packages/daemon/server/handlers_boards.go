@@ -227,6 +227,7 @@ func (o boardOps) StartWorkspace(ctx context.Context, b protocol.Board, c protoc
 		Title:          c.Title,
 		CreateWorktree: proj.IsGitRepo,
 		BaseBranch:     b.BaseBranch,
+		FromIssue:      c.Issue,
 	}, c.WorkspaceID)
 	if err != nil {
 		return err

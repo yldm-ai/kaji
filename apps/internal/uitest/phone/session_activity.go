@@ -20,4 +20,8 @@ func MobileSessionActivity(t *testing.T) {
 	app.Screenshot("session-activity/phone")
 	fixture.SetActivities(app, st, time.Now, map[string]protocol.ActivityKind{"search": ""})
 	app.WaitFor("id:ws-row-search >> text:Working", 3*time.Second)
+	// One that nothing comes from any more does not look like one that works.
+	fixture.SetActivities(app, st, time.Now, map[string]protocol.ActivityKind{"search": protocol.ActivityQuiet})
+	app.WaitFor("id:ws-row-search >> text:Gone quiet", 3*time.Second)
+	app.Screenshot("session-activity/phone-quiet")
 }

@@ -238,7 +238,7 @@ func (m *Manager) stopStarted(sessionID, root, operation string, seen map[string
 	}
 	var with []string
 	for _, sub := range m.FinishSubscriptions(sessionID) {
-		if r := sub.Remote; r != nil && !sub.Done && !m.isSwarm(sub.GroupID) && operation == "" {
+		if r := sub.Remote; r != nil && !sub.Done && !m.isSwarm(sub.GroupID) && operation == "" && !m.elsewhere.has(sub.ChildSessionID) {
 			with = append(with, sub.ChildSessionID)
 			m.dropSubscription(sub.ID)
 			if hosts := m.remoteSessions(); hosts != nil {
@@ -260,6 +260,8 @@ func (m *Manager) stopStarted(sessionID, root, operation string, seen map[string
 		if !m.endedElsewhere(sub) {
 			with = append(with, sub.Ref())
 		}
+		// As with one of this host, it hears nothing of its own stop.
+		m.unfollowElsewhere(sub.LeadSessionID, sub.Ref())
 		m.stopElsewhere(sub, root)
 	}
 	for _, id := range m.startedBy(sessionID, operation) {

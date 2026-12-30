@@ -34,6 +34,18 @@ func TestStateLabel(t *testing.T) {
 	}
 }
 
+func TestActivityLabelOfAQuietSession(t *testing.T) {
+	since := time.Now().Add(-12*time.Minute - 20*time.Second)
+	a := protocol.SessionSnapshot{Status: protocol.SessionStatusRunning, Activity: protocol.ActivityTesting}
+	if got := activityLabel(a); got != "running tests" {
+		t.Errorf("at work: %q", got)
+	}
+	a.QuietSince = &since
+	if got := activityLabel(a); got != "quiet for 12m0s" {
+		t.Errorf("quiet: %q", got)
+	}
+}
+
 // What may need someone comes first and what is over last, whatever is newest.
 func TestFilterSessionsSortsByState(t *testing.T) {
 	now := time.Now()

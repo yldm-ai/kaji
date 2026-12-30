@@ -63,8 +63,33 @@ func (s *issueStart) apply(ctx context.Context, cl *client.Client, req *protocol
 		return err
 	}
 	req.InitialSession = &protocol.SessionConfig{Provider: p.Provider, Model: model}
-	req.Issue, err = s.issue.Read(ctx, cl, dir)
-	return err
+	if req.Issue, err = s.issue.Read(ctx, cl, dir); err != nil {
+		return err
+	}
+	return s.tellStarted(ctx, cl, *req.Issue)
+}
+
+// tellStarted says which workspace works on the issue already. It does not keep another one from being started, since a second try can be what the user wants.
+func (s *issueStart) tellStarted(ctx context.Context, cl *client.Client, issue protocol.ForgeIssue) error {
+	list, err := cl.ListWorkspaces(ctx, false)
+	if err != nil {
+		return err
+	}
+	ws, ok := protocol.WorkspaceOfIssue(list, issue)
+	if !ok {
+		return nil
+	}
+	who := ""
+	if sessions, err := cl.ListSessions(ctx, ws.ID, false); err == nil {
+		for _, a := range sessions {
+			if a.ParentSessionID == "" {
+				who = " with session " + a.ID
+				break
+			}
+		}
+	}
+	fmt.Fprintf(os.Stderr, "Issue %s already has workspace %s%s (%s); this starts another one\n", s.issue.Ref, ws.ID, who, ws.Title)
+	return nil
 }
 
 // report says which session took the issue, beside the workspace the command prints.

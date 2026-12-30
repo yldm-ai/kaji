@@ -62,6 +62,10 @@ func TestStartWorkspaceFromIssueUsesRepoIssuePrompt(t *testing.T) {
 	if ws.Branch != "issue-12" || ws.Title != "#12 Checkout crashes on empty cart" {
 		t.Fatalf("workspace branch %q title %q", ws.Branch, ws.Title)
 	}
+	// The workspace remembers the issue.
+	if list, err := cl.ListWorkspaces(ctx, false); err != nil || len(list) != 1 || list[0].Issue == nil || *list[0].Issue != protocol.BoardCardIssueOf(issue) {
+		t.Fatalf("workspaces %+v, %v", list, err)
+	}
 
 	// 2. worktree.issuePrompt in kaji.yaml replaces it.
 	writeTestFile(t, filepath.Join(repo, "kaji.yaml"), "worktree:\n  issuePrompt: |\n    Fix {{ref}} ({{url}}) with a failing test first.\n    {{title}}\n")

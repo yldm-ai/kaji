@@ -189,6 +189,7 @@ func EqualWorkspace(a, b protocol.Workspace) bool {
 		a.CreatedBy == b.CreatedBy &&
 		a.CreatorSessionID == b.CreatorSessionID &&
 		a.BoardCardID == b.BoardCardID &&
+		equalCardIssuePtr(a.Issue, b.Issue) &&
 		a.Muted == b.Muted &&
 		EqualTimePtr(a.MutedUntil, b.MutedUntil) &&
 		a.Color == b.Color &&
@@ -458,6 +459,15 @@ func equalSessionFinishPtr(a, b *protocol.SessionFinish) bool {
 		a.Restored == b.Restored
 }
 
+func equalCardIssuePtr(a, b *protocol.BoardCardIssue) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return EqualTimePtr(a.ClosingSince, b.ClosingSince) &&
+		a.Provider == b.Provider && a.Identifier == b.Identifier && a.Number == b.Number && a.URL == b.URL &&
+		a.State == b.State && a.Closing == b.Closing
+}
+
 func EqualWorkspacePtr(a, b *protocol.Workspace) bool {
 	if a == b {
 		return true
@@ -512,6 +522,7 @@ func EqualSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		EqualTime(a.CreatedAt, b.CreatedAt) &&
 		EqualTime(a.UpdatedAt, b.UpdatedAt) &&
 		EqualTimePtr(a.TurnStartedAt, b.TurnStartedAt) &&
+		EqualTimePtr(a.QuietSince, b.QuietSince) &&
 		a.Activity == b.Activity &&
 		slices.EqualFunc(a.BackgroundWork, b.BackgroundWork, EqualBackgroundWorkItem) &&
 		slices.EqualFunc(a.ProviderSubagents, b.ProviderSubagents, EqualProviderSubagent) &&

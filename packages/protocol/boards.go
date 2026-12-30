@@ -235,6 +235,29 @@ func (i BoardCardIssue) Same(o BoardCardIssue) bool {
 	return i.Provider == o.Provider && strings.EqualFold(i.Ref(), o.Ref())
 }
 
+// Name is i without what a board knows about the issue's state.
+func (i BoardCardIssue) Name() BoardCardIssue {
+	return BoardCardIssue{Provider: i.Provider, Identifier: i.Identifier, Number: i.Number, URL: i.URL}
+}
+
+// WorkspaceOfIssue returns the workspace among list that was started from issue and is not archived, the latest of several.
+func WorkspaceOfIssue(list []Workspace, issue ForgeIssue) (Workspace, bool) {
+	ref, at := BoardCardIssueOf(issue), -1
+	for i := range list {
+		w := &list[i]
+		if w.Archived || w.Issue == nil || !w.Issue.Same(ref) {
+			continue
+		}
+		if at < 0 || w.CreatedAt.After(list[at].CreatedAt) {
+			at = i
+		}
+	}
+	if at < 0 {
+		return Workspace{}, false
+	}
+	return list[at], true
+}
+
 // Started reports whether the card has its session, or is getting one.
 func (c BoardCard) Started() bool { return c.StartedAt != nil }
 

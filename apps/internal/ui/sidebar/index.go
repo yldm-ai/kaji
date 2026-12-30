@@ -109,6 +109,8 @@ func sessionActivityPtr(a *protocol.SessionSnapshot) protocol.ActivityKind {
 		return protocol.ActivityIdle
 	case sessionNeedsInputPtr(a), a.WaitingOn != nil, a.UsageLimit.WaitingForReset() && a.Status == protocol.SessionStatusError:
 		return protocol.ActivityWaiting
+	case (a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing) && a.QuietSince != nil:
+		return protocol.ActivityQuiet
 	case a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing:
 		switch a.Activity {
 		case protocol.ActivityTesting, protocol.ActivityBuilding, protocol.ActivityWriting, protocol.ActivityWaiting,

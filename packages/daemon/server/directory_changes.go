@@ -238,8 +238,8 @@ func (sh *structHasher) writeStringMap(m map[string]string, omitempty bool) {
 // hashing automatically falls back to reflection until the typed hasher is updated.
 var (
 	projectTypedFast   = reflect.TypeOf(protocol.Project{}).NumField() == 19
-	workspaceTypedFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 45
-	sessionTypedFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 62 &&
+	workspaceTypedFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 46
+	sessionTypedFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 63 &&
 		reflect.TypeOf(protocol.SessionProgress{}).NumField() == 11 &&
 		reflect.TypeOf(protocol.SessionRecheck{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.SessionNeed{}).NumField() == 4 &&
@@ -369,6 +369,12 @@ func (sh *structHasher) hashWorkspace(w *protocol.Workspace) valueFingerprint {
 	sh.writeString(string(w.CreatedBy))
 	sh.writeString(w.CreatorSessionID)
 	sh.writeString(w.BoardCardID)
+	if w.Issue == nil {
+		sh.writeByte(0)
+	} else {
+		sh.writeByte(1)
+		sh.hashValue(reflect.ValueOf(w.Issue).Elem(), false)
+	}
 	sh.writeBool(w.Muted)
 	sh.writeTimePtr(w.MutedUntil)
 	sh.writeString(w.Color)
@@ -463,6 +469,7 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 	sh.writeTime(a.CreatedAt)
 	sh.writeTime(a.UpdatedAt)
 	sh.writeTimePtr(a.TurnStartedAt)
+	sh.writeTimePtr(a.QuietSince)
 	sh.writeString(string(a.Activity))
 	if len(a.BackgroundWork) == 0 {
 		sh.writeByte(0)

@@ -54,6 +54,7 @@ func TestKajiPhoneBotCall(t *testing.T) { chat.PhoneBotCall(t) }
 
 func TestKajiDiffFileOrdering(t *testing.T)    { gitops.DiffFileOrdering(t) }
 func TestKajiIssueCards(t *testing.T)          { gitops.IssueCards(t) }
+func TestKajiIssueWork(t *testing.T)           { gitops.IssueWork(t) }
 func TestKajiBoardProject(t *testing.T)        { gitops.BoardProject(t) }
 func TestKajiBoardIssues(t *testing.T)         { gitops.BoardIssues(t) }
 func TestKajiBoardSettings(t *testing.T)       { gitops.BoardSettings(t) }

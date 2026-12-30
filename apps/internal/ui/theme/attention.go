@@ -95,6 +95,8 @@ func ActivityLabel(cx *core.Scope, k protocol.ActivityKind) string {
 		return locales.ActivityCommand(cx)
 	case protocol.ActivityWaiting:
 		return locales.ActivityWaiting(cx)
+	case protocol.ActivityQuiet:
+		return locales.ActivityQuiet(cx)
 	}
 	return ""
 }

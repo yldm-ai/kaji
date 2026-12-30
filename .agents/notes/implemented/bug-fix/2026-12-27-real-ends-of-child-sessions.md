@@ -22,7 +22,7 @@ Status: implemented
 ## Consequences
 
 - A swarm waits for a worker at its limit. The queue goes on without it, since its place is free.
-- Children on other computers are not covered: their end is read from the other daemon.
+- Children on other computers follow the same rule since [their end is reported](../feature/2026-12-30-signals-of-remote-quiet-and-issue-work.md).
 
 ## Verification
 
