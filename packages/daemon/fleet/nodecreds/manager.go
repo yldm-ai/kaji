@@ -29,7 +29,9 @@ const (
 	settle = time.Second
 	// checkInterval is how often a node is asked what it lacks.
 	checkInterval = 10 * time.Minute
-	issueTimeout  = 2 * time.Minute
+	// againAfter makes a node that could not be reached due in the next round.
+	againAfter   = roundInterval / 2
+	issueTimeout = 2 * time.Minute
 	// nodeTimeout covers a node that installs its agents.
 	nodeTimeout  = 12 * time.Minute
 	clearTimeout = 10 * time.Second
@@ -52,11 +54,14 @@ type Tokens interface {
 	Revoke(ctx context.Context, name string) error
 }
 
+// ErrUnreachable is the error of a Call that got no answer because the link was down or ended.
+var ErrUnreachable = errors.New("the node could not be reached")
+
 // Hosts are the connected hosts of the daemon.
 type Hosts interface {
 	// List returns them with the state of their links.
 	List() ([]protocol.ConnectedHost, error)
-	// Supports reports whether the daemon there takes credentials.
+	// Supports reports whether the daemon there takes credentials. While the link is down that is unknown, which is no refusal: a Call then says what is wrong.
 	Supports(id string) bool
 	Call(ctx context.Context, id, msgType string, req, out any) error
 }
@@ -120,6 +125,8 @@ type nodeState struct {
 	busy  sync.Mutex
 	next  time.Time
 	state protocol.NodeCredentialState
+	// unreached is whether the last provide got no answer from the node. Only the holder of busy uses it.
+	unreached bool
 }
 
 func NewManager(o Options) *Manager {
@@ -228,8 +235,12 @@ func (m *Manager) round() {
 				if err := m.provide(m.ctx, n, h, ""); err != nil && m.ctx.Err() == nil {
 					m.o.Logger.Warn("a node lacks credentials", "host", h.Name, "error", err)
 				}
+				wait := checkInterval
+				if n.unreached {
+					wait = againAfter
+				}
 				m.mu.Lock()
-				n.next = time.Now().Add(checkInterval)
+				n.next = time.Now().Add(wait)
 				m.mu.Unlock()
 			})
 		}
@@ -486,6 +497,7 @@ var (
 // provide gives a node what it lacks, and access to one more repository. The caller holds n.busy.
 func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.ConnectedHost, repo string) (err error) {
 	key := nodeKey(h)
+	n.unreached = false
 	st := protocol.NodeCredentialState{Node: key, Name: h.Name}
 	var problems []error
 	lacks := func(what string, err error) {
@@ -532,7 +544,9 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 	call := func(msgType string, req, out any) error {
 		ctx, cancel := context.WithTimeout(ctx, nodeTimeout)
 		defer cancel()
-		return m.o.Hosts.Call(ctx, h.ID, msgType, req, out)
+		err := m.o.Hosts.Call(ctx, h.ID, msgType, req, out)
+		n.unreached = errors.Is(err, ErrUnreachable)
+		return err
 	}
 	var have protocol.NodePrepareResponse
 	if err := call(protocol.MsgNodeCredentialsPrepareReq, req, &have); err != nil {
