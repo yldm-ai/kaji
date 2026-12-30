@@ -159,6 +159,7 @@ func TestFlowDelivery(t *testing.T) {
 	app.Screenshot("flow/delivery")
 	app.Press("id:flow-open-" + pending.ID)
 	app.WaitFor("id:attention-slot >> id:perm-allow-once", wait)
+	app.Advance(state.CardGuard)
 	app.Press("id:perm-allow-once")
 	app.WaitForGone("id:permission-card", wait)
 	app.Press("id:flow-back")
