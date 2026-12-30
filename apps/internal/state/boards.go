@@ -1006,3 +1006,10 @@ func (s *AppState) SetWorkspaceBoardStatus(workspaceID string, status protocol.W
 		s.Scope.Post(func() { s.upsertWorkspace(ws) })
 	}()
 }
+
+func (b *BoardsState) EditPublication(card protocol.BoardCard, next *protocol.BoardPublication, done func(bool)) {
+	b.ask(10*time.Second, func(ctx context.Context, cl *client.Client) error {
+		_, err := cl.EditPublication(ctx, card, next)
+		return err
+	}, done)
+}

@@ -616,3 +616,42 @@ func TestAutoRunLeavesTheBoardOfARemovedProject(t *testing.T) {
 		t.Fatalf("card: %v %+v", err, got)
 	}
 }
+
+func TestCardPublication(t *testing.T) {
+	d, _, board := newTestDispatcher(t)
+	card, err := d.UpsertCard(protocol.BoardCard{BoardID: board.ID, Title: "Campaign", Prompt: "Prepare a post"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := protocol.BoardPublication{Channel: "News", PlannedAt: "2027-01-02T01:00:00Z"}
+	edit := protocol.BoardPublicationEdit{Next: &plan}
+	if _, err = d.EditPublication("another", card.ID, edit); err == nil {
+		t.Fatal("wrote to another board")
+	}
+	saved, err := d.EditPublication(board.ID, card.ID, edit)
+	if err != nil || saved.Publication == nil || *saved.Publication != plan || saved.Status != card.Status || saved.Prompt != card.Prompt {
+		t.Fatalf("scheduled %+v, %v", saved, err)
+	}
+	card.Title = "New campaign"
+	saved, err = d.UpsertCard(card)
+	if err != nil || saved.Publication == nil || *saved.Publication != plan {
+		t.Fatal("an older client's title edit lost the plan")
+	}
+	post := plan
+	post.LiveURL = "https://example.org/post"
+	post.Views = "0"
+	edit = protocol.BoardPublicationEdit{Previous: &plan, Next: &post}
+	if _, err = d.EditPublication(board.ID, card.ID, edit); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = d.EditPublication(board.ID, card.ID, protocol.BoardPublicationEdit{Previous: &plan}); err == nil {
+		t.Fatal("stale deletion")
+	}
+	if _, err = d.EditPublication(board.ID, card.ID, protocol.BoardPublicationEdit{Previous: &post}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := d.Card(card.ID)
+	if err != nil || got.Publication != nil || got.Title != card.Title {
+		t.Fatalf("clear damaged the card: %+v %v", got, err)
+	}
+}

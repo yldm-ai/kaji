@@ -139,3 +139,10 @@ func (c *Client) AddBoardCardToProject(ctx context.Context, cardID string) (prot
 	err := c.Call(ctx, protocol.MsgBoardProjectAddReq, protocol.BoardProjectAddRequest{CardID: cardID}, &out)
 	return out, err
 }
+
+func (c *Client) EditPublication(ctx context.Context, card protocol.BoardCard, next *protocol.BoardPublication) (protocol.BoardCard, error) {
+	var out protocol.BoardCard
+	req := protocol.BoardCardUpsertRequest{Card: protocol.BoardCard{ID: card.ID, BoardID: card.BoardID}, Publication: &protocol.BoardPublicationEdit{Previous: card.Publication, Next: next}}
+	err := c.Call(ctx, protocol.MsgBoardCardUpsertReq, req, &out)
+	return out, err
+}

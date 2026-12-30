@@ -55,7 +55,9 @@ func (d *Daemon) handleBoardsRPC(ctx context.Context, client *wsClient, sm proto
 		respType = protocol.MsgBoardCardUpsertResp
 		var req protocol.BoardCardUpsertRequest
 		if err = unmarshalWireJSON(sm.Data, &req); err == nil {
-			if req.Issue != nil {
+			if req.Publication != nil {
+				out, err = d.boards.EditPublication(req.Card.BoardID, req.Card.ID, *req.Publication)
+			} else if req.Issue != nil {
 				out, err = d.boards.AddIssueCard(ctx, req.Card, *req.Issue)
 			} else {
 				out, err = d.boards.UpsertCard(req.Card)
