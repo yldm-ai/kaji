@@ -111,9 +111,9 @@ func StripBotInternalContext(text string) string {
 			s = strings.TrimSpace(s[idx+len("\n## Request\n"):])
 		}
 	}
-	// The daemon puts these blocks before the owner's words, either one or both.
-	for range 2 {
-		for _, tag := range [][2]string{{"[Primary Bot Live Directory]", "[/Primary Bot Live Directory]"}, {"[Kaji work records:", "\n[/Kaji work records]"}} {
+	// The daemon puts these blocks before the owner's words, any of them. The excerpt is one quoted line.
+	for range 3 {
+		for _, tag := range [][2]string{{"[Current MEMORY.md excerpt", "\n\n"}, {"[Primary Bot Live Directory]", "[/Primary Bot Live Directory]"}, {"[Kaji work records:", "\n[/Kaji work records]"}} {
 			if !strings.HasPrefix(s, tag[0]) {
 				continue
 			}
