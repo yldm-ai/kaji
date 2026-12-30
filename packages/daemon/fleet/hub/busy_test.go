@@ -222,6 +222,75 @@ func TestTransientDropReconnectsWithoutFlashingOffline(t *testing.T) {
 	}
 }
 
+// A host that takes every connection and drops it at once is away like one that takes none: it is asked less and less often, and it is back only once a connection lasts.
+func TestAHostThatDropsEveryConnectionIsAway(t *testing.T) {
+	step, uptime := linkRetryStep, linkQuickRetryMinUptime
+	linkRetryStep, linkQuickRetryMinUptime = 40*time.Millisecond, 400*time.Millisecond
+	t.Cleanup(func() { linkRetryStep, linkQuickRetryMinUptime = step, uptime })
+
+	var keep atomic.Bool
+	var count atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		if _, _, err := conn.Read(r.Context()); err != nil {
+			return
+		}
+		info, _ := json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ServerID: "remote-mac", Version: "1.2.3", ProtocolVersion: protocol.ProtocolVersion})
+		b, _ := json.Marshal(protocol.Envelope{Type: protocol.EnvelopeStatus, Payload: info})
+		_ = conn.Write(r.Context(), websocket.MessageText, b)
+		count.Add(1)
+		if keep.Load() {
+			_, _, _ = conn.Read(r.Context())
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}))
+	t.Cleanup(srv.Close)
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	h, err := st.SaveConnectedHost(protocol.ConnectedHost{ID: "mac", Name: "macbook", URL: "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := NewLinkManager(st, "local", func() {})
+	t.Cleanup(m.Close)
+	m.Sync()
+
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(20 * time.Second); !ok(); time.Sleep(2 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for %s: %s after %d connections", what, m.hostStatus(h), count.Load())
+			}
+		}
+	}
+	until("the host to be away", func() bool { return m.hostStatus(h) == LinkOffline })
+	if n := count.Load(); n != linkLost {
+		t.Errorf("away after %d connections, want %d", n, linkLost)
+	}
+	since, before := time.Now(), count.Load()
+	until("more connections", func() bool {
+		if s := m.hostStatus(h); s == LinkOnline || m.Reconnecting(h.ID) {
+			t.Fatalf("a host that drops its connections is %s, reconnecting = %v", s, m.Reconnecting(h.ID))
+		}
+		return count.Load() >= before+3
+	})
+	// The pauses after the fifth, sixth and seventh connection.
+	if took := time.Since(since); took < 17*linkRetryStep {
+		t.Errorf("three more connections within %s, so the pauses do not grow", took)
+	}
+
+	keep.Store(true)
+	until("the host to be back", func() bool { return m.hostStatus(h) == LinkOnline })
+}
+
 func TestReportedOnlineIncludesBusyAndReconnecting(t *testing.T) {
 	m := &LinkManager{links: map[string]*hostLink{
 		"a": {status: LinkOnline, cli: client.New(client.Options{}, client.EventHandlers{}), serverID: "srv-online", version: "1.0.0"},

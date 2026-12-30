@@ -6,6 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -68,6 +71,44 @@ func TestABusyHostIsNotReportedOffline(t *testing.T) {
 	}
 	away()
 	nextControlEvent(t, events, "the host to be offline", func(ev protocol.HookEvent) bool { return ev.Type == protocol.HookHostOffline && ev.HostName == "slow" })
+}
+
+// A computer whose daemon takes every connection and drops it at once is reported offline, once, and not as back at each connection.
+func TestAHostThatDropsEveryConnectionIsReportedOffline(t *testing.T) {
+	center, cl, events := startControlCenter(t, "[host.offline, host.online]")
+	if _, err := center.cfgMgr.SetConfigValue("control_center.offline_after", "1s"); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		if _, _, err := conn.Read(r.Context()); err != nil {
+			return
+		}
+		info, _ := json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ServerID: "dropping", Version: "1.2.3", ProtocolVersion: protocol.ProtocolVersion})
+		b, _ := json.Marshal(protocol.Envelope{Type: protocol.EnvelopeStatus, Payload: info})
+		_ = conn.Write(r.Context(), websocket.MessageText, b)
+		time.Sleep(50 * time.Millisecond)
+	}))
+	t.Cleanup(srv.Close)
+	if _, err := cl.AddHubHost(t.Context(), protocol.ConnectedHost{Name: "dropping", URL: "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws"}); err != nil {
+		t.Fatal(err)
+	}
+	nextControlEvent(t, events, "the host to be offline", func(ev protocol.HookEvent) bool {
+		if ev.Type == protocol.HookHostOnline {
+			t.Fatal("reported as back before it was reported offline")
+		}
+		return ev.Type == protocol.HookHostOffline && ev.HostName == "dropping"
+	})
+	// The next connection comes within the pause of five seconds.
+	select {
+	case ev := <-events:
+		t.Errorf("reported again: %s", ev.Type)
+	case <-time.After(8 * time.Second):
+	}
 }
 
 func TestEnqueuePongDoesNotDisconnectFullQueueAndKeepsLatest(t *testing.T) {
