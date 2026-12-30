@@ -160,3 +160,58 @@ func TestPullRequestActivity(t *testing.T) {
 		}
 	}
 }
+
+// The address of origin hardly ever changes, so a status that is read again and again asks git for it once.
+func TestWatchedStatusReusesTheAddressOfOrigin(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the counting git is a shell script")
+	}
+	dir, git := branchRepo(t)
+	git("checkout", "-q", "-b", "main")
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	log := filepath.Join(bin, "log")
+	write(t, filepath.Join(bin, "git"), fmt.Sprintf("#!/bin/sh\necho \"$*\" >> '%s'\nexec '%s' \"$@\"", log, real))
+	if err := os.Chmod(filepath.Join(bin, "git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	s, ctx := NewService(), context.Background()
+	asked := func(what string, read func() bool, origin bool, times int) {
+		t.Helper()
+		_ = os.Remove(log)
+		for range 3 {
+			if got := read(); got != origin {
+				t.Fatalf("%s: origin %v, want %v", what, got, origin)
+			}
+		}
+		b, _ := os.ReadFile(log)
+		if n := strings.Count(string(b), "remote get-url"); n != times {
+			t.Errorf("%s: git was asked %d times, want %d", what, n, times)
+		}
+	}
+	watch := func() bool {
+		st, err := s.WatchStatus(ctx, ctx, dir, "main")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.HasOrigin
+	}
+	asked("without an origin", watch, false, 1)
+	git("remote", "add", "origin", "https://example.com/a/b.git")
+	asked("after it was added", watch, true, 1)
+	asked("for somebody who asks for one status", func() bool {
+		st, err := s.ReadStatus(ctx, dir, "main")
+		return err == nil && st.HasOrigin
+	}, true, 3)
+	s.origins.Range(func(key, v any) bool {
+		old := v.(knownOrigin)
+		old.read = old.read.Add(-originGoodFor)
+		s.origins.Store(key, old)
+		return true
+	})
+	asked("after a while", watch, true, 1)
+}

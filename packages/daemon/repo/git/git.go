@@ -72,6 +72,8 @@ type Service struct {
 	foundPRs sync.Map
 	// forgeLimited is until when, in Unix nanoseconds, the forge refuses lookups because its quota is used up.
 	forgeLimited atomic.Int64
+	// origins is the address of origin of each checkout as git last gave it, as a knownOrigin by Git directory.
+	origins sync.Map
 	// unmerged is the last count unmergedCommits made for each checkout, as an unmergedCount by cwd.
 	unmerged sync.Map
 
@@ -252,12 +254,53 @@ func (s *Service) DirInRepo(ctx context.Context, cwd string) string {
 
 // RemoteURL returns the origin remote URL if configured.
 func (s *Service) RemoteURL(ctx context.Context, cwd string) string {
+	origin, _ := remoteURL(ctx, cwd)
+	return origin
+}
+
+func remoteURL(ctx context.Context, cwd string) (string, error) {
 	// Only git knows all the settings that rewrite an address (url.<base>.insteadOf), such as the user's own and those of the computer.
 	out, err := runGit(ctx, cwd, "remote", "get-url", "origin")
 	if err != nil {
-		return ""
+		return "", err
 	}
-	return strings.TrimSpace(out)
+	return strings.TrimSpace(out), nil
+}
+
+// originGoodFor is how long a status that is read again and again takes the last address of origin. The configuration of the repository is looked at each time, but that of the user and of the computer can change an address too.
+const originGoodFor = 10 * time.Minute
+
+type knownOrigin struct {
+	url              string
+	config, worktree fastFileIdentity
+	read             time.Time
+}
+
+// knownRemoteURL is RemoteURL, answered from what git said lately while the configuration of the repository is the same.
+func (s *Service) knownRemoteURL(ctx context.Context, cwd string) string {
+	layout, ok := s.repoLayout(ctx, cwd)
+	if !ok {
+		return s.RemoteURL(ctx, cwd)
+	}
+	now := knownOrigin{config: fastStatIdentity(layout.configPath), worktree: fastStatIdentity(filepath.Join(layout.gitDir, "config.worktree")), read: time.Now()}
+	if v, ok := s.origins.Load(layout.gitDir); ok {
+		was := v.(knownOrigin)
+		same := func(a, b fastFileIdentity) bool { return a.sameVersion(b) || !a.exists && !b.exists }
+		if now.read.Sub(was.read) < originGoodFor && same(was.config, now.config) && same(was.worktree, now.worktree) {
+			return was.url
+		}
+	}
+	var err error
+	// Without an origin git ends with an error of its own. One that was stopped or did not start says nothing.
+	if now.url, err = remoteURL(ctx, cwd); err == nil || isNoSuchRemote(err) {
+		s.origins.Store(layout.gitDir, now)
+	}
+	return now.url
+}
+
+func isNoSuchRemote(err error) bool {
+	failed, ok := errors.AsType[*gitCmdError](err)
+	return ok && strings.Contains(failed.stderr, "No such remote")
 }
 
 // BranchRemote is the remote branch tracks, origin when it tracks none.
@@ -333,8 +376,30 @@ func (s *Service) readStatus(ctx, forge context.Context, cwd string, baseBranch 
 	if err != nil || !st.IsGitRepo {
 		return st, err
 	}
+	return s.withForge(ctx, forge, st, reuse)
+}
+
+// RenewStatus is WatchStatus for a checkout in which nothing changed since st was read. It starts no git for the working tree and only brings what can change elsewhere up to date, such as the pull request.
+func (s *Service) RenewStatus(ctx, forge context.Context, st protocol.CheckoutStatus) (protocol.CheckoutStatus, error) {
+	if !st.IsGitRepo {
+		return st, ctx.Err()
+	}
+	st.ConflictFiles = slices.Clone(st.ConflictFiles)
+	st.PullRequest, st.Unmerged = nil, 0
+	return s.withForge(ctx, forge, st, true)
+}
+
+// withForge adds to st what goes beyond the working tree: the forge, the pull request and the commits that are not merged.
+func (s *Service) withForge(ctx, forge context.Context, st protocol.CheckoutStatus, reuse bool) (protocol.CheckoutStatus, error) {
+	cwd := st.Cwd
+	var err error
 	// Best-effort change request detection through the forge that hosts origin (gh, glab, or tea). When origin is not on a recognized forge, gh still gets a chance to resolve the PR, as it did before forges were resolved per remote.
-	origin := s.RemoteURL(ctx, cwd)
+	origin := ""
+	if reuse {
+		origin = s.knownRemoteURL(ctx, cwd)
+	} else {
+		origin = s.RemoteURL(ctx, cwd)
+	}
 	st.HasOrigin = origin != ""
 	st.Forge = s.forgeOf(ctx, origin)
 	if ctx.Err() != nil {
