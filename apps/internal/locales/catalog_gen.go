@@ -28441,6 +28441,7 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SignInPortTaken != nil {
 		s.SignInPortTaken = t.SignInPortTaken
+	}
 	if t.BrowserPayTitle != nil {
 		s.BrowserPayTitle = t.BrowserPayTitle
 	}

@@ -4,10 +4,10 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
+	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 )
 
 // BrowserControl stands over the page of the shown tab while it waits for the user: for a step a session asked for, a payment to decide about, or until they give back what they took over. It says who asks and leaves the page usable.

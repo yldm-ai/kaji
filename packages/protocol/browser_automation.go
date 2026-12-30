@@ -74,7 +74,7 @@ var BrowserAutomationCommandNames = []string{
 	BrowserCmdHover, BrowserCmdDrag, BrowserCmdLogs, BrowserCmdEvaluate, BrowserCmdScroll,
 	BrowserCmdResize, BrowserCmdCloseTab, BrowserCmdRead, BrowserCmdDialog,
 	BrowserCmdDownloads, BrowserCmdTakeDownload,
-	BrowserCmdResize, BrowserCmdCloseTab, BrowserCmdHandOver, BrowserCmdWaitForUser,
+	BrowserCmdHandOver, BrowserCmdWaitForUser,
 }
 
 // Browser automation error codes.
