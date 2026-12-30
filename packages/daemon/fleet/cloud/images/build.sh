@@ -49,7 +49,9 @@ prune() {
 # layer NAME PARENT PARENT_FINGERPRINT PARENT_PROJECT makes one layer unless it is current.
 layer() {
   local name=$1 parent=$2 parent_fingerprint=$3 parent_project=$4 versions=$work/$1.versions fingerprint current
-  bash "$here/provision.sh" versions "$name" >"$versions"
+  # kaji.pkr.hcl installs android with base.
+  if [ "$name" = base ]; then set -- base android; else set -- "$name"; fi
+  bash "$here/provision.sh" versions "$@" >"$versions"
   fingerprint=$(cat "$here/provision.sh" "$here/kaji.pkr.hcl" "$versions" <(echo "$parent_fingerprint") | digest)
   current=$(newest "$name")
   if [ "${current#* }" = "$fingerprint" ] && [ -z "$force" ]; then
