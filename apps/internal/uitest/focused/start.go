@@ -41,7 +41,8 @@ func Live(t *testing.T, tool string) *Team {
 	return start(t, tool, false, true, nil)
 }
 
-func StartWithStorage(t *testing.T, tool string, storage map[string]string) *Team {
+// Restore starts from stored work without dispatching unrelated tasks.
+func Restore(t *testing.T, tool string, storage map[string]string) *Team {
 	t.Helper()
 	return start(t, tool, false, false, storage)
 }
@@ -102,7 +103,7 @@ func start(t *testing.T, tool string, ask, live bool, storage map[string]string)
 		return s
 	}
 	var first, second protocol.SessionSnapshot
-	if !live {
+	if !live && storage == nil {
 		first = makeSession("Review the API", "Summarize the payments API for the release team. Check that retries preserve the original payment ID and never charge a customer twice.")
 		prompt := "Plan integration coverage for checkout and refunds. Include failed payments, duplicate callbacks and a timeout while confirming an order."
 		if ask {

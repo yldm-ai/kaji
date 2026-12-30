@@ -8,7 +8,6 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
-	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/desktop/workspace"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/screens"
@@ -71,7 +70,8 @@ func (f *flow) cardForm(cx *core.Scope) core.Node {
 func (f *flow) detail(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	card := f.selected
-	diff := func() bool { return f.ActivePane.Get() == state.PaneDiff }
+	changes := core.NewSignal(cx, false)
+	diff := changes.Get
 	linked := func() bool {
 		c := card()
 		return c.SessionID != "" && c.WorkspaceID != "" && f.SelectedSessionID.Get() == c.SessionID && f.SelectedWorkspaceID.Get() == c.WorkspaceID
@@ -109,11 +109,7 @@ func (f *flow) detail(cx *core.Scope) core.Node {
 					}
 					return locales.FlowChanges(cx)
 				}, Icon: lucide.GitBranch, Variant: ui.ButtonOutline, OnPress: func() {
-					if diff() {
-						f.ShowPane(state.PaneChat)
-					} else {
-						f.OpenPane(state.PaneDiff)
-					}
+					changes.Set(!changes.GetUntracked())
 				}}
 			}},
 		}},

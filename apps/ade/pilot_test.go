@@ -90,10 +90,8 @@ func TestFocusedPilotInterruptedDispatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := focused.StartWithStorage(t, "pilot", map[string]string{"kaji.home.dispatch": string(raw)})
+	a := focused.Restore(t, "pilot", map[string]string{"kaji.home.dispatch": string(raw)})
 	a.WaitFor("id:home-retry-interrupted", 15*time.Second)
-	fixture.WaitSessionIdle(t, t.Context(), a.Client, a.First.ID)
-	fixture.WaitSessionIdle(t, t.Context(), a.Client, a.Second.ID)
 	a.Settle()
 	a.Screenshot("interrupted")
 	if a.Enabled("id:home-retry-interrupted") || a.Exists("id:pilot-retry-interrupted") {
