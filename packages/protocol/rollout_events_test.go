@@ -29,3 +29,47 @@ func TestRolloutEventsSayItPlainly(t *testing.T) {
 		}
 	}
 }
+
+func TestClientRolloutEventsSayItPlainly(t *testing.T) {
+	pulls := []RolloutPullRequest{{Number: 1910}, {Number: 1911}}
+	for _, c := range []struct {
+		event, want string
+		r           HookRollout
+	}{
+		{
+			HookRolloutBuildStarted,
+			"Building iOS phone client 0.2.4 (2417) with #1910, #1911.",
+			HookRollout{Client: "ios", Version: "0.2.4", BuildNumber: 2417, PullRequests: pulls},
+		},
+		{
+			HookRolloutBuildStarted,
+			"Checking iOS phone client 0.2.4 (2417) with #1910, #1911 (dry run).",
+			HookRollout{Client: "ios", Version: "0.2.4", BuildNumber: 2417, PullRequests: pulls, DryRun: true},
+		},
+		{
+			HookRolloutBuildFailed,
+			"The iOS phone client rollout of 0.2.4 (2417) stopped before upload with #1910, #1911. Reason: acceptance.json is missing.",
+			HookRollout{Client: "ios", Version: "0.2.4", BuildNumber: 2417, PullRequests: pulls, Error: "acceptance.json is missing"},
+		},
+		{
+			HookRolloutDone,
+			"iOS phone client 0.2.4 (2417) is on TestFlight (VALID, IN_BETA_TESTING) with #1910, #1911.",
+			HookRollout{Client: "ios", Version: "0.2.4", BuildNumber: 2417, ProcessingState: "VALID", TestFlightState: "IN_BETA_TESTING", PullRequests: pulls},
+		},
+		{
+			HookRolloutDone,
+			"Dry run passed for iOS phone client 0.2.4 (2417) with #1910, #1911; upload skipped.",
+			HookRollout{Client: "ios", Version: "0.2.4", BuildNumber: 2417, PullRequests: pulls, DryRun: true},
+		},
+		{
+			HookRolloutFailed,
+			"The iOS phone client rollout of 0.2.4 (2417) failed (INVALID). Reason: TestFlight build 2417 processing failed.",
+			HookRollout{Client: "ios", Version: "0.2.4", BuildNumber: 2417, ProcessingState: "INVALID", Error: "TestFlight build 2417 processing failed"},
+		},
+	} {
+		c.r.Describe(c.event)
+		if c.r.Summary != c.want || c.r.LiveEverywhere {
+			t.Errorf("%s: got %q (everywhere=%v), want %q", c.event, c.r.Summary, c.r.LiveEverywhere, c.want)
+		}
+	}
+}

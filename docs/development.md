@@ -121,6 +121,22 @@ go tool nsgo mcp -target ios_simulator -automation apps/companion     # the app,
 
 A later change of the app makes the acceptance void, since the hash is another one. Changes of the daemon do not.
 
+**Automatic TestFlight rollout on Studio.** `kaji rollout phone` mirrors `kaji rollout` for the iOS companion app:
+
+```sh
+kaji rollout phone watch --repo ~/src/kaji            # watch main, coalesce rapid merges, gate in simulator, then upload to TestFlight
+kaji rollout phone now --repo ~/src/kaji --dry-run    # run change detection, version checks, and acceptance gates without uploading
+kaji rollout phone status                             # show the last phone rollout, simulator evidence, and TestFlight state
+```
+
+`kaji rollout phone` enforces the same rules automatically:
+
+- **Phone changes only, coalesced.** It hashes phone UI files with `.github/scripts/phone-ui-files.sh`, skips commits without new phone changes, and debounces rapid merges (`--quiet-period`, default `2m`, capped by `--max-wait`, default `10m`).
+- **Simulator acceptance first.** Before any store build or TestFlight upload, it runs `.github/scripts/phone-accepted.sh` and live iOS simulator acceptance (`go tool nsgo test -target ios_simulator`, verifying `PASS` and screenshots). Unaccepted UI fails closed and is never uploaded, even under `--dry-run`.
+- **Minor-only build increments.** It computes the build number via `.github/scripts/phone-version.sh`, verifies it strictly exceeds both `apps/companion/acceptance/last-build` and the last uploaded build number, and never bumps the marketing version in `apps/companion/nsgo.yaml`.
+- **TestFlight verification and plain notifications.** After `nsgo publish ios`, it polls `nsgo publish status -store appstore -platform ios -watch -until testflight-ready -json` until the exact build number reaches `VALID` and `IN_BETA_TESTING` (or `READY_FOR_BETA_TESTING`), then records plain-English events in `rollout-log.json`.
+- **Shared Studio build concurrency cap.** Both `kaji rollout` and `kaji rollout phone` acquire cross-process OS locks in `$KAJI_HOME/build-slots` (default cap `1`, configurable via `rollout.maxConcurrentBuilds`, `KAJI_MAX_CONCURRENT_BUILDS`, or `--max-builds`) so server rollouts and iOS simulator/store builds do not compete on Mac Studio.
+
 ## Rolling out merges without CI
 
 If you develop Kaji, `kaji rollout` brings every merge to your computers without waiting for CI:

@@ -223,6 +223,11 @@ func (t *controlRollouts) step(ctx context.Context, now time.Time) {
 // heard passes on what a rollout or an updater reported, with what the center knows about the other hosts.
 func (t *controlRollouts) heard(ctx context.Context, hosts []rolloutHostView, h heardRollout) {
 	r := *h.ev.Rollout
+	if r.Client != "" {
+		// Client rollouts (such as iOS TestFlight) do not run on daemon hosts.
+		t.emit(h.from, h.ev, r)
+		return
+	}
 	if r.Version != "" && r.Commit != "" {
 		if len(t.state.Commits) >= rolloutKeepOnes {
 			t.forgetCommits(hosts)

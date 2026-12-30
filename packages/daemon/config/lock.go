@@ -57,6 +57,28 @@ func (m *Manager) AcquireLock() (*InstanceLock, error) {
 	return &InstanceLock{file: f}, nil
 }
 
+// TryLockFile attempts to take an exclusive OS lock on the file at path without waiting.
+// It returns (lock, true, nil) when acquired, (nil, false, nil) when another process holds it, or an error if the lock file cannot be opened or locked.
+func TryLockFile(path string) (*InstanceLock, bool, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, false, err
+	}
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, false, err
+	}
+	locked, err := tryLockFile(f)
+	if err != nil {
+		_ = f.Close()
+		return nil, false, fmt.Errorf("lock %s: %w", path, err)
+	}
+	if !locked {
+		_ = f.Close()
+		return nil, false, nil
+	}
+	return &InstanceLock{file: f}, true, nil
+}
+
 // LockFile takes an exclusive lock on the file at path, which it creates, and waits up to wait for whoever has it.
 func LockFile(path string, wait time.Duration) (*InstanceLock, error) {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)

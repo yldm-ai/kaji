@@ -71,6 +71,8 @@ type Source struct {
 	simRunning func(context.Context) (string, bool)
 	// memory is what the commands of a build and of its check share; nil means devrelease.SharedBudget.
 	memory *devrelease.Budget
+	// BuildSlots caps concurrent heavy builds across processes on this machine (for example server rollout and iOS simulator/TestFlight builds). Nil runs without cross-process coordination.
+	BuildSlots *devrelease.BuildSlotPool
 }
 
 // dirBuildLocks serializes Source.Build and Source.complete within the same rollout directory even when Source is copied by value.
@@ -364,6 +366,15 @@ func (s Source) Build(ctx context.Context, commit string) (Build, error) {
 }
 
 func (s Source) build(ctx context.Context, commit, dir string) (Build, error) {
+	if s.BuildSlots != nil {
+		slot, err := s.BuildSlots.Acquire(ctx, "server-rollout "+short(commit), func(holders string) {
+			s.log("%s waits for a build slot (held by %s)", short(commit), holders)
+		})
+		if err != nil {
+			return Build{}, err
+		}
+		defer slot.Release()
+	}
 	release := ""
 	if s.Release {
 		var err error
@@ -428,6 +439,15 @@ func (s Source) complete(ctx context.Context, b Build) (Build, error) {
 	defer unlock()
 	if err := s.waitForSpace(ctx, b.Commit); err != nil {
 		return b, err
+	}
+	if s.BuildSlots != nil {
+		slot, err := s.BuildSlots.Acquire(ctx, "server-release "+short(b.Commit), func(holders string) {
+			s.log("%s waits for a build slot to complete its release (held by %s)", short(b.Commit), holders)
+		})
+		if err != nil {
+			return b, err
+		}
+		defer slot.Release()
 	}
 	unmark, _ := devrelease.MarkRolloutBuild(s.Dir, devrelease.ActiveRollout{Commit: b.Commit, Version: b.Version, Stage: "release"})
 	defer unmark()

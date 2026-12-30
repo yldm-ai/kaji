@@ -1,0 +1,727 @@
+//go:build !js && !ios && !android
+
+package rollout
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+type phoneTestRepo struct {
+	t      *testing.T
+	remote string
+	work   string
+}
+
+func newPhoneTestRepo(t *testing.T) *phoneTestRepo {
+	t.Helper()
+	root := t.TempDir()
+	remote := filepath.Join(root, "remote.git")
+	work := filepath.Join(root, "work")
+
+	runGit(t, root, "init", "--bare", "--initial-branch=main", remote)
+	runGit(t, root, "clone", remote, work)
+	runGit(t, work, "config", "user.name", "Test")
+	runGit(t, work, "config", "user.email", "test@example.invalid")
+
+	repoRoot := findRepoRoot(t)
+	for _, script := range []string{"phone-ui-files.sh", "phone-accepted.sh", "phone-version.sh"} {
+		src := filepath.Join(repoRoot, ".github", "scripts", script)
+		data, err := os.ReadFile(src)
+		if err != nil {
+			t.Fatalf("read %s: %v", src, err)
+		}
+		dst := filepath.Join(work, ".github", "scripts", script)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dst, data, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	r := &phoneTestRepo{t: t, remote: remote, work: work}
+	r.writeFile("apps/companion/nsgo.yaml", "name: kaji\nversion: 0.2.4\n")
+	r.writeFile("apps/companion/main.go", "package main\nfunc main() {}\n")
+	r.writeFile("apps/go.mod", "module example.com/apps\n")
+	r.writeFile("apps/go.sum", "\n")
+	r.writeFile("server/main.go", "package server\n")
+	baseSHA := r.commit("Initial release")
+	runGit(t, work, "tag", "v0.2.4.100")
+
+	// Record last-build pointing to the initial baseline commit with build number 1.
+	r.writeFile("apps/companion/acceptance/last-build", "1 "+baseSHA+"\n")
+	r.commit("Record baseline last-build")
+	r.push()
+	return r
+}
+
+func findRepoRoot(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, ".github", "scripts", "phone-accepted.sh")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatal("could not locate repository root")
+		}
+		dir = parent
+	}
+}
+
+func runGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v in %s: %v\n%s", args, dir, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func (r *phoneTestRepo) writeFile(rel, content string) {
+	r.t.Helper()
+	full := filepath.Join(r.work, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		r.t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r *phoneTestRepo) commit(msg string) string {
+	r.t.Helper()
+	runGit(r.t, r.work, "add", "-A")
+	runGit(r.t, r.work, "commit", "-m", msg)
+	return runGit(r.t, r.work, "rev-parse", "HEAD")
+}
+
+func (r *phoneTestRepo) push() {
+	r.t.Helper()
+	runGit(r.t, r.work, "push", "--tags", "origin", "main")
+}
+
+func (r *phoneTestRepo) uiHash(commit string) string {
+	r.t.Helper()
+	cmd := exec.Command("bash", filepath.Join(r.work, ".github", "scripts", "phone-ui-files.sh"), "--hash", commit)
+	cmd.Dir = r.work
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		r.t.Fatalf("phone-ui-files.sh --hash: %v\n%s", err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func (r *phoneTestRepo) writeAcceptance(commit string, changes []string) string {
+	r.t.Helper()
+	uiHash := r.uiHash(commit)
+	// Write a non-empty >=1000 byte dummy PNG payload for the acceptance gate.
+	img := bytes.Repeat([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, 200)
+	fullImg := filepath.Join(r.work, "apps", "companion", "acceptance", "screen.png")
+	if err := os.MkdirAll(filepath.Dir(fullImg), 0o755); err != nil {
+		r.t.Fatal(err)
+	}
+	if err := os.WriteFile(fullImg, img, 0o644); err != nil {
+		r.t.Fatal(err)
+	}
+	rec := map[string]any{
+		"ui":     uiHash,
+		"commit": commit,
+		"device": "iPhone 18 Pro, iOS 27.0",
+		"date":   "2026-12-30",
+		"checks": []map[string]any{
+			{
+				"what":        "Phone shell renders and opens connect dialog",
+				"changes":     changes,
+				"steps":       []string{"Launched companion app", "Tapped Add host"},
+				"result":      "PASS",
+				"screenshots": []string{"screen.png"},
+			},
+		},
+	}
+	raw, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.writeFile("apps/companion/acceptance/acceptance.json", string(raw)+"\n")
+	sha := r.commit("Accept phone UI in simulator")
+	r.push()
+	return sha
+}
+
+func TestPhoneRunnerSkipsNonPhoneChanges(t *testing.T) {
+	repo := newPhoneTestRepo(t)
+	repo.writeFile("server/main.go", "package server\nconst v = 2\n")
+	repo.commit("Update daemon server (#1901)")
+	repo.push()
+
+	var simCalls, buildCalls, uploadCalls int
+	dir := t.TempDir()
+	runner := &PhoneRunner{
+		Dir: dir,
+		Source: &PhoneSource{
+			URL:       "file://" + repo.remote,
+			Branch:    "main",
+			Dir:       dir,
+			RequireCI: false,
+			RunSimulator: func(context.Context, string, string, int) (PhoneSimulatorResult, error) {
+				simCalls++
+				return PhoneSimulatorResult{Passed: true, Screenshots: []string{"phone/unpaired.png"}}, nil
+			},
+			BuildStore: func(context.Context, string, PhoneVersion, int) (string, error) {
+				buildCalls++
+				return "/tmp/app.ipa", nil
+			},
+			UploadTestFlight: func(context.Context, string, string) error {
+				uploadCalls++
+				return nil
+			},
+		},
+	}
+
+	ro, err := runner.Now(context.Background())
+	if err != nil {
+		t.Fatalf("Now: %v", err)
+	}
+	if ro.Phase != PhonePhaseSkipped {
+		t.Fatalf("phase = %q, want %q", ro.Phase, PhonePhaseSkipped)
+	}
+	if simCalls != 0 || buildCalls != 0 || uploadCalls != 0 {
+		t.Fatalf("non-phone change triggered work: sim=%d build=%d upload=%d", simCalls, buildCalls, uploadCalls)
+	}
+}
+
+func TestPhoneRunnerRefusesUnacceptedUI(t *testing.T) {
+	for _, dryRun := range []bool{false, true} {
+		name := "live"
+		if dryRun {
+			name = "dry_run"
+		}
+		t.Run(name, func(t *testing.T) {
+			repo := newPhoneTestRepo(t)
+			repo.writeFile("apps/companion/main.go", "package main\nfunc main() { println(\"new ui\") }\n")
+			repo.commit("Change phone shell (#1910)")
+			repo.push()
+
+			var simCalls, buildCalls, uploadCalls int
+			var events []protocol.HookRollout
+			var eventTypes []string
+			dir := t.TempDir()
+			runner := &PhoneRunner{
+				Dir:    dir,
+				DryRun: dryRun,
+				Source: &PhoneSource{
+					URL:       "file://" + repo.remote,
+					Branch:    "main",
+					Dir:       dir,
+					RequireCI: false,
+					RunSimulator: func(context.Context, string, string, int) (PhoneSimulatorResult, error) {
+						simCalls++
+						return PhoneSimulatorResult{Passed: true, Screenshots: []string{"phone/unpaired.png"}}, nil
+					},
+					BuildStore: func(context.Context, string, PhoneVersion, int) (string, error) {
+						buildCalls++
+						return "/tmp/app.ipa", nil
+					},
+					UploadTestFlight: func(context.Context, string, string) error {
+						uploadCalls++
+						return nil
+					},
+				},
+				Tell: func(evType string, r protocol.HookRollout) {
+					r.Describe(evType)
+					eventTypes = append(eventTypes, evType)
+					events = append(events, r)
+				},
+			}
+
+			ro, err := runner.Now(context.Background())
+			if err != nil {
+				t.Fatalf("Now returned unexpected error: %v", err)
+			}
+			if ro.Phase != PhonePhaseFailed {
+				t.Fatalf("phase = %q, want %q", ro.Phase, PhonePhaseFailed)
+			}
+			if !strings.Contains(ro.Error, "acceptance.json is missing") {
+				t.Fatalf("error = %q, want mention of missing acceptance.json", ro.Error)
+			}
+			if simCalls != 0 || buildCalls != 0 || uploadCalls != 0 {
+				t.Fatalf("unaccepted UI ran downstream stages: sim=%d build=%d upload=%d", simCalls, buildCalls, uploadCalls)
+			}
+			if len(eventTypes) < 2 || eventTypes[len(eventTypes)-1] != protocol.HookRolloutBuildFailed {
+				t.Fatalf("events = %v, want final %s", eventTypes, protocol.HookRolloutBuildFailed)
+			}
+			if got := events[len(events)-1].Summary; !strings.Contains(got, "stopped before upload") {
+				t.Fatalf("summary = %q, want plain refusal before upload", got)
+			}
+		})
+	}
+}
+
+func TestPhoneRunnerBlocksUploadWhenSimulatorFailsOrLacksScreenshots(t *testing.T) {
+	cases := []struct {
+		name string
+		sim  func(context.Context, string, string, int) (PhoneSimulatorResult, error)
+	}{
+		{
+			name: "simulator_error",
+			sim: func(context.Context, string, string, int) (PhoneSimulatorResult, error) {
+				return PhoneSimulatorResult{Passed: false, Detail: "tap failed"}, errors.New("tap failed")
+			},
+		},
+		{
+			name: "missing_screenshots",
+			sim: func(context.Context, string, string, int) (PhoneSimulatorResult, error) {
+				return PhoneSimulatorResult{Passed: true, Screenshots: nil}, nil
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := newPhoneTestRepo(t)
+			repo.writeFile("apps/companion/main.go", "package main\nfunc main() { println(\"v2\") }\n")
+			c := repo.commit("Update phone UI (#1912)")
+			repo.push()
+			repo.writeAcceptance(c, []string{"#1912"})
+
+			var buildCalls, uploadCalls int
+			dir := t.TempDir()
+			runner := &PhoneRunner{
+				Dir: dir,
+				Source: &PhoneSource{
+					URL:          "file://" + repo.remote,
+					Branch:       "main",
+					Dir:          dir,
+					RequireCI:    false,
+					RunSimulator: tc.sim,
+					BuildStore: func(context.Context, string, PhoneVersion, int) (string, error) {
+						buildCalls++
+						return "/tmp/app.ipa", nil
+					},
+					UploadTestFlight: func(context.Context, string, string) error {
+						uploadCalls++
+						return nil
+					},
+				},
+			}
+
+			ro, err := runner.Now(context.Background())
+			if err != nil {
+				t.Fatalf("Now: %v", err)
+			}
+			if ro.Phase != PhonePhaseFailed {
+				t.Fatalf("phase = %q, want %q", ro.Phase, PhonePhaseFailed)
+			}
+			if buildCalls != 0 || uploadCalls != 0 {
+				t.Fatalf("simulator failure allowed store build/upload: build=%d upload=%d", buildCalls, uploadCalls)
+			}
+		})
+	}
+}
+
+func TestPhoneRunnerEndToEndAcceptedBuildAndTestFlightStatus(t *testing.T) {
+	repo := newPhoneTestRepo(t)
+	repo.writeFile("apps/companion/main.go", "package main\nfunc main() { println(\"accepted ui\") }\n")
+	c := repo.commit("Polish phone workspace view (#1920)")
+	repo.push()
+	repo.writeAcceptance(c, []string{"#1920"})
+
+	var order []string
+	var builtVer PhoneVersion
+	var events []struct {
+		typ string
+		r   protocol.HookRollout
+	}
+
+	dir := t.TempDir()
+	runner := &PhoneRunner{
+		Dir: dir,
+		Source: &PhoneSource{
+			URL:       "file://" + repo.remote,
+			Branch:    "main",
+			Dir:       dir,
+			RequireCI: true,
+			RunSimulator: func(context.Context, string, string, int) (PhoneSimulatorResult, error) {
+				order = append(order, "simulator")
+				return PhoneSimulatorResult{
+					Passed:      true,
+					Screenshots: []string{"phone/unpaired.png", "phone/connect.png"},
+					DurationSec: 12,
+				}, nil
+			},
+			CheckClients: func(context.Context, string, string) error {
+				order = append(order, "clients-ci")
+				return nil
+			},
+			BuildStore: func(_ context.Context, _ string, v PhoneVersion, _ int) (string, error) {
+				order = append(order, "build-store")
+				builtVer = v
+				return "/tmp/kaji.ipa", nil
+			},
+			UploadTestFlight: func(context.Context, string, string) error {
+				order = append(order, "upload")
+				return nil
+			},
+			VerifyTestFlight: func(_ context.Context, _ string, expectedBuild int) (PhoneTestFlightResult, error) {
+				order = append(order, "verify")
+				return PhoneTestFlightResult{
+					AppID:           "app-1",
+					BundleID:        "dev.yldm.kaji.companion",
+					Version:         "0.2.4",
+					BuildNumber:     expectedBuild,
+					ProcessingState: "VALID",
+					TestFlightState: "IN_BETA_TESTING",
+				}, nil
+			},
+		},
+		Tell: func(evType string, r protocol.HookRollout) {
+			r.Describe(evType)
+			events = append(events, struct {
+				typ string
+				r   protocol.HookRollout
+			}{evType, r})
+		},
+	}
+
+	ro, err := runner.Now(context.Background())
+	if err != nil {
+		t.Fatalf("Now: %v", err)
+	}
+	if ro.Phase != PhonePhaseDone {
+		t.Fatalf("phase = %q (err=%q), want %q", ro.Phase, ro.Error, PhonePhaseDone)
+	}
+	wantOrder := []string{"simulator", "clients-ci", "build-store", "upload", "verify"}
+	if strings.Join(order, ",") != strings.Join(wantOrder, ",") {
+		t.Fatalf("stage order = %v, want %v", order, wantOrder)
+	}
+	// Minor-only rule: marketing version stays 0.2.4 while build number increments above 1.
+	if builtVer.Version != "0.2.4" || builtVer.BuildNumber <= 1 || builtVer.DesktopVersion != "0.2.4.100" {
+		t.Fatalf("built version = %+v, want 0.2.4 (>1) paired with 0.2.4.100", builtVer)
+	}
+	if ro.TestFlight == nil || ro.TestFlight.ProcessingState != "VALID" || ro.TestFlight.TestFlightState != "IN_BETA_TESTING" || ro.TestFlight.BuildNumber != builtVer.BuildNumber {
+		t.Fatalf("testflight = %+v", ro.TestFlight)
+	}
+	if len(events) != 2 || events[0].typ != protocol.HookRolloutBuildStarted || events[1].typ != protocol.HookRolloutDone {
+		t.Fatalf("events = %+v", events)
+	}
+	wantSummary := fmt.Sprintf("iOS phone client 0.2.4 (%d) is on TestFlight (VALID, IN_BETA_TESTING) with #1920.", builtVer.BuildNumber)
+	if events[1].r.Summary != wantSummary {
+		t.Fatalf("summary = %q, want %q", events[1].r.Summary, wantSummary)
+	}
+
+	// Re-running after an unrelated daemon commit skips because the phone UI hash already shipped.
+	repo.writeFile("server/main.go", "package server\nconst v = 99\n")
+	repo.commit("Daemon-only tweak (#1921)")
+	repo.push()
+	order = nil
+	ro2, err := runner.Now(context.Background())
+	if err != nil {
+		t.Fatalf("second Now: %v", err)
+	}
+	if ro2.Phase != PhonePhaseSkipped || len(order) != 0 {
+		t.Fatalf("unrelated commit after upload: phase=%q stages=%v, want skipped with no stages", ro2.Phase, order)
+	}
+}
+
+func TestPhoneRunnerDryRunPassesGateWithoutUploading(t *testing.T) {
+	repo := newPhoneTestRepo(t)
+	repo.writeFile("apps/companion/main.go", "package main\nfunc main() { println(\"dry run ok\") }\n")
+	c := repo.commit("Update companion button (#1925)")
+	repo.push()
+	repo.writeAcceptance(c, []string{"#1925"})
+
+	var simCalls, buildCalls, uploadCalls, verifyCalls int
+	dir := t.TempDir()
+	runner := &PhoneRunner{
+		Dir:    dir,
+		DryRun: true,
+		Source: &PhoneSource{
+			URL:       "file://" + repo.remote,
+			Branch:    "main",
+			Dir:       dir,
+			RequireCI: false,
+			RunSimulator: func(context.Context, string, string, int) (PhoneSimulatorResult, error) {
+				simCalls++
+				return PhoneSimulatorResult{Passed: true, Screenshots: []string{"phone/unpaired.png"}}, nil
+			},
+			BuildStore: func(context.Context, string, PhoneVersion, int) (string, error) {
+				buildCalls++
+				return "/tmp/kaji.ipa", nil
+			},
+			UploadTestFlight: func(context.Context, string, string) error {
+				uploadCalls++
+				return nil
+			},
+			VerifyTestFlight: func(context.Context, string, int) (PhoneTestFlightResult, error) {
+				verifyCalls++
+				return PhoneTestFlightResult{}, nil
+			},
+		},
+	}
+
+	ro, err := runner.Now(context.Background())
+	if err != nil {
+		t.Fatalf("Now: %v", err)
+	}
+	if ro.Phase != PhonePhaseDryRun || !ro.DryRun {
+		t.Fatalf("got phase=%q dryRun=%v, want dry_run", ro.Phase, ro.DryRun)
+	}
+	if simCalls != 1 || buildCalls != 0 || uploadCalls != 0 || verifyCalls != 0 {
+		t.Fatalf("dry-run calls: sim=%d build=%d upload=%d verify=%d", simCalls, buildCalls, uploadCalls, verifyCalls)
+	}
+}
+
+func TestPhoneRunnerCoalescesRapidMerges(t *testing.T) {
+	repo := newPhoneTestRepo(t)
+	now := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+
+	var builtCommits []string
+	dir := t.TempDir()
+	runner := &PhoneRunner{
+		Dir:   dir,
+		Quiet: 2 * time.Minute,
+		Limit: 10 * time.Minute,
+		NowFn: func() time.Time { return now },
+		Source: &PhoneSource{
+			URL:       "file://" + repo.remote,
+			Branch:    "main",
+			Dir:       dir,
+			RequireCI: false,
+			RunSimulator: func(_ context.Context, _ string, commit string, _ int) (PhoneSimulatorResult, error) {
+				builtCommits = append(builtCommits, commit)
+				return PhoneSimulatorResult{Passed: true, Screenshots: []string{"phone/unpaired.png"}}, nil
+			},
+			BuildStore: func(context.Context, string, PhoneVersion, int) (string, error) {
+				return "/tmp/app.ipa", nil
+			},
+			UploadTestFlight: func(context.Context, string, string) error { return nil },
+			VerifyTestFlight: func(_ context.Context, _ string, buildNum int) (PhoneTestFlightResult, error) {
+				return PhoneTestFlightResult{BuildNumber: buildNum, ProcessingState: "VALID", TestFlightState: "IN_BETA_TESTING"}, nil
+			},
+		},
+	}
+
+	// Initial poll sets Head baseline.
+	if err := runner.step(context.Background()); err != nil {
+		t.Fatalf("baseline step: %v", err)
+	}
+
+	// Merge 1 at T+0.
+	repo.writeFile("apps/companion/main.go", "package main\nfunc main() { println(\"m1\") }\n")
+	c1 := repo.commit("Merge 1 (#1930)")
+	repo.push()
+	if err := runner.step(context.Background()); err != nil {
+		t.Fatalf("step 1: %v", err)
+	}
+	if len(builtCommits) != 0 {
+		t.Fatalf("expected coalesce wait after merge 1, got %v", builtCommits)
+	}
+
+	// Merge 2 at T+1m (before 2m quiet period elapses) + acceptance.
+	now = now.Add(time.Minute)
+	repo.writeFile("apps/companion/main.go", "package main\nfunc main() { println(\"m2\") }\n")
+	c2 := repo.commit("Merge 2 (#1931)")
+	repo.push()
+	c3 := repo.writeAcceptance(c2, []string{"#1930", "#1931"})
+	_ = c1
+	if err := runner.step(context.Background()); err != nil {
+		t.Fatalf("step 2: %v", err)
+	}
+	if len(builtCommits) != 0 {
+		t.Fatalf("expected coalesce wait after merge 2, got %v", builtCommits)
+	}
+
+	// Advance past 2m quiet period: only the latest coalesced commit builds once.
+	now = now.Add(2*time.Minute + time.Second)
+	if err := runner.step(context.Background()); err != nil {
+		t.Fatalf("step 3: %v", err)
+	}
+	if len(builtCommits) != 1 || builtCommits[0] != c3 {
+		t.Fatalf("built commits = %v, want single coalesced commit %s", builtCommits, c3)
+	}
+}
+
+func TestPhoneRunnerRespectsMinorOnlyBuildNumberRule(t *testing.T) {
+	repo := newPhoneTestRepo(t)
+	repo.writeFile("apps/companion/main.go", "package main\nfunc main() { println(\"v3\") }\n")
+	c := repo.commit("Phone tweak (#1940)")
+	repo.push()
+	repo.writeAcceptance(c, []string{"#1940"})
+
+	dir := t.TempDir()
+	// Pre-seed state as if build 9999 was already uploaded on version 0.2.4.
+	if err := devrelease.WriteJSON(phoneStatePath(dir), PhoneState{
+		LastVersion:     "0.2.4",
+		LastBuildNumber: 9999,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var buildCalls int
+	runner := &PhoneRunner{
+		Dir: dir,
+		Source: &PhoneSource{
+			URL:       "file://" + repo.remote,
+			Branch:    "main",
+			Dir:       dir,
+			RequireCI: false,
+			BuildStore: func(context.Context, string, PhoneVersion, int) (string, error) {
+				buildCalls++
+				return "/tmp/app.ipa", nil
+			},
+		},
+	}
+
+	ro, err := runner.Now(context.Background())
+	if err != nil {
+		t.Fatalf("Now: %v", err)
+	}
+	if ro.Phase != PhonePhaseFailed || !strings.Contains(ro.Error, "not above the last uploaded TestFlight build 9999") {
+		t.Fatalf("got phase=%q err=%q, want monotonic build number refusal", ro.Phase, ro.Error)
+	}
+	if buildCalls != 0 {
+		t.Fatalf("expected 0 build calls, got %d", buildCalls)
+	}
+}
+
+func TestPhoneRunnerCoordinatesStudioBuildSlotWithServerRollout(t *testing.T) {
+	repo := newPhoneTestRepo(t)
+	repo.writeFile("apps/companion/main.go", "package main\nfunc main() { println(\"slot\") }\n")
+	c := repo.commit("Phone slot test (#1950)")
+	repo.push()
+	repo.writeAcceptance(c, []string{"#1950"})
+
+	slotsDir := t.TempDir()
+	serverPool := &devrelease.BuildSlotPool{Dir: slotsDir, Limit: 1, Poll: 10 * time.Millisecond}
+	phonePool := &devrelease.BuildSlotPool{Dir: slotsDir, Limit: 1, Poll: 10 * time.Millisecond}
+
+	// Simulate an active server rollout holding the single Studio heavy-build slot.
+	serverSlot, ok, err := serverPool.TryAcquire("server-rollout")
+	if err != nil || !ok {
+		t.Fatalf("server TryAcquire = (%v, %v, %v)", serverSlot, ok, err)
+	}
+
+	var simStarted atomic.Bool
+	dir := t.TempDir()
+	runner := &PhoneRunner{
+		Dir:    dir,
+		DryRun: true,
+		Source: &PhoneSource{
+			URL:        "file://" + repo.remote,
+			Branch:     "main",
+			Dir:        dir,
+			BuildSlots: phonePool,
+			RequireCI:  false,
+			RunSimulator: func(context.Context, string, string, int) (PhoneSimulatorResult, error) {
+				simStarted.Store(true)
+				return PhoneSimulatorResult{Passed: true, Screenshots: []string{"phone/unpaired.png"}}, nil
+			},
+		},
+	}
+
+	done := make(chan PhoneRollout, 1)
+	go func() {
+		ro, err := runner.Now(context.Background())
+		if err != nil {
+			t.Errorf("Now: %v", err)
+		}
+		done <- ro
+	}()
+
+	time.Sleep(120 * time.Millisecond)
+	if simStarted.Load() {
+		serverSlot.Release()
+		t.Fatal("simulator started while server rollout held the only Studio build slot")
+	}
+
+	// Releasing the server build slot unblocks the phone simulator gate.
+	serverSlot.Release()
+	select {
+	case ro := <-done:
+		if ro.Phase != PhonePhaseDryRun || !simStarted.Load() {
+			t.Fatalf("got phase=%q simStarted=%v, want dry_run after slot release", ro.Phase, simStarted.Load())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("phone rollout did not complete after server build slot was released")
+	}
+}
+
+func TestParseTestFlightStatus(t *testing.T) {
+	t.Run("ready_valid_in_beta_testing", func(t *testing.T) {
+		raw := []byte(`{
+			"version": 1,
+			"appStore": {
+				"app": {"id": "123", "bundleId": "dev.yldm.kaji.companion"},
+				"latestBuild": {"id": "b1", "version": "0.2.4", "buildNumber": "2417", "processingState": "VALID"},
+				"testFlight": {"internalBuildState": "IN_BETA_TESTING", "externalBuildState": "READY_FOR_BETA_SUBMISSION"}
+			}
+		}`)
+		res, ready, err := ParseTestFlightStatus(raw, 2417)
+		if err != nil || !ready {
+			t.Fatalf("got (%+v, ready=%v, err=%v), want ready", res, ready, err)
+		}
+		if res.BuildNumber != 2417 || res.ProcessingState != "VALID" || res.TestFlightState != "IN_BETA_TESTING" {
+			t.Fatalf("unexpected result: %+v", res)
+		}
+	})
+
+	t.Run("older_build_still_latest_waits", func(t *testing.T) {
+		raw := []byte(`{
+			"appStore": {
+				"latestBuild": {"buildNumber": "2388", "processingState": "VALID"},
+				"testFlight": {"internalBuildState": "IN_BETA_TESTING"}
+			}
+		}`)
+		_, ready, err := ParseTestFlightStatus(raw, 2417)
+		if err != nil || ready {
+			t.Fatalf("expected wait for newer build 2417, got ready=%v err=%v", ready, err)
+		}
+	})
+
+	t.Run("invalid_build_fails", func(t *testing.T) {
+		raw := []byte(`{
+			"appStore": {
+				"latestBuild": {"buildNumber": "2417", "processingState": "INVALID"},
+				"testFlight": {"internalBuildState": "PROCESSING"}
+			}
+		}`)
+		_, ready, err := ParseTestFlightStatus(raw, 2417)
+		if err == nil || ready {
+			t.Fatalf("expected fatal error for INVALID build, got ready=%v err=%v", ready, err)
+		}
+	})
+
+	t.Run("missing_export_compliance_fails", func(t *testing.T) {
+		raw := []byte(`{
+			"appStore": {
+				"latestBuild": {"buildNumber": "2417", "processingState": "VALID"},
+				"testFlight": {"internalBuildState": "MISSING_EXPORT_COMPLIANCE"}
+			}
+		}`)
+		_, ready, err := ParseTestFlightStatus(raw, 2417)
+		if err == nil || ready {
+			t.Fatalf("expected fatal error for MISSING_EXPORT_COMPLIANCE, got ready=%v err=%v", ready, err)
+		}
+	})
+}

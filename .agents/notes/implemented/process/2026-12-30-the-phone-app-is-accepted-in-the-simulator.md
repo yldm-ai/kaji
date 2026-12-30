@@ -14,7 +14,7 @@ The owner decided on 2026-12-30: every change of the phone's user interface is t
 - **What was accepted is a hash over the files of the app** (`phone-ui-files.sh --hash`) and not a commit. A squash merge gives a branch a new commit with the same files, and a change of the daemon does not touch what was seen. A change of the app makes the acceptance void.
 - **The newest build is in one file**, `apps/companion/acceptance/last-build`, which `phone-version.sh` reads too. When it is forgotten after an upload, the next acceptance has to cover more, never less.
 
-It stands beside [the tests of the clients](2026-12-30-clients-ship-only-after-their-tests.md): a build needs both.
+It stands beside [the tests of the clients](2026-12-30-clients-ship-only-after-their-tests.md) and gates [automatic iOS phone client rollout](../feature/2026-12-30-automatic-phone-client-rollout.md): a build needs both.
 
 ## Alternatives considered
 

@@ -31,6 +31,8 @@ type RolloutConfig struct {
 	Platforms []string            `yaml:"platforms,omitempty"`
 	R2        RolloutR2Config     `yaml:"r2,omitempty"`
 	GitHub    RolloutGitHubConfig `yaml:"github,omitempty"`
+	// MaxConcurrentBuilds caps heavy rollout, simulator, and client builds running at once on this machine. 0 uses the default (1).
+	MaxConcurrentBuilds int `yaml:"maxConcurrentBuilds,omitempty"`
 }
 
 // RolloutR2Config names a bucket. It can stay private: the nodes get links that expire.
@@ -63,6 +65,9 @@ func (c RolloutConfig) Validate() error {
 		if err != nil || u.Host == "" || u.User != nil || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.Scheme != "https" && !(u.Scheme == "http" && isLoopback(u.Hostname())) {
 			return errors.New("rollout.r2.endpoint must be like https://<account id>.r2.cloudflarestorage.com, without the bucket")
 		}
+	}
+	if c.MaxConcurrentBuilds < 0 {
+		return errors.New("rollout.maxConcurrentBuilds must not be negative")
 	}
 	return nil
 }

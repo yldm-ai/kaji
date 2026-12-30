@@ -301,3 +301,32 @@ func TestRolloutEventsSurviveRestarts(t *testing.T) {
 	tell("three")
 	next("the next one, and nothing twice", "three")
 }
+
+func TestControlCenterForwardsClientRolloutEventsWithoutTouchingServerState(t *testing.T) {
+	b := newRolloutBench(t, "0.2.4.100")
+	b.run("0.2.4.100", "0.2.4.100", 0)
+	b.want("baseline")
+
+	b.hear(protocol.HookRolloutDone, protocol.HookRollout{
+		Client:          "ios",
+		Commit:          "abcdef1234567890",
+		Version:         "0.2.4",
+		BuildNumber:     2417,
+		ProcessingState: "VALID",
+		TestFlightState: "IN_BETA_TESTING",
+		PullRequests:    []protocol.RolloutPullRequest{{Number: 1910}},
+	})
+	b.run("0.2.4.100", "0.2.4.100", time.Second)
+
+	got := b.want("client rollout event", protocol.HookRolloutDone)
+	if len(got) != 1 || got[0].Rollout == nil {
+		t.Fatalf("events = %+v, want one client rollout.done event", got)
+	}
+	wantSummary := "iOS phone client 0.2.4 (2417) is on TestFlight (VALID, IN_BETA_TESTING) with #1910."
+	if got[0].Rollout.Summary != wantSummary {
+		t.Fatalf("summary = %q, want %q", got[0].Rollout.Summary, wantSummary)
+	}
+	if b.r.state.Current != nil || b.r.state.Release != "" {
+		t.Fatalf("client rollout mutated server state: current=%+v release=%q", b.r.state.Current, b.r.state.Release)
+	}
+}
