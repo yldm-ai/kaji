@@ -78,6 +78,8 @@ type Fleet struct {
 	closed bool
 	// control is the serverId of the control computer, or "".
 	control string
+	// pull holds host IDs whose links signaled a host-list change and need a fleet exchange even when local state did not change.
+	pull map[string]bool
 	// tried is when the addresses of a host were last tried; a zero time means that this is going on.
 	tried map[string]time.Time
 }
@@ -85,7 +87,7 @@ type Fleet struct {
 // NewFleet creates a Fleet, which does nothing before Start.
 func NewFleet(cfg FleetConfig) *Fleet {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Fleet{cfg: cfg, ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), tried: map[string]time.Time{}}
+	return &Fleet{cfg: cfg, ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), pull: map[string]bool{}, tried: map[string]time.Time{}}
 }
 
 // ownedByOneDaemon reports whether h is a cloud node. Only the daemon that pays for it has its key and ends it.
@@ -180,8 +182,35 @@ func (f *Fleet) Wake() {
 	}
 }
 
+// Pull schedules a fleet exchange with hostID even if this daemon's own state did not change, so updates such as new cloud nodes on the control computer arrive without waiting for fleetInterval.
+func (f *Fleet) Pull(hostID string) {
+	if f == nil || hostID == "" {
+		return
+	}
+	f.mu.Lock()
+	if !f.closed {
+		if f.pull == nil {
+			f.pull = map[string]bool{}
+		}
+		f.pull[hostID] = true
+	}
+	f.mu.Unlock()
+	f.Wake()
+}
+
+func (f *Fleet) takePull() map[string]bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.pull) == 0 {
+		return nil
+	}
+	out := f.pull
+	f.pull = map[string]bool{}
+	return out
+}
+
 // Exchange talks to every linked daemon now, whether or not there is news.
-func (f *Fleet) Exchange() { f.round(nil, true) }
+func (f *Fleet) Exchange() { f.round(nil, true, nil) }
 
 // told is what a linked daemon last heard from this one.
 type told struct {
@@ -212,14 +241,15 @@ func (f *Fleet) run() {
 			default:
 			}
 		}
+		pull := f.takePull()
 		if f.cfg.Enabled() {
-			heard = f.round(heard, all)
+			heard = f.round(heard, all, pull)
 		}
 	}
 }
 
-// round tells each linked daemon about the fleet that has not heard the current state, or every one, and applies the answers.
-func (f *Fleet) round(heard map[string]told, all bool) map[string]told {
+// round tells each linked daemon about the fleet that has not heard the current state, or every one (or those requested by pull), and applies the answers.
+func (f *Fleet) round(heard map[string]told, all bool, pull map[string]bool) map[string]told {
 	err := f.noteEntry(f.ctx)
 	var members []protocol.FleetMember
 	if err == nil {
@@ -246,7 +276,7 @@ func (f *Fleet) round(heard map[string]told, all bool) map[string]told {
 		}
 		asked++
 		now := told{cli: o.cli, what: what}
-		if !all && heard[o.host.ID] == now {
+		if !all && !pull[o.host.ID] && heard[o.host.ID] == now {
 			mu.Lock()
 			next[o.host.ID] = now
 			mu.Unlock()

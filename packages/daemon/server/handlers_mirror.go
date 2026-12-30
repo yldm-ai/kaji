@@ -512,6 +512,23 @@ func (d *Daemon) handleLinkEvent(hostID string, sm protocol.SessionMessage) {
 		}
 		return
 	}
+	if sm.Type == protocol.MsgHubHostsChanged {
+		// Pull updated fleet state (including cloud nodes owned by the control computer) when a linked host's host list changes.
+		if h, ok := d.conn.links.Resolve(hostID); ok && h.ServerID != "" && h.ServerID == d.conn.fleet.Control() {
+			d.conn.fleet.Pull(hostID)
+			return
+		}
+		var hosts []protocol.ConnectedHost
+		if json.Unmarshal(sm.Data, &hosts) == nil {
+			for _, h := range hosts {
+				if !h.Disabled && h.ServerID != "" && !d.conn.links.Knows(h.ServerID) {
+					d.conn.fleet.Pull(hostID)
+					return
+				}
+			}
+		}
+		return
+	}
 	if sm.Type != protocol.MsgWorkspaceMirrorChanged {
 		return
 	}

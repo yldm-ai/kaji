@@ -198,6 +198,20 @@ func (m *LinkManager) Reachable(serverID string) bool {
 	return m.reported[serverID].Online
 }
 
+// Knows reports whether this daemon already knows serverID as itself, a saved host, or a host reported by the control computer.
+func (m *LinkManager) Knows(serverID string) bool {
+	if serverID == "" || serverID == m.localServerID {
+		return true
+	}
+	if _, ok := m.Resolve(serverID); ok {
+		return true
+	}
+	m.mu.RLock()
+	_, ok := m.reported[serverID]
+	m.mu.RUnlock()
+	return ok
+}
+
 // Elsewhere lists the hosts that the control computer reported and that are not in known. Only the control computer reaches them, so they have no address here, and their ID is the serverId.
 func (m *LinkManager) Elsewhere(known []protocol.ConnectedHost) []protocol.ConnectedHost {
 	knownIDs := make(map[string]struct{}, len(known))

@@ -310,6 +310,90 @@ func TestEveryComputerOpensACloudNode(t *testing.T) {
 	}
 }
 
+// A worker linked one-way to the control computer (as when behind NAT) pulls new and removed cloud nodes as soon as the control computer broadcasts a host change, and pushes the updated fleet to paired devices without waiting for fleetInterval.
+func TestNewCloudNodeSyncsToWorkerWithoutReverseLink(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	control := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	if err := control.conn.fleet.Promote(); err != nil {
+		t.Fatal(err)
+	}
+	worker := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	if _, err := worker.store.SaveConnectedHost(protocol.ConnectedHost{ID: "control", Name: "Control", URL: control.WSURL()}); err != nil {
+		t.Fatal(err)
+	}
+	worker.conn.links.Sync()
+	waitFor(t, 20*time.Second, "worker to link to control and learn its role", func() bool {
+		return worker.conn.fleet.Control() == control.ServerID() && worker.conn.links.Overlay([]protocol.ConnectedHost{{ID: "control"}})[0].Status == "online"
+	})
+	// Confirm control has no reverse link to worker.
+	if list, err := control.listHosts(); err != nil || len(list) != 0 {
+		t.Fatalf("expected one-way worker->control link, control has %+v (%v)", list, err)
+	}
+
+	inv, err := worker.CreateInvitation(protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pushed := make(chan []protocol.ConnectedHost, 32)
+	phone := dialTestClient(t, ctx, client.Options{URL: worker.WSURL(), ClientType: protocol.ClientDesktop, AuthToken: inv.Offer.AuthToken}, client.EventHandlers{
+		OnEvent: func(sm protocol.SessionMessage) {
+			if sm.Type == protocol.MsgHubHostsChanged {
+				var hosts []protocol.ConnectedHost
+				if json.Unmarshal(sm.Data, &hosts) == nil {
+					select {
+					case pushed <- hosts:
+					default:
+					}
+				}
+			}
+		},
+	})
+
+	azure := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	if _, err := control.store.SaveConnectedHost(protocol.ConnectedHost{ID: "cloud-azure-1", Name: "Azure node", URL: azure.WSURL()}); err != nil {
+		t.Fatal(err)
+	}
+	control.conn.links.Sync()
+
+	// Without manual Exchange(), worker must pull the new cloud node and list it online.
+	waitFor(t, 15*time.Second, "worker to list the new Azure cloud node", func() bool {
+		hosts, err := phone.ListHubHosts(ctx)
+		if err != nil {
+			return false
+		}
+		i := slices.IndexFunc(hosts, func(h protocol.ConnectedHost) bool { return h.ServerID == azure.ServerID() })
+		return i >= 0 && hosts[i].Name == "Azure node" && hosts[i].Status == "online"
+	})
+	// Phone must also receive a MsgHubHostsChanged push containing the Azure node.
+	waitFor(t, 10*time.Second, "phone to receive MsgHubHostsChanged with Azure node", func() bool {
+		for {
+			select {
+			case hosts := <-pushed:
+				i := slices.IndexFunc(hosts, func(h protocol.ConnectedHost) bool { return h.ServerID == azure.ServerID() })
+				if i >= 0 && hosts[i].Status == "online" {
+					return true
+				}
+			default:
+				return false
+			}
+		}
+	})
+
+	// Removing the cloud node on control propagates to worker without manual Exchange().
+	if err := control.store.DeleteConnectedHost("cloud-azure-1"); err != nil {
+		t.Fatal(err)
+	}
+	control.conn.links.Sync()
+	waitFor(t, 15*time.Second, "worker to drop the removed Azure cloud node", func() bool {
+		hosts, err := phone.ListHubHosts(ctx)
+		if err != nil {
+			return false
+		}
+		return !slices.ContainsFunc(hosts, func(h protocol.ConnectedHost) bool { return h.ServerID == azure.ServerID() })
+	})
+}
+
 // The control computer loses the way to the entry. Without its control center it leaves that one out, and with it tells what it last knew, which has no archived sessions.
 func TestAnEntryListsItsOwnSessions(t *testing.T) {
 	t.Run("left out", func(t *testing.T) { testEntryListsItsOwnSessions(t, false) })

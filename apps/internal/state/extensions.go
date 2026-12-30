@@ -348,6 +348,50 @@ func mergeLoadedWorkflowRuns(loaded, current []protocol.WorkflowRun, newer map[s
 	return merged
 }
 
+// RefreshHubHosts loads the connected hosts of the active daemon and, when reached through another computer, that entry's connected hosts. Safe from any goroutine.
+func (s *AppState) RefreshHubHosts() {
+	s.Scope.Post(s.refreshHubHosts)
+}
+
+func (s *AppState) refreshHubHosts() {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	hostPushes, linkPushes := s.hubHostPushes, s.entryLinkPushes
+	s.hubHostsRefreshes++
+	refresh := s.hubHostsRefreshes
+	via := s.activeVia()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), nodesTimeout)
+		defer cancel()
+		hosts, hostsErr := cl.ListHubHosts(ctx)
+		var links []protocol.ConnectedHost
+		linksErr := errNotConnected
+		if entry := s.hostClient(via); via != "" && entry != nil {
+			links, linksErr = entry.ListHubHosts(ctx)
+		}
+		s.Scope.Post(func() {
+			if s.Client() != cl || refresh < s.hubHostsRefreshed {
+				return
+			}
+			s.hubHostsRefreshed = refresh
+			// Before HubHosts, with which the app counts as knowing every computer it can reach.
+			if linksErr == nil && linkPushes == s.entryLinkPushes {
+				s.entryLinkPushes++
+				s.setEntryLinks(via, links)
+			}
+			if hostsErr == nil && hostPushes == s.hubHostPushes {
+				s.hubHostPushes++
+				s.HubHosts.Set(knownHosts(hosts))
+				if s.ActiveHostID.GetUntracked() == localHostID && s.Mirror != nil {
+					s.Mirror.Hosts.Set(hosts)
+				}
+			}
+		})
+	}()
+}
+
 // RefreshTunnelsAndHub loads tunnel states, hub hosts, push devices, and speech status. It may be called from any goroutine (daemon events and action goroutines call it); the selected workspace is read on the graph goroutine through Scope.Post.
 func (s *AppState) RefreshTunnelsAndHub() {
 	s.Scope.Post(s.refreshTunnelsAndHub)
@@ -392,9 +436,11 @@ func (s *AppState) refreshTunnelsAndHub() {
 			}
 			// Before HubHosts, with which the app counts as knowing every computer it can reach.
 			if linksErr == nil && linkPushes == s.entryLinkPushes {
+				s.entryLinkPushes++
 				s.setEntryLinks(via, links)
 			}
 			if hostsErr == nil && hostPushes == s.hubHostPushes {
+				s.hubHostPushes++
 				s.HubHosts.Set(knownHosts(hosts))
 			}
 			if devsErr == nil {
