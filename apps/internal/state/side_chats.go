@@ -118,8 +118,8 @@ func (s *AppState) StartSideChat(parentID, prompt string, attachments []protocol
 	s.startSideChat(parentID, prompt, attachments, "", false, nil)
 }
 
-// StartSideTask applies the user's permission choice before the side chat receives its first instruction. failed runs when it does not start, for the caller to keep the task and the choice, which a /side command in the composer would lose.
-func (s *AppState) StartSideTask(parentID, prompt string, allowChanges bool, failed func()) {
+// StartSideTask applies the user's permission choice before the side chat receives its first instruction. failed runs when it does not start and reports whether the caller keeps the task and the choice. Otherwise the task goes into the composer as a /side command, which loses the choice.
+func (s *AppState) StartSideTask(parentID, prompt string, allowChanges bool, failed func() bool) {
 	s.startSideChat(parentID, prompt, nil, "", allowChanges, failed)
 }
 
@@ -143,16 +143,17 @@ func (s *AppState) noteSideChatAnswer(key string, req protocol.SideChatCreateReq
 	}
 }
 
-// startSideChat is StartSideChat with opening in the field of the side chat. With failed, that keeps the question in place of the composer.
-func (s *AppState) startSideChat(parentID, prompt string, attachments []protocol.SessionAttachment, opening string, allowChanges bool, failed func()) {
+// startSideChat is StartSideChat with opening in the field of the side chat. A question that failed does not keep goes into the composer.
+func (s *AppState) startSideChat(parentID, prompt string, attachments []protocol.SessionAttachment, opening string, allowChanges bool, failed func() bool) {
 	prompt = strings.TrimSpace(prompt)
 	host := s.ActiveHostID.GetUntracked()
 	key := s.Chat.SessionDraftKey(parentID)
 	restore := func(err error) {
 		s.NotifyError(err.Error())
-		if failed != nil {
-			failed()
-		} else if prompt != "" || len(attachments) > 0 {
+		if failed != nil && failed() {
+			return
+		}
+		if prompt != "" || len(attachments) > 0 {
 			s.Chat.RestoreDraft(key, strings.TrimSpace("/side "+prompt), attachments)
 		}
 	}

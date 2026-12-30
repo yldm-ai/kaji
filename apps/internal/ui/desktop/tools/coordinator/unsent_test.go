@@ -4,6 +4,7 @@ package coordinator
 
 import (
 	"encoding/json"
+	"sync"
 	"testing"
 	"time"
 
@@ -54,5 +55,42 @@ func TestSideTaskThatFailedKeepsItsPermission(t *testing.T) {
 	}
 	if draft := r.State.Chat.Draft(r.State.Chat.SessionDraftKey("chat")).Text; draft != "" {
 		t.Errorf("the composer holds %q as well", draft)
+	}
+}
+
+// When the user has left the page before the answer, no dialog can come back, and the task is in the composer of its chat.
+func TestSideTaskThatFailedLaterIsInTheComposer(t *testing.T) {
+	held := make(chan struct{})
+	answer := sync.OnceFunc(func() { close(held) })
+	defer answer()
+	shown := (*core.Signal[bool])(nil)
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Always(protocol.MsgFetchWorkspacesReq, []protocol.Workspace{{ID: "main", ProjectID: "kaji", Cwd: "/kaji", Title: "Main"}})
+		h.Answer(protocol.MsgSessionSideChatCreateReq, func(json.RawMessage) (any, string) {
+			<-held
+			return nil, "disk full"
+		})
+	}, func(cx *core.Scope, a *state.AppState) core.Node {
+		shown = core.NewSignal(cx, true)
+		return dragdrop.Area{Children: []core.Node{core.Show{When: shown.Get, Then: func(cx *core.Scope) core.Node { return Page(cx, a) }}}}
+	})
+	const wait = 5 * time.Second
+	r.Post(func() {
+		r.State.Sessions.Set([]protocol.SessionSnapshot{{ID: "chat", WorkspaceID: "main", Title: "Release", Provider: "codex"}})
+		r.State.OpenSession("chat")
+	})
+	r.WaitUntil(wait, func() bool { return r.Exists("id:coord-new-side") && r.Enabled("id:coord-new-side") })
+	r.Press("id:coord-new-side")
+	r.WaitFor("id:coord-task", wait)
+	r.Type("id:coord-task", "Fix the release script")
+	r.Press("id:coord-task-submit")
+	r.WaitUntil(wait, func() bool { return len(r.Host.Got(protocol.MsgSessionSideChatCreateReq)) == 1 })
+	r.Post(func() { shown.Set(false) })
+	r.WaitForGone("id:coordinator", wait)
+	answer()
+	draft := func() string { return r.State.Chat.Draft(r.State.Chat.SessionDraftKey("chat")).Text }
+	r.WaitUntil(wait, func() bool { return draft() != "" })
+	if got := draft(); got != "/side Fix the release script" {
+		t.Errorf("the composer holds %q", got)
 	}
 }

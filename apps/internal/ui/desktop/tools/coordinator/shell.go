@@ -13,7 +13,7 @@ type desk struct {
 	*state.AppState
 	choosing, assigning, renaming *core.Signal[bool]
 	query                         *core.Signal[string]
-	// unsent is a side task that did not start.
+	// unsent is a side task that did not start, for the dialog that opens again.
 	unsent sideTask
 }
 
