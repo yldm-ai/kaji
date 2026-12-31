@@ -18,7 +18,7 @@ A manager that relies on the webhook of the [control center](../feature/2026-12-
 - **Its own sessions are compared 15 seconds after the start.** Until a session is taken up again, it can look as if it had ended. One that changed since the start has reported that itself and is left out.
 - **`session.question` also reports `waiting_input`**, once a session that was in another state has been in it for 15 seconds. A new session without a message is not one. The delay is for sessions that their daemon is still taking up again.
 - **State older than three days is not used**, as for pull requests: nobody wants a flood of old events.
-- **Undelivered events are in a file** (`control-webhook-queue.json`, `event-webhook-queue.json`), written once a delivery failed and at the stop. A delivery that works costs no write.
+- **Undelivered events are in a file** (`control-webhook-queue.json`, `event-webhook-queue.json`), written before the first delivery attempt and thereafter while the queue is disk-backed, as well as at the stop. This closes the crash window before the first failed attempt; a delivery that works with an empty queue still costs no write.
 - **A receiver that does not answer is not one that refuses.** While it cannot be reached an event is tried until it is 30 minutes old and becomes part of [one summary](../bug-fix/2026-12-27-old-events-arrive-as-one-summary.md), and one that is a [warning or worse](../feature/2026-12-27-events-have-a-severity.md) for a day, with at most about 15 seconds between two attempts. An answer of 408, 429 or 5xx is tried five times for an event below warning, so that one event the receiver cannot take does not hold up the others for long.
 - **Delivery is at least once.** `X-Webhook-Id` and `X-Webhook-Event` repeat the `id` and the `type` of the body. They are what the generic HMAC preset of Kaji's own webhooks reads, so a receiver can drop a repeated event before it parses it.
 - **`rollout.done` and `rollout.failed` came from the state file of `kaji rollout` at first.** They are part of the [rollout events](../feature/2026-12-27-rollout-events.md) now, which the rollout records in a log of its own.
@@ -28,14 +28,15 @@ A manager that relies on the webhook of the [control center](../feature/2026-12-
 ## Alternatives considered
 
 - **`kaji rollout` calls the daemon when it ends**: no file to look at. The rollout replaces that daemon on the way, so the call can meet none, and would need a queue of its own.
-- **Write every event to disk before it is sent**: loses nothing in a crash either. It costs two synced writes for each event, and after a crash the comparison of the states finds most of it.
+- **Wait for the first failed attempt before creating the queue file**: this was the cheaper original behavior, but a process killed while its first request was in flight lost the event before the retry path could persist it.
+- **Write every event to disk before it is sent**: loses nothing in a crash either, but costs unnecessary disk work once a queue is already durable. Persisting before the first attempt and retaining the existing disk-backed updates closes the crash window without changing the steady-state queue behavior.
 - **Send the secret itself in a header**: easier to check. It would be in the log of every proxy on the way, while the signature is worth nothing for another body.
 - **Give each event its own retries, in parallel**: an event the receiver cannot take would hold up nothing. The order would be lost, and `session.idle` could arrive before the question that preceded it. Only questions and events without an answer leave the order, see [questions pass the backlog](2026-12-27-questions-pass-the-backlog.md).
 - **GitHub webhooks for the pull requests**: rejected in [pull request events](../feature/2026-12-26-pull-request-events.md).
 
 ## Consequences
 
-- A receiver can get an event twice, with the same `id`, after a crash or when its answer was lost.
+- A receiver can get an event twice, with the same `id`, after a crash or when its answer was lost. A crash before the first response now replays the persisted event instead of losing it.
 - Events that wait over a restart keep their numbers, which [go on](../feature/2026-12-27-a-receiver-that-keeps-each-event-once.md).
 - The queue holds 1024 events below warning. When there are more, one summary takes in those that are too old, and the rest too only if that does not make room: a new event was lost in the summary of the old ones when a host came back and the receiver was slow.
 - `control_center.events` that lists events does not get the new ones until they are added.

@@ -403,7 +403,10 @@ func (s *Sender) Emit(ev protocol.HookEvent) {
 			s.sweepLocked(time.Now(), true)
 		}
 	}
-	if s.onDisk {
+	// Persist the first queued event before waking the delivery goroutine. A
+	// process can die while its first request is in flight, before deliver has
+	// had a failed attempt on which to create the queue file.
+	if s.file != "" {
 		s.saveLocked()
 	}
 	select {
