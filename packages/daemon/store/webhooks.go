@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -309,7 +310,8 @@ func (s *Store) WebhookLog(endpointID string, now time.Time) ([]protocol.HookDel
 		}
 		var d protocol.HookDelivery
 		if err := unmarshalStoreJSONStringWith(bp, raw, &d); err != nil {
-			return nil, err
+			s.tellUnreadable("webhook_log", strconv.FormatInt(seq, 10), err)
+			continue
 		}
 		d.ID = seq
 		out = append(out, d)

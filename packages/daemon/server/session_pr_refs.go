@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -48,6 +49,10 @@ func (rt *changeRequestRuntime) linkChangeRequests(sessionID string, mentions []
 	}
 	rt.refsMu.Lock()
 	existing, err := rt.d.store.ListSessionPRRefs(sessionID)
+	var unreadable []string
+	if err == nil {
+		unreadable, err = rt.d.store.UnreadableSessionPRRefs(sessionID)
+	}
 	if err != nil {
 		rt.refsMu.Unlock()
 		log.Printf("session PR refs for %s: %v", sessionID, err)
@@ -66,6 +71,9 @@ func (rt *changeRequestRuntime) linkChangeRequests(sessionID string, mentions []
 		}
 		ref, ok := byURL[m.Ref.URL]
 		switch {
+		case !m.Created && slices.Contains(unreadable, m.Ref.URL):
+			// The damaged link may say that the session opened it, which a mention must not replace.
+			continue
 		case !ok:
 			ref = protocol.SessionPRRef{SessionID: sessionID, Origin: origin, FirstSeenAt: time.Now().UTC(), ChangeRequestRef: m.Ref}
 			fresh = append(fresh, ref)

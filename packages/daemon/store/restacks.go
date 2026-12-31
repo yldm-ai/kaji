@@ -81,22 +81,24 @@ func (s *Store) ListPendingRestacks() ([]protocol.Restack, error) {
 	if s.stmts != nil && s.stmts.listPendingRestacks != nil {
 		rows, err = s.stmts.listPendingRestacks.Query(string(protocol.RestackPending))
 	} else {
-		rows, err = s.roDB().Query(`SELECT data FROM restacks WHERE status = ? ORDER BY created_at ASC, rowid ASC`, string(protocol.RestackPending))
+		rows, err = s.roDB().Query(`SELECT id, data FROM restacks WHERE status = ? ORDER BY created_at ASC, rowid ASC`, string(protocol.RestackPending))
 	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []protocol.Restack
+	var id string
 	var raw []byte
-	scanArgs := []any{&raw}
+	scanArgs := []any{&id, &raw}
 	for rows.Next() {
 		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		var r protocol.Restack
 		if err := unmarshalStoreJSON(raw, &r); err != nil {
-			return nil, err
+			s.tellUnreadable("restacks", id, err)
+			continue
 		}
 		out = append(out, r)
 	}

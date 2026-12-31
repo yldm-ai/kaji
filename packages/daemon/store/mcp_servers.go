@@ -4,6 +4,7 @@ package store
 
 import (
 	"database/sql"
+	"path"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -50,7 +51,7 @@ func (s *Store) SaveMcpServer(srv protocol.SharedMcpServer) (protocol.SharedMcpS
 	return srv, err
 }
 
-// ListMcpServers returns the shared MCP servers of one scope ordered by name.
+// ListMcpServers returns the shared MCP servers of one scope ordered by name, without those whose settings do not parse; McpServerNames has these too.
 func (s *Store) ListMcpServers(scope protocol.SecretScope, scopeID string) ([]protocol.SharedMcpServer, error) {
 	var cacheGen uint64
 	if s.cache != nil {
@@ -82,7 +83,8 @@ func (s *Store) ListMcpServers(scope protocol.SecretScope, scopeID string) ([]pr
 			return nil, err
 		}
 		if err := unmarshalStoreJSONString(config, &srv.Config); err != nil {
-			return nil, err
+			s.tellUnreadable("mcp_servers", path.Join(string(scope), scopeID, srv.Name), err)
+			continue
 		}
 		srv.UpdatedAt = time.Unix(0, updated).UTC()
 		out = append(out, srv)

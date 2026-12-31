@@ -85,22 +85,24 @@ func (s *Store) ListSessionMoves(limit int) ([]protocol.SessionMoveSnapshot, err
 	if s.stmts != nil && s.stmts.listSessionMoves != nil {
 		rows, err = s.stmts.listSessionMoves.Query(limit)
 	} else {
-		rows, err = s.roDB().Query(`SELECT data FROM session_moves ORDER BY updated_at DESC LIMIT ?`, limit)
+		rows, err = s.roDB().Query(`SELECT id, data FROM session_moves ORDER BY updated_at DESC LIMIT ?`, limit)
 	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []protocol.SessionMoveSnapshot
+	var id string
 	var raw []byte
-	scanArgs := []any{&raw}
+	scanArgs := []any{&id, &raw}
 	for rows.Next() {
 		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		var m protocol.SessionMoveSnapshot
 		if err := unmarshalStoreJSON(raw, &m); err != nil {
-			return nil, err
+			s.tellUnreadable("session_moves", id, err)
+			continue
 		}
 		out = append(out, m)
 	}

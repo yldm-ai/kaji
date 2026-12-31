@@ -4,6 +4,7 @@ package store
 
 import (
 	"bytes"
+	"errors"
 	"log"
 	"os"
 	"slices"
@@ -54,10 +55,35 @@ func TestListsNameTheRowsTheyLeaveOut(t *testing.T) {
 		{"workflow_runs", `INSERT INTO workflow_runs(id, workflow_id, data, started_at) VALUES (?1, 'w', ?2, 1)`, func() (int, error) { l, err := st.ListUnfinishedWorkflowRuns(""); return len(l), err }},
 		{"connected_hosts", `INSERT INTO connected_hosts(id, data, updated_at) VALUES (?1, ?2, 1)`, func() (int, error) { l, err := st.ListConnectedHosts(); return len(l), err }},
 		{"push_devices", `INSERT INTO push_devices(token, data, registered_at) VALUES (?1, ?2, 1)`, func() (int, error) { l, err := st.ListPushDevices(); return len(l), err }},
+		{"mcp_servers", `INSERT INTO mcp_servers(scope, scope_id, name, disabled, config, updated_at) VALUES ('daemon', '', ?1, 0, ?2, 1)`, func() (int, error) { l, err := st.ListMcpServers(protocol.SecretScopeDaemon, ""); return len(l), err }},
+		{"saved_prompts", `INSERT INTO saved_prompts(id, name, data, updated_at) VALUES (?1, ?1, ?2, 1)`, func() (int, error) { l, err := st.ListSavedPrompts(); return len(l), err }},
+		{"arena_results", `INSERT INTO arena_results(group_id, project_id, decided_at, data) VALUES (?1, 'p', 1, ?2)`, func() (int, error) { l, err := st.ArenaResults("p"); return len(l), err }},
+		{"prompt_uses", `INSERT INTO prompt_uses(id, prompt, session_id, at, data) VALUES (?1, 'greet', '', 1, ?2)`, func() (int, error) { l, err := st.PromptUses("greet", "", ""); return len(l), err }},
+		{"restacks", `INSERT INTO restacks(id, workspace_id, status, data, created_at) VALUES (?1, 'w', 'pending', ?2, 1)`, func() (int, error) { l, err := st.ListPendingRestacks(); return len(l), err }},
+		{"review_notes", `INSERT INTO review_notes(id, workspace_id, data, created_at) VALUES (?1, 'w', ?2, 1)`, func() (int, error) { l, err := st.ListReviewNotes("w"); return len(l), err }},
+		{"session_moves", `INSERT INTO session_moves(id, session_id, data, updated_at) VALUES (?1, 's', ?2, 1)`, func() (int, error) { l, err := st.ListSessionMoves(10); return len(l), err }},
+		{"webhook_log", `INSERT INTO webhook_log(seq, endpoint_id, at, data) VALUES (?1, 'e', 1, ?2)`, func() (int, error) { l, err := st.WebhookLog("e", time.Unix(0, 1)); return len(l), err }},
+		{"workspace_cleanup_runs", `INSERT INTO workspace_cleanup_runs(id, started_at, data) VALUES (?1, 1, ?2)`, func() (int, error) { l, err := st.ListWorkspaceCleanupRuns(); return len(l), err }},
+		{"session_pr_refs", `INSERT INTO session_pr_refs(session_id, url, data, updated_at) VALUES ('s', ?1, ?2, 1)`, func() (int, error) {
+			l, err := st.ListSessionPRRefs("s")
+			all, allErr := st.ListSessionPRRefs("")
+			if len(all) != len(l) {
+				t.Errorf("session_pr_refs: %d links of the session, %d of all", len(l), len(all))
+			}
+			if bad, err := st.UnreadableSessionPRRefs("s"); err != nil || !slices.Equal(bad, []string{"4712"}) {
+				t.Errorf("unreadable links = %q, %v", bad, err)
+			}
+			return len(l), errors.Join(err, allErr)
+		}},
 	} {
 		// The status is what ListUnfinishedWorkflowRuns looks for, and none of the records has a number for its ID.
-		insert(c.insert, "4711", `{"status":"running"}`)
-		insert(c.insert, "4712", `{"id":7,"status":"running","sessionId":7,"swarmId":7,"token":7}`)
+		good := `{"status":"running"}`
+		if c.table == "webhook_log" || c.table == "session_pr_refs" {
+			// Their status is no text.
+			good = `{}`
+		}
+		insert(c.insert, "4711", good)
+		insert(c.insert, "4712", `{"id":7,"status":"running","sessionId":7,"swarmId":7,"token":7,"groupId":7,"type":7,"reason":7}`)
 		var logged bytes.Buffer
 		log.SetOutput(&logged)
 		for range 2 {
@@ -67,9 +93,14 @@ func TestListsNameTheRowsTheyLeaveOut(t *testing.T) {
 		}
 		log.SetOutput(os.Stderr)
 		out, name := logged.String(), "4712"
-		if c.table == "push_devices" {
+		switch c.table {
+		case "push_devices":
 			// Its key is a token.
 			name = "2"
+		case "mcp_servers":
+			name = "daemon/4712"
+		case "session_pr_refs":
+			name = "s 4712"
 		}
 		if strings.Count(out, "\n") != 1 || !strings.Contains(out, "left out "+c.table+" "+name+",") {
 			t.Errorf("%s: the log says %q", c.table, out)

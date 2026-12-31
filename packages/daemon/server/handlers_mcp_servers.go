@@ -212,6 +212,11 @@ func (d *Daemon) savedMcpServer(scope protocol.SecretScope, scopeID, name string
 	}
 	i := slices.IndexFunc(list, func(s protocol.SharedMcpServer) bool { return s.Name == name })
 	if i < 0 {
+		if names, err := d.store.McpServerNames(scope, scopeID); err != nil {
+			return protocol.SharedMcpServer{}, err
+		} else if slices.Contains(names, name) {
+			return protocol.SharedMcpServer{}, fmt.Errorf("the settings of the %s MCP server %s are damaged and cannot be read; save it again or remove it", scope, name)
+		}
 		return protocol.SharedMcpServer{}, fmt.Errorf("no %s MCP server is named %s", scope, name)
 	}
 	return list[i], nil
@@ -312,6 +317,16 @@ func (d *Daemon) mcpServersInUse(workspaceID string) (map[string]protocol.Shared
 		list, err := d.store.ListMcpServers(scope, scopeID)
 		if err != nil {
 			return fmt.Errorf("list the MCP servers of the %s: %w", scope, err)
+		}
+		if len(out) > 0 {
+			// Also one whose settings are damaged replaces or turns off the daemon's: the project does not want that one.
+			names, err := d.store.McpServerNames(scope, scopeID)
+			if err != nil {
+				return fmt.Errorf("list the MCP servers of the %s: %w", scope, err)
+			}
+			for _, name := range names {
+				delete(out, name)
+			}
 		}
 		for _, srv := range list {
 			if srv.Disabled {

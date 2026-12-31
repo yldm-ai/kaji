@@ -241,12 +241,20 @@ func (l *Library) Resolve(ws *protocol.Workspace, name string) (protocol.SavedPr
 	if err != nil {
 		return protocol.SavedPrompt{}, err
 	}
-	for _, p := range all {
-		if p.Name == name {
-			return p, nil
-		}
+	i := slices.IndexFunc(all, func(p protocol.SavedPrompt) bool { return p.Name == name })
+	if i >= 0 && all[i].Scope != protocol.PromptScopeBuiltin {
+		return all[i], nil
 	}
-	return protocol.SavedPrompt{}, fmt.Errorf("no saved prompt named %q", name)
+	// The user's own prompt may be missing from the list because it is damaged. The built-in one of that name must not run in its place.
+	if damaged, err := l.store.HasSavedPrompt(name); err != nil {
+		return protocol.SavedPrompt{}, err
+	} else if damaged {
+		return protocol.SavedPrompt{}, fmt.Errorf("the saved prompt %q is damaged and cannot be read; save it again or delete it", name)
+	}
+	if i < 0 {
+		return protocol.SavedPrompt{}, fmt.Errorf("no saved prompt named %q", name)
+	}
+	return all[i], nil
 }
 
 // check reports what keeps p out of the library.
