@@ -5,6 +5,7 @@ package screens
 import (
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -46,5 +47,19 @@ func TestSavingANewCardAgainIsTheSameRequest(t *testing.T) {
 	r.Settle()
 	if len(asked) != 4 || asked[3].Key != "" {
 		t.Errorf("a card that exists is edited with a key: %+v", asked[len(asked)-1])
+	}
+}
+
+// TestACardIsCalledByItsTitle gives a card another title while it is shown.
+func TestACardIsCalledByItsTitle(t *testing.T) {
+	var card *core.Signal[protocol.BoardCard]
+	r, _ := startAway(t, func(cx *core.Scope, s *state.AppState) core.Node {
+		card = core.NewSignalFunc(cx, protocol.BoardCard{ID: "one", Title: "Report the version"}, nil)
+		return dragdrop.Area{Children: []core.Node{BoardCardView(cx, s, card.Get, "", "")}}
+	})
+	card.Set(protocol.BoardCard{ID: "one", Title: "Report the version and the date"})
+	r.Settle()
+	if got := r.Find("id:board-card-one").Props.Label; got != "Report the version and the date" {
+		t.Errorf("assistive technology calls the card %q", got)
 	}
 }

@@ -98,6 +98,7 @@ func TestBroadcastReachesEveryMission(t *testing.T) {
 	if !slices.Equal(replies, []bool{true}) {
 		t.Fatalf("delivery reports = %v", replies)
 	}
+	r.WaitFor("text:Broadcast sent", 5*time.Second)
 	seen := map[string]bool{}
 	for _, raw := range r.Host.Got(protocol.MsgStudioControlReq) {
 		var req protocol.StudioControl
@@ -121,6 +122,9 @@ func TestRefusedBroadcastComesBack(t *testing.T) {
 	r.Settle()
 	if got := d.BroadcastText.GetUntracked(); got != "Ship on Friday" {
 		t.Errorf("the field holds %q", got)
+	}
+	if r.Exists("text:Broadcast sent") {
+		t.Error("the app says that what the host refused was sent")
 	}
 }
 

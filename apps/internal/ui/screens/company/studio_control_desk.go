@@ -248,7 +248,12 @@ func NewControlDesk(cx *core.Scope, deps ControlRoomDeps) *ControlDesk {
 			return
 		}
 		d.BroadcastText.Set("")
-		result := broadcastResult{done: func(taken bool) { d.BroadcastEnded(text, taken) }}
+		result := broadcastResult{done: func(taken bool) {
+			d.BroadcastEnded(text, taken)
+			if taken {
+				deps.App.NotifyInfo(locales.StudioControlBroadcastSent(cx))
+			}
+		}}
 		sent := 0
 		seenMission := map[string]bool{}
 		seenSession := map[string]bool{}
@@ -283,12 +288,11 @@ func NewControlDesk(cx *core.Scope, deps ControlRoomDeps) *ControlDesk {
 		if sent == 0 {
 			// No active room yet — dispatch to the meeting room as an all-hands kickoff.
 			deps.EmitBeam("@ceo", "meeting", -1, "broadcast")
-			result.done(false)
-			d.Dispatch(protocol.StudioOrder{Room: "meeting", Level: level, Brief: text}, "broadcast", func() { result.done(true) })
+			d.BroadcastEnded(text, false)
+			d.Dispatch(protocol.StudioOrder{Room: "meeting", Level: level, Brief: text}, "broadcast", func() { d.BroadcastEnded(text, true) })
 			return
 		}
 		result.expect(sent)
-		deps.App.NotifyInfo(locales.StudioControlBroadcastSent(cx))
 	}
 	return d
 }

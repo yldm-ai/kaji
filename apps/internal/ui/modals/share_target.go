@@ -324,9 +324,9 @@ func shareSessionPicker(cx *core.Scope, app *state.AppState, query, sessionID *c
 				func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 					selected := func() bool { return sessionID.Get() == item().ID }
 					return motion.Button{
-						TestID:  "share-session-" + item().ID,
-						Label:   item().Title,
-						OnPress: func(core.PressEvent) { sessionID.Set(item().ID) },
+						TestID:    "share-session-" + item().ID,
+						LabelFunc: func() string { return item().Title },
+						OnPress:   func(core.PressEvent) { sessionID.Set(item().ID) },
 						Style: core.Style{
 							Direction:    core.Row,
 							AlignItems:   core.AlignCenter,
