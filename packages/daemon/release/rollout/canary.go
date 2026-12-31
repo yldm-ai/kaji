@@ -82,8 +82,8 @@ func (a *Acceptance) Failure() string {
 type CanaryFleet interface {
 	Status(ctx context.Context) (protocol.ControlStatus, error)
 	Cloud(ctx context.Context) (protocol.CloudStatus, error)
-	// Create creates a cloud node within the budget of the cloud pool, and fails when that does not cover it.
-	Create(ctx context.Context, name string) (protocol.CloudNode, error)
+	// Create creates a cloud node within the budget of the cloud pool, and fails when that does not cover it. account is one of the pool's; without one the control computer chooses.
+	Create(ctx context.Context, name, account string) (protocol.CloudNode, error)
 	// Destroy destroys a cloud node with everything on it.
 	Destroy(ctx context.Context, id string) error
 	// Install lets the host download b from the canary channel and replace its daemon by it.
@@ -97,7 +97,9 @@ type CanaryFleet interface {
 const (
 	canaryPoll = 5 * time.Second
 	// createTimeout covers a machine that boots, gets its tools and joins the fleet.
-	createTimeout  = 30 * time.Minute
+	createTimeout = 30 * time.Minute
+	// startTimeout is the part of it in which the machine has to start. The control computer gives one up sooner and tries a second zone, which both fit in; this is for one that does not.
+	startTimeout   = 20 * time.Minute
 	installTimeout = 15 * time.Minute
 	settleTimeout  = 5 * time.Minute
 	askTimeout     = 10 * time.Minute
@@ -194,11 +196,83 @@ func (t *trialRun) create(ctx context.Context) (string, error) {
 			}
 		}
 	}
-	n, err := t.f.Create(ctx, canaryNodeName(t.b.Version))
+	n, err := t.start(ctx, canaryAccounts(cloud))
 	if err != nil {
 		return "", err
 	}
-	t.a.Node, t.a.Host = n.ID, n.Spec.Name
+	t.host = n.HostID
+	if t.ready, err = t.readyProviders(ctx, nil); err != nil {
+		return "", fmt.Errorf("before the canary: %w", err)
+	}
+	return fmt.Sprintf("%s, a new %s in %s", n.ID, n.Spec.InstanceType, cmp.Or(n.Spec.Zone, n.Spec.Region, n.Spec.Provider)), nil
+}
+
+// canaryAccounts lists the accounts of the pool that have credentials in the order in which they are tried: Google Cloud first, then as the pool prefers. A control computer that names none chooses by itself.
+func canaryAccounts(st protocol.CloudStatus) []string {
+	var out []string
+	add := func(ref string) {
+		if !slices.Contains(out, ref) && slices.ContainsFunc(st.Providers, func(p protocol.CloudProvider) bool { return p.Ref() == ref && p.Configured }) {
+			out = append(out, ref)
+		}
+	}
+	for _, t := range st.Pool.Tiers {
+		if t.Tier == protocol.TaskTierStandard {
+			add(t.Account)
+		}
+	}
+	for _, ref := range st.Pool.Accounts {
+		add(ref)
+	}
+	if len(out) == 0 {
+		return []string{""}
+	}
+	google := func(ref string) int {
+		if provider, _, _ := strings.Cut(ref, "/"); provider == "gcp" {
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(out, func(a, b string) int { return cmp.Compare(google(a), google(b)) })
+	return out
+}
+
+// start brings up a node in the first account that can. Only a machine that cannot be had or does not start leads to the next account: what fails on one that runs, such as its agents, would fail there too.
+func (t *trialRun) start(ctx context.Context, accounts []string) (protocol.CloudNode, error) {
+	var failed []error
+	for i, account := range accounts {
+		n, err := t.f.Create(ctx, canaryNodeName(t.b.Version), account)
+		elsewhere := true
+		if err == nil {
+			t.a.Node, t.a.Host = n.ID, n.Spec.Name
+			if n, elsewhere, err = t.await(ctx, n); err == nil {
+				return n, nil
+			}
+		}
+		if account != "" {
+			err = fmt.Errorf("%s: %w", account, err)
+		}
+		failed = append(failed, err)
+		if !elsewhere || ctx.Err() != nil || i == len(accounts)-1 {
+			break
+		}
+		if t.a.Node != "" {
+			// The next acceptance removes one that stays.
+			if err := t.f.Destroy(ctx, t.a.Node); err != nil {
+				failed = append(failed, fmt.Errorf("%s could not be destroyed: %w", t.a.Node, err))
+			}
+			t.a.Node, t.a.Host = "", ""
+		}
+	}
+	texts := make([]string, len(failed))
+	for i, err := range failed {
+		texts[i] = err.Error()
+	}
+	return protocol.CloudNode{}, errors.New(strings.Join(texts, "; "))
+}
+
+// await waits until a new node is ready. elsewhere reports that its machine did not start.
+func (t *trialRun) await(ctx context.Context, n protocol.CloudNode) (_ protocol.CloudNode, elsewhere bool, err error) {
+	began, elsewhere := time.Now(), true
 	err = until(ctx, createTimeout, func(ctx context.Context) (bool, string, error) {
 		st, err := t.f.Cloud(ctx)
 		if err != nil {
@@ -218,16 +292,14 @@ func (t *trialRun) create(ctx context.Context) (string, error) {
 		case protocol.CloudNodeFailed, protocol.CloudNodePaused:
 			return false, "", fmt.Errorf("the node is %s: %s", n.Phase, cmp.Or(n.Error, n.Detail, "no reason given"))
 		}
-		return false, string(n.Phase) + ": " + n.Detail, nil
+		waiting := string(n.Phase) + ": " + n.Detail
+		elsewhere = n.Phase == protocol.CloudNodeCreating || n.Phase == protocol.CloudNodeBooting
+		if elsewhere && time.Since(began) >= startTimeout {
+			return false, "", fmt.Errorf("the machine did not start within %s: %s", startTimeout, waiting)
+		}
+		return false, waiting, nil
 	})
-	if err != nil {
-		return "", err
-	}
-	t.host = n.HostID
-	if t.ready, err = t.readyProviders(ctx, nil); err != nil {
-		return "", fmt.Errorf("before the canary: %w", err)
-	}
-	return fmt.Sprintf("%s, a new %s in %s", n.ID, n.Spec.InstanceType, cmp.Or(n.Spec.Zone, n.Spec.Region, n.Spec.Provider)), nil
+	return n, elsewhere, err
 }
 
 func (t *trialRun) install(ctx context.Context) (string, error) {

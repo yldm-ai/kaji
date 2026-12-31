@@ -45,6 +45,9 @@ type Offer struct {
 // noCapacityError is a refusal because the zone has no machine left. The provider keeps nothing of the request.
 type noCapacityError struct{ error }
 
+// notStartedError is a machine that was made and did not start in time or stopped again, while others of its kind do.
+type notStartedError struct{ error }
+
 // typeRefusedError is a refusal of the machine type for this account, which holds in every zone, while another type may be allowed.
 type typeRefusedError struct{ error }
 
