@@ -182,6 +182,7 @@ type watchedRoot struct {
 	known       *knownStatus  // what the last read found, nil when it failed
 	ignored     map[string]bool
 	ignoredAt   time.Time
+	unignore    bool // .gitignore changed, so folders without a watch may need one
 }
 
 // knownStatus is the status of a root as of began, when its read began.
@@ -724,12 +725,12 @@ func (w *workspaceWatcher) handleEvent(ev fsnotify.Event) {
 	if len(roots) == 0 {
 		return
 	}
-	// Invalidate cached gitignore paths when .gitignore changes.
+	// Invalidate cached gitignore paths when .gitignore changes. Folders that it no longer covers get their watches with the next refresh.
 	if base == ".gitignore" {
 		w.mu.Lock()
 		for _, r := range roots {
 			if wr := w.roots[r]; wr != nil {
-				wr.ignoredAt = time.Time{}
+				wr.ignoredAt, wr.unignore = time.Time{}, true
 			}
 		}
 		w.mu.Unlock()
@@ -1001,6 +1002,7 @@ func (w *workspaceWatcher) refresh(root string) {
 		}
 	}()
 
+	w.watchUnignored(root)
 	st, err := w.read(root)
 	if err != nil {
 		// Nothing is known of what changed: the last report stands until the next rescan.
@@ -1024,6 +1026,32 @@ var checkoutStatusFastEqual = reflect.TypeOf(protocol.CheckoutStatus{}).NumField
 	reflect.TypeOf(protocol.PullRequestInfo{}).NumField() == 22 &&
 	reflect.TypeOf(protocol.CICheck{}).NumField() == 5 &&
 	reflect.TypeOf(protocol.ForgeInfo{}).NumField() == 6
+
+// watchUnignored watches the folders of root that a changed .gitignore no longer covers.
+func (w *workspaceWatcher) watchUnignored(root string) {
+	w.mu.Lock()
+	wr := w.roots[root]
+	if wr == nil || !wr.unignore {
+		w.mu.Unlock()
+		return
+	}
+	wr.unignore = false
+	w.mu.Unlock()
+	ignored, err := files.GitIgnoredPaths(root)
+	w.mu.Lock()
+	if err != nil {
+		wr.unignore = true
+		w.mu.Unlock()
+		return
+	}
+	wr.ignored, wr.ignoredAt = ignored, time.Now()
+	w.mu.Unlock()
+	if !w.addTree(wr, root, ignored) {
+		w.mu.Lock()
+		w.markDegradedLocked(wr)
+		w.mu.Unlock()
+	}
+}
 
 func boolPtrEqual(a, b *bool) bool {
 	if a == nil || b == nil {
