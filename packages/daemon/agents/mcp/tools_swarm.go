@@ -367,19 +367,18 @@ func (s *Server) updateSwarm(callerID string, in swarmUpdateInput) (swarmStatus,
 			return swarmStatus{}, err
 		}
 	}
-	if len(tasks) > 0 {
-		_, queued, running, done := s.sessions.SwarmState(sw.ID)
-		if err := s.checkSwarmSize(len(queued) + len(running) + done + len(tasks)); err != nil {
-			return swarmStatus{}, err
-		}
-	}
-	// Canceled before adding, so new tasks can replace the old ones; added before the last old one may leave, so the swarm does not end in between.
+	_, queued, running, done := s.sessions.SwarmState(sw.ID)
+	size := len(queued) + len(running) + done + len(tasks)
+	// Canceled only after the new tasks were added, so the swarm does not end in between. They may take the places of the old ones all the same.
 	var old []store.FinishSubscription
 	if in.CancelQueue {
-		_, old, _, _ = s.sessions.SwarmState(sw.ID)
-		old = slices.DeleteFunc(old, func(sub store.FinishSubscription) bool { return sub.Queued.Resume })
+		old = slices.DeleteFunc(queued, func(sub store.FinishSubscription) bool { return sub.Queued.Resume || sub.Queued.Starting })
+		size -= len(old)
 	}
 	if len(tasks) > 0 {
+		if err := s.checkSwarmSize(size); err != nil {
+			return swarmStatus{}, err
+		}
 		if err := s.sessions.AddSwarmTasks(sw.ID, tasks); err != nil {
 			return swarmStatus{}, err
 		}
@@ -393,8 +392,8 @@ func (s *Server) updateSwarm(callerID string, in swarmUpdateInput) (swarmStatus,
 	}
 	s.swarms.wake(s, sw.ID)
 
-	now, queued, running, done := s.sessions.SwarmState(sw.ID)
-	res.Queued, res.Done, res.MaxTasks, res.MaxWorkers, res.Running = len(queued), done, s.config().SwarmTaskCap(), s.swarmWorkers(now), []string{}
+	sw, queued, running, done = s.sessions.SwarmState(sw.ID)
+	res.Queued, res.Done, res.MaxTasks, res.MaxWorkers, res.Running = len(queued), done, s.config().SwarmTaskCap(), s.swarmWorkers(sw), []string{}
 	res.Budget = s.sessions.SwarmBudget(sw.ID)
 	for _, sub := range queued {
 		res.Waiting = append(res.Waiting, swarmWaiting{sub.Queued.Title, sub.Queued.Waiting})
