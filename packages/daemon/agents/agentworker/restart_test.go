@@ -50,6 +50,9 @@ func TestMain(m *testing.M) {
 		fs.StringVar(&opts.Build, "build", "", "")
 		_ = fs.Parse(os.Args[2:])
 		opts.IdleExit = 3 * time.Second
+		if d, err := time.ParseDuration(os.Getenv("KAJI_AGENT_TEST_CHECK")); err == nil {
+			opts.CheckInterval = d
+		}
 		if err := agentworker.Run(opts); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

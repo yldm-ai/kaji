@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/workerfiles"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -118,8 +119,10 @@ func readFrame(r io.Reader) (byte, []byte, error) {
 // workerExitGrace is how long a worker whose program ended before the daemon connected waits to hand over the output and the exit code. It outlasts the daemon's own wait for the worker, after which the daemon would start the program a second time.
 const workerExitGrace = 5 * time.Second
 
+var workerCheckInterval = workerfiles.CheckInterval
+
 // RunWorker runs a detached PTY owner process listening on opts.SocketPath.
-// The PTY and child shell survive parent daemon restarts until the shell exits, frameKill is received, or no daemon can find the worker any more (workerFiles).
+// The PTY and child shell survive parent daemon restarts until the shell exits, frameKill is received, or no daemon can find the worker any more (workerfiles).
 func RunWorker(opts WorkerOptions) error {
 	if opts.SocketPath == "" {
 		return errors.New("socket path is required")
@@ -139,11 +142,11 @@ func RunWorker(opts WorkerOptions) error {
 	}
 
 	// Opened before a daemon can connect, after which the home may go at any time.
-	files, filesErr := openWorkerFiles(opts.SocketPath, opts.MetaPath)
+	files, filesErr := workerfiles.Open(opts.SocketPath, opts.MetaPath)
 	if filesErr == nil {
 		defer files.Close()
 	}
-	ln, err := listenWorker(opts.SocketPath)
+	ln, err := workerfiles.Listen(opts.SocketPath)
 	if err != nil {
 		_ = proc.Kill()
 		_ = proc.RW.Close()
@@ -313,7 +316,7 @@ func RunWorker(opts WorkerOptions) error {
 	go accept(ln)
 
 	if filesErr == nil {
-		go files.watch(done, func() bool {
+		go files.Watch(workerCheckInterval, done, func() bool {
 			mu.Lock()
 			defer mu.Unlock()
 			return activeConn != nil
@@ -326,7 +329,7 @@ func RunWorker(opts WorkerOptions) error {
 			// Its file is gone already, and closing it must not remove the next one.
 			ln.SetUnlinkOnClose(false)
 			_ = ln.Close()
-			if next, err := listenWorker(opts.SocketPath); err == nil {
+			if next, err := workerfiles.Listen(opts.SocketPath); err == nil {
 				ln = next
 				go accept(next)
 			}
