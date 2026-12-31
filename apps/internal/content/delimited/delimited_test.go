@@ -180,17 +180,28 @@ func TestMatchesEncodingCSV(t *testing.T) {
 	}
 }
 
-// A long header above many short lines is a small file, whose table must not reserve a cell of every column for every line.
+// A line with many cells in a small file must not reserve a cell of every column for every line, whether it is the header above short lines or stands below a short one.
 func TestParseTakesMemoryForTheCellsThereAre(t *testing.T) {
-	text := strings.Repeat("h,", 1999) + "h\n" + strings.Repeat("1\n", 20000)
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	table := Parse(text, false)
-	runtime.ReadMemStats(&after)
-	if table.Columns != 2000 || len(table.Rows) != 20000 {
-		t.Fatalf("%d columns, %d rows", table.Columns, len(table.Rows))
-	}
-	if mb := (after.TotalAlloc - before.TotalAlloc) >> 20; mb > 64 {
-		t.Fatalf("a file of %d kB took %d MB", len(text)>>10, mb)
+	for name, c := range map[string]struct {
+		text          string
+		columns, rows int
+	}{
+		"a long header":                {strings.Repeat("h,", 1999) + "h\n" + strings.Repeat("1\n", 20000), 2000, 20000},
+		"a long line below a title":    {"Report\n" + strings.Repeat(",", 100000) + "\n1,2\n", 100001, 2},
+		"longer and longer lines":      {"a\n" + strings.Repeat(",", 100) + "\n" + strings.Repeat(",", 7000) + "\n" + strings.Repeat(",", 100000) + "\n1,2\n", 100001, 4},
+		"a long line above many lines": {"Report\n" + strings.Repeat(",", 100000) + "\n" + strings.Repeat("1,2\n", 20000), 100001, 20001},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			table := Parse(c.text, false)
+			runtime.ReadMemStats(&after)
+			if table.Columns != c.columns || len(table.Rows) != c.rows {
+				t.Fatalf("%d columns, %d rows", table.Columns, len(table.Rows))
+			}
+			if mb := (after.TotalAlloc - before.TotalAlloc) >> 20; mb > 64 {
+				t.Errorf("a file of %d kB took %d MB", len(c.text)>>10, mb)
+			}
+		})
 	}
 }

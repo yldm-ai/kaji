@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -14,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/content/office"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 )
 
 const (
@@ -21,6 +23,8 @@ const (
 	tableSample = 200
 	// tableColumnChars is the widest a column opens, in characters. A longer cell shows its whole text as a tooltip.
 	tableColumnChars = 40
+	// tableColumnLimit is how many columns are shown. A column that is not in view takes 6 kB too, and a line of a small file can have a million cells.
+	tableColumnLimit = 2000
 )
 
 // editorTable shows the active CSV or TSV file as a table with its first record as the titles. The text itself is under Source.
@@ -52,6 +56,11 @@ func tableGrid(cx *core.Scope, app *state.AppState, file string, table func() *d
 		}
 		column := lineOffset(app.OpenFileContent.GetUntracked(), r.Line, r.Column)
 		if row, col, ok := core.Untracked(cx, table).Find(r.Line, column); ok {
+			if col >= tableColumnLimit {
+				// The source selects the match instead.
+				app.ShowSource(file)
+				return
+			}
 			app.EditorReveal.Set(state.EditorReveal{})
 			grid.Select(datatable.Selection{Row: row, Column: col})
 		}
@@ -62,7 +71,7 @@ func tableGrid(cx *core.Scope, app *state.AppState, file string, table func() *d
 		cx.Untrack(func() { cx.Post(reveal) })
 	})
 	cols := core.NewMemoFunc(cx, func() []datatable.Column { return tableColumns(table()) }, nil).Get
-	return datatable.DataTable{
+	preview := datatable.DataTable{
 		TestID:          "editor-table-preview",
 		Ref:             grid,
 		Label:           filepath.Base(file),
@@ -92,6 +101,26 @@ func tableGrid(cx *core.Scope, app *state.AppState, file string, table func() *d
 		Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
 	}
+	return core.View{
+		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		Children: []core.Node{
+			core.Show{
+				When: func() bool { return table().Columns > tableColumnLimit },
+				Then: func(cx *core.Scope) core.Node {
+					return core.Text{
+						TestID: "editor-table-cut",
+						Role:   core.RoleStatus,
+						ContentFunc: func() string {
+							return locales.EditorTableCut(cx, strconv.Itoa(tableColumnLimit), strconv.Itoa(table().Columns))
+						},
+						Style:     core.Style{FontSize: 12, Padding: core.Symmetric(6, 12), FlexShrink: core.NoShrink},
+						StyleFunc: theme.Colored(colors.Muted),
+					}
+				},
+			},
+			preview,
+		},
+	}
 }
 
 // CellDisplayWidth returns runewidth.StringWidth(s) with a fast path for printable ASCII strings.
@@ -104,9 +133,9 @@ func CellDisplayWidth(s string) int {
 	return len(s)
 }
 
-// tableColumns are the columns of table, as wide as their first rows need. Columns of numbers stand at the right. A column without a title gets its letter.
+// tableColumns are the first columns of table, up to tableColumnLimit, as wide as their first rows need. Columns of numbers stand at the right. A column without a title gets its letter.
 func tableColumns(table *delimited.Table) []datatable.Column {
-	out := make([]datatable.Column, table.Columns)
+	out := make([]datatable.Column, min(table.Columns, tableColumnLimit))
 	sampleRows := min(len(table.Rows), tableSample)
 	for i := range out {
 		c := datatable.Column{Key: office.ColumnName(i), MinWidth: 32, FitPadding: 20}
