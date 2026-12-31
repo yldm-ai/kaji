@@ -78,6 +78,9 @@ func updateWorkerMeta(metaPath string, fn func(meta *workerMeta)) {
 	}
 }
 
+// maxFrame is the largest payload that readFrame takes.
+const maxFrame = 8 << 20
+
 func writeFrame(w io.Writer, kind byte, payload []byte) error {
 	var hdr [5]byte
 	hdr[0] = kind
@@ -99,7 +102,7 @@ func readFrame(r io.Reader) (byte, []byte, error) {
 	}
 	kind := hdr[0]
 	n := binary.BigEndian.Uint32(hdr[1:5])
-	if n > 8*1024*1024 {
+	if n > maxFrame {
 		return 0, nil, fmt.Errorf("worker frame too large: %d", n)
 	}
 	if n == 0 {
@@ -440,10 +443,16 @@ func (wc *workerClientRW) Read(p []byte) (int, error) { return wc.pr.Read(p) }
 func (wc *workerClientRW) Write(p []byte) (int, error) {
 	wc.writeMu.Lock()
 	defer wc.writeMu.Unlock()
-	if err := writeFrame(wc.conn, frameInput, p); err != nil {
-		return 0, err
+	// A worker takes a frame that is too large for a broken connection.
+	written := 0
+	for written < len(p) {
+		part := p[written:min(written+maxFrame, len(p))]
+		if err := writeFrame(wc.conn, frameInput, part); err != nil {
+			return written, err
+		}
+		written += len(part)
 	}
-	return len(p), nil
+	return written, nil
 }
 
 func (wc *workerClientRW) Close() error {
