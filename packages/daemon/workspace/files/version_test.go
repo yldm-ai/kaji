@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -71,6 +72,38 @@ func TestRevisionChangesOnSameSizeRewrite(t *testing.T) {
 	_ = os.Chtimes(p, mt, mt)
 	if after := svc.Version(root, "a.txt").Revision; after == before {
 		t.Fatalf("revision unchanged after same-size, same-mtime rewrite: %q", after)
+	}
+}
+
+// Subscribers are told of a version by its revision, so a size of the content before would stay with them.
+func TestVersionOfAFileThatChangesWhileItIsRead(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "a.txt")
+	long := string(bytes.Repeat([]byte("x"), MaxEditableFileBytes+1))
+	at := time.Now().Add(-time.Hour).Truncate(time.Second)
+	for name, after := range map[string]string{"longer": "the new text\n", "as long": "new\n", "too long to edit": long} {
+		t.Run(name, func(t *testing.T) {
+			writeFile(t, path, "old\n")
+			if err := os.Chtimes(path, at, at); err != nil {
+				t.Fatal(err)
+			}
+			file, err := realpath.Plain(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			before, err := file.Stat()
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, path, after)
+			var got protocol.FileVersion
+			readVersion(&got, file, "a.txt", before)
+			want := NewService().Version(root, "a.txt")
+			if got.Size != int64(len(after)) || got.Size != want.Size || got.ModifiedAt != want.ModifiedAt || got.Revision != want.Revision || got.Status != want.Status {
+				t.Errorf("the version is %+v, want %+v", got, want)
+			}
+		})
 	}
 }
 
