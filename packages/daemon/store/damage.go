@@ -30,7 +30,7 @@ func (s *Store) tellUnreadable(table, id string, err error) {
 // damagedItem stands in for the item of a timeline row that cannot be read. A page that left the row out could be empty and still not be the last one.
 func (s *Store) damagedItem(table, sessionID string, seq int64, err error) protocol.TimelineItem {
 	s.tellUnreadable(table, sessionID+"/"+strconv.FormatInt(seq, 10), err)
-	return protocol.TimelineItem{Type: protocol.TimelineNotification, Severity: "warning", Text: "This entry is damaged and cannot be read."}
+	return protocol.TimelineItem{Type: protocol.TimelineNotification, Severity: "warning", Text: protocol.TimelineDamagedText}
 }
 
 // scanRecords reads rows of id, parent, directory and JSON record from table, setting aside those whose record does not parse.

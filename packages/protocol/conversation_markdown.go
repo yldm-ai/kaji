@@ -7,7 +7,7 @@ import (
 	"github.com/go-json-experiment/json/jsontext"
 )
 
-// ConversationMarkdown formats a session's timeline rows into Markdown, or "" when there are none.
+// ConversationMarkdown formats a session's timeline rows into Markdown, or "" when there are none. Of the notices between the messages it has only those that stand for an entry that cannot be read, so that the gap shows.
 func ConversationMarkdown(session SessionSnapshot, rows []TimelineRow) string {
 	return conversationMarkdown(session, rows, false)
 }
@@ -67,7 +67,7 @@ func conversationMarkdown(session SessionSnapshot, rows []TimelineRow, full bool
 				b.WriteByte('\n')
 			}
 		default:
-			if full && strings.TrimSpace(it.Text) != "" {
+			if (full || it.Text == TimelineDamagedText) && strings.TrimSpace(it.Text) != "" {
 				writeQuoted(&b, strings.TrimSpace(it.Text))
 				b.WriteByte('\n')
 			}

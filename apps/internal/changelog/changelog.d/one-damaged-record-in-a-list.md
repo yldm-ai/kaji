@@ -9,3 +9,7 @@
 ### Bots and automation
 
 - Hiring in Kaji Studio takes the next free desk when the record of the person at a desk is damaged.
+
+### Chat
+
+- A conversation that you export says where an entry is damaged and cannot be read.
