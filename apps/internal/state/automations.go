@@ -43,11 +43,11 @@ func WorkspaceSchedules(schedules []protocol.Schedule, sessions []protocol.Sessi
 	var targets map[string]struct{}
 	for i := range schedules {
 		sc := &schedules[i]
-		if !sc.Completed && sc.WorkspaceID != wsID && sc.TargetSessionID != "" {
+		if !sc.Completed && sc.WorkspaceID != wsID && sc.SessionInUse() != "" {
 			if targets == nil {
 				targets = make(map[string]struct{}, min(len(schedules), 16))
 			}
-			targets[sc.TargetSessionID] = struct{}{}
+			targets[sc.SessionInUse()] = struct{}{}
 		}
 	}
 	var sessionInWS map[string]bool
@@ -68,7 +68,7 @@ func WorkspaceSchedules(schedules []protocol.Schedule, sessions []protocol.Sessi
 		if sc.Completed {
 			continue
 		}
-		if sc.WorkspaceID == wsID || (sc.TargetSessionID != "" && sessionInWS[sc.TargetSessionID]) {
+		if sc.WorkspaceID == wsID || sessionInWS[sc.SessionInUse()] {
 			out = append(out, *sc)
 		}
 	}

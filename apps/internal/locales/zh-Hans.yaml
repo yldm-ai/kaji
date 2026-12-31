@@ -4937,6 +4937,8 @@ schedulesTarget:
   message: "目标"
 schedulesTargetNewSession:
   message: "每次新建会话"
+schedulesTargetOneSession:
+  message: "所有运行共用一个会话"
 schedulesTargetExistingSession:
   message: "已有会话（心跳）"
 schedulesTargetBot:
@@ -4963,6 +4965,10 @@ schedulesIsolationNone:
   message: "当前工作区"
 schedulesIsolationLocal:
   message: "每次新建工作区"
+schedulesIsolationOwnLocal:
+  message: "专用工作区"
+schedulesIsolationOwnWorktree:
+  message: "专用 worktree"
 schedulesIsolationWorktree:
   message: "每次新建 worktree"
 schedulesArchiveOnFinish:

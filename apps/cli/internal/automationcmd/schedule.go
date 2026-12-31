@@ -91,6 +91,9 @@ func requireScheduleOnce(cl *client.Client, sc protocol.Schedule) error {
 	if sc.ProfileID != "" && !cl.ServerInfo().Features.ScheduleProfile {
 		return errors.New("--profile needs a newer daemon; update it first")
 	}
+	if sc.KeepSession && !cl.ServerInfo().Features.ScheduleKeepSession {
+		return errors.New("--keep-session needs a newer daemon; update it first")
+	}
 	if sc.DeliverTo != "" && !cl.ServerInfo().Features.BotChats {
 		return errors.New("--deliver-to needs a newer daemon; update it first")
 	}
@@ -183,10 +186,14 @@ func scheduleTarget(sc protocol.Schedule) string {
 	if sc.TargetsSession() {
 		return "session:" + shortID(sc.TargetSessionID)
 	}
-	if sc.ProfileID != "" && sc.Provider == "" {
-		return "new-session:profile " + sc.ProfileID
+	target := "new-session:"
+	if sc.KeepSession {
+		target = "one-session:"
 	}
-	target := "new-session:" + sc.Provider
+	if sc.ProfileID != "" && sc.Provider == "" {
+		return target + "profile " + sc.ProfileID
+	}
+	target += sc.Provider
 	if sc.Model != "" {
 		target += "/" + sc.Model
 	}
@@ -262,7 +269,7 @@ func newScheduleCreateCmd() *cobra.Command {
 	var triggers scheduleTriggerFlags
 	var name, bot, provider, profile, mode, thinking, cwd, isolation, expiresIn, timeLimit, until, deliverTo string
 	var maxRuns int
-	var runNow, archiveOnFinish, silent bool
+	var runNow, archiveOnFinish, keepSession, silent bool
 	var preRun string
 	var preRunTimeout time.Duration
 	c := &cobra.Command{
@@ -277,6 +284,7 @@ func newScheduleCreateCmd() *cobra.Command {
 				ThinkingOption:  thinking,
 				Isolation:       isolation,
 				ArchiveOnFinish: archiveOnFinish,
+				KeepSession:     keepSession,
 				MaxRuns:         maxRuns,
 				Until:           until,
 				DeliverTo:       deliverTo,
@@ -398,15 +406,17 @@ func newScheduleCreateCmd() *cobra.Command {
 	c.Flags().StringVar(&isolation, "isolation", "", "Create a workspace per run: local or worktree")
 	c.Flags().BoolVar(&runNow, "run-now", false, "Fire one immediate run on creation")
 	c.Flags().BoolVar(&archiveOnFinish, "archive-on-finish", false, "Archive each run's session and per-run workspace when the run ends")
+	c.Flags().BoolVar(&keepSession, "keep-session", false, "Use one session for all runs, so each run can read what the earlier ones wrote")
 	c.Flags().IntVar(&maxRuns, "max-runs", 0, "Complete the schedule after this many runs")
 	cmdutil.NamedVar(c.Flags(), &expiresIn, "expires-in", "Complete the schedule after this duration (e.g. 7d)")
 	c.Flags().StringVar(&until, "until", "", "Complete the schedule once a run finds this condition to hold")
 	c.Flags().StringVar(&deliverTo, "deliver-to", "", "Chat that the answer of each finished run is sent to (see kaji bot chats)")
 	c.Flags().StringVar(&timeLimit, "time-limit", "", "Stop a run that takes longer than this (e.g. 45m)")
 	registerPreRunFlags(c, &preRun, &preRunTimeout, &silent)
-	for _, own := range []string{"provider", "profile", "mode", "thinking", "cwd", "isolation", "archive-on-finish"} {
+	for _, own := range []string{"provider", "profile", "mode", "thinking", "cwd", "isolation", "archive-on-finish", "keep-session"} {
 		c.MarkFlagsMutuallyExclusive("bot", own)
 	}
+	c.MarkFlagsMutuallyExclusive("archive-on-finish", "keep-session")
 	return c
 }
 
@@ -464,7 +474,7 @@ func newScheduleInspectCmd() *cobra.Command {
 						{"ID", sc.ID}, {"Name", sc.Name}, {"Status", scheduleStatus(sc)},
 						{"Cadence", sc.CadenceLabel()}, {"Target", scheduleTarget(sc)}, {"Profile", sc.ProfileID}, {"Cwd", sc.Cwd},
 						{"Mode", sc.Mode}, {"Thinking", sc.ThinkingOption}, {"Isolation", sc.Isolation},
-						{"Archive on finish", fmt.Sprint(sc.ArchiveOnFinish)},
+						{"Archive on finish", fmt.Sprint(sc.ArchiveOnFinish)}, {"One session", fmt.Sprint(sc.KeepSession)}, {"Session", sc.KeptSessionID},
 						{"Pre-run", preRunLabel(sc)}, {"Silent", fmt.Sprint(sc.Silent)}, {"Triggers", triggersLabel(sc)},
 						{"Runs", runsLabel(sc)}, {"Time limit", timeLimitLabel(sc)}, {"Expires", formatOptTime(sc.ExpiresAt)}, {"Until", sc.Until}, {"Deliver to", sc.DeliverTo},
 						{"Next run", formatOptTime(sc.NextRunAt)}, {"Last run", formatOptTime(sc.LastRunAt) + " " + sc.LastStatus},
@@ -678,7 +688,7 @@ func newScheduleUpdateCmd() *cobra.Command {
 	var triggers scheduleTriggerFlags
 	var name, prompt, provider, profile, model, mode, thinking, cwd, isolation, expiresIn, timeLimit, until, deliverTo string
 	var maxRuns int
-	var archiveOnFinish, clearMaxRuns, clearExpires, silent bool
+	var archiveOnFinish, keepSession, clearMaxRuns, clearExpires, silent bool
 	var preRun string
 	var preRunTimeout time.Duration
 	c := &cobra.Command{
@@ -688,7 +698,7 @@ func newScheduleUpdateCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			changed := func(flag string) bool { return cmd.Flags().Changed(flag) }
 			anyChanged := false
-			for _, f := range []string{"every", "cron", "at", "time-limit", "timezone", "name", "prompt", "provider", "profile", "model", "mode", "thinking", "cwd", "isolation", "archive-on-finish", "max-runs", "no-max-runs", "expires-in", "no-expires-in", "until", "deliver-to", "pre-run", "pre-run-timeout", "silent"} {
+			for _, f := range []string{"every", "cron", "at", "time-limit", "timezone", "name", "prompt", "provider", "profile", "model", "mode", "thinking", "cwd", "isolation", "archive-on-finish", "keep-session", "max-runs", "no-max-runs", "expires-in", "no-expires-in", "until", "deliver-to", "pre-run", "pre-run-timeout", "silent"} {
 				anyChanged = anyChanged || changed(f)
 			}
 			anyChanged = anyChanged || triggers.any(changed)
@@ -713,12 +723,12 @@ func newScheduleUpdateCmd() *cobra.Command {
 				if err := requireScheduleOnce(cl, sc); err != nil {
 					return err
 				}
-				newSessionOnly := changed("provider") || changed("profile") || changed("model") || changed("mode") || changed("thinking") || changed("cwd") || changed("isolation") || changed("archive-on-finish")
+				newSessionOnly := changed("provider") || changed("profile") || changed("model") || changed("mode") || changed("thinking") || changed("cwd") || changed("isolation") || changed("archive-on-finish") || changed("keep-session")
 				if newSessionOnly && sc.TargetsSession() {
-					return errors.New("--provider/--profile/--model/--mode/--thinking/--cwd/--isolation/--archive-on-finish only apply to new-session schedules")
+					return errors.New("--provider/--profile/--model/--mode/--thinking/--cwd/--isolation/--archive-on-finish/--keep-session only apply to new-session schedules")
 				}
 				if newSessionOnly && sc.BotID != "" {
-					return errors.New("--provider/--profile/--model/--mode/--thinking/--cwd/--isolation/--archive-on-finish do not apply to the schedule of a bot, which brings its own; see kaji bot set")
+					return errors.New("--provider/--profile/--model/--mode/--thinking/--cwd/--isolation/--archive-on-finish/--keep-session do not apply to the schedule of a bot, which brings its own; see kaji bot set")
 				}
 				if changed("name") {
 					sc.Name = name
@@ -786,6 +796,15 @@ func newScheduleUpdateCmd() *cobra.Command {
 				}
 				if changed("isolation") {
 					sc.Isolation = isolation
+				}
+				if changed("keep-session") {
+					sc.KeepSession = keepSession
+					if err := requireScheduleOnce(cl, sc); err != nil {
+						return err
+					}
+				}
+				if archiveOnFinish && sc.KeepSession {
+					return errors.New("--archive-on-finish does not go with one session for all runs; give --keep-session=false with it")
 				}
 				if changed("archive-on-finish") {
 					sc.ArchiveOnFinish = archiveOnFinish
@@ -859,6 +878,7 @@ func newScheduleUpdateCmd() *cobra.Command {
 	c.Flags().StringVar(&cwd, "cwd", "", "New working directory")
 	c.Flags().StringVar(&isolation, "isolation", "", "Per-run workspace: local, worktree, or empty to reuse the cwd")
 	c.Flags().BoolVar(&archiveOnFinish, "archive-on-finish", false, "Archive each run's session and per-run workspace when the run ends")
+	c.Flags().BoolVar(&keepSession, "keep-session", false, "Use one session for all runs, so each run can read what the earlier ones wrote")
 	c.Flags().IntVar(&maxRuns, "max-runs", 0, "Set the run limit")
 	c.Flags().BoolVar(&clearMaxRuns, "no-max-runs", false, "Clear the run limit")
 	cmdutil.NamedVar(c.Flags(), &expiresIn, "expires-in", "Set the time to live from now")

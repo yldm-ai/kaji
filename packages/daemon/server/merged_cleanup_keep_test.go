@@ -121,6 +121,10 @@ func TestMergeLeavesWhatGoesOnThere(t *testing.T) {
 			_, err := b.cl.CreateSchedule(t.Context(), protocol.Schedule{Name: "look again", Cron: "0 3 1 1 *", TargetSessionID: session(ws, "").ID, Prompt: "check"})
 			return err
 		}},
+		{"feat/kept", "planned", func(ws protocol.Workspace) error {
+			_, err := b.d.store.SaveSchedule(protocol.Schedule{ID: "digest", Name: "digest", Cron: "0 3 1 1 *", Cwd: b.repo, Isolation: protocol.ScheduleIsolationWorktree, Provider: "demo", Prompt: "check", KeepSession: true, KeptSessionID: session(ws, "").ID})
+			return err
+		}},
 		{"feat/workflow", "planned", func(ws protocol.Workspace) error {
 			return b.d.store.SaveWorkflowRun(protocol.WorkflowRun{ID: "run", WorkflowID: "release", Status: "waiting_gate", Cwd: ws.Cwd, StartedAt: time.Now()})
 		}},

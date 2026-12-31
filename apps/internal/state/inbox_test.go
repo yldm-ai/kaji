@@ -68,6 +68,7 @@ func TestAutomatedWorkspaces(t *testing.T) {
 		{ID: "a2", WorkspaceID: "ws-pr"},
 		{ID: "a3", WorkspaceID: "ws-merged"},
 		{ID: "gone", WorkspaceID: "ws-gone", Archived: true},
+		{ID: "a4", WorkspaceID: "ws-kept"},
 	}
 	schedules := []protocol.Schedule{
 		{ID: "s1", TargetSessionID: "a1"},
@@ -76,13 +77,15 @@ func TestAutomatedWorkspaces(t *testing.T) {
 		{ID: "s4", WorkspaceID: "ws-isolated", Isolation: "worktree"},
 		{ID: "s5", WorkspaceID: "ws-finished", Completed: true},
 		{ID: "s6", TargetSessionID: "gone"},
+		{ID: "s7", WorkspaceID: "ws-source", Isolation: "worktree", KeepSession: true, KeptSessionID: "a4"},
+		{ID: "s8", WorkspaceID: "ws-again", KeepSession: true, KeptSessionID: "gone"},
 	}
 	watches := []protocol.ChangeRequestWatch{
 		{SessionID: "a2", State: "open"},
 		{SessionID: "a3", State: "merged"},
 	}
 	got := AutomatedWorkspaces(schedules, watches, sessions)
-	want := map[string]bool{"ws-heartbeat": true, "ws-cron": true, "ws-pr": true}
+	want := map[string]bool{"ws-heartbeat": true, "ws-cron": true, "ws-pr": true, "ws-kept": true, "ws-again": true}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}

@@ -4064,6 +4064,7 @@ const (
 	textSchedulesTimezone
 	textSchedulesTarget
 	textSchedulesTargetNewSession
+	textSchedulesTargetOneSession
 	textSchedulesTargetExistingSession
 	textSchedulesTargetBot
 	textSchedulesBotRequired
@@ -4077,6 +4078,8 @@ const (
 	textSchedulesRunIn
 	textSchedulesIsolationNone
 	textSchedulesIsolationLocal
+	textSchedulesIsolationOwnLocal
+	textSchedulesIsolationOwnWorktree
 	textSchedulesIsolationWorktree
 	textSchedulesArchiveOnFinish
 	textSchedulesPreRun
@@ -8982,6 +8985,7 @@ var keyOfText = [numTexts]string{
 	"schedulesTimezone",
 	"schedulesTarget",
 	"schedulesTargetNewSession",
+	"schedulesTargetOneSession",
 	"schedulesTargetExistingSession",
 	"schedulesTargetBot",
 	"schedulesBotRequired",
@@ -8995,6 +8999,8 @@ var keyOfText = [numTexts]string{
 	"schedulesRunIn",
 	"schedulesIsolationNone",
 	"schedulesIsolationLocal",
+	"schedulesIsolationOwnLocal",
+	"schedulesIsolationOwnWorktree",
 	"schedulesIsolationWorktree",
 	"schedulesArchiveOnFinish",
 	"schedulesPreRun",
@@ -13898,6 +13904,7 @@ Interval
 Time zone
 Target
 New session each run
+One session for all runs
 Existing session (heartbeat)
 Bot
 Choose a bot
@@ -13911,6 +13918,8 @@ Max runs
 Run in
 Current workspace
 New workspace per run
+A workspace of its own
+A worktree of its own
 New worktree per run
 Archive when finished
 Pre-run check
@@ -18814,6 +18823,7 @@ worktree を削除
 タイムゾーン
 対象
 毎回新しいセッション
+すべての実行で同じセッション
 既存のセッション（ハートビート）
 ボット
 ボットを選んでください
@@ -18827,6 +18837,8 @@ worktree を削除
 実行場所
 現在のワークスペース
 実行ごとに新しいワークスペース
+専用のワークスペース
+専用のワークツリー
 実行ごとに新しいワークツリー
 完了後にアーカイブ
 実行前チェック
@@ -23730,6 +23742,7 @@ PR 合并后立即删除对应的 worktree
 时区
 目标
 每次新建会话
+所有运行共用一个会话
 已有会话（心跳）
 机器人
 请选择机器人
@@ -23743,6 +23756,8 @@ PR 合并后立即删除对应的 worktree
 运行位置
 当前工作区
 每次新建工作区
+专用工作区
+专用 worktree
 每次新建 worktree
 完成后归档
 运行前检查
@@ -64426,6 +64441,17 @@ func (msgs Messages) SchedulesTargetNewSession() string {
 	return msgs.text(textSchedulesTargetNewSession)
 }
 
+// SchedulesTargetOneSession says "One session for all runs"
+// in the language the app shows under cx.
+func SchedulesTargetOneSession(cx *core.Scope) string {
+	return textFor(cx, textSchedulesTargetOneSession)
+}
+
+// SchedulesTargetOneSession is the package's SchedulesTargetOneSession in the language of msgs.
+func (msgs Messages) SchedulesTargetOneSession() string {
+	return msgs.text(textSchedulesTargetOneSession)
+}
+
 // SchedulesTargetExistingSession says "Existing session (heartbeat)"
 // in the language the app shows under cx.
 func SchedulesTargetExistingSession(cx *core.Scope) string {
@@ -64524,6 +64550,28 @@ func SchedulesIsolationLocal(cx *core.Scope) string { return textFor(cx, textSch
 
 // SchedulesIsolationLocal is the package's SchedulesIsolationLocal in the language of msgs.
 func (msgs Messages) SchedulesIsolationLocal() string { return msgs.text(textSchedulesIsolationLocal) }
+
+// SchedulesIsolationOwnLocal says "A workspace of its own"
+// in the language the app shows under cx.
+func SchedulesIsolationOwnLocal(cx *core.Scope) string {
+	return textFor(cx, textSchedulesIsolationOwnLocal)
+}
+
+// SchedulesIsolationOwnLocal is the package's SchedulesIsolationOwnLocal in the language of msgs.
+func (msgs Messages) SchedulesIsolationOwnLocal() string {
+	return msgs.text(textSchedulesIsolationOwnLocal)
+}
+
+// SchedulesIsolationOwnWorktree says "A worktree of its own"
+// in the language the app shows under cx.
+func SchedulesIsolationOwnWorktree(cx *core.Scope) string {
+	return textFor(cx, textSchedulesIsolationOwnWorktree)
+}
+
+// SchedulesIsolationOwnWorktree is the package's SchedulesIsolationOwnWorktree in the language of msgs.
+func (msgs Messages) SchedulesIsolationOwnWorktree() string {
+	return msgs.text(textSchedulesIsolationOwnWorktree)
+}
 
 // SchedulesIsolationWorktree says "New worktree per run"
 // in the language the app shows under cx.

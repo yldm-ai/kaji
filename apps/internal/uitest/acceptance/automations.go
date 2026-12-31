@@ -4,6 +4,7 @@ package acceptance
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -192,6 +193,41 @@ func AcceptAutomations(t *testing.T) {
 		return len(list) == 1 && list[0].ProfileID != "" && list[0].Provider == ""
 	})
 	app.WaitFor(card+" >> text:/Demo Explorer/", 3*time.Second)
+
+	// ---- One session for all runs ----
+	app.Press("id:schedules-new-btn")
+	app.Type("id:sched-name", "Digest")
+	app.WaitFor("id:sched-archive", 3*time.Second)
+	pickSelectOption(t, app, "sched-target", "One session for all runs")
+	app.WaitForGone("id:sched-archive", 3*time.Second)
+	app.WaitFor("id:sched-isolation", 3*time.Second)
+	app.Type("id:sched-prompt", "What is new?")
+	app.Screenshot("accept-automations-05-schedule-one-session")
+	app.Press("id:sched-create-submit")
+	app.WaitForGone("id:sched-name", 5*time.Second)
+	keepsOne := func(name string) (kept protocol.Schedule) {
+		t.Helper()
+		acceptWaitDaemon(t, name+" keeps one session", func() bool {
+			i := slices.IndexFunc(acceptSchedules(t, cl), func(sc protocol.Schedule) bool {
+				kept = sc
+				return sc.Name == name && sc.KeepSession && !sc.TargetsSession()
+			})
+			return i >= 0
+		})
+		return kept
+	}
+	digestID := keepsOne("Digest").ID
+	digest := "id:schedule-card-" + digestID
+	app.WaitFor(digest+" >> text:/One session for all runs/", 3*time.Second)
+	// Editing something else leaves the choice.
+	app.Press("id:schedule-edit-" + digestID)
+	app.Clear("id:sched-name")
+	app.Type("id:sched-name", "Digest v2")
+	app.Press("id:sched-create-submit")
+	app.WaitForGone("id:sched-name", 5*time.Second)
+	keepsOne("Digest v2")
+	app.Press(digest + " >> label:Delete")
+	app.WaitForGone(digest, 5*time.Second)
 
 	// ---- Heartbeat target: an existing session must be chosen ----
 	app.Press("id:schedules-new-btn")

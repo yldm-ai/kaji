@@ -5082,6 +5082,8 @@ schedulesTarget:
   message: "Target"
 schedulesTargetNewSession:
   message: "New session each run"
+schedulesTargetOneSession:
+  message: "One session for all runs"
 schedulesTargetExistingSession:
   message: "Existing session (heartbeat)"
 schedulesTargetBot:
@@ -5108,6 +5110,10 @@ schedulesIsolationNone:
   message: "Current workspace"
 schedulesIsolationLocal:
   message: "New workspace per run"
+schedulesIsolationOwnLocal:
+  message: "A workspace of its own"
+schedulesIsolationOwnWorktree:
+  message: "A worktree of its own"
 schedulesIsolationWorktree:
   message: "New worktree per run"
 schedulesArchiveOnFinish:

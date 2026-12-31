@@ -458,7 +458,7 @@ func (d *Daemon) sessionsInUse(sessions []protocol.SessionSnapshot, since time.T
 	}
 	for _, sc := range schedules {
 		if !sc.Completed {
-			out[sc.TargetSessionID] = true
+			out[sc.SessionInUse()] = true
 		}
 	}
 	unfinished, err := d.store.ListUnfinishedWorkflowRuns("")

@@ -760,6 +760,8 @@ func EqualSchedule(a, b protocol.Schedule) bool {
 		a.ProfileID == b.ProfileID &&
 		a.Isolation == b.Isolation &&
 		a.ArchiveOnFinish == b.ArchiveOnFinish &&
+		a.KeepSession == b.KeepSession &&
+		a.KeptSessionID == b.KeptSessionID &&
 		a.MaxRuns == b.MaxRuns &&
 		EqualTimePtr(a.ExpiresAt, b.ExpiresAt) &&
 		a.RunCount == b.RunCount &&

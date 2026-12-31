@@ -533,6 +533,7 @@ func (r *Runner) validate(sc *protocol.Schedule, kept protocol.Schedule) error {
 		}
 		sc.BotID = bot.ID
 	}
+	r.validateKeptSession(sc, kept)
 	if sc.TargetsSession() {
 		snap, ok := r.sessions.Get(sc.TargetSessionID)
 		if sc.TargetSessionID != kept.TargetSessionID {
@@ -1192,6 +1193,7 @@ func errCwdGone(cwd string) errTargetGone {
 
 // start takes a run slot, records a running run and launches it; the turn is awaited in the background and finish() settles the schedule. A scheduled run whose heartbeat session is busy is deferred, and one past the concurrency cap waits for a slot; both return a zero run and no error. With takeEvent the run takes the schedule's oldest queued event once it holds its slot, so a deferred or waiting run leaves the event queued; an event-only schedule with no queued event starts nothing.
 func (r *Runner) start(sc protocol.Schedule, manual, takeEvent bool) (protocol.ScheduleRun, error) {
+	sc = r.inKeptSession(sc)
 	// A schedule whose own run is in flight skips the overlapping fire: its session is busy with that run, which is no reason to defer another one.
 	r.mu.Lock()
 	overlapping := r.inflight[sc.ID] != nil
@@ -1256,10 +1258,7 @@ func (r *Runner) start(sc protocol.Schedule, manual, takeEvent bool) (protocol.S
 	ops := r.ws
 	notifiable := r.notifiable
 	r.mu.Unlock()
-	if sc.Provider == "" && sc.ProfileID == "" {
-		// A schedule saved without a provider or a profile runs the demo agent.
-		sc.Provider = "demo"
-	}
+	sc.Provider = runProvider(sc)
 	sc = silentIfNotifiable(sc, notifiable, r.sessions)
 	run.Silent = sc.Silent
 	if err := r.store.SaveScheduleRun(run); err != nil {
@@ -1296,6 +1295,8 @@ func (r *Runner) dispatch(sc protocol.Schedule, run protocol.ScheduleRun, ops Wo
 	r.mu.Lock()
 	botChat := r.botChat
 	r.mu.Unlock()
+	// The pre-run command took its time, and the session may be gone since.
+	sc = r.inKeptSession(sc)
 	var sessionID string
 	var err error
 	if sc.BotID != "" && botChat != nil {
@@ -1314,6 +1315,9 @@ func (r *Runner) dispatch(sc protocol.Schedule, run protocol.ScheduleRun, ops Wo
 		sessionID, err = r.promptTargetSession(sc, run)
 	} else {
 		sessionID, err = r.launchNewSession(sc, &run, ops)
+		if err == nil && sc.KeepSession {
+			r.keepSession(sc, sessionID)
+		}
 	}
 	if err != nil {
 		if busy, ok := err.(errBusy); ok && !run.Manual {
@@ -1321,6 +1325,8 @@ func (r *Runner) dispatch(sc protocol.Schedule, run protocol.ScheduleRun, ops Wo
 			return run
 		}
 		_, gone := err.(errTargetGone)
+		// Without its kept session the schedule goes on in a new one.
+		gone = gone && !(sc.KeepSession && sc.TargetsSession())
 		return r.finish(sc.ID, run, protocol.ScheduleRunFailed, "", err.Error(), gone)
 	}
 	run.SessionID = sessionID
@@ -1375,8 +1381,8 @@ func (r *Runner) gate(sc protocol.Schedule, run protocol.ScheduleRun, ops Worksp
 	default:
 		run.Notified = r.gateFailureAlerts(sc.ID, res.Transient)
 		r.finish(sc.ID, run, protocol.ScheduleRunFailed, "", reason, false)
-		if run.Notified && sc.TargetsSession() {
-			// A run without a session has nothing to raise attention on; a heartbeat's session carries the alert.
+		if run.Notified && sc.TargetsSession() && !sc.KeepSession {
+			// A run without a session has nothing to raise attention on; a heartbeat's session carries the alert. A schedule that creates its session tells it itself (see troubleOf).
 			_, _ = r.sessions.RaiseAttention(sc.TargetSessionID, protocol.AttentionError, reason)
 		}
 	}
@@ -1605,7 +1611,7 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 	case sc.Silent:
 		// A quiet round of a new-session schedule is archived with its workspace unless someone engaged with it meanwhile; an alerted or failed round stays visible whatever ArchiveOnFinish says.
 		quiet := status == protocol.ScheduleRunCompleted && !r.runNotified(run.ID)
-		archived, _ := r.sessions.EndSilentRun(run.SessionID, run.ID, quiet && !sc.TargetsSession())
+		archived, _ := r.sessions.EndSilentRun(run.SessionID, run.ID, quiet && !sc.TargetsSession() && !sc.KeepSession)
 		if archived && run.WorkspaceID != "" && ops != nil {
 			_ = ops.ArchiveWorkspace(r.ctx, run.WorkspaceID)
 		}

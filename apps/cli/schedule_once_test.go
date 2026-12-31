@@ -25,3 +25,15 @@ func TestCLISchedulesOnceAtATime(t *testing.T) {
 		t.Fatalf("a cadence after a time: %+v", sc)
 	}
 }
+
+func TestCLISchedulesKeepOneSession(t *testing.T) {
+	d := startCLIDaemon(t)
+	sc := cliJSON[protocol.Schedule](t, d.Addr(), "schedule", "create", "hello", "--provider", "demo", "--cwd", t.TempDir(), "--every", "1d", "--keep-session")
+	if !sc.KeepSession || sc.TargetsSession() {
+		t.Fatalf("created %+v", sc)
+	}
+	sc = cliJSON[protocol.Schedule](t, d.Addr(), "schedule", "update", sc.ID, "--keep-session=false", "--archive-on-finish")
+	if sc.KeepSession || !sc.ArchiveOnFinish {
+		t.Fatalf("a session for each run again: %+v", sc)
+	}
+}
