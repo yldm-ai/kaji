@@ -54,6 +54,21 @@ func TestPullRebaseReplaysLocalCommits(t *testing.T) {
 	}
 }
 
+// The first push of a repository without a remote, or with one of another name only, says that there is none, whatever words git has for it.
+func TestPushWithoutRemote(t *testing.T) {
+	r := newTestRepo(t)
+	if err := r.svc.Push(r.ctx, r.dir); checkoutCode(err) != protocol.CheckoutErrNoRemote {
+		t.Fatalf("push without a remote = %v", err)
+	}
+	r.git("remote", "add", "backup", filepath.Join(r.root, "backup.git"))
+	if err := r.svc.Push(r.ctx, r.dir); checkoutCode(err) != protocol.CheckoutErrNoRemote {
+		t.Fatalf("push without origin = %v", err)
+	}
+	if err := r.svc.ForcePush(r.ctx, r.dir); err == nil {
+		t.Fatal("force push without origin worked")
+	}
+}
+
 func TestForcePushUsesLease(t *testing.T) {
 	r := newTestRepo(t)
 	other := withOrigin(r)

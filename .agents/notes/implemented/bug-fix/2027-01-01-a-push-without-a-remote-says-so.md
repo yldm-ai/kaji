@@ -1,0 +1,27 @@
+# Agent Note: A push without a remote says so
+
+Status: implemented
+
+## Problem
+
+In a repository without a remote the first Git action was Publish. It asked for a confirmation, ran `git push` and showed git's own text, "fatal: No configured push destination." or "'origin' does not appear to be a git repository", in English whatever the language of the app. The Push item of the menu beside it was already disabled with "No remote" for the same state.
+
+## Decision
+
+- `shipPrimary` keeps Publish as the step and disables it with `ShipBlockNoRemote`, as the menu does. Nobody can press what the status already knows cannot work.
+- The daemon gives a push that has nowhere to go the code `NO_REMOTE` (`CheckoutErrNoRemote`), for the callers that do not look at the status first: a run of several steps, the agents' tools and a status that is out of date. `DescribeErr` words it in the user's language.
+- The daemon's message stays English, as those of the other codes do, and carries git's output for whoever wants it.
+
+## Alternatives considered
+
+- **Hide Publish**: the place of the first action would be empty, and nothing would say why the commits stay where they are.
+- **Match git's text in the app**: older daemons would profit, but the texts of git are read in one place, the daemon, which also knows the language that it runs git in.
+
+## Consequences
+
+- An app that does not know the code shows the daemon's message, as it does for every unknown code.
+- With a daemon that does not say whether there is an `origin` (before 0.2.0.170), the remote of the project decides, as it already did for the Push item.
+
+## Verification
+
+`TestPushWithoutRemote` pushes from real repositories without a remote and without `origin`, `TestClassifyPushOutput` holds git's text, and `TestShipPrimary` the disabled step.

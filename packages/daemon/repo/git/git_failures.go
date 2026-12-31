@@ -29,6 +29,8 @@ var (
 	pushUnreachableRe = regexp.MustCompile(`(?i)authentication failed|repository not found|could not read from remote repository|does not appear to be a git repository|unable to access|could not resolve host|network is unreachable|connection timed out|failed to connect|rpc failed|remote end hung up|no configured push destination|permission denied \(publickey`)
 	// pushRejectedRe matches a rejected push: refs the remote refused, a remote pre-receive hook, or a local pre-push hook.
 	pushRejectedRe = regexp.MustCompile(`(?i)\[rejected\]|\[remote rejected\]|updates were rejected|non-fast-forward|fetch first|hook declined|pre-push|failed to push some refs`)
+	// pushNoRemoteRe matches a push without a remote: none at all, or none named origin for a branch that is pushed for the first time.
+	pushNoRemoteRe = regexp.MustCompile(`(?i)no configured push destination|'origin' does not appear to be a git repository`)
 	pushHookRe     = regexp.MustCompile(`(?i)\b(?:pre-push|prepush|husky|lefthook)\b|hook declined to push`)
 	lintOutputRe   = regexp.MustCompile(`(?i)\b(?:eslint|oxlint|lint-staged|golangci-lint|lint)\b`)
 	behindRemoteRe = regexp.MustCompile(`(?i)non-fast-forward|fetch first|tip of your current branch is behind|remote ref updated since checkout`)
@@ -66,7 +68,7 @@ func classifyCommitOutput(output string, hookInstalled bool) *protocol.CheckoutE
 	return &protocol.CheckoutError{Code: protocol.CheckoutErrCommitHookFailed, Message: msg, Output: tail, OutputTruncated: truncated}
 }
 
-// pushFailure turns a rejected push into PUSH_REJECTED with the output tail; connectivity and authentication failures are returned unchanged.
+// pushFailure turns a rejected push into PUSH_REJECTED with the output tail, and one without a remote into NO_REMOTE; connectivity and authentication failures are returned unchanged.
 func pushFailure(err error) error {
 	var ge *gitCmdError
 	if !errors.As(err, &ge) {
@@ -82,6 +84,9 @@ const behindRemoteMessage = "Push rejected: the remote branch has commits this b
 
 func classifyPushOutput(output string) *protocol.CheckoutError {
 	output = strings.TrimSpace(output)
+	if pushNoRemoteRe.MatchString(output) {
+		return &protocol.CheckoutError{Code: protocol.CheckoutErrNoRemote, Message: "The repository has no remote to push to", Output: output}
+	}
 	if pushUnreachableRe.MatchString(output) || !pushRejectedRe.MatchString(output) {
 		return nil
 	}

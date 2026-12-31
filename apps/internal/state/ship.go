@@ -43,7 +43,7 @@ const (
 	ShipCommitDialog ShipStepKind = "commit_dialog"
 	ShipPush         ShipStepKind = "push"
 	ShipPushPR       ShipStepKind = "push_pr"
-	// ShipPublish pushes a branch that no known remote holds yet, setting its upstream.
+	// ShipPublish stands for the first push of a repository without a remote, which has to get one before it can run (ShipBlockNoRemote).
 	ShipPublish ShipStepKind = "publish"
 	// ShipCreatePR opens a change request for a pushed branch with generated text; ShipCreatePRForm opens the form that edits it first.
 	ShipCreatePR     ShipStepKind = "create_pr"
@@ -265,7 +265,7 @@ func shipPrimary(g GitState, pr PRState, pending PendingKind, running bool) Ship
 		return ShipStep{Kind: ShipCommitPushPR}
 	}
 	if !g.HasRemote {
-		return ShipStep{Kind: ShipPublish, Confirm: true}
+		return ShipStep{Kind: ShipPublish, DisabledReason: ShipBlockNoRemote}
 	}
 	// A feature branch never pushed counts as ahead: publishing it is the next step.
 	if g.Ahead > 0 || (g.Upstream == "" && !g.OnDefault() && !pr.Open() && !pr.Merged()) {

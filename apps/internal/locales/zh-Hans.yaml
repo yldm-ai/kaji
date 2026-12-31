@@ -4394,7 +4394,7 @@ shipBlockUpToDate:
 shipBlockNoChanges:
   message: 没有改动
 shipBlockNoRemote:
-  message: 没有 remote
+  message: 没有远程仓库
 shipBlockNotPushed:
   message: 尚未推送
 shipBlockOnDefault:
