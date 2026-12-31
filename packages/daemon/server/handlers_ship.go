@@ -368,6 +368,10 @@ func (d *Daemon) settleRestacks(sessionID string) {
 		if err != nil {
 			// The checkout is gone or no longer a repository, so the rewrite cannot be checked; the backup ref keeps the old head.
 			log.Printf("verify restack %s: %v", r.ID, err)
+			text := fmt.Sprintf("The restacked commits on %s could not be compared with the ones before: %v. The old commits are kept as %s.", r.Branch, err, r.BackupRef)
+			if err := d.sessions.Note(r.SessionID, protocol.TimelineItem{Severity: "warning", Text: text}); err != nil {
+				log.Printf("restack %s note: %v", r.ID, err)
+			}
 			_ = d.store.DeleteRestack(r.ID)
 			remaining--
 			continue

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -248,7 +249,18 @@ func (s *Service) Share(ctx context.Context, v Visual, req protocol.SharedPageSh
 		return protocol.SharedPage{}, err
 	}
 	row := store.SharedPageRow{ID: p.ID, Address: p.Address, Title: title, SessionID: v.SessionID, VisualID: v.ID, CreatedAt: p.CreatedAt, ExpiresAt: p.ExpiresAt}
-	return shared(p, row), s.st.SaveSharedPage(row)
+	if err := s.st.SaveSharedPage(row); err != nil {
+		if req.Update == "" {
+			// Whoever gets an error takes the page for not shared, and another try would share a second one.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+			if stopErr := srv.call(ctx, http.MethodDelete, pagePath(p.ID), nil, &struct{}{}); stopErr != nil {
+				return protocol.SharedPage{}, fmt.Errorf("the page is public at %s, but this computer could not note that: %w", p.Address, err)
+			}
+		}
+		return protocol.SharedPage{}, err
+	}
+	return shared(p, row), nil
 }
 
 // Change sets how long a page is shared from now on, or its passcode.
