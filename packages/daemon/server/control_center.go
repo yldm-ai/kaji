@@ -564,16 +564,16 @@ func (h *controlHost) progressAt(s protocol.ControlSession) *time.Time {
 	return at
 }
 
-// waitingSessions lists the sessions of h that wait for an answer, or need something while they work on, the longest wait first.
-func waitingSessions(h *controlHost) []protocol.ControlSession {
+// askingSessions lists the sessions of h that wait for an answer, or said what they need and work on, the longest wait first.
+func askingSessions(h *controlHost) []protocol.ControlSession {
 	var out []protocol.ControlSession
 	for _, s := range h.sessions {
-		if s.WaitingSince() != nil {
+		if s.AskedSince() != nil {
 			out = append(out, s)
 		}
 	}
 	slices.SortFunc(out, func(a, b protocol.ControlSession) int {
-		return cmp.Or(a.WaitingSince().Compare(*b.WaitingSince()), cmp.Compare(a.ID, b.ID))
+		return cmp.Or(a.AskedSince().Compare(*b.AskedSince()), cmp.Compare(a.ID, b.ID))
 	})
 	return out
 }
@@ -701,16 +701,7 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 			c.progressLocked(h, ev, time.Now())
 		}
 		// A session can say what it needs and work on with the rest. When it has stopped, the change of its state asks.
-		if last.State != protocol.HookStateNeedsInput && next.WaitingSince() != nil && newNeed(last.Progress, next.Progress) {
-			ev.Type, ev.ID, ev.State, ev.NeedsInputSince = protocol.HookSessionQuestion, uuid.NewString(), last.State, next.WaitingSince()
-			ev.Needs = next.AllNeeds()
-			stops := next
-			stops.State, stops.NeedsInputSince = protocol.HookStateNeedsInput, next.WaitingSince()
-			if c.answersLocked(h, c.config(), stops, time.Now()) {
-				return
-			}
-			c.sendLocked(h, ev)
-		}
+		c.askedAtWorkLocked(h, last, ev)
 		return
 	case protocol.HookSessionState:
 		last, known := h.sessions[ev.Session.ID]
@@ -751,6 +742,10 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 		if known && last.State == ev.State {
 			c.askedMoreLocked(h, last, ev)
 			return
+		}
+		if known {
+			// A need can come with the state, such as one that is reported as the session goes on.
+			defer c.askedAtWorkLocked(h, last, ev)
 		}
 		if h == c.local {
 			// It has now been told of, so resumeLocalLocked leaves it out.
@@ -1476,21 +1471,26 @@ func (c *controlCenter) needsInputLocked(now time.Time) []protocol.ControlNeedsI
 		if !h.online {
 			continue
 		}
-		for _, s := range waitingSessions(h) {
+		for _, s := range h.sessions {
+			since := s.WaitingSince()
+			if since == nil {
+				continue
+			}
 			// Its request was answered and the state is left over, so there is nothing to answer. A host too old to report progress does not say what its sessions ask, and theirs are real.
 			if h.reportsProgress && s.State == protocol.HookStateNeedsInput && len(s.AllNeeds()) == 0 {
 				continue
 			}
 			// The clock of a host can be ahead.
-			since := *s.WaitingSince()
-			age := max(0, now.Sub(since))
+			age := max(0, now.Sub(*since))
 			out = append(out, protocol.ControlNeedsInput{
 				Session: s.HookSession, HostID: h.id, ServerID: h.serverID, HostName: h.name,
-				TaskKey: c.taskOfLocked(h.serverID, s.ID), Since: since, AgeSeconds: int64(age / time.Second), Needs: protocol.WithAges(protocol.BriefNeeds(s.AllNeeds()), now), Stuck: after > 0 && age >= after,
+				TaskKey: c.taskOfLocked(h.serverID, s.ID), Since: *since, AgeSeconds: int64(age / time.Second), Needs: protocol.WithAges(protocol.BriefNeeds(s.AllNeeds()), now), Stuck: after > 0 && age >= after,
 			})
 		}
 	}
-	slices.SortStableFunc(out, func(a, b protocol.ControlNeedsInput) int { return a.Since.Compare(b.Since) })
+	slices.SortFunc(out, func(a, b protocol.ControlNeedsInput) int {
+		return cmp.Or(a.Since.Compare(b.Since), cmp.Compare(a.HostID, b.HostID), cmp.Compare(a.Session.ID, b.Session.ID))
+	})
 	return out
 }
 

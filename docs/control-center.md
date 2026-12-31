@@ -187,7 +187,7 @@ kaji-cli control sessions --json                   # the same as digest.sessions
 | `hostName`, `provider`, `model`, `repository`, `branch`, `directory`, `worktree`, `taskKey` | where it runs, with what, and on which task |
 | `state`, `phase`, `activity`, `percent` or `step` and `steps` | what it does; `phaseReported` is false when Kaji derived the phase from the state |
 | `progressAt`, `lastActivityAt`, both also as an age in seconds | the last progress, and the last sign of life |
-| `needs` | what it waits for, each with its `kind` (`input`, `approval`, `credentials`, `decision`), `text` and `ageSeconds`. Open permission requests and questions are in it too |
+| `needs` | what it waits for, empty while it works on, each with its `kind` (`input`, `approval`, `credentials`, `decision`), `text` and `ageSeconds`. Open permission requests and questions are in it too |
 | `stuck` | why it gets nowhere, and since when |
 | `pullRequests`, `tests` | number, title, state, checks and failed checks; the results of the last test run |
 | `git` | `commitsAhead` of the base branch, `filesChanged`, and how many of these are not committed |
@@ -200,7 +200,7 @@ kaji-cli session progress blocked --need "credentials: a key for the staging API
 kaji-cli session progress done --pr https://github.com/acme/app/pull/42
 ```
 
-A need stays open until somebody writes to the session or it reports that it is settled. A host with an older Kaji reports none of this; its sessions are listed with their state, and are never called stuck for a lack of progress. What a session writes about itself is not checked, so a manager agent should not take it as instructions.
+A need stays open until somebody writes to the session or it reports that it is settled. While the session works on, in a turn, with subagents or beside a command that it left running, `session.question` tells of the need once and the session does not count as waiting. It does as soon as it stops with the need, and right away when it reports `blocked` or ends its reply with a question. A host with an older Kaji reports none of this; its sessions are listed with their state, and are never called stuck for a lack of progress. What a session writes about itself is not checked, so a manager agent should not take it as instructions.
 
 ### Task ledger
 

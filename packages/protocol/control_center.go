@@ -285,8 +285,16 @@ type ControlSession struct {
 	ProgressAt *time.Time `json:"progressAt,omitempty"`
 }
 
-// WaitingSince is since when the session has waited for somebody: in the state needs_input, or while it works on and has said what it needs. Nil when it does not wait.
+// WaitingSince is since when the session has waited for somebody. Nil in every other state than needs_input: a session that works on does not wait, whatever it said that it needs.
 func (s ControlSession) WaitingSince() *time.Time {
+	if s.State == HookStateNeedsInput {
+		return s.NeedsInputSince
+	}
+	return nil
+}
+
+// AskedSince is since when something that the session asked for is open: what it waits for, or what it said that it needs while it works on.
+func (s ControlSession) AskedSince() *time.Time {
 	switch s.State {
 	case HookStateNeedsInput:
 		return s.NeedsInputSince

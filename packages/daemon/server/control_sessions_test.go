@@ -111,10 +111,14 @@ func TestControlCenterDoesNotRepeatAQuestionAfterATurnThatDidNotAnswerIt(t *test
 		b.want("a stop with the same need")
 	}
 
-	// session.stuck while it works tells nothing new about the stop either.
+	// Nobody keeps a session waiting that works on. session.stuck tells nothing new about the stop either.
 	state(protocol.HookStateRunning, key)
 	b.check(since.Add(11 * time.Minute))
-	b.want("after 10 minutes", "session.stuck a")
+	b.want("after 10 minutes of work")
+	state(protocol.HookStateNeedsInput, key)
+	b.check(since.Add(11 * time.Minute))
+	b.want("after 10 minutes, stopped", "session.stuck a")
+	state(protocol.HookStateRunning, key)
 	state(protocol.HookStateNeedsInput, key)
 	b.want("a stop after it was stuck")
 

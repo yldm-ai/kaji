@@ -233,8 +233,11 @@ func baseReport(s protocol.ControlSession) protocol.ControlSessionReport {
 	urls := s.PullRequests
 	if p := s.Progress; p != nil {
 		r.Phase, r.PhaseReported, r.ReportedAt, r.Tests, r.Recheck = p.Phase, p.Phase != "", p.ReportedAt, p.Tests, p.Recheck
-		for _, n := range p.Needs {
-			r.Needs = append(r.Needs, protocol.ControlNeed{SessionNeed: n})
+		// While the session works on it waits for nobody. What it needs shows once it stops.
+		if s.WaitingSince() != nil {
+			for _, n := range p.Needs {
+				r.Needs = append(r.Needs, protocol.ControlNeed{SessionNeed: n})
+			}
 		}
 		if p.PullRequest != "" && !slices.Contains(urls, p.PullRequest) {
 			urls = append(slices.Clone(urls), p.PullRequest)
@@ -390,7 +393,7 @@ func addPull(r *protocol.ControlSessionReport, info protocol.PullRequestInfo, at
 func waitingFor(snap protocol.SessionSnapshot) string {
 	w := snap.WaitingOn
 	if w == nil {
-		return ""
+		w = &protocol.SessionWaitingOn{}
 	}
 	count := func(n int, one, many string) string {
 		if n == 1 {
@@ -407,6 +410,17 @@ func waitingFor(snap protocol.SessionSnapshot) string {
 	}
 	if w.Lock != "" {
 		parts = append(parts, "the lock "+w.Lock)
+	}
+	if len(parts) == 0 {
+		n := 0
+		for _, b := range snap.BackgroundWork {
+			if !b.Idle {
+				n++
+			}
+		}
+		if n > 0 {
+			parts = append(parts, count(n, "background command", "background commands"))
+		}
 	}
 	return strings.Join(parts, " and ")
 }

@@ -84,7 +84,11 @@ func (la *liveSession) resumeProgressLocked(src *protocol.SessionMessageSource, 
 			return
 		}
 	}
-	la.snap.Progress = la.snap.Progress.Resumed(answersNeeds(src, sentFor))
+	answered := answersNeeds(src, sentFor)
+	p := la.snap.Progress
+	// A second piece of news that finds no new phase changes nothing about it.
+	la.newsWhenDone = !answered && (p != nil && p.Phase == protocol.PhaseDone || la.newsWhenDone && (p == nil || p.Phase == ""))
+	la.snap.Progress = p.Resumed(answered)
 }
 
 // answersNeeds reports whether a message is from a person or another session, which answers what the session said it needs. sentFor is SendSessionMessageRequest.SentFor.
@@ -111,7 +115,7 @@ func (m *Manager) Dispatched(snap protocol.SessionSnapshot) bool {
 	return protocol.SessionDispatched(snap, ws)
 }
 
-// NoteTrailingAsk has a session that was given its work wait for an answer when turn turnID ended with a question in plain text: nobody reads its reply, and without this the session would count as done. A session that says it is done, or that has a session above it which reads the reply, waits only when the ask is routine.
+// NoteTrailingAsk has a session that was given its work wait for an answer when turn turnID ended with a question in plain text: nobody reads its reply, and without this the session would count as done. A session that says it is done, or said so before news woke it, or that has a session above it which reads the reply, waits only when the ask is routine.
 func (m *Manager) NoteTrailingAsk(sessionID, turnID string) {
 	la, ok := m.lookup(sessionID)
 	if !ok {
@@ -131,8 +135,9 @@ func (m *Manager) NoteTrailingAsk(sessionID, turnID string) {
 	}
 	la.mu.Lock()
 	p := la.snap.Progress
+	done := p != nil && p.Phase == protocol.PhaseDone || la.newsWhenDone && (p == nil || p.Phase == "")
 	if la.lastTurnID != turnID || !la.checksReadyLocked() || la.snap.WaitingOn != nil || len(la.snap.LaterMessages) > 0 || p.NeedsSince() != nil ||
-		!routine && (snap.ParentSessionID != "" || p != nil && p.Phase == protocol.PhaseDone) {
+		!routine && (snap.ParentSessionID != "" || done) {
 		la.mu.Unlock()
 		return
 	}

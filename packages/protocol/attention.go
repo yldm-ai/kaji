@@ -1720,12 +1720,12 @@ const (
 	BucketDone         = "done"          // settled and read
 )
 
-// SessionNeedsInput reports whether a permission or question prompt waits for the user.
+// SessionNeedsInput reports whether a permission or question prompt waits for the user. In a turn only an open one counts: the attention for one that is gone is left over.
 func SessionNeedsInput(a SessionSnapshot) bool {
 	if len(a.PendingPermissions) > 0 || len(a.PendingQuestions) > 0 {
 		return true
 	}
-	return a.AttentionRequired && AttentionKind(a.AttentionReason) == AttentionPermission
+	return !inTurn(a) && a.AttentionRequired && AttentionKind(a.AttentionReason) == AttentionPermission
 }
 
 // SessionNeedsInputSince is when the oldest request a session still waits for was made; nil when it waits for none or the time is not known.
