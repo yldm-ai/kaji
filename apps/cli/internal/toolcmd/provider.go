@@ -188,7 +188,7 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 					return nil
 				}
 				if out != "" {
-					fmt.Println(out)
+					fmt.Println(cmdutil.ProgramOutput(out))
 				}
 				return err
 			})
