@@ -61,6 +61,8 @@ type ServerFeatures struct {
 	ScriptRunTarget bool `json:"scriptRunTarget,omitempty"`
 	// Storage means the daemon.storage requests measure and tidy what the daemon keeps on the disk.
 	Storage bool `json:"storage,omitempty"`
+	// PhoneUI means the daemon can hand out the user interface of the phone's app (MsgPhoneUIReq).
+	PhoneUI bool `json:"phoneUi,omitempty"`
 	// ChatBots means a bot can have a connector whose kind is a ChatService.
 	ChatBots bool `json:"chatBots,omitempty"`
 	// ChatApps means that these are also the kinds whose NeedsApp is true.

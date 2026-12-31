@@ -11250,6 +11250,20 @@ callHasMicrophone:
   message: "音声通話がマイクを使用中です"
 phoneDemoStart:
   message: "コンピューターなしで試す"
+computerUiTitle:
+  message: "コンピューターの画面を使う"
+computerUiWhat:
+  message: "コンピューターの Kaji と一緒に更新され、アプリの新しいバージョンは不要です。"
+computerUiLoading:
+  message: "ダウンロード中 {percent}%"
+computerUiNew:
+  message: "コンピューターに新しい画面があります"
+computerUiLoad:
+  message: "読み込む"
+computerUiBroken:
+  message: "コンピューターの画面を開始できなかったため、アプリの画面を表示しています。"
+computerUiTooNew:
+  message: "コンピューターの画面には新しいバージョンのアプリが必要です。"
 phoneStartBroken:
   message: "Kaji が起動中に繰り返し終了しています"
 phoneStartSafeWhat:

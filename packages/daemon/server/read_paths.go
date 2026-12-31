@@ -65,6 +65,7 @@ var readPathScopes = scopesByRequest(map[readPathScope][]string{
 	readKilnModel:    {protocol.MsgKilnReadModelReq},
 	readRecordedPath: {protocol.MsgSessionFindByFileReq},
 	readNoPath: {
+		protocol.MsgPhoneUIReq, protocol.MsgPhoneUIReadReq,
 		// Sessions and their history
 		protocol.MsgSessionSearchReq, protocol.MsgSessionFilesReq, protocol.MsgRewindPreviewReq, protocol.MsgFetchSessionsReq, protocol.MsgFetchSessionReq, protocol.MsgCreationSubscribeReq, protocol.MsgWaitForFinishReq, protocol.MsgFetchTimelineReq, protocol.MsgTimelineSetSubscriptionReq, protocol.MsgTimelineListPromptsReq,
 		protocol.MsgCanvasWatchReq, protocol.MsgCanvasUnwatchReq, protocol.MsgSessionReadReq, protocol.MsgSessionActivityReq, protocol.MsgSessionBriefReq, protocol.MsgAgentWorkerReq, protocol.MsgBackgroundWorkListReq, protocol.MsgBackgroundWorkOutputReq, protocol.MsgProviderSubagentsListReq, protocol.MsgProviderSubagentTimelineReq, protocol.MsgSessionLockListReq, protocol.MsgSwarmStatusReq, protocol.MsgSwarmEventsReq,

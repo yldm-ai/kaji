@@ -168,6 +168,16 @@ make dev-phone                                                        # the app,
 go tool nsgo mcp -target ios_simulator -automation apps/companion     # the app, for an agent to press and photograph
 ```
 
+**Changing the phone without a new build.** A phone can show the interface that its computer hands out in place of the one it was installed with. Publish a checkout on that computer:
+
+```sh
+make phone-ui                      # builds apps/companion for the web and hands it out; PHONE_UI_HOME=<home> for another Kaji home
+bin/kaji daemon phone-ui           # what phones get now
+bin/kaji daemon phone-ui withdraw  # phones show their own again
+```
+
+On the phone, turn on "Interface from this computer" in the settings once. Connected phones download each new one and offer to load it. This covers what the app shows. The shell around it, permissions, widgets and Siri still need a build for TestFlight.
+
 **Before a build for TestFlight.** `make build-phone-store` runs `.github/scripts/phone-accepted.sh`, which refuses a commit unless `apps/companion/acceptance/acceptance.json` accepts it:
 
 1. `make phone-pending` lists the changes since the newest build in TestFlight, and `ui`, a hash over the files of the app. `.github/scripts/phone-ui-files.sh` says which files count.

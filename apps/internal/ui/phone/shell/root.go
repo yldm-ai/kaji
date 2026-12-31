@@ -70,9 +70,10 @@ func (r Root) Render(cx *core.Scope) core.Node {
 
 	welcome(cx, app)
 	// Every page the app opens is pushed over the one that shows, so there is nothing to bring to the front.
-	approot.OpenNotifications(cx, app, true, func() {}, func() {})
+	// What these open is in the app itself, not in the page of the computer over it.
+	approot.OpenNotifications(cx, app, true, app.ComputerUI.StepAside, func() {})
 	approot.WatchLinks(cx, app)
-	approot.OpenLinks(cx, app, func() {})
+	approot.OpenLinks(cx, app, app.ComputerUI.StepAside)
 	stack.WatchReturn(cx)
 
 	run := func(id string) bool {
@@ -83,6 +84,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		return approot.RunAction(cx, app, id)
 	}
 	phone.ProvideSheets(cx)
+	cx.Post(app.ComputerUI.Mounted)
 	// A tablet keeps the dialogs, for which it has the room.
 	var sheets *formdata.Sheets
 	if core.Untracked(cx, cx.Env().Idiom) != core.IdiomTablet {
@@ -107,6 +109,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			screens.RemoteDesktopView(cx, app),
 			screens.CloudflareView(cx, app),
 			shortcuts.Bindings(app, run),
+			computerPage(app),
 			phone.Toasts(app),
 		}}},
 	}

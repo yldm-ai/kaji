@@ -402,6 +402,9 @@ type AppState struct {
 	ViewedFiles *FileCacheState
 	// PhoneCopy keeps the lists and the last messages of each computer on a phone for the time it is unreachable (phone_copy.go).
 	PhoneCopy *PhoneCopyState
+
+	// ComputerUI is the interface that the phone takes from its computer.
+	ComputerUI *ComputerUIState
 	// GitRecovery hands failed commits, rejected pushes and conflicts to a session (see git_recovery.go).
 	GitRecovery *GitRecoveryState
 	// Ship holds the Ship primary action's runs and the dialogs it opens (see ship.go and ship_run.go).
@@ -1187,6 +1190,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Shares = newShareInState(cx, s)
 	s.ViewedFiles = newFileCacheState(cx, s, opts.CacheViewedFiles || mobile.IsAvailable(cx))
 	s.PhoneCopy = newPhoneCopyState(cx, s, opts.ConversationsDir)
+	s.ComputerUI = newComputerUIState(cx, s)
 	s.DiffReview = newDiffReviewState(cx, s)
 	s.ReviewNotes = newReviewNotesState(cx, s)
 	s.SharedPages = newSharedPagesState(cx, s)
@@ -1344,6 +1348,9 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 			go s.ConnectHost(host)
 		}
 		s.PhoneCopy.start(cx)
+		if !opts.SafeStart {
+			s.ComputerUI.start(cx)
+		}
 		// The other computers are looked for whether or not this one answers.
 		s.SyncBackgroundHosts()
 	} else {

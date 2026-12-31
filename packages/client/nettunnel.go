@@ -77,13 +77,7 @@ func (c *Client) OpenNetTunnel(ctx context.Context) (*NetTunnel, error) {
 	if err := c.Call(ctx, protocol.MsgNetTunnelTicketReq, nil, &t); err != nil {
 		return nil, err
 	}
-	var transport relay.Transport
-	var err error
-	if c.opts.Dialer != nil {
-		transport, err = c.opts.Dialer(ctx)
-	} else {
-		transport, err = DialTransport(ctx, c.opts.URL)
-	}
+	transport, err := c.OpenTransport(ctx)
 	if err != nil {
 		return nil, err
 	}

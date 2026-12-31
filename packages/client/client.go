@@ -1000,15 +1000,17 @@ func New(opts Options, handlers EventHandlers) *Client {
 	}
 }
 
+// OpenTransport opens another connection to the same daemon, through the same dialer or route. Nothing was said on it yet, not even the hello.
+func (c *Client) OpenTransport(ctx context.Context) (relay.Transport, error) {
+	if c.opts.Dialer != nil {
+		return c.opts.Dialer(ctx)
+	}
+	return DialTransport(ctx, c.opts.URL)
+}
+
 // Connect dials the daemon WebSocket (or uses Options.Dialer), sends hello, and waits for status.server_info.
 func (c *Client) Connect(ctx context.Context) error {
-	var transport relay.Transport
-	var err error
-	if c.opts.Dialer != nil {
-		transport, err = c.opts.Dialer(ctx)
-	} else {
-		transport, err = DialTransport(ctx, c.opts.URL)
-	}
+	transport, err := c.OpenTransport(ctx)
 	if err != nil {
 		return err
 	}
