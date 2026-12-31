@@ -4064,6 +4064,7 @@ func (s *AppState) clearHostChoices() {
 	s.PushDevices.Set(nil)
 	s.SharedPages.List.Set(protocol.SharedPageList{})
 	s.Prompts.leaveHost()
+	s.Cleanup.leaveHost()
 	s.Topics.Edit.Set(nil)
 	s.Bots.ImportPlan.Set(nil)
 	s.SpeechStatus.Set(protocol.SpeechStatus{})
