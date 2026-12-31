@@ -24,6 +24,11 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 	editingPluginID := core.NewSignal(cx, "")
 	detailPluginID := core.NewSignal(cx, "")
 	binaryPathInput := core.NewSignal(cx, "")
+	// The next computer may have the same plugin. Settings read from one are not to be saved on the other.
+	onHostChange(cx, app, func() {
+		editingPluginID.Set("")
+		detailPluginID.Set("")
+	})
 
 	openPluginSettings := func(pluginID string) {
 		if editingPluginID.GetUntracked() == pluginID {

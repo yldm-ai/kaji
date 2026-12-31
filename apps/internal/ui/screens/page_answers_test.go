@@ -67,6 +67,56 @@ func TestPluginSettingsAreReadAgain(t *testing.T) {
 	}
 }
 
+// TestPluginSettingsStayWithTheirComputer goes to another computer with the same plugin while the settings and the details of the first one's are open.
+func TestPluginSettingsStayWithTheirComputer(t *testing.T) {
+	plugin := protocol.PluginManifest{ID: "deploy", Name: "Deploy", Settings: []protocol.PluginSettingField{{Key: "token", Type: "secret"}}}
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Always(protocol.MsgPluginListReq, []protocol.PluginManifest{plugin})
+		h.Always(protocol.MsgPluginSettingsGetReq, map[string]any{"token": "of the first"})
+	}, func(cx *core.Scope, s *state.AppState) core.Node {
+		return core.Show{When: func() bool { return len(s.Plugins.Get()) > 0 }, Then: func(cx *core.Scope) core.Node { return settingsPlugins(cx, s) }}
+	})
+	r.WaitFor("id:plugin-settings-deploy", 5*time.Second)
+	r.Press("id:plugin-detail-btn-deploy")
+	r.WaitFor("id:plugin-detail-deploy", 3*time.Second)
+	r.Press("id:plugin-settings-deploy")
+	r.WaitUntil(5*time.Second, func() bool { return r.Enabled("id:plugin-settings-save-btn") })
+
+	r.Post(func() { r.State.ActiveHostID.Set("second") })
+	r.Settle()
+	if r.Exists("id:plugin-settings-save-btn") {
+		t.Error("the settings of the first computer can be saved on the second")
+	}
+	if r.Exists("id:plugin-detail-deploy") {
+		t.Error("the output of the first computer's plugin shows for the second")
+	}
+	r.Press("id:plugin-settings-deploy")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgPluginSettingsGetReq)) == 2 })
+}
+
+// TestWorkflowEditorStaysWithItsComputer goes to another computer while a workflow of the first is edited, and while a new one is written, which belongs to neither yet.
+func TestWorkflowEditorStaysWithItsComputer(t *testing.T) {
+	list := []protocol.WorkflowSpec{{ID: "nightly", Name: "Nightly", YAMLSource: "name: Nightly\n", Paused: true}}
+	r := fakehost.Start(t, func(h *fakehost.Host) { h.Always(protocol.MsgWorkflowListReq, list) }, func(cx *core.Scope, s *state.AppState) core.Node {
+		actions, body := workflowsTab(cx, s)
+		return core.Group{actions, body}
+	})
+	r.Post(func() { r.State.Workflows.Set(list) })
+	r.WaitFor("role:button YAML Workflow Editor", 5*time.Second)
+	r.Press("role:button YAML Workflow Editor")
+	r.WaitFor("id:workflow-save-btn", 3*time.Second)
+	r.Post(func() { r.State.ActiveHostID.Set("second") })
+	r.WaitForGone("id:workflow-save-btn", 3*time.Second)
+
+	r.Press("id:workflow-new-btn")
+	r.WaitFor("id:workflow-save-btn", 3*time.Second)
+	r.Post(func() { r.State.ActiveHostID.Set("third") })
+	r.Settle()
+	if !r.Exists("id:workflow-save-btn") {
+		t.Error("a new workflow is lost")
+	}
+}
+
 // TestPluginNumberIsANumber types words into a number of a plugin's settings, then a number, then nothing.
 func TestPluginNumberIsANumber(t *testing.T) {
 	r := startPluginForm(t, protocol.PluginManifest{ID: "deploy", Name: "Deploy", Settings: []protocol.PluginSettingField{{Key: "limit", Label: "Limit", Type: "number"}}}, func(h *fakehost.Host) {

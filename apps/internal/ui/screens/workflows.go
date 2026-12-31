@@ -118,6 +118,13 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		yamlDraft.Set(src)
 		editingID.Set(id)
 	}
+	// Saving a workflow of the computer before would make a copy of it on the next, which runs by its trigger there too.
+	onHostChange(cx, app, func() {
+		if editingID.GetUntracked() != "" {
+			openDraft("", "")
+			showEditor.Set(false)
+		}
+	})
 
 	saving := core.NewSignal(cx, false)
 	saveWorkflow := func() {
