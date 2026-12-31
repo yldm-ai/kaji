@@ -676,3 +676,51 @@ func TestSwitchingBackAtOnceKeepsOneWatch(t *testing.T) {
 		t.Fatalf("the tab shows %q", got)
 	}
 }
+
+// A save that ends after the user went to another workspace counts there, too: back in the first one, the user's own text is no change by somebody else, and a refused save is told at once.
+func TestASaveEndsAfterTheWorkspaceWasLeft(t *testing.T) {
+	const path = "notes.md"
+	for name, c := range map[string]struct {
+		disk  string
+		saved protocol.FileSaveResult
+		tab   OpenFileTab
+	}{
+		"written": {
+			disk:  "mine",
+			saved: protocol.FileSaveResult{Status: protocol.FileSaveWritten, Version: protocol.FileVersion{Status: protocol.FileVersionReady, Revision: "mine"}},
+			tab:   OpenFileTab{Original: "mine", Revision: "mine"},
+		},
+		"refused": {
+			disk:  "two",
+			saved: protocol.FileSaveResult{Status: protocol.FileSaveConflict, Version: protocol.FileVersion{Status: protocol.FileVersionReady, Revision: "two"}},
+			tab:   OpenFileTab{Original: "one", Revision: "one", DiskState: DiskChanged, DiskRevision: "two"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app, s, d := startSurfaceApp(t)
+			d.write("/a/"+path, "one")
+			d.reply(protocol.MsgFileSaveReq, c.saved)
+			s.SelectWorkspace("a")
+			openWatched(app, s, path)
+			s.UpdateOpenFileContent("mine")
+			told := countToasts(s)
+			answerAfter(app, d, protocol.MsgFileSaveReq, s.SaveOpenFile, func() {
+				d.write("/a/"+path, c.disk)
+				s.SelectWorkspace("b")
+			})
+			if n := told(); n != 1 {
+				t.Errorf("the user was told %d things about the save", n)
+			}
+			s.SelectWorkspace("a")
+			app.WaitUntil(5*time.Second, func() bool { return watchOf(s, path) != "" })
+			settleAnswers(app)
+			got := s.OpenFiles.GetUntracked()[0]
+			if got.Content != "mine" || got.Original != c.tab.Original || got.Revision != c.tab.Revision || got.DiskState != c.tab.DiskState || got.DiskRevision != c.tab.DiskRevision {
+				t.Errorf("the tab has %q over %q, revision %q, state %q %q", got.Content, got.Original, got.Revision, got.DiskState, got.DiskRevision)
+			}
+			if shown := s.OpenFileOriginal.GetUntracked(); shown != c.tab.Original {
+				t.Errorf("the editor compares with %q", shown)
+			}
+		})
+	}
+}
