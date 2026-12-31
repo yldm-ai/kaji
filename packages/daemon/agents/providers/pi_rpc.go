@@ -104,10 +104,7 @@ func (p *PiRPCProvider) KeepsSessionCost() bool { return true }
 
 func (p *PiRPCProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
 	bin, ok := lookupBinary(p.conf.BinaryPath, p.spec.Command)
-	status := protocol.ProviderStatusUnavailable
-	if ok {
-		status = protocol.ProviderStatusReady
-	}
+	status, version, problem := installed(ctx, bin, ok, expandHome(p.conf.Env["PATH"]))
 	models := p.spec.Models
 	if len(models) == 0 {
 		models = p.defaultModels
@@ -122,7 +119,8 @@ func (p *PiRPCProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotE
 		Status:         status,
 		Enabled:        true,
 		BinaryPath:     bin,
-		Version:        probeBinaryVersion(ctx, bin),
+		Version:        version,
+		Error:          problem,
 		FetchedAt:      nowISO(),
 		DefaultModeID:  "default",
 		Modes:          defaultModes(),

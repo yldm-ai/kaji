@@ -23,11 +23,13 @@ type LaunchOverride struct {
 	ProfileLabel string
 	// ShimDir is searched before PATH by the launched program; see everyAPIShims.
 	ShimDir string
+	// PathDirs are searched after PATH by the launched program: EveryAPI finds an agent there whose binary path is set.
+	PathDirs []string
 }
 
 // IsZero reports whether the override changes nothing.
 func (l LaunchOverride) IsZero() bool {
-	return len(l.Command) == 0 && len(l.Env) == 0 && len(l.DisallowedTools) == 0
+	return len(l.Command) == 0 && len(l.Env) == 0 && len(l.DisallowedTools) == 0 && len(l.PathDirs) == 0
 }
 
 // resolve returns the executable and the arguments that precede the provider's own arguments. A profile command replaces the default binary entirely; otherwise the configured binary path or the default binary is looked up on PATH.
@@ -48,7 +50,7 @@ func (l LaunchOverride) resolveBinary(confBinary, defaultBinary string) (bin str
 	return lookupBinary(confBinary, defaultBinary)
 }
 
-// apply adds the profile environment on top of the command's environment (or the daemon's when unset).
+// apply adds the profile environment on top of the command's environment (or the daemon's when unset), and the folders of its program to the PATH.
 func (l LaunchOverride) apply(cmd *exec.Cmd) {
 	if len(l.Env) > 0 {
 		env := cmd.Env
@@ -60,11 +62,13 @@ func (l LaunchOverride) apply(cmd *exec.Cmd) {
 		}
 		cmd.Env = env
 	}
-	l.applyShim(cmd)
+	l.applyPath(cmd)
 }
 
-// applyShim puts ShimDir first on the command's PATH, once.
-func (l LaunchOverride) applyShim(cmd *exec.Cmd) {
+// applyPath puts ShimDir first on the command's PATH, once, and the folders where its program or EveryAPI may have to look last.
+func (l LaunchOverride) applyPath(cmd *exec.Cmd) {
+	cmd.Env = withPathDirs(cmd.Env, l.PathDirs...)
+	addBinaryDirs(cmd)
 	if l.ShimDir == "" {
 		return
 	}
@@ -83,6 +87,7 @@ func (l LaunchOverride) environ(extra map[string]string) []string {
 	for k, v := range extra {
 		env = append(env, k+"="+v)
 	}
+	env = withPathDirs(env, l.PathDirs...)
 	if l.ShimDir != "" {
 		env = prependPath(env, l.ShimDir)
 	}
@@ -224,7 +229,7 @@ func applyLaunch(cmd *exec.Cmd, req TurnRequest) {
 		}
 	}
 	// The turn and plugin environments may have replaced PATH since the launch override was applied.
-	req.Launch.applyShim(cmd)
+	req.Launch.applyPath(cmd)
 	if len(req.Wrap) == 0 {
 		return
 	}

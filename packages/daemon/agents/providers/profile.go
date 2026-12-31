@@ -139,8 +139,7 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 		snap.Version = ""
 		snap.Error = ""
 		if ok {
-			snap.Status = protocol.ProviderStatusReady
-			snap.Version = probeBinaryVersion(ctx, bin)
+			snap.Status, snap.Version, snap.Error = installed(ctx, bin, true, p.launch.ownPath())
 		} else {
 			snap.Status = protocol.ProviderStatusUnavailable
 		}

@@ -4,6 +4,7 @@ package providers
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -97,10 +98,7 @@ func (p *ACPProvider) Capabilities() protocol.AgentCapabilityFlags {
 
 func (p *ACPProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
 	bin, ok := lookupBinary(p.conf.BinaryPath, p.spec.Command)
-	status := protocol.ProviderStatusUnavailable
-	if ok {
-		status = protocol.ProviderStatusReady
-	}
+	status, version, problem := installed(ctx, bin, ok, expandHome(cmp.Or(p.spec.Env["PATH"], p.conf.Env["PATH"])))
 	models := p.spec.Models
 	if len(models) == 0 {
 		models = p.defaultModels
@@ -115,7 +113,8 @@ func (p *ACPProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEnt
 		Status:         status,
 		Enabled:        true,
 		BinaryPath:     bin,
-		Version:        probeBinaryVersion(ctx, bin),
+		Version:        version,
+		Error:          problem,
 		FetchedAt:      nowISO(),
 		DefaultModeID:  "default",
 		Modes:          defaultModes(),
@@ -135,7 +134,7 @@ func (p *ACPProvider) launch(l LaunchOverride) (bin string, args []string, env [
 	for k, v := range p.spec.Env {
 		extra[k] = v
 	}
-	env = LaunchOverride{Env: l.Env, ShimDir: l.ShimDir}.environ(extra)
+	env = withPathDirs(LaunchOverride{Env: l.Env, ShimDir: l.ShimDir, PathDirs: l.PathDirs}.environ(extra), binaryDirs(bin)...)
 	return bin, args, env, ok
 }
 
@@ -990,10 +989,14 @@ func buildACPPromptBlocks(req TurnRequest) []map[string]any {
 // errReadOnlyTurn refuses what an agent asks Kaji to change during a turn held to reading.
 var errReadOnlyTurn = errors.New("this side chat only reads: files cannot be written and commands cannot be run")
 
-// acpShellTool names every shell request of an ACP agent, which has one shell.
-const acpShellTool = "Shell"
+const (
+	// acpShellTool names every shell request of an ACP agent, which has one shell.
+	acpShellTool = "Shell"
+	// acpReadTool names every request to read a file.
+	acpReadTool = "Read"
+)
 
-// acpPermissionRequest reads a permission request. The title of a call is free text, and for a shell call mostly the command itself, so a shell request gets the name of the tool and the command apart from it: "always allow" remembers the name, and one made of the command would never cover the next command. A tool of an MCP server gets its full name where the agent tells it, and every other request keeps its title. known are the calls the turn has reported, which fill in what the request leaves out.
+// acpPermissionRequest reads a permission request. The title of a call is free text, and for a shell call mostly the command itself, so a shell request gets the name of the tool and the command apart from it: "always allow" remembers the name, and one made of the command would never cover the next command. A request to read one file gets the name of the tool and the path. A tool of an MCP server gets its full name where the agent tells it, and every other request keeps its title. known are the calls the turn has reported, which fill in what the request leaves out.
 func (p *ACPProvider) acpPermissionRequest(raw json.RawMessage, known map[string]*ACPToolCall, mcpNames []string) (protocol.SessionPermissionRequest, []acpPermissionOption) {
 	var params struct {
 		ToolCall map[string]any        `json:"toolCall"`
@@ -1011,6 +1014,8 @@ func (p *ACPProvider) acpPermissionRequest(raw json.RawMessage, known map[string
 	}
 	if cmd := p.acpShellCommand(call, prev); cmd != "" {
 		req.ToolName, req.Command = acpShellTool, cmd
+	} else if path := p.acpReadPath(call, prev); path != "" {
+		req.ToolName, req.FilePath = acpReadTool, path
 	}
 	if p.vendor.mcpCall != nil {
 		// Named as Claude Code names it, by which Kaji knows its own tools. A server that the turn did not configure is none of Kaji's.
@@ -1032,7 +1037,7 @@ func (p *ACPProvider) acpPermissionRequest(raw json.RawMessage, known map[string
 
 // acpShellCommand is the command of a call that runs one in the agent's shell, "" for any other call. A tool of an MCP server may take a command too, but what it does with it is up to the server.
 func (p *ACPProvider) acpShellCommand(call ACPToolCall, prev *ACPToolCall) string {
-	if call.Kind != "execute" || strings.HasPrefix(call.Name, "mcp_") || strings.HasPrefix(call.Title, "mcp_") {
+	if call.Kind != "execute" || acpCallsMCP(call) {
 		return ""
 	}
 	var detail *protocol.ToolCallDetail
@@ -1048,6 +1053,30 @@ func (p *ACPProvider) acpShellCommand(call ACPToolCall, prev *ACPToolCall) strin
 	return strings.TrimSpace(detail.Command)
 }
 
+// acpReadPath is the file of a call that only reads that file, "" for any other call. The protocol also calls it a read when a tool of a server fetches data, so the file has to be in the call's locations or be told by the vendor. A call with several files keeps its title, as a request has room for one and the others would go unseen.
+func (p *ACPProvider) acpReadPath(call ACPToolCall, prev *ACPToolCall) string {
+	if call.Kind != "read" || acpCallsMCP(call) || len(call.Locations) > 1 || len(acpEditParts(call.Content)) > 0 {
+		return ""
+	}
+	if p.vendor.toolCall != nil {
+		if _, detail := p.vendor.toolCall(call, prev); detail != nil {
+			if detail.Type != protocol.ToolDetailRead {
+				return ""
+			}
+			return detail.FilePath
+		}
+	}
+	if len(call.Locations) == 0 {
+		return ""
+	}
+	return call.Locations[0]
+}
+
+// acpCallsMCP reports a call to a tool of an MCP server by the names that agents give those.
+func acpCallsMCP(call ACPToolCall) bool {
+	return strings.HasPrefix(call.Name, "mcp_") || strings.HasPrefix(call.Title, "mcp_")
+}
+
 func (p *ACPProvider) handleACPPermission(ctx context.Context, r *stdiorpc.Request, ask protocol.SessionPermissionRequest, options []acpPermissionOption, req TurnRequest, sink EventSink) {
 	decision := protocol.PermissionAllowOnce
 	// Not every agent has a mode of its own that skips approvals, so full access is also kept here.
@@ -1058,7 +1087,7 @@ func (p *ACPProvider) handleACPPermission(ctx context.Context, r *stdiorpc.Reque
 		} else {
 			decision = protocol.PermissionDeny
 		}
-	} else if res := req.runToolHooks(ctx, sink, protocol.ToolHookBefore, toolhooks.Call{Provider: p.ID(), Tool: ask.ToolName, Input: ask.Input, Command: ask.Command, Kind: toolaction.Kind(ask.ToolKind)}); res.Blocked {
+	} else if res := req.runToolHooks(ctx, sink, protocol.ToolHookBefore, toolhooks.Call{Provider: p.ID(), Tool: ask.ToolName, Input: ask.Input, Command: ask.Command, Path: ask.FilePath, Kind: toolaction.Kind(ask.ToolKind)}); res.Blocked {
 		// With full access nobody is asked, so the caller cannot run the commands.
 		decision = protocol.PermissionDeny
 		sink.OnNotice("info", ToolRefusal(res))

@@ -90,3 +90,40 @@ func TestLowRisk(t *testing.T) {
 		}
 	}
 }
+
+// Antigravity writes the fields of its input with a capital letter. Kaji fills in FilePath and Command from the call, which can say something else than the input.
+func TestLowRiskReadsTheInputOfAntigravity(t *testing.T) {
+	cwd, other := t.TempDir(), t.TempDir()
+	if err := os.Mkdir(filepath.Join(cwd, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	home, _ := os.UserHomeDir()
+	read := func(path, inputPath string) protocol.SessionPermissionRequest {
+		return protocol.SessionPermissionRequest{ToolName: "Read", FilePath: path, Input: map[string]any{"Path": inputPath}}
+	}
+	shell := func(command, dir string) protocol.SessionPermissionRequest {
+		return protocol.SessionPermissionRequest{ToolName: "Shell", Command: command, Input: map[string]any{"CommandLine": command, "Cwd": dir}}
+	}
+	for _, c := range []struct {
+		name string
+		req  protocol.SessionPermissionRequest
+		want bool
+	}{
+		{"a file of the project", read(filepath.Join(cwd, "a.go"), filepath.Join(cwd, "a.go")), true},
+		{"a file elsewhere, as for other agents", read(filepath.Join(other, "a.go"), filepath.Join(other, "a.go")), true},
+		{"a secret in the project", read(filepath.Join(cwd, ".env"), filepath.Join(cwd, ".env")), false},
+		{"a key", read(filepath.Join(home, ".ssh", "id_rsa"), filepath.Join(home, ".ssh", "id_rsa")), false},
+		{"a key that only the input names", read(filepath.Join(cwd, "a.go"), filepath.Join(home, ".ssh", "id_rsa")), false},
+		{"tests in the project", shell("go test ./...", cwd), true},
+		{"tests in a folder of the project", shell("go test ./...", "sub"), true},
+		{"tests of another project", shell("go test ./...", other), false},
+		{"tests outside by a relative folder", shell("go test ./...", ".."), false},
+		{"tests in the home folder", shell("go test ./...", "~"), false},
+		{"a look at another project", shell("git status", other), true},
+		{"a key by its name in the folder", shell("cat id_rsa", filepath.Join(home, ".ssh")), false},
+	} {
+		if got := LowRisk(c.req, cwd, true); got != c.want {
+			t.Errorf("%s: low risk = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
