@@ -288,6 +288,7 @@ func FilterSessions(sessions []protocol.ProviderSessionSummary, q string) []prot
 func ImportProviderSession(app *state.AppState, s protocol.ProviderSessionSummary, done func()) {
 	cl := app.Client()
 	if cl == nil {
+		app.NotifyError(locales.DaemonNotConnected(app.Scope))
 		done()
 		return
 	}

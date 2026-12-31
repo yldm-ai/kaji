@@ -366,7 +366,7 @@ type WorkspaceDetailsDraft struct {
 
 // SaveWorkspaceDetails renames a workspace and replaces its status comment, sending only what the user edited, and closes the details dialog once both are saved.
 func (s *AppState) SaveWorkspaceDetails(workspaceID string, d WorkspaceDetailsDraft) {
-	cl := s.Client()
+	cl := s.askedClient()
 	title := strings.TrimSpace(d.Title)
 	comment := strings.TrimSpace(d.Comment)
 	if cl == nil || workspaceID == "" {
