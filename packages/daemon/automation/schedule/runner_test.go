@@ -145,11 +145,27 @@ func TestHeartbeatPromptsExistingSession(t *testing.T) {
 	found := false
 	for _, row := range rows {
 		if row.Item.Type == protocol.TimelineUserMessage && strings.Contains(row.Item.Text, `Schedule "Check in" fired`) && strings.Contains(row.Item.Text, "status?") {
-			found = true
+			found = row.Item.SentFor == protocol.ScheduleRunSource(run.ID)
 		}
 	}
 	if !found {
 		t.Fatal("heartbeat prompt was not delivered to the session timeline")
+	}
+}
+
+// The words that a session wrote stay marked until the user writes others.
+func TestPromptOfASessionStaysMarked(t *testing.T) {
+	f := newFixture(t)
+	ag := f.idleSession(t)
+	sc, err := f.runner.Create(protocol.Schedule{Name: "Check in", Cron: "0 0 1 1 *", Prompt: "status?", PromptBy: ag.ID, TargetSessionID: ag.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ name, prompt, by string }{{"Morning", "status?", ag.ID}, {"Morning", "status and costs?", ""}} {
+		sc.Name, sc.Prompt, sc.PromptBy = c.name, c.prompt, ""
+		if sc, err = f.runner.Update(sc); err != nil || sc.PromptBy != c.by {
+			t.Fatalf("%q is by %q, %v, want %q", c.prompt, sc.PromptBy, err, c.by)
+		}
 	}
 }
 

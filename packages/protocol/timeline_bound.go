@@ -48,7 +48,7 @@ func fitsTimelineBudgetFast(item *TimelineItem, budget int) bool {
 		len(item.Text) + len(item.CallID) + len(item.ToolName) + len(item.ToolStatus) +
 		len(item.ErrorCode) + len(item.Severity) + len(item.FromProvider) + len(item.ToProvider) +
 		len(item.CheckpointRef) + len(item.EndCheckpointRef) + len(item.TurnModel) +
-		len(item.PluginID) + len(item.Title) + len(item.VisualID) + len(item.Interrupted)
+		len(item.PluginID) + len(item.Title) + len(item.VisualID) + len(item.Interrupted) + len(item.SentFor)
 	if d := item.Detail; d != nil {
 		if len(d.RawInput) != 0 || len(d.Pictures) != 0 {
 			return false
@@ -356,6 +356,7 @@ func (m *directMeasure) measureItem(item *TimelineItem) {
 	m.addStr(2, item.ID, false)
 	m.addStr(6, item.TurnID, false)
 	m.addStr(17, item.ProviderMessageID, false)
+	m.addStr(7, item.SentFor, false)
 	m.addStr(4, item.Text, false)
 	if len(item.Attachments) > 0 {
 		m.nodeCost += 11 + boundNodeCost // "attachments": [...]
@@ -623,6 +624,7 @@ func cutTimelineItemDirect(item *TimelineItem, budget int, m *directMeasure) Tim
 			cutField(&out.ID)
 			cutField(&out.TurnID)
 			cutField(&out.ProviderMessageID)
+			cutField(&out.SentFor)
 			cutField(&out.Text)
 			cutField(&out.CallID)
 			cutField(&out.ToolName)
@@ -743,6 +745,7 @@ func cutTimelineItemDirect(item *TimelineItem, budget int, m *directMeasure) Tim
 	deductStr(2, &out.ID, false)
 	deductStr(8, &out.PluginID, false)
 	deductStr(17, &out.ProviderMessageID, false)
+	deductStr(7, &out.SentFor, false)
 	deductStr(8, &out.Severity, false)
 	deductScalar(9, out.Streaming)
 	deductStr(4, &out.Text, false)

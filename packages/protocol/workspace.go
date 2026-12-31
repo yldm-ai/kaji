@@ -488,6 +488,8 @@ type Schedule struct {
 	RunCount  int        `json:"runCount,omitempty"`
 	// Until is a condition in the user's words: every run's session checks it, and the schedule completes after the run that reports it holds. It needs a daemon with ServerFeatures.Loops.
 	Until string `json:"until,omitempty"`
+	// PromptBy is the session that wrote Prompt or Until with a tool of Kaji, empty when the user did; it is daemon-owned.
+	PromptBy string `json:"promptBy,omitempty"`
 	// Completed is terminal: set when MaxRuns or ExpiresAt is reached, Until holds or the target session is gone.
 	Completed bool `json:"completed,omitempty"`
 	// PreRun is a gate command run before each run's session starts: exit 0 runs the round, exit 2 skips it, and any other outcome fails it closed.

@@ -85,7 +85,7 @@ func (m *Manager) noteAutoReviewUnavailable(la *liveSession, sink *managerSink) 
 	}
 }
 
-// recentUserIntent returns the text of the session's last user messages, oldest first: the authorization the reviewer judges actions against. Messages from other sessions are not user-authored and are left out, and so are the digests of watched pull requests, which quote what anybody wrote there.
+// recentUserIntent returns the text of the session's last user messages, oldest first: the authorization the reviewer judges actions against. What others wrote is left out (userWords).
 func (m *Manager) recentUserIntent(sessionID string) []string {
 	rows, err := m.store.ListTimelinePrompts(sessionID)
 	if err != nil {
@@ -93,7 +93,7 @@ func (m *Manager) recentUserIntent(sessionID string) []string {
 	}
 	var out []string
 	for i := len(rows) - 1; i >= 0 && len(out) < 3; i-- {
-		if text := strings.TrimSpace(rows[i].Item.Text); text != "" && !prwatch.IsDigest(text) {
+		if text := strings.TrimSpace(m.userWords(rows[i].Item, i == 0)); text != "" {
 			out = append(out, text)
 		}
 	}
@@ -101,6 +101,35 @@ func (m *Manager) recentUserIntent(sessionID string) []string {
 		out[i], out[j] = out[j], out[i]
 	}
 	return out
+}
+
+// userWords returns what of a prompt the user wrote, or "". The task that a session was started with counts, whoever gave it. Later messages count only from the user: the digests of watched pull requests quote what anybody wrote there, and of a heartbeat only the words that the user gave it count, not what a session wrote for itself or what the event that started the run brought along.
+func (m *Manager) userWords(item protocol.TimelineItem, first bool) string {
+	if runID, ok := protocol.ScheduleRunOf(item.SentFor); ok {
+		run, ok, err := m.store.GetScheduleRun(runID)
+		if err != nil || !ok {
+			return ""
+		}
+		sc, ok, err := m.store.GetSchedule(run.ScheduleID)
+		if err != nil || !ok || sc.TargetsSession() && sc.PromptBy != "" {
+			return ""
+		}
+		return sc.Prompt
+	}
+	switch item.SentFor {
+	case "", protocol.StartedByUser, protocol.SentForSwarm:
+		// The rows of older daemons do not say whose they are.
+		if prwatch.IsDigest(item.Text) {
+			return ""
+		}
+		return item.Text
+	case protocol.SentForDaemon:
+		return ""
+	}
+	if first {
+		return item.Text
+	}
+	return ""
 }
 
 // OnAutoReview appends a collapsed auto review row to the running turn.

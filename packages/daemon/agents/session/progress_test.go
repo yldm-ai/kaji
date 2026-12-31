@@ -20,18 +20,21 @@ func TestProgressAfterAMessage(t *testing.T) {
 	for _, c := range []struct {
 		name     string
 		src      *protocol.SessionMessageSource
-		text     string
+		sentFor  string
 		answered bool
 	}{
-		{"the user", nil, "here it is", true},
-		{"another session", from(protocol.SessionMessageKindMessage), "here it is", true},
-		{"the parent's answer", from(protocol.SessionMessageKindReply), "here it is", true},
-		{"a pull request digest", nil, "Kaji change request update for https://github.com/acme/app/pull/1", false},
-		{"a child that finished", from(protocol.SessionMessageKindNotification), "done", false},
-		{"the next goal turn", from(protocol.SessionMessageKindGoal), "go on", false},
+		{"the user", nil, "", true},
+		{"the user to the whole swarm", nil, protocol.SentForSwarm, true},
+		{"another session", from(protocol.SessionMessageKindMessage), "", true},
+		{"a session on another host", nil, "server/se-1", true},
+		{"the parent's answer", from(protocol.SessionMessageKindReply), "", true},
+		{"a pull request digest", nil, protocol.SentForDaemon, false},
+		{"a heartbeat", nil, protocol.ScheduleRunSource("run-1"), false},
+		{"a child that finished", from(protocol.SessionMessageKindNotification), "", false},
+		{"the next goal turn", from(protocol.SessionMessageKindGoal), "", false},
 	} {
 		la := blocked()
-		la.resumeProgressLocked(c.src, c.text)
+		la.resumeProgressLocked(c.src, c.sentFor)
 		if answered := la.snap.Progress.NeedsSince() == nil; answered != c.answered {
 			t.Errorf("%s: answered = %v, want %v", c.name, answered, c.answered)
 		}
