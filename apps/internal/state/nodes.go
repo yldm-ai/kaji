@@ -306,6 +306,7 @@ func (n *NodesState) List() []Node {
 		name := nodeDisplayName(HostEntry{ID: h.ID, Name: h.Name, URL: h.URL}, active, "", locales.HostUnnamed(s.Scope))
 		add(Node{ID: h.ID, Name: name, ServerID: h.ServerID, Hub: true, Through: h.through, URL: h.URL, Version: h.Version}, f)
 	}
+	out = uniqueNodes(out, active)
 	markBehind(out, localdaemon.BundledVersion())
 	for i := range hosts {
 		// The app shows the update of its own daemon itself.
@@ -315,6 +316,52 @@ func (n *NodesState) List() []Node {
 		if at := slices.IndexFunc(out, func(n Node) bool { return n.ID == hosts[i].ID }); at >= 0 {
 			out[at].Behind = ""
 		}
+	}
+	return out
+}
+
+// uniqueNodes keeps one card per daemon. A computer can be saved more than once
+// (for example by address and by pairing), while linked computers are identified
+// by their daemon ServerID. Prefer the current or live view when aliases collide
+// so the Hosts page does not show a card whose readings belong to another alias.
+func uniqueNodes(nodes []Node, active string) []Node {
+	if len(nodes) < 2 {
+		return nodes
+	}
+	key := func(n Node) string {
+		if n.ServerID != "" {
+			return "server:" + n.ServerID
+		}
+		return "node:" + n.ID
+	}
+	prefer := func(next, current Node) bool {
+		rank := func(n Node) int {
+			score := 0
+			if n.ID == active {
+				score += 4
+			}
+			if n.Online {
+				score += 2
+			}
+			if n.Reachable {
+				score++
+			}
+			return score
+		}
+		return rank(next) > rank(current)
+	}
+	seen := make(map[string]int, len(nodes))
+	out := make([]Node, 0, len(nodes))
+	for _, n := range nodes {
+		k := key(n)
+		if i, ok := seen[k]; ok {
+			if prefer(n, out[i]) {
+				out[i] = n
+			}
+			continue
+		}
+		seen[k] = len(out)
+		out = append(out, n)
 	}
 	return out
 }
