@@ -161,7 +161,7 @@ func teamImportDialog(cx *core.Scope, app *state.AppState) core.Node {
 			address := cmp.Or(repo.CloneURL, repo.FullName)
 			app.Shell.ImportProject(address, func() bool { return open.GetUntracked() }, func(err error) {
 				if err != nil {
-					fail(repo, err.Error())
+					fail(repo, app.UserError(err))
 				}
 				next()
 			})

@@ -3321,7 +3321,7 @@ func (s *AppState) abortSession(sessionID string) {
 				return cl.AbortSession(ctx, sessionID)
 			})
 			if err != nil {
-				s.Scope.Post(func() { s.NotifyError(locales.SessionStopFailed(s.Scope, s.failureReason(err))) })
+				s.Scope.Post(func() { s.NotifyError(locales.SessionStopFailed(s.Scope, s.FailureReason(err))) })
 			}
 		}()
 		return
@@ -3335,14 +3335,14 @@ func (s *AppState) abortSession(sessionID string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := cl.AbortSession(ctx, sessionID); err != nil {
-			s.Scope.Post(func() { s.NotifyError(locales.SessionStopFailed(s.Scope, s.failureReason(err))) })
+			s.Scope.Post(func() { s.NotifyError(locales.SessionStopFailed(s.Scope, s.FailureReason(err))) })
 		}
 	}()
 }
 
-// failureReason is why a request failed, for a message that says what did.
-func (s *AppState) failureReason(err error) string {
-	if errors.Is(err, context.DeadlineExceeded) {
+// FailureReason is why a request failed, for a message that says what did. NotifyError knows an error only when that is the whole message, so a sentence around one takes its reason from here.
+func (s *AppState) FailureReason(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, client.ErrSilent) {
 		return locales.HostAnswerTimeout(s.Scope)
 	}
 	return s.UserError(err)

@@ -367,7 +367,7 @@ func (v *DeployView) ended(err error) {
 		toast.Type, toast.Title = ui.ToastError, locales.DeployNotApplied(app.Scope)
 		// Stopped by the user, who knows why.
 		if !errors.Is(err, context.Canceled) {
-			toast.Description += "\n" + err.Error()
+			toast.Description += "\n" + app.UserError(err)
 		}
 	}
 	toast.OnPress = func() {

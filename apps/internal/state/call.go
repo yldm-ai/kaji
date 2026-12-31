@@ -612,7 +612,7 @@ func (l *callLine) transcribe(utterance <-chan []int16, id int) {
 		}
 		c.pending.Set(CallListening)
 		if err != nil {
-			c.Problem.Set(err.Error())
+			c.Problem.Set(c.app.UserError(err))
 		}
 	})
 }

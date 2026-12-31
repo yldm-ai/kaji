@@ -5,7 +5,9 @@ package state
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -241,5 +244,54 @@ func TestALostConnectionIsToldInTheUsersLanguage(t *testing.T) {
 	desk := &TerminalDesk{app: s, key: deskKey{host: "gone"}}
 	if _, err := desk.open(context.Background(), workspace.OpenRequest{}); err == nil || err.Error() != why {
 		t.Errorf("a terminal was not opened: %v", err)
+	}
+}
+
+// TestANoticeSaysWhyInTheAppsWords breaks the connection under requests whose failure is told in a sentence or beside something else, and has the others run out of time.
+func TestANoticeSaysWhyInTheAppsWords(t *testing.T) {
+	const lost, late = "The connection was lost before the computer answered.", "no answer in time"
+	app, s, d := startSurfaceApp(t)
+	d.fail(context.DeadlineExceeded.Error(), protocol.MsgPromptImportReq, protocol.MsgMetadataImprovePromptReq, protocol.MsgMetadataTranslateReq)
+	notice := func(what, want string) {
+		t.Helper()
+		app.WaitFor("text:"+strconv.Quote(want), 5*time.Second)
+		if app.Exists("text:/context deadline exceeded|awaiting RPC response/") {
+			t.Errorf("%s shows the words of the program", what)
+		}
+	}
+	s.Prompts.importFiles([]protocol.PromptFile{{Name: "a.md"}}, false)
+	notice("an import", "Nothing was imported: The computer did not answer in time.")
+	s.Translations.TranslatePassage("session-a", "Offen.")
+	notice("a passage", "This text could not be translated: The computer did not answer in time.")
+
+	app, s, d = startSurfaceApp(t)
+	d.hold(protocol.MsgMetadataTranslateReq, surfaceUpload)
+	s.Translations.Toggle("session-a", "reply", "Fertig.")
+	s.attachFileTo("session:session-a", "/a", CardFile{Name: "notes.txt", MIME: "text/plain", Data: []byte("notes")})
+	app.WaitUntil(5*time.Second, func() bool {
+		return d.times(protocol.MsgMetadataTranslateReq) == 1 && d.times(surfaceUpload) == 1
+	})
+	_ = d.Close(0, "")
+	notice("a reply", "This reply could not be translated: "+lost)
+	notice("a file", "notes.txt was not attached: "+lost)
+
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{context.DeadlineExceeded, late},
+		{client.ErrSilent, late},
+		{client.ErrConnectionLost, lost},
+		{fmt.Errorf("%w: write tcp: broken pipe", client.ErrConnectionLost), lost},
+		{client.ErrDownloadLost, lost},
+		{errors.New("no model"), "no model"},
+	} {
+		if got := s.FailureReason(tc.err); got != tc.want {
+			t.Errorf("FailureReason(%q) = %q, want %q", tc.err, got, tc.want)
+		}
+	}
+	s.Pulls.apply([]pullSource{{id: "a", name: "kit", remote: "acme/kit"}}, make([][]protocol.PullRequestInfo, 1), []error{client.ErrConnectionLost})
+	if f := s.Pulls.Failures.GetUntracked(); len(f) != 1 || f[0].Message != lost {
+		t.Errorf("a repository that was not read says %+v", f)
 	}
 }

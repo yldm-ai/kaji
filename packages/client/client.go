@@ -1774,6 +1774,12 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 // ErrConnectionLost reports that the socket dropped before an RPC response arrived; the daemon may or may not have run the request, so only idempotent requests (idempotencyKey, clientMessageId) are safe to resend.
 var ErrConnectionLost = errors.New("connection closed while awaiting RPC response")
 
+// ErrUploadLost and ErrDownloadLost report that the socket dropped in the middle of a file. They are no ErrConnectionLost, after which a request is sent again on the next connection.
+var (
+	ErrUploadLost   = errors.New("connection closed during upload")
+	ErrDownloadLost = errors.New("connection closed during download")
+)
+
 // Call executes a correlated session RPC and decodes its JSON response into out.
 func (c *Client) Call(ctx context.Context, msgType string, req any, out any) error {
 	resp, err := c.roundTrip(ctx, msgType, req)
@@ -2544,7 +2550,7 @@ func (c *Client) uploadFrom(ctx context.Context, begin protocol.FileBeginMeta, r
 	}
 	answer := func(frame protocol.FileTransferFrame, ok bool) ([]byte, error) {
 		if !ok {
-			return nil, errors.New("connection closed during upload")
+			return nil, ErrUploadLost
 		}
 		if frame.Opcode == protocol.FileOpError {
 			return nil, errors.New(string(frame.Payload))
@@ -2671,7 +2677,7 @@ func (c *Client) download(ctx context.Context, begin protocol.FileBeginMeta) (ou
 		select {
 		case frame, ok := <-fs.ch:
 			if !ok {
-				return nil, 0, errors.New("connection closed during download")
+				return nil, 0, ErrDownloadLost
 			}
 			switch frame.Opcode {
 			case protocol.FileOpBegin:

@@ -32,7 +32,7 @@ func (s *AppState) changeSession(req protocol.UpdateSessionRequest, done func(pr
 		s.Scope.Post(func() {
 			if err != nil {
 				s.composerKeepsSession(req)
-				s.NotifyError(locales.SessionNotChanged(s.Scope, s.failureReason(err)))
+				s.NotifyError(locales.SessionNotChanged(s.Scope, s.FailureReason(err)))
 				return
 			}
 			s.upsertSession(ag)

@@ -78,7 +78,7 @@ func (c *Client) DownloadMirrorPart(ctx context.Context, packageID string, part 
 		select {
 		case frame, ok := <-fs.ch:
 			if !ok {
-				return errors.New("connection closed during download")
+				return ErrDownloadLost
 			}
 			switch frame.Opcode {
 			case protocol.FileOpError:

@@ -360,7 +360,7 @@ func (d *DiffReviewState) ReadFailed(req protocol.CheckoutDiffRequest, err error
 	d.markSeen()
 	d.of = protocol.CheckoutDiffRequest{}
 	d.app.DiffFiles.Set(nil)
-	d.Error.Set(&protocol.CheckoutError{Code: protocol.CheckoutErrUnknown, Message: locales.DiffReadFailed(d.app.Scope, d.app.failureReason(err))})
+	d.Error.Set(&protocol.CheckoutError{Code: protocol.CheckoutErrUnknown, Message: locales.DiffReadFailed(d.app.Scope, d.app.FailureReason(err))})
 }
 
 // Retry reads the diff again after it failed.

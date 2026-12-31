@@ -134,7 +134,7 @@ func observe(cx *core.Scope, app *state.AppState, draft *state.DesignDraft, cwd 
 				}
 				busy.Set(false)
 				if err != nil {
-					g.problem.Set(err.Error())
+					g.problem.Set(app.UserError(err))
 					return
 				}
 				g.paths.Set(paths)

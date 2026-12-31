@@ -63,7 +63,7 @@ func (c *Client) UploadMovePart(ctx context.Context, moveID string, part protoco
 	}
 	rejected := func(frame protocol.FileTransferFrame, ok bool) error {
 		if !ok {
-			return errors.New("connection closed during upload")
+			return ErrUploadLost
 		}
 		if frame.Opcode == protocol.FileOpError {
 			return errors.New(string(frame.Payload))

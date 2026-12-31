@@ -243,7 +243,7 @@ func (f *browserForward) report(err error) {
 			s.NotifyError(locales.BrowserForwardDenied(s.Scope, name, locales.AccessPresetOwner(s.Scope)))
 			return
 		}
-		s.NotifyError(locales.BrowserForwardFailed(s.Scope, strconv.Itoa(f.port), name, err.Error()))
+		s.NotifyError(locales.BrowserForwardFailed(s.Scope, strconv.Itoa(f.port), name, s.FailureReason(err)))
 	})
 }
 

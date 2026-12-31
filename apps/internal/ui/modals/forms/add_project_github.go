@@ -199,7 +199,7 @@ func (g *GitHubImport) Problem() string {
 		return f
 	}
 	if err := g.Repos().Err; err != nil {
-		return err.Error()
+		return g.App.UserError(err)
 	}
 	return g.Status.Get().Error
 }

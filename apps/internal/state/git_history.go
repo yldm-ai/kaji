@@ -89,7 +89,7 @@ func (h *GitHistoryState) applyFirst(sc historyScope, page []protocol.GitCommit,
 		if sc != h.of {
 			h.of = historyScope{}
 			h.app.GitCommits.Set(nil)
-			h.Error.Set(locales.GitCommitsReadFailed(h.app.Scope, h.app.failureReason(err)))
+			h.Error.Set(locales.GitCommitsReadFailed(h.app.Scope, h.app.FailureReason(err)))
 		}
 		return
 	}

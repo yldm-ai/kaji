@@ -403,7 +403,7 @@ func (o *OutboxState) failed(host string, e OutboxEntry, err error) {
 		return
 	}
 	removeOutboxFiles(e.Files)
-	reason := err.Error()
+	reason := o.app.FailureReason(err)
 	if errors.Is(err, errOutboxTargetGone) {
 		reason = locales.OutboxTargetGone(o.app.Scope)
 	}
