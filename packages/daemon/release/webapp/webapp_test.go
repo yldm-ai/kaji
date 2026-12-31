@@ -159,6 +159,28 @@ func TestFetchesOnceAndGoesOn(t *testing.T) {
 	}
 }
 
+// Some file systems have no links, such as exFAT and many network shares.
+func TestUnpacksWhereThereAreNoLinks(t *testing.T) {
+	real := link
+	link = func(from, to string) error {
+		return &os.LinkError{Op: "link", Old: from, New: to, Err: errors.ErrUnsupported}
+	}
+	t.Cleanup(func() { link = real })
+	home, r := t.TempDir(), build("1.0.0.1")
+	synctest.Test(t, func(t *testing.T) {
+		a := newTest(t, home, "1.0.0.1", r)
+		a.Turn(true)
+		synctest.Wait()
+		if got := a.Status(); got.State != protocol.WebUIReady {
+			t.Fatalf("status %+v", got)
+		}
+		if get(a, "/app.wasm") != "module 1.0.0.1" || get(a, "/app.wasm.gzip") != zipped("module 1.0.0.1") {
+			t.Fatalf("module %q", get(a, "/app.wasm"))
+		}
+		a.Turn(false)
+	})
+}
+
 // TestKeepsTheOneThatFits: a release can come without a web app of its protocol. What an earlier release brought serves on as long as the daemon speaks its protocol, and the daemon says that the new one is missing.
 func TestKeepsTheOneThatFits(t *testing.T) {
 	home := t.TempDir()
