@@ -648,6 +648,8 @@ func BotGroupChatVisual(t *testing.T) {
 	app.Press("id:bot-group-tab-memory")
 	app.WaitFor("id:bot-group-memory-tab", 5*time.Second)
 	app.WaitFor("id:bot-group-memory-editor", 5*time.Second)
+	// It takes no input before the memory is read.
+	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:bot-group-memory-editor") })
 	app.Type("id:bot-group-memory-editor", "# 群共享规范\n\n- 发版前必须同时通过代码审查与安全审计。")
 	app.Press("id:bot-group-memory-save")
 	app.Type("id:bot-group-file-name", "release-checklist.md")
