@@ -2,6 +2,7 @@ package state
 
 import (
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -84,11 +85,17 @@ func (n *NodesState) scheduleWatch() {
 	n.app.Scope.Run(func() { n.watch.stop = n.app.Scope.AfterFunc(nodesRefresh, n.watchTick) })
 }
 
-// Node is the daemon with id, false when the app does not know it (tracked).
+// Node is the daemon with id, false when the app does not know it (tracked). For an entry that List leaves out it is the one that stands for the same daemon.
 func (n *NodesState) Node(id string) (Node, bool) {
-	for _, node := range n.List() {
-		if node.ID == id {
-			return node, true
+	list := n.List()
+	if i := slices.IndexFunc(list, func(node Node) bool { return node.ID == id }); i >= 0 {
+		return list[i], true
+	}
+	entries, _ := n.entries()
+	if i := slices.IndexFunc(entries, func(node Node) bool { return node.ID == id }); i >= 0 && entries[i].ServerID != "" {
+		server := entries[i].ServerID
+		if i = slices.IndexFunc(list, func(node Node) bool { return node.ServerID == server }); i >= 0 {
+			return list[i], true
 		}
 	}
 	return Node{}, false

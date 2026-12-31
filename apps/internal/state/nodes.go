@@ -203,6 +203,20 @@ func (n *NodesState) remoteReachable(id string) bool {
 
 // List is every daemon once, the saved hosts first, then the active one if it is not saved and those it links to (tracked).
 func (n *NodesState) List() []Node {
+	entries, own := n.entries()
+	out := uniqueNodes(entries, n.app.ActiveHostID.Get())
+	markBehind(out, localdaemon.BundledVersion())
+	for i := range out {
+		// The app shows the update of its own daemon itself, also when another entry stands for it.
+		if out[i].ID == own.ID || own.ServerID != "" && out[i].ServerID == own.ServerID {
+			out[i].Behind = ""
+		}
+	}
+	return out
+}
+
+// entries is every way the app knows to a daemon, so that a computer saved twice is in it twice, and the one of the app's own daemon (tracked).
+func (n *NodesState) entries() (out []Node, own Node) {
 	s := n.app
 	readings, placement, clusters := n.readings.Get(), n.placement.Get(), n.clusters.answers.Get()
 	control := n.control.Get()
@@ -215,7 +229,7 @@ func (n *NodesState) List() []Node {
 		hosts = append(slices.Clone(hosts), unsaved...)
 	}
 	hubs := s.linkedHosts()
-	out := make([]Node, 0, len(hosts)+len(hubs))
+	out = make([]Node, 0, len(hosts)+len(hubs))
 	var seen map[string]bool
 	if len(hubs) > 0 {
 		seen = make(map[string]bool, len(hosts))
@@ -287,6 +301,9 @@ func (n *NodesState) List() []Node {
 			f.updateFailed, f.updateError = up.Phase == UpdateFailed, up.Error
 		}
 		add(node, f)
+		if h.IsLocal {
+			own = node
+		}
 	}
 	for i := range hubs {
 		h := &hubs[i]
@@ -306,18 +323,7 @@ func (n *NodesState) List() []Node {
 		name := nodeDisplayName(HostEntry{ID: h.ID, Name: h.Name, URL: h.URL}, active, "", locales.HostUnnamed(s.Scope))
 		add(Node{ID: h.ID, Name: name, ServerID: h.ServerID, Hub: true, Through: h.through, URL: h.URL, Version: h.Version}, f)
 	}
-	out = uniqueNodes(out, active)
-	markBehind(out, localdaemon.BundledVersion())
-	for i := range hosts {
-		// The app shows the update of its own daemon itself.
-		if !hosts[i].IsLocal {
-			continue
-		}
-		if at := slices.IndexFunc(out, func(n Node) bool { return n.ID == hosts[i].ID }); at >= 0 {
-			out[at].Behind = ""
-		}
-	}
-	return out
+	return out, own
 }
 
 // uniqueNodes keeps one card per daemon. A computer can be saved more than once

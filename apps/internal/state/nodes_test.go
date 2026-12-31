@@ -67,6 +67,52 @@ func TestUniqueNodesKeepsOneCardPerDaemon(t *testing.T) {
 	}
 }
 
+// A computer saved twice is listed once, by the entry in use. A page opened with the other entry still shows it, and the app's own computer is not told to update there.
+func TestAComputerSavedTwiceIsListedOnce(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	var s *AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = NewAppState(cx, BootOptions{SkipFirstRun: true})
+		return core.View{}
+	})
+	app.Post(func() {
+		s.Hosts.Set([]HostEntry{
+			{ID: "local", Name: "Local", IsLocal: true},
+			{ID: "paired", Name: "Studio", URL: "ws://192.168.1.20:6767/ws"},
+			{ID: "build", Name: "Build", URL: "ws://192.168.1.21:6767/ws"},
+		})
+		s.ActiveHostID.Set("paired")
+		s.ServerInfo.Set(protocol.ServerInfoPayload{ServerID: "server-studio"})
+		s.ConnStatus.Set("connected")
+		s.RemoteSessions.Set(map[string]RemoteHost{
+			"local": {ID: "local", ServerID: "server-studio", Status: RemoteOnline},
+			"build": {ID: "build", ServerID: "server-build", Status: RemoteOnline},
+		})
+		s.Nodes.readings.Set(map[string]nodeReading{
+			"local":  {status: &protocol.DaemonStatus{Version: "0.1.0", DesktopManaged: true}},
+			"paired": {status: &protocol.DaemonStatus{Version: "0.1.0", DesktopManaged: true}},
+			"build":  {status: &protocol.DaemonStatus{Version: "0.2.0"}},
+		})
+	})
+	app.Settle()
+
+	s.Scope.Untrack(func() {
+		nodes := s.Nodes.List()
+		if len(nodes) != 2 || nodes[0].ID != "paired" || nodes[1].ID != "build" {
+			t.Fatalf("listed %+v, want paired and build", nodes)
+		}
+		if nodes[0].Behind != "" {
+			t.Errorf("the app's own computer is behind %s", nodes[0].Behind)
+		}
+		if n, ok := s.Nodes.Node("local"); !ok || n.ID != "paired" {
+			t.Errorf("the page of the other entry shows %+v, %v", n, ok)
+		}
+		if _, ok := s.Nodes.Node("gone"); ok {
+			t.Error("a computer that nobody knows is there")
+		}
+	})
+}
+
 // Only a daemon that nobody but the app on its computer can update is told apart as behind, and only a release counts as newer.
 func TestNodesBehind(t *testing.T) {
 	app, service := &protocol.DaemonStatus{DesktopManaged: true}, &protocol.DaemonStatus{}
