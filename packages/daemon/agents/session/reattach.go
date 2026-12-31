@@ -212,9 +212,11 @@ func (m *Manager) adoptTurn(la *liveSession, snap protocol.SessionSnapshot, turn
 		la.snap.TurnStartedAt = &startedAt
 	}
 	la.turnCP = cp
+	before := la.snap.CostBeforeTurn
 	la.beginTurnUsageLocked()
-	if la.snap.Usage != nil {
-		la.limits.counted = la.snap.Usage.TotalCostUSD
+	// A saved value that is still the one from before the turn has nothing of the turn in it, and a counter that starts again with its process may stay below it.
+	if u := la.snap.Usage; u != nil && (before == nil || u.TotalCostUSD != *before) {
+		la.limits.counted = u.TotalCostUSD
 	}
 	la.mu.Unlock()
 	if cp != nil {
