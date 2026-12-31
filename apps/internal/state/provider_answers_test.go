@@ -25,13 +25,21 @@ func TestProviderDialogsAlwaysHearBack(t *testing.T) {
 	}
 
 	for what, ask := range map[string]func(done func(error)){
-		"a refresh":    func(done func(error)) { s.RefreshProviderCatalog("codex", done) },
-		"a diagnostic": func(done func(error)) { s.LoadProviderDiagnostic("codex", func(_ protocol.ProviderDiagnostic, err error) { done(err) }) },
-		"a check":      func(done func(error)) { s.CheckProviderUpdate("codex", func(_ protocol.ProviderUpdateCheck, err error) { done(err) }) },
-		"an update":    func(done func(error)) { s.UpdateProviderCLI("codex", func(_ protocol.ProviderUpdateResult, err error) { done(err) }) },
-		"the catalog":  func(done func(error)) { s.LoadACPCatalog(func(_ []protocol.ACPCatalogEntry, err error) { done(err) }) },
-		"a preset":     func(done func(error)) { s.AddACPPreset("gemini", done) },
-		"a skill":      func(done func(error)) { s.ResolveSkillProposal(protocol.SessionSkillProposalResolveRequest{SessionID: "session-a"}, done) },
+		"a refresh": func(done func(error)) { s.RefreshProviderCatalog("codex", done) },
+		"a diagnostic": func(done func(error)) {
+			s.LoadProviderDiagnostic("codex", func(_ protocol.ProviderDiagnostic, err error) { done(err) })
+		},
+		"a check": func(done func(error)) {
+			s.CheckProviderUpdate("codex", func(_ protocol.ProviderUpdateCheck, err error) { done(err) })
+		},
+		"an update": func(done func(error)) {
+			s.UpdateProviderCLI("codex", func(_ protocol.ProviderUpdateResult, err error) { done(err) })
+		},
+		"the catalog": func(done func(error)) { s.LoadACPCatalog(func(_ []protocol.ACPCatalogEntry, err error) { done(err) }) },
+		"a preset":    func(done func(error)) { s.AddACPPreset("gemini", done) },
+		"a skill": func(done func(error)) {
+			s.ResolveSkillProposal(protocol.SessionSkillProposalResolveRequest{SessionID: "session-a"}, done)
+		},
 	} {
 		var got error
 		ask(func(err error) { got = err })
