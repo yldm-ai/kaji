@@ -11528,6 +11528,8 @@ focusApproval:
   message: "承認"
 focusSave:
   message: "ワークフローを保存"
+focusMissing:
+  message: "未入力: {what}"
 focusEarlier:
   message: "前へ移動"
 focusLater:

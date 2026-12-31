@@ -1058,6 +1058,7 @@ var Parameters = map[string][]string{
 	"ProviderAuthClientIdHint":          {"name"},
 	"ProviderAuthConnectedCount":        {"count"},
 	"CloudflareServiceTablesCount":      {"count"},
+	"FocusMissing":                      {"what"},
 	"TaskBoardMore":                     {"count"},
 }
 
@@ -1951,6 +1952,7 @@ type Translation struct {
 	ProviderAuthClientIdHint          func(name string) string
 	ProviderAuthConnectedCount        func(count int) string
 	CloudflareServiceTablesCount      func(count int) string
+	FocusMissing                      func(what string) string
 	TaskBoardMore                     func(count int) string
 }
 
@@ -27496,6 +27498,7 @@ func init() {
 		i18n.MessageSpec{Key: "providerAuthClientIdHint", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerAuthConnectedCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "cloudflareServiceTablesCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "focusMissing", Params: []i18n.Param{{Name: "what", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "taskBoardMore", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 	)
 }
@@ -30181,6 +30184,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.CloudflareServiceTablesCount != nil {
 		s.CloudflareServiceTablesCount = t.CloudflareServiceTablesCount
+	}
+	if t.FocusMissing != nil {
+		s.FocusMissing = t.FocusMissing
 	}
 	if t.TaskBoardMore != nil {
 		s.TaskBoardMore = t.TaskBoardMore
@@ -111718,6 +111724,51 @@ func FocusSave(cx *core.Scope) string { return textFor(cx, textFocusSave) }
 
 // FocusSave is the package's FocusSave in the language of msgs.
 func (msgs Messages) FocusSave() string { return msgs.text(textFocusSave) }
+
+// FocusMissing says "Still missing: {what}"
+// in the language the app shows under cx.
+func FocusMissing(cx *core.Scope, what string) string { return For(cx).FocusMissing(what) }
+
+// FocusMissing is the package's FocusMissing in the language of msgs.
+func (msgs Messages) FocusMissing(what string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.FocusMissing(what))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "focusMissing", what); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].FocusMissing; f != nil {
+					return f(what)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "focusMissing", what); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].FocusMissing; f != nil {
+					return f(what)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Still missing: " + msgs.arg(what)
+		case "ja":
+			return "未入力: " + what
+		case "zh-Hans":
+			return "还缺：" + what
+		}
+	}
+}
 
 // FocusEarlier says "Move earlier"
 // in the language the app shows under cx.

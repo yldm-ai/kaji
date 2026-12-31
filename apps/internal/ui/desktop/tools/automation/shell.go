@@ -169,17 +169,32 @@ func editor(cx *core.Scope, a *state.AppState, host string, edit *core.Signal[bo
 		}
 		return out
 	}
-	ready := func() bool {
-		if saving.Get() || a.ConnStatus.Get() != "connected" || current().ID == "" || strings.TrimSpace(name.Get()) == "" {
-			return false
+	// missing says what the workflow needs before the host can take it, "" for nothing.
+	missing := func() string {
+		if current().ID == "" {
+			return locales.FocusMissing(cx, locales.CleanupColWorkspace(cx))
 		}
-		for _, v := range steps() {
-			if strings.TrimSpace(v.Text) == "" || !v.Gate && (!a.ServerInfo.Get().Features.WorkflowBots || v.Bot != protocol.PrimaryBotTarget && !slices.ContainsFunc(bots(), func(b protocol.Bot) bool { return b.ID == v.Bot && !b.Paused })) {
-				return false
+		if strings.TrimSpace(name.Get()) == "" {
+			return locales.FocusMissing(cx, locales.FocusName(cx))
+		}
+		for i, v := range steps() {
+			step := " (" + strconv.Itoa(i+1) + ")"
+			switch {
+			case strings.TrimSpace(v.Text) == "":
+				return locales.FocusMissing(cx, locales.FocusInstructions(cx)+step)
+			case v.Gate:
+			case !a.ServerInfo.Get().Features.WorkflowBots:
+				return locales.ConnDaemonOutdated(cx, a.ActiveHostName())
+			case v.Bot != protocol.PrimaryBotTarget && !slices.ContainsFunc(bots(), func(b protocol.Bot) bool { return b.ID == v.Bot && !b.Paused }):
+				return locales.FocusMissing(cx, locales.SchedulesTargetBot(cx)+step)
 			}
 		}
-		return true
+		return ""
 	}
+	begun := func() bool {
+		return strings.TrimSpace(name.Get()) != "" || slices.ContainsFunc(nodes.Get(), func(v step) bool { return strings.TrimSpace(v.Text) != "" })
+	}
+	ready := func() bool { return !saving.Get() && a.ConnStatus.Get() == "connected" && missing() == "" }
 	add := func(gate bool) {
 		next++
 		nodes.Set(append(slices.Clone(nodes.GetUntracked()), step{Key: next, Gate: gate, Previous: true}))
@@ -355,6 +370,11 @@ func editor(cx *core.Scope, a *state.AppState, host string, edit *core.Signal[bo
 					motion.Action{TestID: "automation-gate", Icon: lucide.UserCheck, TextFunc: func() string { return locales.FocusApproval(cx) }, OnPress: func() { add(true) }},
 					motion.IconButton{TestID: "automation-undo-remove", Icon: lucide.Undo2, Size: 26, LabelFunc: func() string { return locales.ActionUndo(cx) + " · " + locales.FocusRemove(cx) }, Disabled: func() bool { return len(removed.Get()) == 0 }, OnPress: restore},
 					core.View{Style: ui.FillRest},
+					core.Show{When: func() bool { return a.ConnStatus.Get() == "connected" && begun() && missing() != "" }, Then: func(cx *core.Scope) core.Node {
+						text := theme.Textf(missing, 12, ui.Regular, c.Muted)
+						text.TestID = "automation-missing"
+						return text
+					}},
 					motion.Action{TestID: "automation-save", Variant: ui.ButtonPrimary, TextFunc: func() string { return locales.FocusSave(cx) }, Busy: saving.Get, Disabled: func() bool { return !ready() }, OnPress: save},
 				),
 			}},
