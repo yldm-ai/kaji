@@ -30,6 +30,10 @@ func TestValidateCloudConfig(t *testing.T) {
 		"no token":          {"aws", CloudProviderConfig{EveryAPIQuotaUSD: new(0.0)}, true},
 		"no limit":          {"aws", CloudProviderConfig{EveryAPIQuotaUSD: new(-1.0)}, true},
 		"negative quota":    {"aws", CloudProviderConfig{EveryAPIQuotaUSD: new(-2.0)}, false},
+		"account":           {"aws", CloudProviderConfig{AccountID: "012345678901"}, true},
+		"short account":     {"aws", CloudProviderConfig{AccountID: "12345678901"}, false},
+		"account by name":   {"aws", CloudProviderConfig{AccountID: "acme-company"}, false},
+		"project":           {"gcp", CloudProviderConfig{AccountID: "123456789012"}, false},
 		"layer named stock": {"gcp", CloudProviderConfig{Images: map[string]string{CloudStockImage: "x"}}, false},
 	} {
 		if err := ValidateCloudConfig(map[string]CloudProviderConfig{c.id: c.cfg}); (err == nil) != c.ok {
@@ -78,6 +82,12 @@ func TestCloudAccounts(t *testing.T) {
 	c, known := CloudAccountConfig(clouds, "aws", "work")
 	if !known || c.Region != "eu-west-1" || c.DailyBudget() != 10 || c.EveryAPIQuota() != 0 || c.Accounts != nil {
 		t.Errorf("work = %+v, %v", c, known)
+	}
+	ids := map[string]CloudProviderConfig{"aws": {AccountID: "111111111111", Accounts: map[string]CloudProviderConfig{"work": {AccountID: "222222222222"}, "free": {}}}}
+	for name, want := range map[string]string{"": "111111111111", "work": "222222222222", "free": "", "gone": ""} {
+		if c, _ := CloudAccountConfig(ids, "aws", name); c.AccountID != want {
+			t.Errorf("the account ID of %q = %q, want %q", name, c.AccountID, want)
+		}
 	}
 	clouds["gcp"] = CloudProviderConfig{DailyBudgetUSD: new(500.0), Accounts: map[string]CloudProviderConfig{"work": {}, "large": {DailyBudgetUSD: new(200.0)}}}
 	if c, _ := CloudAccountConfig(clouds, "gcp", "work"); c.DailyBudget() != DefaultCloudDailyBudgetUSD {

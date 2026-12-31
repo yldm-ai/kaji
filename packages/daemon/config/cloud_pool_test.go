@@ -25,3 +25,22 @@ func TestCloudPoolWithTypesOfOneProviderOpens(t *testing.T) {
 		t.Fatalf("pool %+v, %v", pool, err)
 	}
 }
+
+// TestCloudAccountIDIsText: an account ID looks like a number, and one that starts with 0 has to be quoted instead of becoming another number.
+func TestCloudAccountIDIsText(t *testing.T) {
+	m, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for raw, want := range map[string]string{"123456789012": "123456789012", `"012345670123"`: "012345670123"} {
+		cfg, err := m.SetConfigValue("cloud.aws.account_id", ParseConfigScalar(raw))
+		if err != nil || cfg.Cloud["aws"].AccountID != want {
+			t.Errorf("%s became %q, %v", raw, cfg.Cloud["aws"].AccountID, err)
+		}
+	}
+	for _, raw := range []string{"012345670123", "012345678901"} {
+		if _, err := m.SetConfigValue("cloud.aws.account_id", ParseConfigScalar(raw)); err == nil {
+			t.Errorf("%s without quotes was taken", raw)
+		}
+	}
+}

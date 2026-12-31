@@ -83,6 +83,30 @@ type Pauser interface {
 	Start(ctx context.Context, r Request) error
 }
 
+// Identifier is a provider that can tell which account its credentials belong to.
+type Identifier interface {
+	AccountID(ctx context.Context) (string, error)
+}
+
+// checkAccount refuses credentials of another account than the configured one. It is not asked before a machine is destroyed, which has to work whatever the configuration says.
+func (e catalogEntry) checkAccount(ctx context.Context, p Provider, c protocol.CloudProviderConfig) error {
+	if c.AccountID == "" {
+		return nil
+	}
+	i, ok := p.(Identifier)
+	if !ok {
+		return fmt.Errorf("%s cannot tell which account its credentials belong to", e.Name)
+	}
+	got, err := i.AccountID(ctx)
+	if err != nil {
+		return fmt.Errorf("find out which account the credentials for %s belong to: %w", e.title(), err)
+	}
+	if got != c.AccountID {
+		return fmt.Errorf("the credentials for %s belong to account %s, but %s.account_id is %s; sign in with a key of that account: kaji cloud login %s", e.title(), got, protocol.CloudConfigPath(e.ID, e.Account), c.AccountID, e.Ref())
+	}
+	return nil
+}
+
 // Opener connects to a provider with an account's credentials.
 type Opener func(provider string, credentials map[string]string) (Provider, error)
 
