@@ -5,6 +5,7 @@ package boards
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -187,6 +188,26 @@ func TestACardWithoutItsSessionGoesBack(t *testing.T) {
 	got, err := d.Card(c.ID)
 	if err != nil || got.Status != protocol.BoardTodo || got.Error == "" || got.Started() {
 		t.Fatalf("the card is still %s without a word, %v", got.Status, err)
+	}
+}
+
+// A card whose session was made but not asked before the daemon ended has nothing to wait for either. One whose session was asked goes on.
+func TestACardWhoseSessionWasNeverAskedGoesBack(t *testing.T) {
+	d, ops, b := newTestDispatcher(t)
+	cut, asked := startedCard(t, d, b), startedCard(t, d, b)
+	ops.sessions[cut.SessionID] = protocol.SessionSnapshot{ID: cut.SessionID, WorkspaceID: cut.WorkspaceID, Status: protocol.SessionStatusIdle}
+	ops.sessions[asked.SessionID] = protocol.SessionSnapshot{ID: asked.SessionID, WorkspaceID: asked.WorkspaceID, Status: protocol.SessionStatusIdle, LastSequence: 2, LastUserText: "do it"}
+	d.Start()
+	d.Close()
+	got, err := d.Card(cut.ID)
+	if err != nil || got.Status != protocol.BoardTodo || got.Error == "" || got.Started() || got.SessionID != "" {
+		t.Errorf("the card is still %s with %q, %v", got.Status, got.Error, err)
+	}
+	if !slices.Equal(ops.archived, []string{cut.WorkspaceID}) {
+		t.Errorf("archived %v, want the workspace %s that nothing was done in", ops.archived, cut.WorkspaceID)
+	}
+	if got, err := d.Card(asked.ID); err != nil || got.Status != protocol.BoardInProgress {
+		t.Errorf("the card whose session was asked is %s with %q, %v", got.Status, got.Error, err)
 	}
 }
 
