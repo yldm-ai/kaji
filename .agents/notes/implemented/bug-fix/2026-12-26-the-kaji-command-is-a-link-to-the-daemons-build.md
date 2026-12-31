@@ -27,6 +27,7 @@ A daemon that takes over a home points `~/.local/bin/kaji` at the binary it runs
 
 - The version of the command equals that of the daemon after each roll. Commands started before keep running from their file.
 - Forwarding stays for a `kaji` that is elsewhere, such as in a folder of root or in an app bundle.
+- A cloud node has no `~/.local/bin/kaji`. Its cloud-init links `/usr/local/bin/kaji` to `~/.kaji/bin/kaji`, which forwards to the daemon's build. `~/.local/bin` would not do: a command over SSH does not have it on its PATH.
 - A `kaji` in `~/.local/bin` that the desktop app linked to its own CLI is replaced as well when the daemon is a service. Settings then offers to install it again, which lasts until the next start of the daemon.
 - A build of one's own in `~/.local/bin/kaji` does not survive a daemon start. It has to be called by its path.
 - A daemon that goes back to a version from before this change leaves the link at the newer build.

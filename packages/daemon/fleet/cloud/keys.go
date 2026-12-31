@@ -106,8 +106,12 @@ func userData(dir string) (doc, publicKey string, err error) {
 		DisableRoot: true, SSHDeleteKeys: true, ResizeRootFS: true,
 		SSHKeys:       map[string]string{"ed25519_private": hostPrivate, "ed25519_public": hostPublic},
 		PackageUpdate: true, Packages: []string{"ca-certificates", "curl", "git"},
-		// The daemon is a user service and has to go on without a login.
-		RunCmd: [][]string{{"loginctl", "enable-linger", nodeUser}},
+		RunCmd: [][]string{
+			// The daemon is a user service and has to go on without a login.
+			{"loginctl", "enable-linger", nodeUser},
+			// Kaji is installed later, into a folder that is on no PATH. This one is on that of sessions, logins and commands over SSH.
+			{"ln", "-sfn", "/home/" + nodeUser + "/.kaji/bin/kaji", "/usr/local/bin/kaji"},
+		},
 	})
 	return "#cloud-config\n" + string(b), identity, err
 }
