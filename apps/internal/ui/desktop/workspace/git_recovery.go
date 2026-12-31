@@ -84,8 +84,8 @@ func gitRecoveryCard(cx *core.Scope, app *state.AppState) core.Node {
 			},
 			motion.Input{
 				TestID:          "git-recovery-instruction",
-				Value:           rec.Instruction.Get,
-				OnChange:        rec.Instruction.Set,
+				Value:           rec.Instruction,
+				OnChange:        rec.SetInstruction,
 				OnSubmit:        func(string) { rec.Send() },
 				PlaceholderFunc: func() string { return locales.GitRecoveryInstruction(cx) },
 				LabelFunc:       func() string { return locales.GitRecoveryInstruction(cx) },
@@ -99,7 +99,7 @@ func gitRecoveryCard(cx *core.Scope, app *state.AppState) core.Node {
 						Style:     core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Width: core.Pt(0), Height: core.Pt(28), FontSize: 12},
 						LabelFunc: func() string { return locales.GitRecoveryTarget(cx) },
 						Value:     rec.EffectiveTarget,
-						OnChange:  rec.Target.Set,
+						OnChange:  rec.SetTarget,
 						OptionsFunc: func() []ui.Option[string] {
 							sessions := rec.TargetSessions()
 							out := make([]ui.Option[string], 0, len(sessions)+1)
