@@ -177,6 +177,9 @@ func MobileSpaces(t *testing.T) {
 	// 7. The list can follow the status instead, as Home does.
 	fixture.SidebarOption(app, "sidebar-group-status")
 	app.WaitFor("id:sidebar-group-inbox:"+state.InboxNeedsYou+" >> "+row("pages"), 3*time.Second)
+	if label := app.Find("id:sidebar-section-inbox:" + state.InboxNeedsYou).Props.Label; strings.Contains(label, "waiting") {
+		t.Errorf("the group of what waits says a second time that it waits: %q", label)
+	}
 	fixture.SidebarOption(app, "sidebar-group-project")
 	app.WaitFor("id:sidebar-group-project:billing >> "+row("pages"), 3*time.Second)
 

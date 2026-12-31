@@ -20,8 +20,10 @@ type SettingsLine struct {
 	Value func() string
 	End   core.Node
 	// For is the control in End that a press on the line runs.
-	For    *core.Ref
-	Below  []core.Node
+	For   *core.Ref
+	Below []core.Node
+	// Under is what goes below for a while only, and takes no room when it is nothing.
+	Under  core.Node
 	Push   bool
 	Danger bool
 	Accent bool
@@ -113,7 +115,7 @@ func (l SettingsLine) Render(cx *core.Scope) core.Node {
 		}
 	}
 	id := l.TestID
-	if len(l.Below) > 0 {
+	if len(l.Below) > 0 || l.Under != nil {
 		id = ""
 	}
 	var head core.Node
@@ -125,10 +127,26 @@ func (l SettingsLine) Render(cx *core.Scope) core.Node {
 	default:
 		head = base.Button{TestID: id, LabelFunc: label, Selected: l.Checked, Disabled: l.Disabled, OnPress: func(core.PressEvent) { l.OnPress() }, Style: style, StyleFunc: settingsPressed(cx), Children: kids}
 	}
-	if len(l.Below) == 0 {
+	below := func(nodes ...core.Node) core.Node {
+		return core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Left: l.Edge(), Right: phone.Inset, Bottom: 10}}, Children: nodes}
+	}
+	all := []core.Node{head}
+	if l.Under != nil {
+		under, _ := core.WrapRegion(l.Under, func(_ *core.Scope, built core.Node) core.Node {
+			if built == nil {
+				return nil
+			}
+			return below(built)
+		})
+		all = append(all, under)
+	}
+	if len(l.Below) > 0 {
+		all = append(all, below(l.Below...))
+	}
+	if len(all) == 1 {
 		return head
 	}
-	return core.View{TestID: l.TestID, Children: []core.Node{head, core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Left: l.Edge(), Right: phone.Inset, Bottom: 10}}, Children: l.Below}}}
+	return core.View{TestID: l.TestID, Children: all}
 }
 
 // SettingsPress is a surface that opens something, in the pressed color of a card's row.

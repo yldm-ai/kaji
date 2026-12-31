@@ -707,7 +707,8 @@ func phoneHead(cx *core.Scope, app *state.AppState, item func() state.SidebarSec
 	count := func() string { return strconv.Itoa(len(item().Workspaces)) }
 	secCounts := core.NewMemo(cx, func() glanceCounts {
 		var c glanceCounts
-		if app.ShowArchived.Get() {
+		// A group of one state has the state for its name.
+		if sec := item(); app.ShowArchived.Get() || sec.Kind == "inbox" && sec.Name != state.InboxPinned {
 			return c
 		}
 		for _, w := range sidebar.SectionWorkspaces(app, item()) {
