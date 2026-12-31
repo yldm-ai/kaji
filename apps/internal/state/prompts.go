@@ -472,7 +472,7 @@ func (p *PromptsState) SaveStashAsPrompt(id string) {
 	}
 }
 
-// Save stores sp in the library of the daemon the editor was opened on and closes the editor once that accepts it; done gets the reason when it was not saved, for the editor to show. While the app shows another host nothing is saved, as that one may have a prompt of the same name.
+// Save stores sp in the library of the daemon the editor was opened on and closes the editor once that accepts it; done gets the reason when it was not saved, for the editor to show. An editor that was closed or opened on another prompt meanwhile hears nothing of it, and a refusal is told outside of it. While the app shows another host nothing is saved, as that one may have a prompt of the same name.
 func (p *PromptsState) Save(sp protocol.SavedPrompt, done func(error)) {
 	if p.app.ActiveHostID.GetUntracked() != p.editorHostID {
 		done(errors.New(locales.SavedPromptElsewhere(p.app.Scope, p.editorHost)))
@@ -483,16 +483,25 @@ func (p *PromptsState) Save(sp protocol.SavedPrompt, done func(error)) {
 		done(errors.New(locales.DaemonNotConnected(p.app.Scope)))
 		return
 	}
+	edited := p.Editor.GetUntracked()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		saved, err := cl.UpsertPrompt(ctx, sp)
 		p.app.Scope.Post(func() {
-			done(err)
+			open := p.Editor.GetUntracked() == edited
+			if open {
+				done(err)
+			}
 			if err != nil {
+				if !open {
+					p.app.NotifyError(err.Error())
+				}
 				return
 			}
-			p.Editor.Set(nil)
+			if open {
+				p.Editor.Set(nil)
+			}
 			p.app.NotifyInfo(locales.SavedPromptSaved(p.app.Scope, saved.Name))
 			p.Refresh()
 		})

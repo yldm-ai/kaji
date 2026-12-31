@@ -614,7 +614,12 @@ func projectEditDialog(cx *core.Scope, app *state.AppState) core.Node {
 				app.Scope.Post(func() { app.NotifyError(err.Error()) })
 				return
 			}
-			app.Scope.Post(func() { app.EditingProjectID.Set("") })
+			app.Scope.Post(func() {
+				// The settings of another project may be open by now.
+				if app.EditingProjectID.GetUntracked() == pid {
+					app.EditingProjectID.Set("")
+				}
+			})
 			app.RefreshAll()
 		}()
 	}
