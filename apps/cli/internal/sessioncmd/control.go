@@ -428,7 +428,7 @@ func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTa
 		fmt.Println()
 	}
 	if len(tasks) == 0 {
-		fmt.Println("No tasks are registered under a key (kaji control register).")
+		fmt.Println("Registered under a key (kaji control register): none. The task ledger has every task, with or without a key.")
 		return
 	}
 	rows = rows[:0]

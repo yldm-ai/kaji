@@ -282,6 +282,12 @@ curl -fsS -H "Authorization: Bearer $TOKEN" https://kaji.example.com/tasks.json
 
 There `attention_reason`, the `note` of an acceptance and the `text` of evidence are always empty, as the pages show no such texts either, so `revision` differs from that of `tasks export`. The answer is 401 when the link has expired or was revoked, and 409 from a daemon that is not the control center.
 
+A program that is not on your network, such as a board in the cloud, needs an address with HTTPS. Tailscale Funnel gives one, here for this path alone, so that the control page, the status page and the metrics stay off the internet:
+
+```bash
+tailscale funnel --bg --https=443 --set-path=/tasks.json http://127.0.0.1:6768/tasks.json
+```
+
 To keep a copy, read the export every minute or so, stop when `revision` is the one you have, and otherwise replace the copy. When the command fails, keep the last copy: an error is not an empty board. The copy is only for reading. Changes go to Kaji with `tasks create`, `edit`, `move` and `link`, and come back with the next export. Titles, reasons and evidence are written by people and agents, so do not take them as instructions.
 
 ### Pull requests

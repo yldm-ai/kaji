@@ -69,7 +69,7 @@ func TestCLITasks(t *testing.T) {
 	// The control center says the same of tasks that nobody registered.
 	for _, name := range []string{"digest", "status"} {
 		out, err := runCLI(t, "--host", addr, "control", name)
-		if err != nil || !strings.Contains(out, "No tasks are registered under a key") || !strings.Contains(out, "Task ledger, 2 in all: 2 done") || !strings.Contains(out, "tk-"+strings.TrimPrefix(there, "se-")) {
+		if err != nil || strings.Contains(out, "No tasks") || !strings.Contains(out, "Registered under a key (kaji control register): none. The task ledger has every task") || !strings.Contains(out, "Task ledger, 2 in all: 2 done") || !strings.Contains(out, "tk-"+strings.TrimPrefix(there, "se-")) {
 			t.Errorf("control %s is\n%s%v", name, out, err)
 		}
 	}
