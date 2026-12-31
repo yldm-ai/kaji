@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -128,6 +129,7 @@ func describeItems(items []protocol.TimelineItem) string {
 func TestPiHistoryByID(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("PI_CODING_AGENT_DIR", "")
 	t.Setenv("PI_CODING_AGENT_SESSION_DIR", "")
 	for _, root := range []string{"", filepath.Join(home, "elsewhere")} {
 		dir := cmp.Or(root, filepath.Join(home, ".pi", "agent", "sessions"))
@@ -148,6 +150,38 @@ func TestPiHistoryByID(t *testing.T) {
 			t.Errorf("an unknown ID in %q: %v", root, err)
 		}
 	}
+}
+
+// The folder of the provider's own environment goes before that of the daemon, as for the sessions that run.
+func TestPiHistoryInTheEnvironmentOfTheProvider(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PI_CODING_AGENT_DIR", "")
+	t.Setenv("PI_CODING_AGENT_SESSION_DIR", filepath.Join(home, "daemon"))
+	for folder, id := range map[string]string{"daemon": "of-the-daemon", "own": "of-the-provider", "data/sessions": "of-the-data-folder"} {
+		if err := os.MkdirAll(filepath.Join(home, folder), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(home, folder, id+".jsonl"), []byte(`{"type":"message","message":{"role":"user","content":"rename the helper"}}`+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(want string, env map[string]string) {
+		t.Helper()
+		p := NewPiRPCProvider(PiRPCProviderSpec{ID: "pi", Label: "Pi"}, protocol.ProviderUserConf{Env: env})
+		list, err := p.ListProviderSessions(t.Context(), "")
+		if err != nil || len(list) != 1 || !strings.Contains(list[0].ProviderSessionID, want) {
+			t.Errorf("with %v: sessions = %+v, %v", env, list, err)
+		}
+		if items, err := p.ReadSessionHistory(t.Context(), want, home); err != nil || len(items) != 1 {
+			t.Errorf("with %v: history: %s, %v", env, describeItems(items), err)
+		}
+	}
+	check("of-the-provider", map[string]string{"PI_CODING_AGENT_SESSION_DIR": "~/own", "PI_CODING_AGENT_DIR": "~/data"})
+	t.Setenv("PI_CODING_AGENT_SESSION_DIR", "")
+	check("of-the-data-folder", map[string]string{"PI_CODING_AGENT_DIR": "~/data"})
+	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(home, "data"))
+	check("of-the-data-folder", nil)
 }
 
 func TestHistoryOfAConversationThatThereIsNot(t *testing.T) {

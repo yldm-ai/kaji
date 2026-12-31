@@ -149,6 +149,26 @@ func TestOpenCodeListsAndReadsSessions(t *testing.T) {
 	}
 }
 
+// The conversations are where the environment of the provider has OpenCode keep them, as for the sessions that run.
+func TestOpenCodeReadsSessionsInTheEnvironmentOfTheProvider(t *testing.T) {
+	calls := filepath.Join(t.TempDir(), "calls")
+	r := NewRegistry(protocol.DaemonConfig{Providers: map[string]protocol.ProviderUserConf{
+		"opencode": {BinaryPath: writeHelperWrapper(t, "opencode-v2"), Env: map[string]string{"FAKE_CALLS": calls}},
+	}})
+	defer r.Close()
+	p, _ := r.Get("opencode")
+	if _, err := p.ListProviderSessions(t.Context(), t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.(HistoryReader).ReadSessionHistory(t.Context(), "ses_2", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(calls)
+	if want := "initialize\nsession/list\ninitialize\nsession/load\n"; string(got) != want {
+		t.Fatalf("calls in the environment of the provider = %q, want %q", got, want)
+	}
+}
+
 func TestOpenCodeRewindFallsBackToTheTranscript(t *testing.T) {
 	p := newProfileProvider("opencode", "opencode", NewOpenCodeProvider(protocol.ProviderUserConf{}), protocol.ProviderUserConf{})
 	session := &protocol.SessionPersistenceHandle{Provider: "opencode", ProviderSessionID: "ses_2"}
