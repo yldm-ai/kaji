@@ -368,7 +368,7 @@ type AppState struct {
 	OpenToolPanes *core.Signal[[]PaneKind]
 	// TaskDrawer is the issue tracker whose open issues the PR pane lists (TaskSource*), "" while the drawer is closed.
 	TaskDrawer *core.Signal[string]
-	// FocusedChatPane is the chat whose composer last held the keyboard: ChatPaneMain or ChatPaneSplit.
+	// FocusedChatPane is the chat whose composer last held the keyboard: ChatPaneMain, ChatPaneSplit or ChatPaneSide.
 	FocusedChatPane *core.Signal[string]
 	// SplitDraft and SplitAttachments are the split composer's draft, stored per session as the main composer's (see ChatUXState).
 	SplitDraft       *core.Signal[string]

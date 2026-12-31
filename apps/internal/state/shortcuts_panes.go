@@ -2,15 +2,17 @@ package state
 
 // paneShortcuts switch the open workspace's pane, find in it, and open or close the split beside it.
 var paneShortcuts = []ShortcutAction{
-	// The key is bound to the window only while a pane with something to search shows, or it would be taken from the chats, which find with it too, and from the repository view, which finds in its history.
+	// The key is bound to the window only while a pane with something to search shows, or it would be taken from the repository view, which finds in its history. The pane that has the keyboard takes it first (shortcuts.BindWithin).
 	{ID: "pane.find", Default: "mod+f", Group: ShortcutGroupGeneral, Live: func(app *AppState) bool {
-		return inWorkspace(app) && app.ActivePane.Get() != PaneRepository && (app.paneShown(PaneEditor) || app.paneShown(PaneBrowser))
+		return inWorkspace(app) && app.ActivePane.Get() != PaneRepository && (app.paneShown(PaneEditor) || app.paneShown(PaneBrowser) || app.chatToFind() != "")
 	}, Run: func(app *AppState) bool {
-		if app.paneShown(PaneBrowser) && !app.paneShown(PaneEditor) && app.Browser.Find() {
+		var editor, browser bool
+		app.Scope.Untrack(func() { editor, browser = app.paneShown(PaneEditor), app.paneShown(PaneBrowser) })
+		if editor {
+			app.PaneFindOpen.Update(func(v bool) bool { return !v })
 			return true
 		}
-		app.PaneFindOpen.Update(func(v bool) bool { return !v })
-		return true
+		return browser && app.Browser.Find() || app.findInChat()
 	}},
 
 	// mod+1 to mod+9 are left for the workspaces, so the panes take them with Alt, in the same order.

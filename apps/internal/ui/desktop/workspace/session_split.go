@@ -88,7 +88,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 		OnLayout: func(b core.Bounds) { height.Set(b.Size.Height) },
 		Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			findKey(app, pane, convState),
+			findKey(app, state.ChatPaneSplit, pane, convState),
 			core.View{
 				Style: core.Style{
 					Direction:  core.Row,

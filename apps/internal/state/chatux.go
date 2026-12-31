@@ -75,6 +75,8 @@ type ChatUXState struct {
 	PendingResend *core.Signal[*MessageResend]
 	// resending names the composers whose session goes back to an earlier message now.
 	resending map[string]bool
+	// finds opens the find bar of each conversation on screen, by chat pane (OnFind).
+	finds map[string]*func()
 	// ConfigOpen shows the main composer's session configuration menu: provider, model, mode, thinking, the provider's options and profile (session.config).
 	ConfigOpen *core.Signal[bool]
 	// SaveChoice asks what the file of a conversation is to hold.

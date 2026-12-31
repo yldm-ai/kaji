@@ -58,6 +58,8 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 	digits := core.NewMemo(cx, func() int { return min(len(needs.Get()), paletteDigitKeys) })
 	// slotFocus is set when a Needs you row landed on a session that waits: its attention slot takes the keyboard once the palette is gone, since no view below a modal can.
 	slotFocus := false
+	// findAfter is set when "Find in pane" was picked: its field takes the keyboard once the palette is gone as well.
+	findAfter := false
 	openAttention := func(key string) {
 		app.CommandOpen.Set(false)
 		// A question about the page comes after the palette is gone, and its answer has the keyboard.
@@ -561,6 +563,12 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			pick(id)
 			return
 		}
+		// A question about the page comes after the palette is gone, and the search after its answer.
+		if id == "shortcut:pane.find" && !app.Cloudflare.Unsaved() {
+			findAfter = true
+			app.Cloudflare.Leave(func() {})
+			return
+		}
 		// What the palette does shows under the page.
 		app.Cloudflare.Leave(func() { pick(id) })
 	}
@@ -603,6 +611,10 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 				if slotFocus {
 					slotFocus = false
 					sh.FocusAttentionSlot.Set(true)
+				}
+				if findAfter {
+					findAfter = false
+					run("pane.find")
 				}
 			},
 			Command: ui.Command{
