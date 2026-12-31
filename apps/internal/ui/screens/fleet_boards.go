@@ -843,6 +843,9 @@ func boardSessionPickers(cx *core.Scope, app *state.AppState, idPrefix string, s
 
 // BoardCardForm writes a new card or edits one: title, prompt, attached files and an optional provider, model, mode and thinking level. It stays open until save says that the daemon has the card.
 func BoardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard, save func(card protocol.BoardCard, done func(ok bool)), closeForm func()) core.Node {
+	if card.ID == "" {
+		card.Key = state.NewCardKey()
+	}
 	colors := ui.ColorsOf(cx)
 	title := core.NewSignal(cx, card.Title)
 	prompt := core.NewSignal(cx, card.Prompt)

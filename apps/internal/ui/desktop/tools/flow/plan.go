@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
+	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -34,6 +35,8 @@ func (f *flow) planner(cx *core.Scope) core.Node {
 		cx.Cleanup(cancel)
 		// Each request takes the connection of its time, because a restart of the daemon replaces it while the dialog is open.
 		current := func() bool { return ctx.Err() == nil && board.ID == f.board().ID }
+		// The keys of the proposals: a card whose answer got lost is asked for again with the same one.
+		var keys []string
 		generate := func() {
 			text := strings.TrimSpace(goal.GetUntracked())
 			if !current() || text == "" || busy.GetUntracked() {
@@ -63,6 +66,10 @@ func (f *flow) planner(cx *core.Scope) core.Node {
 						message.Set(locales.FlowNoPlan(cx))
 						return
 					}
+					keys = make([]string, len(list))
+					for i := range keys {
+						keys[i] = state.NewCardKey()
+					}
 					selected.Set(1<<len(list) - 1)
 					tasks.Set(list)
 				})
@@ -81,7 +88,7 @@ func (f *flow) planner(cx *core.Scope) core.Node {
 					continue
 				}
 				saving.Set(true)
-				f.Boards.EditCard(protocol.BoardCard{BoardID: board.ID, Title: t.Title, Prompt: t.Prompt}, func(ok bool) {
+				f.Boards.EditCard(protocol.BoardCard{Key: keys[i], BoardID: board.ID, Title: t.Title, Prompt: t.Prompt}, func(ok bool) {
 					if !current() {
 						return
 					}
