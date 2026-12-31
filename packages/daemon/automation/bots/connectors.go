@@ -343,8 +343,17 @@ type linearTeam struct {
 // linearIssueKey finds the identifier of an issue, such as WEB-12, alone or in the address of the issue. It begins with the key of the team.
 var linearIssueKey = regexp.MustCompile(`(?:^|/issue/)([A-Za-z0-9]+)-\d+(?:$|[/?#])`)
 
-// linearTeamKey tells a filter that can be the key of a team, such as WEB, from one that is a name, such as Website.
-var linearTeamKey = regexp.MustCompile(`^[A-Z][A-Z0-9]*$`)
+// linearTeamKey matches a filter that is typed as the key of a team, WEB or web. Website is typed as a name, and so is everything with another character in it.
+var linearTeamKey = regexp.MustCompile(`^(?:[A-Z][A-Z0-9]*|[a-z][a-z0-9]*)$`)
+
+// linearOtherTeam reports whether an issue of the team key, whose name the event does not say, is of another team than filter names. A name says nothing about its key, so for one the answer is no. A filter in lower case can be either: it counts as a key, unless key is what a name like it is shortened to, as WEB is for website. One or two letters are too few to say so.
+func linearOtherTeam(filter, key string) bool {
+	if !linearTeamKey.MatchString(filter) || strings.EqualFold(filter, key) {
+		return false
+	}
+	shortened := len(key) >= 3 && strings.HasPrefix(filter, strings.ToLower(key))
+	return !shortened
+}
 
 func (s *Service) handleLinearDelivery(ctx context.Context, conn protocol.BotConnector, headers http.Header, body []byte) (ConnectorDeliveryResult, error) {
 	var payload struct {
@@ -389,9 +398,11 @@ func (s *Service) handleLinearDelivery(ctx context.Context, conn protocol.BotCon
 	}
 	team := firstNonEmpty(of.Key, of.Name)
 	target := strings.TrimSpace(conn.ChannelOrRepo)
-	// The key in an identifier says nothing about a filter that is a name, so such an event is delivered.
-	unknown := team == "" || keyFromIssue && of.Name == "" && !linearTeamKey.MatchString(target)
-	if target != "" && !unknown && !strings.EqualFold(of.Key, target) && !strings.EqualFold(of.Name, target) {
+	other := team != "" && !strings.EqualFold(of.Key, target) && !strings.EqualFold(of.Name, target)
+	if keyFromIssue && of.Name == "" {
+		other = linearOtherTeam(target, of.Key)
+	}
+	if target != "" && other {
 		return ConnectorDeliveryResult{Ignored: true, Reason: "linear team outside connector filter"}, nil
 	}
 
