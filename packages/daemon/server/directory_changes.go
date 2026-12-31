@@ -469,6 +469,12 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 	sh.writeTime(a.CreatedAt)
 	sh.writeTime(a.UpdatedAt)
 	sh.writeTimePtr(a.TurnStartedAt)
+	if a.CostBeforeTurn == nil {
+		sh.writeByte(0)
+	} else {
+		sh.writeByte(1)
+		sh.writeFloat64(*a.CostBeforeTurn)
+	}
 	sh.writeTimePtr(a.QuietSince)
 	sh.writeString(string(a.Activity))
 	if len(a.BackgroundWork) == 0 {
@@ -709,12 +715,6 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 	} else {
 		sh.writeByte(1)
 		sh.writeUint64(uint64(*a.TurnStallMinutes))
-	}
-	if a.CostBeforeTurn == nil {
-		sh.writeByte(0)
-	} else {
-		sh.writeByte(1)
-		sh.writeFloat64(*a.CostBeforeTurn)
 	}
 	return sh.sum()
 }
