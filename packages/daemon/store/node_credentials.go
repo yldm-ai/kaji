@@ -3,6 +3,9 @@
 package store
 
 import (
+	"errors"
+	"fmt"
+
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -40,25 +43,29 @@ func (s *Store) DeleteNodeCredential(id string) error {
 	return err
 }
 
-// ListNodeCredentials returns every credential, the newest first.
+// ListNodeCredentials returns every credential, the newest first. One whose record does not parse may still work and could belong to any node, so it is an error, next to which the others are returned.
 func (s *Store) ListNodeCredentials() ([]protocol.NodeCredential, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM node_credentials ORDER BY rowid DESC`)
+	rows, err := s.roDB().Query(`SELECT id, data FROM node_credentials ORDER BY rowid DESC`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []protocol.NodeCredential
+	var damaged error
+	var id string
 	var data []byte
-	scanArgs := []any{&data}
+	scanArgs := []any{&id, &data}
 	for rows.Next() {
 		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		var c protocol.NodeCredential
 		if err := unmarshalStoreJSON(data, &c); err != nil {
-			return nil, err
+			s.tellUnreadable("node_credentials", id, err)
+			damaged = errors.Join(damaged, fmt.Errorf("the record %s of a credential of a node is damaged and cannot be read: %w", id, err))
+			continue
 		}
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	return out, errors.Join(damaged, rows.Err())
 }
