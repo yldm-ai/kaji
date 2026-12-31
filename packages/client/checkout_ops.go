@@ -114,6 +114,15 @@ func (c *Client) InitRepository(ctx context.Context, cwd string) (protocol.Check
 	return out, err
 }
 
+// CheckoutOperation goes on with the merge, rebase or cherry-pick that waits in a checkout, or gives it up. Failures are *protocol.CheckoutError, and the answer is valid beside one.
+func (c *Client) CheckoutOperation(ctx context.Context, req protocol.CheckoutOperationRequest) (protocol.CheckoutOperationResponse, error) {
+	var out protocol.CheckoutOperationResponse
+	if err := c.Call(ctx, protocol.MsgCheckoutOperationReq, req, &out); err != nil {
+		return out, err
+	}
+	return out, checkoutOpError(protocol.CheckoutOpResponse{Success: out.Success, Error: out.Error})
+}
+
 func (c *Client) ValidateBranch(ctx context.Context, cwd, name string) (protocol.ValidateBranchResponse, error) {
 	var out protocol.ValidateBranchResponse
 	return out, c.Call(ctx, protocol.MsgValidateBranchReq, protocol.ValidateBranchRequest{Cwd: cwd, BranchName: name}, &out)

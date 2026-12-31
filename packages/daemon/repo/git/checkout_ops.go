@@ -404,11 +404,16 @@ func (s *Service) undoMerge(ctx context.Context, cwd, head, other string, clean 
 	// Without a MERGE_HEAD the merge was a squash, whose commit failed, or was stopped. Any other command that fails without a conflict has changed nothing.
 	stopped := ofGit && !merging && left == "" && ge.args[0] != "commit" && errors.Is(ge.err, context.DeadlineExceeded)
 	if merging || stopped || clean && (len(files) > 0 || !ofGit || ge.args[0] == "commit") {
-		kept, err := s.resetMerge(ctx, cwd, other, files, clean, merging, stopped)
+		abort := []string{"reset", "--merge"}
+		if merging {
+			// This also brings back what git set aside for merge.autoStash.
+			abort = []string{"merge", "--abort"}
+		}
+		kept, err := s.resetMerge(ctx, cwd, []string{"HEAD", other}, abort, files, clean, stopped)
 		if err != nil {
 			left += fmt.Sprintf("; the unfinished merge is still in %s: %v", cwd, err)
 		}
-		note = kept
+		note = kept.note
 	}
 	if len(files) > 0 {
 		return &protocol.CheckoutError{Code: protocol.CheckoutErrMergeConflict, Message: message + left + note, ConflictFiles: files, Operation: protocol.GitOperationMerge}
@@ -446,17 +451,26 @@ func changedNames(ctx context.Context, cwd string, args ...string) ([]string, er
 	return slices.Compact(nulList(out)), err
 }
 
-// resetMerge puts the files that the unfinished merge of other changed in cwd back to the commit cwd is on. The merge may have run for minutes, so an edit made meanwhile, by a person or by a hook, survives: it stays where it is in a file the merge did not touch, and goes into a commit under refs/kaji/merge-undo otherwise, which the returned text names. unmerged are the files with conflicts, which git leaves as soon as it finds them. clean says that no tracked file had changes before, merging that there is a MERGE_HEAD, and stopped that git ran out of time.
-func (s *Service) resetMerge(ctx context.Context, cwd, other string, unmerged []string, clean, merging, stopped bool) (string, error) {
+// undone is what resetMerge kept of the edits in the files it put back: their names and the ref they are under, and all of it in words.
+type undone struct {
+	files     []string
+	ref, note string
+}
+
+// mergeUndoRef is a new name for a commit that keeps what the files held before an operation was undone.
+func mergeUndoRef() string { return fmt.Sprintf("refs/kaji/merge-undo/%d", time.Now().UnixNano()) }
+
+// resetMerge puts the files that an unfinished merge or cherry-pick changed in cwd back with the git command abort. The operation may have run for minutes, so an edit made meanwhile, by a person or by a hook, survives: it stays where it is in a file the operation did not touch, and goes into a commit under refs/kaji/merge-undo otherwise. sides are the arguments with which git merge-tree makes the same merge, or nil when nothing makes it. unmerged are the files with conflicts, which git leaves as soon as it finds them. clean says that no tracked file had changes before, and stopped that git ran out of time.
+func (s *Service) resetMerge(ctx context.Context, cwd string, sides, abort, unmerged []string, clean, stopped bool) (undone, error) {
 	edited, err := changedNames(ctx, cwd)
 	if err != nil {
-		return "", err
+		return undone{}, err
 	}
 	staged, err := changedNames(ctx, cwd, "--cached", "HEAD")
 	if err != nil {
-		return "", err
+		return undone{}, err
 	}
-	note := ""
+	kept, note := undone{}, ""
 	// add is what has to enter the index to be kept, keep every file to name, and leave what was staged beside the merge.
 	var add, keep, leave []string
 	if len(staged) == 0 && stopped {
@@ -469,13 +483,16 @@ func (s *Service) resetMerge(ctx context.Context, cwd, other string, unmerged []
 	if len(staged) > 0 {
 		// The index differs from the merge itself where something was staged since. A git before 2.38 cannot tell, and everything counts as that.
 		byMerge, since := staged, staged
-		result, _ := runGit(ctx, cwd, "merge-tree", "--write-tree", "HEAD", other)
+		result := ""
+		if sides != nil {
+			result, _ = runGit(ctx, cwd, append([]string{"merge-tree", "--write-tree"}, sides...)...)
+		}
 		if tree, _, _ := strings.Cut(result, "\n"); tree != "" {
 			if byMerge, err = changedNames(ctx, cwd, "HEAD", tree); err != nil {
-				return "", err
+				return undone{}, err
 			}
 			if since, err = changedNames(ctx, cwd, "--cached", tree); err != nil {
-				return "", err
+				return undone{}, err
 			}
 		}
 		for _, name := range staged {
@@ -506,37 +523,29 @@ func (s *Service) resetMerge(ctx context.Context, cwd, other string, unmerged []
 	}
 	if len(leave) > 0 {
 		if _, err := runGit(ctx, cwd, append([]string{"reset", "--quiet", "--"}, atRoot(leave)...)...); err != nil {
-			return "", err
+			return undone{}, err
 		}
 	}
 	if len(keep) > 0 {
 		// Through the index, because reset then refuses a file that changes once more.
 		if len(add) > 0 {
 			if _, err := runGit(ctx, cwd, append([]string{"add", "-u", "--"}, atRoot(add)...)...); err != nil {
-				return "", err
+				return undone{}, err
 			}
 		}
 		tree, err := runGit(ctx, cwd, "write-tree")
 		if err != nil {
-			return "", err
+			return undone{}, err
 		}
-		ref := fmt.Sprintf("refs/kaji/merge-undo/%d", time.Now().UnixNano())
-		if _, err := PinTree(ctx, cwd, ref, strings.TrimSpace(tree)); err != nil {
-			return "", err
+		kept.files, kept.ref = keep, mergeUndoRef()
+		if _, err := PinTree(ctx, cwd, kept.ref, strings.TrimSpace(tree)); err != nil {
+			return undone{}, err
 		}
-		names := strings.Join(keep[:min(len(keep), 5)], ", ")
-		if more := len(keep) - 5; more > 0 {
-			names += fmt.Sprintf(" and %d more", more)
-		}
-		note += fmt.Sprintf("; what %s held by then is kept in %s", names, ref)
+		note += fmt.Sprintf("; what %s held by then is kept in %s", someNames(keep), kept.ref)
 	}
-	args := []string{"reset", "--merge"}
-	if merging {
-		// This also brings back what git set aside for merge.autoStash.
-		args = []string{"merge", "--abort"}
-	}
-	_, err = runGit(ctx, cwd, args...)
-	return note, err
+	kept.note = note
+	_, err = runGit(ctx, cwd, abort...)
+	return kept, err
 }
 
 // mergeHookOutput reports whether a commit hook stopped the merge that failed with err, and what was printed. git itself names no hook, and asks to finish the merge, which is undone by then.

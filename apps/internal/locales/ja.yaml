@@ -4305,6 +4305,28 @@ gitRecoveryTarget:
   message: 送信先
 gitRecoveryFix:
   message: セッションで修正
+gitOperationContinue:
+  message: 続行
+gitOperationAbort:
+  message: 中止
+gitAbortMergeAsk:
+  message: マージを中止しますか？
+gitAbortRebaseAsk:
+  message: リベースを中止しますか？
+gitAbortCherryPickAsk:
+  message: チェリーピックを中止しますか？
+gitAbortLoses:
+  message: これまでに解決したコンフリクトは失われます。
+gitOperationNextConflict:
+  message: "次のコンフリクト: {commit}"
+gitOperationOver:
+  message: すでに完了または中止されています。
+gitOperationSkipped:
+  message: "ブランチに適用済みのため除外: {commits}"
+gitOperationKept:
+  message: "{files} の変更は {ref} に残っています"
+gitOperationStash:
+  message: 以前の変更は適用できないため、スタッシュに残っています。
 gitRenameBranch:
   message: ブランチ名を変更
 gitBranchRenamed:

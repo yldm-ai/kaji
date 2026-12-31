@@ -64,7 +64,9 @@ const (
 	CheckoutErrNoRemote CheckoutErrorCode = "NO_REMOTE"
 	// CheckoutErrDiverged is a pull that only moves forward, on a branch that has commits its upstream lacks and lacks commits of it.
 	CheckoutErrDiverged CheckoutErrorCode = "BRANCH_DIVERGED"
-	CheckoutErrUnknown  CheckoutErrorCode = "UNKNOWN"
+	// CheckoutErrNoOperation is a CheckoutOperationRequest about an operation that does not wait in the checkout any more, as when it was ended in a terminal.
+	CheckoutErrNoOperation CheckoutErrorCode = "NO_OPERATION"
+	CheckoutErrUnknown     CheckoutErrorCode = "UNKNOWN"
 	// The reasons why the winner of an arena is not adopted. CheckoutErrNotAllowed and CheckoutErrNoTargetBranch are about the checkout that it is merged into, the others about its own.
 	CheckoutErrFolderGone     CheckoutErrorCode = "FOLDER_GONE"
 	CheckoutErrUncommitted    CheckoutErrorCode = "UNCOMMITTED_CHANGES"
@@ -142,6 +144,49 @@ const (
 // CheckoutInitRequest asks for a git repository in Cwd, a folder that is in none. Nothing is committed. The answer is the CheckoutStatus of the new repository. ServerFeatures.StartRepository says that a daemon knows it.
 type CheckoutInitRequest struct {
 	Cwd string `json:"cwd"`
+}
+
+// Requests about a merge, rebase or cherry-pick that waits in a checkout.
+const (
+	MsgCheckoutOperationReq  = "checkout.operation.request"
+	MsgCheckoutOperationResp = "checkout.operation.response"
+)
+
+// CheckoutOperationAction is what becomes of an operation that waits.
+type CheckoutOperationAction string
+
+const (
+	// CheckoutOperationContinue goes on with the message git prepared, up to the end or the next stop.
+	CheckoutOperationContinue CheckoutOperationAction = "continue"
+	// CheckoutOperationAbort puts the checkout back to how it was before the operation.
+	CheckoutOperationAbort CheckoutOperationAction = "abort"
+)
+
+// CheckoutOperationRequest goes on with the operation that waits in Cwd or gives it up. ServerFeatures.CheckoutOperation says that a daemon knows it.
+type CheckoutOperationRequest struct {
+	Cwd    string                  `json:"cwd"`
+	Action CheckoutOperationAction `json:"action"`
+	// Operation is the one the user saw. Any other is left alone and answered with CheckoutErrNoOperation; "" takes whichever waits.
+	Operation GitOperation `json:"operation,omitempty"`
+}
+
+// CheckoutOperationResponse says what a CheckoutOperationRequest did. A continue that stops at the next conflict fails with CheckoutErrMergeConflict, and one that a commit hook refuses with CheckoutErrCommitHookFailed; the operation waits on in both cases.
+type CheckoutOperationResponse struct {
+	Cwd       string         `json:"cwd"`
+	Success   bool           `json:"success"`
+	Error     *CheckoutError `json:"error,omitempty"`
+	Operation GitOperation   `json:"operation,omitempty"`
+	// Waiting means that the operation went on and waits again without a conflict, as at a step that the user marked for editing.
+	Waiting bool `json:"waiting,omitempty"`
+	// At is the commit it stopped at, as its short hash and subject.
+	At string `json:"at,omitempty"`
+	// Skipped are the commits, written like At, that were left out because the branch has their changes already.
+	Skipped []string `json:"skipped,omitempty"`
+	// StashKept means that the changes git had set aside before the operation do not fit the files now and stay in the stash.
+	StashKept bool `json:"stashKept,omitempty"`
+	// KeptRef is the ref under which an abort kept what KeptFiles held, "" when there was nothing to keep.
+	KeptRef   string   `json:"keptRef,omitempty"`
+	KeptFiles []string `json:"keptFiles,omitempty"`
 }
 
 // CheckoutFetchUpstreamRequest asks for a fetch of the branch that Cwd's branch pulls from.

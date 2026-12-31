@@ -33,6 +33,8 @@ func addCheckoutGitCommands(cmd *cobra.Command, cwd *string) {
 		newCheckoutPathsCmd(cwd, "unstage", "unstaged", "Unstage", "every staged change", (*client.Client).UnstageFiles),
 		newCheckoutDiscardCmd(cwd),
 		newCheckoutCommitCmd(cwd),
+		newCheckoutContinueCmd(cwd),
+		newCheckoutAbortCmd(cwd),
 		newCheckoutPushCmd(cwd),
 		newCheckoutPullCmd(cwd),
 		newCheckoutFetchCmd(cwd),
@@ -91,7 +93,7 @@ func newCheckoutStatusCmd(cwd *string) *cobra.Command {
 				if !st.IsGitRepo {
 					return notARepo(st, *cwd)
 				}
-				cmdutil.PrintOutput(st, func() { printCheckoutStatus(st) })
+				cmdutil.PrintOutput(st, func() { printCheckoutStatus(st, cl.ServerInfo().Features.CheckoutOperation) })
 				return nil
 			})
 		},
@@ -123,7 +125,8 @@ func whyNoRepo(ctx context.Context, cl *client.Client, dir string) error {
 	return notARepo(st, dir)
 }
 
-func printCheckoutStatus(st protocol.CheckoutStatus) {
+// printCheckoutStatus prints st. operates says that the daemon can end an operation that waits.
+func printCheckoutStatus(st protocol.CheckoutStatus, operates bool) {
 	fmt.Printf("Branch:    %s (base %s)\n", st.Branch, cmdutil.OrDash(st.BaseBranch))
 	if st.Upstream == "" {
 		fmt.Println("Upstream:  none")
@@ -145,7 +148,9 @@ func printCheckoutStatus(st protocol.CheckoutStatus) {
 	if len(st.ConflictFiles) > 0 {
 		fmt.Printf("Conflicts: %s\n", strings.Join(st.ConflictFiles, ", "))
 	}
-	if op := st.Operation; op != "" {
+	if op := st.Operation; op != "" && operates {
+		fmt.Printf("Waiting:   a %s is not finished: `kaji checkout continue` goes on, `kaji checkout abort` undoes it\n", op)
+	} else if op != "" {
 		fmt.Printf("Waiting:   a %s is not finished: git %s --continue goes on, git %s --abort undoes it\n", op, op, op)
 	}
 	if pr := st.PullRequest; pr != nil {

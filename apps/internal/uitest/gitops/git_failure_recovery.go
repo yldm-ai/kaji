@@ -28,7 +28,7 @@ func GitFailureRecovery(t *testing.T) {
 	cwd := fixture.DemoWorkspaceCwd(t, d)
 	cl := fixture.DialTestDaemon(t, d)
 	// The context spans the commit, the recovery card and the prompt reaching the session, which can take longer than 10 seconds on a -target run.
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	list, err := cl.ListWorkspaces(ctx, false)
 	if err != nil || len(list) == 0 {
@@ -138,7 +138,19 @@ func GitFailureRecovery(t *testing.T) {
 	app.Settle()
 	app.Screenshot("git-failure-recovery/rebase-conflict-card")
 
-	// Resolving the file does not end the rebase, so the card stays, says how to go on, and a session can still be asked.
+	// It cannot go on yet, and giving it up asks first.
+	app.WaitUntil(5*time.Second, func() bool {
+		return app.Find("id:git-recovery-continue").Props.Disabled && !app.Find("id:git-recovery-abort").Props.Disabled
+	})
+	app.Press("id:git-recovery-abort")
+	app.WaitFor("text:"+locales.In("en").GitAbortRebaseAsk(), 3*time.Second)
+	app.WaitFor("text:"+locales.In("en").GitAbortLoses(), 3*time.Second)
+	app.Settle()
+	app.Screenshot("git-failure-recovery/rebase-abort-asks")
+	app.Press("text:" + locales.In("en").ActionCancel())
+	app.WaitForGone("id:git-recovery-abort-confirm", 3*time.Second)
+
+	// Resolving the file does not end the rebase, so the card stays and goes on with it.
 	if err := os.WriteFile(filepath.Join(cwd, "README.md"), []byte("# Kaji Demo\n\nBoth rewordings.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -146,14 +158,38 @@ func GitFailureRecovery(t *testing.T) {
 	fixture.ShowDocument(app, "git")
 	fixture.ShowDocument(app, "chat")
 	app.WaitFor("id:git-recovery-card >> "+"text:"+locales.In("en").GitRecoveryRebaseWaits(), 15*time.Second)
-	app.WaitFor("id:git-recovery-card >> text:git rebase --continue", 3*time.Second)
-	app.WaitUntil(5*time.Second, func() bool { return !app.Find("id:git-recovery-send").Props.Disabled })
+	app.WaitUntil(5*time.Second, func() bool {
+		return !app.Find("id:git-recovery-send").Props.Disabled && !app.Find("id:git-recovery-continue").Props.Disabled
+	})
 	app.Settle()
 	app.Screenshot("git-failure-recovery/rebase-not-finished-card")
+	app.Press("id:git-recovery-continue")
+	app.WaitForGone("id:git-recovery-card", 15*time.Second)
+	if st, err := cl.CheckoutStatus(ctx, cwd, ""); err != nil || st.Operation != "" || st.Branch != "docs/readme" || st.StagedCount+st.ModifiedCount != 0 {
+		t.Fatalf("after going on: %+v, %v", st, err)
+	}
 
-	fixture.RunGitT(t, cwd, "rebase", "--abort")
-	fixture.ShowDocument(app, "diff")
+	// Giving one up puts the branch back.
+	fixture.RunGitT(t, cwd, "reset", "-q", "--hard", "HEAD~1")
+	if err := os.WriteFile(filepath.Join(cwd, "README.md"), []byte("# Kaji Demo\n\nAnother rewording.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fixture.RunGitT(t, cwd, "commit", "-qam", "docs: reword readme again")
+	merge := exec.Command("git", "merge", "ORIG_HEAD")
+	merge.Dir = cwd
+	merge.Env = rebase.Env
+	if out, err := merge.CombinedOutput(); err == nil {
+		t.Fatalf("merge should stop on the conflict: %s", out)
+	}
 	fixture.ShowDocument(app, "git")
 	fixture.ShowDocument(app, "chat")
+	app.WaitFor("id:git-recovery-card >> "+"text:"+locales.In("en").GitRecoveryMergeStopped(), 15*time.Second)
+	app.WaitUntil(5*time.Second, func() bool { return !app.Find("id:git-recovery-abort").Props.Disabled })
+	app.Press("id:git-recovery-abort")
+	app.WaitFor("id:git-recovery-abort-run", 3*time.Second)
+	app.Press("id:git-recovery-abort-run")
 	app.WaitForGone("id:git-recovery-card", 15*time.Second)
+	if st, err := cl.CheckoutStatus(ctx, cwd, ""); err != nil || st.Operation != "" || st.StagedCount+st.ModifiedCount != 0 {
+		t.Fatalf("after giving up: %+v, %v", st, err)
+	}
 }

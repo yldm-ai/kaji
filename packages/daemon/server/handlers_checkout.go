@@ -92,6 +92,18 @@ func (d *Daemon) handleCheckoutOpsRPC(ctx context.Context, client *wsClient, sm 
 		d.sendSessionReply(client, protocol.MsgCheckoutInitResp, sm.RequestID, st, err)
 		return true
 
+	case protocol.MsgCheckoutOperationReq:
+		var req protocol.CheckoutOperationRequest
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgCheckoutOperationResp, sm.RequestID, nil, err)
+			return true
+		}
+		resp := d.git.Operate(ctx, req)
+		// Also after a failure, which can have replayed some commits or found the operation ended elsewhere.
+		d.notifyCheckoutMutation(req.Cwd)
+		d.sendSessionReply(client, protocol.MsgCheckoutOperationResp, sm.RequestID, resp, nil)
+		return true
+
 	case protocol.MsgValidateBranchReq:
 		var req protocol.ValidateBranchRequest
 		_ = unmarshalWireJSON(sm.Data, &req)

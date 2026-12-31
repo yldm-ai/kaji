@@ -4441,6 +4441,28 @@ gitRecoveryTarget:
   message: Send to
 gitRecoveryFix:
   message: Fix with session
+gitOperationContinue:
+  message: Continue
+gitOperationAbort:
+  message: Abort
+gitAbortMergeAsk:
+  message: Abort the merge?
+gitAbortRebaseAsk:
+  message: Abort the rebase?
+gitAbortCherryPickAsk:
+  message: Abort the cherry-pick?
+gitAbortLoses:
+  message: The conflicts resolved so far are lost.
+gitOperationNextConflict:
+  message: "Next conflict: {commit}"
+gitOperationOver:
+  message: It was already finished or aborted.
+gitOperationSkipped:
+  message: "Left out, already in the branch: {commits}"
+gitOperationKept:
+  message: "{files}: your changes are kept in {ref}"
+gitOperationStash:
+  message: Your earlier changes no longer fit and stay in the stash.
 gitRenameBranch:
   message: Rename branch
 gitBranchRenamed:
