@@ -42,6 +42,9 @@ func TestGitPaneKeepsToItsWorkspace(t *testing.T) {
 	s.WaitFor("id:btn-pr-checkout-7", 3*time.Second)
 	s.Press("id:git-new-branch-btn")
 	s.WaitFor("id:git-new-branch-input", 3*time.Second)
+	if got := s.Find("id:git-new-branch-input").Props.Label; got != "New branch" {
+		t.Errorf("the field of a new branch is called %q", got)
+	}
 	s.Type("id:git-new-branch-input", "feat/login")
 	s.state.Ship.PRFormOpen.Set(true)
 	s.WaitFor("id:git-pr-title", 3*time.Second)

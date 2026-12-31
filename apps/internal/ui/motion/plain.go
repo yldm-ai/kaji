@@ -120,6 +120,11 @@ func (u Under) Render(*core.Scope) core.Node {
 	return core.View{Style: core.Style{Width: core.Pt(u.Width)}, Children: []core.Node{u.Node}}
 }
 
+func (u Under) named(words string, wordsFunc func() string) core.Node {
+	u.Node = Named(u.Node, words, wordsFunc)
+	return u
+}
+
 func (u Under) width() core.Length { return core.Pt(u.Width) }
 
 func (u Under) across() core.Node {

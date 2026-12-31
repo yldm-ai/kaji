@@ -875,11 +875,12 @@ func (v View) Render(cx *core.Scope) core.Node {
 													Style:  core.Style{Direction: core.Row, Gap: 4, AlignItems: core.AlignCenter},
 													Children: []core.Node{
 														motion.Input{
-															TestID:   "explorer-rename-input",
-															Value:    renameDraft.Get,
-															OnChange: renameDraft.Set,
-															OnSubmit: func(string) { submitRename() },
-															Style:    core.Style{FlexGrow: 1, Height: core.Pt(28), FontSize: 12},
+															TestID:    "explorer-rename-input",
+															LabelFunc: func() string { return locales.ExplorerRename(cx) },
+															Value:     renameDraft.Get,
+															OnChange:  renameDraft.Set,
+															OnSubmit:  func(string) { submitRename() },
+															Style:     core.Style{FlexGrow: 1, Height: core.Pt(28), FontSize: 12},
 														},
 														motion.Action{
 															TextFunc: func() string { return locales.ActionSave(cx) },

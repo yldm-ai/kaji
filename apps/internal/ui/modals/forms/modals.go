@@ -43,7 +43,7 @@ func ModalFieldErr(cx *core.Scope, label func() string, errFn func() string, con
 			}},
 			core.View{Style: core.Style{Gap: 5, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
 				theme.Textf(label, 13, ui.Semibold, colors.Accent),
-				control,
+				motion.Named(control, "", label),
 				core.Show{
 					When: func() bool { return errFn != nil && errFn() != "" },
 					Then: func(cx *core.Scope) core.Node {

@@ -30,6 +30,9 @@ func TestExplorerRenameKeepsToItsWorkspace(t *testing.T) {
 	s.WaitFor("id:explorer-rename-a.go", 3*time.Second)
 	s.Press("id:explorer-rename-a.go")
 	s.WaitFor("id:explorer-rename-input", 3*time.Second)
+	if got := s.Find("id:explorer-rename-input").Props.Label; got != "Rename…" {
+		t.Errorf("the field of a new name is called %q", got)
+	}
 	s.Clear("id:explorer-rename-input")
 	s.Type("id:explorer-rename-input", "b.go")
 
