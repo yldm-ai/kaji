@@ -805,7 +805,14 @@ func TestCLIRunIsRefusedBeforeItCreatesAnything(t *testing.T) {
 		f.fails(want, append([]string{"run", "--cwd", repo, "hello"}, args...)...)
 	}
 	f.fails("unknown provider", "pr", "checkout", "7", "--cwd", repo, "--prompt", "hello", "--provider", "nope")
-	f.fails("disabled in settings", "pr", "checkout", "7", "--cwd", repo, "--prompt", "hello")
+	f.fails("disabled in settings", "pr", "checkout", "7", "--cwd", repo, "--prompt", "hello", "--provider", "claude")
+	// Without --provider it is the agent of the project.
+	project, err := f.cl.CreateProject(f.ctx, protocol.CreateProjectRequest{Path: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.ok(nil, "project", "update", project.ID, "--agent", "kaji")
+	f.fails("not installed", "pr", "checkout", "7", "--cwd", repo, "--prompt", "hello")
 	for want, session := range map[string]string{
 		"lane 2: unknown provider":                "nope",
 		"lane 2: provider \"claude\" is disabled": "claude",

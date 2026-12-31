@@ -285,11 +285,12 @@ func newControlRegisterCmd() *cobra.Command {
 					cfg := protocol.SessionConfig{ProfileID: profile, Mode: cmdutil.StartMode(mode, profile), ThinkingOption: strings.TrimSpace(thinking), Title: req.Title}
 					cfg.Provider, cfg.Model = cmdutil.SplitProviderModel(provider)
 					cfg.Model = cmp.Or(model, cfg.Model)
-					if profile != "" {
-						// The default provider stands for a session without a profile.
-						if !cmd.Flags().Changed("provider") {
-							cfg.Provider = ""
+					if profile == "" && !cmd.Flags().Changed("provider") {
+						agent, err := cmdutil.StartAgent(ctx, cl, "", dir)
+						if err != nil {
+							return err
 						}
+						cfg.Provider, cfg.Model = agent.Provider, cmp.Or(model, agent.Model)
 					}
 					if cfg.Labels, err = parseKeyValues("--label", labels); err != nil {
 						return err
@@ -322,7 +323,7 @@ func newControlRegisterCmd() *cobra.Command {
 	f.BoolVar(&override, "override", false, "Start a new session even if the task has one, which goes on")
 	f.StringVar(&on, "on", "", "auto starts the session in a new worktree on the least loaded host")
 	placement.bind(f)
-	f.StringVar(&provider, "provider", "demo", "Session provider, or provider/model")
+	f.StringVar(&provider, "provider", "", "Session provider, or provider/model; the default is the agent set for the project, else the host's default agent")
 	f.StringVar(&model, "model", "", "Model ID")
 	f.StringVar(&mode, "mode", "", "Session mode, or supervised to approve each step (default: the provider's)")
 	f.StringVar(&thinking, "thinking", "", "Thinking option")

@@ -53,6 +53,8 @@ func TestCLIControlCenter(t *testing.T) {
 		t.Helper()
 		return cliJSON[protocol.ControlTaskRegisterResponse](t, addr, append([]string{"control", "register", "PROJ-1"}, args...)...)
 	}
+	project := cliJSON[[]protocol.Project](t, addr, "project", "create", repo)[0]
+	runCLICapture(t, addr, "project", "update", project.ID, "--agent", "demo/kaji-careful")
 	first := register("Say hello", "--on", "auto", "--cwd", repo, "--title", "Greet", "--eta", "2h")
 	if first.Existing || first.Task.HostID != host.ID || first.Task.Title != "Greet" || first.Task.ETA == nil || time.Until(*first.Task.ETA) < time.Hour {
 		t.Fatalf("registered: %+v", first)
@@ -65,8 +67,8 @@ func TestCLIControlCenter(t *testing.T) {
 	if err != nil || !strings.Contains(out, "already has session "+first.Task.SessionID) {
 		t.Errorf("the table says %q, %v", out, err)
 	}
-	if list, err := remote.cl.ListSessions(remote.ctx, "", true); err != nil || len(list) != 1 {
-		t.Errorf("the host has %d sessions, %v", len(list), err)
+	if list, err := remote.cl.ListSessions(remote.ctx, "", true); err != nil || len(list) != 1 || list[0].Model != "kaji-careful" {
+		t.Errorf("the host has %+v instead of one session with the agent of the project, %v", list, err)
 	}
 
 	// --session takes the task to a session that exists, here one of this daemon.

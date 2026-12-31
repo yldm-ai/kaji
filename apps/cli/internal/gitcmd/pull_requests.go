@@ -109,6 +109,13 @@ func NewPRCmd() *cobra.Command {
 			}
 			return withClient(cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
 				if req.InitialSession != nil {
+					if !cmd.Flags().Changed("provider") {
+						agent, err := cmdutil.StartAgent(ctx, cl, "", dir)
+						if err != nil {
+							return err
+						}
+						provider, req.InitialSession.Model = agent.Provider, agent.Model
+					}
 					p, err := cmdutil.FindProvider(ctx, cl, provider)
 					if err != nil {
 						return err
@@ -134,7 +141,7 @@ func NewPRCmd() *cobra.Command {
 	checkoutCmd.Flags().StringVar(&cwd, "cwd", "", "Repository path")
 	checkoutCmd.Flags().BoolVar(&branchOff, "branch-off", false, "Start a new branch from the PR head instead of checking the PR out")
 	checkoutCmd.Flags().StringVar(&prompt, "prompt", "", "Start a session in the new workspace with this prompt")
-	checkoutCmd.Flags().StringVar(&provider, "provider", "claude", "Agent provider for --prompt")
+	checkoutCmd.Flags().StringVar(&provider, "provider", "", "Agent provider for --prompt; the default is the agent set for the project, else the host's default agent")
 
 	trustCmd := &cobra.Command{
 		Use:   "trust <workspace-id>",
