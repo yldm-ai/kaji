@@ -369,7 +369,7 @@ func (s *Sender) Sequence() (n int64) {
 	return n
 }
 
-// Emit queues ev, which gets its numbers when it is sent. It fills in the severity, and the ID, the time and the server unless ev has them, as an event of another daemon does. It never blocks.
+// Emit queues ev, which gets its numbers when it is sent. It fills in the severity, and the ID, the time and the server unless ev has them, as an event of another daemon does. A file-backed sender synchronously persists its queue before waking delivery, so this can wait for disk I/O but never waits for the receiver.
 func (s *Sender) Emit(ev protocol.HookEvent) {
 	if !s.Wants(ev.Type) {
 		return
