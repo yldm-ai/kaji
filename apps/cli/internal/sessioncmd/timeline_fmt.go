@@ -35,7 +35,7 @@ func matchesTimelineFilter(item protocol.TimelineItem, filter string) bool {
 		case "errors":
 			return item.Type == protocol.TimelineError || (item.Type == protocol.TimelineNotification && item.Severity == "error")
 		case "permissions":
-			return item.ToolStatus == protocol.ToolCallWaiting || containsLowerSubstr(string(item.Type), "permission")
+			return isPermissionItem(&item)
 		}
 		lowerASCII := true
 		for i := 0; i < len(filter); i++ {
@@ -50,6 +50,11 @@ func matchesTimelineFilter(item protocol.TimelineItem, filter string) bool {
 		}
 	}
 	return matchesNormalizedTimelineFilter(&item, strings.ToLower(strings.TrimSpace(filter)))
+}
+
+// isPermissionItem reports whether item is about an action that needed a permission: one that waits for it, or one that auto mode or a plugin decided. The answers of people are in the access log.
+func isPermissionItem(item *protocol.TimelineItem) bool {
+	return item.Type == protocol.TimelineAutoReview || item.ToolStatus == protocol.ToolCallWaiting
 }
 
 // containsLowerSubstr reports whether strings.ToLower(s) contains lowerNeedle (which must already be lowercase ASCII) without allocating when s is ASCII.
@@ -101,7 +106,7 @@ func matchesNormalizedTimelineFilter(item *protocol.TimelineItem, f string) bool
 	case "errors":
 		return item.Type == protocol.TimelineError || (item.Type == protocol.TimelineNotification && item.Severity == "error")
 	case "permissions":
-		return item.ToolStatus == protocol.ToolCallWaiting || containsLowerSubstr(string(item.Type), "permission")
+		return isPermissionItem(item)
 	default:
 		return containsLowerSubstr(string(item.Type), f)
 	}
@@ -135,8 +140,22 @@ func appendTimelineText(dst []byte, item *protocol.TimelineItem) []byte {
 		if item.GoOn {
 			return append(dst, "[Went on]"...)
 		}
-		dst = append(dst, "[User] "...)
-		return append(dst, text...)
+		dst = append(dst, "[User]"...)
+		if text != "" {
+			dst = append(append(dst, ' '), text...)
+		}
+		for i := range item.Attachments {
+			dst = append(dst, " ["...)
+			dst = append(dst, cmdutil.FirstNonEmpty(item.Attachments[i].Name, item.Attachments[i].Path, item.Attachments[i].Type)...)
+			dst = append(dst, ']')
+		}
+		return dst
+	case protocol.TimelineAutoReview:
+		if item.AutoReview == nil {
+			return dst
+		}
+		dst = append(dst, "[Permission] "...)
+		return append(dst, autoReviewText(item.AutoReview)...)
 	case protocol.TimelineAssistantMessage:
 		return append(dst, text...)
 	case protocol.TimelineReasoning:
@@ -222,6 +241,31 @@ func appendTimelineText(dst []byte, item *protocol.TimelineItem) []byte {
 		dst = append(dst, "] "...)
 		return append(dst, text...)
 	}
+}
+
+// autoReviewText says what auto mode or a plugin decided without the user.
+func autoReviewText(r *protocol.AutoReview) string {
+	if r.Notice {
+		return "Auto review is unavailable, so the actions it checks need your confirmation"
+	}
+	who, did := "Auto review", "approved "
+	if r.PluginID != "" {
+		who = "Plugin " + r.PluginID
+	}
+	switch r.Decision {
+	case protocol.AutoReviewBlock:
+		did = "blocked "
+	case protocol.AutoReviewAsk:
+		did = "asked you about "
+	}
+	text := who + " " + did + cmdutil.FirstNonEmpty(r.ToolName, "an action")
+	if r.Target != "" {
+		text += ": " + cmdutil.OneLine(r.Target, 120)
+	}
+	if r.Reason != "" {
+		text += " (" + cmdutil.OneLine(r.Reason, 200) + ")"
+	}
+	return text
 }
 
 func appendToolCall(dst []byte, item *protocol.TimelineItem) []byte {

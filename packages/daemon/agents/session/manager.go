@@ -753,6 +753,13 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 				hctx, cancel := context.WithTimeout(context.Background(), historyReadTimeout)
 				histItems, herr := hr.ReadSessionHistory(hctx, req.ResumeFrom.ProviderSessionID, req.Cwd)
 				cancel()
+				if errors.Is(herr, providers.ErrNoSuchConversation) {
+					// An empty session would only fail with its first message.
+					if err := m.Delete(saved.ID); err != nil {
+						log.Printf("session %s: remove it unused: %v", saved.ID, err)
+					}
+					return protocol.SessionSnapshot{}, fmt.Errorf("%s session %q cannot be imported: %w", providerID, req.ResumeFrom.ProviderSessionID, herr)
+				}
 				if herr != nil {
 					log.Printf("session %s: read history of %s session %s: %v", saved.ID, providerID, req.ResumeFrom.ProviderSessionID, herr)
 				}

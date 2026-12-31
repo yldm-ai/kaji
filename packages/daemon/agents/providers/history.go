@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/internal/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+// ErrNoSuchConversation is what a HistoryReader returns for a conversation that the agent has no file of.
+var ErrNoSuchConversation = errors.New("the agent has no such conversation on this computer")
 
 // HistoryReader is an optional interface implemented by providers that persist
 // full conversation transcripts on disk and can hydrate them into Kaji's timeline
@@ -36,7 +40,7 @@ func (c *ClaudeProvider) ReadSessionHistory(ctx context.Context, providerSession
 	root := filepath.Join(dir, "projects")
 	targetPath := findFileByName(root, providerSessionID+".jsonl")
 	if targetPath == "" {
-		return nil, nil
+		return nil, ErrNoSuchConversation
 	}
 	return parseClaudeJSONLFile(targetPath)
 }
@@ -500,7 +504,7 @@ func (c *CodexProvider) ReadSessionHistory(ctx context.Context, providerSessionI
 		return ok && (name == id || strings.HasSuffix(name, "-"+id))
 	})
 	if targetPath == "" {
-		return nil, nil
+		return nil, ErrNoSuchConversation
 	}
 	return parseCodexJSONLFile(targetPath)
 }
@@ -833,17 +837,15 @@ func (p *PiRPCProvider) ReadSessionHistory(ctx context.Context, providerSessionI
 	}
 	path := providerSessionID
 	if _, err := os.Stat(path); err != nil {
-		home, herr := os.UserHomeDir()
-		if herr != nil {
+		root := p.sessionRoot()
+		if root == "" {
 			return nil, nil
 		}
-		dirName := p.spec.SessionDirName
-		if dirName == "" {
-			dirName = ".pi"
-		}
-		path = findFileByName(filepath.Join(home, dirName), providerSessionID+".jsonl")
+		// Pi puts the time before the ID: 2026-12-31T10-00-00-000Z_<id>.jsonl.
+		name := providerSessionID + ".jsonl"
+		path = findFile(root, func(file string) bool { return file == name || strings.HasSuffix(file, "_"+name) })
 		if path == "" {
-			return nil, nil
+			return nil, ErrNoSuchConversation
 		}
 	}
 	return parsePiJSONLFile(path)

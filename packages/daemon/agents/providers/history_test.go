@@ -3,7 +3,9 @@
 package providers
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -120,4 +122,43 @@ func TestHistoryOfACompactedConversation(t *testing.T) {
 func describeItems(items []protocol.TimelineItem) string {
 	b, _ := json.Marshal(items)
 	return string(b)
+}
+
+// Pi names its files after the time and the ID, in a folder that can be set.
+func TestPiHistoryByID(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PI_CODING_AGENT_SESSION_DIR", "")
+	for _, root := range []string{"", filepath.Join(home, "elsewhere")} {
+		dir := cmp.Or(root, filepath.Join(home, ".pi", "agent", "sessions"))
+		id := "0199b2f4-" + filepath.Base(dir)
+		folder := filepath.Join(dir, "--work--")
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, "2026-12-31T10-00-00-000Z_"+id+".jsonl"), []byte(`{"type":"message","message":{"role":"user","content":"rename the helper"}}`+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PI_CODING_AGENT_SESSION_DIR", root)
+		p := NewPiRPCProvider(PiRPCProviderSpec{ID: "pi", Label: "Pi"}, protocol.ProviderUserConf{})
+		if items, err := p.ReadSessionHistory(t.Context(), id, home); err != nil || len(items) != 1 {
+			t.Errorf("in %q: %s, %v", root, describeItems(items), err)
+		}
+		if _, err := p.ReadSessionHistory(t.Context(), "nosuch", home); !errors.Is(err, ErrNoSuchConversation) {
+			t.Errorf("an unknown ID in %q: %v", root, err)
+		}
+	}
+}
+
+func TestHistoryOfAConversationThatThereIsNot(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for _, name := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME"} {
+		t.Setenv(name, filepath.Join(home, name))
+	}
+	for _, p := range []HistoryReader{NewClaudeProvider(protocol.ProviderUserConf{}), NewCodexProvider(protocol.ProviderUserConf{})} {
+		if _, err := p.ReadSessionHistory(t.Context(), "nosuch", home); !errors.Is(err, ErrNoSuchConversation) {
+			t.Errorf("%T: %v", p, err)
+		}
+	}
 }

@@ -3,6 +3,8 @@
 package session
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -24,6 +26,14 @@ func TestImportedSessionIsNotOfferedAgain(t *testing.T) {
 
 // EveryAPI's Claude Code goes on with the sessions that Claude Code lists.
 func TestSessionImportedIntoAnotherProviderIsNotOfferedAgain(t *testing.T) {
+	claude := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", claude)
+	if err := os.MkdirAll(filepath.Join(claude, "projects", "app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(claude, "projects", "app", "past-1.jsonl"), []byte(`{"type":"user","message":{"role":"user","content":"Fix the total"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	mgr, _ := newRetryManager(t, 0)
 	handle := &protocol.SessionPersistenceHandle{Provider: protocol.EveryAPIClaudeProviderID, ProviderSessionID: "past-1"}
 	if _, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: handle.Provider}, ResumeFrom: handle}); err != nil {

@@ -221,9 +221,13 @@ func TestProviderStartsNoTurnDuringARewind(t *testing.T) {
 type historyProvider struct {
 	recordingProvider
 	reading func()
+	err     error
 }
 
 func (p *historyProvider) ReadSessionHistory(context.Context, string, string) ([]protocol.TimelineItem, error) {
+	if p.err != nil {
+		return nil, p.err
+	}
 	p.reading()
 	return []protocol.TimelineItem{{Type: protocol.TimelineUserMessage, Text: "earlier"}}, nil
 }
@@ -247,5 +251,21 @@ func TestChangesWhileTheHistoryIsReadAreKept(t *testing.T) {
 	saved, _, err := st.GetSession(snap.ID)
 	if err != nil || snap.Title != "Renamed" || saved.Title != "Renamed" || saved.LastSequence == 0 {
 		t.Fatalf("title %q, stored %q at %d, %v", snap.Title, saved.Title, saved.LastSequence, err)
+	}
+}
+
+// An import of a conversation that the agent does not have used to leave an empty session, whose first message then failed.
+func TestImportNeedsAConversation(t *testing.T) {
+	mgr, _ := newRewindTestManager(t, &historyProvider{recordingProvider: recordingProvider{id: "alpha"}, err: providers.ErrNoSuchConversation})
+	_, err := mgr.Create(protocol.CreateSessionRequest{
+		Cwd:        t.TempDir(),
+		Config:     protocol.SessionConfig{Provider: "alpha"},
+		ResumeFrom: &protocol.SessionPersistenceHandle{Provider: "alpha", ProviderSessionID: "session-9"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "session-9") {
+		t.Errorf("import ended with %v", err)
+	}
+	if list := mgr.List("", true); len(list) != 0 {
+		t.Errorf("it left %d sessions", len(list))
 	}
 }

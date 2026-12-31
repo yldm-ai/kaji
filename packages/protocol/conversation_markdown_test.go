@@ -43,3 +43,14 @@ func TestConversationMarkdownShowsDamagedEntries(t *testing.T) {
 		t.Errorf("full:\n%s", got)
 	}
 }
+
+func TestConversationMarkdownNamesWhatWasAttached(t *testing.T) {
+	rows := []TimelineRow{
+		{Item: TimelineItem{Type: TimelineUserMessage, Text: "Look", Attachments: []SessionAttachment{{Type: "image", Name: "wide\nroom.png"}, {Type: "file", Path: "notes/plan.md"}}}},
+		{Item: TimelineItem{Type: TimelineUserMessage, Attachments: []SessionAttachment{{Type: "file", Name: "a.txt"}}}},
+	}
+	want := "# S (demo)\n\n## User\n\nLook\n\n> Attached: wide room.png\n\n> Attached: notes/plan.md\n\n## User\n\n> Attached: a.txt\n\n"
+	if got := ConversationMarkdown(SessionSnapshot{Title: "S", Provider: "demo"}, rows); got != want {
+		t.Errorf("got:\n%q\nwant:\n%q", got, want)
+	}
+}

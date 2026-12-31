@@ -123,6 +123,9 @@ func TestCLISessionOpsEndToEnd(t *testing.T) {
 	if out, err = runCLI(t, "--host", host, "session", "mode", sessionID, "plan"); err != nil || !strings.Contains(out, "plan") {
 		t.Fatalf("mode = %q %v", out, err)
 	}
+	if out, err = runCLI(t, "--host", host, "session", "mode", sessionID, "nosuch"); err == nil || !strings.Contains(err.Error(), "full-access") {
+		t.Fatalf("a mode that there is not = %q %v", out, err)
+	}
 	if out, err = runCLI(t, "--host", host, "-o", "json", "session", "reload", sessionID); err != nil || !strings.Contains(out, `"reloaded"`) {
 		t.Fatalf("reload = %q %v", out, err)
 	}

@@ -1363,6 +1363,9 @@ func NewLogsCmd() *cobra.Command {
 				cmdutil.PrintOutput(map[string]any{"sessionId": ag.ID, "items": items}, func() {
 					if len(items) == 0 {
 						fmt.Println("No activity to display.")
+						if normalizeTimelineFilter(filter) == "permissions" {
+							fmt.Printf("What people allowed and denied: kaji daemon access-log --session %s\n", ag.ID)
+						}
 						return
 					}
 					for _, it := range items {
@@ -1395,7 +1398,7 @@ func NewLogsCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVarP(&follow, "follow", "f", false, "Follow log output (streaming)")
 	cmd.Flags().StringVar(&tailFlag, "tail", "", "Show the last n entries")
-	cmd.Flags().StringVar(&filter, "filter", "", "Filter by type: tools, text, errors, permissions, or an item type")
+	cmd.Flags().StringVar(&filter, "filter", "", "Filter by type: tools, text, errors, permissions (what auto mode or a plugin decided), or an item type")
 	cmd.Flags().StringVar(&sinceFlag, "since", "", "Show entries since an RFC 3339 timestamp")
 	return cmd
 }
@@ -1910,7 +1913,7 @@ func newModeCmd() *cobra.Command {
 			if !list && (len(args) < 2 || strings.TrimSpace(args[1]) == "") {
 				return errors.New("mode argument required unless --list is specified")
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), cmdutil.RequestTimeout)
+			ctx, cancel := context.WithTimeout(context.Background(), cmdutil.ProviderCheckTimeout)
 			defer cancel()
 			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
 			if err != nil {
@@ -1941,6 +1944,13 @@ func newModeCmd() *cobra.Command {
 				return nil
 			}
 			mode := protocol.SessionModeNamed(strings.TrimSpace(args[1]))
+			p, err := cmdutil.FindProvider(ctx, cl, a.Provider)
+			if err != nil {
+				return err
+			}
+			if _, err := cmdutil.CheckProviderChoice(ctx, cl, p, cmdutil.ProviderChoice{Mode: mode, CurrentModel: a.Model, Dir: a.Cwd}); err != nil {
+				return err
+			}
 			saved, err := cl.UpdateSession(ctx, protocol.UpdateSessionRequest{SessionID: a.ID, Mode: mode})
 			if err != nil {
 				return err

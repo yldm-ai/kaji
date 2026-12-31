@@ -45,6 +45,17 @@ func TestErrorsDriveNoTerminal(t *testing.T) {
 	}
 }
 
+func TestARepeatedRequestIsRefusedInWords(t *testing.T) {
+	addr := startScriptedDaemon(t, "", map[string]any{
+		protocol.MsgFetchSessionReq:   protocol.SessionSnapshot{ID: "se-1", Status: protocol.SessionStatusIdle},
+		protocol.MsgSendSessionMsgReq: scriptedReply(func(json.RawMessage) (any, error) { return nil, errors.New("session_request_key_conflict") }),
+	})
+	got, code := cliErrors(t, false, "--host", addr, "send", "se-1", "b", "--message-id", "m-1", "--no-wait")
+	if code != 1 || strings.Contains(got, "conflict") || !strings.Contains(got, "was used before") {
+		t.Errorf("ended with %d and wrote %q", code, got)
+	}
+}
+
 // cliErrors runs the command in a process of its own and returns its exit status and what it wrote to its standard error, which is a terminal when asked for.
 func cliErrors(t *testing.T, terminal bool, args ...string) (string, int) {
 	t.Helper()
