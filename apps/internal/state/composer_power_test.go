@@ -360,3 +360,25 @@ func TestQueueMoveUsesStableIDs(t *testing.T) {
 		t.Fatal("changed the live snapshot")
 	}
 }
+
+// Sending and opening a new session happen in one step, and the session kept what was sent as its draft: back in it, Send sent the message once more.
+func TestASentMessageLeavesNoDraftBehind(t *testing.T) {
+	for name, send := range map[string]func(*AppState, string){"and a new session": (*AppState).SendPromptAndNew, "to a new session": (*AppState).SendPromptToNewSession} {
+		t.Run(name, func(t *testing.T) {
+			s, _, _ := newPromptTestState(t)
+			key := s.Chat.ActiveDraftKey()
+			s.ComposerDraft.Set("Ship it")
+			s.Scope.Batch(func() { send(s, "Ship it") })
+			if s.SelectedSessionID.GetUntracked() != "" {
+				t.Fatal("the session is still open")
+			}
+			if got := s.Chat.Draft(key).Text; got != "" {
+				t.Errorf("the session kept the draft %q", got)
+			}
+			s.SelectedSessionID.Set("se-1")
+			if got := s.ComposerDraft.GetUntracked(); got != "" {
+				t.Errorf("back in the session, the composer holds %q", got)
+			}
+		})
+	}
+}

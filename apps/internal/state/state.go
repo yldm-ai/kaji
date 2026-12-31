@@ -2992,15 +2992,20 @@ func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 		// Clear first: a client command may switch the composer to another session's draft.
 		draft := s.ComposerDraft.GetUntracked()
 		s.ComposerDraft.Set("")
+		kept := s.Chat.kept(key)
+		s.Chat.put(key, ComposerDraftEntry{Attachments: kept.Attachments})
 		if s.handleSlashCommand(text) {
 			return
 		}
+		s.Chat.put(key, kept)
 		s.ComposerDraft.Set(draft)
 	}
 
 	attachments := append([]protocol.SessionAttachment(nil), s.PendingAttachments.GetUntracked()...)
 	s.ComposerDraft.Set("")
 	s.PendingAttachments.Set(nil)
+	// The stored draft is cleared here too: where the send opens another composer, the effect that stores edits sees only that one.
+	s.Chat.put(key, ComposerDraftEntry{})
 	if a := s.sessionUntracked(s.SelectedSessionID.GetUntracked()); a != nil && a.Archived && how != sendToNew {
 		s.unarchive(s.ActiveHostID.GetUntracked(), a.ID, nil)
 	}
