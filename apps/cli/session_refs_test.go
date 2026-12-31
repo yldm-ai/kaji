@@ -20,6 +20,10 @@ func TestPermitRefusesAnUnclearRequest(t *testing.T) {
 		cliFails(t, addr, "permission ID", "permit", action, "se-1", "")
 		cliFails(t, addr, "--all", "permit", action, "se-1", "perm-a", "--all")
 	}
+	// The changed input of one tool must not become that of every other tool that waits.
+	cliFails(t, addr, "--input is for one request", "permit", "allow", "se-1", "--input", `{"command":"ls"}`)
+	cliFails(t, addr, "--input is for one request", "permit", "allow", "se-1", "--all", "--input", `{"command":"ls"}`)
+	runCLICapture(t, addr, "permit", "allow", "se-1", "perm-a", "--input", `{"command":"ls"}`)
 }
 
 // Every ID starts with nothing, so an empty argument must not name the only terminal.

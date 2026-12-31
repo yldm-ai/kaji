@@ -398,7 +398,8 @@ type permitResult struct {
 	Result    string `json:"result"`
 }
 
-func respondPermissions(sessionRef, reqID string, all bool, build func(last bool) protocol.PermissionResponseRequest, result string) error {
+// respondPermissions answers the pending requests that reqID and all choose. With one they have to be a single request.
+func respondPermissions(sessionRef, reqID string, all, one bool, build func(last bool) protocol.PermissionResponseRequest, result string) error {
 	return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 		a, err := cmdutil.ResolveSession(ctx, cl, sessionRef)
 		if err != nil {
@@ -410,6 +411,9 @@ func respondPermissions(sessionRef, reqID string, all bool, build func(last bool
 		targets, err := selectPermissions(a.PendingPermissions, reqID, all)
 		if err != nil {
 			return err
+		}
+		if one && len(targets) > 1 {
+			return fmt.Errorf("--input is for one request, but %d are pending; give the permission ID too (see \"kaji permit ls%s\")", len(targets), cmdutil.OnArg())
 		}
 		var results []permitResult
 		for i, p := range targets {
@@ -513,13 +517,13 @@ func NewPermitCmd() *cobra.Command {
 			if always {
 				answer.Decision, answer.Scope = protocol.PermissionAllowAlways, scope
 			}
-			return respondPermissions(args[0], reqID, allowAll, func(bool) protocol.PermissionResponseRequest {
+			return respondPermissions(args[0], reqID, allowAll, input != "", func(bool) protocol.PermissionResponseRequest {
 				return answer
 			}, "allowed")
 		},
 	}
 	allowCmd.Flags().BoolVar(&allowAll, "all", false, "Allow all pending permissions for this session")
-	allowCmd.Flags().StringVar(&input, "input", "", "Modified tool input parameters (JSON object)")
+	allowCmd.Flags().StringVar(&input, "input", "", "Modified tool input parameters (JSON object), for one request")
 	allowCmd.Flags().BoolVar(&always, "always", false, "Do not ask again for the rest of the session (see --scope)")
 	allowCmd.Flags().StringVar(&scope, "scope", protocol.PermissionScopeTool, "What --always covers: tool (whatever the tool runs) or command (what this shell command does, e.g. \"go test\")")
 
@@ -537,7 +541,7 @@ func NewPermitCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return respondPermissions(args[0], reqID, denyAll, func(last bool) protocol.PermissionResponseRequest {
+			return respondPermissions(args[0], reqID, denyAll, false, func(last bool) protocol.PermissionResponseRequest {
 				return protocol.PermissionResponseRequest{Decision: protocol.PermissionDeny, Message: message, Interrupt: interrupt && last}
 			}, "denied")
 		},
