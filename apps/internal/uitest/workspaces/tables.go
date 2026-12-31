@@ -4,7 +4,9 @@ package workspaces
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +19,20 @@ import (
 
 const tableOrders = "Order;Customer;Item;Quantity;Price;Note\n1041;Aoki;Oak desk;2;249,50;\n1042;Berger;Desk lamp;1;39,90;Leave at the door\n1043;Chen;\"Chair; grey\";4;119,00;\n1044;Diaz;Monitor arm;1;84,25;\"Call first, then come up to the third floor on the left\"\n"
 
+// wideReadings returns a small CSV file with one column for each of 10000 sensors.
+func wideReadings() string {
+	var names, values strings.Builder
+	for i := 1; i <= 10000; i++ {
+		if i > 1 {
+			names.WriteByte(',')
+			values.WriteByte(',')
+		}
+		fmt.Fprintf(&names, "sensor %d", i)
+		fmt.Fprintf(&values, "%d.%d", 18+i%7, i%10)
+	}
+	return names.String() + "\n" + values.String() + "\n"
+}
+
 // TableFiles opens CSV and TSV files as tables: the separator is found, a file that changes on disk shows its new rows, a search match selects its cell, and the text stays one press away.
 func TableFiles(t *testing.T) {
 	d := fixture.StartTestDaemon(t)
@@ -28,6 +44,7 @@ func TableFiles(t *testing.T) {
 	writeTreeFile(t, root, "orders.csv", tableOrders)
 	writeTreeFile(t, root, "cities.tsv", "City\tCountry\nOsaka\tJapan\nLyon\tFrance\n")
 	writeTreeFile(t, root, "empty.csv", "")
+	writeTreeFile(t, root, "readings.csv", wideReadings())
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	ws, err := fixture.DialTestDaemon(t, d).CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: root, Title: "Storefront"})
@@ -83,6 +100,13 @@ func TableFiles(t *testing.T) {
 	})
 	app.Settle()
 	app.Screenshot("table-file-match")
+
+	// A table with very many columns shows the first of them and says so.
+	app.Press("id:explorer-file-readings.csv")
+	app.WaitFor("id:editor-table-preview >> text:sensor 1", 10*time.Second)
+	app.WaitFor("id:editor-table-cut", 3*time.Second)
+	app.Settle()
+	app.Screenshot("table-file-wide")
 }
 
 // wantTableOnScreen fails unless the table takes up a good part of room and the cell with text is inside both. A cell can be in the tree of a table that has no room to show it.
