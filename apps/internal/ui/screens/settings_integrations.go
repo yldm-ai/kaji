@@ -1,6 +1,8 @@
 package screens
 
 import (
+	"cmp"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -19,14 +21,18 @@ func settingsIntegrations(cx *core.Scope, app *state.AppState) core.Node {
 		Children: []core.Node{
 			settingItem(cx, app, "integrations.github-issues", settingsGitHubAccounts(cx, app)),
 			settingItem(cx, app, "integrations.linear", motion.FormRow{
-				Title:      "Linear",
-				DetailFunc: func() string { return locales.IntegrationsLinearDetail(cx) },
-				Control:    motion.Action{TestID: "settings-linear-refresh", TextFunc: func() string { return locales.ExplorerRefresh(cx) }, LabelFunc: func() string { return locales.IntegrationsLinearRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshLinearIssues},
+				Title: "Linear",
+				DetailFunc: func() string {
+					return cmp.Or(app.IssueRead(state.TaskSourceLinear).Err, locales.IntegrationsLinearDetail(cx))
+				},
+				Control: motion.Action{TestID: "settings-linear-refresh", TextFunc: func() string { return locales.ExplorerRefresh(cx) }, LabelFunc: func() string { return locales.IntegrationsLinearRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, Busy: func() bool { return app.IssueRead(state.TaskSourceLinear).Reading }, OnPress: app.RefreshLinearIssues},
 			}),
 			settingItem(cx, app, "integrations.jira", motion.FormRow{
-				Title:      "Jira",
-				DetailFunc: func() string { return locales.IntegrationsJiraDetail(cx) },
-				Control:    motion.Action{TestID: "settings-jira-refresh", TextFunc: func() string { return locales.ExplorerRefresh(cx) }, LabelFunc: func() string { return locales.IntegrationsJiraRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshJiraIssues},
+				Title: "Jira",
+				DetailFunc: func() string {
+					return cmp.Or(app.IssueRead(state.TaskSourceJira).Err, locales.IntegrationsJiraDetail(cx))
+				},
+				Control: motion.Action{TestID: "settings-jira-refresh", TextFunc: func() string { return locales.ExplorerRefresh(cx) }, LabelFunc: func() string { return locales.IntegrationsJiraRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, Busy: func() bool { return app.IssueRead(state.TaskSourceJira).Reading }, OnPress: app.RefreshJiraIssues},
 			}),
 		},
 	}

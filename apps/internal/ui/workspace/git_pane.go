@@ -18,6 +18,18 @@ func PullLabel(cx *core.Scope, app *state.AppState) string {
 	return locales.GitPull(cx)
 }
 
+// NoIssuesText says why the task drawer lists nothing: what kept the issues of its source from being read, or that there are none (tracked).
+func NoIssuesText(cx *core.Scope, app *state.AppState) string {
+	source := app.TaskDrawer.Get()
+	switch err := app.IssueRead(source).Err; {
+	case err != "":
+		return err
+	case source == state.TaskSourceLinear, source == state.TaskSourceJira:
+		return locales.TaskBoardEmpty(cx)
+	}
+	return locales.GitIssuesEmpty(cx)
+}
+
 func NonEmptyIssueID(issue protocol.ForgeIssue) string {
 	if issue.Identifier != "" {
 		return issue.Identifier

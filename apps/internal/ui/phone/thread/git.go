@@ -756,7 +756,11 @@ func (g *phoneGit) tasks(cx *core.Scope) core.Node {
 		return locales.GitIssuesTitle(cx)
 	}, Children: []core.Node{
 		core.Show{When: func() bool { return len(issues()) == 0 }, Then: func(cx *core.Scope) core.Node {
-			return phone.Pad(0, phone.Label(reviewdata.Saying(cx, locales.GitIssuesEmpty), phone.TypeBody.Merge(core.Style{Padding: core.Symmetric(12, 0)}), g.colors.Muted, 0))
+			return core.Show{When: func() bool { return app.IssueRead(app.TaskDrawer.Get()).Reading }, Then: func(cx *core.Scope) core.Node {
+				return phone.Pad(0, core.View{TestID: "git-issues-reading", Style: core.Style{MinHeight: core.Pt(phone.Target), JustifyContent: core.JustifyCenter, AlignItems: core.AlignStart}, Children: []core.Node{ui.Spinner{Size: 18, LineWidth: 2, Tint: g.colors.Muted}}})
+			}, Else: func(cx *core.Scope) core.Node {
+				return phone.Pad(0, phone.Label(func() string { return workspace.NoIssuesText(cx, app) }, phone.TypeBody.Merge(core.Style{Padding: core.Symmetric(12, 0)}), g.colors.Muted, 0))
+			}}
 		}},
 		core.Each(issues, workspace.NonEmptyIssueID, func(cx *core.Scope, is func() protocol.ForgeIssue, _ func() int) core.Node {
 			id := workspace.NonEmptyIssueID(core.Untracked(cx, is))

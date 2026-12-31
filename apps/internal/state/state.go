@@ -585,6 +585,8 @@ type AppState struct {
 	ForgeIssues          *core.Signal[[]protocol.ForgeIssue]
 	LinearIssues         *core.Signal[[]protocol.ForgeIssue]
 	JiraIssues           *core.Signal[[]protocol.ForgeIssue]
+	issueReads           *core.Signal[map[string]IssueRead] // by the source of the task drawer
+	issueReadCount       int
 	BrowserDesignMode    *core.Signal[bool]
 	BrowserSelectedPicks *core.Signal[[]BrowserElementPick]
 
@@ -1005,6 +1007,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ForgeIssues:          core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
 		LinearIssues:         core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
 		JiraIssues:           core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
+		issueReads:           core.NewSignalFunc(cx, map[string]IssueRead(nil), nil),
 		TerminalDesk:         core.NewSignal(cx, (*TerminalDesk)(nil)),
 		TerminalClose:        core.NewSignal(cx, (*TerminalCloseRequest)(nil)),
 		TerminalTab:          core.NewSignal(cx, ""),
@@ -2654,9 +2657,7 @@ func (s *AppState) swapWorkspaceSession(prev, next string) {
 	if len(s.WorkspaceSecrets.GetUntracked()) > 0 {
 		s.WorkspaceSecrets.Set(nil)
 	}
-	if len(s.ForgeIssues.GetUntracked()) > 0 {
-		s.ForgeIssues.Set(nil)
-	}
+	s.forgetIssues(TaskSourceForge)
 	if len(s.WorkspaceFiles.GetUntracked()) > 0 {
 		s.WorkspaceFiles.Set(nil)
 	}
