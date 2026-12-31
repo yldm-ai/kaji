@@ -24,6 +24,7 @@ The owner copies the unsaved work to its own computer, checks the copy, and then
 - **Repositories in folders that Git ignores count too**, found by the same search as before the removal of a worktree (`NestedRepositories`). Each is a place of its own with its own bundle, so the checkout around it is not copied whole with its `node_modules`. The repository's own worktrees in such a folder are skipped, as they answer for themselves. When a folder cannot be searched, because it cannot be read or there are more than 250,000, nothing says what is missing and the copy fails.
 - **A repository is a Git bundle**: all branches, and below `refs/kaji/salvage` each worktree's commit, its uncommitted and untracked files, what is staged, and every stash, without what a remote has. Files that Git ignores are left out, as they never counted as unsaved work.
 - **What a bundle cannot hold is copied as whole folders**: LFS content, submodules, repositories inside a checkout, files that Git was told to skip, and folders that are no repository. If the folders do not have all of it either, because the object store lies elsewhere, packing fails.
+- **In a folder that all users share, only the files of the daemon's user count.** A session that ran in `/tmp` makes it a folder without a repository, and systemd and snap keep folders there that only root may read. They made every copy fail: on 2026-12-31 this kept two nodes, `83ffa5a7f574` and `7b6490f62cb1`, after nine attempts. A shared folder is one with the sticky bit that everybody may write to, and only what lies right in it is looked at. In every other folder something unreadable may be work, so it still fails the copy.
 - **A failure keeps the node.** The reason is in its detail, `cloud.step_failed` is sent once, and it is tried again after 30 minutes, then after 1, 2, 4 and at most 6 hours, since an attempt can move 8 GB. Another reason, a session that ran since and a restart of the owner's daemon start at 30 minutes again. A node whose daemon does not know the request yet fails in the same way until it is updated.
 - **Archives are at most 8 GB** and are in `cloud-salvage` in the daemon's home, readable by its user only. The path is in the log and in `cloud.salvaged` of the `cloud.destroyed` event. Nothing deletes them.
 
@@ -36,6 +37,8 @@ The owner copies the unsaved work to its own computer, checks the copy, and then
 - **A longer `staleCheck`**: one number. An update that takes longer, or a computer that sleeps, starts everything over again.
 
 - **Push to a branch of the remote**: the work would be where the team looks for it, with no file to care for. A push publishes what nobody has looked at, uncommitted files with secrets included, and in a public repository to everyone. It also does nothing for folders without a remote, or when the node may not push.
+- **Count nothing in `/tmp`, like the loose files of the home folder**: no copy would be needed at all. Sessions that start there put their results there, so it would lose work without a word.
+- **Skip whatever cannot be read, in every folder**: shorter, but the copy would lack work of a project without anybody noticing.
 - **Stop the machine instead of destroying it**: AWS and Google Cloud can, and nothing has to be copied. The disk of 100 GB goes on costing about 10 USD per month for each node, and the work stays out of reach until somebody starts it.
 - **Destroy after a longer time without a copy**: simple, and most leftovers are worthless. The daemon cannot tell which are not.
 - **Ask an agent on the node to commit and push**: it knows what the files are for. It costs tokens, can fail in many ways, and the machine runs on meanwhile.
@@ -53,4 +56,5 @@ The owner copies the unsaved work to its own computer, checks the copy, and then
 - `packages/daemon/repo/git/patches_test.go` covers what counts as the same patch, and `TestCloudActivity` a commit that was cherry-picked into main.
 - `TestCloudActivityCountsTurnsOnly` renames a session, runs an inspection and then a turn. `TestInspectionDoesNotKeepAnIdleNode` and `TestIdleNodeThatCannotBeDestroyedIsReported` cover the owner.
 - `TestIdleTimeSurvivesAGap` covers an owner that is away for ten minutes, with and without a turn meanwhile.
+- `TestCloudSalvageOfASharedFolder` packs a shared folder with an unreadable folder of another user, and checks that one of the user's own still fails.
 - No run has used a real cloud account.

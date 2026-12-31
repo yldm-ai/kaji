@@ -119,15 +119,42 @@ func (d *Daemon) stateOfPlaces(ctx context.Context, places []unsavedPlace) (stri
 	return hex.EncodeToString(sum.Sum(nil)), ctx.Err()
 }
 
+// ownedByOther reports whether a file belongs to another user than the daemon's. It is a variable for the tests, which cannot give files away.
+var ownedByOther = fileOwnedByOther
+
+// othersIn returns whether an entry right in folder is another user's. Only in a folder that all users share, such as /tmp, can there be any: the system and other services keep files there that no session made and the daemon may not read.
+func othersIn(folder string) func(fs.DirEntry) bool {
+	info, err := os.Stat(folder)
+	if err != nil || info.Mode()&fs.ModeSticky == 0 || info.Mode().Perm()&0o002 == 0 {
+		return func(fs.DirEntry) bool { return false }
+	}
+	return func(e fs.DirEntry) bool {
+		info, err := e.Info()
+		return err == nil && ownedByOther(info)
+	}
+}
+
+// skipEntry goes on with what comes after e in filepath.WalkDir.
+func skipEntry(e fs.DirEntry) error {
+	if e.IsDir() {
+		return filepath.SkipDir
+	}
+	return nil
+}
+
 // writeFolderState writes to w the names, sizes and times of the files that addSalvageFolder copies. In a repository it leaves out what Git keeps for itself, which looking at it can change.
 func writeFolderState(ctx context.Context, w io.Writer, folder, daemonHome string, repository bool) error {
 	daemonHome = realPath(daemonHome)
+	others := othersIn(folder)
 	return filepath.WalkDir(folder, func(path string, e fs.DirEntry, err error) error {
 		if err = errors.Join(err, ctx.Err()); err != nil {
 			return err
 		}
 		if e.IsDir() && (path == daemonHome || repository && e.Name() == ".git") {
 			return filepath.SkipDir
+		}
+		if filepath.Dir(path) == folder && others(e) {
+			return skipEntry(e)
 		}
 		info, err := e.Info()
 		if err != nil {
@@ -279,12 +306,16 @@ func addSalvageFile(tw *tar.Writer, path, name string) error {
 // addSalvageFolder copies a folder without following its links, and leaves out the daemon's own home, where the archive grows.
 func addSalvageFolder(ctx context.Context, tw *tar.Writer, folder, to, daemonHome string) error {
 	daemonHome = realPath(daemonHome)
+	others := othersIn(folder)
 	return filepath.WalkDir(folder, func(path string, e fs.DirEntry, err error) error {
 		if err = errors.Join(err, ctx.Err()); err != nil {
 			return err
 		}
 		if e.IsDir() && path == daemonHome {
 			return filepath.SkipDir
+		}
+		if filepath.Dir(path) == folder && others(e) {
+			return skipEntry(e)
 		}
 		rel, err := filepath.Rel(folder, path)
 		if err != nil {
