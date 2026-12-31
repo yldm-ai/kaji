@@ -75,7 +75,7 @@ func newControlLinkCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&name, "name", "", "Name of the device, as kaji daemon devices list shows it")
+	f.StringVar(&name, "name", "", "Name of the device, as kaji daemon devices shows it")
 	f.IntVar(&days, "days", protocol.DefaultControlLinkDays, fmt.Sprintf("Days until the link expires (max %d)", protocol.MaxControlLinkDays))
 	f.StringVar(&network, "via", "", "Network of the address in the link: tailscale, lan or public (default: the first of these there is)")
 	f.StringVar(&base, "url", "", "Address of a reverse proxy in front of the pages, instead of the daemon's own")

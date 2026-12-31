@@ -143,6 +143,15 @@ func configureSubcommandValidation(parent *cobra.Command) {
 			continue
 		}
 		if cmd.Runnable() {
+			// Cobra lets any argument through here, so the group would do its own thing for a mistyped subcommand.
+			if cmd.Args == nil && !strings.Contains(cmd.Use, " ") {
+				cmd.Args = func(cmd *cobra.Command, args []string) error {
+					if len(args) == 0 {
+						return nil
+					}
+					return rejectUnknownSubcommand(cmd, args)
+				}
+			}
 			continue
 		}
 		cmd.RunE = rejectUnknownSubcommand
