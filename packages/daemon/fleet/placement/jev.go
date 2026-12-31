@@ -21,6 +21,13 @@ const (
 	jevInstructions  = "Classify the task into one compute tier: light (tiny text/copy/wording edits, short questions, or single-file tweaks without builds or test runs), standard (typical coding tasks, bug fixes, feature work, refactoring, or normal unit tests), or heavy (full monorepo builds, cross-compilation, large or end-to-end test suites, benchmarks/load tests, emulators, or container/installer builds). Do not decide host, placement, budgets, caps, providers, or spending."
 )
 
+// jevCriteria tells Jev what each tier means by what the work does to the computer. Without them it took long or important work, such as reviewing or trying out many pull requests, for heavy.
+var jevCriteria = map[string]string{
+	string(TaskTierLight):    "Needs almost no CPU or memory: reading, answering a question, planning, reviewing or triaging, or editing text, configuration or a few lines without building or running tests.",
+	string(TaskTierStandard): "Ordinary development: writing or fixing code, and building and testing the parts that changed. Also anything whose size the task does not tell.",
+	string(TaskTierHeavy):    "Keeps many cores or much memory busy for long: building several apps or platforms, whole test suites, emulators or simulators, container images, benchmarks, rendering or compiling large projects.",
+}
+
 // Safe, closed-set fallback categories recorded when Jev does not provide an accepted tier.
 const (
 	JevFallbackNoCredential    = "no_credential"
@@ -63,9 +70,9 @@ type jevRequest struct {
 }
 
 type jevQuestion struct {
-	Type         string         `json:"type"`
-	Instructions string         `json:"instructions"`
-	Criteria     map[string]any `json:"criteria"`
+	Type         string            `json:"type"`
+	Instructions string            `json:"instructions"`
+	Criteria     map[string]string `json:"criteria"`
 }
 
 type jevResponse struct {
@@ -110,11 +117,7 @@ func (c JevClient) Decide(ctx context.Context, task string, fallback TaskTier) (
 			"tier": {
 				Type:         "choice",
 				Instructions: jevInstructions,
-				Criteria: map[string]any{
-					"light":    nil,
-					"standard": nil,
-					"heavy":    nil,
-				},
+				Criteria:     jevCriteria,
 			},
 		},
 	})
