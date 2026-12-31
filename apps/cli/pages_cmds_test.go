@@ -62,7 +62,11 @@ func TestPagesCommands(t *testing.T) {
 	addr := d.Addr()
 
 	cliFails(t, addr, "no pages server", "pages", "share", res.Session.ID, "--yes")
-	withStdin(t, "kjp_test\n", func() { runCLICapture(t, addr, "pages", "server", pages.URL) })
+	withStdin(t, "kjp_test\n", func() {
+		if done := cliJSON[map[string]string](t, addr, "pages", "server", pages.URL); done["action"] != "set" || done["id"] != pages.URL {
+			t.Errorf("setting the server printed %v", done)
+		}
+	})
 	if got := cliJSON[map[string]string](t, addr, "pages", "server"); got["server"] != pages.URL {
 		t.Errorf("server = %v", got)
 	}

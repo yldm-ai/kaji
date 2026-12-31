@@ -43,6 +43,10 @@ func TestCommandsFailWhenTheirWorkFailed(t *testing.T) {
 			protocol.MsgSwarmMessageReq: protocol.SwarmMessageResponse{Told: []string{"Fix the parser"}, Missed: []string{"Write docs: its work has just ended"}},
 		}, "Write docs: its work has just ended", []string{"swarm", "tell", "fg-1", "use tabs"}},
 		{"control sessions in a state that there is not", map[string]any{protocol.MsgControlSessionsReq: protocol.ControlSessionsResponse{}}, "waiting_input", []string{"control", "sessions", "--state", "waiting-input"}},
+		{"project suggestions of a provider that there is not", map[string]any{
+			protocol.MsgProvidersListReq:  []protocol.ProviderSnapshotEntry{{Provider: "claude"}},
+			protocol.MsgProjectSuggestReq: protocol.ProjectSuggestionsResponse{},
+		}, `unknown provider "cluade"`, []string{"project", "suggest", "--provider", "claude,cluade"}},
 		{"search for a file with a query", nil, "--file goes without a query", []string{"search", "auth", "--file", "a.go"}},
 		{"search for a file with an offset", nil, "--file goes without a query", []string{"search", "--file", "a.go", "--offset", "30"}},
 	} {

@@ -22,24 +22,24 @@ type runTarget struct {
 }
 
 // resolveRunTarget picks the calling session (subagent in its workspace) or, failing that, $KAJI_WORKSPACE_ID when it names an existing workspace.
-func resolveRunTarget(ctx context.Context, cl *client.Client) (runTarget, bool) {
+func resolveRunTarget(ctx context.Context, cl *client.Client) (target runTarget, found bool, err error) {
 	if caller := cmdutil.ResolveCallerSessionID(ctx, cl); caller != "" {
-		return runTarget{callerSessionID: caller}, true
+		return runTarget{callerSessionID: caller}, true, nil
 	}
 	wsID := strings.TrimSpace(os.Getenv("KAJI_WORKSPACE_ID"))
 	if wsID == "" || !cmdutil.AmbientTargetsDaemon() {
-		return runTarget{}, false
+		return runTarget{}, false, nil
 	}
 	list, err := cl.ListWorkspaces(ctx, false)
 	if err != nil {
-		return runTarget{}, false
+		return runTarget{}, false, fmt.Errorf("look up workspace %s, in which this command runs: %w", wsID, err)
 	}
 	for _, ws := range list {
 		if ws.ID == wsID {
-			return runTarget{workspaceID: wsID}, true
+			return runTarget{workspaceID: wsID}, true, nil
 		}
 	}
-	return runTarget{}, false
+	return runTarget{}, false, nil
 }
 
 // projectAgent is the agent set for the project of the workspace, else for the innermost one whose folder holds dir. It is empty when the project has none of its own.

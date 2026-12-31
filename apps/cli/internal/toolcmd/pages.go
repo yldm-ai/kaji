@@ -305,7 +305,15 @@ func newPagesServerCmd() *cobra.Command {
 				if errors.Is(err, &protocol.SharedPageError{Code: protocol.SharedPageErrInUse}) {
 					return fmt.Errorf("%w; stop them first, or add --forget", err)
 				}
-				return err
+				if err != nil {
+					return err
+				}
+				if remove {
+					cmdutil.PrintDone("removed", "", "Visuals are shared nowhere any more")
+				} else {
+					cmdutil.PrintDone("set", req.Address, "Visuals are shared on "+req.Address)
+				}
+				return nil
 			})
 		},
 	}

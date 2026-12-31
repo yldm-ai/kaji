@@ -231,7 +231,9 @@ func NewRunCmd() *cobra.Command {
 			var target runTarget
 			targeted := false
 			if o.workspace == "" && isolation == "" {
-				target, targeted = resolveRunTarget(rctx, cl.Client)
+				if target, targeted, err = resolveRunTarget(rctx, cl.Client); err != nil {
+					return err
+				}
 			}
 			if target.callerSessionID != "" && !cmd.Flags().Changed("provider") {
 				// The daemon gives a subagent its caller's provider and model.

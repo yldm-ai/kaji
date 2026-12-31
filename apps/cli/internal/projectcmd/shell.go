@@ -31,6 +31,14 @@ func addProjectShellCommands(project *cobra.Command) {
 				return err
 			}
 			defer cl.Close()
+			// The daemon leaves out a provider that it does not know.
+			for i, id := range providers {
+				p, err := cmdutil.FindProvider(ctx, cl, id)
+				if err != nil {
+					return err
+				}
+				providers[i] = p.Provider
+			}
 			resp, err := cl.ListProjectSuggestions(ctx, protocol.ProjectSuggestionsRequest{Providers: providers, Since: since, Limit: limit})
 			if err != nil {
 				return err
