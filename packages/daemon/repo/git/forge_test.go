@@ -348,7 +348,8 @@ func TestNoForgeWithoutRemote(t *testing.T) {
 	if info := svc.ForgeInfo(context.Background(), repo); info != nil {
 		t.Fatalf("forge = %+v", info)
 	}
-	if _, err := svc.ListPRs(context.Background(), repo, "", 0); !errors.Is(err, ErrNoForge) {
+	_, err := svc.ListPRs(context.Background(), repo, "", 0)
+	if refused, _ := errors.AsType[*protocol.CheckoutError](err); !errors.Is(err, ErrNoForge) || refused == nil || refused.Code != protocol.CheckoutErrNoForge {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -392,6 +393,9 @@ func TestGitHubCurrentChangeRequestReportsMissingCLI(t *testing.T) {
 	_, err = NewService().ChangeRequestChecks(context.Background(), repo, 0)
 	if err == nil || !strings.Contains(err.Error(), "gh CLI not found") {
 		t.Fatalf("err = %v, want gh CLI not found", err)
+	}
+	if refused, _ := errors.AsType[*protocol.CheckoutError](err); refused == nil || refused.Code != protocol.CheckoutErrForgeCLIMissing || refused.Forge != "github" {
+		t.Fatalf("the refusal is %+v", refused)
 	}
 }
 

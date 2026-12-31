@@ -219,7 +219,7 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 	if req.Cwd != "" {
 		// Starting the shell there would fail as if the shell were missing.
 		if info, err := os.Stat(req.Cwd); errors.Is(err, os.ErrNotExist) || err == nil && !info.IsDir() {
-			return protocol.TerminalInfo{}, fmt.Errorf("the folder %s does not exist", req.Cwd)
+			return protocol.TerminalInfo{}, &protocol.CheckoutError{Code: protocol.CheckoutErrFolderGone, Message: "the folder " + req.Cwd + " does not exist"}
 		}
 	}
 	rows := req.Rows

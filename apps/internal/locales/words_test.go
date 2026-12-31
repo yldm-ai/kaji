@@ -48,3 +48,11 @@ func TestTextsNameKajiItself(t *testing.T) {
 		}
 	}
 }
+
+// TestJapaneseSignsInAndOutWithTheSameWord looks at the two buttons of the Tailscale card.
+func TestJapaneseSignsInAndOutWithTheSameWord(t *testing.T) {
+	m := In("ja")
+	if in, out := m.TailnetSignIn(), m.TailnetSignOut(); !strings.Contains(in, "サインイン") || out != "サインアウト" {
+		t.Errorf("the card signs in with %q and out with %q", in, out)
+	}
+}

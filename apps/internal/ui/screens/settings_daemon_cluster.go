@@ -1,6 +1,8 @@
 package screens
 
 import (
+	"cmp"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -8,6 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -151,7 +154,11 @@ func clusterRolloutText(cx *core.Scope, r *protocol.DaemonRollout) string {
 	case protocol.RolloutRunning:
 		return locales.ClusterRolloutRunning(cx, r.From, r.To)
 	case protocol.RolloutWaiting:
-		return locales.ClusterRolloutWaiting(cx, r.To, r.Error)
+		reason := r.Error
+		if r.Busy != nil {
+			reason = cmp.Or(shellkit.DaemonBusyText(cx, *r.Busy), reason)
+		}
+		return locales.ClusterRolloutWaiting(cx, r.To, reason)
 	case protocol.RolloutFailed:
 		return locales.ClusterRolloutFailed(cx, r.To, r.Error)
 	}

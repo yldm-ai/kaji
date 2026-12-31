@@ -1905,7 +1905,7 @@ func (s *Service) CreatePR(ctx context.Context, cwd, title, body, base string, d
 	}
 	out := strings.TrimSpace(msg + "\n" + string(stdout))
 	if err != nil {
-		return nil, fmt.Errorf("gh pr create: %s", cmp.Or(out, err.Error()))
+		return nil, forgeCLIFailure(ctx, cwd, "gh", "pr create", cmp.Or(out, err.Error()))
 	}
 	if pr, err := s.lookupGitHubPR(ctx, cwd); err == nil && pr != nil {
 		return pr, nil

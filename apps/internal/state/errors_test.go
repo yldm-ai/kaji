@@ -322,3 +322,64 @@ func TestAComputerThatIsAwayIsToldInTheUsersLanguage(t *testing.T) {
 		}
 	}
 }
+
+// TestRefusalsOfTheDaemonAreToldInTheUsersLanguage goes by the code of a refusal, and keeps the daemon's words for one without a code or with a code of a later daemon.
+func TestRefusalsOfTheDaemonAreToldInTheUsersLanguage(t *testing.T) {
+	app, s, _ := startSurfaceApp(t)
+	checkout := func(code protocol.CheckoutErrorCode) *protocol.CheckoutError {
+		return &protocol.CheckoutError{Code: code, Message: "gh repo view: as the daemon has it", Forge: "github"}
+	}
+	limited, noAnswer := checkout(protocol.CheckoutErrForgeRateLimited), &protocol.ProviderError{Code: protocol.ProviderErrNoAnswer, Message: "structured generation failed for all providers: codex: overloaded", Detail: "codex: overloaded"}
+	at := time.Date(2026, 5, 4, 15, 20, 0, 0, time.Local)
+	limited.RetryAt = &at
+	enterprise, unknownForge, added := checkout(protocol.CheckoutErrForgeSignedOut), checkout(protocol.CheckoutErrForgeCLIMissing), checkout(protocol.CheckoutErrForgeSignedOut)
+	enterprise.Host = "github.acme.com"
+	unknownForge.Forge = "a forge of a later daemon"
+	added.Message, added.Wrapped = "the card is in the project, but without a status: "+added.Message, true
+	for _, lang := range []string{"ja", "zh-Hans"} {
+		app.SetEnvironment(core.Environment{Locale: lang, Idiom: core.IdiomDesktop})
+		app.Settle()
+		m := locales.In(lang)
+		for _, c := range []struct {
+			err  error
+			want string
+		}{
+			{checkout(protocol.CheckoutErrNotGitRepo), m.CheckoutNotGitRepo()},
+			{checkout(protocol.CheckoutErrFolderGone), m.CheckoutFolderGone()},
+			{checkout(protocol.CheckoutErrNoForge), m.CheckoutNoForge()},
+			{checkout(protocol.CheckoutErrForgeUnknownHost), m.CheckoutForgeUnknownHost("gh")},
+			{checkout(protocol.CheckoutErrForgeCLIMissing), m.CheckoutForgeCliMissing("gh")},
+			{checkout(protocol.CheckoutErrForgeSignedOut), m.CheckoutForgeSignedOut("gh", "gh auth login")},
+			{enterprise, m.CheckoutForgeSignedOut("gh", "gh auth login --hostname github.acme.com")},
+			{unknownForge, unknownForge.Message},
+			{limited, m.CheckoutForgeRateLimited("GitHub", "15:20")},
+			{checkout(protocol.CheckoutErrNothingToCommit), m.CheckoutNothingToCommit()},
+			{checkout(protocol.CheckoutErrNoRemote), m.ShipBlockNoRemote()},
+			{&protocol.ProviderError{Code: protocol.ProviderErrNoModel, Message: "structured generation failed"}, m.ProviderNoModel()},
+			{noAnswer, m.ProviderNoAnswer("codex: overloaded")},
+			{&protocol.ProviderError{Code: protocol.ProviderErrTimeout, Message: "timed out"}, m.ProviderTimeout()},
+			{&protocol.TailnetError{Code: protocol.TailnetErrDemo, Message: "a demo daemon does not join a Tailscale network"}, m.TailnetDemo()},
+			{&protocol.TailnetError{Code: protocol.TailnetErrElsewhere, Message: "manage Tailscale from the host computer"}, m.TailnetElsewhere()},
+			{checkout(protocol.CheckoutErrUnknown), "gh repo view: as the daemon has it"},
+			{checkout("SOMETHING_NEW"), "gh repo view: as the daemon has it"},
+			{errors.New("nothing to commit"), "nothing to commit"},
+			// What was done before the refusal is said nowhere else.
+			{added, added.Message},
+			{fmt.Errorf("the card is in the project, but without a status: %w", checkout(protocol.CheckoutErrForgeSignedOut)), added.Message},
+			{&protocol.ProviderError{Code: protocol.ProviderErrTimeout, Message: "the branch was pushed, but its text timed out", Wrapped: true}, "the branch was pushed, but its text timed out"},
+		} {
+			if got := s.UserError(c.err); got != c.want {
+				t.Errorf("%s: %#v reads %q, want %q", lang, c.err, got, c.want)
+			}
+		}
+		if got := SyncFailure(s.Scope, checkout(protocol.CheckoutErrNoForge), "gh repo view: no git remotes found"); got != m.CheckoutNoForge() {
+			t.Errorf("%s: a board says %q", lang, got)
+		}
+		if got := SyncFailure(s.Scope, nil, "gh repo view: no git remotes found"); got != "gh repo view: no git remotes found" {
+			t.Errorf("%s: a board of an older daemon says %q", lang, got)
+		}
+		if got := SyncFailure(s.Scope, added, added.Message); got != added.Message {
+			t.Errorf("%s: a board whose sync did a part says %q", lang, got)
+		}
+	}
+}

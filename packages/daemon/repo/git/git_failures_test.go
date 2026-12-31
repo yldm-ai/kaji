@@ -248,3 +248,22 @@ func TestCleanupDoesNotTrustAFailedStatus(t *testing.T) {
 		t.Fatalf("git status fails, and the cleanup reads %+v", st)
 	}
 }
+
+func TestCommitSaysWhatIsMissing(t *testing.T) {
+	repo := initMetadataRepo(t)
+	svc := NewService()
+	for name, c := range map[string]struct {
+		run  func() error
+		want protocol.CheckoutErrorCode
+	}{
+		"commit without changes": {func() error { return svc.Commit(t.Context(), repo, "feat: nothing") }, protocol.CheckoutErrNothingToCommit},
+		"message in a folder that is no repository": {func() error {
+			_, err := svc.BranchDiff(t.Context(), t.TempDir(), "main")
+			return err
+		}, protocol.CheckoutErrNotGitRepo},
+	} {
+		if refused, _ := errors.AsType[*protocol.CheckoutError](c.run()); refused == nil || refused.Code != c.want {
+			t.Errorf("%s: %+v, want %s", name, refused, c.want)
+		}
+	}
+}

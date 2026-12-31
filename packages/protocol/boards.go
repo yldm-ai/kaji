@@ -130,8 +130,9 @@ type BoardIssues struct {
 	More bool `json:"more,omitempty"`
 	// Skip holds the addresses of the issues whose cards were deleted, which do not come back.
 	Skip []string `json:"skip,omitempty"`
-	// Error is why the last sync failed.
-	Error string `json:"error,omitempty"`
+	// Error is why the last sync failed, and Cause the same as a typed refusal when it is one that a client can say in the user's language.
+	Error string         `json:"error,omitempty"`
+	Cause *CheckoutError `json:"cause,omitempty"`
 }
 
 // Follows reports whether an open issue belongs on the board.
@@ -155,8 +156,9 @@ type BoardProject struct {
 	Statuses map[WorkspaceBoardStatus]string `json:"statuses,omitempty"`
 	// Skip holds the items whose cards were deleted, which do not come back.
 	Skip []string `json:"skip,omitempty"`
-	// Error is why the last sync failed.
-	Error string `json:"error,omitempty"`
+	// Error is why the last sync failed, and Cause the same as a typed refusal when it is one that a client can say in the user's language.
+	Error string         `json:"error,omitempty"`
+	Cause *CheckoutError `json:"cause,omitempty"`
 }
 
 // Ref names the project as BoardProjectSetRequest takes it.

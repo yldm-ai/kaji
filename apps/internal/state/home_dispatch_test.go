@@ -2,12 +2,14 @@ package state
 
 import (
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -599,6 +601,38 @@ func TestARefusedArenaKeepsItsCode(t *testing.T) {
 	if got := h.DispatchError(r); got != "The connection was lost before the computer answered." {
 		t.Errorf("a task whose answer was lost says %q", got)
 	}
+}
+
+// TestWhatADaemonRefusesToCreateIsToldInTheUsersLanguage starts work in folders where a daemon cannot, with a key, as Home, the New workspace dialog and a pull request do.
+func TestWhatADaemonRefusesToCreateIsToldInTheUsersLanguage(t *testing.T) {
+	_, cl := startPairingDaemon(t)
+	app, s, _ := startSurfaceApp(t)
+	app.SetEnvironment(core.Environment{Locale: "ja", Idiom: core.IdiomDesktop})
+	app.Settle()
+	s.mu.Lock()
+	s.client, s.clientHostID = cl, s.ActiveHostID.GetUntracked()
+	s.mu.Unlock()
+	m, h, plain := locales.In("ja"), s.Home, t.TempDir()
+	r := HomeDispatch{Key: "plain", HostID: s.ActiveHostID.GetUntracked(), Path: plain, Text: "Fix the build", Provider: "demo", Worktree: true, Count: 1}
+	b := h.dispatches.GetUntracked().copy()
+	b.Records = append(b.Records, r)
+	h.save(b)
+	h.launch(r, true)
+	app.WaitUntil(20*time.Second, func() bool { return !h.Running(r.Key) })
+	b, i := h.lookup(r.Key)
+	if i < 0 {
+		t.Fatal("the task left the page")
+	}
+	if got := h.DispatchError(b.Records[i]); got != m.CheckoutNotGitRepo() {
+		t.Errorf("a task in a folder without a repository says %q (%s)", got, b.Records[i].Code)
+	}
+	s.CreateWorkspaceInPane(protocol.CreateWorkspaceRequest{Cwd: filepath.Join(plain, "gone")}, "", nil)
+	app.WaitFor("text:"+m.CheckoutFolderGone(), 20*time.Second)
+	s.Workspaces.Set([]protocol.Workspace{{ID: "plain", Cwd: plain}})
+	s.SelectedWorkspaceID.Set("plain")
+	app.Settle()
+	s.StartWorkspaceFromPR(protocol.PullRequestInfo{Number: 7, Title: "Rocket"})
+	app.WaitFor("text:"+m.CheckoutNotGitRepo(), 20*time.Second)
 }
 
 func TestPhoneSaysThatATaskDidNotStart(t *testing.T) {

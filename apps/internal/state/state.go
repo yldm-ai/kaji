@@ -3706,7 +3706,7 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 			s.dropPendingTerminalLaunch(key)
 			s.Scope.Post(func() {
 				s.finishWorkspaceCreation(key)
-				s.NotifyError(err.Error())
+				s.NotifyError(s.UserError(err))
 			})
 			return
 		}
@@ -4248,7 +4248,7 @@ func (s *AppState) createTerminal(profileID string, revealDock bool) {
 			switch {
 			case s.Client() != cl:
 			case err != nil:
-				s.NotifyError(err.Error())
+				s.NotifyError(s.UserError(err))
 			default:
 				// The desk gives it a tab.
 				s.activateTerminal(info)

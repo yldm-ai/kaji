@@ -108,7 +108,7 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 					loading.Set(false)
 					last.Set(commit)
 					if err != nil {
-						app.NotifyError(err.Error())
+						app.NotifyError(app.UserError(err))
 						return
 					}
 					files.Set(commitFiles(resp.Files))
@@ -215,7 +215,7 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 					return
 				}
 				if err != nil {
-					app.NotifyError(err.Error())
+					app.NotifyError(app.UserError(err))
 					return
 				}
 				// What the user wrote while the message was on its way stays.

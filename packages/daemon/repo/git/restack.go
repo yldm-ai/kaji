@@ -32,7 +32,7 @@ var ErrRestackNoCommits = errors.New("the branch has no commits beyond its base 
 func (s *Service) PrepareRestack(ctx context.Context, cwd, base string, now time.Time) (protocol.Restack, error) {
 	st, err := s.localStatus(ctx, cwd, base)
 	if !st.IsGitRepo {
-		return protocol.Restack{}, errors.New("the workspace is not a git repository")
+		return protocol.Restack{}, NewCheckoutError(protocol.CheckoutErrNotGitRepo, "the workspace is not a git repository")
 	}
 	if err != nil {
 		return protocol.Restack{}, err

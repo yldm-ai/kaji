@@ -415,13 +415,13 @@ func FleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 			},
 			boardSyncError(cx, "board-project-error", func() string {
 				if p := current().Project; p != nil && p.Error != "" {
-					return locales.BoardGithubProjectFailed(cx, p.Error)
+					return locales.BoardGithubProjectFailed(cx, state.SyncFailure(cx, p.Cause, p.Error))
 				}
 				return ""
 			}),
 			boardSyncError(cx, "board-issues-error", func() string {
 				if i := current().Issues; i != nil && i.Error != "" {
-					return locales.BoardIssuesFailed(cx, i.Error)
+					return locales.BoardIssuesFailed(cx, state.SyncFailure(cx, i.Cause, i.Error))
 				}
 				return ""
 			}),

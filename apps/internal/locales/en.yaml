@@ -89,6 +89,32 @@ requestNoAnswer:
   message: "The computer did not answer in time."
 hostBusy:
   message: "The computer is on, but Kaji on it does not answer in time. It may be short of CPU."
+checkoutNotGitRepo:
+  message: "This folder is not a Git repository."
+checkoutFolderGone:
+  message: "This folder does not exist."
+checkoutNoForge:
+  message: "This repository has no remote on GitHub, GitLab or another supported service."
+checkoutForgeUnknownHost:
+  message: "None of this repository's remotes is on a host that {cli} is signed in to."
+checkoutForgeCliMissing:
+  message: "{cli} is not installed on this host."
+checkoutForgeSignedOut:
+  message: "{cli} is not signed in on this host. Run {command} there."
+checkoutForgeRateLimited:
+  message: "{forge} takes no more requests until {time}."
+checkoutNothingToCommit:
+  message: "There are no changes to commit."
+providerNoModel:
+  message: "No model is ready to write this. Set one up under Settings > Providers."
+providerNoAnswer:
+  message: "No model could write this: {reason}"
+providerTimeout:
+  message: "The model took too long to write this."
+tailnetDemo:
+  message: "A demo does not join a Tailscale network."
+tailnetElsewhere:
+  message: "Tailscale is set up on the host itself."
 requestConnectionLost:
   message: "The connection was lost before the computer answered."
 hostPairedFromLink:

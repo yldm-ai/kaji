@@ -82,6 +82,32 @@ requestNoAnswer:
   message: "这台电脑没有及时回应。"
 hostBusy:
   message: "电脑开着，但上面的 Kaji 没有及时回应，可能是 CPU 不够用。"
+checkoutNotGitRepo:
+  message: "这个文件夹不是 Git 仓库。"
+checkoutFolderGone:
+  message: "这个文件夹不存在。"
+checkoutNoForge:
+  message: "这个仓库没有 GitHub、GitLab 等受支持平台上的远程仓库。"
+checkoutForgeUnknownHost:
+  message: "这个仓库的远程仓库都不在 {cli} 已登录的主机上。"
+checkoutForgeCliMissing:
+  message: "这台主机没有安装 {cli}。"
+checkoutForgeSignedOut:
+  message: "这台主机上的 {cli} 未登录，请在那里运行 {command}。"
+checkoutForgeRateLimited:
+  message: "{forge} 的请求次数已达上限，{time} 恢复。"
+checkoutNothingToCommit:
+  message: "没有可提交的改动。"
+providerNoModel:
+  message: "没有可用来生成内容的模型。请在“设置 > 提供商”中配置。"
+providerNoAnswer:
+  message: "没有模型能生成内容：{reason}"
+providerTimeout:
+  message: "模型生成内容超时。"
+tailnetDemo:
+  message: "演示环境不会加入 Tailscale 网络。"
+tailnetElsewhere:
+  message: "请在主机本身上设置 Tailscale。"
 requestConnectionLost:
   message: "电脑还没回应，连接就断开了。"
 hostPairedFromLink:

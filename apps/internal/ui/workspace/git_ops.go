@@ -188,7 +188,7 @@ func DescribeErr(cx *core.Scope, err error) string {
 			return locales.GitPullDiverged(cx)
 		}
 	}
-	return err.Error()
+	return cmp.Or(state.RefusalText(locales.For(cx), err), err.Error())
 }
 
 // run executes op in the selected workspace's checkout off the UI thread, then reports success or failure and refreshes the pane. A merge that stops on conflicts goes to the recovery card.

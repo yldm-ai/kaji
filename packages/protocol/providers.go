@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -281,15 +282,34 @@ const (
 	ProviderErrSignIn = providerErrPrefix + "sign_in"
 	// ProviderErrAccountFolder is a further account whose folder could not be made.
 	ProviderErrAccountFolder = providerErrPrefix + "account_folder"
+	// ProviderErrNoModel is a text that was to be generated while no model is ready to write it, ProviderErrNoAnswer one that every model failed to write (Detail says why each did), and ProviderErrTimeout one that took too long.
+	ProviderErrNoModel  = providerErrPrefix + "no_model"
+	ProviderErrNoAnswer = providerErrPrefix + "no_answer"
+	ProviderErrTimeout  = providerErrPrefix + "timeout"
 )
 
 // ProviderError says why a provider or an account of it was refused. Code names the reason and Message keeps the words of the agent or the system.
 type ProviderError struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// Detail is what the agents themselves gave as the reason, for a client that says the rest in its own words.
+	Detail string `json:"detail,omitempty"`
+	// Wrapped is that of CheckoutError.
+	Wrapped bool `json:"wrapped,omitempty"`
 }
 
 func (e *ProviderError) Error() string { return e.Message }
+
+// AsProviderError is AsCheckoutError for a ProviderError.
+func AsProviderError(err error) *ProviderError {
+	refused, ok := errors.AsType[*ProviderError](err)
+	if !ok || err.Error() == refused.Message {
+		return refused
+	}
+	whole := *refused
+	whole.Message, whole.Wrapped = err.Error(), true
+	return &whole
+}
 
 // IsProviderErrorCode reports whether code is one of a ProviderError.
 func IsProviderErrorCode(code string) bool { return strings.HasPrefix(code, providerErrPrefix) }

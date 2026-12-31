@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/workspace/scripts"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -74,5 +76,29 @@ func TestARehearsalThatIsCutOffIsMadeAgain(t *testing.T) {
 	}
 	if version, err := rehearse(t.Context(), t.TempDir(), build("echo 0.2.0.0")); err != nil || version != "0.2.0.0" {
 		t.Fatalf("a build that can: %q, %v", version, err)
+	}
+}
+
+type busyDaemon struct{ busy protocol.DaemonBusy }
+
+func (d busyDaemon) Drain(time.Duration) protocol.DaemonPrepareRestartResponse {
+	return protocol.DaemonPrepareRestartResponse{Busy: d.busy}
+}
+
+func (busyDaemon) HandedScripts() []scripts.Handed { return nil }
+
+// The counts let an app name the work in the user's language. The titles of the sessions stay out of the record, which is a file.
+func TestAWaitingRolloutCountsTheWorkInTheWay(t *testing.T) {
+	home := t.TempDir()
+	r := &Replacer{Home: home, ready: "/new", Target: devrelease.DaemonTarget{Binary: "/old", Version: "0.1.0.0"}, Daemon: busyDaemon{protocol.DaemonBusy{
+		Busy: true, RunningTurns: 2, Reasons: []string{"2 running session turns"}, Work: []protocol.DaemonBusyWork{{ID: "s1", Title: "Salaries"}},
+	}}}
+	var busy *BusyError
+	if err := r.Replace(t.Context(), protocol.DaemonUpdate, devrelease.DaemonTarget{Binary: "/new", Version: "0.2.0.0"}); !errors.As(err, &busy) {
+		t.Fatalf("a busy daemon: %v", err)
+	}
+	ro := LoadRecord(home).Rollout
+	if ro.State != protocol.RolloutWaiting || ro.Error != "busy: 2 running session turns" || ro.Busy == nil || ro.Busy.RunningTurns != 2 || len(ro.Busy.Work)+len(ro.Busy.Reasons) != 0 {
+		t.Fatalf("the record says %+v, %+v", ro, ro.Busy)
 	}
 }

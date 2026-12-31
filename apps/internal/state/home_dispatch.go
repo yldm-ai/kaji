@@ -35,7 +35,7 @@ type HomeDispatch struct {
 	// Failed is set once the daemon says that the creation failed in Stage and left nothing behind. A dispatch whose answer was lost has an Error without it: it may have started.
 	Failed bool
 	Error  string
-	// Code is the daemon's reason for refusing an arena, "" for every other Error. Error keeps the daemon's words, by which RepairSetting finds the page that helps.
+	// Code is the daemon's reason for refusing the task, "" for an Error that has none. Error keeps the daemon's words, by which RepairSetting finds the page that helps.
 	Code     protocol.CheckoutErrorCode
 	Failures []protocol.ArenaLaneFailure
 }
@@ -354,7 +354,11 @@ func (h *HomeState) DispatchError(r HomeDispatch) string {
 	if r.Error == "" {
 		return ""
 	}
-	return h.app.arenaError(&protocol.CheckoutError{Code: r.Code, Message: r.Error}, protocol.Workspace{})
+	refused := &protocol.CheckoutError{Code: r.Code, Message: r.Error}
+	if r.Count > 1 {
+		return h.app.arenaError(refused, protocol.Workspace{})
+	}
+	return h.app.UserError(refused)
 }
 
 func (r HomeDispatch) RepairTarget() string {
@@ -504,13 +508,13 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 			}
 			if err != nil {
 				b.Records[i].Error, b.Records[i].Code = err.Error(), ""
-				if refused, ok := errors.AsType[*protocol.CheckoutError](err); ok && r.Count > 1 {
+				if refused := protocol.AsCheckoutError(err); refused != nil && !refused.Wrapped {
 					b.Records[i].Code = refused.Code
 				}
 				h.save(b)
 				// On a phone the page the task was written on has closed, and only Activity lists what did not start.
 				if idiom := core.Untracked(s.Scope, s.Scope.Env().Idiom); idiom == core.IdiomPhone || idiom == core.IdiomTablet {
-					s.NotifyError(err.Error())
+					s.NotifyError(s.UserError(err))
 				}
 				return
 			}

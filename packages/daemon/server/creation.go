@@ -194,7 +194,7 @@ func (c *creationService) create(ctx context.Context, in creationInput, observer
 		}
 		if err := c.publish(identity, &rec, func(s *protocol.CreationSnapshot) {
 			s.Phase = phase
-			s.Error = ""
+			s.Error, s.Cause = "", nil
 			s.FailedStage = ""
 			s.OutcomeUnknown = false
 		}); err != nil {
@@ -316,7 +316,7 @@ func (c *creationService) run(ctx context.Context, identity string, rec *store.C
 		if unknown && c.journals != "" && c.stopped.Err() != nil {
 			// A daemon that stops closes its store meanwhile, and what it cannot look up counts as registered. An unknown outcome is final, so the receipt stays as it is, and the next daemon decides with the journal.
 			snap := rec.Snapshot
-			snap.Phase, snap.Error, snap.FailedStage, snap.OutcomeUnknown = protocol.CreationFailed, err.Error(), stage, true
+			snap.Phase, snap.Error, snap.Cause, snap.FailedStage, snap.OutcomeUnknown = protocol.CreationFailed, err.Error(), protocol.AsCheckoutError(err), stage, true
 			return snap
 		}
 	case protocol.CreationStageSession:
@@ -331,7 +331,7 @@ func (c *creationService) run(ctx context.Context, identity string, rec *store.C
 	}
 	saveErr := c.publish(identity, rec, func(s *protocol.CreationSnapshot) {
 		s.Phase = protocol.CreationFailed
-		s.Error = err.Error()
+		s.Error, s.Cause = err.Error(), protocol.AsCheckoutError(err)
 		s.FailedStage = stage
 		s.OutcomeUnknown = unknown
 	})
@@ -528,6 +528,14 @@ func (d *Daemon) sendClientEvent(client *wsClient, eventType string, data any) {
 	client.enqueue(websocket.MessageText, envBytes)
 }
 
+// creationFailure is why the creation of snap failed, typed when it was refused with a code.
+func creationFailure(snap protocol.CreationSnapshot) error {
+	if snap.Cause != nil {
+		return snap.Cause
+	}
+	return errors.New(cmp.Or(snap.Error, string(snap.Kind)+"_request_failed"))
+}
+
 // createWorkspaceKeyed runs workspace.create.request through the creation service: workspace, then the optional initial session, then its prompt.
 func (d *Daemon) createWorkspaceKeyed(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
 	return d.createGroupedWorkspace(ctx, client, req, req, "")
@@ -625,7 +633,7 @@ func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, r
 		return protocol.CreateWorkspaceResponse{}, err
 	}
 	if snap.Phase == protocol.CreationFailed {
-		return protocol.CreateWorkspaceResponse{Creation: &snap}, errors.New(snap.Error)
+		return protocol.CreateWorkspaceResponse{Creation: &snap}, creationFailure(snap)
 	}
 	resp := protocol.CreateWorkspaceResponse{Session: snap.Session, Creation: &snap}
 	if snap.Workspace != nil {
@@ -719,11 +727,7 @@ func (d *Daemon) createSessionKeyed(ctx context.Context, client *wsClient, req p
 		return protocol.SessionSnapshot{}, err
 	}
 	if snap.Phase == protocol.CreationFailed || snap.Session == nil {
-		msg := snap.Error
-		if msg == "" {
-			msg = "session_request_failed"
-		}
-		return protocol.SessionSnapshot{}, errors.New(msg)
+		return protocol.SessionSnapshot{}, creationFailure(snap)
 	}
 	return *snap.Session, nil
 }

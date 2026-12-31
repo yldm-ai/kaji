@@ -5,6 +5,7 @@ package metadata
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -324,9 +325,18 @@ func TestGenerateWithFallback(t *testing.T) {
 	if !strings.Contains(err.Error(), "offline: unavailable") || !strings.Contains(err.Error(), "model overloaded") {
 		t.Fatalf("error summary: %v", err)
 	}
+	var refused *protocol.ProviderError
+	if !errors.As(err, &refused) || refused.Code != protocol.ProviderErrNoAnswer || refused.Message != err.Error() || !strings.HasPrefix(refused.Detail, "offline: unavailable") {
+		t.Fatalf("the refusal is %+v", refused)
+	}
 
 	if _, err := GenerateWithFallback(context.Background(), src, "/repo", "prompt", commitMessageSchema, validateCommitMessage, nil, time.Minute); !IsGenerationFailure(err) {
 		t.Fatalf("empty candidate list must be a generation failure, got %v", err)
+	} else if !errors.As(err, &refused) || refused.Code != protocol.ProviderErrNoModel {
+		t.Fatalf("without a model the refusal is %+v", refused)
+	}
+	if !errors.As(fmt.Errorf("title: %w", &TimeoutError{}), &refused) || refused.Code != protocol.ProviderErrTimeout {
+		t.Fatalf("after a timeout the refusal is %+v", refused)
 	}
 }
 

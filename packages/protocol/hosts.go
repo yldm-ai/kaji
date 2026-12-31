@@ -282,6 +282,25 @@ type TailnetRequest struct {
 	ControlURL string `json:"controlUrl,omitempty"`
 }
 
+const (
+	tailnetErrPrefix = "tailnet_"
+	// TailnetErrElsewhere refuses a client that is not on the daemon's computer, whose user alone signs it in.
+	TailnetErrElsewhere = tailnetErrPrefix + "elsewhere"
+	// TailnetErrDemo is a demo daemon, which joins no network.
+	TailnetErrDemo = tailnetErrPrefix + "demo"
+)
+
+// TailnetError says why a daemon does not manage its Tailscale node.
+type TailnetError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *TailnetError) Error() string { return e.Message }
+
+// IsTailnetErrorCode reports whether code belongs to a TailnetError.
+func IsTailnetErrorCode(code string) bool { return strings.HasPrefix(code, tailnetErrPrefix) }
+
 // TailnetStatus is returned only to local administrative clients. AuthURL is a short-lived sign-in link.
 type TailnetStatus struct {
 	State      string `json:"state"`

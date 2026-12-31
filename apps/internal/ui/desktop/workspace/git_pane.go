@@ -195,7 +195,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 										ctx, cancel := context.WithTimeout(context.Background(), state.GitSwitchTimeout)
 										defer cancel()
 										if err := cl.SwitchBranch(ctx, ws.Cwd, branch, false); err != nil {
-											app.Scope.Post(func() { app.NotifyError(err.Error()) })
+											app.Scope.Post(func() { app.NotifyError(app.UserError(err)) })
 											return
 										}
 										app.Scope.Post(func() { app.NotifyInfo(branch) })
@@ -296,7 +296,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 							app.Scope.Post(func() {
 								creatingBranch.Set(false)
 								if err != nil {
-									app.NotifyError(err.Error())
+									app.NotifyError(app.UserError(err))
 									return
 								}
 								newBranchName.Set("")
@@ -605,7 +605,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																_, err := cl.CreatePR(ctx, ws.Cwd, title, body, ws.BaseBranch, draft, session)
 																app.Scope.Post(func() { creatingPR.Set(false) })
 																if err != nil {
-																	app.Scope.Post(func() { app.NotifyError(err.Error()) })
+																	app.Scope.Post(func() { app.NotifyError(app.UserError(err)) })
 																	return
 																}
 																app.Scope.Post(func() {
@@ -646,7 +646,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																app.Scope.Post(func() {
 																	generatingPR.Set(false)
 																	if err != nil {
-																		app.NotifyError(err.Error())
+																		app.NotifyError(app.UserError(err))
 																		return
 																	}
 																	// What was typed while the model wrote stays.

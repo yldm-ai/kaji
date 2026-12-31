@@ -31,13 +31,15 @@ const (
 
 // DaemonRollout is the last replacement of a daemon.
 type DaemonRollout struct {
-	Action     string     `json:"action"`
-	From       string     `json:"from"`
-	To         string     `json:"to"`
-	State      string     `json:"state"`
-	Error      string     `json:"error,omitempty"`
-	StartedAt  time.Time  `json:"startedAt"`
-	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+	Action string `json:"action"`
+	From   string `json:"from"`
+	To     string `json:"to"`
+	State  string `json:"state"`
+	Error  string `json:"error,omitempty"`
+	// Busy counts the work that a waiting rollout waits for, which Error names in English. It is nil when something else holds it up.
+	Busy       *DaemonBusy `json:"busy,omitempty"`
+	StartedAt  time.Time   `json:"startedAt"`
+	FinishedAt *time.Time  `json:"finishedAt,omitempty"`
 }
 
 // DaemonVersions says which version of the daemon runs and what can take its place.

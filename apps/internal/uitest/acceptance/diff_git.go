@@ -381,7 +381,7 @@ func AcceptDiffGit(t *testing.T) {
 
 	// 15. The open PR list, which says why it cannot be read: the remote of this repository is a folder.
 	app.Press("id:git-open-prs-btn")
-	app.WaitFor("id:git-open-prs-drawer >> text:/^no supported forge/", 5*time.Second)
+	app.WaitFor("id:git-open-prs-drawer >> text:This repository has no remote on GitHub, GitLab or another supported service.", 5*time.Second)
 	shot("17-git-open-prs")
 	app.Press("id:git-open-prs-btn")
 	app.WaitForGone("id:git-open-prs-drawer", 3*time.Second)

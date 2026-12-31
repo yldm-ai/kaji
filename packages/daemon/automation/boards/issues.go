@@ -292,9 +292,10 @@ func (d *Dispatcher) syncIssues(ctx context.Context, boardID string) (protocol.B
 		return cur, errors.Join(err, syncErr)
 	}
 	next := *cur.Issues
-	next.Error = ""
+	next.Error, next.Cause = "", nil
 	if syncErr != nil {
 		next.Error = syncErr.Error()
+		next.Cause = protocol.AsCheckoutError(syncErr)
 	} else if next.Label == b.Issues.Label {
 		next.Since = read.Next
 		if next.Reread {

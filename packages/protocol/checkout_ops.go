@@ -1,6 +1,9 @@
 package protocol
 
-import "time"
+import (
+	"errors"
+	"time"
+)
 
 // Checkout operations ported from Paseo's checkout session: merge to/from base, branch rename and validation, commit diffs, live diff subscriptions, PR auto-merge, CI check details, PR review timeline, and the workspace base branch.
 const (
@@ -82,6 +85,18 @@ const (
 	CheckoutErrUnknownProvider CheckoutErrorCode = "UNKNOWN_PROVIDER"
 	// CheckoutErrInvalidRequest is an arena that lacks something or asks for what cannot be. The clients ask before for what a person can leave out, so that only the message says what it is.
 	CheckoutErrInvalidRequest CheckoutErrorCode = "INVALID_REQUEST"
+
+	// CheckoutErrNoForge is a repository without a remote on a service whose issues and pull requests Kaji knows.
+	CheckoutErrNoForge CheckoutErrorCode = "NO_FORGE"
+	// CheckoutErrForgeUnknownHost is a repository whose remotes are all on hosts that the command line of the forge does not know.
+	CheckoutErrForgeUnknownHost CheckoutErrorCode = "FORGE_UNKNOWN_HOST"
+	// CheckoutErrForgeCLIMissing and CheckoutErrForgeSignedOut are about the command line of CheckoutError.Forge on the daemon's computer.
+	CheckoutErrForgeCLIMissing CheckoutErrorCode = "FORGE_CLI_MISSING"
+	CheckoutErrForgeSignedOut  CheckoutErrorCode = "FORGE_SIGNED_OUT"
+	// CheckoutErrForgeRateLimited is a forge that answers no more requests until CheckoutError.RetryAt.
+	CheckoutErrForgeRateLimited CheckoutErrorCode = "FORGE_RATE_LIMITED"
+	// CheckoutErrNothingToCommit is a commit, or a message for one, without changes.
+	CheckoutErrNothingToCommit CheckoutErrorCode = "NOTHING_TO_COMMIT"
 )
 
 // GitOperation names a history operation git pauses on conflicts, detected from MERGE_HEAD, the rebase state directories and CHERRY_PICK_HEAD.
@@ -107,9 +122,28 @@ type CheckoutError struct {
 	// Output is the tail of git's output (hook output included) for COMMIT_HOOK_FAILED and PUSH_REJECTED, cut like a CI log tail.
 	Output          string `json:"output,omitempty"`
 	OutputTruncated bool   `json:"outputTruncated,omitempty"`
+	// Forge is the ID of the forge (LookupForgeDefinition) that a FORGE_ code is about.
+	Forge string `json:"forge,omitempty"`
+	// Host is the server of the forge that a FORGE_SIGNED_OUT command line has no account for, "" when the daemon cannot tell. SignInCommandFor takes it.
+	Host string `json:"host,omitempty"`
+	// RetryAt is when a FORGE_RATE_LIMITED forge answers again.
+	RetryAt *time.Time `json:"retryAt,omitempty"`
+	// Wrapped says that Message tells more than Code does, such as what was done before the refusal. A client shows Message then instead of words of its own for Code.
+	Wrapped bool `json:"wrapped,omitempty"`
 }
 
 func (e *CheckoutError) Error() string { return e.Message }
+
+// AsCheckoutError returns the refusal in err with the whole text of err, nil when there is none.
+func AsCheckoutError(err error) *CheckoutError {
+	refused, ok := errors.AsType[*CheckoutError](err)
+	if !ok || err.Error() == refused.Message {
+		return refused
+	}
+	whole := *refused
+	whole.Message, whole.Wrapped = err.Error(), true
+	return &whole
+}
 
 // CheckoutOpResponse is the shared reply of checkout mutations that may fail with a typed error.
 type CheckoutOpResponse struct {

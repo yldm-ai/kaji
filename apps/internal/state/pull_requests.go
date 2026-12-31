@@ -823,7 +823,7 @@ func (p *PullsState) act(it PullRequest, op func(context.Context, *client.Client
 				p.Acting.Set("")
 			}
 			if err != nil {
-				p.app.NotifyError(err.Error())
+				p.app.NotifyError(p.app.UserError(err))
 				if same && p.Selected.GetUntracked() == key {
 					p.Reload() // it may have moved on, which is why it was refused
 				}
