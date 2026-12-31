@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -238,6 +239,21 @@ func TestMuseProviderListSessions(t *testing.T) {
 	}
 	if len(list) != 1 || list[0].ProviderSessionID != "muse-s1" || list[0].Title != "Fix tests" || list[0].Cwd != "/work/demo" {
 		t.Fatalf("sessions = %+v", list)
+	}
+}
+
+func TestMuseListsSessionsInTheEnvironmentOfTheProvider(t *testing.T) {
+	seen := filepath.Join(t.TempDir(), "seen")
+	bin := filepath.Join(t.TempDir(), "muse")
+	if err := writeProgram(bin, "#!/bin/sh\necho \"$MUSE_TEST_DATA\" >"+seen+"\nexec "+writeHelperWrapper(t, "muse")+" \"$@\"\n"); err != nil {
+		t.Fatal(err)
+	}
+	p := NewMuseProvider(protocol.ProviderUserConf{BinaryPath: bin, Env: map[string]string{"MUSE_TEST_DATA": "/work/data"}})
+	if list, err := p.ListProviderSessions(t.Context(), "/work/demo"); err != nil || len(list) != 1 {
+		t.Fatalf("sessions = %+v, %v", list, err)
+	}
+	if got, _ := os.ReadFile(seen); string(got) != "/work/data\n" {
+		t.Fatalf("Muse listed its sessions with %q, want the environment of the provider", got)
 	}
 }
 

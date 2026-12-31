@@ -1397,7 +1397,7 @@ func (p *MuseProvider) ListProviderSessions(ctx context.Context, cwd string) ([]
 	if !ok {
 		return nil, nil
 	}
-	conn, err := msp.Start(msp.Options{Binary: bin, Timeout: 5 * time.Second, Prepare: addBinaryDirs})
+	conn, err := msp.Start(msp.Options{Binary: bin, Timeout: 5 * time.Second, Prepare: LaunchOverride{Env: p.conf.Env}.apply})
 	if err != nil {
 		return nil, err
 	}

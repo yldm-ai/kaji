@@ -819,8 +819,15 @@ func (p *PiRPCProvider) sessionRoot() string {
 	if p.sessionDir != "" {
 		return expandHome(p.sessionDir)
 	}
-	if envDir := os.Getenv("PI_CODING_AGENT_SESSION_DIR"); envDir != "" && p.spec.ID == "pi" {
-		return envDir
+	if p.spec.ID == "pi" {
+		// Pi's own order: a folder for the sessions, else the one in its data folder. A session that runs has the environment of the provider on top of the daemon's.
+		set := func(name string) string { return expandHome(cmp.Or(p.conf.Env[name], os.Getenv(name))) }
+		if dir := set("PI_CODING_AGENT_SESSION_DIR"); dir != "" {
+			return dir
+		}
+		if dir := set("PI_CODING_AGENT_DIR"); dir != "" {
+			return filepath.Join(dir, "sessions")
+		}
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {

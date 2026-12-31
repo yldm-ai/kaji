@@ -303,9 +303,9 @@ func (o *OpenCodeProvider) Compact(ctx context.Context, req CompactRequest, sink
 	return o.RunTurn(ctx, turn, sink)
 }
 
-// openSession starts an ACP process outside a turn and initializes it.
+// openSession starts an ACP process outside a turn and initializes it. It has the environment of the provider, which can name the folder that OpenCode keeps its sessions in.
 func (o *OpenCodeProvider) openSession(ctx context.Context, cwd string, onNotify func(string, json.RawMessage)) (*stdioRPC, error) {
-	launch, err := o.prepare(ctx, LaunchOverride{})
+	launch, err := o.prepare(ctx, LaunchOverride{Env: o.conf.Env})
 	if err != nil {
 		return nil, err
 	}
