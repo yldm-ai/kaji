@@ -23,9 +23,7 @@ func DialContext(ctx context.Context, t Target) (net.Conn, error) {
 	if err != nil {
 		return nil, errors.New("ssh client not found on PATH")
 	}
-	cmd := exec.Command(bin, args...)
-	stderr := &limitedBuffer{}
-	cmd.Stderr = stderr
+	cmd := &sshCommand{Cmd: exec.Command(bin, args...)}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -42,7 +40,7 @@ func DialContext(ctx context.Context, t Target) (net.Conn, error) {
 		return nil, err
 	}
 	_ = pw.Close()
-	c := &stdioConn{cmd: cmd, w: stdin, r: pr, stderr: stderr, done: make(chan struct{})}
+	c := &stdioConn{cmd: cmd, w: stdin, r: pr, done: make(chan struct{})}
 	go func() {
 		_ = cmd.Wait()
 		close(c.done)
@@ -58,20 +56,19 @@ func DialContext(ctx context.Context, t Target) (net.Conn, error) {
 
 // stdioConn is a net.Conn over an ssh process's stdin and stdout; deadlines are not supported and are ignored.
 type stdioConn struct {
-	cmd    *exec.Cmd
-	w      io.WriteCloser
-	r      io.ReadCloser
-	stderr *limitedBuffer
-	done   chan struct{}
-	once   sync.Once
+	cmd  *sshCommand
+	w    io.WriteCloser
+	r    io.ReadCloser
+	done chan struct{}
+	once sync.Once
 }
 
 func (c *stdioConn) Read(p []byte) (int, error) {
 	n, err := c.r.Read(p)
 	if err == io.EOF && n == 0 {
 		<-c.done
-		if code, ok := ClassifySSHFailure(c.stderr.String()); ok {
-			return 0, &BootstrapError{Code: code, Detail: lastLine(c.stderr.String())}
+		if code, ok := ClassifySSHFailure(c.cmd.stderr.String()); ok {
+			return 0, &BootstrapError{Code: code, Detail: lastLine(c.cmd.stderr.String())}
 		}
 	}
 	return n, err
