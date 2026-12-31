@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -82,12 +83,36 @@ type Fleet struct {
 	pull map[string]bool
 	// tried is when the addresses of a host were last tried; a zero time means that this is going on.
 	tried map[string]time.Time
+
+	failMu sync.Mutex
+	// failed is why the last exchange with a host failed, by its ID, so that the log says it once.
+	failed map[string]failure
+}
+
+// failure is a reason over one connection.
+type failure struct {
+	cli *client.Client
+	why string
+}
+
+// noteFailure keeps how the exchange with a host over cli ended and reports whether that is news: a failure that this connection did not have before. What stands in the way of an exchange often does so for as long as the link lasts.
+func (f *Fleet) noteFailure(hostID string, cli *client.Client, err error) bool {
+	f.failMu.Lock()
+	defer f.failMu.Unlock()
+	if err == nil {
+		delete(f.failed, hostID)
+		return false
+	}
+	now := failure{cli, err.Error()}
+	news := f.failed[hostID] != now
+	f.failed[hostID] = now
+	return news
 }
 
 // NewFleet creates a Fleet, which does nothing before Start.
 func NewFleet(cfg FleetConfig) *Fleet {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Fleet{cfg: cfg, ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), pull: map[string]bool{}, tried: map[string]time.Time{}}
+	return &Fleet{cfg: cfg, ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), pull: map[string]bool{}, tried: map[string]time.Time{}, failed: map[string]failure{}}
 }
 
 // ownedByOneDaemon reports whether h is a cloud node. Only the daemon that pays for it has its key and ends it.
@@ -282,6 +307,13 @@ func (f *Fleet) round(heard map[string]told, all bool, pull map[string]bool) map
 			mu.Unlock()
 			continue
 		}
+		// A computer that did not give this one the right would refuse, and log that, at every round. The link wakes the fleet when its rights change.
+		if access := o.cli.ServerInfo().Access; access != nil && !access.Allows(protocol.PermTunnelManage) {
+			if err := fmt.Errorf("that computer did not give this one the right %s", protocol.PermTunnelManage); f.noteFailure(o.host.ID, o.cli, err) {
+				f.cfg.Logger.Warn("exchange the fleet", "host", o.host.Name, "error", err)
+			}
+			continue
+		}
 		wg.Go(func() {
 			ctx, cancel := context.WithTimeout(f.ctx, fleetCallTimeout)
 			defer cancel()
@@ -301,11 +333,12 @@ func (f *Fleet) round(heard map[string]told, all bool, pull map[string]bool) map
 			}
 			if err != nil {
 				// The next tick tries again.
-				if f.ctx.Err() == nil {
+				if f.ctx.Err() == nil && f.noteFailure(o.host.ID, o.cli, err) {
 					f.cfg.Logger.Warn("exchange the fleet", "host", o.host.Name, "error", err)
 				}
 				return
 			}
+			f.noteFailure(o.host.ID, o.cli, nil)
 			mu.Lock()
 			next[o.host.ID] = now
 			added = added || !o.host.FromFleet

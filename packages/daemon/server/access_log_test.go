@@ -132,8 +132,21 @@ func TestAccessLogSaysWhoApprovedAndStopped(t *testing.T) {
 	if err := owner.RevokePrincipal(ctx, device); err != nil {
 		t.Fatal(err)
 	}
+	unused, err := owner.CreateInvitation(ctx, protocol.CreateInvitationRequest{Preset: protocol.PresetOperator, Label: "Demo phone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.RevokeInvitation(ctx, unused.Invitation.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.RevokeInvitation(ctx, unused.Invitation.ID); err == nil {
+		t.Fatal("an invitation was revoked twice")
+	}
 	var access []protocol.AccessAction
 	for _, e := range slices.Backward(entries(protocol.AccessLogRequest{})) {
+		if e.Action == protocol.AccessInvitationRevoked && (e.Target != unused.Invitation.ID || e.By.PrincipalID != protocol.OwnerPrincipalID) {
+			t.Errorf("a revoked invitation: %+v", e)
+		}
 		if strings.HasPrefix(string(e.Action), "access.") {
 			access = append(access, e.Action)
 			if !strings.Contains(e.Subject, "Demo phone: operator") {
@@ -144,7 +157,7 @@ func TestAccessLogSaysWhoApprovedAndStopped(t *testing.T) {
 			}
 		}
 	}
-	if want := []protocol.AccessAction{protocol.AccessInvited, protocol.AccessPaired, protocol.AccessRevoked}; !slices.Equal(access, want) {
+	if want := []protocol.AccessAction{protocol.AccessInvited, protocol.AccessPaired, protocol.AccessRevoked, protocol.AccessInvited, protocol.AccessInvitationRevoked}; !slices.Equal(access, want) {
 		t.Fatalf("access entries %v, want %v", access, want)
 	}
 	if list := entries(protocol.AccessLogRequest{PrincipalID: device}); len(list) != 2 {

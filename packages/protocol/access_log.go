@@ -33,6 +33,8 @@ const (
 	AccessPaired          AccessAction = "access.paired"
 	AccessChanged         AccessAction = "access.changed"
 	AccessRevoked         AccessAction = "access.revoked"
+	// AccessInvitationRevoked takes back an invitation that nobody used.
+	AccessInvitationRevoked AccessAction = "access.invitation_revoked"
 )
 
 // PermissionAction is the action of a decision about a permission request.
