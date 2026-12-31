@@ -141,6 +141,7 @@ func settingsRepositorySkills(cx *core.Scope, app *state.AppState) core.Node {
 						core.View{
 							Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 							Children: []core.Node{motion.Input{
+								NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone,
 								TestID:          "skill-repository-input",
 								Value:           source.Get,
 								OnChange:        source.Set,

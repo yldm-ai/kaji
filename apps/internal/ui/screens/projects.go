@@ -303,7 +303,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 																					Control: core.View{
 																						StyleFunc: fieldWidth(cx, 260),
 																						Children: []core.Node{
-																							motion.Input{TestID: "projects-setup", Value: setupDraft.Get, OnChange: setupDraft.Set, PlaceholderFunc: func() string { return locales.ProjectsWorktreeSetupPlaceholder(cx) }, LabelFunc: func() string { return locales.ProjectsWorktreeSetup(cx) }},
+																							motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, TestID: "projects-setup", Value: setupDraft.Get, OnChange: setupDraft.Set, PlaceholderFunc: func() string { return locales.ProjectsWorktreeSetupPlaceholder(cx) }, LabelFunc: func() string { return locales.ProjectsWorktreeSetup(cx) }},
 																							setupSuggestion(cx, app, selectedProj.Get, setupDraft),
 																						},
 																					},
@@ -313,7 +313,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 																					Control: core.View{
 																						StyleFunc: fieldWidth(cx, 260),
 																						Children: []core.Node{
-																							motion.Input{TestID: "projects-shared-paths", Value: sharedDraft.Get, OnChange: sharedDraft.Set, Placeholder: "node_modules, .venv", LabelFunc: func() string { return locales.ProjectsSharedPaths(cx) }},
+																							motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, TestID: "projects-shared-paths", Value: sharedDraft.Get, OnChange: sharedDraft.Set, Placeholder: "node_modules, .venv", LabelFunc: func() string { return locales.ProjectsSharedPaths(cx) }},
 																						},
 																					},
 																				},
@@ -357,7 +357,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 																							Control: core.View{
 																								StyleFunc: fieldWidth(cx, 260),
 																								Children: []core.Node{
-																									motion.Input{TestID: "projects-ship-prompt", Value: shipPromptDraft.Get, OnChange: shipPromptDraft.Set, Placeholder: "ship-staging", LabelFunc: func() string { return locales.ProjectsShipPrompt(cx) }},
+																									motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, TestID: "projects-ship-prompt", Value: shipPromptDraft.Get, OnChange: shipPromptDraft.Set, Placeholder: "ship-staging", LabelFunc: func() string { return locales.ProjectsShipPrompt(cx) }},
 																								},
 																							},
 																						}

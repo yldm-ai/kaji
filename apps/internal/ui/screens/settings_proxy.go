@@ -27,6 +27,7 @@ func proxySection(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		}
 		return motion.Input{
+			NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone,
 			TestID:          id,
 			Value:           text.Get,
 			OnChange:        text.Set,

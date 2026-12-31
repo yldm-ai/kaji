@@ -1115,13 +1115,13 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 								core.View{
 									Style: core.Style{FlexGrow: 1},
 									Children: []core.Node{
-										motion.Input{Value: syncSrc.Get, OnChange: syncSrc.Set, PlaceholderFunc: func() string { return locales.DirSyncLocalPlaceholder(cx) }, LabelFunc: func() string { return locales.DirSyncLocalPlaceholder(cx) }},
+										motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, Value: syncSrc.Get, OnChange: syncSrc.Set, PlaceholderFunc: func() string { return locales.DirSyncLocalPlaceholder(cx) }, LabelFunc: func() string { return locales.DirSyncLocalPlaceholder(cx) }},
 									},
 								},
 								core.View{
 									Style: core.Style{FlexGrow: 1},
 									Children: []core.Node{
-										motion.Input{Value: syncDst.Get, OnChange: syncDst.Set, PlaceholderFunc: func() string { return locales.DirSyncRemotePlaceholder(cx) }, LabelFunc: func() string { return locales.DirSyncRemotePlaceholder(cx) }},
+										motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, Value: syncDst.Get, OnChange: syncDst.Set, PlaceholderFunc: func() string { return locales.DirSyncRemotePlaceholder(cx) }, LabelFunc: func() string { return locales.DirSyncRemotePlaceholder(cx) }},
 									},
 								},
 							},
@@ -1132,7 +1132,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 								core.View{
 									Style: core.Style{FlexGrow: 1},
 									Children: []core.Node{
-										motion.Input{Value: syncHost.Get, OnChange: syncHost.Set, PlaceholderFunc: func() string { return locales.DirSyncHostPlaceholder(cx) }, LabelFunc: func() string { return locales.DirSyncHostPlaceholder(cx) }},
+										motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, Value: syncHost.Get, OnChange: syncHost.Set, PlaceholderFunc: func() string { return locales.DirSyncHostPlaceholder(cx) }, LabelFunc: func() string { return locales.DirSyncHostPlaceholder(cx) }},
 									},
 								},
 								motion.Action{
@@ -1482,6 +1482,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 									Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(260)},
 									Children: []core.Node{
 										motion.Input{
+											NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone,
 											TestID:          "provider-binary-input",
 											Value:           binOverride.Get,
 											OnChange:        binOverride.Set,
@@ -1527,14 +1528,14 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 					TitleFunc: func() string { return locales.SettingsAcpProviderId(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{motion.Input{Value: acpID.Get, OnChange: acpID.Set, Placeholder: "e.g. my-agent", LabelFunc: func() string { return locales.SettingsAcpProviderId(cx) }}},
+						Children:  []core.Node{motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, Value: acpID.Get, OnChange: acpID.Set, Placeholder: "e.g. my-agent", LabelFunc: func() string { return locales.SettingsAcpProviderId(cx) }}},
 					},
 				},
 				motion.FormRow{
 					TitleFunc: func() string { return locales.SettingsAcpCommand(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{motion.Input{Value: acpCmd.Get, OnChange: acpCmd.Set, Placeholder: "e.g. my-agent --acp", LabelFunc: func() string { return locales.SettingsAcpCommand(cx) }}},
+						Children:  []core.Node{motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, Value: acpCmd.Get, OnChange: acpCmd.Set, Placeholder: "e.g. my-agent --acp", LabelFunc: func() string { return locales.SettingsAcpCommand(cx) }}},
 					},
 				},
 				core.View{
