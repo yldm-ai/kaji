@@ -79,6 +79,7 @@ func (c *ClaudeProvider) signedOut(ctx context.Context, launch LaunchOverride) b
 		cmd := exec.CommandContext(ctx, bin, append(prefix[:len(prefix):len(prefix)], args...)...)
 		cmd.Dir = probeDir()
 		cmd.Env = launch.environ(map[string]string{"DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
+		addBinaryDirs(cmd)
 		// A child that keeps the output open must not hold the answer back.
 		cmd.WaitDelay = 100 * time.Millisecond
 		return cmd.Output()

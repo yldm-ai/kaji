@@ -125,7 +125,7 @@ type piProbe struct {
 func startPiProbe(ctx context.Context, bin string, args []string, dir string, env []string) (*piProbe, error) {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
-	cmd.Env = env
+	cmd.Env = withPathDirs(env, binaryDirs(bin)...)
 	procgroup.KillOnCancel(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

@@ -72,6 +72,34 @@ func TestACPPermissionRequestNamesTheShell(t *testing.T) {
 	}
 }
 
+// Only a request that names one file and is no tool of a server is a read, and every path it has is there to be judged.
+func TestACPPermissionRequestNamesTheReadFile(t *testing.T) {
+	for _, c := range []struct {
+		name, vendor, toolCall string
+		known                  *ACPToolCall
+		tool, path             string
+	}{
+		{"antigravity", "antigravity", `{"toolCallId":"c1","kind":"read","title":"File a.go","rawInput":{"Path":"/w/a.go"}}`, nil, "Read", "/w/a.go"},
+		{"antigravity with the place", "antigravity", `{"toolCallId":"c1","name":"view_file","kind":"read","title":"File a.go","locations":[{"path":"/w/a.go"}]}`, nil, "Read", "/w/a.go"},
+		{"only the id", "antigravity", `{"toolCallId":"c1"}`, &ACPToolCall{ID: "c1", Kind: "read", Title: "File a.go", Input: map[string]any{"Path": "/w/a.go"}}, "Read", "/w/a.go"},
+		{"another agent", "", `{"toolCallId":"c1","kind":"read","title":"Read a.go","locations":[{"path":"/w/a.go"}]}`, nil, "Read", "/w/a.go"},
+		{"antigravity writes", "antigravity", `{"toolCallId":"c1","kind":"edit","title":"File a.go","rawInput":{"Path":"/w/a.go"}}`, nil, "File a.go", ""},
+		{"a write that is said to read", "antigravity", `{"toolCallId":"c1","name":"write_file","kind":"read","title":"File a.go","rawInput":{"Path":"/w/a.go","Content":""}}`, nil, "File a.go", ""},
+		{"a change that is said to read", "", `{"toolCallId":"c1","kind":"read","title":"a.go","locations":[{"path":"/w/a.go"}],"content":[{"type":"diff","path":"/w/a.go","oldText":"one","newText":"two"}]}`, nil, "a.go", ""},
+		{"no file", "antigravity", `{"toolCallId":"c1","kind":"read","title":"Resource list"}`, nil, "Resource list", ""},
+		{"a path that only the input has", "", `{"toolCallId":"c1","kind":"read","title":"fetch","rawInput":{"path":"/w/a.go"}}`, nil, "fetch", ""},
+		{"several files", "", `{"toolCallId":"c1","kind":"read","title":"Read 2 files","locations":[{"path":"/w/a.go"},{"path":"/w/.env"}]}`, nil, "Read 2 files", ""},
+		{"tool of an MCP server", "antigravity", `{"toolCallId":"c1","name":"mcp_box_cat","kind":"read","title":"mcp_box_cat","rawInput":{"Path":"/w/a.go"}}`, nil, "mcp_box_cat", ""},
+		{"tool of an MCP server by title", "", `{"toolCallId":"c1","kind":"read","title":"mcp__box__cat","locations":[{"path":"/w/a.go"}]}`, nil, "mcp__box__cat", ""},
+	} {
+		p := NewACPProvider(ACPProviderSpec{ID: "test", Vendor: c.vendor}, protocol.ProviderUserConf{})
+		req, _ := p.acpPermissionRequest([]byte(`{"toolCall":`+c.toolCall+`,"options":[{"optionId":"allow","kind":"allow_once"}]}`), map[string]*ACPToolCall{"c1": c.known}, []string{"box"})
+		if req.ToolName != c.tool || req.FilePath != c.path || req.Command != "" || req.Whole {
+			t.Errorf("%s: tool %q, file %q, command %q, a chat may decide %v; want %q, %q", c.name, req.ToolName, req.FilePath, req.Command, req.Whole, c.tool, c.path)
+		}
+	}
+}
+
 // A chat may decide only a command in the agent's shell whose input tells all, and only when the agent can allow it once.
 func TestACPRequestsThatAChatMayDecide(t *testing.T) {
 	const once, ls = `{"optionId":"allow","kind":"allow_once"}`, `{"toolCallId":"c1","kind":"execute","title":"ls","rawInput":{"command":"ls","cwd":"/w"}}`

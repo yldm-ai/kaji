@@ -282,7 +282,9 @@ func versionArgs(pp *profileProvider) []string {
 func readVersion(ctx context.Context, bin string, args []string) string {
 	tctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	out, err := versionOutput(exec.CommandContext(tctx, bin, args...))
+	cmd := exec.CommandContext(tctx, bin, args...)
+	addBinaryDirs(cmd)
+	out, err := versionOutput(cmd)
 	if line := firstLine(out); line != "" || err == nil {
 		return line
 	}

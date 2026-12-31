@@ -65,7 +65,8 @@ var everyAPIProfiles = []everyAPIProfile{
 	{id: protocol.EveryAPIOpenCodeProviderID, extends: "opencode", tool: "opencode", label: "OpenCode (EveryAPI)"},
 }
 
-func (r *Registry) newEveryAPIProfile(e everyAPIProfile, conf protocol.ProviderUserConf) *profileProvider {
+// newEveryAPIProfile makes the profile that starts an agent through EveryAPI. agentPath is the binary path that is set for the agent itself, if any.
+func (r *Registry) newEveryAPIProfile(e everyAPIProfile, conf protocol.ProviderUserConf, agentPath string) *profileProvider {
 	if len(conf.Command) == 0 {
 		command := everyAPICommand
 		if conf.BinaryPath != "" {
@@ -95,6 +96,7 @@ func (r *Registry) newEveryAPIProfile(e everyAPIProfile, conf protocol.ProviderU
 		}, conf)
 	}
 	p := r.newProfile(e.id, kind, base, conf)
+	p.launch.PathDirs = binaryDirs(agentPath)
 	p.routed = true
 	p.everyAPIExtends = e.extends
 	return p
@@ -179,12 +181,15 @@ func (p *profileProvider) everyAPIProblem(ctx context.Context, found bool) error
 	case !everyAPISignedIn():
 		return errEveryAPISignedOut
 	}
-	bin, ok := lookupBinary(everyAPIPrograms[tool], "")
-	if !ok {
+	bin, broken := p.everyAPIProgram(tool)
+	if bin == "" {
 		if err, known := everyAPIMissingToolErr[tool]; known {
 			return err
 		}
 		return fmt.Errorf("%s CLI not found on PATH; EveryAPI starts the installed one", everyAPIPrograms[tool])
+	}
+	if broken != nil {
+		return broken
 	}
 	if tool == "opencode" {
 		if version := probeBinaryVersion(ctx, bin); version != "" {
@@ -194,6 +199,30 @@ func (p *profileProvider) everyAPIProblem(ctx context.Context, found bool) error
 		}
 	}
 	return nil
+}
+
+// everyAPIProgram finds the program that EveryAPI starts for tool, "" when there is none, and says why it cannot start. Of several programs called codex the shim takes one that answers, so one that can start is enough.
+func (p *profileProvider) everyAPIProgram(tool string) (bin string, broken error) {
+	program, path := everyAPIPrograms[tool], p.launch.ownPath()
+	if path == "" {
+		if bin, ok := lookupBinary(program, ""); ok && missingInterpreter(bin, "") == nil {
+			return bin, nil
+		}
+	}
+	path = p.launch.searchPath("")
+	found := lookAll(program, path)
+	if len(found) == 0 {
+		return "", nil
+	}
+	broken = missingInterpreter(found[0], path)
+	if broken != nil && tool == "codex" {
+		for _, other := range found[1:] {
+			if missingInterpreter(other, path) == nil {
+				return other, nil
+			}
+		}
+	}
+	return found[0], broken
 }
 
 // everyAPITool returns which of everyAPIPrograms a launch command starts through EveryAPI (`everyapi [flags] use [flags] <tool> ...`), or "" when it does not. Commands written by hand count too.
@@ -294,6 +323,10 @@ func RunEveryAPIShim(args []string) error {
 	if err != nil {
 		return err
 	}
+	// The program may need what lies beside it, such as node.
+	if err := os.Setenv("PATH", appendPath(os.Getenv("PATH"), binaryDirs(bin)...)); err != nil {
+		return err
+	}
 	argv, err := everyAPIToolArgs(args[2:], os.Getenv("CODEX_HOME"))
 	if err != nil {
 		return err
@@ -310,25 +343,7 @@ const codexVersionTimeout = 5 * time.Second
 // lookEveryAPIProgram finds the program EveryAPI is to start on path. Other programs are called codex too, such as a script of the user's own, so when there are several the first that says it is the Codex CLI is taken, and the first of all when none does.
 // Note: see .agents/notes/implemented/bug-fix/2026-12-27-everyapi-starts-the-codex-that-is-codex.md.
 func lookEveryAPIProgram(program, path string) (string, error) {
-	var found []string
-	seen := map[string]bool{}
-	for _, dir := range filepath.SplitList(path) {
-		if !filepath.IsAbs(dir) {
-			continue
-		}
-		bin, err := exec.LookPath(filepath.Join(dir, program))
-		if err != nil {
-			continue
-		}
-		real, err := filepath.EvalSymlinks(bin)
-		if err != nil {
-			real = bin
-		}
-		if !seen[real] {
-			seen[real] = true
-			found = append(found, bin)
-		}
-	}
+	found := lookAll(program, path)
 	if len(found) == 0 {
 		return "", &exec.Error{Name: program, Err: exec.ErrNotFound}
 	}
@@ -347,7 +362,7 @@ func notCodex(bin, path string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), codexVersionTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "--version")
-	cmd.Env = append(os.Environ(), "PATH="+path)
+	cmd.Env = append(os.Environ(), "PATH="+appendPath(path, binaryDirs(bin)...))
 	cmd.WaitDelay = time.Second
 	out, err := versionOutput(cmd)
 	line := firstLine(out)
@@ -367,7 +382,7 @@ func (p *profileProvider) explainCodexLaunch(err error, path string) error {
 	if err == nil || p.everyAPIToolStr != "codex" || !strings.Contains(err.Error(), "prepare codex:") {
 		return err
 	}
-	path = withoutPath(cmp.Or(path, os.Getenv("PATH")), p.launch.ShimDir)
+	path = p.launch.searchPath(path)
 	bin, lookErr := lookEveryAPIProgram(everyAPIPrograms["codex"], path)
 	if lookErr != nil {
 		return fmt.Errorf("%w (%w)", err, everyAPIMissingToolErr["codex"])
@@ -428,13 +443,7 @@ func codexProfileOverrides(path string) ([]string, error) {
 
 // prependPath returns env with dir first on its PATH.
 func prependPath(env []string, dir string) []string {
-	path := ""
-	for _, kv := range env {
-		if k, v, ok := strings.Cut(kv, "="); ok && (k == "PATH" || runtime.GOOS == "windows" && strings.EqualFold(k, "PATH")) {
-			path = v
-		}
-	}
-	return append(slices.Clone(env), "PATH="+dir+string(os.PathListSeparator)+withoutPath(path, dir))
+	return append(slices.Clone(env), "PATH="+dir+string(os.PathListSeparator)+withoutPath(pathOf(env), dir))
 }
 
 func withoutPath(path, dir string) string {

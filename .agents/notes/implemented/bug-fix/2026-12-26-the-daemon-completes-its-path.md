@@ -24,7 +24,7 @@ The deploy service extends the PATH too, for the sign-in programs of a kubeconfi
 ## Consequences
 
 - Services that are installed already work after an update, without a new installation.
-- Folders that only a shell profile knows, such as those of nvm, are still missing. The binary path in the provider's settings, or installing the service from a terminal, covers them.
+- Folders that only a shell profile knows, such as those of nvm, are still missing. The binary path in the provider's settings, whose folder [is on the agent's PATH](2026-12-31-agents-find-the-node-beside-them.md), or installing the service from a terminal, covers them.
 - A program that exists only in one of these folders can now be found where it was not before.
 
 ## Verification

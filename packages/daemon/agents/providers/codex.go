@@ -65,10 +65,7 @@ var defaultCodexModels = []protocol.AgentModelDefinition{
 
 func (c *CodexProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
 	bin, ok := lookupBinary(c.conf.BinaryPath, "codex")
-	status := protocol.ProviderStatusUnavailable
-	if ok {
-		status = protocol.ProviderStatusReady
-	}
+	status, version, problem := installed(ctx, bin, ok, expandHome(c.conf.Env["PATH"]))
 	return protocol.ProviderSnapshotEntry{
 		Provider:       "codex",
 		Label:          "Codex",
@@ -79,7 +76,8 @@ func (c *CodexProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotE
 		Status:         status,
 		Enabled:        true,
 		BinaryPath:     bin,
-		Version:        probeBinaryVersion(ctx, bin),
+		Version:        version,
+		Error:          problem,
 		FetchedAt:      nowISO(),
 		DefaultModeID:  "default",
 		Modes:          defaultModes(),

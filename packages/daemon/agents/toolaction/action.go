@@ -4,6 +4,7 @@
 package toolaction
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -35,7 +36,7 @@ type Action struct {
 	Command string
 	// Input is what a KindNetwork or KindOther tool is called with.
 	Input map[string]any
-	// Cwd is where the action runs: the harness's own cwd when it reports an absolute one, otherwise the agent's.
+	// Cwd is where the action runs: the folder that the call names, otherwise the agent's.
 	Cwd string
 }
 
@@ -60,7 +61,7 @@ var toolKinds = map[string]Kind{
 
 // pathKeys are the input fields harnesses use for a tool's file path.
 var (
-	pathKeys         = [...]string{"file_path", "filePath", "filepath", "path", "notebook_path", "abs_path", "target_file", "grantRoot"}
+	pathKeys         = [...]string{"file_path", "filePath", "filepath", "path", "Path", "notebook_path", "abs_path", "target_file", "grantRoot"}
 	multiPathKeys    = [...]string{"changes", "files", "edits"}
 	toolNameReplacer = strings.NewReplacer("_", "", "-", "", " ", "")
 )
@@ -70,8 +71,8 @@ func FromRequest(req protocol.SessionPermissionRequest, cwd string) Action {
 	a := Action{Tool: req.ToolName, Cwd: cwd}
 	input := req.Input
 	meta, _ := input["metadata"].(map[string]any)
-	if c := firstString(input, "cwd"); c != "" && filepath.IsAbs(c) {
-		a.Cwd = c
+	if dir := firstString(input, "cwd", "Cwd"); dir != "" {
+		a.Cwd = folder(dir, cwd)
 	}
 	command := strings.TrimSpace(req.Command)
 	if command == "" {
@@ -118,6 +119,22 @@ func FromRequest(req protocol.SessionPermissionRequest, cwd string) Action {
 		a.Input = input
 	}
 	return a
+}
+
+// folder is where a call runs that names dir, which may be relative to cwd, the agent's working directory.
+func folder(dir, cwd string) string {
+	if dir == "~" || strings.HasPrefix(dir, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			dir = filepath.Join(home, dir[1:])
+		}
+	}
+	switch {
+	case filepath.IsAbs(dir):
+		return dir
+	case cwd == "":
+		return ""
+	}
+	return filepath.Join(cwd, dir)
 }
 
 // KindOf returns what the tool that an agent calls name does, as far as the name alone tells.

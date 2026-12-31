@@ -50,10 +50,7 @@ func (c *ClaudeProvider) Capabilities() protocol.AgentCapabilityFlags {
 
 func (c *ClaudeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
 	bin, ok := lookupBinary(c.conf.BinaryPath, "claude")
-	status := protocol.ProviderStatusUnavailable
-	if ok {
-		status = protocol.ProviderStatusReady
-	}
+	status, version, problem := installed(ctx, bin, ok, expandHome(c.conf.Env["PATH"]))
 	return protocol.ProviderSnapshotEntry{
 		Provider:       "claude",
 		Label:          "Claude Code",
@@ -64,7 +61,8 @@ func (c *ClaudeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshot
 		Status:         status,
 		Enabled:        true,
 		BinaryPath:     bin,
-		Version:        probeBinaryVersion(ctx, bin),
+		Version:        version,
+		Error:          problem,
 		FetchedAt:      nowISO(),
 		DefaultModeID:  "default",
 		Modes:          defaultModes(),
