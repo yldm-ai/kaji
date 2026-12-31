@@ -4,6 +4,7 @@ package git
 
 import (
 	"context"
+	"maps"
 	"os"
 	"strings"
 	"time"
@@ -68,6 +69,8 @@ func (s *Service) FetchUpstream(ctx context.Context, cwd string) (protocol.Check
 	if s.fetchedAt == nil {
 		s.fetchedAt = make(map[string]time.Time)
 	}
+	// Only a fetch that is still fresh says anything.
+	maps.DeleteFunc(s.fetchedAt, func(_ string, at time.Time) bool { return time.Since(at) >= upstreamFetchInterval })
 	s.fetchedAt[key] = time.Now()
 	s.fetchedMu.Unlock()
 	resp.Moved = runGitOut(ctx, cwd, "rev-parse", "--verify", "--quiet", to) != before

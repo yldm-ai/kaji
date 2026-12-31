@@ -103,7 +103,7 @@ func TestLongAnswerOfAForge(t *testing.T) {
 	fakeGHScript(t, `echo "a notice" >&2; i=0; while [ $i -lt 300 ]; do echo '[{"number":1}]'; i=$((i+1)); done`)
 	setLimit(t, &maxForgeAnswer, 2000)
 	r := newRemoteRepo(t)
-	_, prs := r.svc.ListGitHubPRs(r.ctx, r.dir, "open")
+	_, prs := r.svc.ListGitHubPRs(r.ctx, r.dir, "open", 0)
 	_, issues := r.svc.ListGitHubIssues(r.ctx, r.dir, "open", 10)
 	_, cli := runForgeCLI(r.ctx, r.dir, "gh", "api", "x")
 	_, gh := runGH(r.ctx, r.dir, "api", "x")
@@ -112,5 +112,23 @@ func TestLongAnswerOfAForge(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "the answer is too long: more than 2.0 KB") {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// A search on GitHub looks through as many pull requests as it looks through elsewhere, and a list has 30 of them.
+func TestASearchLooksThroughMorePullRequestsThanAListHas(t *testing.T) {
+	repo, _ := newForgeRepo(t, "https://github.com/acme/rocket.git", "feature/boost")
+	fakeGHScript(t, `case "$*" in
+"pr list"*"--limit 50 "*) echo '[{"number":2,"title":"New engine","state":"OPEN"},{"number":1,"title":"Old engine","state":"OPEN"}]' ;;
+"pr list"*"--limit 30 "*) echo '[{"number":2,"title":"New engine","state":"OPEN"}]' ;;
+*) exit 1 ;;
+esac
+`)
+	items, err := NewService().SearchForgeItems(t.Context(), protocol.ForgeSearchRequest{Cwd: repo, Query: "engine", Kinds: []string{protocol.ForgeItemChangeRequest}})
+	if err != nil || len(items) != 2 {
+		t.Errorf("the search finds %+v, %v", items, err)
+	}
+	if prs, err := NewService().ListPRs(t.Context(), repo, "open", 0); err != nil || len(prs) != 1 {
+		t.Errorf("the list has %+v, %v", prs, err)
 	}
 }

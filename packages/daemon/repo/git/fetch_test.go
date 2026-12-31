@@ -441,3 +441,37 @@ func TestCommitsByPage(t *testing.T) {
 		t.Fatalf("history of all branches = %q, want main's and aside without the stash", branches)
 	}
 }
+
+// TestNothingIsKeptOfWhatIsGone has a fetch that is too old to count, and a worktree that was removed.
+func TestNothingIsKeptOfWhatIsGone(t *testing.T) {
+	r := newRemoteRepo(t)
+	r.svc.fetchedAt = map[string]time.Time{"a branch of long ago": time.Now().Add(-upstreamFetchInterval)}
+	if _, err := r.svc.FetchUpstream(r.ctx, r.dir); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.svc.fetchedAt) != 1 {
+		t.Errorf("known fetches: %v", r.svc.fetchedAt)
+	}
+
+	wt := filepath.Join(r.root, "feature")
+	if _, err := r.svc.AddWorktree(r.ctx, r.dir, "feature", "main", wt); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{r.dir, wt, filepath.Join(wt, "docs")} {
+		r.svc.noteFoundPR(dir, "feature", &protocol.PullRequestInfo{Number: 7})
+		r.svc.unmerged.Store(dir, unmergedCount{n: 1})
+	}
+	if err := r.svc.RemoveWorktree(r.ctx, r.dir, wt, true); err != nil {
+		t.Fatal(err)
+	}
+	for name, known := range map[string]*sync.Map{"pull requests": &r.svc.foundPRs, "commits": &r.svc.unmerged} {
+		var left []any
+		known.Range(func(dir, _ any) bool {
+			left = append(left, dir)
+			return true
+		})
+		if len(left) != 1 || left[0] != r.dir {
+			t.Errorf("%s are known of %v, want only %s", name, left, r.dir)
+		}
+	}
+}

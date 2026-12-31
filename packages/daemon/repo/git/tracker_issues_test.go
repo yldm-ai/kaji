@@ -150,3 +150,32 @@ func TestIssueListsKeepToTheServicesLimit(t *testing.T) {
 		}
 	}
 }
+
+// A tracker that takes the connection and never answers must not keep the list of issues loading for ever.
+func TestATrackerThatDoesNotAnswerIsGivenUp(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+	prev, limit := linearAPIURL, trackerClient.Timeout
+	linearAPIURL, trackerClient.Timeout = srv.URL, 50*time.Millisecond
+	defer func() { linearAPIURL, trackerClient.Timeout = prev, limit }()
+	t.Setenv("LINEAR_API_TOKEN", "lin_api_abc")
+	t.Setenv("JIRA_BASE_URL", srv.URL)
+	t.Setenv("JIRA_USER", "ann@example.com")
+	t.Setenv("JIRA_API_TOKEN", "jira-token")
+	for name, list := range map[string]func(context.Context, string, int) ([]protocol.ForgeIssue, error){"Linear": (&Service{}).ListLinearIssues, "Jira": (&Service{}).ListJiraIssues} {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		_, err := list(ctx, "open", 5)
+		if err == nil || ctx.Err() != nil {
+			t.Errorf("%s: %v, and the request went on until its caller left: %v", name, err, ctx.Err() != nil)
+		}
+		cancel()
+	}
+}

@@ -755,7 +755,7 @@ func (s *Service) commitDiffUncached(ctx context.Context, cwd string, layout rep
 	resp.Patch = patch.String()
 	resp.Truncated = budget.exhausted
 	if ctx.Err() == nil {
-		s.commitDiffs.set(cacheKey, attrStamp, resp)
+		s.commitDiffs.set(cacheKey, layout, attrStamp, resp)
 	}
 	return resp, nil
 }

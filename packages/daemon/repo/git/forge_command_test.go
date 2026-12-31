@@ -95,7 +95,7 @@ esac
 	svc, dir := NewService(), t.TempDir()
 	for name, run := range map[string]func(context.Context) error{
 		"the pull request of a branch": func(ctx context.Context) error { _, err := svc.lookupGitHubPR(ctx, dir); return err },
-		"the pull requests":            func(ctx context.Context) error { _, err := svc.ListGitHubPRs(ctx, dir, "open"); return err },
+		"the pull requests":            func(ctx context.Context) error { _, err := svc.ListGitHubPRs(ctx, dir, "open", 0); return err },
 		"the checks":                   func(ctx context.Context) error { _, err := svc.PRChecks(ctx, dir, 7); return err },
 		"the issues":                   func(ctx context.Context) error { _, err := svc.ListGitHubIssues(ctx, dir, "open", 5); return err },
 		"a merge":                      func(ctx context.Context) error { return svc.MergePR(ctx, dir, 7) },
@@ -136,7 +136,7 @@ exit 1
 		}
 	}
 	SetGitHubTokenPool(pool)
-	if _, err := NewService().ListGitHubPRs(t.Context(), t.TempDir(), "open"); err == nil || !strings.Contains(err.Error(), "no access to acme/rocket") {
+	if _, err := NewService().ListGitHubPRs(t.Context(), t.TempDir(), "open", 0); err == nil || !strings.Contains(err.Error(), "no access to acme/rocket") {
 		t.Errorf("the error is %v", err)
 	}
 }

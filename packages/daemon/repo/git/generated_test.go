@@ -4,9 +4,11 @@ package git
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -190,4 +192,44 @@ func TestParseCheckAttrZ(t *testing.T) {
 			t.Errorf("%s: generated %v reason %q, want %q", p, f.Generated, f.GeneratedReason, want)
 		}
 	}
+}
+
+// TestKnownDiffsFollowTheAttributesOfAFolder edits the .gitattributes of a folder after its diffs were read.
+func TestKnownDiffsFollowTheAttributesOfAFolder(t *testing.T) {
+	repo := t.TempDir()
+	mustGit(t, repo, "init", "-b", "main")
+	mustGit(t, repo, "config", "user.email", "test@kaji.dev")
+	mustGit(t, repo, "config", "user.name", "Kaji Test")
+	writeFile(t, filepath.Join(repo, "api/v1/types.go"), "package v1\n")
+	mustGit(t, repo, "add", "-A")
+	mustGit(t, repo, "commit", "-m", "initial")
+	mustGit(t, repo, "checkout", "-q", "-b", "work")
+	writeFile(t, filepath.Join(repo, "api/v1/types.go"), "package v1\n\ntype T int\n")
+	mustGit(t, repo, "commit", "-am", "types")
+	svc := NewService()
+	want := func(when string, generated bool) {
+		t.Helper()
+		commit, err := svc.CommitDiff(t.Context(), repo, "HEAD", "", "")
+		if err != nil || len(commit.Files) != 1 || commit.Files[0].Generated != generated {
+			t.Errorf("%s: commit %+v, %v; want generated %v", when, commit.Files, err, generated)
+		}
+		branch, err := svc.DiffWithOptions(t.Context(), repo, DiffOptions{Mode: protocol.DiffModeBranchBase, BaseRef: "main"})
+		if err != nil || len(branch.Files) != 1 || branch.Files[0].Generated != generated {
+			t.Errorf("%s: branch %+v, %v; want generated %v", when, branch.Files, err, generated)
+		}
+	}
+	want("without attributes", false)
+	attrs := filepath.Join(repo, "api", ".gitattributes")
+	writeFile(t, attrs, "*.go linguist-generated\n")
+	want("with attributes", true)
+	// Read again, now that the file is not new any more.
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(attrs, old, old); err != nil {
+		t.Fatal(err)
+	}
+	want("again", true)
+	if err := os.Remove(attrs); err != nil {
+		t.Fatal(err)
+	}
+	want("after they were removed", false)
 }

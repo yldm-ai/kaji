@@ -34,7 +34,7 @@ func TestPullRequestsSayWhatTheReviewsDecided(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-			list, err := r.svc.ListGitHubPRs(r.ctx, r.dir, "open")
+			list, err := r.svc.ListGitHubPRs(r.ctx, r.dir, "open", 0)
 			if err != nil || len(list) != 1 {
 				t.Fatalf("list = %+v, %v", list, err)
 			}

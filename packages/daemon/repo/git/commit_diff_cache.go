@@ -4,10 +4,12 @@ package git
 
 import (
 	"container/list"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -27,6 +29,53 @@ type commitDiffKey struct {
 type gitAttrStamp struct {
 	rootAttrs fastFileMeta
 	infoAttrs fastFileMeta
+	// read is when, zero for a diff that no attributes are read for.
+	read time.Time
+}
+
+func (a gitAttrStamp) same(b gitAttrStamp) bool {
+	return a.rootAttrs == b.rootAttrs && a.infoAttrs == b.infoAttrs
+}
+
+// folderAttrs is the .gitattributes of a folder below the top of the repository, by its path from there.
+type folderAttrs struct {
+	dir  string
+	meta fastFileMeta
+}
+
+// readFolderAttrs looks at the .gitattributes of every folder that files are in, where git reads them besides the one at the top.
+func readFolderAttrs(layout repoLayout, files []protocol.CheckoutDiffFile) []folderAttrs {
+	var out []folderAttrs
+	seen := make(map[string]struct{})
+	for i := range files {
+		for dir := path.Dir(files[i].Path); dir != "." && dir != "/"; dir = path.Dir(dir) {
+			if _, ok := seen[dir]; ok {
+				break
+			}
+			seen[dir] = struct{}{}
+			out = append(out, folderAttrs{dir: strings.Clone(dir), meta: statFolderAttrs(layout, dir)})
+		}
+	}
+	return out
+}
+
+func statFolderAttrs(layout repoLayout, dir string) fastFileMeta {
+	return fastStat(filepath.Join(layout.topLevel, filepath.FromSlash(dir), ".gitattributes"))
+}
+
+func sameFolderAttrs(layout repoLayout, folders []folderAttrs) bool {
+	for _, f := range folders {
+		if statFolderAttrs(layout, f.dir) != f.meta {
+			return false
+		}
+	}
+	return true
+}
+
+// writtenSince reports whether one of folders was written after at or just before, when a diff begun at at may have read what was there earlier.
+func writtenSince(folders []folderAttrs, at time.Time) bool {
+	after := at.Add(-time.Second).UnixNano()
+	return slices.ContainsFunc(folders, func(f folderAttrs) bool { return f.meta.exists && f.meta.modNano >= after })
 }
 
 func readGitAttrStampLayout(layout repoLayout) gitAttrStamp {
@@ -41,13 +90,15 @@ func readGitAttrStampLayout(layout repoLayout) gitAttrStamp {
 	return gitAttrStamp{
 		rootAttrs: fastStat(rootP),
 		infoAttrs: fastStat(infoP),
+		read:      time.Now(),
 	}
 }
 
 type cachedCommitDiff struct {
-	key   commitDiffKey
-	stamp gitAttrStamp
-	resp  protocol.CommitDiffResponse
+	key     commitDiffKey
+	stamp   gitAttrStamp
+	folders []folderAttrs
+	resp    protocol.CommitDiffResponse
 }
 
 // commitDiffCache is a bounded LRU cache of immutable CommitDiff responses keyed by
@@ -70,12 +121,12 @@ func (c *commitDiffCache) get(key commitDiffKey, layout repoLayout, cwd string) 
 		return protocol.CommitDiffResponse{}, false
 	}
 	entry := elem.Value.(*cachedCommitDiff)
-	expectedStamp := entry.stamp
+	expectedStamp, folders := entry.stamp, entry.folders
 	resp := entry.resp
 	c.lru.MoveToFront(elem)
 	c.mu.Unlock()
 
-	if readGitAttrStampLayout(layout) != expectedStamp {
+	if !readGitAttrStampLayout(layout).same(expectedStamp) || !sameFolderAttrs(layout, folders) {
 		c.mu.Lock()
 		if cur := c.entries[key]; cur == elem {
 			c.lru.Remove(elem)
@@ -88,8 +139,12 @@ func (c *commitDiffCache) get(key commitDiffKey, layout repoLayout, cwd string) 
 	return cloneCommitDiffResponse(resp, cwd), true
 }
 
-func (c *commitDiffCache) set(key commitDiffKey, stamp gitAttrStamp, resp protocol.CommitDiffResponse) {
+func (c *commitDiffCache) set(key commitDiffKey, layout repoLayout, stamp gitAttrStamp, resp protocol.CommitDiffResponse) {
 	if commitDiffSizeBytes(&resp) > maxCachedCommitDiffBytes {
+		return
+	}
+	folders := readFolderAttrs(layout, resp.Files)
+	if writtenSince(folders, stamp.read) {
 		return
 	}
 	stored := cloneCommitDiffResponse(resp, "")
@@ -102,15 +157,16 @@ func (c *commitDiffCache) set(key commitDiffKey, stamp gitAttrStamp, resp protoc
 	}
 	if elem, ok := c.entries[key]; ok {
 		entry := elem.Value.(*cachedCommitDiff)
-		entry.stamp = stamp
+		entry.stamp, entry.folders = stamp, folders
 		entry.resp = stored
 		c.lru.MoveToFront(elem)
 		return
 	}
 	elem := c.lru.PushFront(&cachedCommitDiff{
-		key:   key,
-		stamp: stamp,
-		resp:  stored,
+		key:     key,
+		stamp:   stamp,
+		folders: folders,
+		resp:    stored,
 	})
 	c.entries[key] = elem
 	for len(c.entries) > maxCachedCommitDiffs {
@@ -141,6 +197,7 @@ type branchDiffKey struct {
 type cachedBranchDiff struct {
 	key       branchDiffKey
 	stamp     gitAttrStamp
+	folders   []folderAttrs
 	files     []protocol.CheckoutDiffFile
 	truncated bool
 }
@@ -165,13 +222,13 @@ func (c *branchDiffCache) get(key branchDiffKey, layout repoLayout) ([]protocol.
 		return nil, false, false
 	}
 	entry := elem.Value.(*cachedBranchDiff)
-	expectedStamp := entry.stamp
+	expectedStamp, folders := entry.stamp, entry.folders
 	files := entry.files
 	truncated := entry.truncated
 	c.lru.MoveToFront(elem)
 	c.mu.Unlock()
 
-	if !key.statOnly && readGitAttrStampLayout(layout) != expectedStamp {
+	if !key.statOnly && (!readGitAttrStampLayout(layout).same(expectedStamp) || !sameFolderAttrs(layout, folders)) {
 		c.mu.Lock()
 		if cur := c.entries[key]; cur == elem {
 			c.lru.Remove(elem)
@@ -186,9 +243,15 @@ func (c *branchDiffCache) get(key branchDiffKey, layout repoLayout) ([]protocol.
 	return nil, truncated, true
 }
 
-func (c *branchDiffCache) set(key branchDiffKey, stamp gitAttrStamp, files []protocol.CheckoutDiffFile, truncated bool) {
+func (c *branchDiffCache) set(key branchDiffKey, layout repoLayout, stamp gitAttrStamp, files []protocol.CheckoutDiffFile, truncated bool) {
 	if diffFilesSizeBytes(files) > maxCachedBranchDiffBytes {
 		return
+	}
+	var folders []folderAttrs
+	if !key.statOnly {
+		if folders = readFolderAttrs(layout, files); writtenSince(folders, stamp.read) {
+			return
+		}
 	}
 	stored := ownDiffFiles(files)
 	c.mu.Lock()
@@ -199,7 +262,7 @@ func (c *branchDiffCache) set(key branchDiffKey, stamp gitAttrStamp, files []pro
 	}
 	if elem, ok := c.entries[key]; ok {
 		entry := elem.Value.(*cachedBranchDiff)
-		entry.stamp = stamp
+		entry.stamp, entry.folders = stamp, folders
 		entry.files = stored
 		entry.truncated = truncated
 		c.lru.MoveToFront(elem)
@@ -208,6 +271,7 @@ func (c *branchDiffCache) set(key branchDiffKey, stamp gitAttrStamp, files []pro
 	elem := c.lru.PushFront(&cachedBranchDiff{
 		key:       key,
 		stamp:     stamp,
+		folders:   folders,
 		files:     stored,
 		truncated: truncated,
 	})
