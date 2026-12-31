@@ -173,6 +173,13 @@ func newPromptRunCmd() *cobra.Command {
 			}
 			req := protocol.PromptRunRequest{Name: args[0], SessionID: sessionID, WorkspaceID: workspaceID, NewSession: newSession, Fields: fields, ActiveTurnBehavior: behavior}
 			return cmdutil.WithClient(cmdutil.RequestTimeout+time.Duration(len(fieldPairs))*time.Minute, func(ctx context.Context, cl *client.Client) error {
+				if sessionID != "" {
+					s, err := cmdutil.ResolveSession(ctx, cl, sessionID)
+					if err != nil {
+						return err
+					}
+					req.SessionID = s.ID
+				}
 				if err := sendFieldFiles(ctx, cl, &req, fieldPairs); err != nil {
 					return err
 				}
@@ -246,7 +253,7 @@ func newPromptEditCmd() *cobra.Command {
 		Use:   "edit <name>",
 		Short: "Create or edit one of this host's saved prompts in $EDITOR (or from --file), as Markdown with YAML front matter; editing a built-in prompt saves a copy that replaces it",
 		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			name := strings.TrimSpace(args[0])
 			if err := protocol.ValidatePromptName(name); err != nil {
 				return err
@@ -274,11 +281,14 @@ func newPromptEditCmd() *cobra.Command {
 					return err
 				}
 				// The editor runs outside any daemon call, so it can stay open as long as the user needs.
-				b, err := editInEditor(name, current)
-				if err != nil {
+				if content, err = editInEditor(name, current); err != nil {
 					return err
 				}
-				content = b
+				defer func() {
+					if err != nil {
+						err = keepEdited(name, content, err)
+					}
+				}()
 			}
 			p, err := prompts.ParseFile(name, content)
 			if err != nil {
@@ -348,6 +358,19 @@ func editInEditor(name string, p protocol.SavedPrompt) ([]byte, error) {
 		return nil, fmt.Errorf("editor %s: %w", argv[0], err)
 	}
 	return os.ReadFile(path)
+}
+
+// keepEdited puts what was written in the editor into a file that stays when it could not be saved, and adds to err how to go on with it.
+func keepEdited(name string, content []byte, err error) error {
+	f, ferr := os.CreateTemp("", "kaji-prompt-"+name+"-*.md")
+	if ferr != nil {
+		return errors.Join(err, fmt.Errorf("keep the text: %w", ferr))
+	}
+	_, ferr = f.Write(content)
+	if ferr = errors.Join(ferr, f.Close()); ferr != nil {
+		return errors.Join(err, fmt.Errorf("keep the text: %w", ferr))
+	}
+	return fmt.Errorf("%w\nYour text is kept in %s; kaji prompt edit %s --file saves it from there", err, f.Name(), name)
 }
 
 var errNoPrompt = errors.New("no saved prompt named")
