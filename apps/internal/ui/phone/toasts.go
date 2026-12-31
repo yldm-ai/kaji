@@ -57,11 +57,11 @@ func Toasts(app *state.AppState) core.Node {
 	})
 }
 
-// toastLook puts a toast on the system's glass where there is any, with a sheet's color in it for the text. Elsewhere it keeps NSGo's look.
+// toastLook puts a toast on the system's glass where there is any, over an opaque surface: the glass of a toast does not blur what is behind it, which would run into its text. Elsewhere it keeps NSGo's look.
 func toastLook(cx *core.Scope) func() core.Style {
 	if !SystemBars(cx) {
 		return nil
 	}
 	colors := ColorsOf(cx)
-	return func() core.Style { return core.Style{BorderColor: core.Transparent}.Merge(SheetStyle(cx, colors)) }
+	return func() core.Style { return core.Style{BorderColor: core.Transparent}.Merge(SheetStyle(cx, colors)).Merge(core.Style{Background: colors.Surface()}) }
 }
