@@ -51,7 +51,7 @@ func (s *AppState) readIssues(source string, list *core.Signal[[]protocol.ForgeI
 			}
 			if err != nil {
 				list.Set(nil)
-				set(IssueRead{Err: err.Error()})
+				set(IssueRead{Err: s.UserError(err)})
 				return
 			}
 			list.Set(issues)
