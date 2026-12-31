@@ -4,6 +4,7 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -79,6 +80,21 @@ func TestBotProviderAndPermissionCLI(t *testing.T) {
 	check("demo/", protocol.BotPermAsk)
 }
 
+// An empty text deletes a file of a bot, and the command says so.
+func TestBotMemoryCLISaysWhatItDeleted(t *testing.T) {
+	c, _ := startAreaDaemon(t, "")
+	var bot protocol.Bot
+	c.run(&bot, "bot", "create", "Ann", "--provider", "demo")
+	for _, kind := range []string{"topic", "skill"} {
+		for _, step := range []struct{ text, want string }{{"Pnpm, never npm", "Saved"}, {"", "Deleted"}} {
+			if out := c.table("bot", "memory", kind, "ann", "tools", step.text); !strings.HasPrefix(out, step.want+" ") {
+				t.Errorf("%s with %q printed %q, want %s", kind, step.text, out, step.want)
+			}
+		}
+	}
+	c.refused(`project "nosuch" not found`, "bot", "worker", "ann", "--project", "nosuch", "--prompt", "look")
+}
+
 func TestBotGroupSetCLI(t *testing.T) {
 	c, cl := startAreaDaemon(t, "")
 	ids := map[string]string{}
@@ -89,6 +105,13 @@ func TestBotGroupSetCLI(t *testing.T) {
 	}
 	var g protocol.BotGroup
 	c.refused("--routing must be", "bot", "group", "create", "Desk", "--member", "ann", "--routing", "loud")
+	c.refused("--max-hops must be 0 to 10", "bot", "group", "create", "Desk", "--member", "ann", "--max-hops", "99")
+	c.run(&g, "bot", "group", "create", "Quiet", "--member", "ann", "--max-hops", "0")
+	if !g.DisableAutoHandoff {
+		t.Fatalf("a new group without hand-offs has them: %+v", g)
+	}
+	var gone map[string]any
+	c.run(&gone, "bot", "group", "delete", g.ID)
 	c.run(&g, "bot", "group", "create", "Desk", "--member", "ann", "--member", "bob", "--lead", "ann", "--description", "Triage")
 	group := func() protocol.BotGroup {
 		t.Helper()

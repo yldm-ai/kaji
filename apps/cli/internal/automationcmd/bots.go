@@ -694,7 +694,7 @@ func newBotMemoryCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(snap, func() { fmt.Printf("Saved memory topic %q for %s\n", args[1], snap.BotID) })
+				cmdutil.PrintOutput(snap, func() { fmt.Printf("%s memory topic %q for %s\n", savedOrDeleted(content), args[1], snap.BotID) })
 				return nil
 			})
 		},
@@ -716,7 +716,7 @@ func newBotMemoryCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(snap, func() { fmt.Printf("Saved skill %q for %s\n", args[1], snap.BotID) })
+				cmdutil.PrintOutput(snap, func() { fmt.Printf("%s skill %q for %s\n", savedOrDeleted(content), args[1], snap.BotID) })
 				return nil
 			})
 		},
@@ -1031,6 +1031,14 @@ func newBotItemCmd() *cobra.Command {
 	return cmd
 }
 
+// savedOrDeleted says what a file of a bot went through, which an empty text deletes.
+func savedOrDeleted(content string) string {
+	if strings.TrimSpace(content) == "" {
+		return "Deleted"
+	}
+	return "Saved"
+}
+
 func newBotGroupCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "group", Aliases: []string{"groups"}, Short: "Manage multi-bot groups and @mention chat"}
 
@@ -1068,6 +1076,9 @@ func newBotGroupCmd() *cobra.Command {
 			if err := checkGroupRouting(routing); err != nil {
 				return err
 			}
+			if err := checkGroupHops(maxHops); err != nil {
+				return err
+			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				g, err := cl.UpsertBotGroup(ctx, protocol.BotGroup{
 					Name:         args[0],
@@ -1076,6 +1087,8 @@ func newBotGroupCmd() *cobra.Command {
 					RoutingMode:  protocol.BotGroupRoutingMode(strings.TrimSpace(routing)),
 					LeadBotID:    strings.TrimSpace(lead),
 					MaxAutoHops:  maxHops,
+					// The daemon reads 0 hops as its default, so no hand-offs have a switch of their own.
+					DisableAutoHandoff: maxHops == 0,
 				})
 				if err != nil {
 					return err
@@ -1091,7 +1104,7 @@ func newBotGroupCmd() *cobra.Command {
 	createCmd.Flags().StringSliceVar(&members, "member", nil, "Member bot ID or handle (repeatable)")
 	createCmd.Flags().StringVar(&routing, "routing", "lead", "Plain-message routing mode: auto, lead, all, or mention_only")
 	createCmd.Flags().StringVar(&lead, "lead", "", "Optional Lead/Coordinator bot ID or handle")
-	createCmd.Flags().IntVar(&maxHops, "max-hops", 4, "Maximum autonomous bot-to-bot handoff depth (1-10)")
+	createCmd.Flags().IntVar(&maxHops, "max-hops", 4, "Maximum autonomous bot-to-bot handoff depth, 1 to 10, or 0 for no hand-offs")
 
 	deleteCmd := &cobra.Command{
 		Use:     "delete <group-id>",
