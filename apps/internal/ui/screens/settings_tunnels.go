@@ -412,13 +412,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 									app.NotifyError(locales.DaemonNotConnected(cx))
 									return
 								}
-								app.Push.Test(locales.PushTestTitle(cx), locales.PushTestBody(cx), func(sent int, err error) {
-									if err != nil {
-										app.NotifyError(err.Error())
-										return
-									}
-									app.NotifyInfo(locales.PushTestSent(cx, sent))
-								})
+								app.Push.Test(locales.PushTestTitle(cx), locales.PushTestBody(cx), app.Push.Tell)
 							},
 						},
 					},

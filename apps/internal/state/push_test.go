@@ -67,7 +67,7 @@ func TestPushWithoutConnection(t *testing.T) {
 	s.Push.Register(protocol.PushDevice{Token: "t"}, done("register"))
 	s.Push.RegisterWebhook("t", "n", "https://example.com", done("webhook"))
 	s.Push.RegisterWebhook("t", "n", "example.com", done("address"))
-	s.Push.Test("a", "b", func(_ int, err error) { errs["test"] = err })
+	s.Push.Test("a", "b", func(_ protocol.PushTestResult, err error) { errs["test"] = err })
 	s.Push.Unregister("t", done("unregister"))
 	s.Push.Unregister("t", nil)
 	if len(errs) != 0 {
@@ -119,10 +119,19 @@ func TestPushWebhook(t *testing.T) {
 	}
 	sent := 0
 	wait(func(done func(error)) {
-		s.Push.Test("title", "body", func(n int, err error) { sent = n; done(err) })
+		s.Push.Test("title", "body", func(res protocol.PushTestResult, err error) { sent = res.Sent; done(err) })
 	})
 	if sent != 1 || len(got) != 1 {
 		t.Fatalf("sent %d, received %d", sent, len(got))
+	}
+	// A device that does not take it is named with the reason.
+	hook.Close()
+	var res protocol.PushTestResult
+	wait(func(done func(error)) {
+		s.Push.Test("title", "body", func(r protocol.PushTestResult, err error) { res = r; done(err) })
+	})
+	if res.Sent != 0 || len(res.Failed) != 1 || res.Failed[0].Name != "Home" || res.Failed[0].Reason == "" {
+		t.Fatalf("a test without an answer: %+v", res)
 	}
 	wait(func(done func(error)) { s.Push.Unregister(d.Token, done) })
 	app.WaitUntil(15*time.Second, func() bool { return len(s.PushDevices.GetUntracked()) == 0 })

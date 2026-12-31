@@ -1529,6 +1529,8 @@ pushSendTest:
   message: Send test push
 pushTestSent:
   message: "{count, plural, =0 {No devices received the test push} one {Test push sent to # device} other {Test push sent to # devices}}"
+pushTestFailed:
+  message: "{count, plural, one {# device did not take the test push} other {# devices did not take the test push}}"
 pushTestTitle:
   message: "Kaji test"
 pushTestBody:

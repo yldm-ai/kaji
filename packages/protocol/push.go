@@ -13,6 +13,20 @@ const (
 	MsgPushTestResp       = "push.test.response"
 )
 
+// PushTestResult says how many devices took a test push, and which did not.
+type PushTestResult struct {
+	Sent int `json:"sent"`
+	// Failed is left out by daemons that only count.
+	Failed []PushFailure `json:"failed,omitempty"`
+}
+
+// PushFailure is a device that did not take a push. Name is what it is called, the host of its address, or its kind, and never its token.
+type PushFailure struct {
+	Name     string `json:"name"`
+	Platform string `json:"platform,omitempty"`
+	Reason   string `json:"reason"`
+}
+
 type PushDevice struct {
 	Token        string    `json:"token"`
 	Platform     string    `json:"platform"` // "ios" | "android" | "macos" | "web" | "webhook"

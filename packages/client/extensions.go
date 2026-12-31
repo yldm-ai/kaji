@@ -338,12 +338,10 @@ func (c *Client) ListPushDevices(ctx context.Context) ([]protocol.PushDevice, er
 	return out, err
 }
 
-func (c *Client) TestPushNotification(ctx context.Context, title, body string) (int, error) {
-	var out struct {
-		Sent int `json:"sent"`
-	}
+func (c *Client) TestPushNotification(ctx context.Context, title, body string) (protocol.PushTestResult, error) {
+	var out protocol.PushTestResult
 	err := c.Call(ctx, protocol.MsgPushTestReq, map[string]string{"title": title, "body": body}, &out)
-	return out.Sent, err
+	return out, err
 }
 
 // --- Speech / Dictation / Voice ---

@@ -2079,7 +2079,38 @@ func (m *Manager) ListPushDevices() ([]protocol.PushDevice, error) {
 
 // SendPushNotification delivers a push alert to all registered Expo or webhook devices.
 func (m *Manager) SendPushNotification(ctx context.Context, title, body string, data map[string]any) (int, error) {
-	return m.sendPush(ctx, pushMessage{title: title, body: body, data: data}, nil)
+	return m.sendPush(ctx, pushMessage{title: title, body: body, data: data}, nil, nil)
+}
+
+// TestPush delivers a push alert to every registered device and says which did not take it, in the order of the list.
+func (m *Manager) TestPush(ctx context.Context, title, body string) (protocol.PushTestResult, error) {
+	devices, err := m.ListPushDevices()
+	if err != nil {
+		return protocol.PushTestResult{}, err
+	}
+	var mu sync.Mutex
+	why := map[string]string{}
+	sent, err := m.sendPush(ctx, pushMessage{title: title, body: body}, nil, func(token, reason string) {
+		mu.Lock()
+		defer mu.Unlock()
+		why[token] = reason
+	})
+	res := protocol.PushTestResult{Sent: sent}
+	for _, dev := range devices {
+		if reason := why[dev.Token]; reason != "" {
+			res.Failed = append(res.Failed, protocol.PushFailure{Name: pushDeviceName(dev), Platform: dev.Platform, Reason: reason})
+		}
+	}
+	return res, err
+}
+
+// pushDeviceName is what a device is called for people who may not see its token or its whole address.
+func pushDeviceName(dev protocol.PushDevice) string {
+	host := ""
+	if u, err := url.Parse(strings.TrimSpace(dev.EndpointURL)); err == nil {
+		host = u.Host
+	}
+	return cmp.Or(strings.TrimSpace(dev.DeviceName), host, dev.Platform, "device")
 }
 
 // SendAttentionPush delivers an attention push to the registered devices whose notification preferences accept this kind of event. A notification with an action carries it in its data and names the category that shows its buttons, for the mobile app.
@@ -2094,7 +2125,7 @@ func (m *Manager) SendAttentionPush(ctx context.Context, n protocol.AttentionNot
 		msg.data = data
 		msg.categoryID = protocol.NotificationActionCategory(n.Action.Kind)
 	}
-	return m.sendPush(ctx, msg, &kind)
+	return m.sendPush(ctx, msg, &kind, nil)
 }
 
 // SendDismissPush tells every registered device to remove the notification it shows as notificationID, with a data-only message: the attention behind it was answered or read on another client.
@@ -2105,7 +2136,7 @@ func (m *Manager) SendDismissPush(ctx context.Context, notificationID string, da
 	}
 	payload["type"] = "dismiss"
 	payload["notificationId"] = notificationID
-	return m.sendPush(ctx, pushMessage{data: payload, dismiss: true}, nil)
+	return m.sendPush(ctx, pushMessage{data: payload, dismiss: true}, nil, nil)
 }
 
 // HasAttentionPushTarget reports whether any registered device can receive this kind of attention push.
@@ -2322,25 +2353,31 @@ func marshalPushBody(dst *bytes.Buffer, isExpo bool, token string, msg pushMessa
 // maxExpoAnswer bounds what is read of the answer to one push.
 const maxExpoAnswer = 64 << 10
 
-// tookExpoPush reads Expo's answer to a push to token. A token it no longer knows, as after the app was removed, never works again and is forgotten.
-func (m *Manager) tookExpoPush(answer io.Reader, token string) bool {
+// refusedByExpo reads Expo's answer to a push to token and returns why it did not take it, "" when it did. A token it no longer knows, as after the app was removed, never works again and is forgotten.
+func (m *Manager) refusedByExpo(answer io.Reader, token string) string {
 	raw, err := io.ReadAll(io.LimitReader(answer, maxExpoAnswer))
 	if err != nil || !gjson.ValidBytes(raw) {
-		return true
+		return ""
 	}
-	res := gjson.GetManyBytes(raw, "data.status", "data.details.error")
+	res := gjson.GetManyBytes(raw, "data.status", "data.details.error", "data.message")
 	if res[0].String() != "error" {
-		return true
+		return ""
 	}
 	if res[1].String() == "DeviceNotRegistered" {
 		if err := m.UnregisterPushDevice(token); err != nil {
 			log.Printf("push: forget a device that is no longer registered: %v", err)
 		}
+		return "the app is no longer installed there, so the device was removed from the list"
 	}
-	return false
+	// The message of Expo can hold the token.
+	return cmp.Or(strings.ReplaceAll(res[2].String(), token, "the device"), res[1].String(), "Expo refused it")
 }
 
-func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.NotificationKind) (int, error) {
+// sendPush sends msg to the devices that take kind, or to all when that is nil, and returns how many took it. failed, when set, hears from several goroutines at once why one did not.
+func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.NotificationKind, failed func(token, reason string)) (int, error) {
+	if failed == nil {
+		failed = func(string, string) {}
+	}
 	devices, err := m.listPushDevicesCached()
 	if err != nil {
 		return 0, err
@@ -2373,6 +2410,7 @@ func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.
 				var perr error
 				u, perr = url.Parse(dev.EndpointURL)
 				if perr != nil {
+					failed(dev.Token, "its address is no valid URL")
 					continue
 				}
 				if len(devices) > 1 {
@@ -2387,6 +2425,8 @@ func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.
 				parsed: u,
 				token:  dev.Token,
 			})
+		default:
+			failed(dev.Token, "it has no address to send to")
 		}
 	}
 	if len(deliveries) == 0 {
@@ -2399,6 +2439,7 @@ func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.
 	sendOne := func(d delivery, bodyBuf *bytes.Buffer, rdr *bytes.Reader, hdr http.Header) bool {
 		body, err := marshalPushBody(bodyBuf, d.isExpo, d.token, msg, preData)
 		if err != nil {
+			failed(d.token, err.Error())
 			return false
 		}
 		rdr.Reset(body)
@@ -2415,11 +2456,23 @@ func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.
 		}).WithContext(ctx)
 		resp, err := m.httpCli.Do(req)
 		if err != nil {
+			// The error of the library begins with the whole address, which can hold a secret.
+			if u, ok := errors.AsType[*url.Error](err); ok {
+				err = u.Err
+			}
+			failed(d.token, err.Error())
 			return false
 		}
-		sent := resp.StatusCode >= 200 && resp.StatusCode < 300
-		if sent && d.isExpo {
-			sent = m.tookExpoPush(resp.Body, d.token)
+		reason := ""
+		switch {
+		case resp.StatusCode < 200 || resp.StatusCode >= 300:
+			reason = fmt.Sprintf("%s answered %d %s", d.parsed.Host, resp.StatusCode, http.StatusText(resp.StatusCode))
+		case d.isExpo:
+			reason = m.refusedByExpo(resp.Body, d.token)
+		}
+		sent := reason == ""
+		if !sent {
+			failed(d.token, reason)
 		}
 		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()

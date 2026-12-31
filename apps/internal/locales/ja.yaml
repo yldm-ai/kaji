@@ -1486,6 +1486,8 @@ pushSendTest:
   message: テスト通知を送信
 pushTestSent:
   message: "{count, plural, =0 {テスト通知を受け取ったデバイスはありません} other {# 台のデバイスにテスト通知を送信しました}}"
+pushTestFailed:
+  message: "{count, plural, other {# 台のデバイスがテスト通知を受け取りませんでした}}"
 pushTestTitle:
   message: "Kaji テスト"
 pushTestBody:

@@ -1486,6 +1486,8 @@ pushSendTest:
   message: 发送测试推送
 pushTestSent:
   message: "{count, plural, =0 {没有设备收到测试推送} other {已向 # 台设备发送测试推送}}"
+pushTestFailed:
+  message: "{count, plural, other {# 台设备没有收到测试推送}}"
 pushTestTitle:
   message: "Kaji 测试"
 pushTestBody:
