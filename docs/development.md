@@ -30,10 +30,15 @@ go tool nsgo test -target macos -timeout 60m apps/ade
 # Check all configured targets
 make check
 
+# Write the Go functions for the texts, before you use plain go commands on the clients
+make catalog
+
 # Run the standalone daemon / CLI
 go run ./apps/cli daemon run
 go run ./apps/cli run --provider demo "Summarize this repository"
 ```
+
+The texts of the clients are the YAML files in `apps/internal/locales`. The Go functions that say them, `catalog_gen.go` in the same directory, are generated and not in Git. `nsgo dev`, `build` and `test` and the `make` targets write them. Run `make catalog` yourself before plain `go build`, `go vet` or `go test` in a new checkout, and after you change a text or pull such a change. Without the file, Go reports `undefined: Catalog`.
 
 ## Tests and releases
 

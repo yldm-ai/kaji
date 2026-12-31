@@ -406,6 +406,10 @@ func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) 
 	}
 	env := append(os.Environ(), "GOWORK="+filepath.Join(src, "go.work"), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
 	buildLimit := fmt.Sprintf("-p=%d", EffectiveBuildProcs(ctx, runtime.GOMAXPROCS(0), l.Root))
+	// The functions for the texts of the app are not in Git, and only nsgo writes them. NSGo itself runs on this computer whatever GOOS says.
+	if _, err = runIn(ctx, src, env, "go", "tool", "nsgo", "i18n", app); err != nil {
+		return "", err
+	}
 	for _, target := range []struct {
 		pkg, name string
 		sum       *string
