@@ -610,7 +610,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.workflows = workflows.NewEngine(st, am, func(run protocol.WorkflowRun) {
 		d.keepAwakeWorkflowRun(run)
 		d.trackWorkflowRun(run)
-		d.broadcastSessionEvent(protocol.MsgWorkflowUpdateEvent, run)
+		d.broadcastSessionEvent(protocol.MsgWorkflowUpdateEvent, workflows.ForUpdate(run))
 		d.noteWorkflowRun(run)
 	})
 	d.tidyProjectRemotes()
