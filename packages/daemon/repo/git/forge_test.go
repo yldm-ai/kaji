@@ -353,6 +353,29 @@ func TestNoForgeWithoutRemote(t *testing.T) {
 	}
 }
 
+// An origin that is a folder has no pull requests, and signing in to GitHub, which gh would ask for, gives it none.
+func TestNoForgeForAFolderAsOrigin(t *testing.T) {
+	repo, _ := newForgeRepo(t, filepath.Join(t.TempDir(), "origin.git"), "feature/boost")
+	for name, c := range map[string]struct {
+		token error
+		want  bool
+	}{
+		"signed out": {errors.New("no oauth token found for github.com"), true},
+		"signed in":  {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fail := map[string]error{}
+			if c.token != nil {
+				fail["gh auth token"] = c.token
+			}
+			installFakeForgeCLI(t, map[string]string{"gh auth token": "gho_secret", "gh pr list": "[]"}, fail)
+			if _, err := NewService().ListPRs(context.Background(), repo, "", 0); errors.Is(err, ErrNoForge) != c.want {
+				t.Fatalf("err = %v", err)
+			}
+		})
+	}
+}
+
 func TestGitHubCurrentChangeRequestReportsMissingCLI(t *testing.T) {
 	repo, _ := newForgeRepo(t, "https://github.com/acme/rocket.git", "feature/boost")
 	gitPath, err := exec.LookPath("git")

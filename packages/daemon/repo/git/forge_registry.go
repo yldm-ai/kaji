@@ -429,13 +429,22 @@ func (s *Service) forgeFor(ctx context.Context, cwd string) (Forge, *protocol.Fo
 	return factory(s), info, nil
 }
 
-// changeRequestForgeFor resolves the adapter for change request and issue operations. An origin that is set but not on a recognized forge falls back to gh, which is how these operations worked before forges were resolved per remote; without an origin there is no forge.
+// changeRequestForgeFor resolves the adapter for change request and issue operations. An origin that is set but not on a recognized forge falls back to gh, which is how these operations worked before forges were resolved per remote; without an origin there is no forge. For an origin that is a folder gh can only help while it is signed in, through another remote: without a sign-in its advice to run gh auth login would mislead.
 func (s *Service) changeRequestForgeFor(ctx context.Context, cwd string) (Forge, error) {
 	f, _, err := s.forgeFor(ctx, cwd)
-	if errors.Is(err, ErrNoForge) && s.RemoteURL(ctx, cwd) != "" {
-		return forgeFactories["github"](s), nil
+	if !errors.Is(err, ErrNoForge) {
+		return f, err
 	}
-	return f, err
+	origin := s.RemoteURL(ctx, cwd)
+	if origin == "" {
+		return nil, err
+	}
+	if remote, ok := gitremote.Parse(origin); ok && remote.Local() {
+		if signedIn := s.signIns.get(ctx, "github.com"); signedIn != nil && !*signedIn {
+			return nil, err
+		}
+	}
+	return forgeFactories["github"](s), nil
 }
 
 func stampPR(pr *protocol.PullRequestInfo, forge string) *protocol.PullRequestInfo {

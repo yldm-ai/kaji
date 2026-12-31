@@ -81,6 +81,9 @@ func newFileCatCmd(root func() string, withClient fileClientRunner) *cobra.Comma
 				if err != nil {
 					return err
 				}
+				if f.Binary && f.Size > protocol.MaxFileDownloadBytes {
+					return fmt.Errorf("%s is too large to print (%s), and a download may have at most %s", args[0], protocol.FormatBytes(uint64(f.Size)), protocol.FormatBytes(protocol.MaxFileDownloadBytes))
+				}
 				if f.Binary {
 					return fmt.Errorf("%s is binary or too large to print (%s); save it with kaji file download%s", args[0], protocol.FormatBytes(uint64(max(f.Size, 0))), cmdutil.OnArg())
 				}

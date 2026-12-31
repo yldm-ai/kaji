@@ -238,13 +238,16 @@ func NewCheckoutCmd() *cobra.Command {
 
 	checkCmd := &cobra.Command{
 		Use:   "check-logs <details-url>",
-		Short: "Show failed jobs and log tails of a CI check",
+		Short: "Show failed jobs and log tails of a GitHub Actions check",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withCheckoutClient(&cwd, time.Minute, func(ctx context.Context, cl *client.Client) error {
 				d, err := cl.CheckDetails(ctx, protocol.CheckDetailsRequest{Cwd: cwd, URL: args[0]})
 				if err != nil {
 					return err
+				}
+				if d.WorkflowRunID == 0 {
+					return fmt.Errorf("%s is not the address of a GitHub Actions run or job, whose logs are the only ones that Kaji reads", args[0])
 				}
 				cmdutil.PrintOutput(d, func() {
 					fmt.Printf("%s  %s %s\n", d.Name, d.Status, d.Conclusion)

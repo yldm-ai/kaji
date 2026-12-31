@@ -228,6 +228,21 @@ func TestCloneEndsWithTheConnectionThatAsked(t *testing.T) {
 	b.wantParent()
 }
 
+// What is no owner/repo must not be asked of GitHub, whose answer would say that the repository is missing or private.
+func TestCloneRefusesWhatNamesNoRepository(t *testing.T) {
+	b := newCloneBench(t)
+	for _, repo := range []string{"nonsense", "not a repo", "../rocket", "./rocket", "acme/rocket/issues", "acme/ro cket", "acme/..", "~/code/rocket"} {
+		if _, err := b.clone(repo); err == nil || !strings.Contains(err.Error(), "owner/repo") {
+			t.Errorf("clone %q: %v", repo, err)
+		}
+	}
+	if got := b.calls(); got != "" {
+		t.Fatalf("ran %q", got)
+	}
+	b.wantParent()
+	b.wantClone(b.clone(" acme/rocket.git/ "))
+}
+
 func TestCloneRefusesAFolderInUse(t *testing.T) {
 	b := newCloneBench(t)
 	target := filepath.Join(b.parent, "rocket")

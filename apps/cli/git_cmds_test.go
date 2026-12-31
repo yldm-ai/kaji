@@ -963,6 +963,15 @@ func TestRelativePathForARemoteDaemon(t *testing.T) {
 	}
 }
 
+// Only the logs of GitHub Actions can be read: another check used to print an empty line and succeed.
+func TestCheckLogsNeedAnActionsRun(t *testing.T) {
+	repo, _ := newGitRepo(t)
+	c := startGitCLI(t)
+	for _, address := range []string{"nonsense", "https://ci.example.com/build/7"} {
+		c.refused("not the address of a GitHub Actions run", "checkout", "check-logs", address, "--cwd", repo)
+	}
+}
+
 // A pull request named by --pr-number is checked out as `kaji pr checkout` does it: a fork's setup waits for trust, and no branch is moved.
 func TestPullRequestNumberCLI(t *testing.T) {
 	if runtime.GOOS == "windows" {
