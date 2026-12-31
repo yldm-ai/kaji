@@ -56,7 +56,7 @@ type ControlDesk struct {
 	sendInlineCommand  func(ControlEmployee)
 	SendGlobalDispatch func()
 	SendBroadcast      func(summonMeeting bool)
-	// BroadcastEnded reports one result for the recipients together. With no recipients it keeps the draft until the meeting accepts it.
+	// BroadcastEnded gets one result for the recipients together. With no recipients it keeps the draft until the meeting accepts it. The phone, which has a field of its own, puts another in its place.
 	BroadcastEnded func(text string, taken bool)
 	// dispatch gives order to its room in the chosen project, and runs sent once the host has it.
 	Dispatch func(order protocol.StudioOrder, beamKind string, sent func())
@@ -217,6 +217,14 @@ func NewControlDesk(cx *core.Scope, deps ControlRoomDeps) *ControlDesk {
 		d.Dispatch(protocol.StudioOrder{Room: target, Level: level, Brief: brief}, "dispatch", func() { taken(d.DispatchText, brief) })
 	}
 
+	// What not everyone took goes back into the field, unless something else has been typed since.
+	d.BroadcastEnded = func(text string, ok bool) {
+		if ok {
+			taken(d.BroadcastText, text)
+		} else if d.BroadcastText.GetUntracked() == "" {
+			d.BroadcastText.Set(text)
+		}
+	}
 	d.SendBroadcast = func(summonMeeting bool) {
 		text := strings.TrimSpace(d.BroadcastText.GetUntracked())
 		if text == "" && !summonMeeting {
@@ -240,12 +248,7 @@ func NewControlDesk(cx *core.Scope, deps ControlRoomDeps) *ControlDesk {
 			return
 		}
 		d.BroadcastText.Set("")
-		var ended func(bool)
-		var result broadcastResult
-		if done := d.BroadcastEnded; done != nil {
-			result.done = func(taken bool) { done(text, taken) }
-			ended = result.finish
-		}
+		result := broadcastResult{done: func(taken bool) { d.BroadcastEnded(text, taken) }}
 		sent := 0
 		seenMission := map[string]bool{}
 		seenSession := map[string]bool{}
@@ -255,7 +258,7 @@ func NewControlDesk(cx *core.Scope, deps ControlRoomDeps) *ControlDesk {
 			}
 			if e.SessionID != "" && !seenSession[e.SessionID] {
 				seenSession[e.SessionID] = true
-				deps.Game.CommandSession(e.SessionID, text, e.Status == CtrlWorking || e.Status == CtrlThinking, ended)
+				deps.Game.CommandSession(e.SessionID, text, e.Status == CtrlWorking || e.Status == CtrlThinking, result.finish)
 				if e.Level == level {
 					deps.EmitBeam("@ceo", e.Room, e.Seat, "broadcast")
 				}
@@ -263,7 +266,7 @@ func NewControlDesk(cx *core.Scope, deps ControlRoomDeps) *ControlDesk {
 			} else if e.HasMission && e.MissionID != "" && e.MissionStatus != protocol.BotItemClosed && !seenMission[e.MissionID] {
 				seenMission[e.MissionID] = true
 				if it := deps.Find(e.MissionID); it.ID != "" {
-					deps.Game.NoteMission(it, text, ended)
+					deps.Game.NoteMission(it, text, result.finish)
 					if e.Level == level {
 						deps.EmitBeam("@ceo", e.Room, -1, "broadcast")
 					}
@@ -273,26 +276,18 @@ func NewControlDesk(cx *core.Scope, deps ControlRoomDeps) *ControlDesk {
 		}
 		for _, g := range deps.App.Bots.Groups.GetUntracked() {
 			if g.ID != "" {
-				deps.Game.BroadcastGroup(g.ID, text, ended)
+				deps.Game.BroadcastGroup(g.ID, text, result.finish)
 				sent++
 			}
 		}
 		if sent == 0 {
 			// No active room yet — dispatch to the meeting room as an all-hands kickoff.
 			deps.EmitBeam("@ceo", "meeting", -1, "broadcast")
-			accepted := func() { taken(d.BroadcastText, text) }
-			if result.done != nil {
-				result.done(false)
-				accepted = func() { result.done(true) }
-			} else {
-				d.BroadcastText.Set(text)
-			}
-			d.Dispatch(protocol.StudioOrder{Room: "meeting", Level: level, Brief: text}, "broadcast", accepted)
+			result.done(false)
+			d.Dispatch(protocol.StudioOrder{Room: "meeting", Level: level, Brief: text}, "broadcast", func() { result.done(true) })
 			return
 		}
-		if result.done != nil {
-			result.expect(sent)
-		}
+		result.expect(sent)
 		deps.App.NotifyInfo(locales.StudioControlBroadcastSent(cx))
 	}
 	return d
