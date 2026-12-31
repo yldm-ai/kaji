@@ -312,6 +312,77 @@ func TestCheckedHostsStayWithTheirComputer(t *testing.T) {
 	}
 }
 
+// TestScheduleFormStaysWithItsComputer goes to another computer while a schedule of the first one is being edited.
+func TestScheduleFormStaysWithItsComputer(t *testing.T) {
+	list := []protocol.Schedule{{ID: "morning", Name: "Morning", Prompt: "Read the logs", Cron: "0 9 * * *"}}
+	r := fakehost.Start(t, func(h *fakehost.Host) { h.Always(protocol.MsgScheduleListReq, list) }, func(cx *core.Scope, s *state.AppState) core.Node {
+		actions, body := schedulesTab(cx, s)
+		return core.Group{actions, body}
+	})
+	r.State.Schedules.Set(list)
+	r.WaitFor("id:schedule-edit-morning", 5*time.Second)
+	r.Press("id:schedule-edit-morning")
+	r.WaitFor("id:sched-name", 5*time.Second)
+	r.State.ActiveHostID.Set("other")
+	r.WaitForGone("id:sched-name", 5*time.Second)
+}
+
+// TestASavedWebhookStaysWithItsComputer goes to another computer before the first one has made the address of a webhook, which the form would come back to show.
+func TestASavedWebhookStaysWithItsComputer(t *testing.T) {
+	list := []protocol.Schedule{{ID: "push", Name: "Push", Prompt: "Read the change", Webhook: &protocol.ScheduleWebhookTrigger{Preset: protocol.WebhookPresetGitHub}}}
+	answer := make(chan struct{})
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Always(protocol.MsgScheduleListReq, list)
+		h.Answer(protocol.MsgScheduleUpdateReq, func(json.RawMessage) (any, string) {
+			<-answer
+			saved := list[0]
+			saved.Webhook = &protocol.ScheduleWebhookTrigger{EndpointID: "in-1", Preset: protocol.WebhookPresetGitHub}
+			return saved, ""
+		})
+	}, func(cx *core.Scope, s *state.AppState) core.Node {
+		actions, body := schedulesTab(cx, s)
+		return core.Group{actions, body}
+	})
+	r.State.Schedules.Set(list)
+	r.WaitFor("id:schedule-edit-push", 5*time.Second)
+	r.Press("id:schedule-edit-push")
+	r.WaitFor("id:sched-create-submit", 5*time.Second)
+	r.Press("id:sched-create-submit")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgScheduleUpdateReq)) == 1 })
+	r.State.ActiveHostID.Set("other")
+	r.WaitForGone("id:sched-create-submit", 5*time.Second)
+	before := len(r.Host.Got(protocol.MsgScheduleListReq))
+	close(answer)
+	// The lists are read again once the answer is there.
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgScheduleListReq)) > before })
+	r.Settle()
+	if r.Exists("id:sched-create-submit") {
+		t.Error("the schedule of the computer before opens on the next one")
+	}
+}
+
+// TestLocalModelsAreThoseOfTheComputer opens the page for speech, whose models are read again on the next computer.
+func TestLocalModelsAreThoseOfTheComputer(t *testing.T) {
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Always(protocol.MsgSpeechLocalModelsListReq, []protocol.LocalSpeechModel{{ID: "small", Status: "ready"}})
+	}, settingsVoiceAndSpeech)
+	r.WaitFor("id:local-model-row-small", 5*time.Second)
+	asked := len(r.Host.Got(protocol.MsgSpeechLocalModelsListReq))
+	r.State.ActiveHostID.Set("other")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgSpeechLocalModelsListReq)) > asked })
+}
+
+// TestALaneSaysWhenItsGitStateIsUnknown has a lane on another computer that has not told its changes.
+func TestALaneSaysWhenItsGitStateIsUnknown(t *testing.T) {
+	lane := fleetWorkspace{HostID: "attic", HostName: "Attic", Workspace: protocol.Workspace{ID: "w", Title: "Login"}}
+	r := fakehost.Start(t, nil, func(cx *core.Scope, s *state.AppState) core.Node {
+		return fleetRemoteArenaLaneCard(cx, s, func() fleetWorkspace { return lane }, func() bool { return false })
+	})
+	if diff := "id:arena-diff-" + lane.Key() + " >> text:"; !r.Exists(diff+locales.CleanupKeepGitUnknown(r.State.Scope)) || r.Exists(diff+locales.CleanupGitClean(r.State.Scope)) {
+		t.Errorf("the lane says %q", r.Texts())
+	}
+}
+
 // TestAccessSaysWhatItCannotRead has a host that cannot list its devices, which is not the same as having none.
 func TestAccessSaysWhatItCannotRead(t *testing.T) {
 	owner, err := protocol.PresetPermissions(protocol.PresetOwner)

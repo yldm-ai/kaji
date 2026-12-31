@@ -415,6 +415,19 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		showForm.Set(true)
 	}
 
+	// A form of the computer before would save its schedule, workspace and bot on the next one.
+	of := host
+	cx.Effect(func() {
+		if now := app.ActiveHostID.Get(); now != of {
+			of = now
+			cx.Untrack(func() {
+				opened++
+				studioDraft = nil
+				showForm.Set(false)
+			})
+		}
+	})
+
 	saving := core.NewSignal(cx, false)
 	submit := func() {
 		cl := app.Client()
@@ -462,7 +475,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			senderSecret = strings.TrimSpace(form.senderSecret.GetUntracked())
 		}
 		saving.Set(true)
-		saves := opened
+		saves, on := opened, of
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -487,6 +500,9 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				saving.Set(false)
 				if secretErr != nil {
 					app.NotifyError(secretErr.Error())
+				}
+				if of != on {
+					return
 				}
 				if (newWebhook || secretErr != nil) && saved.Webhook != nil {
 					// The dialog stays open on the saved schedule to show them.
