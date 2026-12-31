@@ -223,7 +223,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			if itemID == "" {
 				itemID = fmt.Sprintf("codex-cmd-%d", nextID.Add(1))
 			}
-			cmdStr := firstString(params, "command")
+			cmdStr := codexScript(firstString(params, "command"))
 			reason := firstString(params, "reason")
 			title := "Run command"
 			if cmdStr != "" {
