@@ -192,7 +192,7 @@ func timelineRowMaxJSONBytes(r *protocol.TimelineRow) (int, bool) {
 		len(it.ToolStatus) + len(it.ErrorCode) + len(it.Severity) + len(it.FromProvider) +
 		len(it.ToProvider) + len(it.CheckpointRef) + len(it.EndCheckpointRef) +
 		len(it.TurnModel) + len(it.PluginID) + len(it.Title) + len(it.VisualID) +
-		len(it.Interrupted)
+		len(it.Interrupted) + len(it.SentFor)
 	// Fixed JSON keys, numbers, booleans, timestamp, and braces across all known fields fit well under 2048 bytes.
 	overhead := 2048
 	if d := it.Detail; d != nil {
