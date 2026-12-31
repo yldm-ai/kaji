@@ -118,8 +118,8 @@ type hostSummary struct {
 	NeedsUpdate bool `json:"needsUpdate,omitempty"`
 }
 
-// machineStatusTimeout bounds each host's machine.status call, which runs pmset and ioreg on macOS.
-const machineStatusTimeout = 4 * time.Second
+// machineStatusTimeout bounds each host's machine.status call, which runs pmset and ioreg on macOS. It leaves time to go through the control computer after a host did not answer directly.
+const machineStatusTimeout = 8 * time.Second
 
 // fillMachineStatus asks every online host for its machine status in parallel. A host that does not answer says so in its summary.
 func fillMachineStatus(ctx context.Context, h RemoteHosts, out []hostSummary) {

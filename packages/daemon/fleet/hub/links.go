@@ -200,6 +200,13 @@ func (m *LinkManager) lost(serverID string) {
 	}
 }
 
+// HasReport reports whether the control computer has said which hosts there are, since it answers and since this daemon runs.
+func (m *LinkManager) HasReport() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.reporter != ""
+}
+
 // Reachable reports whether the control computer said that it reaches the daemon.
 func (m *LinkManager) Reachable(serverID string) bool {
 	m.mu.RLock()

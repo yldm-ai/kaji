@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"slices"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/hub"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -679,5 +681,50 @@ func TestNetworkTunnelEndsWithItsGrant(t *testing.T) {
 				t.Fatalf("the tunnel is still open: %v", err)
 			}
 		})
+	}
+}
+
+// A session that stops a subagent there tries again after "not online", and gives up after "not found".
+func TestAHostIsNotGoneBeforeTheControlComputerHasSpoken(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	all := startPlacedHosts(t, ctx, 8, "control", "a", "node")
+	control, a, node := all[0], all[1], all[2]
+	control.link(t, ctx, "Alpha", a)
+	if _, err := control.store.SaveConnectedHost(protocol.ConnectedHost{ID: "cloud-1", Name: "Cloud", URL: node.WSURL()}); err != nil {
+		t.Fatal(err)
+	}
+	control.conn.links.Sync()
+	call := func(serverID string) error {
+		var out json.RawMessage
+		return mcpRemoteHosts{d: a.Daemon}.Call(ctx, serverID, protocol.MsgProjectListReq, nil, &out)
+	}
+	waitFor(t, 20*time.Second, "a to reach the node through the control computer", func() bool {
+		a.conn.fleet.Exchange()
+		return !a.isControl() && call(node.ServerID()) == nil
+	})
+	// An exchange that is under way can bring the report back.
+	waitFor(t, 20*time.Second, "the node to be away and not gone without a report", func() bool {
+		a.conn.links.Report("", nil)
+		err := call(node.ServerID())
+		if errors.Is(err, protocol.ErrHostNotFound) {
+			t.Fatalf("the node is gone: %v", err)
+		}
+		return errors.Is(err, hub.ErrHostNotConnected)
+	})
+	waitFor(t, 20*time.Second, "an unknown host to be gone once there is a report", func() bool {
+		a.conn.fleet.Exchange()
+		return errors.Is(call("nobody"), protocol.ErrHostNotFound)
+	})
+}
+
+func TestAnErrorForASessionHasNoTokenOfAnAddress(t *testing.T) {
+	err := withoutTokens(fmt.Errorf("%w: dial wss://box.example/ws?key=s3cret: Get \"https://box.example/ws?key=s3cret\": refused", hub.ErrHostNotConnected))
+	if want := hub.ErrHostNotConnected.Error() + `: dial wss://box.example/ws Get "https://box.example/ws": refused`; err.Error() != want || !errors.Is(err, hub.ErrHostNotConnected) {
+		t.Errorf("got %q, want %q", err, want)
+	}
+	plain := errors.New("is it there? no")
+	if withoutTokens(plain) != plain || withoutTokens(nil) != nil {
+		t.Error("an error without an address changed")
 	}
 }
