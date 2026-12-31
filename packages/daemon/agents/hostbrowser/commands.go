@@ -235,7 +235,15 @@ func (b *Browser) onPage(t *tab, req protocol.BrowserAutomationRequest) protocol
 		ctx, cancel := context.WithTimeout(parent, 8*time.Second)
 		defer cancel()
 		if err := chromedp.Do(ctx, steps...); err != nil {
-			return pageErr(err)
+			// The page can be detached a moment before its context ends.
+			if parent.Err() == nil && !errors.Is(err, chromedp.ErrTargetDetached) {
+				return pageErr(err)
+			}
+			if b.closedItself(t) {
+				// The input did what it was for, as a button does that closes its window. An error would have the session press it once more.
+				return nil
+			}
+			return pageErr(errTabClosed)
 		}
 		// The page gets a moment to follow the input before the next step reads it.
 		time.Sleep(60 * time.Millisecond)

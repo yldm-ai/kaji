@@ -404,6 +404,7 @@ func (b *Browser) noteTarget(ev any) {
 		defer b.mu.Unlock()
 		// A page that closed itself, as a sign-in window does. The tabs that Kaji closes have let go of their page before.
 		if i := slices.IndexFunc(b.tabs, func(t *tab) bool { return t.target == ev.TargetID }); i >= 0 {
+			b.tabs[i].closedItself = true
 			b.dropLocked(b.tabs[i])
 		}
 		return

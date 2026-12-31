@@ -42,6 +42,8 @@ type tab struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	target target.ID
+	// closedItself says that the page closed itself, which ends the tab.
+	closedItself bool
 	// opener is the tab whose page opened this one.
 	opener *tab
 	// width and height are the size that a command gave the page, 0 for the usual one.
@@ -241,6 +243,20 @@ func (b *Browser) load(t *tab, address string, action chromedp.Action[chromedp.V
 	t.failed, t.url, t.title = why, address, ""
 	b.mu.Unlock()
 	return nil
+}
+
+// closedItself reports whether t is gone because its page closed itself, not because somebody closed the tab or the browser. The connection to the page can end a moment before the browser says so.
+func (b *Browser) closedItself(t *tab) bool {
+	for range 20 {
+		b.mu.Lock()
+		itself, open := t.closedItself, t.ctx != nil
+		b.mu.Unlock()
+		if itself || !open {
+			return itself
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return false
 }
 
 // eval runs script in the page and returns its JSON result.
