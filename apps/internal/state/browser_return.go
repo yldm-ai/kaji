@@ -124,7 +124,10 @@ func (b *BrowserState) openReturn(link SignInLink) (*signInReturn, error) {
 		go f.serve(ln)
 	}
 	r := &signInReturn{browserForward: f}
-	r.stop = b.app.Scope.AfterFunc(returnTime, func() { b.endReturns(func(o *signInReturn) bool { return o == r }) })
+	// Armed in the app's scope, as the question whose button calls this goes at once, and its timers with it.
+	b.app.Scope.Run(func() {
+		r.stop = b.app.Scope.AfterFunc(returnTime, func() { b.endReturns(func(o *signInReturn) bool { return o == r }) })
+	})
 	b.returns = append(b.returns, r)
 	return r, nil
 }

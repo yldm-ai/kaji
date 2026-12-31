@@ -233,6 +233,7 @@ func (s *SimulatorsState) apply(list []protocol.RemoteSimulator) {
 		s.next = nil
 	}
 	if busy && s.rd.Open.GetUntracked() {
-		s.next = s.rd.app.Scope.AfterFunc(simulatorCheck, s.Load)
+		// Armed in the app's scope, as the list that a simulator is picked from closes at once.
+		s.rd.app.Scope.Run(func() { s.next = s.rd.app.Scope.AfterFunc(simulatorCheck, s.Load) })
 	}
 }
