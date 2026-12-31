@@ -301,12 +301,12 @@ func phoneGitRecovery(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{
 		stopCard{TestID: "git-recovery-card", Icon: lucide.CircleAlert, Tint: phone.ColorsOf(cx).Danger, Title: func() string { f := failure(); return workspace.GitRecoveryTitle(cx, &f) }, Body: core.Group{
 			core.Show{When: func() bool { return details() != "" }, Then: func(cx *core.Scope) core.Node { return phone.MonoBox(cx, "git-recovery-details", details) }},
-			phone.Field{TestID: "git-recovery-instruction", Value: rec.Instruction.Get, OnChange: rec.Instruction.Set, Placeholder: func() string { return locales.GitRecoveryInstruction(cx) }, Multiline: true},
+			phone.Field{TestID: "git-recovery-instruction", Value: rec.Instruction, OnChange: rec.SetInstruction, Placeholder: func() string { return locales.GitRecoveryInstruction(cx) }, Multiline: true},
 			phone.Picker(cx, "git-recovery-target", lucide.Bot, target, core.Style{}, func() { picking.Set(true) }),
 		}, Buttons: buttons},
 		phone.Sheet{TestID: "git-recovery-targets", Open: picking.Get, OnClose: func() { picking.Set(false) }, Title: func() string { return locales.GitRecoveryTarget(cx) }, Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
 			pick := func(id string, text func() string) core.Node {
-				return phone.ActionRow{TestID: "git-recovery-target-" + id, Text: text, Checked: func() bool { return rec.EffectiveTarget() == id }, OnPress: func() { rec.Target.Set(id); picking.Set(false) }}
+				return phone.ActionRow{TestID: "git-recovery-target-" + id, Text: text, Checked: func() bool { return rec.EffectiveTarget() == id }, OnPress: func() { rec.SetTarget(id); picking.Set(false) }}
 			}
 			var rows []core.Node
 			for _, a := range rec.TargetSessions() {

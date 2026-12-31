@@ -3,6 +3,7 @@ package state
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -50,20 +51,57 @@ type GitRecoveryState struct {
 	// failures and inFlight are keyed by CheckoutID, so an operation in one checkout neither clears nor blocks another one's card.
 	failures *core.Signal[map[string]*GitFailure]
 	inFlight *core.Signal[map[string]int]
-	// Instruction is the optional extra instruction appended to the recovery prompt.
-	Instruction *core.Signal[string]
-	// Target is the session ID that receives the prompt, GitRecoveryNewSession, or "" for the selected session of the workspace.
-	Target *core.Signal[string]
+	// drafts is what the user wrote and chose in each card, by CheckoutID too, so that it goes to no other workspace.
+	drafts *core.Signal[map[string]gitRecoveryDraft]
+}
+
+type gitRecoveryDraft struct {
+	// instruction is the optional extra instruction appended to the recovery prompt.
+	instruction string
+	// target is the session ID that receives the prompt, GitRecoveryNewSession, or "" for the selected session of the workspace.
+	target string
 }
 
 func newGitRecoveryState(cx *core.Scope, s *AppState) *GitRecoveryState {
 	return &GitRecoveryState{
-		app:         s,
-		failures:    core.NewSignalFunc(cx, map[string]*GitFailure{}, nil),
-		inFlight:    core.NewSignalFunc(cx, map[string]int{}, nil),
-		Instruction: core.NewSignal(cx, ""),
-		Target:      core.NewSignal(cx, ""),
+		app:      s,
+		failures: core.NewSignalFunc(cx, map[string]*GitFailure{}, nil),
+		inFlight: core.NewSignalFunc(cx, map[string]int{}, nil),
+		drafts:   core.NewSignalFunc(cx, map[string]gitRecoveryDraft{}, nil),
 	}
+}
+
+// Instruction is what the user wrote in the card of the selected workspace's checkout (tracked).
+func (g *GitRecoveryState) Instruction() string {
+	return g.drafts.Get()[g.app.CheckoutID()].instruction
+}
+
+// SetInstruction keeps text for the card of the selected workspace's checkout.
+func (g *GitRecoveryState) SetInstruction(text string) {
+	g.setInstruction(core.Untracked(g.app.Scope, g.app.CheckoutID), text)
+}
+
+func (g *GitRecoveryState) setInstruction(checkout, text string) {
+	g.updateDraft(checkout, func(d *gitRecoveryDraft) { d.instruction = text })
+}
+
+// SetTarget chooses who gets the prompt of the card of the selected workspace's checkout: a session, or GitRecoveryNewSession.
+func (g *GitRecoveryState) SetTarget(id string) {
+	g.updateDraft(core.Untracked(g.app.Scope, g.app.CheckoutID), func(d *gitRecoveryDraft) { d.target = id })
+}
+
+func (g *GitRecoveryState) updateDraft(checkout string, change func(*gitRecoveryDraft)) {
+	g.drafts.Update(func(m map[string]gitRecoveryDraft) map[string]gitRecoveryDraft {
+		d := m[checkout]
+		change(&d)
+		out := maps.Clone(m)
+		if d == (gitRecoveryDraft{}) {
+			delete(out, checkout)
+		} else {
+			out[checkout] = d
+		}
+		return out
+	})
 }
 
 // BeginCheckoutOp marks a commit, push or merge in w, a GitWorkspace, as running until the returned func is called; both run on the UI thread. A new attempt replaces the failure of the previous one in that checkout.
@@ -118,8 +156,9 @@ func (g *GitRecoveryState) RecordFailure(ws protocol.Workspace, err error, commi
 	if st := g.app.CheckoutStatus.GetUntracked(); st != nil && st.Cwd == ws.Cwd {
 		f.Branch = st.Branch
 	}
-	g.setFailure(g.app.checkoutIDOf(ws), f)
-	g.Instruction.Set("")
+	id := g.app.checkoutIDOf(ws)
+	g.setFailure(id, f)
+	g.setInstruction(id, "")
 	return true
 }
 
@@ -178,7 +217,7 @@ func (g *GitRecoveryState) CanSend() bool {
 // Dismiss drops the recorded failure of the selected workspace's checkout; conflicts git is stopped on stay until they are resolved.
 func (g *GitRecoveryState) Dismiss() {
 	g.setFailure(g.app.CheckoutID(), nil)
-	g.Instruction.Set("")
+	g.SetInstruction("")
 }
 
 // TargetSessions are the sessions of the selected workspace that can receive the prompt, top-level and not archived.
@@ -207,7 +246,7 @@ func (g *GitRecoveryState) EffectiveTarget() string {
 		}
 		return false
 	}
-	if t := g.Target.Get(); t == GitRecoveryNewSession || has(t) {
+	if t := g.drafts.Get()[g.app.CheckoutID()].target; t == GitRecoveryNewSession || has(t) {
 		return t
 	}
 	if sel := g.app.SelectedSessionID.Get(); has(sel) {
@@ -224,7 +263,7 @@ func (g *GitRecoveryState) Send() {
 	f := core.Untracked(g.app.Scope, g.Active)
 	target := core.Untracked(g.app.Scope, g.EffectiveTarget)
 	checkout := core.Untracked(g.app.Scope, g.app.CheckoutID)
-	instruction := g.Instruction.GetUntracked()
+	instruction := core.Untracked(g.app.Scope, g.Instruction)
 	prompt := BuildGitRecoveryPrompt(*f, instruction)
 	if target == GitRecoveryNewSession {
 		g.app.StartNewSessionDraft()
@@ -237,15 +276,14 @@ func (g *GitRecoveryState) Send() {
 	if !f.Paused {
 		g.setFailure(checkout, &sent)
 	}
-	g.Instruction.Set("")
+	g.setInstruction(checkout, "")
 	g.app.dispatchPromptOr(prompt, nil, false, sendForeground, func() {
 		// A commit, push or merge started since has replaced the failure with its own outcome.
 		if !f.Paused && g.failures.GetUntracked()[checkout] == &sent {
 			g.setFailure(checkout, f)
 		}
-		// The instruction belongs to the card on screen, which is another checkout's once the user moved on.
-		if core.Untracked(g.app.Scope, g.app.CheckoutID) == checkout && g.Instruction.GetUntracked() == "" {
-			g.Instruction.Set(instruction)
+		if g.drafts.GetUntracked()[checkout].instruction == "" {
+			g.setInstruction(checkout, instruction)
 		}
 	})
 }

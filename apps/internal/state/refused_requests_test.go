@@ -69,13 +69,13 @@ func TestRefusedRecoveryKeepsTheFailure(t *testing.T) {
 		if !g.RecordFailure(ws, &protocol.CheckoutError{Code: protocol.CheckoutErrCommitHookFailed, Message: "Commit hook failed", Output: "lint"}, "feat: add it", "") {
 			t.Fatal("the failure was not kept")
 		}
-		g.Instruction.Set("leave the API alone")
+		g.SetInstruction("leave the API alone")
 	}
 	send := func(leave func()) {
 		t.Helper()
 		answerAfter(app, d, protocol.MsgSendSessionMsgReq, func() {
 			g.Send()
-			if f, text := active(), g.Instruction.GetUntracked(); f != nil || text != "" {
+			if f, text := active(), core.Untracked(s.Scope, g.Instruction); f != nil || text != "" {
 				t.Fatalf("while the message is on its way the card shows %+v and %q", f, text)
 			}
 		}, leave)
@@ -85,7 +85,7 @@ func TestRefusedRecoveryKeepsTheFailure(t *testing.T) {
 	record()
 	send(func() {})
 	app.WaitUntil(5*time.Second, func() bool { f := active(); return f != nil && f.CommitMessage == "feat: add it" })
-	if got := g.Instruction.GetUntracked(); got != "leave the API alone" {
+	if got := core.Untracked(s.Scope, g.Instruction); got != "leave the API alone" {
 		t.Fatalf("after the refusal the instruction is %q", got)
 	}
 
@@ -98,7 +98,7 @@ func TestRefusedRecoveryKeepsTheFailure(t *testing.T) {
 	// The instruction does not turn up in the card of another workspace, and the failure stays with its own.
 	record()
 	send(func() { s.SelectWorkspace("b") })
-	if f, text := active(), g.Instruction.GetUntracked(); f != nil || text != "" {
+	if f, text := active(), core.Untracked(s.Scope, g.Instruction); f != nil || text != "" {
 		t.Fatalf("the other workspace shows %+v and %q", f, text)
 	}
 	s.SelectWorkspace("a")
@@ -110,9 +110,47 @@ func TestRefusedRecoveryKeepsTheFailure(t *testing.T) {
 	d.fail("", protocol.MsgSendSessionMsgReq)
 	s.SelectSession("session-a")
 	app.Settle()
-	g.Instruction.Set("")
+	g.SetInstruction("")
 	send(func() {})
 	if f := active(); f != nil {
 		t.Fatalf("after the session got the message the card shows %+v", f)
+	}
+}
+
+// What the user writes and chooses in the card of one workspace is not in the card of another one, and a failure there does not take it away.
+func TestRecoveryTextStaysWithItsWorkspace(t *testing.T) {
+	app, s, _ := startSurfaceApp(t)
+	s.Sessions.Set([]protocol.SessionSnapshot{{ID: "session-a", WorkspaceID: "a"}, {ID: "session-b", WorkspaceID: "b"}})
+	g := s.GitRecovery
+	fail := func(id string) {
+		t.Helper()
+		if !g.RecordFailure(protocol.Workspace{ID: id, Cwd: "/" + id}, &protocol.CheckoutError{Code: protocol.CheckoutErrCommitHookFailed, Message: "Commit hook failed"}, "", "") {
+			t.Fatal("the failure was not kept")
+		}
+	}
+	s.SelectWorkspace("a")
+	app.Settle()
+	s.SelectSession("session-a")
+	fail("a")
+	g.SetInstruction("only for a")
+	g.SetTarget(GitRecoveryNewSession)
+	fail("b")
+	if got := core.Untracked(s.Scope, g.Instruction); got != "only for a" {
+		t.Errorf("a failure in b left %q in the card of a", got)
+	}
+	s.SelectWorkspace("b")
+	app.Settle()
+	s.SelectSession("session-b")
+	app.Settle()
+	if got := core.Untracked(s.Scope, g.Instruction); got != "" {
+		t.Errorf("the card of b shows %q", got)
+	}
+	if got := core.Untracked(s.Scope, g.EffectiveTarget); got != "session-b" {
+		t.Errorf("the card of b sends to %q", got)
+	}
+	s.SelectWorkspace("a")
+	app.Settle()
+	if got := core.Untracked(s.Scope, g.Instruction); got != "only for a" {
+		t.Errorf("back at a the card shows %q", got)
 	}
 }
