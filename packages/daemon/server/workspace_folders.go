@@ -43,6 +43,7 @@ func (d *Daemon) setWorkspaceFolders(req protocol.WorkspaceFoldersRequest) (prot
 	saved, err := d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.ExtraDirs = dirs })
 	if err == nil {
 		d.watchExtraDirs(saved)
+		d.unwatchUnused(ws.ExtraDirs...)
 	}
 	return saved, err
 }

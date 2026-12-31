@@ -647,29 +647,34 @@ func (d *Daemon) archiveWorkspaceContents(ws protocol.Workspace, removeWorktree,
 		return ws, errors.New("workspace not found")
 	}
 	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-	d.unwatchWorkspaceIfUnused(saved)
+	d.unwatchUnused(append([]string{saved.Cwd}, saved.ExtraDirs...)...)
 	if removeWorktree && saved.OwnsWorktree() {
 		d.startWorktreeRemoval(saved, force)
 	}
 	return saved, nil
 }
 
-// unwatchWorkspaceIfUnused stops watching ws.Cwd once archived if no other active workspace still uses the same directory.
-func (d *Daemon) unwatchWorkspaceIfUnused(ws protocol.Workspace) {
-	if d.watcher == nil || ws.Cwd == "" {
+// unwatchUnused stops watching those of dirs that no active workspace has any more, as its own or as a further folder.
+func (d *Daemon) unwatchUnused(dirs ...string) {
+	if d.watcher == nil {
 		return
 	}
 	active, err := d.store.ListWorkspaces(false)
 	if err != nil {
 		return
 	}
-	target := absRootFast(ws.Cwd)
-	for _, other := range active {
-		if other.ID != ws.ID && absRootFast(other.Cwd) == target {
-			return
+	used := make(map[string]bool, len(active))
+	for _, ws := range active {
+		used[absRootFast(ws.Cwd)] = true
+		for _, dir := range ws.ExtraDirs {
+			used[absRootFast(dir)] = true
 		}
 	}
-	d.watcher.Unwatch(ws.Cwd)
+	for _, dir := range dirs {
+		if dir != "" && !used[absRootFast(dir)] {
+			d.watcher.Unwatch(dir)
+		}
+	}
 }
 
 // startWorktreeRemoval runs teardown then removes the worktree directory in the background, unless another active workspace still uses the directory. The workspace records why when the directory stays (WorktreeRemovalError).
@@ -1015,6 +1020,10 @@ func (d *Daemon) unarchiveWorkspaceRecord(ws protocol.Workspace) (protocol.Works
 		return saved, nil
 	}
 	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+	if d.watcher != nil {
+		d.watcher.Watch(saved.Cwd)
+	}
+	d.watchExtraDirs(saved)
 	return saved, nil
 }
 

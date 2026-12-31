@@ -78,3 +78,63 @@ func TestWorkspaceFolders(t *testing.T) {
 		t.Fatalf("%v %v", ws.ExtraDirs, err)
 	}
 }
+
+// TestFoldersAreWatchedWhileAWorkspaceHasThem: whichever workspace goes, a folder stays watched as long as another active one has it, and one that comes back is watched again.
+func TestFoldersAreWatchedWhileAWorkspaceHasThem(t *testing.T) {
+	d := startTestDaemon(t, t.TempDir())
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	cl := dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientID: "folders"}, client.EventHandlers{})
+	base := t.TempDir()
+	create := func(name string) protocol.Workspace {
+		t.Helper()
+		dir := filepath.Join(base, name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.watcher.Watch(dir)
+		return res.Workspace
+	}
+	watched := func(dir string) bool {
+		d.watcher.mu.Lock()
+		defer d.watcher.mu.Unlock()
+		return d.watcher.roots[dir] != nil
+	}
+	shop, money, notes := create("shop"), create("money"), filepath.Join(base, "notes")
+	if err := os.MkdirAll(notes, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	set := func(dirs ...string) {
+		t.Helper()
+		if _, err := cl.SetWorkspaceFolders(ctx, protocol.WorkspaceFoldersRequest{WorkspaceID: shop.ID, Folders: dirs}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(money.Cwd, notes)
+	if _, err := cl.ArchiveWorkspace(ctx, money.ID, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if !watched(money.Cwd) {
+		t.Error("a folder that another workspace has as well is no longer watched")
+	}
+	set(money.Cwd)
+	if watched(notes) || !watched(money.Cwd) {
+		t.Errorf("after a folder was taken away: it is watched: %v, the other one is watched: %v", watched(notes), watched(money.Cwd))
+	}
+	if _, err := cl.ArchiveWorkspace(ctx, shop.ID, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if watched(shop.Cwd) || watched(money.Cwd) {
+		t.Errorf("folders of an archived workspace are watched: its own %v, the further one %v", watched(shop.Cwd), watched(money.Cwd))
+	}
+	if _, err := d.undoArchiveWorkspace(ctx, shop.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !watched(shop.Cwd) || !watched(money.Cwd) {
+		t.Errorf("folders of a workspace that came back are watched: its own %v, the further one %v", watched(shop.Cwd), watched(money.Cwd))
+	}
+}
