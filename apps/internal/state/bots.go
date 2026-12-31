@@ -1125,10 +1125,10 @@ func (b *BotsState) Refresh() {
 	}()
 }
 
-// LoadBotDetails loads items, suggestions, memory snapshot, access rules, and connectors for botID.
+// LoadBotDetails loads items, suggestions, memory snapshot, access rules, and connectors for botID while it is the bot on screen: a change that ends after the user went on to another bot must not call off what is read for that one.
 func (b *BotsState) LoadBotDetails(botID string) {
 	cl := b.app.Client()
-	if cl == nil || botID == "" {
+	if cl == nil || botID == "" || b.SelectedBotID.GetUntracked() != botID {
 		return
 	}
 	seq := b.detailsSeq.Add(1)
