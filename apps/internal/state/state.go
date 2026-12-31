@@ -3665,7 +3665,7 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 	}
 	req.Subscribe = true
 	key := req.IdempotencyKey
-	from := s.place()
+	from := s.Place()
 	s.Scope.Post(func() {
 		s.WorkspaceCreation.Set(&protocol.CreationSnapshot{Kind: protocol.CreationKindWorkspace, IdempotencyKey: key, Phase: protocol.CreationAccepted})
 	})
@@ -3681,9 +3681,11 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 		}
 		s.Scope.Post(func() {
 			s.finishWorkspaceCreation(key)
-			s.upsertWorkspace(resp.Workspace)
-			if resp.Session != nil {
-				s.upsertSession(*resp.Session)
+			if from.On(s) {
+				s.upsertWorkspace(resp.Workspace)
+				if resp.Session != nil {
+					s.upsertSession(*resp.Session)
+				}
 			}
 			show := func() {
 				s.NewWorkspaceOpen.Set(false)
@@ -3698,21 +3700,13 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 					s.ShowPane(pane)
 				}
 			}
-			if (onCreated == nil || onCreated()) && !s.place().leaves(from) {
-				show()
-				return
+			name := cmp.Or(resp.Workspace.Title, resp.Workspace.ID)
+			away := func() { s.OpenHostWorkspace(HostWorkspace{HostID: from.host, Workspace: resp.Workspace}) }
+			if onCreated == nil || onCreated() {
+				s.Arrive(from, name, show, away)
+			} else {
+				s.offer(from, name, show, away)
 			}
-			host := s.ActiveHostID.GetUntracked()
-			s.Toasts.Show(ui.ToastContent{
-				Type:   ui.ToastSuccess,
-				Title:  locales.ShellFolderCreated(s.Scope, cmp.Or(resp.Workspace.Title, resp.Workspace.ID)),
-				Action: locales.ShellOpen(s.Scope),
-				OnAction: func() {
-					if host == s.ActiveHostID.GetUntracked() {
-						show()
-					}
-				},
-			})
 		})
 		s.RefreshAll()
 	}()
