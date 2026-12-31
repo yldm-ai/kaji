@@ -73,8 +73,6 @@ type DeployState struct {
 	// chosen are the targets the user picked since the app started. Nothing signs in at a platform before that, as the project file names the servers and may come from a stranger.
 	chosen *core.Signal[map[DeployPlace]DeployChoice]
 	views  *core.Signal[[]*DeployView]
-	// offline is the text for a missing connection in the app's language, for the calls, which run off the graph's goroutine.
-	offline atomic.Pointer[string]
 }
 
 // DeployPlace is a workspace on its host.
@@ -106,10 +104,6 @@ func newDeployState(cx *core.Scope, app *AppState) *DeployState {
 		chosen: core.NewSignalFunc(cx, map[DeployPlace]DeployChoice(nil), nil),
 		views:  core.NewSignalFunc(cx, []*DeployView(nil), nil),
 	}
-	cx.Effect(func() {
-		text := locales.DaemonNotConnected(cx)
-		d.offline.Store(&text)
-	})
 	cx.Effect(d.keep)
 	// A view that lost its connection would show the error until it asks again by itself.
 	cx.Effect(func() {
@@ -173,11 +167,16 @@ func (d *DeployState) view(place DeployPlace, choice DeployChoice) *DeployView {
 	return nil
 }
 
+// offline is the error for a missing connection in the app's language. It may be asked off the graph's goroutine, and before the first effects ran, as a pane that is open from the start reads at once.
+func (d *DeployState) offline() error {
+	return errors.New(locales.In(d.app.shownLanguage()).DaemonNotConnected())
+}
+
 // Project reads the project file of the workspace at place. It may run off the graph's goroutine.
 func (d *DeployState) Project(ctx context.Context, place DeployPlace) (protocol.DeployProject, error) {
 	cl := d.app.HostClient(place.HostID)
 	if cl == nil || !cl.Connected() {
-		return protocol.DeployProject{}, errors.New(*d.offline.Load())
+		return protocol.DeployProject{}, d.offline()
 	}
 	return cl.DeployProject(ctx, place.WorkspaceID)
 }
@@ -340,7 +339,7 @@ func (v *DeployView) connect(ctx context.Context, lost *client.Client) (*client.
 			}
 		}
 	}
-	return nil, errors.New(*v.deploys.offline.Load())
+	return nil, v.deploys.offline()
 }
 
 // ended tells the user how an apply ended that they are not looking at.
