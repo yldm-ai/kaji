@@ -312,7 +312,7 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 		case "user":
 			switch {
 			case content.Type == gjson.String:
-				if txt := strings.TrimSpace(content.Str); txt != "" {
+				if txt := strings.TrimSpace(content.Str); txt != "" && !ClaudeInterruptNote(txt) {
 					items = append(items, protocol.TimelineItem{
 						Type: protocol.TimelineUserMessage,
 						Text: detachSmallString(txt, msgRawLen),
@@ -378,10 +378,12 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 					if len(textParts) > 1 {
 						text = strings.Join(textParts, "\n")
 					}
-					items = append(items, protocol.TimelineItem{
-						Type: protocol.TimelineUserMessage,
-						Text: text,
-					})
+					if !ClaudeInterruptNote(text) {
+						items = append(items, protocol.TimelineItem{
+							Type: protocol.TimelineUserMessage,
+							Text: text,
+						})
+					}
 				}
 			}
 

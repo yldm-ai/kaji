@@ -397,7 +397,7 @@ func planConversationCut(rows []protocol.TimelineRow, cutSeq int64) conversation
 			plan.partialTurn = plan.partialTurn || isTurnContent(r.Item.Type)
 			continue
 		}
-		if opensTurn(r.Item) {
+		if opensTurn(r.Item) && !providers.ClaudeInterruptNote(r.Item.Text) {
 			plan.dropTurns++
 		}
 		if r.Item.Retry != nil || r.Item.Type == protocol.TimelinePromptCanceled {

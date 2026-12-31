@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/tidwall/gjson"
 )
 
 const claudeTranscriptFixture = `{"type":"summary","summary":"Old title","leafUuid":"u6"}
@@ -131,6 +133,54 @@ func TestForkClaudeTranscriptHoldsNoWholeFile(t *testing.T) {
 	}
 	if grown := int64(most.Load()) - int64(before.HeapAlloc); grown > original/3 {
 		t.Fatalf("the heap grew by %d MB for a file of %d MB", grown>>20, original>>20)
+	}
+}
+
+// When a turn is stopped, Claude Code notes that in the name of the user, which is no prompt that anybody sent.
+func TestForkClaudeTranscriptCountsNoInterrupts(t *testing.T) {
+	const transcript = `{"type":"user","uuid":"u1","sessionId":"old","message":{"role":"user","content":"one"}}
+{"type":"user","uuid":"i1","sessionId":"old","interruptedMessageId":"msg_1","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}
+{"type":"user","uuid":"u2","sessionId":"old","message":{"role":"user","content":"two"}}
+{"type":"user","uuid":"i2","sessionId":"old","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]\n"}]}}
+{"type":"user","uuid":"u3","sessionId":"old","message":{"role":"user","content":"What does [Request interrupted by user] mean?"}}
+`
+	for drop, tc := range map[int]struct{ target, kept string }{1: {"What does", "u1,i1,u2,i2"}, 2: {"two", "u1,i1"}} {
+		path := filepath.Join(t.TempDir(), "old.jsonl")
+		if err := os.WriteFile(path, []byte(transcript), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		newID, err := forkClaudeTranscript(path, drop, tc.target)
+		if err != nil {
+			t.Errorf("without the last %d: %v", drop, err)
+			continue
+		}
+		forked, err := os.ReadFile(filepath.Join(filepath.Dir(path), newID+".jsonl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var kept []string
+		for line := range strings.Lines(string(forked)) {
+			kept = append(kept, gjson.Get(line, "uuid").Str)
+		}
+		if strings.Join(kept, ",") != tc.kept {
+			t.Errorf("without the last %d it keeps %v, want %s", drop, kept, tc.kept)
+		}
+	}
+
+	path := filepath.Join(t.TempDir(), "old.jsonl")
+	if err := os.WriteFile(path, []byte(transcript), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	items, err := parseClaudeJSONLFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for _, item := range items {
+		said = append(said, item.Text)
+	}
+	if strings.Join(said, "|") != "one|two|What does [Request interrupted by user] mean?" {
+		t.Errorf("the history has %q", said)
 	}
 }
 
