@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -334,6 +335,14 @@ func (s *Service) handleGitHubDelivery(ctx context.Context, conn protocol.BotCon
 	})
 }
 
+type linearTeam struct {
+	Key  string `json:"key"`
+	Name string `json:"name"`
+}
+
+// linearIssueKey finds the identifier of an issue, such as WEB-12, alone or in the address of the issue. It begins with the key of the team.
+var linearIssueKey = regexp.MustCompile(`(?:^|/issue/)([A-Za-z0-9]+)-\d+(?:$|[/?#])`)
+
 func (s *Service) handleLinearDelivery(ctx context.Context, conn protocol.BotConnector, headers http.Header, body []byte) (ConnectorDeliveryResult, error) {
 	var payload struct {
 		Action string `json:"action"`
@@ -344,28 +353,38 @@ func (s *Service) handleLinearDelivery(ctx context.Context, conn protocol.BotCon
 			Email string `json:"email"`
 		} `json:"actor"`
 		Data struct {
-			ID          string `json:"id"`
-			Identifier  string `json:"identifier"`
-			Title       string `json:"title"`
-			Description string `json:"description"`
-			Body        string `json:"body"`
-			URL         string `json:"url"`
-			Team        struct {
-				Key  string `json:"key"`
-				Name string `json:"name"`
-			} `json:"team"`
-			User struct {
+			ID          string     `json:"id"`
+			Identifier  string     `json:"identifier"`
+			Title       string     `json:"title"`
+			Description string     `json:"description"`
+			Body        string     `json:"body"`
+			URL         string     `json:"url"`
+			Team        linearTeam `json:"team"`
+			User        struct {
 				Name  string `json:"name"`
 				Email string `json:"email"`
 			} `json:"user"`
+			// Issue is what a comment, a reaction or an attachment belongs to.
+			Issue struct {
+				Identifier string     `json:"identifier"`
+				Title      string     `json:"title"`
+				URL        string     `json:"url"`
+				Team       linearTeam `json:"team"`
+			} `json:"issue"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return ConnectorDeliveryResult{}, fmt.Errorf("invalid linear webhook payload: %w", err)
 	}
-	team := firstNonEmpty(strings.TrimSpace(payload.Data.Team.Key), strings.TrimSpace(payload.Data.Team.Name))
-	if target := strings.TrimSpace(conn.ChannelOrRepo); target != "" && team != "" &&
-		!strings.EqualFold(payload.Data.Team.Key, target) && !strings.EqualFold(payload.Data.Team.Name, target) {
+	issue := payload.Data.Issue
+	of := linearTeam{Key: firstNonEmpty(strings.TrimSpace(payload.Data.Team.Key), strings.TrimSpace(issue.Team.Key)), Name: firstNonEmpty(strings.TrimSpace(payload.Data.Team.Name), strings.TrimSpace(issue.Team.Name))}
+	for _, ref := range []string{payload.Data.Identifier, issue.Identifier, payload.Data.URL, issue.URL, payload.URL} {
+		if m := linearIssueKey.FindStringSubmatch(strings.TrimSpace(ref)); m != nil && of.Key == "" {
+			of.Key = m[1]
+		}
+	}
+	team := firstNonEmpty(of.Key, of.Name)
+	if target := strings.TrimSpace(conn.ChannelOrRepo); target != "" && team != "" && !strings.EqualFold(of.Key, target) && !strings.EqualFold(of.Name, target) {
 		return ConnectorDeliveryResult{Ignored: true, Reason: "linear team outside connector filter"}, nil
 	}
 
@@ -383,8 +402,10 @@ func (s *Service) handleLinearDelivery(ctx context.Context, conn protocol.BotCon
 	}
 	if payload.Data.Identifier != "" || payload.Data.Title != "" {
 		fmt.Fprintf(&b, "\nIssue: %s %s", payload.Data.Identifier, payload.Data.Title)
+	} else if issue.Identifier != "" || issue.Title != "" {
+		fmt.Fprintf(&b, "\nIssue: %s %s", issue.Identifier, issue.Title)
 	}
-	if u := firstNonEmpty(payload.Data.URL, payload.URL); u != "" {
+	if u := firstNonEmpty(payload.Data.URL, payload.URL, issue.URL); u != "" {
 		fmt.Fprintf(&b, "\nURL: %s", u)
 	}
 	if actor != "" {

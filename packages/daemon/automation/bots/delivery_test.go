@@ -160,6 +160,53 @@ func TestSignedEventWakesTheBotOnce(t *testing.T) {
 	}
 }
 
+// Linear puts the team of a comment into its issue, and an older payload names the issue only by its address.
+func TestLinearConnectorKeepsToItsTeam(t *testing.T) {
+	f := newGroupFixture(t, func(context.Context, string) string { return "ok" })
+	_, bots := f.group(t, "Ann")
+	conn, err := f.svc.UpsertConnector(protocol.BotConnector{BotID: bots[0].ID, Kind: protocol.BotConnectorLinear, Enabled: true, ChannelOrRepo: "WEB", SigningSecret: "test-key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		body    string
+		ignored bool
+		// said is a part of what the bot is told.
+		said string
+	}{
+		"issue":                         {body: `{"type":"Issue","data":{"identifier":"WEB-1","title":"Broken link","team":{"key":"WEB","name":"Website"}}}`, said: "Issue: WEB-1 Broken link"},
+		"issue of another team":         {body: `{"type":"Issue","data":{"identifier":"OPS-1","title":"Disk full","team":{"key":"OPS","name":"Operations"}}}`, ignored: true},
+		"comment":                       {body: `{"type":"Comment","data":{"body":"Any news?","issue":{"identifier":"WEB-2","title":"Slow page","team":{"key":"WEB","name":"Website"}}}}`, said: "Issue: WEB-2 Slow page"},
+		"comment of another team":       {body: `{"type":"Comment","data":{"body":"Any news?","issue":{"identifier":"OPS-2","title":"Disk full","team":{"key":"OPS","name":"Operations"}}}}`, ignored: true},
+		"identifier alone":              {body: `{"type":"Comment","data":{"body":"And now?","issue":{"identifier":"WEB-3"}}}`, said: "Team: WEB"},
+		"identifier of another team":    {body: `{"type":"Comment","data":{"body":"And now?","issue":{"identifier":"OPS-3"}}}`, ignored: true},
+		"address of another team":       {body: `{"type":"Comment","url":"https://linear.app/acme/issue/OPS-4/disk-full#comment-1","data":{"body":"Well?","issue":{"title":"Disk full"}}}`, ignored: true},
+		"an event that names no team":   {body: `{"type":"Project","data":{"name":"Relaunch"}}`, said: "Linear Project"},
+		"a project with a telling name": {body: `{"type":"Project","url":"https://linear.app/acme/project/issue-7","data":{"name":"Relaunch 2"}}`, said: "Linear Project"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mac := hmac.New(sha256.New, []byte("test-key"))
+			mac.Write([]byte(tc.body))
+			header := http.Header{}
+			header.Set("Linear-Signature", hex.EncodeToString(mac.Sum(nil)))
+			res, err := f.svc.HandleConnectorDelivery(t.Context(), bots[0].ID, conn.ID, header, []byte(tc.body))
+			if err != nil || res.Ignored != tc.ignored {
+				t.Fatalf("delivery = %+v, %v", res, err)
+			}
+			if tc.ignored {
+				return
+			}
+			tl, err := f.svc.deps.Sessions.FetchTimeline(protocol.FetchTimelineRequest{SessionID: res.Chat.Session.ID, Limit: 100})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.ContainsFunc(tl.Rows, func(r protocol.TimelineRow) bool { return strings.Contains(r.Item.Text, tc.said) }) {
+				t.Errorf("the bot did not hear %q: %+v", tc.said, tl.Rows)
+			}
+		})
+	}
+}
+
 func TestImportKeepsEveryNote(t *testing.T) {
 	svc, _ := newTestBotsService(t)
 	src := filepath.Join(t.TempDir(), "éclair-bot")
