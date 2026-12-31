@@ -471,7 +471,9 @@ type AppState struct {
 	deskWanted     *core.Signal[string]
 	// FocusedTerminalID is the terminal whose view has the keyboard focus, "" while none has; the global keys leave a focused terminal the keys it takes (shortcuts.Bindings).
 	FocusedTerminalID *core.Signal[string]
-	ScheduleRuns      *core.Signal[[]protocol.ScheduleRun]
+	// ScheduleRuns is the history that a schedule shows, and ScheduleRunsOf that schedule, "" while none was read.
+	ScheduleRuns   *core.Signal[[]protocol.ScheduleRun]
+	ScheduleRunsOf *core.Signal[string]
 	// ScheduleResults has what came of the runs of all schedules.
 	ScheduleResults *ScheduleResultsState
 	// ScheduleRuntime is the active host's live schedule run state (see schedule_runtime.go).
@@ -944,6 +946,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ActiveTerminalID:     core.NewSignal(cx, ""),
 		FocusedTerminalID:    core.NewSignal(cx, ""),
 		ScheduleRuns:         core.NewSignalFunc(cx, []protocol.ScheduleRun(nil), nil),
+		ScheduleRunsOf:       core.NewSignal(cx, ""),
 		ScheduleRuntime:      core.NewSignalFunc(cx, protocol.ScheduleRuntimeSnapshot{}, nil),
 		Profiles:             core.NewSignalFunc(cx, []protocol.SessionProfile(nil), nil),
 		SelectedProfileID:    core.NewSignal(cx, ""),
@@ -4023,6 +4026,7 @@ func (s *AppState) LoadScheduleRuns(scheduleID string) {
 	s.mu.Unlock()
 	if another {
 		s.ScheduleRuns.Set(nil)
+		s.ScheduleRunsOf.Set("")
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -4041,6 +4045,7 @@ func (s *AppState) LoadScheduleRuns(scheduleID string) {
 				}
 			default:
 				s.ScheduleRuns.Set(runs)
+				s.ScheduleRunsOf.Set(scheduleID)
 			}
 		})
 	}()
@@ -4057,7 +4062,17 @@ func (s *AppState) clearScheduleRuns(id string) {
 	s.mu.Unlock()
 	if shown {
 		s.ScheduleRuns.Set(nil)
+		s.ScheduleRunsOf.Set("")
 	}
+}
+
+// ToggleScheduleRuns shows the history of a schedule, or puts away the one that it shows.
+func (s *AppState) ToggleScheduleRuns(id string) {
+	if s.ScheduleRunsOf.GetUntracked() == id {
+		s.clearScheduleRuns(id)
+		return
+	}
+	s.LoadScheduleRuns(id)
 }
 
 // clearHostChoices drops the previous host's options and account usage before the new host can populate them.
