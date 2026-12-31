@@ -32,6 +32,31 @@ providers:
     command: [everyapi, use, claude, --group, work, --]
 ```
 
+## Agents through Magpie
+
+Pick **Claude Code (Magpie)** (`magpie-claude`) or **Codex (Magpie)** (`magpie-codex`) to run the installed native agent through Magpie. Their default models are `claude/claude-opus-5-6` and `codex/gpt-6.2-sol`, respectively. The gateway defaults to `http://127.0.0.1:3425` with key `magpie`; no EveryAPI CLI or sign-in is needed. Claude Code uses Magpie's `/v1/messages` API and Codex its `/v1/responses` API. The usual Kaji permission modes apply.
+
+Loopback refers to the computer running the daemon. When Magpie runs on another computer, set an address that the daemon can reach in its `config.yaml`:
+
+```yaml
+providers:
+  magpie-claude:
+    env:
+      ANTHROPIC_BASE_URL: http://macbook-pro:3425
+      ANTHROPIC_AUTH_TOKEN: magpie
+  magpie-codex:
+    env:
+      OPENAI_BASE_URL: http://macbook-pro:3425/v1
+      OPENAI_API_KEY: magpie
+```
+
+Use the gateway root for Claude Code and the `/v1` URL for Codex. Profiles also accept the usual `models`, `default_model`, `command`, `binary_path`, and `disabled` overrides.
+
+```sh
+kaji-cli run --provider magpie-claude --model claude/claude-opus-5-6 "<task>"
+kaji-cli run --provider magpie-codex --model codex/gpt-6.2-sol "<task>"
+```
+
 ## Projects from GitHub
 
 **Add project > GitHub** signs the connected computer in to GitHub, lists your repositories and imports the one you choose. Kaji decides where it lies: `~/.kaji/projects/<host>/<owner>/<repo>`, or below `projects.root` of the daemon's configuration.

@@ -438,6 +438,12 @@ func (p ProviderSnapshotEntry) IsNSGoBot() bool {
 	return p.Provider == NSGoBotProviderID || p.Extends == NSGoBotProviderID
 }
 
+// The built-in profiles that connect native agents to Magpie.
+const (
+	MagpieClaudeProviderID = "magpie-claude"
+	MagpieCodexProviderID  = "magpie-codex"
+)
+
 // The built-in profiles that run a session through EveryAPI (`everyapi use <tool>`).
 const (
 	EveryAPIClaudeProviderID      = "everyapi-claude"
