@@ -142,6 +142,71 @@ func TestPlainMarkdownKeepsNamesAndCode(t *testing.T) {
 	}
 }
 
+// Stars and underscores that belong to a file pattern or a name are no emphasis.
+func TestPlainMarkdownKeepsPatternsAndDottedNames(t *testing.T) {
+	for in, want := range map[string]string{
+		// Patterns
+		"src/a*.go and lib/b*.go":                 "src/a*.go and lib/b*.go",
+		"rm -f a*.o b*.o":                         "rm -f a*.o b*.o",
+		"src/*.go and lib/*.go":                   "src/*.go and lib/*.go",
+		"src/*.go and lib/*":                      "src/*.go and lib/*",
+		"*.go,*.md or *.{js,ts}":                  "*.go,*.md or *.{js,ts}",
+		"*_test*.go and *foo,*bar":                "*_test*.go and *foo,*bar",
+		"**/*.go and **/*.md":                     "**/*.go and **/*.md",
+		"src/**/a.go, lib/**/b.go, **/dist/**":    "src/**/a.go, lib/**/b.go, **/dist/**",
+		"Accept: */*, copy *.*, cron */5 * * * *": "Accept: */*, copy *.*, cron */5 * * * *",
+		"文件*.go 和 测试*.go":                         "文件*.go 和 测试*.go",
+		"int *a,*b and f(char *s, int *n)":        "int *a,*b and f(char *s, int *n)",
+		// Names
+		"open __init__.py, x/__init__.py":       "open __init__.py, x/__init__.py",
+		"pkg.__init__ calls __init__(self)":     "pkg.__init__ calls __init__(self)",
+		"in __pycache__/ or src/__tests__":      "in __pycache__/ or src/__tests__",
+		"a__b__ and a___b___ and _private_.key": "a__b__ and a___b___ and _private_.key",
+		// Emphasis
+		"**bold**, *it* and ***both***.":                       "bold, it and both.",
+		"un*frigging*believable and **bold**ly":                "unfriggingbelievable and boldly",
+		"**Note:** a (*b*) \"**c**\" *\"d\"*, *.NET* **.env**": "Note: a (b) \"c\" \"d\", .NET .env",
+		"**README**.md, **/etc/hosts** and **a**/**b**":        "README.md, /etc/hosts and a/b",
+		"这是**重点**内容，*斜体*字":                                     "这是重点内容，斜体字",
+		"这是**“重点”**内容**注意:**后面**(重要)**的":                       "这是“重点”内容注意:后面(重要)的",
+		"これは**重要。**次に**「例」**です、*強調*する":                         "これは重要。次に「例」です、強調する",
+		"メニュー**(重要)**です":                                       "メニュー(重要)です",
+		"| _name_\\|id |":                                      "| name\\|id |",
+		"__init__ and __Note__: _soft_, _so_.":                 "init and Note: soft, so.",
+		// Code next to emphasis
+		"- `foo`**(required)**, **`a*b`**`c`": "foo(required), a*bc",
+	} {
+		if got := PlainMarkdown(in); got != want {
+			t.Errorf("PlainMarkdown(%q)\n got %q\nwant %q", in, got, want)
+		}
+	}
+}
+
+func TestPlainMarkdownKeepsFencedCode(t *testing.T) {
+	for in, want := range map[string]string{
+		"see\n```sh\narea = w*h*d\nif __name__ == x\n```\n**end**":                     "see area = w*h*d if __name__ == x end",
+		"```\nrm -f a*.o b*.o\n```":                                                    "rm -f a*.o b*.o",
+		"```md\n# Title\n> quote\n- **item**\n1. [a](b) ![c](d)\n---\n<b>\n~~x~~\n```": "# Title > quote - **item** 1. [a](b) ![c](d) --- <b> ~~x~~",
+		"```go\ntype T struct { A string `json:\"a_b_c\"` }\n```":                      "type T struct { A string `json:\"a_b_c\"` }",
+		"~~~py\n```\na*b*c\n~~~\n*x*":                                                  "``` a*b*c x",
+		"````md\n```\na*b*c\n```\n````\n*x*":                                           "``` a*b*c ``` x",
+		"1. Run\n   ```sh\n   a*b*c\n   ```\n2. *Then*":                                "Run a*b*c Then",
+		"- ```sh\n  a*b*c\n  ```\n- *b*\n```\nc*d*e\n```":                              "a*b*c b c*d*e",
+		"*a*\r\n```\r\na*b*c\r\n```\r\n*b*":                                            "a a*b*c b",
+		"###\n```\na*b*c\n```\n```\nd*e*f\n```":                                        "a*b*c d*e*f",
+		"**結果**\n```\n面積 = w*h*d\n```\n**以上**":                                         "結果 面積 = w*h*d 以上",
+		// Without its end the code goes on, and a fence that only ends a block has its beginning cut off.
+		"see\n```sh\na*b*c\nd*e*f":  "see a*b*c d*e*f",
+		"rest of it\n```\n**Done**": "rest of it Done",
+		// Code on the line of its ticks opens no block.
+		"```x```\n*a*": "a",
+	} {
+		if got := PlainMarkdown(in); got != want {
+			t.Errorf("PlainMarkdown(%q)\n got %q\nwant %q", in, got, want)
+		}
+	}
+}
+
 func TestBuildSessionAttentionNotification(t *testing.T) {
 	ag := SessionSnapshot{ID: "a1", WorkspaceID: "w1", Title: "Fix login"}
 	n := BuildSessionAttentionNotification("srv", ag, AttentionFinished, "**Done** with the fix")
