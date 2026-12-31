@@ -244,7 +244,10 @@ func TestCloudflareOverviewListsEveryPage(t *testing.T) {
 				id := fmt.Sprint("item-", i)
 				list = append(list, map[string]any{"id": id, "uuid": id, "name": id})
 			}
-			result, info = list, map[string]any{"page": page, "per_page": size, "total_pages": (total + size - 1) / size, "total_count": total}
+			result, info = list, map[string]any{"page": page, "per_page": size, "total_count": total}
+			if r.URL.Path != "/accounts/item-0/d1/database" { // which does not tell its pages
+				info["total_pages"] = (total + size - 1) / size
+			}
 		case "/accounts/item-0/r2/buckets":
 			result = map[string]any{}
 		}
