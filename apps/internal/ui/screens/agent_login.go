@@ -61,7 +61,14 @@ func AgentLogin(cx *core.Scope, app *state.AppState, p protocol.ProviderSnapshot
 			refused.Set(false)
 		}
 	}
-	cx.Cleanup(stop)
+	checking := false
+	cx.Cleanup(func() {
+		stop()
+		// The answer finds nothing here any more, and the buttons around this one wait for it.
+		if checking {
+			busy(false)
+		}
+	})
 	check := func() {
 		if disabled() || !canRun() {
 			return
@@ -69,9 +76,11 @@ func AgentLogin(cx *core.Scope, app *state.AppState, p protocol.ProviderSnapshot
 		clearResult()
 		stop()
 		busy(true)
+		checking = true
 		info.Set("")
 		app.AskSignIn(p.Provider, func(result state.SignIn) {
 			cx.Post(func() {
+				checking = false
 				busy(false)
 				switch result {
 				case state.SignInUnknown:

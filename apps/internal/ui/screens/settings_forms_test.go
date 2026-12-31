@@ -505,3 +505,30 @@ func TestProjectRemovalAsks(t *testing.T) {
 		t.Errorf("removed %q (%v), want two", req.ProjectID, err)
 	}
 }
+
+// TestAnAgentIsInstalledOnce installs an agent, whose button waits until the host has done it.
+func TestAnAgentIsInstalledOnce(t *testing.T) {
+	answer := make(chan struct{})
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Always(protocol.MsgProvidersListReq, []protocol.ProviderSnapshotEntry{{Provider: "codex", Label: "Codex", Enabled: true, Status: protocol.ProviderStatusUnavailable, InstallCommand: "npm i -g codex"}})
+		h.Answer(protocol.MsgProviderInstallReq, func(json.RawMessage) (any, string) {
+			<-answer
+			return map[string]string{"output": "added"}, ""
+		})
+	}, settingsProviders)
+	r.WaitFor("id:provider-install-codex", 5*time.Second)
+	r.Press("id:provider-install-codex")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgProviderInstallReq)) == 1 })
+	r.Settle()
+	if !r.Find("id:provider-install-codex").Props.Busy {
+		t.Error("the button does not show that the agent is being installed")
+		r.Press("id:provider-install-codex")
+		r.Settle()
+	}
+	close(answer)
+	r.WaitFor("text:/OK: codex/", 5*time.Second)
+	if n := len(r.Host.Got(protocol.MsgProviderInstallReq)); n != 1 {
+		t.Errorf("the agent was installed %d times", n)
+	}
+	r.WaitUntil(5*time.Second, func() bool { return !r.Find("id:provider-install-codex").Props.Busy })
+}
