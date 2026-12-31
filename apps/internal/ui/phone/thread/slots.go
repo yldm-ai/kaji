@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -55,60 +56,122 @@ func (t *phoneThread) slotCards(cx *core.Scope) core.Node {
 		return out
 	}, nil)
 	return core.EachFunc(cards.Get, func(c state.SlotCard) string { return c.Key }, state.EqualSlotCard, func(cx *core.Scope, card func() state.SlotCard, _ func() int) core.Node {
-		c := core.Untracked(cx, card)
-		switch c.Kind {
-		case state.SlotTurnLimit:
-			return phoneTurnLimit(cx, app, c.Session.ID)
-		case state.SlotGitRecovery:
-			return phoneGitRecovery(cx, app)
-		case state.SlotUsageLimit:
-			return phoneUsageLimit(cx, app, c.Session.ID)
-		case state.SlotCompactHandoff:
-			return stopCard{TestID: "compact-handoff-card", Icon: lucide.FoldVertical, Title: func() string { return locales.CompactUnsupportedTitle(cx) }, Text: func() string { return locales.CompactUnsupportedMessage(cx) }, Buttons: []phone.Button{
-				{TestID: "compact-handoff-cancel", Text: func() string { return locales.ActionCancel(cx) }, OnPress: func() { app.Compaction.HandoffOffer.Set("") }},
-				{TestID: "compact-handoff-confirm", Kind: phone.Primary, Text: func() string { return locales.CompactStartFresh(cx) }, OnPress: func() {
-					app.Compaction.HandoffOffer.Set("")
-					app.StartFreshWithHandoff(c.Session.ID)
-				}},
-			}}
-		case state.SlotMoveProposal:
-			proposal := func() protocol.SessionMoveProposal {
-				if a := app.Session(c.Session.ID); a != nil && a.MoveProposal != nil {
-					return *a.MoveProposal
-				}
-				return protocol.SessionMoveProposal{}
-			}
-			return stopCard{TestID: "session-move-proposal", Icon: lucide.ArrowRightLeft, Title: func() string {
-				if p := proposal(); p.Mode == protocol.SessionMoveModeCopy {
-					return locales.SessionMoveProposalCopy(cx, hostview.ProposedLabel(app, p))
-				}
-				return locales.SessionMoveProposalMove(cx, hostview.ProposedLabel(app, proposal()))
-			}, Text: func() string { return proposal().Reason }, Buttons: []phone.Button{
-				{TestID: "session-move-proposal-dismiss", Text: func() string { return locales.SessionMoveProposalDismiss(cx) }, OnPress: func() { app.SessionMove.DismissProposal(c.Session.ID) }},
-				{TestID: "session-move-proposal-review", Kind: phone.Primary, Text: func() string { return locales.SessionMoveProposalReview(cx) }, OnPress: func() { app.SessionMove.Review(c.Session.ID, core.Untracked(cx, proposal)) }},
-			}}
-		case state.SlotRuleProposal:
-			return phoneRuleProposal(cx, app, c.Session.ID, strings.TrimPrefix(c.Key, "rule:"))
-		case state.SlotSkillProposal:
-			return phoneSkillProposal(cx, app, c.Session.ID, strings.TrimPrefix(c.Key, "skill:"))
-		case state.SlotMoved:
-			moved := func() (server, id, host string, ok bool) {
-				if a := app.Session(c.Session.ID); a != nil {
-					return protocol.SessionMovedTo(*a)
-				}
-				return "", "", "", false
-			}
-			host := func() string { _, _, h, _ := moved(); return h }
-			return stopCard{TestID: "session-moved-banner", Icon: lucide.ArrowRightLeft, Title: func() string { return locales.SessionMovedBanner(cx, host()) }, Buttons: []phone.Button{
-				{TestID: "session-moved-open", Kind: phone.Primary, Text: func() string { return locales.SessionMoveOpen(cx, host()) }, OnPress: func() {
-					if server, id, _, ok := moved(); ok {
-						app.SessionMove.OpenMovedSession(server, id)
-					}
-				}},
-			}}
+		c, open := core.Untracked(cx, card), core.NewSignal(cx, false)
+		other := func() bool { return c.Session.ID != "" && c.Session.ID != app.SelectedSessionID.Get() }
+		return core.Group{
+			core.Show{When: other, Then: func(cx *core.Scope) core.Node { return t.otherChat(cx, c, open) }},
+			core.Show{When: func() bool { return !other() || open.Get() }, Then: func(cx *core.Scope) core.Node { return slotCard(cx, app, c) }},
 		}
-		return core.Group{}
 	})
+}
+
+// otherChat is a card of another chat of the workspace while it is folded, and its head once it is open: which chat, and what stopped it. The card alone reads as if this chat had stopped, and pushes what was just written here out of sight.
+func (t *phoneThread) otherChat(cx *core.Scope, c state.SlotCard, open *core.Signal[bool]) core.Node {
+	app, colors := t.App, t.colors
+	name := func() string {
+		if a := app.Session(c.Session.ID); a != nil {
+			return reviewdata.NonEmpty(a.Title, a.Provider, a.ID)
+		}
+		return reviewdata.NonEmpty(c.Session.Title, c.Session.Provider, c.Session.ID)
+	}
+	what := func() string { return slotKind(cx, app, c) }
+	return base.Button{TestID: "thread-other-chat", LabelFunc: func() string { return name() + ", " + what() }, Expanded: open.Get, OnPress: func(core.PressEvent) { open.Update(func(was bool) bool { return !was }) },
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(8, 14)}.Merge(phone.Rounded(phone.RadiusDeck)),
+		StyleFunc: func() core.Style { return core.Style{Background: colors.Surface()}.Merge(phone.Pressed(cx)()) },
+		Children: []core.Node{
+			core.View{Style: phone.Grow, Children: []core.Node{
+				phone.Label(name, phone.TypeLabel, colors.Text, 1),
+				phone.Label(what, phone.TypeMeta, colors.Waiting, 1),
+			}},
+			theme.IconOf(func() *core.SVG {
+				if open.Get() {
+					return lucide.ChevronUp()
+				}
+				return lucide.ChevronDown()
+			}, 18, colors.Faint),
+		}}
+}
+
+// slotKind is what card c is about, in a line (tracked).
+func slotKind(cx *core.Scope, app *state.AppState, c state.SlotCard) string {
+	switch c.Kind {
+	case state.SlotTurnLimit:
+		if a := app.Session(c.Session.ID); a != nil && a.Limits != nil && a.Limits.Stop != nil {
+			return workspace.TurnLimitText(cx, *a.Limits.Stop)
+		}
+	case state.SlotUsageLimit:
+		return locales.UsageLimitBannerTitle(cx)
+	case state.SlotCompactHandoff:
+		return locales.CompactUnsupportedTitle(cx)
+	case state.SlotMoveProposal:
+		if a := app.Session(c.Session.ID); a != nil && a.MoveProposal != nil {
+			return moveProposalTitle(cx, app, *a.MoveProposal)
+		}
+	case state.SlotRuleProposal:
+		return locales.RuleProposalTitle(cx)
+	case state.SlotSkillProposal:
+		return locales.SkillProposalTitle(cx)
+	}
+	return ""
+}
+
+// moveProposalTitle says where a session offers to go on, or to be copied to.
+func moveProposalTitle(cx *core.Scope, app *state.AppState, p protocol.SessionMoveProposal) string {
+	if p.Mode == protocol.SessionMoveModeCopy {
+		return locales.SessionMoveProposalCopy(cx, hostview.ProposedLabel(app, p))
+	}
+	return locales.SessionMoveProposalMove(cx, hostview.ProposedLabel(app, p))
+}
+
+// slotCard is card c in full.
+func slotCard(cx *core.Scope, app *state.AppState, c state.SlotCard) core.Node {
+	switch c.Kind {
+	case state.SlotTurnLimit:
+		return phoneTurnLimit(cx, app, c.Session.ID)
+	case state.SlotGitRecovery:
+		return phoneGitRecovery(cx, app)
+	case state.SlotUsageLimit:
+		return phoneUsageLimit(cx, app, c.Session.ID)
+	case state.SlotCompactHandoff:
+		return stopCard{TestID: "compact-handoff-card", Icon: lucide.FoldVertical, Title: func() string { return locales.CompactUnsupportedTitle(cx) }, Text: func() string { return locales.CompactUnsupportedMessage(cx) }, Buttons: []phone.Button{
+			{TestID: "compact-handoff-cancel", Text: func() string { return locales.ActionCancel(cx) }, OnPress: func() { app.Compaction.HandoffOffer.Set("") }},
+			{TestID: "compact-handoff-confirm", Kind: phone.Primary, Text: func() string { return locales.CompactStartFresh(cx) }, OnPress: func() {
+				app.Compaction.HandoffOffer.Set("")
+				app.StartFreshWithHandoff(c.Session.ID)
+			}},
+		}}
+	case state.SlotMoveProposal:
+		proposal := func() protocol.SessionMoveProposal {
+			if a := app.Session(c.Session.ID); a != nil && a.MoveProposal != nil {
+				return *a.MoveProposal
+			}
+			return protocol.SessionMoveProposal{}
+		}
+		return stopCard{TestID: "session-move-proposal", Icon: lucide.ArrowRightLeft, Title: func() string { return moveProposalTitle(cx, app, proposal()) }, Text: func() string { return proposal().Reason }, Buttons: []phone.Button{
+			{TestID: "session-move-proposal-dismiss", Text: func() string { return locales.SessionMoveProposalDismiss(cx) }, OnPress: func() { app.SessionMove.DismissProposal(c.Session.ID) }},
+			{TestID: "session-move-proposal-review", Kind: phone.Primary, Text: func() string { return locales.SessionMoveProposalReview(cx) }, OnPress: func() { app.SessionMove.Review(c.Session.ID, core.Untracked(cx, proposal)) }},
+		}}
+	case state.SlotRuleProposal:
+		return phoneRuleProposal(cx, app, c.Session.ID, strings.TrimPrefix(c.Key, "rule:"))
+	case state.SlotSkillProposal:
+		return phoneSkillProposal(cx, app, c.Session.ID, strings.TrimPrefix(c.Key, "skill:"))
+	case state.SlotMoved:
+		moved := func() (server, id, host string, ok bool) {
+			if a := app.Session(c.Session.ID); a != nil {
+				return protocol.SessionMovedTo(*a)
+			}
+			return "", "", "", false
+		}
+		host := func() string { _, _, h, _ := moved(); return h }
+		return stopCard{TestID: "session-moved-banner", Icon: lucide.ArrowRightLeft, Title: func() string { return locales.SessionMovedBanner(cx, host()) }, Buttons: []phone.Button{
+			{TestID: "session-moved-open", Kind: phone.Primary, Text: func() string { return locales.SessionMoveOpen(cx, host()) }, OnPress: func() {
+				if server, id, _, ok := moved(); ok {
+					app.SessionMove.OpenMovedSession(server, id)
+				}
+			}},
+		}}
+	}
+	return core.Group{}
 }
 
 // stopCard says why the work stopped and what the user can do about it.
