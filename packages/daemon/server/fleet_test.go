@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -32,7 +33,7 @@ func TestFleetPageShowsEveryHost(t *testing.T) {
 	read := func() protocol.FleetStatus {
 		t.Helper()
 		here.fleet.mu.Lock()
-		here.fleet.last = protocol.FleetStatus{}
+		here.fleet.at = time.Time{}
 		here.fleet.mu.Unlock()
 		resp, err := http.Get(base + protocol.FleetDataPath)
 		if err != nil {
@@ -65,6 +66,26 @@ func TestFleetPageShowsEveryHost(t *testing.T) {
 		n := read().Nodes[1]
 		return n.State == protocol.FleetOffline && n.Status == nil && n.Load == nil && n.Version == Version && len(n.History) > 0
 	})
+}
+
+// TestFleetAnswerAgesByItsOwnClock: the answer of the control computer carries the time of its clock, which may be off.
+func TestFleetAnswerAgesByItsOwnClock(t *testing.T) {
+	for _, off := range []time.Duration{-time.Hour, time.Hour} {
+		synctest.Test(t, func(t *testing.T) {
+			var f fleetState
+			if _, ok := f.fresh(); ok {
+				t.Error("an answer that nobody collected is fresh")
+			}
+			f.keep(protocol.FleetStatus{CollectedAt: time.Now().Add(off)})
+			if _, ok := f.fresh(); !ok {
+				t.Errorf("clock off by %v: the answer does not serve the next one who asks", off)
+			}
+			time.Sleep(fleetMaxAge)
+			if _, ok := f.fresh(); ok {
+				t.Errorf("clock off by %v: the answer still counts as fresh after %v", off, fleetMaxAge)
+			}
+		})
+	}
 }
 
 func TestFleetPageLoadsOnlyWhatIsServed(t *testing.T) {
