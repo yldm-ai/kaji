@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -91,6 +92,40 @@ func TestPrintedForPeople(t *testing.T) {
 	got, err := io.ReadAll(r)
 	if err != nil || string(got) != "\x1b[32mTitle: okfine2J\nlast line\x1b[0m" {
 		t.Fatalf("printed %q %v", got, err)
+	}
+}
+
+// TestPrintedToAFile keeps all of the output as it is, and tells when it does not arrive, however much is left to print.
+func TestPrintedToAFile(t *testing.T) {
+	text := strings.Repeat("line \x1b[2J\n", 100_000)
+	path := filepath.Join(t.TempDir(), "out")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	forPeople(f, func() {
+		fmt.Print(text)
+		fmt.Fprint(Stdout, "end")
+	})
+	if got, err := os.ReadFile(path); err != nil || string(got) != text+"end" {
+		t.Errorf("the file has %d bytes of %d, %v", len(got), len(text)+3, err)
+	}
+	if err := OutputError(); err != nil {
+		t.Error(err)
+	}
+
+	unwritable, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unwritable.Close()
+	forPeople(unwritable, func() { fmt.Print(text) })
+	if err := OutputError(); err == nil || !strings.Contains(err.Error(), "write the result") {
+		t.Errorf("lost output is reported as %v", err)
+	}
+	if err := OutputError(); err != nil {
+		t.Errorf("it is reported again: %v", err)
 	}
 }
 

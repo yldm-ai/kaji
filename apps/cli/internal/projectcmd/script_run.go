@@ -233,10 +233,13 @@ func followScript(workspaceID, cwd, scriptID string) error {
 		if cmdutil.OutputFormat() == cmdutil.FormatJSON {
 			if out.Output != "" || !out.Status.Running {
 				b, _ := jsonv2.Marshal(out, jsonv1.DefaultOptionsV1())
-				fmt.Println(string(b))
+				fmt.Fprintln(cmdutil.Stdout, string(b))
 			}
 		} else {
-			fmt.Print(cmdutil.ProgramOutput(out.Output))
+			fmt.Fprint(cmdutil.Stdout, cmdutil.ProgramOutput(out.Output))
+		}
+		if err := cmdutil.OutputError(); err != nil {
+			return err
 		}
 		if !out.Status.Running {
 			if out.Status.ExitCode != nil {
@@ -288,7 +291,7 @@ func newScriptLogsCmd() *cobra.Command {
 					cmdutil.PrintOutput(st, nil)
 				} else {
 					// The text is what was asked for, with --quiet too.
-					fmt.Print(cmdutil.ProgramOutput(st.OutputTail))
+					fmt.Fprint(cmdutil.Stdout, cmdutil.ProgramOutput(st.OutputTail))
 				}
 				return nil
 			})

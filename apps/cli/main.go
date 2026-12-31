@@ -37,10 +37,18 @@ func main() {
 	if exe, err := os.Executable(); err == nil {
 		providers.SetEveryAPIShimLauncher(exe)
 	}
-	if err := root.Execute(); err != nil {
+	if err := execute(root); err != nil {
 		fmt.Fprintln(os.Stderr, cmdutil.ProgramErrors(err.Error()))
 		os.Exit(1)
 	}
+}
+
+// execute runs the command line. A command fails when its output did not arrive, also when that is only its help.
+func execute(root *cobra.Command) error {
+	if err := root.Execute(); err != nil {
+		return err
+	}
+	return cmdutil.OutputError()
 }
 
 func newRootCmd() *cobra.Command {
@@ -80,7 +88,10 @@ func newRootCmd() *cobra.Command {
 		}
 		return cmdutil.ValidateOutputFlags()
 	}
-	root.PersistentPostRunE = func(*cobra.Command, []string) error { return cmdutil.OutputError() }
+	help := root.HelpFunc()
+	root.SetHelpFunc(func(cmd *cobra.Command, args []string) {
+		cmdutil.PrintForPeople(func() { help(cmd, args) })
+	})
 	cmdutil.RootFlagChanged = func(name string) bool { return root.PersistentFlags().Changed(name) }
 
 	// Top-level Docker-style shortcuts, which reach a connected host as the session group does

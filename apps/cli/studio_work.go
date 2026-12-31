@@ -567,11 +567,14 @@ func newStudioWatchCmd() *cobra.Command {
 					line := studioProgress(it)
 					// The whole office starts with its open work only.
 					if seen[it.ID] != line && !(first && follow && it.Status == protocol.BotItemClosed) {
-						writeStudioChange(cmd.OutOrStdout(), it, line)
+						writeStudioChange(cmdutil.Stdout, it, line)
 					}
 					seen[it.ID] = line
 				}
 				first = false
+				if err := cmdutil.OutputError(); err != nil {
+					return err
+				}
 				if !follow {
 					if done, err := studioSettled(items, all); done {
 						return err

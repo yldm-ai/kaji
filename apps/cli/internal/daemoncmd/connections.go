@@ -278,7 +278,7 @@ func NewForwardCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Printf("Forwarding %s -> %s through the daemon. Press Ctrl+C to stop.\n", ln.Addr(), args[1])
+			fmt.Fprintf(cmdutil.Stdout, "Forwarding %s -> %s through the daemon. Press Ctrl+C to stop.\n", ln.Addr(), args[1])
 			return client.Forward(ctx, ln, func(ctx context.Context) (net.Conn, error) { return nt.Dial(ctx, destHost, destPort) }, func(err error) { fmt.Fprintf(os.Stderr, "forward: %v\n", err) })
 		},
 	}

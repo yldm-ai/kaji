@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client/uilink"
 )
 
@@ -103,7 +104,7 @@ func handOver(w window, op string, args []string, o options) error {
 	if err != nil {
 		return err
 	}
-	_, _ = os.Stdout.WriteString(res.Stdout)
+	cmdutil.PrintText(res.Stdout)
 	if res.Code == 0 {
 		_, _ = os.Stderr.WriteString(res.Stderr)
 		return nil

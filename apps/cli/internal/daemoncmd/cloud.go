@@ -163,7 +163,7 @@ This approves the machine types and the caps that the command shows, once for al
 					return err
 				}
 				if !cmdutil.StructuredOutput() && !cmdutil.FlagQuiet {
-					fmt.Print(poolApproval(p))
+					fmt.Fprint(cmdutil.Stdout, poolApproval(p))
 				}
 				_, err = mgr.SetConfigValue("cloud_pool.enabled", true)
 				return err
@@ -683,7 +683,7 @@ func (f *cloudAcceptFlags) create(ref string, req protocol.CloudQuoteRequest) er
 		return err
 	}
 	if !cmdutil.StructuredOutput() && !cmdutil.FlagQuiet {
-		printCloudQuote(q)
+		cmdutil.PrintForPeople(func() { printCloudQuote(q) })
 	}
 	create := func(req protocol.CloudApproveRequest) error {
 		req.QuoteID = q.ID

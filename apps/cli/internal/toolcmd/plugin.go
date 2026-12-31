@@ -212,7 +212,7 @@ func addPluginRuntimeCommands(cmd *cobra.Command) {
 					if pv.Error != "" {
 						line += " " + pv.Error
 					}
-					fmt.Println(line)
+					fmt.Fprintln(cmdutil.Stdout, line)
 				}
 			}
 			explicit := updRef != "" || updVersion != ""

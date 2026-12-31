@@ -76,6 +76,9 @@ func watchSessionList(ctx context.Context, load func(context.Context, *client.Cl
 			print(sessions)
 			shown = now
 		}
+		if err := cmdutil.OutputError(); err != nil {
+			return err
+		}
 		select {
 		case <-ctx.Done():
 			return nil

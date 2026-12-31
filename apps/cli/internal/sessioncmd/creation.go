@@ -111,5 +111,5 @@ func printCreationProgress(snap protocol.CreationSnapshot) {
 			line += " (outcome unknown)"
 		}
 	}
-	fmt.Println(line)
+	fmt.Fprintln(cmdutil.Stdout, line)
 }

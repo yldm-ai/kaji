@@ -81,7 +81,7 @@ This is the one approval for all hosts. Run it on the computer that is signed in
 					return err
 				}
 				if !cmdutil.StructuredOutput() && !cmdutil.FlagQuiet {
-					fmt.Printf("EveryAPI: %s\nGitHub:   %s\n", quotaLine(s), repoLine(s))
+					fmt.Fprintf(cmdutil.Stdout, "EveryAPI: %s\nGitHub:   %s\n", quotaLine(s), repoLine(s))
 				}
 				for _, v := range values {
 					if v.set {

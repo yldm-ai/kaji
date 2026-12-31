@@ -531,11 +531,14 @@ func newDeployLogsCmd() *cobra.Command {
 					return err
 				case cmdutil.StructuredOutput():
 					b, _ := jsonv2.Marshal(line, jsonv1.DefaultOptionsV1())
-					fmt.Println(string(b))
+					fmt.Fprintln(cmdutil.Stdout, string(b))
 				case line.Instance != "":
-					fmt.Println(line.Instance + " " + cmdutil.ProgramOutput(line.Text))
+					fmt.Fprintln(cmdutil.Stdout, line.Instance+" "+cmdutil.ProgramOutput(line.Text))
 				default:
-					fmt.Println(cmdutil.ProgramOutput(line.Text))
+					fmt.Fprintln(cmdutil.Stdout, cmdutil.ProgramOutput(line.Text))
+				}
+				if err := cmdutil.OutputError(); err != nil {
+					return err
 				}
 			}
 			return nil
