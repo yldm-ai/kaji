@@ -108,6 +108,7 @@ func KajiAgentServiceForm(cx *core.Scope, app *state.AppState, id string, saving
 		// The saved key belongs to the service it was entered for, so another service does not get it.
 		replaceKey := nextKey != "" || !core.Untracked(cx, sameService)
 		failed("")
+		sentAPI, sentURL := apiEdit.GetUntracked(), urlEdit.GetUntracked()
 		nextHeaders := headersEdit.GetUntracked()
 		if nextHeaders != nil {
 			if _, err := protocol.ParseHeaderLines(*nextHeaders); err != nil {
@@ -141,11 +142,18 @@ func KajiAgentServiceForm(cx *core.Scope, app *state.AppState, id string, saving
 			}
 			cfg.Providers[id] = conf
 		}, func(protocol.DaemonConfig) {
-			apiEdit.Set(nil)
-			urlEdit.Set(nil)
-			other.Set(false)
-			headersEdit.Set(nil)
-			key.Set("")
+			// What the user went on to change while the host saved stays to be saved next.
+			if apiEdit.GetUntracked() == sentAPI {
+				apiEdit.Set(nil)
+			}
+			if urlEdit.GetUntracked() == sentURL {
+				urlEdit.Set(nil)
+				other.Set(false)
+			}
+			if headersEdit.GetUntracked() == nextHeaders {
+				headersEdit.Set(nil)
+			}
+			emptySent(key, nextKey)
 			if still() {
 				saving.Set("refresh")
 			}

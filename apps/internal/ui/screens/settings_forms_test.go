@@ -532,3 +532,59 @@ func TestAnAgentIsInstalledOnce(t *testing.T) {
 	}
 	r.WaitUntil(5*time.Second, func() bool { return !r.Find("id:provider-install-codex").Props.Busy })
 }
+
+// TestServiceFormsKeepWhatIsTypedWhileTheySave types on in the form of an agent's service before the host has saved it.
+func TestServiceFormsKeepWhatIsTypedWhileTheySave(t *testing.T) {
+	for _, c := range []struct {
+		name, address, secret, save string
+		form                        func(cx *core.Scope, s *state.AppState, saving *core.Signal[string], opened func() func() bool, failed func(string)) core.Node
+	}{
+		{"kaji agent", "id:kaji-agent-url", "id:kaji-agent-key", "id:kaji-agent-save", func(cx *core.Scope, s *state.AppState, saving *core.Signal[string], opened func() func() bool, failed func(string)) core.Node {
+			return KajiAgentServiceForm(cx, s, protocol.KajiAgentProviderID, saving, opened, failed)
+		}},
+		{"nsgo bot", "id:nsgo-bot-address", "id:nsgo-bot-access", "id:nsgo-bot-save", func(cx *core.Scope, s *state.AppState, saving *core.Signal[string], opened func() func() bool, failed func(string)) core.Node {
+			return nsgoBotForm(cx, s, "nsgo-bot", saving, opened, failed)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			answer := make(chan struct{})
+			r := fakehost.Start(t, func(h *fakehost.Host) {
+				h.Always(protocol.MsgDaemonConfigGetReq, protocol.DaemonConfig{})
+				h.Answer(protocol.MsgDaemonConfigSetReq, func(sent json.RawMessage) (any, string) { <-answer; return sent, "" })
+			}, func(cx *core.Scope, s *state.AppState) core.Node {
+				return c.form(cx, s, core.NewSignal(cx, ""), func() func() bool { return func() bool { return true } }, func(string) {})
+			})
+			r.WaitFor(c.address, 5*time.Second)
+			r.Type(c.address, "https://one.example")
+			r.Type(c.secret, "first")
+			save := func(n int) {
+				t.Helper()
+				r.WaitUntil(5*time.Second, func() bool { return r.Enabled(c.save) })
+				r.Press(c.save)
+				r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgDaemonConfigSetReq)) == n })
+			}
+			save(1)
+			r.Type(c.address, "/v2")
+			r.Type(c.secret, "-changed")
+			answer <- struct{}{}
+			r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgProviderRefreshReq)) == 1 })
+			r.Settle()
+			if got := r.Find(c.address).Text; got != "https://one.example/v2" {
+				t.Errorf("the address typed on reads %q", got)
+			}
+			if got := r.Find(c.secret).Text; got == "" {
+				t.Error("the secret typed on is gone")
+			}
+			save(2)
+			if sent := string(r.Host.Got(protocol.MsgDaemonConfigSetReq)[1]); !strings.Contains(sent, "https://one.example/v2") || !strings.Contains(sent, "first-changed") {
+				t.Errorf("saved %s", sent)
+			}
+			answer <- struct{}{}
+			r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgProviderRefreshReq)) == 2 })
+			r.Settle()
+			if got := r.Find(c.secret).Text; got != "" {
+				t.Errorf("the secret that the host has still reads %q", got)
+			}
+		})
+	}
+}
