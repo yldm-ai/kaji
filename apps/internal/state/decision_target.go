@@ -40,7 +40,7 @@ func (s *AppState) decisionTarget(c SlotCard) (RemoteHost, bool) {
 	return h, ok && h.Status != RemoteOffline && h.ServerID == c.ServerID && matchesDecision(c, h.Sessions)
 }
 
-// takesAnswer reports whether an answer can go to h now, and says so when it cannot. The request stays on screen then.
+// takesAnswer reports whether an answer or a move on the board can go to h now, and says so when it cannot. The request or the card stays as it is then.
 func (s *AppState) takesAnswer(h RemoteHost) bool {
 	if !h.connected() {
 		s.NotifyError(locales.DaemonNotConnected(s.Scope))

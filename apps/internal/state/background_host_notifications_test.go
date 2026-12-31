@@ -368,3 +368,31 @@ func TestFailedMoveKeepsANewerOne(t *testing.T) {
 		t.Fatalf("the refused move put the workspace into %q", got)
 	}
 }
+
+// A move cannot reach a computer that is away, and the card stays where it is. The user is told why.
+func TestMoveOnAComputerThatIsAwaySaysSo(t *testing.T) {
+	s, app, _, _ := startTwoComputers(t)
+	app.Post(func() {
+		next := cloneRemoteHosts(s.RemoteSessions.GetUntracked())
+		h := next["build"]
+		h.Status = RemoteOffline
+		next["build"] = h
+		s.RemoteSessions.Set(next)
+		s.mu.Lock()
+		cl := s.client
+		s.client = nil
+		s.mu.Unlock()
+		for _, host := range []string{"build", ""} {
+			s.Toasts.DismissAll()
+			told := countToasts(s)
+			s.SetHostWorkspaceBoardStatus(host, "moved", protocol.BoardInReview)
+			if told() != 1 {
+				t.Errorf("computer %q: the user was not told that the move did not happen", host)
+			}
+		}
+		s.mu.Lock()
+		s.client = cl
+		s.mu.Unlock()
+	})
+	app.Settle()
+}
