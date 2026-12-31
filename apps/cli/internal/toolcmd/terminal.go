@@ -40,6 +40,9 @@ func NewTerminalCmd() *cobra.Command {
 				return err
 			}
 			cmdutil.PrintOutput(list, func() {
+				if len(list) == 0 {
+					fmt.Println("No terminals.")
+				}
 				for _, t := range list {
 					fmt.Printf("%-12s %-16s %-14s %-9s %s\n", t.ID, t.Title, terminalState(t), fmt.Sprintf("%dx%d", t.Cols, t.Rows), t.Cwd)
 				}

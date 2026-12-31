@@ -228,6 +228,9 @@ func newWorkspaceTopicsCmd() *cobra.Command {
 					}
 					topics := workspaceTopics(workspaces)
 					cmdutil.PrintOutput(topics, func() {
+						if len(topics) == 0 {
+							fmt.Println("No topics.")
+						}
 						for _, t := range topics {
 							fmt.Printf("%-24s %s\n", t.Topic, strings.Join(t.WorkspaceIDs, " "))
 						}
@@ -417,6 +420,9 @@ func printWorkspaceEnv(env protocol.WorkspaceEnvResponse) {
 		fmt.Fprintf(os.Stderr, "Not used from .env, because a project may not set them: %s. Set them with kaji workspace env set if you want them.\n", strings.Join(env.Unused, ", "))
 	}
 	cmdutil.PrintOutput(env, func() {
+		if len(env.Env) == 0 && len(env.Secrets) == 0 {
+			fmt.Println("No variables.")
+		}
 		for _, name := range slices.Sorted(maps.Keys(env.Env)) {
 			fmt.Printf("%s=%s\n", name, env.Env[name])
 		}

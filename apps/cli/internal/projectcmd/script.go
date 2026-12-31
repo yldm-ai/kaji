@@ -38,6 +38,9 @@ func NewScriptCmd() *cobra.Command {
 				return err
 			}
 			cmdutil.PrintOutput(list, func() {
+				if len(list) == 0 && configErr == "" {
+					fmt.Println("No scripts.")
+				}
 				for _, s := range list {
 					fmt.Printf("%-16s %-24s %s\n", s.ScriptID, scriptState(s), s.Command)
 				}
