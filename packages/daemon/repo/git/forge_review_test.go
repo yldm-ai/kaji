@@ -185,6 +185,8 @@ func TestReviewInputValidation(t *testing.T) {
 func TestGitLabThreadAndReviewWrites(t *testing.T) {
 	fake := installFakeForgeCLI(t, map[string]string{
 		"glab api projects/:fullpath/merge_requests/7":                       `{"diff_refs":{"base_sha":"b1","head_sha":"h1","start_sha":"s1"}}`,
+		"glab api projects/:fullpath/merge_requests/7/diffs":                 `[{"old_path":"fuel.go","new_path":"fuel.go","diff":"@@ -11,0 +12,1 @@\n+burn()\n"}]`,
+		"glab api projects/:fullpath/merge_requests/7/discussions":           `[]`,
 		"glab api --method POST projects/:fullpath/merge_requests/7/approve": `{}`,
 	}, nil)
 	repo, _ := newForgeRepo(t, "https://gitlab.com/acme/rocket.git", "feat/fuel")
@@ -230,6 +232,131 @@ func TestGitLabThreadAndReviewWrites(t *testing.T) {
 	}
 	if err := svc.ReplyToChangeRequestThread(ctx, protocol.ForgePRThreadReplyRequest{Cwd: repo, Number: 7, ThreadID: "../x", Body: "a"}); err == nil {
 		t.Fatal("a discussion id with path characters must be refused")
+	}
+}
+
+// TestGitLabReviewSentAgainPostsWhatIsMissing lets GitLab refuse a comment, then the approval and then the summary, and sends the same review after each. GitLab ends with every part of it once.
+func TestGitLabReviewSentAgainPostsWhatIsMissing(t *testing.T) {
+	const mr = "projects/:fullpath/merge_requests/7"
+	repo, _ := newForgeRepo(t, "https://gitlab.com/acme/rocket.git", "feat/fuel")
+	installFakeForgeCLI(t, nil, nil)
+	// Another reviewer wrote the same on the same line, and the user did so on an earlier commit.
+	discussions := []any{
+		map[string]any{"id": "d1", "notes": []any{map[string]any{"body": "first", "author": map[string]any{"username": "ana"}, "position": map[string]any{"head_sha": "h1", "new_path": "fuel.go", "new_line": 1}}}},
+		map[string]any{"id": "d2", "notes": []any{map[string]any{"body": "first", "author": map[string]any{"username": "me"}, "position": map[string]any{"head_sha": "h0", "new_path": "fuel.go", "new_line": 1}}}},
+	}
+	var written []string
+	refuse, approved := "second", false
+	answer := func(v any) (string, error) {
+		b, err := json.Marshal(v)
+		return string(b), err
+	}
+	forgeCLI = func(_ context.Context, _, bin string, args ...string) (string, error) {
+		endpoint, _, _ := strings.Cut(args[len(args)-1], "?")
+		switch endpoint {
+		case "user":
+			return `{"username":"me"}`, nil
+		case mr:
+			return `{"diff_refs":{"base_sha":"b1","head_sha":"h1","start_sha":"s1"}}`, nil
+		case mr + "/diffs":
+			return `[{"old_path":"fuel.go","new_path":"fuel.go","new_file":true,"diff":"@@ -0,0 +1,2 @@\n+a\n+b\n"}]`, nil
+		case mr + "/discussions":
+			return answer(discussions)
+		case mr + "/approvals":
+			return answer(map[string]any{"user_has_approved": approved})
+		case mr + "/approve":
+			// GitLab refuses the approval of somebody who has approved already.
+			if approved || refuse == "approval" {
+				return "", errors.New("401 Unauthorized")
+			}
+			approved = true
+			written = append(written, "approval")
+			return `{}`, nil
+		}
+		return "", errors.New("unexpected call: " + bin + " " + strings.Join(args, " "))
+	}
+	installFakeForgeInput(t, func(r recordedRequest) (string, error) {
+		body, _ := r.Body["body"].(string)
+		if body == refuse {
+			return "", errors.New("500 Internal Server Error")
+		}
+		written = append(written, body)
+		if pos, ok := r.Body["position"].(map[string]any); ok {
+			discussions = append(discussions, map[string]any{"id": "new", "notes": []any{map[string]any{"body": body, "author": map[string]any{"username": "me"}, "position": pos}}})
+		}
+		return `{}`, nil
+	})
+	review := protocol.ForgePRReviewRequest{Cwd: repo, Number: 7, Event: "APPROVE", Body: "summary", Comments: []protocol.ForgePRReviewComment{{Path: "fuel.go", Line: 1, Body: "first"}, {Path: "fuel.go", Line: 2, Body: "second"}}}
+	for _, next := range []string{"approval", "summary", ""} {
+		if err := NewService().SubmitChangeRequestReview(t.Context(), review); err == nil {
+			t.Fatalf("GitLab refused the %s and the review succeeded", refuse)
+		}
+		refuse = next
+	}
+	if err := NewService().SubmitChangeRequestReview(t.Context(), review); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"first", "second", "approval", "summary"}; !reflect.DeepEqual(written, want) {
+		t.Errorf("GitLab got %q, want %q", written, want)
+	}
+}
+
+// TestGitLabCommentPositions comments on lines of every kind: GitLab takes an unchanged line only with its number on both sides, and a renamed file only with its old path.
+func TestGitLabCommentPositions(t *testing.T) {
+	const mr = "glab api projects/:fullpath/merge_requests/7"
+	files, err := json.Marshal([]map[string]any{
+		{"old_path": "a.go", "new_path": "a.go", "diff": "@@ -10,4 +10,5 @@ func a() {\n ten\n-eleven\n+ELEVEN\n+more\n twelve\n thirteen\n@@ -30,3 +31,2 @@\n thirty\n-gone\n last\n\\ No newline at end of file\n"},
+		{"old_path": "old/b.go", "new_path": "new/b.go", "renamed_file": true, "diff": ""},
+		{"old_path": "c.go", "new_path": "c.go", "new_file": true, "diff": "@@ -0,0 +1 @@\n+package c\n"},
+		{"old_path": "big.go", "new_path": "big.go", "too_large": true, "diff": ""},
+		{"old_path": "huge.go", "new_path": "huge.go", "a_mode": "100644", "b_mode": "100644", "diff": ""},
+		{"old_path": "run.sh", "new_path": "run.sh", "a_mode": "100644", "b_mode": "100755", "diff": ""},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	installFakeForgeCLI(t, map[string]string{mr: `{"diff_refs":{"base_sha":"b1","head_sha":"h1","start_sha":"s1"}}`, mr + "/diffs": string(files), mr + "/discussions": `[]`}, nil)
+	repo, _ := newForgeRepo(t, "https://gitlab.com/acme/rocket.git", "feat/fuel")
+	f := installFakeForgeInput(t, func(recordedRequest) (string, error) { return `{}`, nil })
+	type place struct {
+		path    string
+		line    int
+		oldPath string
+		oldLine any
+	}
+	places := []place{
+		{"a.go", 3, "a.go", 3.0},
+		{"a.go", 10, "a.go", 10.0},
+		{"a.go", 11, "a.go", nil},
+		{"a.go", 12, "a.go", nil},
+		{"a.go", 13, "a.go", 12.0},
+		{"a.go", 20, "a.go", 19.0},
+		{"a.go", 31, "a.go", 30.0},
+		{"a.go", 32, "a.go", 32.0},
+		{"a.go", 40, "a.go", 40.0},
+		{"new/b.go", 7, "old/b.go", 7.0},
+		{"c.go", 1, "c.go", nil},
+		{"big.go", 5, "big.go", nil},
+		{"huge.go", 5, "huge.go", nil},
+		{"run.sh", 5, "run.sh", 5.0},
+		{"elsewhere.go", 5, "elsewhere.go", nil},
+	}
+	review := protocol.ForgePRReviewRequest{Cwd: repo, Number: 7}
+	for _, p := range places {
+		review.Comments = append(review.Comments, protocol.ForgePRReviewComment{Path: p.path, Line: p.line, Body: "why?"})
+	}
+	if err := NewService().SubmitChangeRequestReview(t.Context(), review); err != nil {
+		t.Fatal(err)
+	}
+	reqs := f.requests()
+	if len(reqs) != len(places) {
+		t.Fatalf("%d comments posted, want %d", len(reqs), len(places))
+	}
+	for i, p := range places {
+		pos, _ := reqs[i].Body["position"].(map[string]any)
+		if pos["new_path"] != p.path || pos["new_line"] != float64(p.line) || pos["old_path"] != p.oldPath || pos["old_line"] != p.oldLine {
+			t.Errorf("%s:%d is at %v, want old path %s and old line %v", p.path, p.line, pos, p.oldPath, p.oldLine)
+		}
 	}
 }
 

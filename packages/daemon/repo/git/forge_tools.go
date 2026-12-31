@@ -379,13 +379,14 @@ type gitlabThreadNote struct {
 	Position *struct {
 		NewPath string `json:"new_path"`
 		OldPath string `json:"old_path"`
+		HeadSHA string `json:"head_sha"`
 		NewLine *int   `json:"new_line"`
 		OldLine *int   `json:"old_line"`
 	} `json:"position"`
 }
 
-// gitlabDiscussions reads every page of a merge request's discussions, up to 1000 of them; args are glab's, the endpoint last. GitLab lists the oldest first, so the newest are on the last page.
-func gitlabDiscussions[T any](ctx context.Context, cwd string, args ...string) ([]T, error) {
+// gitlabPages reads every page of a list of a merge request, up to 1000 entries; args are glab's, the endpoint last. GitLab lists the oldest discussions first, so the newest are on the last page.
+func gitlabPages[T any](ctx context.Context, cwd string, args ...string) ([]T, error) {
 	const perPage = 100
 	endpoint := args[len(args)-1]
 	var all []T
@@ -413,7 +414,7 @@ func (gitlabForge) ReviewThreads(ctx context.Context, cwd string, number int) ([
 		ID    string             `json:"id"`
 		Notes []gitlabThreadNote `json:"notes"`
 	}
-	discussions, err := gitlabDiscussions[discussion](ctx, cwd, "api", mr+"/discussions")
+	discussions, err := gitlabPages[discussion](ctx, cwd, "api", mr+"/discussions")
 	if err != nil {
 		return nil, err
 	}
