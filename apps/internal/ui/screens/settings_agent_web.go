@@ -60,13 +60,17 @@ func agentWebForm(cx *core.Scope, app *state.AppState, id string) core.Node {
 		cx.Untrack(func() {
 			nextService, nextAddress, nextKey, local = service(), strings.TrimSpace(address()), strings.TrimSpace(key.Get()), localPages()
 		})
-		app.SaveProviderConf(id, func(c *protocol.ProviderUserConf) {
+		app.SaveProviderConfThen(id, func(c *protocol.ProviderUserConf) {
 			c.Options = protocol.SetKajiAgentWeb(c.Options, nextService, nextAddress, local)
 			if nextKey != "" {
 				c.Env = map[string]string{protocol.KajiAgentSearchKeyEnv: nextKey}
 			}
+		}, func() {
+			// The host never tells the key, so the field keeps it until the host has it.
+			if strings.TrimSpace(key.GetUntracked()) == nextKey {
+				key.Set("")
+			}
 		})
-		key.Set("")
 	}
 	return motion.FormSection{
 		TitleFunc: func() string { return locales.KajiAgentWeb(cx) },

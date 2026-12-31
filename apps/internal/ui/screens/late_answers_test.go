@@ -236,6 +236,106 @@ func TestAddedModelStaysUntilItIsThere(t *testing.T) {
 	r.WaitUntil(5*time.Second, func() bool { return r.Find("id:provider-model-id").Text == "" })
 }
 
+// saveLater has the host save the config only once answer is closed.
+func saveLater(h *fakehost.Host, answer <-chan struct{}) {
+	h.Answer(protocol.MsgDaemonConfigSetReq, func(sent json.RawMessage) (any, string) {
+		<-answer
+		return sent, ""
+	})
+}
+
+// TestSavedPathLeavesTheNextOneOpen saves the path of one agent and is at the path of the next when the answer comes.
+func TestSavedPathLeavesTheNextOneOpen(t *testing.T) {
+	answer := make(chan struct{})
+	r := fakehost.Start(t, func(h *fakehost.Host) { saveLater(h, answer) }, settingsProviders)
+	ready := protocol.ProviderStatusReady
+	r.State.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: "codex", Label: "Codex", Enabled: true, Status: ready}, {Provider: "pi", Label: "Pi", Enabled: true, Status: ready}})
+	r.WaitFor("id:provider-config-pi", 5*time.Second)
+	r.Press("id:provider-config-codex")
+	r.WaitFor("id:provider-binary-input", 5*time.Second)
+	r.Type("id:provider-binary-input", "/opt/codex")
+	r.Press("id:provider-binary-save")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgDaemonConfigSetReq)) == 1 })
+	r.Press("id:provider-config-pi")
+	r.Type("id:provider-binary-input", "/opt/pi")
+	close(answer)
+	r.WaitFor("text:/Saved the binary path of codex/", 5*time.Second)
+	r.Settle()
+	if !r.Exists("id:provider-binary-input") {
+		t.Fatal("the path of the next agent is closed")
+	}
+	if got := r.Find("id:provider-binary-input").Text; got != "/opt/pi" {
+		t.Errorf("the path of the next agent is %q", got)
+	}
+}
+
+// TestAddedAgentLeavesTheNextOneTyped adds an agent by its command and types the next while the host saves the first.
+func TestAddedAgentLeavesTheNextOneTyped(t *testing.T) {
+	answer := make(chan struct{})
+	r := fakehost.Start(t, func(h *fakehost.Host) { saveLater(h, answer) }, settingsProviders)
+	id, command := "role:textbox Provider ID", "role:textbox Command"
+	r.Type(id, "one")
+	r.Type(command, "one --acp")
+	r.Press("text:Create")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgDaemonConfigSetReq)) == 1 })
+	r.Clear(id)
+	r.Type(id, "two")
+	close(answer)
+	r.WaitFor("text:/Added custom ACP provider one/", 5*time.Second)
+	r.Settle()
+	if got := r.Find(id).Text; got != "two" {
+		t.Errorf("the field holds %q", got)
+	}
+}
+
+// TestSearchKeyStaysUntilItIsSaved types the key of a search service, and the host refuses to save it at first.
+func TestSearchKeyStaysUntilItIsSaved(t *testing.T) {
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		refuseOnce(h, protocol.MsgDaemonConfigSetReq, protocol.DaemonConfig{})
+	}, func(cx *core.Scope, s *state.AppState) core.Node {
+		return agentWebForm(cx, s, protocol.KajiAgentProviderID)
+	})
+	r.Press("id:kaji-agent-search")
+	r.Press("id:kaji-agent-search-" + protocol.KajiAgentSearchBrave)
+	r.Type("id:kaji-agent-search-key", "abc")
+	r.Press("id:kaji-agent-search-save")
+	r.WaitFor("text:/the disk is full/", 5*time.Second)
+	r.Settle()
+	if !r.Enabled("id:kaji-agent-search-save") {
+		t.Fatal("the key is gone after the host refused it")
+	}
+	r.Press("id:kaji-agent-search-save")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgDaemonConfigSetReq)) == 2 })
+	if got := string(r.Host.Got(protocol.MsgDaemonConfigSetReq)[1]); !strings.Contains(got, "abc") {
+		t.Errorf("the second save went without the key: %s", got)
+	}
+	r.WaitUntil(5*time.Second, func() bool { return r.Find("id:kaji-agent-search-key").Text == "" })
+}
+
+// TestModelFactsStayUntilTheyAreSaved enters the context of a model, and the host refuses to save it at first.
+func TestModelFactsStayUntilTheyAreSaved(t *testing.T) {
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		refuseOnce(h, protocol.MsgDaemonConfigSetReq, protocol.DaemonConfig{})
+	}, settingsProviders)
+	r.State.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: protocol.KajiAgentProviderID, Label: "Kaji", Enabled: true, Status: protocol.ProviderStatusReady, Models: []protocol.AgentModelDefinition{{ID: "small", Label: "Small"}}}})
+	info := r.State.ServerInfo.GetUntracked()
+	info.Features.ModelFacts = true
+	r.State.ServerInfo.Set(info)
+	r.State.ProviderDetails.Set(protocol.KajiAgentProviderID)
+	r.WaitFor("id:provider-model-facts-small", 5*time.Second)
+	r.Press("id:provider-model-facts-small")
+	r.WaitFor("id:model-facts-context", 5*time.Second)
+	r.Type("id:model-facts-context", "32000")
+	r.Press("id:model-facts-save")
+	r.WaitFor("text:/the disk is full/", 5*time.Second)
+	r.Settle()
+	if !r.Exists("id:model-facts-context") {
+		t.Fatal("the form is closed after the host refused it")
+	}
+	r.Press("id:model-facts-save")
+	r.WaitForGone("id:model-facts-context", 5*time.Second)
+}
+
 // TestIntervalsOfferWhatIsSet: the command line takes any number of hours, which the list has to show too.
 func TestIntervalsOfferWhatIsSet(t *testing.T) {
 	r := fakehost.Start(t, func(h *fakehost.Host) {

@@ -430,10 +430,12 @@ func (s *AppState) loadSubagents(cl *client.Client) {
 
 // SaveProviderConf edits one providers.<id> config entry and saves the daemon config.
 func (s *AppState) SaveProviderConf(id string, edit func(*protocol.ProviderUserConf)) {
-	if s.Client() == nil {
-		return
-	}
-	s.saveDaemonConfig(func(cfg *protocol.DaemonConfig) {
+	s.SaveProviderConfThen(id, edit, func() {})
+}
+
+// SaveProviderConfThen is SaveProviderConf with after, which runs on the UI thread once the daemon has the edit.
+func (s *AppState) SaveProviderConfThen(id string, edit func(*protocol.ProviderUserConf), after func()) {
+	s.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) {
 		next := make(map[string]protocol.ProviderUserConf, len(cfg.Providers)+1)
 		for k, v := range cfg.Providers {
 			next[k] = v
@@ -442,6 +444,9 @@ func (s *AppState) SaveProviderConf(id string, edit func(*protocol.ProviderUserC
 		edit(&conf)
 		next[id] = conf
 		cfg.Providers = next
+	}, func(protocol.DaemonConfig) {
+		after()
+		s.RefreshProviders()
 	})
 }
 
