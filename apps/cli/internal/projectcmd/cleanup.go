@@ -31,6 +31,9 @@ func addWorkspaceCleanupCommands(cmd *cobra.Command) {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withLifecycleClient(func(ctx context.Context, cl *client.Client) error {
 				resp, err := cl.PreviewWorkspaceCleanup(ctx, previewProject)
+				if err == nil && len(resp.Candidates) == 0 {
+					err = checkListedProject(ctx, cl, previewProject)
+				}
 				if err != nil {
 					return err
 				}
@@ -116,6 +119,9 @@ func addWorkspaceCleanupCommands(cmd *cobra.Command) {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withCleanupClient(func(ctx context.Context, cl *client.Client) error {
 				res, err := cl.ScanWorkspaceSpace(ctx, protocol.WorkspaceSpaceScanRequest{ProjectID: spaceProject}, nil)
+				if err == nil && len(res.Workspaces) == 0 {
+					err = checkListedProject(ctx, cl, spaceProject)
+				}
 				if err != nil {
 					return err
 				}
@@ -144,6 +150,15 @@ func addWorkspaceCleanupCommands(cmd *cobra.Command) {
 	}
 	space.Flags().StringVar(&spaceProject, "project", "", "limit the scan to one project id")
 	cmd.AddCommand(space)
+}
+
+// checkListedProject refuses an ID that no project has, which has no workspaces to list.
+func checkListedProject(ctx context.Context, cl *client.Client, id string) error {
+	if id == "" {
+		return nil
+	}
+	_, err := findProject(ctx, cl, id)
+	return err
 }
 
 func withCleanupClient(fn func(ctx context.Context, cl *client.Client) error) error {

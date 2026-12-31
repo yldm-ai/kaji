@@ -27,6 +27,9 @@ func newStudioStaffCmd() *cobra.Command {
 		Short: "List and manage the people in the office",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := checkStudioRoom(room); room != "" && err != nil {
+				return err
+			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				staff, err := cl.StudioStaff(ctx)
 				if err != nil {
@@ -60,10 +63,17 @@ func newStudioStaffCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&room, "room", "", "Only this department")
+	cmd.Flags().StringVar(&room, "room", "", "Only this department: "+strings.Join(studioRooms, ", "))
 	cmd.Flags().IntVar(&floor, "floor", 0, "Only this floor, counted from 1F")
 	cmd.AddCommand(newStudioHireCmd(), newStudioStaffSetCmd())
 	return cmd
+}
+
+func checkStudioRoom(room string) error {
+	if slices.Contains(studioRooms, room) {
+		return nil
+	}
+	return fmt.Errorf("unknown room %q (use %s)", room, strings.Join(studioRooms, ", "))
 }
 
 type studioStaffFlags struct {
@@ -110,8 +120,8 @@ func (v *studioStaffFlags) apply(changed func(string) bool, p protocol.StudioEmp
 	if !edited {
 		return p, errors.New("nothing to change; pass at least one setting flag")
 	}
-	if changed("room") && !slices.Contains(studioRooms, p.Room) {
-		return p, fmt.Errorf("unknown room %q (use %s)", p.Room, strings.Join(studioRooms, ", "))
+	if err := checkStudioRoom(p.Room); changed("room") && err != nil {
+		return p, err
 	}
 	if changed("look") && (v.look < 1 || v.look > 24) {
 		return p, errors.New("--look must be 1–24")
