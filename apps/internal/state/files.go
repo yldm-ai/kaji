@@ -139,6 +139,15 @@ func (s *AppState) updateOpenTab(path string, fn func(*OpenFileTab)) (OpenFileTa
 	return OpenFileTab{}, false
 }
 
+// updateTabOf is updateOpenTab for the tab of workspace wsID, also while the user is in another one, where the tab waits as they left it.
+func (s *AppState) updateTabOf(wsID, path string, fn func(*OpenFileTab)) {
+	if s.SelectedWorkspaceID.GetUntracked() == wsID {
+		s.updateOpenTab(path, fn)
+		return
+	}
+	s.Shell.updateKeptTab(wsID, path, fn)
+}
+
 // subscribeOpenFile asks the daemon to push changes for an open tab and loads the bytes of image and Office tabs.
 func (s *AppState) subscribeOpenFile(cl *client.Client, cwd, path string) {
 	go func() {
@@ -581,23 +590,18 @@ func (s *AppState) saveOpenFiles(paths []string, summary bool) {
 			j, res := j, res
 			if res.Status == protocol.FileSaveConflict {
 				s.Scope.Post(func() {
-					if !s.workspaceSelected(cwd) {
-						return
-					}
-					s.applyConflict(j.path, res.Version)
+					s.updateTabOf(ws.ID, j.path, func(t *OpenFileTab) { t.conflict(res.Version) })
 					s.NotifyError(locales.FileSaveConflict(s.Scope, j.path))
 				})
 				continue
 			}
 			saved++
 			s.Scope.Post(func() {
-				if s.workspaceSelected(cwd) {
-					s.updateOpenTab(j.path, func(t *OpenFileTab) {
-						t.Original = j.content
-						t.Revision = res.Version.Revision
-						t.DiskState, t.DiskRevision = "", ""
-					})
-				}
+				s.updateTabOf(ws.ID, j.path, func(t *OpenFileTab) {
+					t.Original = j.content
+					t.Revision = res.Version.Revision
+					t.DiskState, t.DiskRevision = "", ""
+				})
 				if !summary {
 					s.NotifyInfo(locales.FileSaved(s.Scope, j.path))
 				}
@@ -630,12 +634,13 @@ func saveOffice(ctx context.Context, cl *client.Client, cwd, path string, data [
 	return cl.SaveFileData(ctx, cwd, path, out, expected)
 }
 
-func (s *AppState) applyConflict(path string, v protocol.FileVersion) {
+// conflict marks a tab whose save was refused because the file is now v on disk.
+func (t *OpenFileTab) conflict(v protocol.FileVersion) {
 	if v.Status == protocol.FileVersionMissing {
-		s.updateOpenTab(path, func(t *OpenFileTab) { t.DiskState, t.DiskRevision = DiskDeleted, "" })
+		t.DiskState, t.DiskRevision = DiskDeleted, ""
 		return
 	}
-	s.updateOpenTab(path, func(t *OpenFileTab) { t.DiskState, t.DiskRevision = DiskChanged, v.Revision })
+	t.DiskState, t.DiskRevision = DiskChanged, v.Revision
 }
 
 // EditorFile is the file the editor shows: the same path in another workspace is another file.

@@ -249,6 +249,24 @@ func (sh *ShellUIState) restoreWorkspaceSession(wsID string) {
 	}
 }
 
+// updateKeptTab changes the tab of path that workspace wsID, which is not on screen, shows when the user is back.
+func (sh *ShellUIState) updateKeptTab(wsID, path string, fn func(*OpenFileTab)) {
+	sess := sh.sessions[wsID]
+	if sess == nil {
+		return
+	}
+	i := slices.IndexFunc(sess.openFiles, func(t OpenFileTab) bool { return t.Path == path })
+	if i < 0 {
+		return
+	}
+	sess.openFiles = slices.Clone(sess.openFiles)
+	t := &sess.openFiles[i]
+	fn(t)
+	if sess.openFilePath == path {
+		sess.openFileLang, sess.openFileContent, sess.openFileOrig = t.Language, t.Content, t.Original
+	}
+}
+
 // keepUnsavedFiles adds tabs with unsaved text to what workspace wsID, which is not on screen, shows when the user is back.
 func (sh *ShellUIState) keepUnsavedFiles(wsID string, tabs []OpenFileTab) {
 	sess := sh.sessions[wsID]
