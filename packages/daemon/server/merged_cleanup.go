@@ -53,11 +53,6 @@ func (d *Daemon) pullRequestMerged(pr protocol.HookPullRequest, workspaceID stri
 	}()
 }
 
-// autoArchiveIfSafe is cleanUpMerged for a reader that only knows the URL.
-func (d *Daemon) autoArchiveIfSafe(cwd string, prURL string) {
-	d.cleanUpMerged(cwd, protocol.PullRequestInfo{URL: prURL})
-}
-
 // cleanUpMerged archives the workspaces of the checkout at cwd and removes its worktree and its branch, now that the pull request seen is merged. The rules of workspace cleanup decide: what they protect stays, is reported, and is looked at again later.
 func (d *Daemon) cleanUpMerged(cwd string, seen protocol.PullRequestInfo) {
 	ctx, cancel := context.WithTimeout(context.Background(), mergedWait)
@@ -272,7 +267,7 @@ func (r *mergedReader) fetchBase(ctx context.Context, ws protocol.Workspace) {
 	}
 }
 
-// maybeAutoArchiveMergedPR implements Paseo's auto-archive-on-merge latch, the real-time half of the workspace cleanup merged rule: remember the URL of an open PR per checkout, and when that same PR is later seen merged, hand off to autoArchiveIfSafe, which re-reads the checkout and archives only when it is safe.
+// maybeAutoArchiveMergedPR implements Paseo's auto-archive-on-merge latch, the real-time half of the workspace cleanup merged rule: remember the URL of an open PR per checkout, and when that same PR is later seen merged, hand off to cleanUpMerged, which re-reads the checkout and archives only when it is safe.
 func (d *Daemon) maybeAutoArchiveMergedPR(cwd string, status protocol.CheckoutStatus) {
 	on := d.mergedCleanupRuleOn()
 	d.prLatchMu.Lock()
@@ -304,5 +299,5 @@ func (d *Daemon) maybeAutoArchiveMergedPR(cwd string, status protocol.CheckoutSt
 	if latched == "" || latched != pr.URL {
 		return
 	}
-	go d.autoArchiveIfSafe(cwd, pr.URL)
+	go d.cleanUpMerged(cwd, *pr)
 }
