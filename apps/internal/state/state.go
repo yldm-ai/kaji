@@ -113,6 +113,8 @@ type HostEntry struct {
 	// Via is the saved host whose daemon passes the app on to this one (Transport == protocol.SessionTransportVia), which it knows by ServerID. Such a host has no address of its own and is never saved.
 	Via      string `json:"via,omitempty"`
 	ServerID string `json:"serverId,omitempty"`
+	// Answered is the serverId of the daemon that answered here last. It says which computer a saved host is while that is away; ServerID is how a host is dialed, and Answered is not.
+	Answered string `json:"answered,omitempty"`
 }
 
 // OpenFileTab tracks one open file inside the multi-tab code editor.
@@ -1157,7 +1159,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		return buildHostNameIndex(s.Computers())
 	}, maps.Equal)
 	s.remoteHostsMemo = core.NewMemoFunc(cx, func() remoteHostsSnapshot {
-		return buildRemoteHostsSnapshot(s.RemoteSessions.Get(), s.ServerInfo.Get().ServerID)
+		return buildRemoteHostsSnapshot(s.RemoteSessions.Get(), s.activeServer())
 	}, nil)
 	{
 		var prevRemoteWSKind remoteWSKindIndex
@@ -1833,6 +1835,7 @@ func (s *AppState) newHostClient(host HostEntry, dialURL string, dialer func(con
 			s.noteAddresses(host, info.Addresses)
 			onHost(func() {
 				s.ServerInfo.Set(info)
+				s.noteAnswered(host.ID, info.ServerID)
 				// A pairing may know no more than an address or the ID of a container, and the fleet has a better name than most systems.
 				if named := s.nameHost(host, info); named.Name != host.Name {
 					host.Name = named.Name

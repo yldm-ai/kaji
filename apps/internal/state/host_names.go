@@ -49,6 +49,40 @@ func givenName(name string, info protocol.ServerInfoPayload) bool {
 	return name != "" && !IsHostAddressName(name) && !isContainerID(name) && !strings.EqualFold(name, strings.TrimSpace(info.Hostname))
 }
 
+// server is the serverId of the computer behind h, "" while no daemon has answered there.
+func (h HostEntry) server() string { return cmp.Or(h.ServerID, h.Answered) }
+
+// activeServer is the serverId of the active computer, also of a saved one that has not answered since the app started (tracked).
+func (s *AppState) activeServer() string {
+	if s.ServerInfo != nil {
+		if id := s.ServerInfo.Get().ServerID; id != "" {
+			return id
+		}
+	}
+	if s.Hosts == nil {
+		return ""
+	}
+	active := s.ActiveHostID.Get()
+	for _, h := range s.Hosts.Get() {
+		if h.ID == active {
+			return h.server()
+		}
+	}
+	return ""
+}
+
+// noteAnswered keeps that the daemon with serverID answered at saved host id, so that the app knows after a restart which computer that is, also while it is away.
+func (s *AppState) noteAnswered(id, serverID string) {
+	hosts := slices.Clone(s.Hosts.GetUntracked())
+	i := slices.IndexFunc(hosts, func(h HostEntry) bool { return h.ID == id && !h.IsLocal })
+	if i < 0 || serverID == "" || hosts[i].Answered == serverID {
+		return
+	}
+	hosts[i].Answered = serverID
+	s.Hosts.Set(hosts)
+	s.persistRemoteHosts(hosts)
+}
+
 // nameHost calls host as its fleet does, unless somebody gave it a name here, and returns it as it is called then.
 func (s *AppState) nameHost(host HostEntry, info protocol.ServerInfoPayload) HostEntry {
 	name := ServerName(info)

@@ -288,14 +288,14 @@ func (n *NodesState) entries() (out []Node, own Node) {
 			f.reachable, f.connecting = conn == "connected", conn == "connecting"
 			f.regaining = !f.reachable && s.activeReturning()
 			// The ID outlasts a drop, or a linked entry of the same daemon would count as one more computer meanwhile.
-			node.ServerID = cmp.Or(info.ServerID, h.ServerID)
+			node.ServerID = cmp.Or(info.ServerID, h.server())
 			if f.reachable {
 				node.Version = info.Version
 			}
 		} else {
 			rh, ok := remote[h.ID]
 			f.reachable = ok && rh.Status != RemoteOffline
-			node.ServerID = cmp.Or(rh.ServerID, h.ServerID)
+			node.ServerID = cmp.Or(rh.ServerID, h.server())
 			// Out of the app's own reach, but not of the daemon's: it shows as the computer that the daemon links to.
 			if !f.reachable && !h.IsLocal && LinkedTo(remote, node.ServerID) {
 				continue
@@ -570,6 +570,10 @@ func (n *NodesState) read(id string, call nodeCall) {
 	n.app.Scope.Post(func() {
 		delete(n.inFlight, id)
 		r.err, r.silent = n.app.UserError(failed), failed != nil && n.app.noAnswerText(failed.Error()) != ""
+		if failed != nil && strings.HasPrefix(failed.Error(), linkDown) {
+			// The daemon that leads there says it in English, and the computer itself said nothing.
+			r.err, r.silent = locales.RequestNoAnswer(n.app.Scope), true
+		}
 		next := maps.Clone(n.readings.GetUntracked())
 		next[id] = r.follow(next[id])
 		n.readings.Set(next)

@@ -53,6 +53,9 @@ func (s *AppState) friendlyErrorText(msg string) string {
 	return locales.PermissionDeniedHost(s.Scope, host)
 }
 
+// linkDown begins the error of a daemon that was to pass a request on to a computer whose link is down (hub.ErrHostNotConnected).
+const linkDown = "connected host is not online"
+
 // noAnswerText words the errors of a request that got no answer from its daemon, and is empty for every other error. Only the whole message counts: "git fetch: context deadline exceeded" is an answer, about what the daemon waited for itself. It names no computer, as the request may have gone to another one than the active host.
 func (s *AppState) noAnswerText(msg string) string {
 	// What broke the connection may follow, as nothing told the client before it sent the request.

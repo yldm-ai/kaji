@@ -75,6 +75,12 @@ func (s *AppState) fleetEntriesByHost() map[string][]fleetEntry {
 	return all
 }
 
+// isFleetEntry reports whether the paired computer that the app stands on, or that the active one stands in for, listed server as another way into its fleet.
+func (s *AppState) isFleetEntry(server string) bool {
+	paired := cmp.Or(s.entries.paired, s.ActiveHostID.GetUntracked())
+	return slices.ContainsFunc(s.fleetEntriesByHost()[paired], func(e fleetEntry) bool { return e.ServerID == server })
+}
+
 func (s *AppState) saveFleetEntries(all map[string][]fleetEntry) {
 	if b, err := marshalJSON(all); err == nil && string(b) != s.entries.saved.GetUntracked() {
 		_ = s.entries.saved.Set(string(b))

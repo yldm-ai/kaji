@@ -130,10 +130,7 @@ func (sh *ShellUIState) FoldHost(id string, fold bool) {
 
 // savedAgain are the saved hosts of sessions that are only another way to a computer: to the active one, or to one that another saved host stands for, chosen as RemoteHosts does (tracked). It is nil while every computer is saved once.
 func (s *AppState) savedAgain(sessions map[string]RemoteHost) map[string]bool {
-	self := ""
-	if s.ServerInfo != nil {
-		self = s.ServerInfo.Get().ServerID
-	}
+	self := s.activeServer()
 	shown := make(map[string]RemoteHost, len(sessions))
 	var again map[string]bool
 	leave := func(id string) {
@@ -733,7 +730,7 @@ func (s *AppState) DisconnectClient(sessionID string) {
 func (s *AppState) swapHostLists(id string) {
 	active, next := s.ActiveHostID.GetUntracked(), s.RemoteSessions.GetUntracked()[id]
 	from, saved := s.savedHost(active)
-	left := RemoteHost{ID: from.ID, Name: cmp.Or(ReadableHostName(from.Name, from.URL), from.ID), Color: from.Color, ServerID: s.ServerInfo.GetUntracked().ServerID, Status: RemoteOffline, Lost: s.LostAt.GetUntracked()}
+	left := RemoteHost{ID: from.ID, Name: cmp.Or(ReadableHostName(from.Name, from.URL), from.ID), Color: from.Color, ServerID: cmp.Or(s.ServerInfo.GetUntracked().ServerID, from.server()), Status: RemoteOffline, Lost: s.LostAt.GetUntracked()}
 	if s.ConnStatus.GetUntracked() == "connected" || s.regaining.GetUntracked() {
 		// Its background session is about to be dialed, and a connection that was just lost has its time to come back there.
 		left.Status, left.Lost = RemoteStale, s.Scope.Now()
@@ -1014,6 +1011,7 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				}
 				info := cl.ServerInfo()
 				post(func() {
+					s.noteAnswered(host.ID, info.ServerID)
 					s.nameHost(host, info)
 					s.PhoneCopy.admitted(host.ID, info.Access)
 					s.hostReached(host.ID)
