@@ -232,6 +232,12 @@ func HomeTriage(t *testing.T) {
 	release()
 	app.WaitFor("id:home-row-"+perm.Workspace.ID, 5*time.Second)
 
+	// The answered session ends its turn on its own time, and its row then moves to Ready: a press on the row it leaves is lost.
+	if _, err := cl.WaitForFinish(ctx, askSession.ID, 10000); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:home-section-ready >> id:home-row-"+ask.Workspace.ID, 5*time.Second)
+
 	// r on the list moves to the detail pane's reply box.
 	app.Press("id:home-select-" + ask.Workspace.ID)
 	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:home-list").Focused })
