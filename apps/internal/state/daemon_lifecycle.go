@@ -535,6 +535,9 @@ type pendingSessionLink struct {
 	host, workspace, session string
 	// dialed is the host connected for the link, "" before there was one to connect.
 	dialed string
+	// asked is whether the link's computer was asked for its sessions again, and lists is sessionLists when it was.
+	asked bool
+	lists int
 }
 
 // ParseSessionDeepLink parses kaji://h/<serverId>/session/<sessionId> (or the paseo:// form); it returns nil for any other link.
@@ -569,7 +572,7 @@ func BuildSessionDeepLink(serverID, sessionID string) string {
 	return "kaji://h/" + url.PathEscape(serverID) + "/session/" + url.PathEscape(sessionID)
 }
 
-// OpenSessionDeepLink switches to the link's host and opens the session. The link waits up to sessionLinkWait for a host the app does not know by its server ID yet and for the session to load, unless the user goes elsewhere meanwhile.
+// OpenSessionDeepLink switches to the link's host and opens the session, or says that the host does not list it. The link waits up to sessionLinkWait for a host the app does not know by its server ID yet, unless the user goes elsewhere meanwhile.
 func (s *AppState) OpenSessionDeepLink(link SessionDeepLink) {
 	l := &pendingSessionLink{SessionDeepLink: link, host: s.ActiveHostID.GetUntracked(), workspace: s.SelectedWorkspaceID.GetUntracked(), session: s.SelectedSessionID.GetUntracked()}
 	s.Lifecycle.pressed.Set(nil)
@@ -579,10 +582,16 @@ func (s *AppState) OpenSessionDeepLink(link SessionDeepLink) {
 	s.Scope.Run(func() {
 		s.Scope.AfterFunc(sessionLinkWait, func() {
 			if s.Lifecycle.pendingSessionLink.GetUntracked() == l {
-				s.Lifecycle.pendingSessionLink.Set(nil)
+				s.missSessionLink()
 			}
 		})
 	})
+}
+
+// missSessionLink gives the queued link up and says that its session was not found.
+func (s *AppState) missSessionLink() {
+	s.Lifecycle.pendingSessionLink.Set(nil)
+	s.NotifyInfo(locales.NotifyTargetNotFound(s.Scope, core.Untracked(s.Scope, s.ActiveHostName)))
 }
 
 // sessionLinkHost is the host to connect for a link to server. A paired host is saved under its server ID; one added by address or SSH, and one the active daemon links to, is known by it once it has answered, or from an earlier run whose Live Activity followed it.
@@ -647,6 +656,13 @@ func (s *AppState) resolvePendingSessionLink() {
 			s.ActivePane.Set(PaneChat)
 			return
 		}
+	}
+	if !link.asked {
+		// The list may be older than the session.
+		link.asked, link.lists = true, s.sessionLists
+		s.RefreshAll()
+	} else if s.sessionLists != link.lists {
+		s.missSessionLink()
 	}
 }
 

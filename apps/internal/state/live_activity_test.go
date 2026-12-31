@@ -938,10 +938,28 @@ func TestSessionLinkGivesUp(t *testing.T) {
 	if waits() {
 		t.Fatal("the link outlasts the user's choice of another session")
 	}
+	toasts := countToasts(l.state)
 	open()
 	l.app.Advance(sessionLinkWait + time.Second)
 	if waits() {
 		t.Fatal("the link waits for good")
+	}
+	if n := toasts(); n != 1 {
+		t.Fatalf("%d messages say that nothing was found, want one", n)
+	}
+}
+
+// A link to a session that its computer does not have, such as a deleted one, says so as soon as the computer listed its sessions.
+func TestSessionLinkSaysWhatItDidNotFind(t *testing.T) {
+	l := startLiveDaemon(t)
+	l.start(nil, nil, func(cx *core.Scope) { l.state.WatchPendingSessionLinks(cx) })
+	toasts := countToasts(l.state)
+	l.app.Post(func() {
+		l.state.OpenSessionDeepLink(SessionDeepLink{ServerID: l.cl.ServerInfo().ServerID, SessionID: "deleted"})
+	})
+	l.app.WaitUntil(10*time.Second, func() bool { return toasts() == 1 })
+	if l.state.Lifecycle.pendingSessionLink.GetUntracked() != nil {
+		t.Fatal("the link still waits")
 	}
 }
 
