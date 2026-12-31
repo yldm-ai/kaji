@@ -16,12 +16,15 @@ A board can follow the issues of its project's repository (`Board.Issues`), all 
 - **An issue is opened once.** The card is marked before the request, and the issue carries the ID of the card in a comment that is not shown. After a lost answer both the next sync and the next try look for that comment first, and a try that cannot look opens nothing.
 - **What an outsider wrote waits for the user**, as in a board with a project. GitHub says who the author is to the repository. GitLab and Gitea do not, so there only the issues of a private repository may start by themselves.
 - **One question per sync.** After the first reading the board asks what changed since the last one, on the forge's clock, so a quiet repository costs one request every three minutes. It asks the list, not the search, which knows an issue only a while after it was opened.
+- **The first reading ends when its pages stand still.** An issue that is closed while they are read moves all behind it up, and the one that moves to the page before was on neither. It has not changed itself, so no later sync would bring it. So the pages before the last are read again, and all of them once more when an issue came or went. A repository whose open issues fit on one page costs no request more, a larger one costs one. On Gitea, whose pages have 50 and end with an empty one, it is one to four. When the list has not stood still after five rounds, the sync fails and the next one tries again.
 
 ## Alternatives considered
 
 - **Keep title and text in step**: a prompt would change after the user read it, and an outsider could change what auto-run starts. The card links to the issue.
 - **Webhooks**: they need an address the forge reaches.
 - **Reopen the issue of a card that leaves done**: the user did not ask for it, and it notifies everybody again.
+- **Read the open issues by their last change**, as later readings do, where closing one moves nothing: the oldest change comes first, so a repository with more than 200 open issues would give its most neglected ones, or would have to be read whole.
+- **Read issues of every state** in the order they were opened: closing moves nothing there either, but 200 open issues may lie behind thousands of closed ones, and a label that is taken away still moves the list.
 - **One switch for both**: following would then be a decision about publishing.
 
 ## Consequences

@@ -21,6 +21,8 @@ const (
 	maxFeedOpen = 200
 	// maxFeedChanged bounds how many changes one later reading takes where the oldest come first. The next one goes on from there.
 	maxFeedChanged = 500
+	// maxOpenRounds bounds how often the pages of open issues are gone through until none has moved meanwhile.
+	maxOpenRounds = 5
 )
 
 // FeedIssue is an issue of a repository with whether its author may be trusted.
@@ -47,22 +49,25 @@ type issueQuery struct {
 	Page  int
 }
 
-// issuePage is one page of issues. Read counts what the forge sent, which may be more than issues, and Newest is the latest change among it.
+// issuePage is one page of issues. Numbers are of all that the forge sent, which may be more than issues, and Newest is the latest change among it.
 type issuePage struct {
-	Issues []FeedIssue
-	Read   int
-	Newest time.Time
-	Last   bool
+	Issues  []FeedIssue
+	Numbers []int
+	Newest  time.Time
+	Last    bool
 	// NewestFirst means that the forge cannot send the oldest change first.
 	NewestFirst bool
 }
 
-func (p *issuePage) saw(updated time.Time) {
-	p.Read++
+func (p *issuePage) saw(number int, updated time.Time) {
+	p.Numbers = append(p.Numbers, number)
 	if updated.After(p.Newest) {
 		p.Newest = updated
 	}
 }
+
+// last reports whether no page follows p.
+func (p *issuePage) last() bool { return p.Last || len(p.Numbers) == 0 }
 
 func (q issueQuery) open() bool { return q.Since.IsZero() && !q.Any }
 
@@ -72,40 +77,14 @@ func (s *Service) ReadIssueFeed(ctx context.Context, cwd, label string, since ti
 	if err != nil {
 		return IssueFeed{}, err
 	}
-	out := IssueFeed{Next: since}
-	limit := maxFeedChanged
+	var out IssueFeed
 	if since.IsZero() {
-		limit = maxFeedOpen
+		out, err = readOpenIssues(ctx, f, cwd, label)
+	} else {
+		out, err = readChangedIssues(ctx, f, cwd, label, since)
 	}
-	from, at := since, make(map[int]int)
-	for read, page := 0, 1; ; page++ {
-		p, err := f.IssuePage(ctx, cwd, issueQuery{Label: label, Since: from, Page: page})
-		if err != nil {
-			return IssueFeed{}, err
-		}
-		for _, issue := range p.Issues {
-			if i, ok := at[issue.Number]; ok {
-				out.Issues[i] = issue
-				continue
-			}
-			at[issue.Number] = len(out.Issues)
-			out.Issues = append(out.Issues, issue)
-		}
-		if p.Newest.After(out.Next) {
-			out.Next = p.Newest
-		}
-		read += p.Read
-		if p.Last || p.Read == 0 {
-			out.Complete = true
-			break
-		}
-		if read >= limit && (since.IsZero() || !p.NewestFirst) {
-			break
-		}
-		if !from.IsZero() && !p.NewestFirst && p.Newest.After(from) {
-			// An issue that changes meanwhile moves to the end and all behind it move up, so the next page by number would leave one out. This one goes on from the last change that was read, which comes again with it.
-			from, page = p.Newest, 0
-		}
+	if err != nil {
+		return IssueFeed{}, err
 	}
 	if f.ID() != "github" && slices.ContainsFunc(out.Issues, func(i FeedIssue) bool { return i.Outside }) && f.PrivateRepo(ctx, cwd) {
 		// Only members write in a private repository.
@@ -114,6 +93,95 @@ func (s *Service) ReadIssueFeed(ctx context.Context, cwd, label string, since ti
 		}
 	}
 	return out, nil
+}
+
+// readOpenIssues reads the open issues with label, the newest first. When one is closed or loses its label while the pages are read, all behind it move up and the first of the next page is on neither. It has not changed, so no later reading would bring it. So the pages before the last are read again until they are as they were.
+func readOpenIssues(ctx context.Context, f Forge, cwd, label string) (IssueFeed, error) {
+	var next time.Time
+	var before []issuePage
+	for range maxOpenRounds {
+		pages, settled, err := openIssuePages(ctx, f, cwd, label, before)
+		if err != nil {
+			return IssueFeed{}, err
+		}
+		if !settled {
+			// What was read again to compare is newer than the last page, on which something may have changed in between.
+			for _, p := range pages {
+				if p.Newest.After(next) {
+					next = p.Newest
+				}
+			}
+		}
+		if settled || len(pages) == 1 {
+			out, at := IssueFeed{Next: next, Complete: pages[len(pages)-1].last()}, make(map[int]int)
+			for _, p := range pages {
+				out.take(p.Issues, at)
+			}
+			return out, nil
+		}
+		before = pages
+	}
+	return IssueFeed{}, errors.New("the list of open issues kept changing while it was read, try again later")
+}
+
+// openIssuePages reads the pages of open issues up to maxFeedOpen. It is settled when all before the last have what they had in before, and then takes the last one from there.
+func openIssuePages(ctx context.Context, f Forge, cwd, label string, before []issuePage) (pages []issuePage, settled bool, err error) {
+	same := true
+	for read := 0; ; {
+		i := len(pages)
+		if same && i > 0 && i == len(before)-1 {
+			return append(pages, before[i]), true, nil
+		}
+		p, err := f.IssuePage(ctx, cwd, issueQuery{Label: label, Page: i + 1})
+		if err != nil {
+			return nil, false, err
+		}
+		same = same && i < len(before) && slices.Equal(p.Numbers, before[i].Numbers)
+		pages = append(pages, p)
+		if read += len(p.Numbers); p.last() || read >= maxFeedOpen {
+			return pages, false, nil
+		}
+	}
+}
+
+// readChangedIssues reads what changed since then, whatever its state.
+func readChangedIssues(ctx context.Context, f Forge, cwd, label string, since time.Time) (IssueFeed, error) {
+	out := IssueFeed{Next: since}
+	from, at := since, make(map[int]int)
+	for read, page := 0, 1; ; page++ {
+		p, err := f.IssuePage(ctx, cwd, issueQuery{Label: label, Since: from, Page: page})
+		if err != nil {
+			return IssueFeed{}, err
+		}
+		out.take(p.Issues, at)
+		if p.Newest.After(out.Next) {
+			out.Next = p.Newest
+		}
+		read += len(p.Numbers)
+		if p.last() {
+			out.Complete = true
+			return out, nil
+		}
+		if read >= maxFeedChanged && !p.NewestFirst {
+			return out, nil
+		}
+		if !p.NewestFirst && p.Newest.After(from) {
+			// An issue that changes meanwhile moves to the end and all behind it move up, so the next page by number would leave one out. This one goes on from the last change that was read, which comes again with it.
+			from, page = p.Newest, 0
+		}
+	}
+}
+
+// take adds issues to the feed. One that is there already, at its place in at, is replaced.
+func (o *IssueFeed) take(issues []FeedIssue, at map[int]int) {
+	for _, issue := range issues {
+		if i, ok := at[issue.Number]; ok {
+			o.Issues[i] = issue
+			continue
+		}
+		at[issue.Number] = len(o.Issues)
+		o.Issues = append(o.Issues, issue)
+	}
 }
 
 // NewestIssues reads the issues opened last in cwd's repository, open or closed.
@@ -241,7 +309,7 @@ func (g githubForge) IssuePage(ctx context.Context, cwd string, q issueQuery) (i
 	}
 	p := issuePage{Last: len(list) < githubIssuePage}
 	for _, is := range list {
-		p.saw(is.UpdatedAt)
+		p.saw(is.Number, is.UpdatedAt)
 		if is.PullRequest != nil {
 			continue
 		}
@@ -328,7 +396,7 @@ func (gitlabForge) IssuePage(ctx context.Context, cwd string, q issueQuery) (iss
 	p := issuePage{Last: len(list) < gitlabIssuePage}
 	for _, is := range list {
 		issue := is.toIssue()
-		p.saw(issue.UpdatedAt)
+		p.saw(issue.Number, issue.UpdatedAt)
 		p.Issues = append(p.Issues, FeedIssue{ForgeIssue: issue, Outside: true})
 	}
 	return p, nil
@@ -396,7 +464,7 @@ func (g giteaForge) IssuePage(ctx context.Context, cwd string, q issueQuery) (is
 	p := issuePage{Last: len(list) == 0, NewestFirst: true}
 	for _, is := range list {
 		issue := g.toFeed(is)
-		p.saw(issue.UpdatedAt)
+		p.saw(issue.Number, issue.UpdatedAt)
 		if is.PullRequest == nil {
 			p.Issues = append(p.Issues, FeedIssue{ForgeIssue: issue, Outside: true})
 		}
