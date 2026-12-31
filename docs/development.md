@@ -70,7 +70,7 @@ The cloud computer is removed afterwards, whatever came out. When a check fails,
 kaji rollout promote 0.2.4.112   # try this canary, and make it the release when it passes
 ```
 
-The control computer needs a cloud account and a [pool](control-center.md) whose budget covers one more computer. Kaji never agrees to costs above it: without it the check fails. Development builds, which go to your own hosts over SSH, R2 or a fork, are no versions of Kaji and are in no channel.
+The control computer needs a cloud account and a [pool](cloud-nodes.md) whose budget covers one more computer. Kaji never agrees to costs above it: without it the check fails. Development builds, which go to your own hosts over SSH, R2 or a fork, are no versions of Kaji and are in no channel.
 
 ### Ways to a new version
 
