@@ -56,6 +56,22 @@ widgets:
     description: widgetSessionsDescription
     families: [small, medium, circular, rectangular, inline]
 
+# What Siri, the Shortcuts app and the Action button can ask (../internal/state/spoken_question.go). Neither sends a message nor answers a request: a task opens as a draft (../internal/state/prompt_links.go). Shortcuts that users made keep an id.
+intents:
+  - id: start
+    title: intentStart
+    description: intentStartDetail
+    icon: square.and.pencil
+    phrases: [intentStartPhrase]
+    parameters: [{name: text, title: intentStartText}]
+    link: kaji://new?prompt={text}
+  - id: waiting
+    title: intentWaiting
+    description: intentWaitingDetail
+    icon: tray
+    phrases: [intentWaitingPhrase]
+    unlocked: true
+
 live_activities:
   enabled: true
 

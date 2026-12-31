@@ -3819,6 +3819,32 @@ liveWhileRunning:
   message: "Kaji 実行中のみ"
 liveNone:
   message: "実行中のセッションはありません"
+intentStart:
+  message: "タスクを開始"
+intentStartDetail:
+  message: "話した内容を新しい会話に入れて Kaji を開きます。送信は自分で行います。"
+intentStartText:
+  message: "何をしますか？"
+intentStartPhrase:
+  message: "{app}でタスクを開始"
+intentWaiting:
+  message: "待っているものを確認"
+intentWaitingDetail:
+  message: "すべてのコンピューターで対応が必要な会話を伝えます。"
+intentWaitingPhrase:
+  message: "{app}で待っているものは？"
+spokenWaiting:
+  message: "{count} 件の会話が待っています。"
+spokenConversation:
+  message: "{title}：{state}"
+spokenNothing:
+  message: "待っているものはありません。"
+spokenSilent:
+  message: "{computers}から応答がありません。"
+spokenNoComputer:
+  message: "まだ Kaji にコンピューターが接続されていません。"
+spokenNotOpen:
+  message: "一度 Kaji を開いてから、もう一度お試しください。"
 settingsSessionTools:
   message: セッションツール
 settingsKajiTools:

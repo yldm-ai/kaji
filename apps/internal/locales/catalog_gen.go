@@ -436,6 +436,11 @@ var Parameters = map[string][]string{
 	"NotifyGathered":                    {"count"},
 	"LiveMore":                          {"count"},
 	"LiveAsOf":                          {"time_"},
+	"IntentStartPhrase":                 {"app"},
+	"IntentWaitingPhrase":               {"app"},
+	"SpokenWaiting":                     {"count"},
+	"SpokenConversation":                {"title", "state"},
+	"SpokenSilent":                      {"computers"},
 	"ComposerSubagents":                 {"model"},
 	"ComposerSubagentsScope":            {"host"},
 	"AgentUpdateRunning":                {"name"},
@@ -1332,6 +1337,11 @@ type Translation struct {
 	NotifyGathered                    func(count int) string
 	LiveMore                          func(count string) string
 	LiveAsOf                          func(time_ string) string
+	IntentStartPhrase                 func(app string) string
+	IntentWaitingPhrase               func(app string) string
+	SpokenWaiting                     func(count int) string
+	SpokenConversation                func(title string, state string) string
+	SpokenSilent                      func(computers string) string
 	ComposerSubagents                 func(model string) string
 	ComposerSubagentsScope            func(host string) string
 	AgentUpdateRunning                func(name string) string
@@ -3614,6 +3624,14 @@ const (
 	textLiveUnconfirmed
 	textLiveWhileRunning
 	textLiveNone
+	textIntentStart
+	textIntentStartDetail
+	textIntentStartText
+	textIntentWaiting
+	textIntentWaitingDetail
+	textSpokenNothing
+	textSpokenNoComputer
+	textSpokenNotOpen
 	textSettingsSessionTools
 	textSettingsKajiTools
 	textSettingsKajiToolsDesc
@@ -8533,6 +8551,14 @@ var keyOfText = [numTexts]string{
 	"liveUnconfirmed",
 	"liveWhileRunning",
 	"liveNone",
+	"intentStart",
+	"intentStartDetail",
+	"intentStartText",
+	"intentWaiting",
+	"intentWaitingDetail",
+	"spokenNothing",
+	"spokenNoComputer",
+	"spokenNotOpen",
 	"settingsSessionTools",
 	"settingsKajiTools",
 	"settingsKajiToolsDesc",
@@ -13450,6 +13476,14 @@ Sending…
 Not confirmed. Open Kaji to answer.
 while Kaji runs
 No sessions running
+Start a task
+Opens Kaji with your words in a new conversation. You send it yourself.
+What should be done?
+What is waiting for me
+Says which conversations need you, on every computer.
+Nothing is waiting for you.
+No computer is connected to Kaji yet.
+Open Kaji once, then ask again.
 Session tools
 Kaji tools for sessions
 Sessions launched by Kaji can create subagents and manage workspaces, terminals and schedules. Takes effect on the next turn.
@@ -18367,6 +18401,14 @@ Kaji の通知は有効です
 確認できませんでした。Kaji を開いて対応してください。
 Kaji 実行中のみ
 実行中のセッションはありません
+タスクを開始
+話した内容を新しい会話に入れて Kaji を開きます。送信は自分で行います。
+何をしますか？
+待っているものを確認
+すべてのコンピューターで対応が必要な会話を伝えます。
+待っているものはありません。
+まだ Kaji にコンピューターが接続されていません。
+一度 Kaji を開いてから、もう一度お試しください。
 セッションツール
 セッションに Kaji ツールを提供
 Kaji が起動したセッションがサブエージェントを作成し、ワークスペース・ターミナル・スケジュールを管理できます。次のターンから反映されます。
@@ -23284,6 +23326,14 @@ Kaji 通知已开启
 未确认，请打开 Kaji 处理。
 Kaji 运行时有效
 没有运行中的会话
+开始一个任务
+用你的话在 Kaji 中打开一个新对话，由你自己发送。
+要做什么？
+查看等待我处理的内容
+说出每台电脑上需要你处理的对话。
+没有等你处理的内容。
+Kaji 还没有连接任何电脑。
+请先打开一次 Kaji，然后再问一次。
 会话工具
 为会话提供 Kaji 工具
 由 Kaji 启动的会话可以创建子智能体，并管理工作区、终端和定时任务。下一轮对话起生效。
@@ -26885,6 +26935,11 @@ func init() {
 		i18n.MessageSpec{Key: "notifyGathered", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "liveMore", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "liveAsOf", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "intentStartPhrase", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "intentWaitingPhrase", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "spokenWaiting", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "spokenConversation", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}, {Name: "state", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "spokenSilent", Params: []i18n.Param{{Name: "computers", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerSubagents", Params: []i18n.Param{{Name: "model", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerSubagentsScope", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "agentUpdateRunning", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -28329,6 +28384,21 @@ func Supply(lang string, t Translation) {
 	}
 	if t.LiveAsOf != nil {
 		s.LiveAsOf = t.LiveAsOf
+	}
+	if t.IntentStartPhrase != nil {
+		s.IntentStartPhrase = t.IntentStartPhrase
+	}
+	if t.IntentWaitingPhrase != nil {
+		s.IntentWaitingPhrase = t.IntentWaitingPhrase
+	}
+	if t.SpokenWaiting != nil {
+		s.SpokenWaiting = t.SpokenWaiting
+	}
+	if t.SpokenConversation != nil {
+		s.SpokenConversation = t.SpokenConversation
+	}
+	if t.SpokenSilent != nil {
+		s.SpokenSilent = t.SpokenSilent
 	}
 	if t.ComposerSubagents != nil {
 		s.ComposerSubagents = t.ComposerSubagents
@@ -55787,6 +55857,315 @@ func LiveNone(cx *core.Scope) string { return textFor(cx, textLiveNone) }
 
 // LiveNone is the package's LiveNone in the language of msgs.
 func (msgs Messages) LiveNone() string { return msgs.text(textLiveNone) }
+
+// IntentStart says "Start a task"
+// in the language the app shows under cx.
+//
+// An action in Siri and the Shortcuts app that opens Kaji with the user's words as a draft
+func IntentStart(cx *core.Scope) string { return textFor(cx, textIntentStart) }
+
+// IntentStart is the package's IntentStart in the language of msgs.
+func (msgs Messages) IntentStart() string { return msgs.text(textIntentStart) }
+
+// IntentStartDetail says "Opens Kaji with your words in a new conversation. You send it yourself."
+// in the language the app shows under cx.
+func IntentStartDetail(cx *core.Scope) string { return textFor(cx, textIntentStartDetail) }
+
+// IntentStartDetail is the package's IntentStartDetail in the language of msgs.
+func (msgs Messages) IntentStartDetail() string { return msgs.text(textIntentStartDetail) }
+
+// IntentStartText says "What should be done?"
+// in the language the app shows under cx.
+//
+// Siri asks for the task
+func IntentStartText(cx *core.Scope) string { return textFor(cx, textIntentStartText) }
+
+// IntentStartText is the package's IntentStartText in the language of msgs.
+func (msgs Messages) IntentStartText() string { return msgs.text(textIntentStartText) }
+
+// IntentStartPhrase says "Start a task in {app}"
+// in the language the app shows under cx.
+//
+// What the user says to Siri; app is the app's name and has to be in it
+func IntentStartPhrase(cx *core.Scope, app string) string { return For(cx).IntentStartPhrase(app) }
+
+// IntentStartPhrase is the package's IntentStartPhrase in the language of msgs.
+func (msgs Messages) IntentStartPhrase(app string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.IntentStartPhrase(app))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "intentStartPhrase", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].IntentStartPhrase; f != nil {
+					return f(app)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "intentStartPhrase", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].IntentStartPhrase; f != nil {
+					return f(app)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Start a task in " + msgs.arg(app)
+		case "ja":
+			return app + "でタスクを開始"
+		case "zh-Hans":
+			return "用" + app + "开始一个任务"
+		}
+	}
+}
+
+// IntentWaiting says "What is waiting for me"
+// in the language the app shows under cx.
+//
+// An action in Siri and the Shortcuts app that says which conversations wait for the user
+func IntentWaiting(cx *core.Scope) string { return textFor(cx, textIntentWaiting) }
+
+// IntentWaiting is the package's IntentWaiting in the language of msgs.
+func (msgs Messages) IntentWaiting() string { return msgs.text(textIntentWaiting) }
+
+// IntentWaitingDetail says "Says which conversations need you, on every computer."
+// in the language the app shows under cx.
+func IntentWaitingDetail(cx *core.Scope) string { return textFor(cx, textIntentWaitingDetail) }
+
+// IntentWaitingDetail is the package's IntentWaitingDetail in the language of msgs.
+func (msgs Messages) IntentWaitingDetail() string { return msgs.text(textIntentWaitingDetail) }
+
+// IntentWaitingPhrase says "What is waiting for me in {app}"
+// in the language the app shows under cx.
+//
+// What the user says to Siri; app is the app's name and has to be in it
+func IntentWaitingPhrase(cx *core.Scope, app string) string { return For(cx).IntentWaitingPhrase(app) }
+
+// IntentWaitingPhrase is the package's IntentWaitingPhrase in the language of msgs.
+func (msgs Messages) IntentWaitingPhrase(app string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.IntentWaitingPhrase(app))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "intentWaitingPhrase", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].IntentWaitingPhrase; f != nil {
+					return f(app)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "intentWaitingPhrase", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].IntentWaitingPhrase; f != nil {
+					return f(app)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "What is waiting for me in " + msgs.arg(app)
+		case "ja":
+			return app + "で待っているものは？"
+		case "zh-Hans":
+			return app + "里有什么在等我"
+		}
+	}
+}
+
+// SpokenWaiting says "{count, plural, one {One conversation is waiting for you.} other {# conversations are waiting for you.}}"
+// in the language the app shows under cx.
+//
+// Siri says it; the conversations follow
+func SpokenWaiting(cx *core.Scope, count int) string { return For(cx).SpokenWaiting(count) }
+
+// SpokenWaiting is the package's SpokenWaiting in the language of msgs.
+func (msgs Messages) SpokenWaiting(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SpokenWaiting(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "spokenWaiting", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SpokenWaiting; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "spokenWaiting", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SpokenWaiting; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("One conversation is waiting for you.")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" conversations are waiting for you.")
+			}
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(count)) + " 件の会話が待っています。"
+		case "zh-Hans":
+			return "有 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 个对话在等你。"
+		}
+	}
+}
+
+// SpokenConversation says "{title}: {state}"
+// in the language the app shows under cx.
+//
+// One conversation that waits; state is such as Waiting for approval
+func SpokenConversation(cx *core.Scope, title string, state string) string {
+	return For(cx).SpokenConversation(title, state)
+}
+
+// SpokenConversation is the package's SpokenConversation in the language of msgs.
+func (msgs Messages) SpokenConversation(title string, state string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SpokenConversation(title, state))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "spokenConversation", title, state); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SpokenConversation; f != nil {
+					return f(title, state)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "spokenConversation", title, state); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SpokenConversation; f != nil {
+					return f(title, state)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(title) + ": " + msgs.arg(state)
+		case "ja":
+			return title + "：" + state
+		case "zh-Hans":
+			return title + "：" + state
+		}
+	}
+}
+
+// SpokenNothing says "Nothing is waiting for you."
+// in the language the app shows under cx.
+func SpokenNothing(cx *core.Scope) string { return textFor(cx, textSpokenNothing) }
+
+// SpokenNothing is the package's SpokenNothing in the language of msgs.
+func (msgs Messages) SpokenNothing() string { return msgs.text(textSpokenNothing) }
+
+// SpokenSilent says "No answer from {computers}."
+// in the language the app shows under cx.
+//
+// computers is one or more names
+func SpokenSilent(cx *core.Scope, computers string) string { return For(cx).SpokenSilent(computers) }
+
+// SpokenSilent is the package's SpokenSilent in the language of msgs.
+func (msgs Messages) SpokenSilent(computers string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SpokenSilent(computers))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "spokenSilent", computers); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SpokenSilent; f != nil {
+					return f(computers)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "spokenSilent", computers); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SpokenSilent; f != nil {
+					return f(computers)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "No answer from " + msgs.arg(computers) + "."
+		case "ja":
+			return computers + "から応答がありません。"
+		case "zh-Hans":
+			return computers + " 没有响应。"
+		}
+	}
+}
+
+// SpokenNoComputer says "No computer is connected to Kaji yet."
+// in the language the app shows under cx.
+func SpokenNoComputer(cx *core.Scope) string { return textFor(cx, textSpokenNoComputer) }
+
+// SpokenNoComputer is the package's SpokenNoComputer in the language of msgs.
+func (msgs Messages) SpokenNoComputer() string { return msgs.text(textSpokenNoComputer) }
+
+// SpokenNotOpen says "Open Kaji once, then ask again."
+// in the language the app shows under cx.
+//
+// iOS closed the app, so it cannot reach the computers
+func SpokenNotOpen(cx *core.Scope) string { return textFor(cx, textSpokenNotOpen) }
+
+// SpokenNotOpen is the package's SpokenNotOpen in the language of msgs.
+func (msgs Messages) SpokenNotOpen() string { return msgs.text(textSpokenNotOpen) }
 
 // SettingsSessionTools says "Session tools"
 // in the language the app shows under cx.
