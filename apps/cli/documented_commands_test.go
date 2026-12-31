@@ -19,6 +19,10 @@ var notDocumented = []string{"cluster update"}
 
 // The guides and the examples of the website name commands that exist, with flags they take.
 func TestDocumentedCommandsExist(t *testing.T) {
+	// `kaji rollout` checks a release in a source without the guides, which are no part of the build.
+	if _, err := os.Stat("../../docs"); os.IsNotExist(err) {
+		t.Skip("this source has no guides")
+	}
 	var files []string
 	for _, pattern := range []string{"../../README.md", "../../docs/*.md", "../../deploy/*/README.md", "../../packages/daemon/agents/skills/bundle/*/SKILL.md", "../site/src/data/cli.ts"} {
 		found, err := filepath.Glob(pattern)
