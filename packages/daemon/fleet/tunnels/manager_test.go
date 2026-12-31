@@ -166,6 +166,27 @@ func TestTunnelCommandThatFails(t *testing.T) {
 	}
 }
 
+// A command may print more in one line than a pipe holds, and stops there when nobody reads on.
+func TestTunnelCommandThatPrintsALongLine(t *testing.T) {
+	m := tailscaleSays(t, "head -c 300000 /dev/zero | tr '\\0' x; echo; echo https://mac.example.ts.net/; exec sleep 30")
+	st, err := m.Start("tailscale", "http://127.0.0.1:6767")
+	if err != nil || !st.Running || st.PublicURL != "https://mac.example.ts.net/" {
+		t.Fatalf("Start = %+v, %v", st, err)
+	}
+	m.CloseAll()
+}
+
+// What a command says last is read before its end counts, so the error names the page and not only the exit code.
+func TestTunnelCommandThatFailsWithAHint(t *testing.T) {
+	const page = "https://login.tailscale.com/f/funnel?node=nExample"
+	for range 40 {
+		m := tailscaleSays(t, "echo 'To enable, visit "+page+"' >&2; exit 1")
+		if st, err := m.Start("tailscale", "http://127.0.0.1:6767"); err == nil || !strings.Contains(err.Error(), page) {
+			t.Fatalf("Start = %+v, %v, want an error that names %s", st, err, page)
+		}
+	}
+}
+
 // The daemon closes its tunnels while a request may still be starting one. The command of that one would go on without the daemon.
 func TestCloseAllRefusesATunnelThatComesLater(t *testing.T) {
 	m := NewManager()

@@ -4,9 +4,11 @@ package tunnels
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"os/exec"
@@ -34,6 +36,13 @@ var errClosing = errors.New("the daemon is closing")
 
 // readyTimeout bounds how long Expose waits for a provider to print its public URL before returning a connecting exposure.
 var readyTimeout = 6 * time.Second
+
+const (
+	// maxOutputLine is how much of a line of a provider's output is looked at in one piece.
+	maxOutputLine = 64 << 10
+	// outputGrace is how long the output of a command that ended may stay open.
+	outputGrace = 2 * time.Second
+)
 
 // Provider is a tunnel backend that exposes one local host:port as a public URL by running a CLI (Paseo RegisteredTunnelProvider).
 type Provider struct {
@@ -514,16 +523,11 @@ func (m *Manager) start(id string, p Provider, target protocol.TunnelExposureTar
 	localURL := "http://" + urlHost + ":" + strconv.Itoa(target.Port)
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, bin, p.Args(localURL, target)...)
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		cancel()
-		return nil, err
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		cancel()
-		return nil, err
-	}
+	// Wait then returns once everything the command said was read, and a process that the command leaves behind holds it up no longer than this.
+	cmd.WaitDelay = outputGrace
+	stdout, stdoutW := io.Pipe()
+	stderr, stderrW := io.Pipe()
+	cmd.Stdout, cmd.Stderr = stdoutW, stderrW
 	if err := cmd.Start(); err != nil {
 		cancel()
 		return nil, err
@@ -556,9 +560,19 @@ func (m *Manager) start(id string, p Provider, target protocol.TunnelExposureTar
 	var readyOnce sync.Once
 	requireHTTPS := p.URLPattern == cloudflareURLRe || p.URLPattern == httpsURLRe || p.URLPattern == funnelURLRe
 	requireTailscaleSetup := p.SetupPattern == funnelSetupRe
-	scan := func(s *bufio.Scanner) {
-		for s.Scan() {
-			line := s.Text()
+	scan := func(out io.Reader) {
+		// A longer line comes in pieces, since a command whose output is not read stops.
+		lines := bufio.NewReaderSize(out, maxOutputLine)
+		for {
+			piece, cut, err := lines.ReadLine()
+			if err != nil {
+				return
+			}
+			if cut {
+				// An address at the end may not be whole.
+				piece = piece[:bytes.LastIndexAny(piece, " \t\"")+1]
+			}
+			line := string(piece)
 			if p.SetupPattern != nil && (!requireTailscaleSetup || strings.Contains(line, "https://login.tailscale.com/")) {
 				if page := p.SetupPattern.FindString(line); page != "" {
 					m.mu.Lock()
@@ -590,10 +604,17 @@ func (m *Manager) start(id string, p Provider, target protocol.TunnelExposureTar
 			readyOnce.Do(func() { close(e.ready) })
 		}
 	}
-	go scan(bufio.NewScanner(stdout))
-	go scan(bufio.NewScanner(stderr))
+	var scans sync.WaitGroup
+	scans.Go(func() { scan(stdout) })
+	scans.Go(func() { scan(stderr) })
 	go func() {
 		err := cmd.Wait()
+		if errors.Is(err, exec.ErrWaitDelay) {
+			err = nil
+		}
+		_ = stdoutW.Close()
+		_ = stderrW.Close()
+		scans.Wait()
 		defer close(e.ended)
 		m.mu.Lock()
 		owned := m.exposures[id] == e
