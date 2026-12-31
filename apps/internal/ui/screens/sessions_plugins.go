@@ -68,7 +68,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	savePluginSettings := func() {
-		cl := app.Client()
+		cl := app.AskedClient()
 		pid := editingPluginID.GetUntracked()
 		if cl == nil || pid == "" {
 			return
@@ -92,7 +92,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	install := func(what string, req protocol.PluginSourceInstallRequest, done func()) {
-		cl := app.Client()
+		cl := app.AskedClient()
 		if cl == nil || installing.GetUntracked() != "" {
 			return
 		}
@@ -127,7 +127,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 
 	globalOn, globalPressed, globalFailed := PressedSwitch(cx, func() bool { return app.DaemonConfig.Get().PluginsEnabled })
 	setGlobal := func(on bool) {
-		cl := app.Client()
+		cl := app.AskedClient()
 		if cl == nil {
 			return
 		}
@@ -171,7 +171,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 			LabelFunc: func() string { return item().Name },
 			Checked:   checked,
 			OnChange: func(on bool) {
-				cl := app.Client()
+				cl := app.AskedClient()
 				if cl == nil {
 					return
 				}
@@ -222,7 +222,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 										Size:      26,
 										LabelFunc: func() string { return locales.SessionDelete(cx) },
 										OnPress: func() {
-											cl := app.Client()
+											cl := app.AskedClient()
 											if cl == nil {
 												return
 											}

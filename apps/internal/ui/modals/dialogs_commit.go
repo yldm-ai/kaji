@@ -131,7 +131,7 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 	generate := func() {
-		cl := app.Client()
+		cl := app.AskedClient()
 		if cl == nil || at.Cwd == "" {
 			return
 		}

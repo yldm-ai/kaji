@@ -61,7 +61,7 @@ type commitFile struct{ sha, path string }
 
 // loadCommitFile loads a file the commit's diff left out.
 func (g *GitOps) loadCommitFile(f protocol.CheckoutDiffFile) {
-	cl, d := g.app.Client(), g.commitDiff.GetUntracked()
+	cl, d := g.app.AskedClient(), g.commitDiff.GetUntracked()
 	if cl == nil || d == nil {
 		return
 	}

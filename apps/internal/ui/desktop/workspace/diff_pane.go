@@ -255,7 +255,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 								TestID: "diff-stage-all", Icon: lucide.SquarePlus,
 								LabelFunc: func() string { return locales.DiffStageAll(cx) },
 								OnPress: func() {
-									cl := app.Client()
+									cl := app.AskedClient()
 									if cl == nil {
 										return
 									}
@@ -266,7 +266,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 								TestID: "diff-unstage-all", Icon: lucide.SquareMinus,
 								LabelFunc: func() string { return locales.DiffUnstageAll(cx) },
 								OnPress: func() {
-									cl := app.Client()
+									cl := app.AskedClient()
 									if cl == nil {
 										return
 									}

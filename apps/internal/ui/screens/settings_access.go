@@ -87,7 +87,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	createInvite := func() {
-		cl := app.Client()
+		cl := app.AskedClient()
 		if cl == nil || creating.GetUntracked() {
 			return
 		}
@@ -153,7 +153,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 			Size:      24,
 			LabelFunc: func() string { return locales.AccessRevoke(cx) },
 			OnPress: func() {
-				cl := app.Client()
+				cl := app.AskedClient()
 				if cl == nil {
 					return
 				}
@@ -429,7 +429,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 												Size:      24,
 												LabelFunc: func() string { return locales.AccessRevokeInvite(cx) },
 												OnPress: func() {
-													cl := app.Client()
+													cl := app.AskedClient()
 													if cl == nil {
 														return
 													}

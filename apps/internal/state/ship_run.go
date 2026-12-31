@@ -294,7 +294,7 @@ func (sh *ShipState) RunIn(w protocol.Workspace, kind ShipStepKind, timeout time
 
 // FetchUpstream has the daemon look at what the selected workspace's branch pulls from, so the number of commits to pull is not the one of the last fetch. Nobody asked for it, so a failure is not reported and the numbers stay as they are.
 func (sh *ShipState) FetchUpstream() {
-	cl := sh.app.askedClient()
+	cl := sh.app.Client()
 	ws := sh.app.GitWorkspace()
 	if cl == nil || ws == nil || ws.Cwd == "" {
 		return

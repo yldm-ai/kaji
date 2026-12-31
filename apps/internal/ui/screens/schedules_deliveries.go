@@ -47,7 +47,7 @@ func (f *triggerForm) canTest() bool {
 
 // testDelivery has the host send the endpoint a delivery that starts nothing. One that arrives shows in the list; one that does not is told.
 func (f *triggerForm) testDelivery(cx *core.Scope, app *state.AppState) {
-	cl, ep := app.Client(), f.endpoint.GetUntracked()
+	cl, ep := app.AskedClient(), f.endpoint.GetUntracked()
 	if cl == nil || ep == nil {
 		return
 	}

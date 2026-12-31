@@ -128,7 +128,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 
 	saving := core.NewSignal(cx, false)
 	saveWorkflow := func() {
-		cl := app.Client()
+		cl := app.AskedClient()
 		src := strings.TrimSpace(yamlDraft.GetUntracked())
 		if cl == nil || src == "" || saving.GetUntracked() {
 			return
@@ -164,7 +164,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 	}
 
 	resumeWorkflow := func(wf protocol.WorkflowSpec) {
-		cl := app.Client()
+		cl := app.AskedClient()
 		if cl == nil {
 			return
 		}
@@ -180,7 +180,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 	}
 
 	runWorkflow := func(wfID string) {
-		cl := app.Client()
+		cl := app.AskedClient()
 		if cl == nil {
 			return
 		}
@@ -206,7 +206,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 	}
 
 	resolveGate := func(runID, choice, note string) {
-		cl := app.Client()
+		cl := app.AskedClient()
 		if cl == nil {
 			return
 		}
@@ -424,7 +424,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																			Size:      26,
 																			LabelFunc: func() string { return locales.ActionDelete(cx) },
 																			OnPress: func() {
-																				cl := app.Client()
+																				cl := app.AskedClient()
 																				if cl == nil {
 																					return
 																				}
@@ -503,7 +503,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																								Variant:  ui.ButtonGhost,
 																								Size:     ui.SizeSmall,
 																								OnPress: func() {
-																									cl := app.Client()
+																									cl := app.AskedClient()
 																									if cl == nil {
 																										return
 																									}

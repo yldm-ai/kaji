@@ -448,7 +448,7 @@ func startAway(t *testing.T, page func(*core.Scope, *state.AppState) core.Node) 
 	return r, s
 }
 
-// TestFormsSayThatNothingIsConnected saves a schedule and a project, and removes the project, without a connection.
+// TestFormsSayThatNothingIsConnected saves a schedule and a project, removes the project, adds an agent and runs a workflow, without a connection.
 func TestFormsSayThatNothingIsConnected(t *testing.T) {
 	said := func(t *testing.T, r *nsgotest.App, s *state.AppState, press func()) {
 		t.Helper()
@@ -486,6 +486,21 @@ func TestFormsSayThatNothingIsConnected(t *testing.T) {
 		r.Press("role:button " + locales.ProjectsRemove(s.Scope))
 		r.WaitFor("id:project-remove-confirm", 5*time.Second)
 		said(t, r, s, func() { r.Press("id:project-remove-confirm") })
+	})
+	t.Run("agent", func(t *testing.T) {
+		r, s := startAway(t, settingsProviders)
+		r.Type("label:"+locales.SettingsAcpProviderId(s.Scope), "my-agent")
+		r.Type("label:"+locales.SettingsAcpCommand(s.Scope), "my-agent --acp")
+		said(t, r, s, func() { r.Press("role:button Create") })
+	})
+	t.Run("workflow", func(t *testing.T) {
+		r, s := startAway(t, func(cx *core.Scope, s *state.AppState) core.Node {
+			_, body := workflowsTab(cx, s)
+			return body
+		})
+		r.Post(func() { s.Workflows.Set([]protocol.WorkflowSpec{{ID: "nightly", Name: "Nightly"}}) })
+		r.WaitFor("id:wf-run-nightly", 5*time.Second)
+		said(t, r, s, func() { r.Press("id:wf-run-nightly") })
 	})
 }
 

@@ -185,7 +185,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 									return ""
 								},
 								OnChange: func(branch string) {
-									cl := app.Client()
+									cl := app.AskedClient()
 									ws := app.GitWorkspace()
 									if cl == nil || ws == nil || branch == "" {
 										return
@@ -232,7 +232,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								Variant:  ui.ButtonOutline,
 								Size:     ui.SizeSmall,
 								OnPress: func() {
-									cl := app.Client()
+									cl := app.AskedClient()
 									ws := app.GitWorkspace()
 									if cl == nil || ws == nil {
 										return
@@ -288,7 +288,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 				When: showNewBranch.Get,
 				Then: func(cx *core.Scope) core.Node {
 					createBranch := func() {
-						cl := app.Client()
+						cl := app.AskedClient()
 						ws := app.GitWorkspace()
 						name := strings.TrimSpace(newBranchName.GetUntracked())
 						if cl == nil || ws == nil || name == "" || creatingBranch.GetUntracked() {
@@ -594,7 +594,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 														Busy:     creatingPR.Get,
 														Disabled: generatingPR.Get,
 														OnPress: func() {
-															cl := app.Client()
+															cl := app.AskedClient()
 															ws := app.GitWorkspace()
 															if cl == nil || ws == nil {
 																return
@@ -637,7 +637,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 														BusyLabelFunc: func() string { return locales.MetadataGenerating(cx) },
 														Disabled:      creatingPR.Get,
 														OnPress: func() {
-															cl := app.Client()
+															cl := app.AskedClient()
 															ws := app.GitWorkspace()
 															if cl == nil || ws == nil {
 																return

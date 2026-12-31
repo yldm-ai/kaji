@@ -146,7 +146,7 @@ func pluginSettingsForm(cx *core.Scope, app *state.AppState, pluginID string, on
 		return f.Default
 	}
 	save := func() {
-		cl := app.Client()
+		cl := app.AskedClient()
 		if cl == nil {
 			return
 		}
@@ -309,7 +309,7 @@ func pluginViewNode(cx *core.Scope, app *state.AppState, pluginID string, view p
 
 // invokePluginAction calls a plugin RPC method, shows its text result, then refreshes the panel.
 func invokePluginAction(app *state.AppState, pluginID, method string, params map[string]any, after func()) {
-	cl := app.Client()
+	cl := app.AskedClient()
 	if cl == nil || method == "" {
 		return
 	}
@@ -435,7 +435,7 @@ func pluginDetail(cx *core.Scope, app *state.AppState, pluginID string) core.Nod
 	}
 	loadLogs()
 	checkUpdates := func() {
-		cl := app.Client()
+		cl := app.AskedClient()
 		if cl == nil {
 			return
 		}
@@ -458,7 +458,7 @@ func pluginDetail(cx *core.Scope, app *state.AppState, pluginID string) core.Nod
 		}()
 	}
 	applyUpdate := func() {
-		cl := app.Client()
+		cl := app.AskedClient()
 		pv := preview.GetUntracked()
 		if cl == nil || pv == nil || pv.Proposal == nil {
 			return
@@ -634,7 +634,7 @@ func pluginRowControls(cx *core.Scope, app *state.AppState, item func() protocol
 			Size:      26,
 			LabelFunc: func() string { return locales.PluginsReload(cx) },
 			OnPress: func() {
-				cl := app.Client()
+				cl := app.AskedClient()
 				if cl == nil {
 					return
 				}
@@ -659,7 +659,7 @@ func pluginRowControls(cx *core.Scope, app *state.AppState, item func() protocol
 
 // runPluginCommandButton runs a plugin slash command from a button and shows its output.
 func runPluginCommandButton(app *state.AppState, command string) {
-	cl := app.Client()
+	cl := app.AskedClient()
 	if cl == nil {
 		return
 	}

@@ -252,7 +252,7 @@ func settingsBundledSkills(cx *core.Scope, app *state.AppState) core.Node {
 	pending := core.NewSignal(cx, (*pendingSave)(nil))
 
 	run := func(op func(ctx context.Context) (protocol.AgentSkillsSnapshot, error), onDone func(protocol.AgentSkillsSnapshot)) {
-		if app.Client() == nil || busy.GetUntracked() {
+		if busy.GetUntracked() || app.AskedClient() == nil {
 			return
 		}
 		busy.Set(true)
@@ -284,7 +284,7 @@ func settingsBundledSkills(cx *core.Scope, app *state.AppState) core.Node {
 		return cl.AgentSkillsStatus(ctx)
 	}, func(res protocol.AgentSkillsSnapshot) { snap.Set(&res) })
 	save := func(sel protocol.AgentSkillSelection, confirmed []string) {
-		cl := app.Client()
+		cl := app.AskedClient()
 		if cl == nil {
 			return
 		}
