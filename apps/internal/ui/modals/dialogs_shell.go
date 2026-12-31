@@ -202,13 +202,20 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 	// closed counts how often the dialog was closed. Closing it leaves what it started, such as a long clone, to run on its own, so the dialog is free for the next addition.
 	closed := 0
+	// adding is whether the dialog that shows began an addition. Closed without one, it takes along the prompt link that opened it.
+	shown, adding := false, false
 	cx.Effect(func() {
 		open := sh.AddProjectOpen.Get()
 		cx.Untrack(func() {
 			if open {
+				shown, adding = true, false
 				cloneDir.Set(sh.CloneParent())
 				return
 			}
+			if shown && !adding {
+				app.ForgetPromptLink()
+			}
+			shown = false
 			closed++
 			busy.Set(false)
 		})
@@ -218,6 +225,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 	finish := func(waiting bool, err error, land func()) {
 		if err != nil {
 			if waiting {
+				adding = false
 				busy.Set(false)
 				errText.Set(app.UserError(err))
 			} else {
@@ -235,6 +243,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 		cloneDir.Set("")
 		name.Set("")
 		github.Clear()
+		adding = true
 		sh.AddProjectOpen.Set(false)
 		if waiting && !sh.OnboardingOpen.GetUntracked() {
 			land()
@@ -257,6 +266,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 				errText.Set(locales.ShellRepoRequired(cx))
 				return
 			}
+			adding = true
 			busy.Set(true)
 			app.NotifyInfo(locales.ShellCloning(cx, r))
 			sh.CloneProject(r, strings.TrimSpace(cloneDir.GetUntracked()), waiting, made)
@@ -273,10 +283,12 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 				errText.Set(locales.ShellGithubPick(cx))
 				return
 			}
+			adding = true
 			busy.Set(true)
 			app.NotifyInfo(locales.ShellCloning(cx, r))
 			sh.ImportProject(github.Address(), waiting, made)
 		case state.AddProjectNewFolder:
+			adding = true
 			busy.Set(true)
 			sh.CreateProjectFolder(strings.TrimSpace(parent.GetUntracked()), name.GetUntracked(), waiting, made)
 		default:
@@ -285,6 +297,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 				errText.Set(locales.ShellFolderRequired(cx))
 				return
 			}
+			adding = true
 			busy.Set(true)
 			sh.AddProjects([]string{p}, func(failed map[string]string) {
 				if msg, bad := failed[p]; bad {

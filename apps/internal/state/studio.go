@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,6 +27,14 @@ type StudioState struct {
 	StaffRead *core.Signal[bool]                   // Staff is what the host answered
 	Profile   *core.Signal[protocol.StudioProfile] // the host's company, shared with every view through AppState.StudioCompany
 	staffRead uint64
+	hired     *starterHire
+}
+
+// starterHire is the starter bot that Dispatch created for an order which host then refused.
+type starterHire struct {
+	host    string
+	starter protocol.BotCreateRequest
+	bot     protocol.Bot
 }
 
 func NewStudio(cx *core.Scope, app *AppState) *StudioState { return newStudio(cx, app, false) }
@@ -137,7 +146,7 @@ func (s *StudioState) LinkProject(path string, done func(string)) {
 	}()
 }
 
-// Dispatch creates a starter bot only when the player explicitly commissions that candidate. Existing employees always use their own provider settings.
+// Dispatch creates a starter bot only when the player explicitly commissions that candidate. Existing employees always use their own provider settings. When the host refuses the order of a new starter, the next try goes to that bot.
 func (s *StudioState) Dispatch(order protocol.StudioOrder, starter protocol.BotCreateRequest, done func(protocol.BotItem)) {
 	cl := s.app.Client()
 	if cl == nil {
@@ -148,6 +157,13 @@ func (s *StudioState) Dispatch(order protocol.StudioOrder, starter protocol.BotC
 		return
 	}
 	s.Busy.Set(true)
+	host := s.app.ActiveHostID.GetUntracked()
+	var hired *starterHire
+	if order.BotID == "" {
+		if h := s.hired; h != nil && h.host == host && reflect.DeepEqual(h.starter, starter) && slices.ContainsFunc(s.app.Bots.Bots.GetUntracked(), func(b protocol.Bot) bool { return b.ID == h.bot.ID }) {
+			hired, order.BotID = h, h.bot.ID
+		}
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
@@ -158,6 +174,7 @@ func (s *StudioState) Dispatch(order protocol.StudioOrder, starter protocol.BotC
 			b, err = cl.CreateBot(ctx, starter)
 			if err == nil {
 				order.BotID = b.ID
+				hired = &starterHire{host: host, starter: starter, bot: b}
 			}
 		}
 		if err == nil {
@@ -169,10 +186,15 @@ func (s *StudioState) Dispatch(order protocol.StudioOrder, starter protocol.BotC
 				return
 			}
 			if err != nil {
+				if hired != nil {
+					s.hired = hired
+					s.app.Bots.ApplyBotChanged(protocol.BotChangedEvent{BotID: hired.bot.ID, Bot: &hired.bot})
+				}
 				s.app.NotifyError(err.Error())
 				s.Refresh()
 				return
 			}
+			s.hired = nil
 			s.app.Bots.noteStudio(item)
 			s.app.RefreshAll()
 			done(item)

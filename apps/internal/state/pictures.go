@@ -219,7 +219,7 @@ func (s *AppState) PictureDirectory(sessionID string) string {
 	return s.selectedWorkspaceCwdUntracked()
 }
 
-// OpenFolderPicture shows the open picture file rel, whose bytes are data, with the other pictures of its folder.
+// OpenFolderPicture shows the open picture file rel, whose bytes are data, with the other pictures of its folder, unless the user goes on from the file before these are listed.
 func (s *AppState) OpenFolderPicture(rel string, data []byte) {
 	p := Picture{Name: path.Base(rel), Path: rel, Data: data, Cwd: s.PictureDirectory("")}
 	cl := s.Client()
@@ -231,6 +231,7 @@ func (s *AppState) OpenFolderPicture(rel string, data []byte) {
 	if dir == "." {
 		dir = ""
 	}
+	from, file := s.Place(), s.OpenFilePath.GetUntracked()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -245,7 +246,11 @@ func (s *AppState) OpenFolderPicture(rel string, data []byte) {
 				among = append(among, Picture{Name: e.Name, Path: e.Path, Cwd: p.Cwd})
 			}
 		}
-		s.Scope.Post(func() { s.OpenPictureAmong(p, among) })
+		s.Scope.Post(func() {
+			if !s.Place().leaves(from) && s.OpenFilePath.GetUntracked() == file {
+				s.OpenPictureAmong(p, among)
+			}
+		})
 	}()
 }
 

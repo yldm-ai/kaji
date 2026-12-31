@@ -179,6 +179,8 @@ type NodesState struct {
 	readings *core.Signal[map[string]nodeReading]
 	// placement is the active daemon's view of the hosts it places work on, by server ID.
 	placement *core.Signal[map[string]protocol.PlacementHost]
+	// placedBy is the ID of the host that was last asked for placement.
+	placedBy string
 	// control is the serverId of the control computer, "" while there is none.
 	control       *core.Signal[string]
 	inFlight      map[string]bool
@@ -453,6 +455,12 @@ func (n *NodesState) refreshPlacement() {
 			if s.Client() != cl {
 				return
 			}
+			host := s.ActiveHostID.GetUntracked()
+			// What this daemon said last stays when it does not answer once.
+			if err != nil && n.placedBy == host {
+				return
+			}
+			n.placedBy = host
 			var next map[string]protocol.PlacementHost
 			if err == nil {
 				next = map[string]protocol.PlacementHost{}
