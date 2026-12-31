@@ -162,3 +162,48 @@ func TestScriptsOfADirectoryWithoutWorkspaceAreAdopted(t *testing.T) {
 		t.Fatal("the script of the other directory ended too")
 	}
 }
+
+// A script that is started while the daemon already gives its scripts away goes with them, and the daemon does not wait for its end.
+func TestAScriptStartedDuringTheHandOverIsAdopted(t *testing.T) {
+	cwd := t.TempDir()
+	if err := os.WriteFile(filepath.Join(cwd, "kaji.yaml"), []byte("scripts:\n  - id: dev\n    command: echo here; sleep 60\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old, next := NewManager(nil), NewManager(nil)
+	t.Cleanup(old.StopAll)
+	t.Cleanup(next.Close)
+	old.HandOver()
+	started, err := old.Start("w", cwd, "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handed := make(chan []Handed, 1)
+	go func() { handed <- old.Handed() }()
+	select {
+	case list := <-handed:
+		next.Adopt(list)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the hand-over waits for the script to end")
+	}
+	if st := only(t, next, cwd); !st.Running || st.PID != started.PID {
+		t.Fatalf("adopted %+v, started %+v", st, started)
+	}
+	eventually(t, "the output arrives", func() bool { return strings.Contains(only(t, next, cwd).OutputTail, "here") })
+}
+
+// Restarting a script waits for its old process, and the daemon can close meanwhile.
+func TestNoScriptStartsOnceTheManagerIsClosed(t *testing.T) {
+	cwd := t.TempDir()
+	if err := os.WriteFile(filepath.Join(cwd, "kaji.yaml"), []byte("scripts:\n  - id: dev\n    command: echo x >> ran; sleep 60\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(nil)
+	t.Cleanup(m.StopAll)
+	m.Close()
+	if st, err := m.Start("w", cwd, "dev"); err == nil {
+		t.Fatalf("started %+v", st)
+	}
+	if list := m.Running(); len(list) != 0 {
+		t.Fatalf("left running: %+v", list)
+	}
+}
