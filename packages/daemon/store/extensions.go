@@ -425,7 +425,7 @@ func (s *Store) ListUnfinishedWorkflowRuns(workflowID string) ([]protocol.Workfl
 
 // ListUnseenWorkflowRuns returns the failed runs of workflowID, or of every workflow when it is "", that the user has not seen, newest first.
 func (s *Store) ListUnseenWorkflowRuns(workflowID string) ([]protocol.WorkflowRun, error) {
-	rows, err := s.roDB().Query(`SELECT id, data FROM workflow_runs WHERE (? = '' OR workflow_id = ?) AND json_extract(data, '$.unseen') = 1 ORDER BY started_at DESC`, workflowID, workflowID)
+	rows, err := s.roDB().Query(`SELECT id, data FROM workflow_runs WHERE (? = '' OR workflow_id = ?) AND CASE WHEN json_valid(data) THEN json_extract(data, '$.unseen') = 1 END ORDER BY started_at DESC`, workflowID, workflowID)
 	if err != nil {
 		return nil, err
 	}

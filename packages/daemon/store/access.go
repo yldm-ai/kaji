@@ -68,24 +68,15 @@ func (s *Store) CreateInvitation(inv protocol.PairingInvitation, token string) e
 
 // ListInvitations returns unredeemed, unexpired invitations, newest first.
 func (s *Store) ListInvitations(now time.Time) ([]protocol.PairingInvitation, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM access_invitations WHERE used_at IS NULL AND expires_at > ? ORDER BY expires_at DESC`, now.UnixNano())
+	rows, err := s.roDB().Query(`SELECT id, data FROM access_invitations WHERE used_at IS NULL AND expires_at > ? ORDER BY expires_at DESC`, now.UnixNano())
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []protocol.PairingInvitation{}
-	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
-			return nil, err
-		}
-		var inv protocol.PairingInvitation
-		if err := unmarshalStoreJSON(raw, &inv); err != nil {
-			return nil, err
-		}
-		out = append(out, inv)
+	out, err := scanJSONRows[protocol.PairingInvitation](s, "access_invitations", rows)
+	if out == nil && err == nil {
+		out = []protocol.PairingInvitation{}
 	}
-	return out, rows.Err()
+	return out, err
 }
 
 // RevokeInvitation deletes an invitation; it reports whether one existed.
@@ -300,28 +291,17 @@ func (s *Store) ListPrincipals() ([]protocol.AccessPrincipal, error) {
 	if s.stmts != nil && s.stmts.listPrincipals != nil {
 		rows, err = s.stmts.listPrincipals.Query()
 	} else {
-		rows, err = s.roDB().Query(`SELECT data FROM access_principals ORDER BY created_at ASC`)
+		rows, err = s.roDB().Query(`SELECT id, data FROM access_principals ORDER BY created_at ASC`)
 	}
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	bp := getStoreJSONDecScratch()
-	defer putStoreJSONDecScratch(bp)
-	out := []protocol.AccessPrincipal{}
-	var raw string
-	scanArgs := []any{&raw}
-	for rows.Next() {
-		if err := rows.Scan(scanArgs...); err != nil {
-			return nil, err
-		}
-		out = append(out, protocol.AccessPrincipal{})
-		if err := unmarshalStoreJSONStringWith(bp, raw, &out[len(out)-1]); err != nil {
-			return nil, err
-		}
-	}
-	if err := rows.Err(); err != nil {
+	out, err := scanJSONRows[protocol.AccessPrincipal](s, "access_principals", rows)
+	if err != nil {
 		return nil, err
+	}
+	if out == nil {
+		out = []protocol.AccessPrincipal{}
 	}
 	if s.cache != nil {
 		s.cache.setPrincipalList(gen, out)
@@ -339,7 +319,7 @@ func (s *Store) RevokePrincipal(id string) (bool, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	var kind string
-	err = tx.QueryRow(`SELECT coalesce(json_extract(data, '$.kind'), '') FROM access_principals WHERE id = ?`, id).Scan(&kind)
+	err = tx.QueryRow(`SELECT CASE WHEN json_valid(data) THEN coalesce(json_extract(data, '$.kind'), '') ELSE '' END FROM access_principals WHERE id = ?`, id).Scan(&kind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
