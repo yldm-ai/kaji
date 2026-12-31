@@ -3191,6 +3191,12 @@ arenaTargetNotReady:
   message: "{target} 现在不能合并。请先提交或暂存其中的改动，并完成进行中的合并或变基。"
 arenaNotSettled:
   message: "已采用“{title}”，但后续步骤没有全部完成：{detail}"
+arenaWorkspaceGone:
+  message: "这个工作区在电脑上已经不存在了。"
+arenaUnknownProvider:
+  message: "电脑上没有其中一个选定的智能体，请换一个。"
+arenaNotAccepted:
+  message: "电脑没有接受这个竞技场：{detail}"
 workspaceEnvSaved:
   message: 已保存工作区环境变量
 browserDesignMode:

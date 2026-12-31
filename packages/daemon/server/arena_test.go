@@ -3,6 +3,7 @@
 package server_test
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -99,6 +100,38 @@ func TestArenaNeedsAWorktreeForEachLane(t *testing.T) {
 	}
 	if lanes := launchArena(t, cl, protocol.ArenaLaunchRequest{Prompt: "hello", Cwd: repo, Slots: req.Slots}); lanes[0].Cwd == lanes[1].Cwd {
 		t.Fatalf("both lanes work in %s", lanes[0].Cwd)
+	}
+}
+
+// TestEveryRefusalOfAnArenaHasACode sends the requests that an arena cannot come from. The app words the code in its user's language, and shows the message only where the code does not say what is wrong.
+func TestEveryRefusalOfAnArenaHasACode(t *testing.T) {
+	cl, repo := arenaDaemon(t)
+	launch := func(change func(*protocol.ArenaLaunchRequest)) error {
+		req := arenaRequest(repo, "demo", "demo")
+		change(&req)
+		_, err := cl.LaunchArena(t.Context(), req)
+		return err
+	}
+	launchArena(t, cl, arenaRequest(repo, "demo", "demo"))
+	_, noWinner := cl.AdoptArenaWinner(t.Context(), "nosuch", false)
+	for name, tc := range map[string]struct {
+		err  error
+		code protocol.CheckoutErrorCode
+	}{
+		"no prompt":     {launch(func(r *protocol.ArenaLaunchRequest) { r.Prompt = " " }), protocol.CheckoutErrInvalidRequest},
+		"no session":    {launch(func(r *protocol.ArenaLaunchRequest) { r.Slots = nil }), protocol.CheckoutErrInvalidRequest},
+		"no folder":     {launch(func(r *protocol.ArenaLaunchRequest) { r.Cwd = "" }), protocol.CheckoutErrInvalidRequest},
+		"no provider":   {launch(func(r *protocol.ArenaLaunchRequest) { r.Slots[1].Provider = "" }), protocol.CheckoutErrInvalidRequest},
+		"long check":    {launch(func(r *protocol.ArenaLaunchRequest) { r.Check = strings.Repeat("x", protocol.MaxArenaCheckCommand+1) }), protocol.CheckoutErrInvalidRequest},
+		"bad key":       {launch(func(r *protocol.ArenaLaunchRequest) { r.IdempotencyKey = strings.Repeat("k", 5000) }), protocol.CheckoutErrInvalidRequest},
+		"another arena": {launch(func(r *protocol.ArenaLaunchRequest) { r.Prompt = "something else" }), protocol.CheckoutErrInvalidRequest},
+		"base gone":     {launch(func(r *protocol.ArenaLaunchRequest) { r.Cwd, r.BaseWorkspaceID = "", "nosuch" }), protocol.CheckoutErrWorkspaceGone},
+		"provider gone": {launch(func(r *protocol.ArenaLaunchRequest) { r.Slots[1].Provider = "nosuch" }), protocol.CheckoutErrUnknownProvider},
+		"winner gone":   {noWinner, protocol.CheckoutErrWorkspaceGone},
+	} {
+		if refused, ok := errors.AsType[*protocol.CheckoutError](tc.err); !ok || refused.Code != tc.code || refused.Message == "" {
+			t.Errorf("%s: %#v, want the code %s", name, tc.err, tc.code)
+		}
 	}
 }
 

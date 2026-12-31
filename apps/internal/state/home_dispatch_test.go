@@ -1,11 +1,14 @@
 package state
 
 import (
+	"os/exec"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -556,5 +559,44 @@ func TestDispatchTypingBeforeProjectList(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestARefusedArenaKeepsItsCode has a daemon refuse the arena of a task. The task that stays on the page says why in the app's words, and still leads to the settings that help.
+func TestARefusedArenaKeepsItsCode(t *testing.T) {
+	_, cl := startPairingDaemon(t)
+	app, s, _ := startSurfaceApp(t)
+	s.mu.Lock()
+	s.client, s.clientHostID = cl, s.ActiveHostID.GetUntracked()
+	s.mu.Unlock()
+	h := s.Home
+	repo := t.TempDir()
+	if out, err := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, out)
+	}
+	launch := func(key, path, provider string) HomeDispatch {
+		r := HomeDispatch{Key: key, HostID: s.ActiveHostID.GetUntracked(), Path: path, Text: "Compare two ways", Provider: provider, Count: 2}
+		b := h.dispatches.GetUntracked().copy()
+		b.Records = append(b.Records, r)
+		h.save(b)
+		h.launch(r, true)
+		app.WaitUntil(20*time.Second, func() bool { return !h.Running(key) })
+		b, i := h.lookup(key)
+		if i < 0 {
+			t.Fatalf("%s left the page", key)
+		}
+		return b.Records[i]
+	}
+	r := launch("plain", t.TempDir(), "demo")
+	if got := h.DispatchError(r); r.Code != protocol.CheckoutErrNotGitRepo || !strings.HasPrefix(got, "This folder is not a Git repository.") {
+		t.Errorf("an arena outside a repository says %q (%s)", got, r.Code)
+	}
+	r = launch("provider", repo, "nosuch")
+	if got := h.DispatchError(r); got != "The computer does not have one of the chosen agents. Choose another one." || r.RepairTarget() != SettingsProviders {
+		t.Errorf("an arena of an unknown provider says %q and leads to %q", got, r.RepairTarget())
+	}
+	r.Code, r.Error = "", client.ErrConnectionLost.Error()
+	if got := h.DispatchError(r); got != "The connection was lost before the computer answered." {
+		t.Errorf("a task whose answer was lost says %q", got)
 	}
 }

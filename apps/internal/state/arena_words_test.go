@@ -15,15 +15,18 @@ func TestArenaSaysWhyInTheUsersLanguage(t *testing.T) {
 	m := locales.In("zh-Hans")
 	winner := protocol.Workspace{Title: "方案二", Branch: "arena/2", Kind: protocol.WorkspaceKindWorktree, OriginalWorkDir: "/src/shop"}
 	for code, want := range map[protocol.CheckoutErrorCode]string{
-		protocol.CheckoutErrNotGitRepo:     "不是 Git 仓库",
-		protocol.CheckoutErrFolderGone:     "“方案二”的文件夹已经不在了",
-		protocol.CheckoutErrUncommitted:    "“方案二”有未提交的改动",
-		protocol.CheckoutErrNoBranch:       "“方案二”没有检出任何分支",
-		protocol.CheckoutErrBranchBehind:   "缺少 arena/2 上的提交",
-		protocol.CheckoutErrNothingToMerge: "“方案二”没有可合并的内容",
-		protocol.CheckoutErrNoTargetBranch: "shop 没有检出任何分支",
-		protocol.CheckoutErrNotAllowed:     "shop 现在不能合并",
-		protocol.CheckoutErrNotSettled:     "已采用“方案二”，但后续步骤没有全部完成：daemon words",
+		protocol.CheckoutErrNotGitRepo:      "不是 Git 仓库",
+		protocol.CheckoutErrFolderGone:      "“方案二”的文件夹已经不在了",
+		protocol.CheckoutErrUncommitted:     "“方案二”有未提交的改动",
+		protocol.CheckoutErrNoBranch:        "“方案二”没有检出任何分支",
+		protocol.CheckoutErrBranchBehind:    "缺少 arena/2 上的提交",
+		protocol.CheckoutErrNothingToMerge:  "“方案二”没有可合并的内容",
+		protocol.CheckoutErrNoTargetBranch:  "shop 没有检出任何分支",
+		protocol.CheckoutErrNotAllowed:      "shop 现在不能合并",
+		protocol.CheckoutErrNotSettled:      "已采用“方案二”，但后续步骤没有全部完成：daemon words",
+		protocol.CheckoutErrWorkspaceGone:   "这个工作区在电脑上已经不存在了",
+		protocol.CheckoutErrUnknownProvider: "电脑上没有其中一个选定的智能体",
+		protocol.CheckoutErrInvalidRequest:  "电脑没有接受这个竞技场：daemon words",
 	} {
 		err := fmt.Errorf("adopt: %w", &protocol.CheckoutError{Code: code, Message: "daemon words"})
 		if got := arenaRefusal(m, err, winner); !strings.Contains(got, want) {

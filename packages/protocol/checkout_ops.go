@@ -70,6 +70,12 @@ const (
 	CheckoutErrNoTargetBranch CheckoutErrorCode = "NO_TARGET_BRANCH"
 	// CheckoutErrNotSettled is a winner that is adopted, while a step after its merge failed.
 	CheckoutErrNotSettled CheckoutErrorCode = "NOT_SETTLED"
+	// CheckoutErrWorkspaceGone is an arena of a workspace that the daemon does not have, as the base or as the winner.
+	CheckoutErrWorkspaceGone CheckoutErrorCode = "WORKSPACE_GONE"
+	// CheckoutErrUnknownProvider is an arena with a session of a provider that the daemon does not have.
+	CheckoutErrUnknownProvider CheckoutErrorCode = "UNKNOWN_PROVIDER"
+	// CheckoutErrInvalidRequest is an arena that lacks something or asks for what cannot be. The clients ask before for what a person can leave out, so that only the message says what it is.
+	CheckoutErrInvalidRequest CheckoutErrorCode = "INVALID_REQUEST"
 )
 
 // GitOperation names a history operation git pauses on conflicts, detected from MERGE_HEAD, the rebase state directories and CHERRY_PICK_HEAD.

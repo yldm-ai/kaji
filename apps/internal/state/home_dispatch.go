@@ -33,8 +33,10 @@ type HomeDispatch struct {
 	Revision                               int
 	Stage                                  protocol.CreationStage
 	// Failed is set once the daemon says that the creation failed in Stage and left nothing behind. A dispatch whose answer was lost has an Error without it: it may have started.
-	Failed   bool
-	Error    string
+	Failed bool
+	Error  string
+	// Code is the daemon's reason for refusing an arena, "" for every other Error. Error keeps the daemon's words, by which RepairSetting finds the page that helps.
+	Code     protocol.CheckoutErrorCode
 	Failures []protocol.ArenaLaneFailure
 }
 
@@ -330,6 +332,14 @@ func (h *HomeState) Repair(key string) {
 // Reason is why a dispatch or one of its lanes failed, in the user's words. The record keeps it as it came, as RepairTarget reads it.
 func (h *HomeState) Reason(msg string) string { return h.app.friendlyErrorText(msg) }
 
+// DispatchError is why a dispatch failed, in the app's language, "" when it did not.
+func (h *HomeState) DispatchError(r HomeDispatch) string {
+	if r.Error == "" {
+		return ""
+	}
+	return h.app.arenaError(&protocol.CheckoutError{Code: r.Code, Message: r.Error}, protocol.Workspace{})
+}
+
 func (r HomeDispatch) RepairTarget() string {
 	if r.Error == "" && len(r.Failures) == 0 {
 		return ""
@@ -474,7 +484,10 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 				return
 			}
 			if err != nil {
-				b.Records[i].Error = err.Error()
+				b.Records[i].Error, b.Records[i].Code = err.Error(), ""
+				if refused, ok := errors.AsType[*protocol.CheckoutError](err); ok && r.Count > 1 {
+					b.Records[i].Code = refused.Code
+				}
 				h.save(b)
 				return
 			}

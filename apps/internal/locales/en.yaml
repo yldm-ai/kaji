@@ -3269,6 +3269,12 @@ arenaTargetNotReady:
   message: "{target} cannot take the merge yet. Commit or stash its changes and finish any merge or rebase first."
 arenaNotSettled:
   message: "{title} is adopted, but not everything after it was done: {detail}"
+arenaWorkspaceGone:
+  message: "This workspace no longer exists on the computer."
+arenaUnknownProvider:
+  message: "The computer does not have one of the chosen agents. Choose another one."
+arenaNotAccepted:
+  message: "The computer did not accept this arena: {detail}"
 workspaceEnvSaved:
   message: Saved workspace environment
 browserDesignMode:

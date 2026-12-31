@@ -17,10 +17,10 @@ import (
 func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunchRequest) (protocol.ArenaLaunchResponse, error) {
 	prompt := strings.TrimSpace(req.Prompt)
 	if prompt == "" {
-		return protocol.ArenaLaunchResponse{}, errors.New("arena prompt is required")
+		return protocol.ArenaLaunchResponse{}, arenaRefused(protocol.CheckoutErrInvalidRequest, "arena prompt is required")
 	}
 	if len(req.Slots) == 0 {
-		return protocol.ArenaLaunchResponse{}, errors.New("at least one session slot is required")
+		return protocol.ArenaLaunchResponse{}, arenaRefused(protocol.CheckoutErrInvalidRequest, "at least one session slot is required")
 	}
 
 	baseCwd := strings.TrimSpace(req.Cwd)
@@ -47,7 +47,10 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 		}
 	}
 	if baseCwd == "" {
-		return protocol.ArenaLaunchResponse{}, errors.New("base workspace or cwd is required")
+		if req.BaseWorkspaceID != "" {
+			return protocol.ArenaLaunchResponse{}, arenaRefused(protocol.CheckoutErrWorkspaceGone, "base workspace %q not found", req.BaseWorkspaceID)
+		}
+		return protocol.ArenaLaunchResponse{}, arenaRefused(protocol.CheckoutErrInvalidRequest, "base workspace or cwd is required")
 	}
 	if baseTitle == "" {
 		baseTitle = filepath.Base(baseCwd)
@@ -67,10 +70,10 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 	for i, slot := range req.Slots {
 		slot.Provider = strings.TrimSpace(slot.Provider)
 		if slot.Provider == "" {
-			return protocol.ArenaLaunchResponse{}, fmt.Errorf("arena lane %d: provider required", i+1)
+			return protocol.ArenaLaunchResponse{}, arenaRefused(protocol.CheckoutErrInvalidRequest, "arena lane %d: provider required", i+1)
 		}
 		if _, ok := d.providers().Get(slot.Provider); !ok {
-			return protocol.ArenaLaunchResponse{}, fmt.Errorf("arena lane %d: unknown provider %q", i+1, slot.Provider)
+			return protocol.ArenaLaunchResponse{}, arenaRefused(protocol.CheckoutErrUnknownProvider, "arena lane %d: unknown provider %q", i+1, slot.Provider)
 		}
 	}
 
@@ -78,7 +81,7 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 	keyed := key != ""
 	if keyed {
 		if _, err := protocol.NormalizeIdempotencyKey(key); err != nil {
-			return protocol.ArenaLaunchResponse{}, err
+			return protocol.ArenaLaunchResponse{}, arenaRefused(protocol.CheckoutErrInvalidRequest, "%v", err)
 		}
 	} else {
 		key = uuid.NewString()
@@ -122,7 +125,7 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 		asked.ProjectID, asked.Title, asked.BaseBranch = "", strings.TrimSpace(req.Title), strings.TrimSpace(req.BaseBranch)
 		laneResp, err := d.createGroupedWorkspace(ctx, nil, lane, asked, groupID)
 		if conflict := (creationKeyConflictError{}); errors.As(err, &conflict) {
-			return protocol.ArenaLaunchResponse{}, fmt.Errorf("the idempotency key %s belongs to an arena that was launched with another prompt, folder or set of sessions: use another key", key)
+			return protocol.ArenaLaunchResponse{}, arenaRefused(protocol.CheckoutErrInvalidRequest, "the idempotency key %s belongs to an arena that was launched with another prompt, folder or set of sessions: use another key", key)
 		}
 		if err != nil {
 			if !keyed {
@@ -171,7 +174,7 @@ func (d *Daemon) handleArenaAdopt(ctx context.Context, req protocol.ArenaAdoptRe
 	winner, ok, err := d.store.GetWorkspace(req.WinnerWorkspaceID)
 	if err != nil || !ok {
 		if err == nil {
-			err = fmt.Errorf("winner workspace %q not found", req.WinnerWorkspaceID)
+			err = arenaRefused(protocol.CheckoutErrWorkspaceGone, "winner workspace %q not found", req.WinnerWorkspaceID)
 		}
 		return protocol.ArenaAdoptResponse{}, err
 	}

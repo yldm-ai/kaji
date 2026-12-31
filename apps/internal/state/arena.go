@@ -171,6 +171,12 @@ func arenaRefusal(m locales.Messages, err error, winner protocol.Workspace) stri
 		return m.ArenaTargetNotReady(baseName(winner.OriginalWorkDir))
 	case protocol.CheckoutErrNotSettled:
 		return m.ArenaNotSettled(winner.Title, failed.Message)
+	case protocol.CheckoutErrWorkspaceGone:
+		return m.ArenaWorkspaceGone()
+	case protocol.CheckoutErrUnknownProvider:
+		return m.ArenaUnknownProvider()
+	case protocol.CheckoutErrInvalidRequest:
+		return m.ArenaNotAccepted(failed.Message)
 	case protocol.CheckoutErrMergeConflict:
 		if len(failed.ConflictFiles) > 0 {
 			return m.GitMergeConflict(strings.Join(failed.ConflictFiles, ", "))

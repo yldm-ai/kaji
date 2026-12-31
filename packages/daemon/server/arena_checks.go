@@ -203,8 +203,11 @@ func (c *arenaChecks) start(workspaceID string) {
 // normalizeArenaCheck validates an arena's check command. A command runs on the computer as a terminal's does, so it needs the same permission.
 func normalizeArenaCheck(client *wsClient, command string) (string, error) {
 	command, err := protocol.NormalizeCheckCommand(command)
-	if err != nil || command == "" {
-		return "", err
+	if err != nil {
+		return "", arenaRefused(protocol.CheckoutErrInvalidRequest, "%v", err)
+	}
+	if command == "" {
+		return "", nil
 	}
 	return command, mayCheck(client, "an arena's")
 }

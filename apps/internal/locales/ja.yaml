@@ -3191,6 +3191,12 @@ arenaTargetNotReady:
   message: "{target} にはまだマージできません。変更をコミットまたはスタッシュし、進行中のマージやリベースを完了してください。"
 arenaNotSettled:
   message: "「{title}」を採用しましたが、その後の処理が一部完了していません: {detail}"
+arenaWorkspaceGone:
+  message: "このワークスペースはコンピュータにもう存在しません。"
+arenaUnknownProvider:
+  message: "選択したエージェントの一つがコンピュータにありません。別のものを選んでください。"
+arenaNotAccepted:
+  message: "コンピュータがこのアリーナを受け付けませんでした: {detail}"
 workspaceEnvSaved:
   message: ワークスペースの環境変数を保存しました
 browserDesignMode:
