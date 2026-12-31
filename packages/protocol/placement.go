@@ -105,6 +105,33 @@ func ValidateHostRole(role string, standby bool) error {
 	return nil
 }
 
+// CheckLimits refuses a cap or an estimate that cannot be meant and would be used as another value. One that is the same in prior passes: an older version accepted it, and it must not keep other settings from being saved.
+func (c PlacementConfig) CheckLimits(prior PlacementConfig) error {
+	percents := []struct {
+		key        string
+		value, was int
+	}{{"max_cpu_percent", c.MaxCPUPercent, prior.MaxCPUPercent}, {"max_memory_percent", c.MaxMemoryPercent, prior.MaxMemoryPercent}}
+	for _, p := range percents {
+		if p.value != p.was && (p.value < 0 || p.value > 100) {
+			return fmt.Errorf("placement.%s must be between 0 and 100, got %d", p.key, p.value)
+		}
+	}
+	amounts := []struct {
+		key        string
+		value, was float64
+	}{
+		{"max_sessions", float64(c.MaxSessions), float64(prior.MaxSessions)}, {"min_free_disk_gb", float64(c.MinFreeDiskGB), float64(prior.MinFreeDiskGB)},
+		{"session_cores", c.SessionCores, prior.SessionCores}, {"session_memory_gb", c.SessionMemoryGB, prior.SessionMemoryGB}, {"session_disk_gb", c.SessionDiskGB, prior.SessionDiskGB},
+	}
+	for _, a := range amounts {
+		// NaN is in no range.
+		if a.value != a.was && !(a.value >= 0 && a.value <= 1<<20) {
+			return fmt.Errorf("placement.%s must be between 0 and %d, got %v", a.key, 1<<20, a.value)
+		}
+	}
+	return nil
+}
+
 // PlacementChange changes parts of a PlacementConfig. What is nil or empty stays as it is.
 type PlacementChange struct {
 	Role *string `json:"role,omitempty"`
