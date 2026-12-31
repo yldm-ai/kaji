@@ -259,6 +259,8 @@ type ServerFeatures struct {
 	ImprovePrompts bool `json:"improvePrompts,omitempty"`
 	// StartRepository advertises checkout.init.request.
 	StartRepository bool `json:"startRepository,omitempty"`
+	// CheckoutOperation advertises checkout.operation.request.
+	CheckoutOperation bool `json:"checkoutOperation,omitempty"`
 	// TranslateReplies advertises session.metadata.translate.request.
 	TranslateReplies bool `json:"translateReplies,omitempty"`
 	// SuggestReplies advertises session.metadata.suggest_replies.request.

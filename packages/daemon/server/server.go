@@ -1786,6 +1786,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			BoardPlanning:            true,
 			ImprovePrompts:           true,
 			StartRepository:          true,
+			CheckoutOperation:        true,
 			TranslateReplies:         true,
 			SuggestReplies:           true,
 			SwarmStatus:              true,

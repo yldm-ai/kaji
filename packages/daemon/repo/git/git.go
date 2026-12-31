@@ -84,6 +84,8 @@ type Service struct {
 	folderSearches folderSearches
 	// pullCheckouts holds a semaphore by repository, see lockPullCheckout.
 	pullCheckouts sync.Map
+	// operations holds a semaphore by git directory of a checkout, see Operate.
+	operations sync.Map
 }
 
 func NewService() *Service { return &Service{Log: slog.Default()} }

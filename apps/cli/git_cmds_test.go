@@ -967,8 +967,57 @@ func TestCheckoutSaysWhereARepositoryStands(t *testing.T) {
 	cliFails(t, c.addr, "", "checkout", "pull", "--rebase", "--cwd", repo)
 	writeRepoFile(t, repo, "note.txt", "both\n")
 	testGit(t, repo, "add", "-A")
-	if out := c.table("checkout", "status", "--cwd", repo); !strings.Contains(out, "a rebase is not finished: git rebase --continue") {
+	if out := c.table("checkout", "status", "--cwd", repo); !strings.Contains(out, "a rebase is not finished: `kaji checkout continue` goes on") {
 		t.Errorf("status in a resolved rebase = %q", out)
+	}
+}
+
+// A rebase and a merge that wait are ended with commands of kaji, which ask before they give one up.
+func TestCheckoutContinueAndAbort(t *testing.T) {
+	c := startGitCLI(t)
+	repo, _ := newGitRepo(t)
+	at := func(args ...string) []string { return append([]string{"checkout", "--cwd", repo}, args...) }
+	c.refused("No merge, rebase or cherry-pick waits", at("continue")...)
+	c.refused("No merge, rebase or cherry-pick waits", at("abort")...)
+	testGit(t, repo, "config", "core.editor", "false")
+	for _, side := range []string{"there", "here"} {
+		testGit(t, repo, "switch", "-q", "-c", side, "main")
+		writeRepoFile(t, repo, "note.txt", side+"\n")
+		testGit(t, repo, "add", "-A")
+		testGit(t, repo, "commit", "-q", "-m", "Say "+side)
+	}
+	stops := func(op string) {
+		t.Helper()
+		if out, err := exec.Command("git", "-C", repo, op, "there").CombinedOutput(); err == nil {
+			t.Fatalf("no conflict: %s", out)
+		}
+	}
+	stops("rebase")
+	c.refused("while files are in conflict. Resolve and stage them first (MERGE_CONFLICT): note.txt", at("continue")...)
+	c.refused("abort canceled", at("abort")...)
+	writeRepoFile(t, repo, "note.txt", "both\n")
+	runCLICapture(t, c.addr, at("stage", "--all")...)
+	if out := c.table(at("continue")...); out != "Finished the rebase\n" {
+		t.Fatalf("continue = %q", out)
+	}
+	if got := testGit(t, repo, "log", "-1", "--format=%s"); got != "Say here" {
+		t.Fatalf("the commit says %q", got)
+	}
+	testGit(t, repo, "reset", "-q", "--hard", "HEAD~1")
+	testGit(t, repo, "switch", "-q", "main")
+	writeRepoFile(t, repo, "note.txt", "main\n")
+	testGit(t, repo, "add", "-A")
+	testGit(t, repo, "commit", "-q", "-m", "Say main")
+	head := testGit(t, repo, "rev-parse", "HEAD")
+	stops("merge")
+	var resp protocol.CheckoutOperationResponse
+	if out := c.answerOffline(at("abort")...); json.Unmarshal([]byte(out), &resp) != nil || !resp.Success || resp.Operation != protocol.GitOperationMerge {
+		t.Fatalf("abort printed %q", out)
+	}
+	stops("merge")
+	c.run(&resp, at("abort", "--yes")...)
+	if got := testGit(t, repo, "status", "--porcelain") + testGit(t, repo, "rev-parse", "HEAD"); got != head {
+		t.Fatalf("after the abort: %q", got)
 	}
 }
 

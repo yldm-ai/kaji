@@ -11,6 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // gitRecoveryCard is the attention slot's card of the selected workspace's failed commit hook, rejected push or conflicted merge, rebase or cherry-pick, which it offers to a session with an optional extra instruction and the session to send it to (Orca's "Fix with session").
@@ -23,6 +24,7 @@ func gitRecoveryCard(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return &state.GitFailure{}
 	}
+	aborting := core.NewSignalFunc(cx, (*state.GitFailure)(nil), nil)
 	return core.View{
 		TestID: "git-recovery-card",
 		Style:  core.Style{Gap: 8},
@@ -73,6 +75,35 @@ func gitRecoveryCard(cx *core.Scope, app *state.AppState) core.Node {
 								Style:       core.Style{Padding: core.All(8), FontFamily: ui.Mono, FontSize: 11},
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 							},
+						},
+					}
+				},
+			},
+			core.Show{
+				When: func() bool { return failure().Operable },
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 6},
+						Children: []core.Node{
+							motion.Action{
+								TestID:   "git-recovery-abort",
+								TextFunc: func() string { return locales.GitOperationAbort(cx) },
+								Variant:  ui.ButtonGhost,
+								Size:     ui.SizeSmall,
+								Busy:     func() bool { return rec.Operating() == protocol.CheckoutOperationAbort },
+								Disabled: rec.Busy,
+								OnPress:  func() { aborting.Set(core.Untracked(cx, rec.Active)) },
+							},
+							motion.Action{
+								TestID:   "git-recovery-continue",
+								TextFunc: func() string { return locales.GitOperationContinue(cx) },
+								Variant:  ui.ButtonPrimary,
+								Size:     ui.SizeSmall,
+								Busy:     func() bool { return rec.Operating() == protocol.CheckoutOperationContinue },
+								Disabled: func() bool { return !rec.CanContinue() },
+								OnPress:  func() { rec.Operate(*core.Untracked(cx, failure), protocol.CheckoutOperationContinue) },
+							},
+							workspace.GitAbortDialog(cx, app, aborting),
 						},
 					}
 				},

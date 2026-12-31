@@ -4305,6 +4305,28 @@ gitRecoveryTarget:
   message: 发送给
 gitRecoveryFix:
   message: 交给会话修复
+gitOperationContinue:
+  message: 继续
+gitOperationAbort:
+  message: 中止
+gitAbortMergeAsk:
+  message: 中止合并？
+gitAbortRebaseAsk:
+  message: 中止变基？
+gitAbortCherryPickAsk:
+  message: 中止拣选？
+gitAbortLoses:
+  message: 已解决的冲突会丢失。
+gitOperationNextConflict:
+  message: "下一处冲突：{commit}"
+gitOperationOver:
+  message: 它已经完成或中止了。
+gitOperationSkipped:
+  message: "分支中已有，已跳过：{commits}"
+gitOperationKept:
+  message: "{files} 的更改保留在 {ref}"
+gitOperationStash:
+  message: 之前的更改已无法直接应用，仍保留在储藏中。
 gitRenameBranch:
   message: 重命名分支
 gitBranchRenamed:

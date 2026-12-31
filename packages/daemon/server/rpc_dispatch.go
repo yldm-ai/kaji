@@ -315,6 +315,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgCheckoutRenameBranchReq,
 		protocol.MsgCheckoutFetchUpstreamReq,
 		protocol.MsgCheckoutInitReq,
+		protocol.MsgCheckoutOperationReq,
 		protocol.MsgValidateBranchReq,
 		protocol.MsgCheckoutCommitDiffReq,
 		protocol.MsgCheckoutCommitFileDiffReq,
