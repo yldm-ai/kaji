@@ -47,3 +47,75 @@ func TestPhoneBranchNameOutlivesARefusal(t *testing.T) {
 	s.Press("id:git-new-branch-btn")
 	refused("git-new-branch", "feat/login", protocol.MsgCheckoutSwitchReq)
 }
+
+// leavableGitPage is the page of commits and the pull request, which the user leaves and opens again as away says.
+func leavableGitPage(away **core.Signal[bool]) func(*core.Scope, *state.AppState) core.Node {
+	return func(cx *core.Scope, app *state.AppState) core.Node {
+		*away = core.NewSignal(cx, false)
+		return core.Group{core.Show{When: (*away).Get, Then: func(*core.Scope) core.Node { return core.Text{Content: "Another page"} }, Else: func(cx *core.Scope) core.Node { return phoneGitPage(cx, app) }}, ui.Toasts{Toaster: app.Toasts}}
+	}
+}
+
+func (s phoneScene) reads(t *testing.T, when, field, want string) {
+	t.Helper()
+	s.WaitFor("id:"+field, 3*time.Second)
+	if got := s.Find("id:" + field).Text; got != want {
+		t.Errorf("%s, %s reads %q, want %q", when, field, got, want)
+	}
+}
+
+// TestPhonePullRequestTextsWaitForTheirPage leaves the page with a pull request half written, and has the model write one while the user types.
+func TestPhonePullRequestTextsWaitForTheirPage(t *testing.T) {
+	var away *core.Signal[bool]
+	s, host := startLive(t, nil, leavableGitPage(&away))
+	s.state.CheckoutStatus.Set(&protocol.CheckoutStatus{Cwd: "/work", IsGitRepo: true, Branch: "fix"})
+	s.state.Ship.PRFormOpen.Set(true)
+	s.WaitFor("id:git-pr-title", 3*time.Second)
+	host.hold(protocol.MsgMetadataPullRequestReq)
+	s.Press("id:git-pr-generate")
+	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgMetadataPullRequestReq) == 1 })
+	s.Type("id:git-pr-title", "Fix the login")
+	host.release(protocol.MsgMetadataPullRequestReq, 0, protocol.MetadataPullRequestResponse{Title: "Update files", Body: "Changes the session check."})
+	s.WaitUntil(3*time.Second, func() bool { return s.Find("id:git-pr-body").Text == "Changes the session check." })
+	s.reads(t, "after the model wrote", "git-pr-title", "Fix the login")
+
+	away.Set(true)
+	s.WaitFor("text:Another page", 3*time.Second)
+	away.Set(false)
+	s.WaitForGone("text:Another page", 3*time.Second)
+	s.reads(t, "back on the page", "git-pr-title", "Fix the login")
+	s.reads(t, "back on the page", "git-pr-body", "Changes the session check.")
+}
+
+// TestPhoneReviewWrittenWhileOneIsSentStays goes on writing before the forge has the review, and leaves the page with the next one.
+func TestPhoneReviewWrittenWhileOneIsSentStays(t *testing.T) {
+	var away *core.Signal[bool]
+	s, host := startLive(t, nil, leavableGitPage(&away))
+	s.state.CheckoutStatus.Set(&protocol.CheckoutStatus{Cwd: "/work", IsGitRepo: true, Branch: "fix", PullRequest: &protocol.PullRequestInfo{Number: 7, Title: "Fix the login", State: "open"}})
+	open := func() {
+		t.Helper()
+		s.WaitFor("id:git-more", 3*time.Second)
+		s.Settle()
+		s.Press("id:git-more")
+		s.WaitFor("id:btn-pr-review", 3*time.Second)
+		s.Press("id:btn-pr-review")
+		s.WaitFor("id:pr-review-body", 3*time.Second)
+	}
+	open()
+	host.hold(protocol.MsgForgePRReviewSubmitReq)
+	s.Type("id:pr-review-body", "Please add a test.")
+	s.Press("id:btn-pr-review-submit")
+	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgForgePRReviewSubmitReq) == 1 })
+	s.Type("id:pr-review-body", " And a note.")
+	host.release(protocol.MsgForgePRReviewSubmitReq, 0, nil)
+	s.WaitFor("text:Review submitted", 3*time.Second)
+	s.Settle()
+	s.reads(t, "after the first review was sent", "pr-review-body", "Please add a test. And a note.")
+
+	away.Set(true)
+	s.WaitFor("text:Another page", 3*time.Second)
+	away.Set(false)
+	s.WaitForGone("text:Another page", 3*time.Second)
+	open()
+	s.reads(t, "back on the page", "pr-review-body", "Please add a test. And a note.")
+}
