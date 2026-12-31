@@ -164,11 +164,9 @@ func TestSignedEventWakesTheBotOnce(t *testing.T) {
 func TestLinearConnectorKeepsToItsTeam(t *testing.T) {
 	f := newGroupFixture(t, func(context.Context, string) string { return "ok" })
 	_, bots := f.group(t, "Ann")
-	conn, err := f.svc.UpsertConnector(protocol.BotConnector{BotID: bots[0].ID, Kind: protocol.BotConnectorLinear, Enabled: true, ChannelOrRepo: "WEB", SigningSecret: "test-key"})
-	if err != nil {
-		t.Fatal(err)
-	}
 	for name, tc := range map[string]struct {
+		// team is the filter of the connector, WEB when empty.
+		team    string
 		body    string
 		ignored bool
 		// said is a part of what the bot is told.
@@ -181,10 +179,19 @@ func TestLinearConnectorKeepsToItsTeam(t *testing.T) {
 		"identifier alone":              {body: `{"type":"Comment","data":{"body":"And now?","issue":{"identifier":"WEB-3"}}}`, said: "Team: WEB"},
 		"identifier of another team":    {body: `{"type":"Comment","data":{"body":"And now?","issue":{"identifier":"OPS-3"}}}`, ignored: true},
 		"address of another team":       {body: `{"type":"Comment","url":"https://linear.app/acme/issue/OPS-4/disk-full#comment-1","data":{"body":"Well?","issue":{"title":"Disk full"}}}`, ignored: true},
+		"team by its name":              {team: "Website", body: `{"type":"Comment","data":{"body":"And now?","issue":{"identifier":"WEB-5","team":{"key":"WEB","name":"Website"}}}}`, said: "Issue: WEB-5"},
+		"another team than the name":    {team: "Website", body: `{"type":"Comment","data":{"body":"And now?","issue":{"identifier":"OPS-5","team":{"key":"OPS","name":"Operations"}}}}`, ignored: true},
+		"identifier alone for a name":   {team: "Website", body: `{"type":"Comment","data":{"body":"And now?","issue":{"identifier":"WEB-6"}}}`, said: "Issue: WEB-6"},
+		"address alone for a name":      {team: "Website", body: `{"type":"Comment","url":"https://linear.app/acme/issue/WEB-7/slow-page","data":{"body":"Well?"}}`, said: "Linear Comment"},
+		"identifier and another name":   {team: "Website", body: `{"type":"Comment","data":{"body":"And now?","issue":{"identifier":"OPS-8","team":{"name":"Operations"}}}}`, ignored: true},
 		"an event that names no team":   {body: `{"type":"Project","data":{"name":"Relaunch"}}`, said: "Linear Project"},
 		"a project with a telling name": {body: `{"type":"Project","url":"https://linear.app/acme/project/issue-7","data":{"name":"Relaunch 2"}}`, said: "Linear Project"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			conn, err := f.svc.UpsertConnector(protocol.BotConnector{BotID: bots[0].ID, Kind: protocol.BotConnectorLinear, Enabled: true, ChannelOrRepo: firstNonEmpty(tc.team, "WEB"), SigningSecret: "test-key"})
+			if err != nil {
+				t.Fatal(err)
+			}
 			mac := hmac.New(sha256.New, []byte("test-key"))
 			mac.Write([]byte(tc.body))
 			header := http.Header{}

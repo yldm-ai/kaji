@@ -343,6 +343,9 @@ type linearTeam struct {
 // linearIssueKey finds the identifier of an issue, such as WEB-12, alone or in the address of the issue. It begins with the key of the team.
 var linearIssueKey = regexp.MustCompile(`(?:^|/issue/)([A-Za-z0-9]+)-\d+(?:$|[/?#])`)
 
+// linearTeamKey tells a filter that can be the key of a team, such as WEB, from one that is a name, such as Website.
+var linearTeamKey = regexp.MustCompile(`^[A-Z][A-Z0-9]*$`)
+
 func (s *Service) handleLinearDelivery(ctx context.Context, conn protocol.BotConnector, headers http.Header, body []byte) (ConnectorDeliveryResult, error) {
 	var payload struct {
 		Action string `json:"action"`
@@ -378,13 +381,17 @@ func (s *Service) handleLinearDelivery(ctx context.Context, conn protocol.BotCon
 	}
 	issue := payload.Data.Issue
 	of := linearTeam{Key: firstNonEmpty(strings.TrimSpace(payload.Data.Team.Key), strings.TrimSpace(issue.Team.Key)), Name: firstNonEmpty(strings.TrimSpace(payload.Data.Team.Name), strings.TrimSpace(issue.Team.Name))}
+	keyFromIssue := false
 	for _, ref := range []string{payload.Data.Identifier, issue.Identifier, payload.Data.URL, issue.URL, payload.URL} {
 		if m := linearIssueKey.FindStringSubmatch(strings.TrimSpace(ref)); m != nil && of.Key == "" {
-			of.Key = m[1]
+			of.Key, keyFromIssue = m[1], true
 		}
 	}
 	team := firstNonEmpty(of.Key, of.Name)
-	if target := strings.TrimSpace(conn.ChannelOrRepo); target != "" && team != "" && !strings.EqualFold(of.Key, target) && !strings.EqualFold(of.Name, target) {
+	target := strings.TrimSpace(conn.ChannelOrRepo)
+	// The key in an identifier says nothing about a filter that is a name, so such an event is delivered.
+	unknown := team == "" || keyFromIssue && of.Name == "" && !linearTeamKey.MatchString(target)
+	if target != "" && !unknown && !strings.EqualFold(of.Key, target) && !strings.EqualFold(of.Name, target) {
 		return ConnectorDeliveryResult{Ignored: true, Reason: "linear team outside connector filter"}, nil
 	}
 
