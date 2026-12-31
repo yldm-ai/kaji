@@ -13,6 +13,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/content/markup"
@@ -96,7 +97,11 @@ func pictureMarkupPage(cx *core.Scope, app *state.AppState, busy *core.Signal[bo
 					}
 					return core.Style{PaddingEnv: room}
 				}, Children: []core.Node{
-					core.View{Style: row, Children: slices.Concat([]core.Node{
+					core.View{Style: row, StyleFunc: func() core.Style {
+						// In a window on an iPad the window's own buttons lie over the start of the bar.
+						window := desktop.TitleBar(cx)
+						return core.Style{Padding: core.Edges{Top: 4, Right: 8 + window.Right, Bottom: 4, Left: 8 + window.Left}}
+					}, Children: slices.Concat([]core.Node{
 						markupButton(cx, motion.IconButton{TestID: "markup-close", Icon: lucide.X, LabelFunc: func() string { return locales.ActionCancel(cx) }, Disabled: busy.Get, OnPress: leave}),
 						core.View{Style: core.Style{FlexGrow: 1}},
 					}, p.steps, []core.Node{core.View{Style: core.Style{Width: core.Pt(8)}}, p.save})},

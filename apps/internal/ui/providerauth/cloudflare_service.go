@@ -236,10 +236,10 @@ func cloudflareGlassHeader(cx *core.Scope, onBack, onRefresh func(), loading fun
 			AlignItems: core.AlignCenter,
 			Gap:        10,
 			MinHeight:  core.Pt(56),
-			Padding:    core.Edges{Left: phoneInset, Right: phoneInset, Top: 6, Bottom: 6},
 			PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea},
 			FlexShrink: core.NoShrink,
 		},
+		StyleFunc: func() core.Style { return headerRoom(cx) },
 		Children: []core.Node{
 			backBtn,
 			core.View{

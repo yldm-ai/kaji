@@ -30,4 +30,5 @@ On an iPad two apps share the screen, and a file goes from one to the other by d
 ## Verification
 
 - `TestTabletDragsAFileToAnotherApp`, `TestTabletSaysWhichFileCannotBeDragged` and `TestViewerDragsAPictureToAnotherApp`.
-- Not tried: a drag between two apps, in a simulator or on an iPad. That belongs to the acceptance of the next build for TestFlight.
+- Tried on 2027-01-01 on an iPad Pro 11 (iPadOS 27.3) in the simulator, with Kaji in a window over Files: a file from the list and a picture from the viewer arrive in the Files app with the same bytes. The page that shows a picture as a file offers no drag; its viewer does.
+- Not tried: a real iPad.

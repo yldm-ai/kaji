@@ -344,11 +344,12 @@ func (h PushHeader) Render(cx *core.Scope) core.Node {
 	if h.Trailing != nil {
 		kids = append(kids, Glass(cx, h.Trailing))
 	}
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(56), Padding: core.Edges{Left: 8, Right: 8}, Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
+	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(56), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
+		buttons, line := windowButtons(cx), colors.Background()
 		if h.Lined {
-			return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+			line = colors.Line()
 		}
-		return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Background()}}
+		return core.Style{Padding: core.Edges{Left: 8 + buttons.Left, Right: 8 + buttons.Right}, BorderColors: core.EdgeColors{Bottom: line}}
 	}, Children: kids}
 }
 

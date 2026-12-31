@@ -82,15 +82,18 @@ func (v *viewer) turn(by int) {
 func (v *viewer) canTurn(from, by int) bool { return from+by >= 0 && from+by < len(v.pictures) }
 
 func (v *viewer) render(cx *core.Scope) core.Node {
-	var room core.Edges
-	body := v.pager
-	if v.touch {
-		safe := core.Insets(cx)
-		room = core.Edges{Top: safe.Top, Left: safe.Left + 4, Right: safe.Right + 4}
-	} else {
-		// The window's own buttons lie over the ends of the bar.
+	insets := core.InsetsFunc(cx)
+	// room is what the bar keeps free at its edges (tracked). The window's own buttons lie over its ends, also in a window on an iPad, which changes its size while a picture shows.
+	room := func() core.Edges {
 		bar := desktop.TitleBar(cx)
-		room = core.Edges{Left: bar.Left + 12, Right: bar.Right + 8}
+		if v.touch {
+			safe := insets()
+			return core.Edges{Top: safe.Top, Left: safe.Left + bar.Left + 4, Right: safe.Right + bar.Right + 4}
+		}
+		return core.Edges{Left: bar.Left + 12, Right: bar.Right + 8}
+	}
+	body := v.pager
+	if !v.touch {
 		body = v.desk
 		keys := core.KeyOptions{When: core.KeyNotEditing}
 		cx.OnKeyWith("left", keys, func() { v.turn(-1) })
@@ -99,7 +102,10 @@ func (v *viewer) render(cx *core.Scope) core.Node {
 		cx.OnKeyWith("mod+s", keys, func() { v.save(cx, func() {}) })
 	}
 	return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: room, MinHeight: core.Pt(44 + room.Top), FlexShrink: core.NoShrink}, Children: v.header(cx)},
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
+			free := room()
+			return core.Style{Padding: free, MinHeight: core.Pt(44 + free.Top)}
+		}, Children: v.header(cx)},
 		core.Func(body),
 	}}
 }

@@ -5,6 +5,7 @@ package providerauth
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -52,6 +53,33 @@ func phoneTheme(cx *core.Scope, dark bool) {
 		cx.SetSubtreeAppearance(core.AppearanceLight)
 	}
 	cx.SetLocale("en")
+}
+
+// TestHeadersKeepClearOfTheWindowsButtons draws both headers in a window on an iPad, whose own buttons lie over the start of what the app draws.
+func TestHeadersKeepClearOfTheWindowsButtons(t *testing.T) {
+	env := phoneEnv()
+	env.Idiom = core.IdiomTablet
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		phoneTheme(cx, false)
+		return core.View{Children: []core.Node{
+			glassHeader(cx, func() string { return "Accounts" }, func() {}, "accounts"),
+			cloudflareGlassHeader(cx, func() {}, func() {}, func() bool { return false }, "cloudflare-service"),
+		}}
+	}, nsgotest.Environment(env), nsgotest.Size(834, 600))
+	starts := func() (at []core.Points) {
+		app.Settle()
+		for _, back := range slices.Concat(app.Query("id:accounts-back"), app.Query("id:cloudflare-service-back")) {
+			at = append(at, back.WindowFrame().Origin.X)
+		}
+		return at
+	}
+	full := starts()
+	env.TitleBar = core.Edges{Left: 66}
+	app.SetEnvironment(env)
+	in := starts()
+	if len(full) != 2 || len(in) != 2 || in[0] != full[0]+66 || in[1] != full[1]+66 {
+		t.Errorf("the headers start at %v in a window and at %v in full screen", in, full)
+	}
 }
 
 // TestPhoneOAuthConnectAndCollapsedFallback verifies:

@@ -8,6 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone/palette"
 )
@@ -118,6 +119,39 @@ func TestSystemBarShowsTheLastShownHeader(t *testing.T) {
 	only("Level")
 	app.Post(func() { level.Set(false); second.Set(false) })
 	only("One")
+}
+
+// TestDrawnBarKeepsClearOfTheWindowsButtons puts the bars that the app draws itself into a window on an iPad, whose own buttons lie over the start of what the app draws. In full screen there are none, and a sheet does not reach them.
+func TestDrawnBarKeepsClearOfTheWindowsButtons(t *testing.T) {
+	env := core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet, OSVersion: core.OSVersion{Major: 18}, SafeArea: core.Edges{Top: 24}}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		header := func(id string) core.Node {
+			return core.View{TestID: id, Children: []core.Node{PushHeader{Title: func() string { return "Report" }, Back: func() {}}}}
+		}
+		return core.View{Style: Fill, Children: []core.Node{
+			header("page"),
+			TopBar(cx, IconButton{TestID: "shrink", Icon: lucide.X, Label: func() string { return "Smaller" }}),
+			Sheet{Open: func() bool { return true }, OnClose: func() {}, Title: func() string { return "A sheet" }, Children: []core.Node{header("sheet")}},
+		}}
+	}, nsgotest.Environment(env), nsgotest.Size(834, 600))
+	starts := func() (at [3]core.Points) {
+		app.Settle()
+		for i, id := range []string{"id:page >> id:btn-mobile-back", "id:shrink", "id:sheet >> id:btn-mobile-back"} {
+			at[i] = app.Find(id).WindowFrame().Origin.X
+		}
+		return at
+	}
+	full := starts()
+	env.TitleBar = core.Edges{Left: 66}
+	app.SetEnvironment(env)
+	if got, want := starts(), [3]core.Points{full[0] + 66, full[1] + 66, full[2]}; got != want {
+		t.Errorf("in a window the bars start at %v, want %v", got, want)
+	}
+	env.TitleBar = core.Edges{}
+	app.SetEnvironment(env)
+	if got := starts(); got != full {
+		t.Errorf("back in full screen the bars start at %v, want %v", got, full)
+	}
 }
 
 // TestGlassStyle keeps the material where the system has it and what stands in for it elsewhere, and gives both up for more contrast.
