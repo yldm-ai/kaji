@@ -2179,13 +2179,14 @@ func (s *AppState) refreshAll(done func()) {
 	s.loadWaitingTerminals(cl)
 	s.loadSubagents(cl)
 	s.ProviderAuth.Refresh()
+	limit := s.directoryLimit
 	go func() {
 		// What the app cannot do without has its own time each, so that one slow answer does not take it from the others.
-		dirCtx, dirCancel := context.WithTimeout(context.Background(), s.directoryLimit)
+		dirCtx, dirCancel := context.WithTimeout(context.Background(), limit)
 		projects, sessions, projErr := s.syncDirectory(dirCtx, cl)
 		dirCancel()
 		agErr := projErr
-		wsCtx, wsCancel := context.WithTimeout(context.Background(), s.directoryLimit)
+		wsCtx, wsCancel := context.WithTimeout(context.Background(), limit)
 		workspaces, wsErr := cl.ListWorkspaces(wsCtx, true)
 		wsCancel()
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
