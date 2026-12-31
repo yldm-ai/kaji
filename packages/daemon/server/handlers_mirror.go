@@ -403,6 +403,12 @@ func (d *Daemon) emitWorkspaceMirrorChange(workspaceID string) {
 	cancel()
 	if err != nil {
 		d.logger().Debug("workspace mirror: fingerprint", "workspace", workspaceID, "err", err)
+		// The change may have been the last one for long, so it is looked at again without another.
+		src.mu.Lock()
+		if src.subs[workspaceID] == sub && sub.timer == nil {
+			sub.timer = time.AfterFunc(protocol.MirrorChangeInterval, func() { d.emitWorkspaceMirrorChange(workspaceID) })
+		}
+		src.mu.Unlock()
 		return
 	}
 	src.mu.Lock()

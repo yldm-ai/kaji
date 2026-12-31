@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -147,14 +148,26 @@ func (d *Daemon) openScriptTunnel(req protocol.ScriptTunnelRequest) (protocol.Tu
 			projectName = p.Name
 		}
 	}
-	return d.tunnels.Expose(protocol.TunnelExposureOpenRequest{
-		ID:         serviceTunnelID(ws.ID, script.ScriptID),
+	id := serviceTunnelID(ws.ID, script.ScriptID)
+	exposure, err := d.tunnels.Expose(protocol.TunnelExposureOpenRequest{
+		ID:         id,
 		ProviderID: provider,
 		Host:       "127.0.0.1",
 		Port:       script.Port,
 		Label:      script.Name,
 		Slug:       serviceTunnelSlug(script.Name, ws.Branch, projectName),
 	})
+	if err != nil {
+		return exposure, err
+	}
+	// A script that ended before the tunnel was there had none to close.
+	if !slices.ContainsFunc(d.scripts.Running(), func(st protocol.ScriptStatus) bool {
+		return st.WorkspaceID == ws.ID && st.ScriptID == script.ScriptID && st.Port == script.Port
+	}) {
+		d.tunnels.Close(id)
+		return protocol.TunnelExposure{}, fmt.Errorf("script %q ended while its tunnel was opened", script.Name)
+	}
+	return exposure, nil
 }
 
 // onScriptStatusForTunnels closes a script's tunnel once the script stops.

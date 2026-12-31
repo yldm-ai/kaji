@@ -177,3 +177,48 @@ func TestSnoozeWaitReadsTheClockAgain(t *testing.T) {
 		t.Errorf("a short wait = %v", got)
 	}
 }
+
+// TestANewSnoozeOutlivesTheOldOne snoozes a workspace again in the moment in which its first snooze ends.
+func TestANewSnoozeOutlivesTheOldOne(t *testing.T) {
+	d := startTestDaemon(t, t.TempDir())
+	ws, err := d.store.SaveWorkspace(protocol.Workspace{ID: "ws-1", Title: "Snooze", Cwd: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().Add(time.Hour).UTC()
+	for i := range 2000 {
+		over := time.Now().Add(-time.Second)
+		if _, err := d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.SnoozedUntil = &over }); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			d.scheduleSnoozeWake()
+		}()
+		time.Sleep(time.Duration(i%40) * 5 * time.Microsecond)
+		if _, err := d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.SnoozedUntil = &later }); err != nil {
+			t.Fatal(err)
+		}
+		<-done
+		if got, _, err := d.store.GetWorkspace(ws.ID); err != nil || !got.IsSnoozed(time.Now()) {
+			t.Fatalf("the end of the old snooze cleared the new one in round %d: %v, %v", i, got.SnoozedUntil, err)
+		}
+	}
+}
+
+// TestASnoozeEndsAfterAFailedWrite has the store fail at the wake time, after which nothing else would look at the workspace again.
+func TestASnoozeEndsAfterAFailedWrite(t *testing.T) {
+	d := startTestDaemon(t, t.TempDir())
+	over := time.Now().Add(-time.Second)
+	if _, err := d.store.SaveWorkspace(protocol.Workspace{ID: "ws-1", Title: "Snooze", Cwd: t.TempDir(), SnoozedUntil: &over}); err != nil {
+		t.Fatal(err)
+	}
+	alterStore(t, d, `CREATE TRIGGER full BEFORE UPDATE ON workspaces BEGIN SELECT RAISE(ABORT, 'disk is full'); END`)
+	d.scheduleSnoozeWake()
+	d.snooze.mu.Lock()
+	defer d.snooze.mu.Unlock()
+	if d.snooze.timer == nil {
+		t.Fatal("nothing wakes the workspace any more")
+	}
+}

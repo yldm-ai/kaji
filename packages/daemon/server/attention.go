@@ -888,7 +888,7 @@ func (d *Daemon) handleHookActivity(w http.ResponseWriter, r *http.Request) {
 		State      string `json:"state"`
 	}
 	pb := getWireJSONBuf()
-	_, readErr := pb.buf.ReadFrom(r.Body)
+	_, readErr := pb.buf.ReadFrom(http.MaxBytesReader(w, r.Body, 4096))
 	var uerr error
 	if readErr == nil {
 		uerr = unmarshalWireJSON(pb.buf.Bytes(), &body)

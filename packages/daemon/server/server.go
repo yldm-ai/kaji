@@ -741,6 +741,7 @@ func Start(opts Options) (*Daemon, error) {
 		},
 		OnDeleted: func(sessionID string) {
 			d.attn.forgetSession(sessionID)
+			d.computerApps.forgetSession(sessionID)
 			d.canvases.Forget(sessionID)
 			d.canvases.Drop(sessionID)
 			_ = d.store.DeleteCanvas(sessionID)

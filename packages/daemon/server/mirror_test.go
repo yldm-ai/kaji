@@ -551,3 +551,31 @@ func TestAMirrorSaysThatItsSyncTookTooLong(t *testing.T) {
 		return m.State == protocol.MirrorPaused && m.PauseReason == protocol.MirrorPauseFailed && m.Error != ""
 	})
 }
+
+// TestAMirrorHearsOfAChangeThatCouldNotBeRead has git fail while it reads a change. The mirror must hear of it without another change.
+func TestAMirrorHearsOfAChangeThatCouldNotBeRead(t *testing.T) {
+	repo := seedCheckoutRepo(t)
+	d, cl, ctx := startCheckoutDaemon(t)
+	d.watcher.SetOnTouch(func(string) {})
+	created, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Cart"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mirror := newIdleClient("mirror")
+	if _, err := d.packWorkspaceMirror(ctx, mirror, protocol.WorkspaceMirrorPackageRequest{WorkspaceID: created.Workspace.ID, Subscribe: true}); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, repo, "app.txt", "two\n")
+	away := repo + "-away"
+	if err := os.Rename(repo, away); err != nil {
+		t.Fatal(err)
+	}
+	d.emitWorkspaceMirrorChange(created.Workspace.ID)
+	if len(mirror.sendCh) != 0 {
+		t.Fatal("a change was announced that could not be read")
+	}
+	if err := os.Rename(away, repo); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 20*time.Second, "the change to be announced", func() bool { return len(mirror.sendCh) == 1 })
+}
