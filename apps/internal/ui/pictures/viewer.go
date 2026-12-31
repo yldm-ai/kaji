@@ -1,10 +1,12 @@
 package pictures
 
 import (
+	"context"
 	"math"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -251,7 +253,8 @@ func (v *viewer) pager(cx *core.Scope) core.Node {
 		pages := make([]core.Node, len(v.pictures))
 		for i := range v.pictures {
 			near := core.NewMemo(cx, func() bool { return v.near(i) }).Get
-			pages[i] = core.View{Style: core.Style{Width: core.Pt(room.Width), Height: core.Pt(room.Height), FlexShrink: core.NoShrink}, Children: []core.Node{
+			out, load := v.dragged(i)
+			pages[i] = core.View{TestID: "picture-page", Desktop: out, IOS: load, Style: core.Style{Width: core.Pt(room.Width), Height: core.Pt(room.Height), FlexShrink: core.NoShrink}, Children: []core.Node{
 				// Only the picture on screen and its neighbors are drawn, so many of them take little memory.
 				core.Show{When: near, Then: func(cx *core.Scope) core.Node {
 					return pinchable(cx, v.content(i), func() string { return Name(cx, v.pictures[i]) }, room)
@@ -269,6 +272,23 @@ func (v *viewer) pager(cx *core.Scope) core.Node {
 			Children: []core.Node{core.View{Style: core.Style{Direction: core.Row}, Children: pages}},
 		}
 	})
+}
+
+// dragged lets picture i be dragged to another app once it is read.
+func (v *viewer) dragged(i int) (core.DesktopViewProps, core.IOSViewProps) {
+	var last atomic.Pointer[[]byte]
+	return v.app.DragCopy(func() string {
+		// Asking for one reads it, which waits until the user comes near.
+		if v.pictures[i].Draw != nil || !v.near(i) {
+			return ""
+		}
+		data := v.content(i).Get().data
+		if len(data) == 0 {
+			return ""
+		}
+		last.Store(&data)
+		return fileName(v.pictures[i], http.DetectContentType(data))
+	}, func(context.Context) ([]byte, error) { return *last.Load(), nil })
 }
 
 // shown is the picture on screen as a file to hand on, whose Data is empty until it is read.

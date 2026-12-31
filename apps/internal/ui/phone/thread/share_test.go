@@ -140,6 +140,64 @@ func TestPhoneSaysWhichFileCannotBeShared(t *testing.T) {
 	}
 }
 
+// TestTabletDragsAFileToAnotherApp lifts a file of the workspace, which its computer sends only once the other app asks for it.
+func TestTabletDragsAFileToAnotherApp(t *testing.T) {
+	s, _ := filesOf(t, phone.Toasts)
+	if s.Exists("id:explorer-drag-notes.txt") {
+		t.Error("a phone lifts files, where holding one opens its menu")
+	}
+	s.SetEnvironment(core.Environment{Locale: "en", OS: core.OSIOS, Idiom: core.IdiomTablet})
+	s.Press("id:explorer-entry-docs")
+	s.WaitFor("id:explorer-drag-notes.txt", 5*time.Second)
+	if s.Exists("id:explorer-drag-docs") {
+		t.Error("a folder can be dragged, which no computer sends")
+	}
+	drag := func(name string) (string, error) {
+		t.Helper()
+		row := s.Find("id:explorer-drag-" + name)
+		files := s.DragFilesOut("id:explorer-entry-"+name, core.DragCopied)
+		if len(files) != 1 || filepath.Base(files[0]) != name {
+			t.Fatalf("the drag of %s carries %v", name, files)
+		}
+		if _, err := os.Stat(files[0]); err == nil {
+			t.Errorf("%s was fetched before anything asked for it", name)
+		}
+		err := (*row.Props.LoadDragFile)(t.Context(), files[0])
+		data, _ := os.ReadFile(files[0])
+		return string(data), err
+	}
+	for name, want := range map[string]string{"notes.txt": "notes", "report.pdf": "report"} {
+		if got, err := drag(name); err != nil || got != want {
+			t.Errorf("%s arrived holding %q (%v), want %q", name, got, err, want)
+		}
+	}
+	s.LongPress("id:explorer-entry-notes.txt")
+	s.Settle()
+	if s.Exists("id:explorer-attach") {
+		t.Error("holding a file opens its menu over the drag")
+	}
+	*s.conn = "disconnected"
+	s.Post(func() { s.state.ConnStatus.Set("disconnected") })
+	s.Settle()
+	if files := s.Find("id:explorer-drag-notes.txt").Props.DragFileList(); len(files) != 0 {
+		t.Errorf("without a connection %v can be dragged", files)
+	}
+}
+
+// TestTabletSaysWhichFileCannotBeDragged drops a file that is gone by now.
+func TestTabletSaysWhichFileCannotBeDragged(t *testing.T) {
+	s, host := filesOf(t, phone.Toasts)
+	s.SetEnvironment(core.Environment{Locale: "en", OS: core.OSIOS, Idiom: core.IdiomTablet})
+	host.answer(protocol.MsgFileListReq, []protocol.FileEntry{{Name: "gone.txt", Path: "gone.txt", Size: 5}})
+	s.Press("id:explorer-entry-docs")
+	s.WaitFor("id:explorer-drag-gone.txt", 5*time.Second)
+	row := s.Find("id:explorer-drag-gone.txt")
+	if err := (*row.Props.LoadDragFile)(t.Context(), row.Props.DragFileList()[0]); err == nil {
+		t.Error("a missing file arrived")
+	}
+	s.WaitFor("text:Could not share gone.txt: no such file", 5*time.Second)
+}
+
 // TestPhoneTakesVideosAndDroppedFiles picks a video from the library and drops a picture of another app on an open conversation. Both wait in the message box.
 func TestPhoneTakesVideosAndDroppedFiles(t *testing.T) {
 	dir := t.TempDir()

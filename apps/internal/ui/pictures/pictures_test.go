@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -75,6 +76,36 @@ func TestViewerOnTheDesktop(t *testing.T) {
 	app.Settle()
 	if st.PictureShow.GetUntracked() != nil {
 		t.Error("Escape leaves the viewer open")
+	}
+}
+
+// TestViewerDragsAPictureToAnotherApp lifts the picture on screen as the file it is saved as. One not read yet stays.
+func TestViewerDragsAPictureToAnotherApp(t *testing.T) {
+	app, st := startViewer(t, core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet, Locale: "en"})
+	first, second := pngOf(t, 40, 30), pngOf(t, 30, 40)
+	st.OpenPictures([]state.Picture{{Name: "one", Data: first}, {Name: "two.png", Data: second}, {Name: "gone.png"}}, 0)
+	app.Settle()
+	pages := app.Query("id:picture-page")
+	if len(pages) != 3 {
+		t.Fatalf("%d pages, want 3", len(pages))
+	}
+	for i, want := range []struct {
+		name string
+		data []byte
+	}{{"one.png", first}, {"two.png", second}} {
+		files := pages[i].Props.DragFileList()
+		if len(files) != 1 || filepath.Base(files[0]) != want.name {
+			t.Fatalf("picture %d is dragged as %v, want %s", i+1, files, want.name)
+		}
+		if err := (*pages[i].Props.LoadDragFile)(t.Context(), files[0]); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(files[0]); err != nil || !bytes.Equal(got, want.data) {
+			t.Errorf("%s arrived with %d bytes (%v), want %d", want.name, len(got), err, len(want.data))
+		}
+	}
+	if files := pages[2].Props.DragFileList(); len(files) != 0 {
+		t.Errorf("a picture that was not read is dragged as %v", files)
 	}
 }
 

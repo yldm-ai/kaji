@@ -331,8 +331,17 @@ func (f *phoneFiles) row(cx *core.Scope, e func() protocol.FileEntry) core.Node 
 		}
 		return parentFolder(e().Path)
 	}
-	return core.Group{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Right: 4}}, Children: []core.Node{
-		base.Button{TestID: "explorer-entry-" + first.Name, LabelFunc: func() string { return phone.Spoken(e().Name, where(), gitStateLabel(cx, e().GitState)) }, OnPress: func(core.PressEvent) { f.open(core.Untracked(cx, e)) }, Selected: func() bool { return f.picks.has(e().Path) }, OnLongPress: func(core.PressEvent) { f.about(core.Untracked(cx, e)) },
+	hold := func(core.PressEvent) { f.about(core.Untracked(cx, e)) }
+	var out core.DesktopViewProps
+	var load core.IOSViewProps
+	lifted := ""
+	if !first.IsDir && core.Untracked(cx, f.app.CanDragCopies) {
+		// Holding a file lifts it, to be dropped on the app beside. The button at the end still opens the menu.
+		out, load = f.app.DragFileCopy(e)
+		hold, lifted = nil, "explorer-drag-"+first.Name
+	}
+	return core.Group{core.View{TestID: lifted, Desktop: out, IOS: load, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Right: 4}}, Children: []core.Node{
+		base.Button{TestID: "explorer-entry-" + first.Name, LabelFunc: func() string { return phone.Spoken(e().Name, where(), gitStateLabel(cx, e().GitState)) }, OnPress: func(core.PressEvent) { f.open(core.Untracked(cx, e)) }, Selected: func() bool { return f.picks.has(e().Path) }, OnLongPress: hold,
 			Style: phone.Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(48), Padding: core.Edges{Left: phone.Inset, Top: 5, Bottom: 5}}), StyleFunc: phone.Pressed(cx), Children: []core.Node{
 				core.Show{When: func() bool { return f.picks.on.Get() && !first.IsDir }, Then: func(cx *core.Scope) core.Node { return f.picks.mark(cx, first.Path) }, Else: func(*core.Scope) core.Node { return theme.Icon(icon, 21, colors.Muted) }},
 				core.View{Style: phone.Grow, Children: []core.Node{
