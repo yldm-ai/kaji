@@ -113,4 +113,17 @@ func TestARunCanBeCancelledOnANarrowPhone(t *testing.T) {
 	if right := cancel.Origin.X + cancel.Size.Width; right > 320 {
 		t.Fatalf("Cancel ends at %v of 320", right)
 	}
+	status := r.Find("id:wf-run-status").WindowFrame()
+	if off := (status.Origin.Y + status.Size.Height/2) - (cancel.Origin.Y + cancel.Size.Height/2); off < -1 || off > 1 {
+		t.Errorf("the status stands %v off the middle of Cancel", off)
+	}
+}
+
+func TestSavingAWorkflowSaysThatItIsSaved(t *testing.T) {
+	r := startWorkflows(t, nil, func(h *fakehost.Host) {
+		h.Always(protocol.MsgWorkflowSaveReq, protocol.WorkflowSpec{ID: "release", Name: "Release"})
+	})
+	r.Press("label:YAML Workflow Editor")
+	r.Press("text:Save YAML")
+	r.WaitFor("text:Saved Release", 5*time.Second)
 }
