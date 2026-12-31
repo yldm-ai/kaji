@@ -38,7 +38,7 @@ func main() {
 		providers.SetEveryAPIShimLauncher(exe)
 	}
 	if err := execute(root); err != nil {
-		fmt.Fprintln(os.Stderr, cmdutil.ProgramErrors(err.Error()))
+		fmt.Fprintln(os.Stderr, cmdutil.ProgramErrors(cmdutil.ErrorText(err)))
 		os.Exit(1)
 	}
 }

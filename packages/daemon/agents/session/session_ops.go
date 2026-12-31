@@ -136,7 +136,7 @@ func (m *Manager) importProviderHistory(ctx context.Context, la *liveSession, sn
 	hctx, cancel := context.WithTimeout(ctx, historyReadTimeout)
 	items, err := hr.ReadSessionHistory(hctx, snap.Persistence.ProviderSessionID, snap.Cwd)
 	cancel()
-	if err != nil {
+	if err != nil && !errors.Is(err, providers.ErrNoSuchConversation) {
 		log.Printf("session %s: read history of %s session %s: %v", snap.ID, snap.Provider, snap.Persistence.ProviderSessionID, err)
 	}
 	if err != nil || len(items) == 0 {

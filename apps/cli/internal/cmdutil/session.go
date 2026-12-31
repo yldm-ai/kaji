@@ -91,3 +91,14 @@ func ResolveCallerSessionID(ctx context.Context, cl *client.Client) string {
 	}
 	return id
 }
+
+// requestCodes are the codes that the daemon answers a repeated request with, in words.
+var requestCodes = strings.NewReplacer(
+	"workspace_request_key_conflict", "this key was used before for a different request; repeat that one unchanged, or take another key",
+	"session_request_key_conflict", "this key was used before for a different message or session; repeat that one unchanged, or take another key",
+	"workspace_request_outcome_unknown", "the daemon went away while it did this before, so it is not known whether that worked; look for it, or take another key",
+	"session_request_outcome_unknown", "the daemon went away while it did this before, so it is not known whether that worked; look for it, or take another key",
+)
+
+// ErrorText is what a command that failed with err tells the person.
+func ErrorText(err error) string { return requestCodes.Replace(err.Error()) }

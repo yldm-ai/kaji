@@ -336,6 +336,10 @@ func newArenaLsCmd() *cobra.Command {
 				}
 				groups := arenaGroups(list, sessions)
 				cmdutil.PrintOutput(groups, func() {
+					if len(groups) == 0 {
+						fmt.Println("No arenas.")
+						return
+					}
 					for i, g := range groups {
 						if i > 0 {
 							fmt.Println()

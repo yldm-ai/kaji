@@ -165,6 +165,35 @@ func newKnowledgeSetCmd() *cobra.Command {
 				expPtr = &v
 			}
 			return withKnowledge(func(ctx context.Context, cl *client.Client) error {
+				if id != "" {
+					// The daemon stores whole entries, so what no flag names is taken from the one there is.
+					old, err := cl.GetKnowledge(ctx, protocol.KnowledgeGetRequest{ID: id})
+					if err != nil {
+						return err
+					}
+					keep := func(flag string, value *string, was string) {
+						if !cmd.Flags().Changed(flag) {
+							*value = was
+						}
+					}
+					keep("kind", &kind, old.Kind)
+					keep("scope", &scope, old.Scope)
+					if scope == protocol.KnowledgeScopeProject {
+						keep("project", &project, old.ProjectID)
+					}
+					keep("key", &key, old.Key)
+					keep("title", &title, old.Title)
+					keep("summary", &summary, old.Summary)
+					if bodyFile == "" {
+						keep("body", &body, old.Body)
+					}
+					if !cmd.Flags().Changed("tag") {
+						tags = old.Tags
+					}
+					if expPtr == nil {
+						expPtr = &old.Version
+					}
+				}
 				if scope == protocol.KnowledgeScopeProject && project == "" {
 					var err error
 					if project, err = cmdutil.CurrentProjectID(ctx, cl); err != nil {
@@ -196,7 +225,7 @@ func newKnowledgeSetCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&id, "id", "", "Existing entry ID when updating")
+	f.StringVar(&id, "id", "", "Entry to change; what no other flag names stays as it is")
 	f.StringVar(&kind, "kind", protocol.KnowledgeKindExperience, "Kind: experience, rule, or skill")
 	f.StringVar(&scope, "scope", protocol.KnowledgeScopeProject, "Scope: project, host, or global")
 	cmdutil.NamedVar(f, &project, "project", "Project ID (default: current directory's project)")

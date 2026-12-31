@@ -67,3 +67,20 @@ func TestLogsDriveNoTerminal(t *testing.T) {
 		}
 	}
 }
+
+func TestLogsShowWhatWasAttachedAndWhatWasDecided(t *testing.T) {
+	rows := []protocol.TimelineRow{
+		{Sequence: 1, Item: protocol.TimelineItem{Type: protocol.TimelineUserMessage, Attachments: []protocol.SessionAttachment{{Type: "file", Name: "a.txt"}}}},
+		{Sequence: 2, Item: protocol.TimelineItem{Type: protocol.TimelineAutoReview, AutoReview: &protocol.AutoReview{Decision: protocol.AutoReviewBlock, ToolName: "Bash", Target: "rm -rf build", Reason: "it deletes files"}}},
+		{Sequence: 3, Item: protocol.TimelineItem{Type: protocol.TimelineAutoReview, AutoReview: &protocol.AutoReview{Decision: protocol.AutoReviewAllow, ToolName: "Edit", PluginID: "notes"}}},
+		{Sequence: 4, Item: protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: "done"}},
+	}
+	decided := "[Permission] Auto review blocked Bash: rm -rf build (it deletes files)\n[Permission] Plugin notes approved Edit\n"
+	for filter, want := range map[string]string{"": "[User] [a.txt]\n" + decided + "done\n", "permissions": decided} {
+		var out strings.Builder
+		newTimelineWriter(&out, filter, false, false).writeHistory(rows)
+		if out.String() != want {
+			t.Errorf("filter %q printed\n%s\nwant\n%s", filter, out.String(), want)
+		}
+	}
+}

@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"cmp"
 	"strings"
 
 	jsonv2 "github.com/go-json-experiment/json"
@@ -45,8 +46,16 @@ func conversationMarkdown(session SessionSnapshot, rows []TimelineRow, full bool
 		switch it.Type {
 		case TimelineUserMessage:
 			b.WriteString("## User\n\n")
-			b.WriteString(it.Text)
-			b.WriteString("\n\n")
+			if it.Text != "" || len(it.Attachments) == 0 {
+				b.WriteString(it.Text)
+				b.WriteString("\n\n")
+			}
+			for i := range it.Attachments {
+				a := &it.Attachments[i]
+				b.WriteString("> Attached: ")
+				b.WriteString(strings.Join(strings.Fields(cmp.Or(a.Name, a.Path, a.Type)), " "))
+				b.WriteString("\n\n")
+			}
 		case TimelineAssistantMessage:
 			b.WriteString("## Assistant\n\n")
 			b.WriteString(it.Text)
