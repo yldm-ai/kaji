@@ -45,7 +45,7 @@ Every account has a daily budget, 30 USD per UTC day unless its daily_budget_usd
 
 cloud.<provider> in config.yaml also holds region, instance_type, allowed_types, images and image, and cloud_pool holds what only the pool needs. Change them with "kaji daemon config set".`,
 	}
-	cmd.AddCommand(newCloudListCmd(), newCloudPoolCmd(), newCloudLoginCmd(), newCloudLogoutCmd(), newCloudQuoteCmd(), newCloudApproveCmd(), newCloudCreateCmd(), newCloudDestroyCmd())
+	cmd.AddCommand(newCloudListCmd(), newCloudPoolCmd(), newCloudLoginCmd(), newCloudLogoutCmd(), newCloudQuoteCmd(), newCloudApproveCmd(), newCloudCreateCmd(), newCloudDestroyCmd(), newCloudImageCmd())
 	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
@@ -602,6 +602,10 @@ func cloudDestroyLine(node string, forget bool) string {
 
 func printCloudNode(n protocol.CloudNode) {
 	cmdutil.PrintOutput(n, func() {
+		if n.Spec.BuildsImage {
+			fmt.Println(cloudImageLine(n))
+			return
+		}
 		fmt.Println(cloudCreatedLine(n.ID))
 	})
 }
@@ -641,10 +645,78 @@ func newCloudApproveCmd() *cobra.Command {
 	return cmd
 }
 
+// cloudAcceptFlags accept the price of a machine on the command line.
+type cloudAcceptFlags struct {
+	maxHourly string
+	unknown   bool
+}
+
+func (f *cloudAcceptFlags) bind(cmd *cobra.Command) {
+	cmd.Flags().StringVar(&f.maxHourly, "max-hourly", "", "Accept a price up to this without asking, such as \"0.20 USD\"")
+	cmd.Flags().BoolVar(&f.unknown, "accept-unknown-price", false, "Accept without asking when the provider does not tell the price")
+}
+
+// create asks for the price of a machine and creates it if the pool covers it or the price is accepted.
+func (f *cloudAcceptFlags) create(ref string, req protocol.CloudQuoteRequest) error {
+	var limit float64
+	var currency string
+	var err error
+	if f.maxHourly != "" {
+		if limit, currency, err = parseCloudPrice("max-hourly", f.maxHourly); err != nil {
+			return err
+		}
+	}
+	var q protocol.CloudQuote
+	if err := cmdutil.WithClient(cloudTimeout, func(ctx context.Context, cl *client.Client) error {
+		if q, err = cloudQuote(ctx, cl, ref, req); err == nil && req.Spec.BuildsImage && !q.Spec.BuildsImage {
+			err = errors.New("the daemon is too old to make images; update it first")
+		}
+		return err
+	}); err != nil {
+		return err
+	}
+	if !cmdutil.StructuredOutput() && !cmdutil.FlagQuiet {
+		printCloudQuote(q)
+	}
+	create := func(req protocol.CloudApproveRequest) error {
+		req.QuoteID = q.ID
+		return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			n, err := cl.CloudApprove(ctx, req)
+			if err != nil {
+				return err
+			}
+			printCloudNode(n)
+			return nil
+		})
+	}
+	if q.Covered {
+		return create(protocol.CloudApproveRequest{WithinBudget: true})
+	}
+	if err := refuseAgentApproval(); err != nil {
+		return err
+	}
+	interactive := term.IsTerminal(int(os.Stdin.Fd())) && !cmdutil.StructuredOutput()
+	if !interactive && f.maxHourly == "" && !f.unknown {
+		return errors.New("nobody can be asked to accept the price here; pass --max-hourly, or use `kaji cloud quote` and `kaji cloud approve`")
+	}
+	accepted, err := acceptsCloudPrice(q.Price, f.maxHourly != "", limit, currency, f.unknown)
+	if err != nil {
+		return err
+	}
+	if !accepted {
+		if !interactive {
+			return errors.New("the price was not accepted; nothing was created")
+		}
+		if !cmdutil.Confirm("Create this machine for " + formatCloudPrice(q.Price) + "?") {
+			return errors.New("nothing was created")
+		}
+	}
+	return create(protocol.CloudApproveRequest{Hourly: q.Price.Hourly, Currency: q.Price.Currency, AcceptUnknownPrice: !q.Price.Known})
+}
+
 func newCloudCreateCmd() *cobra.Command {
 	var f cloudSpecFlags
-	var maxHourly string
-	var unknown bool
+	var accept cloudAcceptFlags
 	cmd := &cobra.Command{
 		Use:   "create [provider[/account]]",
 		Short: "Create a cloud node within the pool's budget, or after you accept its price",
@@ -660,62 +732,11 @@ At aws and gcp a node has Claude Code, Codex, Antigravity and Pi, signed in thro
 			if err != nil {
 				return err
 			}
-			var limit float64
-			var currency string
-			if maxHourly != "" {
-				if limit, currency, err = parseCloudPrice("max-hourly", maxHourly); err != nil {
-					return err
-				}
-			}
-			var q protocol.CloudQuote
-			if err := cmdutil.WithClient(cloudTimeout, func(ctx context.Context, cl *client.Client) error {
-				q, err = cloudQuote(ctx, cl, strings.Join(args, ""), req)
-				return err
-			}); err != nil {
-				return err
-			}
-			if !cmdutil.StructuredOutput() && !cmdutil.FlagQuiet {
-				printCloudQuote(q)
-			}
-			create := func(req protocol.CloudApproveRequest) error {
-				req.QuoteID = q.ID
-				return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
-					n, err := cl.CloudApprove(ctx, req)
-					if err != nil {
-						return err
-					}
-					printCloudNode(n)
-					return nil
-				})
-			}
-			if q.Covered {
-				return create(protocol.CloudApproveRequest{WithinBudget: true})
-			}
-			if err := refuseAgentApproval(); err != nil {
-				return err
-			}
-			interactive := term.IsTerminal(int(os.Stdin.Fd())) && !cmdutil.StructuredOutput()
-			if !interactive && maxHourly == "" && !unknown {
-				return errors.New("nobody can be asked to accept the price here; pass --max-hourly, or use `kaji cloud quote` and `kaji cloud approve`")
-			}
-			accepted, err := acceptsCloudPrice(q.Price, maxHourly != "", limit, currency, unknown)
-			if err != nil {
-				return err
-			}
-			if !accepted {
-				if !interactive {
-					return errors.New("the price was not accepted; nothing was created")
-				}
-				if !cmdutil.Confirm("Create this node for " + formatCloudPrice(q.Price) + "?") {
-					return errors.New("nothing was created")
-				}
-			}
-			return create(protocol.CloudApproveRequest{Hourly: q.Price.Hourly, Currency: q.Price.Currency, AcceptUnknownPrice: !q.Price.Known})
+			return accept.create(strings.Join(args, ""), req)
 		},
 	}
 	f.bind(cmd)
-	cmd.Flags().StringVar(&maxHourly, "max-hourly", "", "Accept a price up to this without asking, such as \"0.20 USD\"")
-	cmd.Flags().BoolVar(&unknown, "accept-unknown-price", false, "Accept without asking when the provider does not tell the price")
+	accept.bind(cmd)
 	return cmd
 }
 

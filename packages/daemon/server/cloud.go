@@ -200,6 +200,9 @@ func (d *Daemon) handleCloudRPC(ctx context.Context, client *wsClient, sm protoc
 	case protocol.MsgCloudDestroyReq:
 		var req protocol.CloudDestroyRequest
 		serve(protocol.MsgCloudDestroyResp, &req, func() (any, error) { return nil, d.cloud.Destroy(ctx, req) })
+	case protocol.MsgCloudImagesReq:
+		var req protocol.CloudImagesRequest
+		serve(protocol.MsgCloudImagesResp, &req, func() (any, error) { return d.cloud.Images(ctx, req) })
 	case protocol.MsgCloudActivityReq:
 		serve(protocol.MsgCloudActivityResp, nil, func() (any, error) { return d.cloudActivity(ctx) })
 	case protocol.MsgCloudSalvageReq:

@@ -233,6 +233,9 @@ func (a awsCloud) Create(ctx context.Context, r Request) error {
 	if awsZoneFull(err) {
 		return noCapacityError{err}
 	}
+	if awsCode(err) == "PendingVerification" {
+		return notVerifiedError{err}
+	}
 	if awsCode(err) == "UnauthorizedOperation" {
 		// Policies often allow some machine types only.
 		return typeRefusedError{err}

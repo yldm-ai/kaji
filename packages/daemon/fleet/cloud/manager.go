@@ -537,6 +537,11 @@ func (m *Manager) quote(ctx context.Context, pool protocol.CloudPool, req protoc
 			return protocol.CloudQuote{}, fmt.Errorf("Kaji knows no machine type of %s for %s work; name one with its type", e.title(), tier)
 		}
 	}
+	if req.Spec.BuildsImage {
+		if req.Spec, err = buildSpec(req.Spec, req.Setup); err != nil {
+			return protocol.CloudQuote{}, err
+		}
+	}
 	// The disk follows the machine, so that a standard one that stands in for a heavy one costs no more than usual.
 	made := protocol.TierOfCores(protocol.CloudTypeCores(cmp.Or(req.Spec.InstanceType, e.InstanceType)))
 	req.Spec.Tier = cmp.Or(req.Spec.Tier, made)
@@ -552,7 +557,7 @@ func (m *Manager) quote(ctx context.Context, pool protocol.CloudPool, req protoc
 	if spec.Name != "" && !validNodeName(spec.Name) {
 		return protocol.CloudQuote{}, errors.New("a node name has up to 60 letters, digits, spaces, dashes and underscores and starts with a letter or digit")
 	}
-	if req.Setup == "" && pool.SetupFile != "" {
+	if req.Setup == "" && pool.SetupFile != "" && !spec.BuildsImage {
 		b, err := os.ReadFile(pool.SetupFile)
 		if err != nil {
 			return protocol.CloudQuote{}, fmt.Errorf("cloud_pool.setup_file: %w", err)
@@ -574,18 +579,26 @@ func (m *Manager) quote(ctx context.Context, pool protocol.CloudPool, req protoc
 	if err != nil {
 		return protocol.CloudQuote{}, fmt.Errorf("%s: %w", e.title(), err)
 	}
-	chosen, err := e.image(ctx, p, c, offer, dir)
+	var chosen choice
+	if spec.BuildsImage {
+		_, err = builderAt(e, p)
+		chosen = choice{offer: offer, provision: spec.Image, note: "made on a machine that is destroyed afterwards"}
+	} else {
+		chosen, err = e.image(ctx, p, c, offer, dir)
+	}
 	if err != nil {
 		return protocol.CloudQuote{}, err
 	}
 	offer = chosen.offer
 	// Whoever wants plain Ubuntu gets it without agents, which would be all that a token is for.
 	quota := 0.0
-	if m.o.Tokens != nil && offer.Spec.Image != protocol.CloudStockImage {
+	if m.o.Tokens != nil && offer.Spec.Image != protocol.CloudStockImage && !spec.BuildsImage {
 		quota = c.EveryAPIQuota()
 	}
-	if err := m.o.Installable(offer.Arch); err != nil {
-		return protocol.CloudQuote{}, err
+	if !spec.BuildsImage {
+		if err := m.o.Installable(offer.Arch); err != nil {
+			return protocol.CloudQuote{}, err
+		}
 	}
 	account, pooled := pool.Account(e.Ref())
 	if listed, ok := pool.Types[offer.Spec.InstanceType]; ok && !offer.Price.Known && pooled && offer.Spec.Region == account.Region {
@@ -918,9 +931,9 @@ func (m *Manager) drive(n *node) {
 	for n.step.Err() == nil {
 		switch m.record(n).Node.Phase {
 		case protocol.CloudNodeCreating, protocol.CloudNodeBooting, protocol.CloudNodeInstalling:
-			if err := m.bringUp(n); err != nil && n.step.Err() == nil {
+			if err := m.bringUp(n); err != nil && !m.awaitVerification(n, err) && n.step.Err() == nil {
 				m.o.Logger.Warn("cloud node did not come up", "node", id, "error", err)
-				if m.record(n).Node.Pool {
+				if m.record(n).Node.Pool && !rec.Node.Spec.BuildsImage {
 					step := new(stepError)
 					// Such as a quota for cores. What fails on a machine that runs would fail on another one too.
 					noMachine := errors.As(err, &step) && step.step == stepCreate && onlyForTier(m.o.Pool(), rec.Node.Spec.AccountRef(), rec.Node.Spec.InstanceType, rec.Node.Spec.Tier)
@@ -1023,6 +1036,9 @@ func (m *Manager) bringUp(n *node) error {
 		if err := m.provision(ctx, n, target); err != nil {
 			return m.elsewhere(ctx, n, p, "install the tools", fmt.Errorf("the tools of the image %s could not be installed: %w", rec.Provision, err))
 		}
+	}
+	if rec.Node.Spec.BuildsImage {
+		return m.buildImage(ctx, n, p, target)
 	}
 	if m.lacksAndroid(n) {
 		m.detail(n, "Installing Tinydroid and adb")
@@ -1449,10 +1465,14 @@ func (m *Manager) provision(ctx context.Context, n *node, target sshtunnel.Targe
 	}
 	rec := m.record(n)
 	limit := max(toolsTimeout-time.Since(rec.ProvisionAt), toolsGrace)
-	err := m.install(ctx, target, limit, func(tool string) {
+	env, layers := ownHome, provisionLayers(rec.Provision)
+	if rec.Node.Spec.BuildsImage {
+		env, layers = "", imageLayers(rec.Provision, rec.Node.Arch)
+	}
+	err := m.installFor(ctx, target, env, limit, func(tool string) {
 		m.o.Logger.Info("cloud node installs", "node", rec.Node.ID, "tool", tool)
 		m.detail(n, doing+": "+tool)
-	}, provisionLayers(rec.Provision)...)
+	}, layers...)
 	if err != nil {
 		return err
 	}
@@ -1467,8 +1487,16 @@ const machineFault = 75
 // toolLine begins the lines in which provision.sh says what it does next.
 const toolLine = "provision: "
 
+// ownHome has provision.sh put what belongs to a user into the home folder of the account that runs it, which exists already.
+const ownHome = `KAJI_SEED="$HOME"`
+
 // install puts the tools of image layers on a node within limit, and gives up one that prints nothing for toolsSilence. say hears of each tool; it may be nil.
 func (m *Manager) install(ctx context.Context, target sshtunnel.Target, limit time.Duration, say func(tool string), layers ...string) error {
+	return m.installFor(ctx, target, ownHome, limit, say, layers...)
+}
+
+// installFor is install with the variables of provision.sh in env.
+func (m *Manager) installFor(ctx context.Context, target sshtunnel.Target, env string, limit time.Duration, say func(tool string), layers ...string) error {
 	run, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var silent atomic.Bool
@@ -1492,8 +1520,8 @@ func (m *Manager) install(ctx context.Context, target sshtunnel.Target, limit ti
 			say(tool)
 		}
 	}
-	// The account exists already, so what belongs to a user goes into its home folder. A run whose connection was lost may go on until it prints something, and the lock keeps the next one from working beside it. curl and apt write to stderr why they wait.
-	script := "exec 2>&1\n" + fileScript(provisionScript, `sudo flock /run/kaji-provision.lock env KAJI_SEED="$HOME" bash "$f" install `+strings.Join(layers, " "))
+	// A run whose connection was lost may go on until it prints something, and the lock keeps the next one from working beside it. curl and apt write to stderr why they wait.
+	script := "exec 2>&1\n" + fileScript(provisionScript, `sudo flock /run/kaji-provision.lock env `+env+` bash "$f" install `+strings.Join(layers, " "))
 	exec := m.o.RunLines
 	if exec == nil {
 		exec = func(ctx context.Context, t sshtunnel.Target, script string, _ func(string)) (string, error) {
