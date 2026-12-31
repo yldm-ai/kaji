@@ -395,7 +395,11 @@ func (s *Sender) Emit(ev protocol.HookEvent) {
 	ev.Severity, ev.Summary, ev.Sequence = ev.Level(), ev.Describe(), 0
 	s.queue = append(s.queue, ev)
 	if len(s.queue) > s.size+1 {
-		s.sweepLocked(time.Now(), true)
+		// Without the events that are too old there may be room, and the others still arrive by themselves.
+		s.sweepLocked(time.Now(), false)
+		if len(s.queue) > s.size+1 {
+			s.sweepLocked(time.Now(), true)
+		}
 	}
 	if s.onDisk {
 		s.saveLocked()

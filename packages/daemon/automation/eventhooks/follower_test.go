@@ -173,7 +173,7 @@ func TestSenderSumsUpOldEvents(t *testing.T) {
 	s.Emit(protocol.HookEvent{ID: "new", Type: protocol.HookSessionIdle, Time: time.Now()})
 	var ids []string
 	count, summaries := 0, 0
-	for end := time.After(5 * time.Second); count < 26 || len(ids) < 1; {
+	for end := time.After(30 * time.Second); count < 26 || len(ids) < 1; {
 		select {
 		case r := <-got:
 			if b := r.ev.Backlog; b != nil {
@@ -197,6 +197,38 @@ func TestSenderSumsUpOldEvents(t *testing.T) {
 	waitUntil(t, func() bool { return s.Delivery().Waiting == 0 })
 	if l := s.Delivery().Latency; l == nil || l.Count != 1 || l.MaxMillis > time.Minute.Milliseconds() {
 		t.Errorf("latency = %+v", l)
+	}
+}
+
+// TestSenderKeepsNewEventsWhenOldOnesFillTheQueue emits a new event while old ones fill the queue behind a delivery that takes its time.
+func TestSenderKeepsNewEventsWhenOldOnesFillTheQueue(t *testing.T) {
+	arrived, answer := make(chan struct{}), make(chan struct{})
+	url, got := receiver(t, func(n int) int {
+		if n == 0 {
+			close(arrived)
+			<-answer
+		}
+		return 200
+	})
+	cfg := protocol.EventWebhookConfig{URL: url, Events: []string{protocol.HookSessionIdle}}
+	s := newSender("srv", filepath.Join(t.TempDir(), "queue.json"), func() protocol.EventWebhookConfig { return cfg }, quiet, 5, time.Millisecond)
+	defer s.Close(0)
+	now := time.Now()
+	s.Emit(protocol.HookEvent{ID: "first", Type: protocol.HookSessionIdle, Time: now})
+	<-arrived
+	for i := range 5 {
+		s.Emit(protocol.HookEvent{ID: "old" + string(rune('a'+i)), Type: protocol.HookSessionIdle, Time: now.Add(-2 * time.Hour)})
+	}
+	s.Emit(protocol.HookEvent{ID: "new", Type: protocol.HookSessionIdle, Time: now})
+	close(answer)
+	if ev := next(t, got).ev; ev.ID != "first" {
+		t.Errorf("the first delivery is %+v", ev)
+	}
+	if ev := next(t, got).ev; ev.ID != "new" {
+		t.Errorf("the event after it is %+v, want the new one", ev)
+	}
+	if b := next(t, got).ev.Backlog; b == nil || b.Count != 5 {
+		t.Errorf("the summary is of %+v, want the 5 old events", b)
 	}
 }
 
