@@ -198,6 +198,13 @@ func ShipTargetNow(cx *core.Scope, app *state.AppState) ShipTarget {
 	return in
 }
 
+// committing is the delivery that commits first, for the answer about files that look like secrets.
+func committing(push, openPR bool, sessionID string) func(protocol.SecretFiles) state.ShipOp {
+	return func(secrets protocol.SecretFiles) state.ShipOp {
+		return shipDeliverOp(true, push, openPR, sessionID, secrets)
+	}
+}
+
 // RunShipStep runs a step in a checkout: git steps through app.Ship.RunIn, which shows their progress and result on the button, and the others by opening where the user acts.
 func RunShipStep(cx *core.Scope, app *state.AppState, in ShipTarget, step state.ShipStep, method string) {
 	st := in.st
@@ -231,19 +238,19 @@ func RunShipStep(cx *core.Scope, app *state.AppState, in ShipTarget, step state.
 	case state.ShipReview:
 		app.DiffReview.OpenTurn("")
 	case state.ShipCommitPushPR:
-		app.Ship.RunIn(in.ws, step.Kind, ShipTimeout, shipDeliverOp(true, true, true, app.SelectedSessionID.GetUntracked()))
+		app.Ship.RunCommitIn(in.ws, step.Kind, ShipTimeout, committing(true, true, app.SelectedSessionID.GetUntracked()))
 	case state.ShipCommitPush:
-		app.Ship.RunIn(in.ws, step.Kind, ShipTimeout, shipDeliverOp(true, true, false, ""))
+		app.Ship.RunCommitIn(in.ws, step.Kind, ShipTimeout, committing(true, false, ""))
 	case state.ShipCommit:
-		app.Ship.RunIn(in.ws, step.Kind, ShipTimeout, shipDeliverOp(true, false, false, ""))
+		app.Ship.RunCommitIn(in.ws, step.Kind, ShipTimeout, committing(false, false, ""))
 	case state.ShipCommitDialog:
 		app.Ship.CommitOpen.Set(true)
 	case state.ShipPush, state.ShipPublish:
-		app.Ship.RunIn(in.ws, step.Kind, ShipTimeout, shipDeliverOp(false, true, false, ""))
+		app.Ship.RunIn(in.ws, step.Kind, ShipTimeout, shipDeliverOp(false, true, false, "", ""))
 	case state.ShipPushPR:
-		app.Ship.RunIn(in.ws, step.Kind, ShipTimeout, shipDeliverOp(false, true, true, app.SelectedSessionID.GetUntracked()))
+		app.Ship.RunIn(in.ws, step.Kind, ShipTimeout, shipDeliverOp(false, true, true, app.SelectedSessionID.GetUntracked(), ""))
 	case state.ShipCreatePR:
-		app.Ship.RunIn(in.ws, step.Kind, ShipTimeout, shipDeliverOp(false, false, true, app.SelectedSessionID.GetUntracked()))
+		app.Ship.RunIn(in.ws, step.Kind, ShipTimeout, shipDeliverOp(false, false, true, app.SelectedSessionID.GetUntracked(), ""))
 	case state.ShipCreatePRForm:
 		app.ShowPane(state.PaneGit)
 		app.Ship.PRFormOpen.Set(true)

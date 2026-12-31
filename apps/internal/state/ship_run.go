@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
@@ -73,7 +74,15 @@ type ShipState struct {
 	RenameOpen *core.Signal[bool]
 	// PressPrimary is raised by ship.primary; the header's primary action presses its button, confirmation included, and lowers it.
 	PressPrimary *core.Signal[bool]
-	seq          int
+	// Secrets is the question about files that look like secrets, which stopped a commit of every change. nil when there is none.
+	Secrets *core.Signal[*SecretFilesAsked]
+	seq     int
+}
+
+// SecretFilesAsked asks whether Files belong into the commit of every change that they stopped. Answer closes the question and commits again.
+type SecretFilesAsked struct {
+	Files  []string
+	Answer func(protocol.SecretFiles)
 }
 
 // ShipReviewedTurn is the latest turn of a session the Review pane has shown, and when, for pruning the oldest.
@@ -91,12 +100,14 @@ func newShipState(cx *core.Scope, s *AppState) *ShipState {
 		PRFormOpen:   core.NewSignal(cx, false),
 		RenameOpen:   core.NewSignal(cx, false),
 		PressPrimary: core.NewSignal(cx, false),
+		Secrets:      core.NewSignalFunc[*SecretFilesAsked](cx, nil, nil),
 	}
 	// The forms belong to the checkout they opened in.
 	cx.Effect(func() {
 		s.CheckoutID()
 		cx.Untrack(func() {
 			sh.CommitOpen.Set(false)
+			sh.Secrets.Set(nil)
 			sh.PRFormOpen.Set(false)
 			sh.RenameOpen.Set(false)
 		})
@@ -253,6 +264,21 @@ func (sh *ShipState) Run(kind ShipStepKind, timeout time.Duration, op ShipOp) {
 
 // RunIn runs op off the UI thread for w, the GitWorkspace the user started it in, whatever is selected by now. One run per checkout goes at a time. The run shows on the button: its stage while it runs, then its result, or the readable failure with the full output. A failed commit, rejected push or conflict also goes to the recovery card.
 func (sh *ShipState) RunIn(w protocol.Workspace, kind ShipStepKind, timeout time.Duration, op ShipOp) {
+	sh.runIn(w, kind, timeout, op, nil)
+}
+
+// RunCommitIn is RunIn for a step that commits. When untracked files it would commit look like secrets, nothing is committed and Secrets asks, whose answer runs op again. In a checkout that is not on the screen any more it fails instead, and says why.
+func (sh *ShipState) RunCommitIn(w protocol.Workspace, kind ShipStepKind, timeout time.Duration, op func(protocol.SecretFiles) ShipOp) {
+	sh.runIn(w, kind, timeout, op(protocol.SecretFilesRefuse), func(files []string) {
+		sh.Secrets.Set(&SecretFilesAsked{Files: files, Answer: func(how protocol.SecretFiles) {
+			sh.Secrets.Set(nil)
+			sh.RunIn(w, kind, timeout, op(how))
+		}})
+	})
+}
+
+// runIn is RunIn. ask, when given, takes the files that look like secrets instead of a failure.
+func (sh *ShipState) runIn(w protocol.Workspace, kind ShipStepKind, timeout time.Duration, op ShipOp, ask func(files []string)) {
 	cl := sh.app.askedClient()
 	id := sh.app.checkoutIDOf(w)
 	if cl == nil || sh.runs.GetUntracked()[id].Phase == ShipRunning {
@@ -276,6 +302,12 @@ func (sh *ShipState) RunIn(w protocol.Workspace, kind ShipStepKind, timeout time
 		res, err := op(ctx, cl, w, stage)
 		sh.app.Scope.Post(func() {
 			done()
+			var ce *protocol.CheckoutError
+			if ask != nil && errors.As(err, &ce) && ce.Code == protocol.CheckoutErrSecretFiles && sh.app.CheckoutID() == id {
+				sh.setRun(id, ShipRun{})
+				ask(ce.SecretFiles)
+				return
+			}
 			r := ShipRun{Kind: kind, Phase: ShipDone, Stage: res.Stage, Result: res, seq: seq}
 			if err != nil {
 				r.Phase, r.Err, r.Output = ShipFailed, err, shipOutput(err)
@@ -320,9 +352,10 @@ func shipOutput(err error) string {
 	return err.Error()
 }
 
-// CommitSelection is what a commit takes: every change, or the listed paths, with Exclude unstaged first.
+// CommitSelection is what a commit takes: every change, or the listed paths, with Exclude unstaged first. It fails with untracked files among them that look like secrets, unless Secrets says what happens to them.
 type CommitSelection struct {
 	All     bool
+	Secrets protocol.SecretFiles
 	Paths   []string
 	Exclude []string
 }
@@ -334,13 +367,10 @@ func StageSelection(ctx context.Context, cl *client.Client, cwd string, sel Comm
 			return err
 		}
 	}
-	switch {
-	case sel.All:
-		return cl.StageFiles(ctx, cwd, nil)
-	case len(sel.Paths) > 0:
-		return cl.StageFiles(ctx, cwd, sel.Paths)
+	if !sel.All && len(sel.Paths) == 0 {
+		return nil
 	}
-	return nil
+	return cl.StageAsking(ctx, cwd, sel.Paths, cmp.Or(sel.Secrets, protocol.SecretFilesRefuse))
 }
 
 // CommitChanges stages sel and commits it; a blank message asks the daemon to generate one from the staged changes.

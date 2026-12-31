@@ -4609,6 +4609,12 @@ shipAmendUnfinished:
   message: An operation is unfinished
 shipCommitFileToggle:
   message: "Include {path}"
+shipSecretsTitle:
+  message: These files look like secrets
+shipSecretsLeaveOut:
+  message: Leave out
+shipSecretsInclude:
+  message: Commit them too
 gitRestack:
   message: Restack commits
 gitRestackSent:

@@ -246,8 +246,8 @@ func shipMergePR(ctx context.Context, cl *client.Client, ws protocol.Workspace, 
 	return cl.MergePRWithMethod(ctx, ws.Cwd, number, method)
 }
 
-// shipDeliverOp commits, pushes and opens a change request, each step when asked: the commit takes the staged changes when any are staged, else every change, with a generated message. The session with that ID follows the change request.
-func shipDeliverOp(commit, push, openPR bool, sessionID string) state.ShipOp {
+// shipDeliverOp commits, pushes and opens a change request, each step when asked: the commit takes the staged changes when any are staged, else every change, with a generated message, and secrets says what happens to untracked files among them that look like secrets. The session with that ID follows the change request.
+func shipDeliverOp(commit, push, openPR bool, sessionID string, secrets protocol.SecretFiles) state.ShipOp {
 	return func(ctx context.Context, cl *client.Client, ws protocol.Workspace, stage func(state.ShipStage)) (state.ShipResult, error) {
 		var res state.ShipResult
 		if commit {
@@ -257,7 +257,7 @@ func shipDeliverOp(commit, push, openPR bool, sessionID string) state.ShipOp {
 			if err != nil {
 				return res, err
 			}
-			if err := state.CommitChanges(ctx, cl, ws.Cwd, state.CommitSelection{All: st.StagedCount == 0}, ""); err != nil {
+			if err := state.CommitChanges(ctx, cl, ws.Cwd, state.CommitSelection{All: st.StagedCount == 0, Secrets: secrets}, ""); err != nil {
 				return res, err
 			}
 		}

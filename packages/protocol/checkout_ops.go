@@ -98,6 +98,8 @@ type CheckoutError struct {
 	Code          CheckoutErrorCode `json:"code"`
 	Message       string            `json:"message"`
 	ConflictFiles []string          `json:"conflictFiles,omitempty"`
+	// SecretFiles are the files a SECRET_FILES is about, named from the root of the checkout.
+	SecretFiles []string `json:"secretFiles,omitempty"`
 	// Operation is the merge, rebase or cherry-pick a MERGE_CONFLICT came from.
 	Operation GitOperation `json:"operation,omitempty"`
 	// Branch is the branch a COMMIT_SHARED is about.

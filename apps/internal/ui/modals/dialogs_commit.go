@@ -2,6 +2,9 @@ package modals
 
 import (
 	"context"
+	"errors"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -45,6 +48,8 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 		excluded                map[string]bool
 		amend                   bool
 	}
+	// wanted are the files the user has ticked by hand.
+	wanted := map[string]bool{}
 	setAmend := func(on bool) {
 		amend.Set(on)
 		commit, written := last.GetUntracked(), strings.TrimSpace(message.GetUntracked())
@@ -71,6 +76,7 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 			generating.Set(false)
 			last.Set(nil)
 			amend.Set(false)
+			clear(wanted)
 			cl := app.Client()
 			ws := app.GitWorkspace()
 			if cl == nil || ws == nil {
@@ -152,6 +158,7 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return chosen() > 0
 	}
 	include := func(path string, on bool) {
+		wanted[path] = on
 		excluded.Update(func(m map[string]bool) map[string]bool {
 			out := make(map[string]bool, len(m)+1)
 			for k, v := range m {
@@ -165,12 +172,14 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 			return out
 		})
 	}
-	generate := func() {
+	var generateWith func(protocol.SecretFiles)
+	generateWith = func(secrets protocol.SecretFiles) {
 		cl := app.AskedClient()
 		if cl == nil || at.Cwd == "" {
 			return
 		}
 		cwd, sel, now, before := at.Cwd, selection(), visit, message.GetUntracked()
+		sel.Secrets = secrets
 		generating.Set(true)
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), commitRequestTimeout)
@@ -185,6 +194,26 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 					return
 				}
 				generating.Set(false)
+				var ce *protocol.CheckoutError
+				if errors.As(err, &ce) && ce.Code == protocol.CheckoutErrSecretFiles {
+					// The model would read them, so those that were ticked from the start are taken out of the choice, where the user sees it.
+					ticked := slices.DeleteFunc(slices.Clone(ce.SecretFiles), func(path string) bool { return wanted[path] })
+					if len(ticked) == 0 {
+						generateWith(protocol.SecretFilesInclude)
+						return
+					}
+					excluded.Update(func(m map[string]bool) map[string]bool {
+						out := maps.Clone(m)
+						for _, path := range ticked {
+							out[path] = true
+						}
+						return out
+					})
+					if core.Untracked(cx, chosen) > 0 {
+						generateWith("")
+					}
+					return
+				}
 				if err != nil {
 					app.NotifyError(err.Error())
 					return
@@ -196,6 +225,7 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 			})
 		}()
 	}
+	generate := func() { generateWith("") }
 	commit := func() {
 		if !core.Untracked(cx, ready) {
 			return
@@ -213,27 +243,31 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 			kind = state.ShipCommitPush
 		}
 		open.Set(false)
-		app.Ship.RunIn(at, kind, commitRequestTimeout, func(ctx context.Context, cl *client.Client, ws protocol.Workspace, stage func(state.ShipStage)) (state.ShipResult, error) {
-			stage(state.ShipStageCommit)
-			var err error
-			if hash != "" {
-				err = state.AmendChanges(ctx, cl, ws.Cwd, sel, hash, msg)
-			} else {
-				err = state.CommitChanges(ctx, cl, ws.Cwd, sel, msg)
-			}
-			app.Scope.Post(func() {
-				if err != nil {
-					refused.workspace, refused.cwd, refused.message, refused.excluded, refused.amend = ws.ID, ws.Cwd, msg, left, hash != ""
-				} else if refused.workspace == ws.ID && refused.cwd == ws.Cwd {
-					refused.workspace = ""
+		app.Ship.RunCommitIn(at, kind, commitRequestTimeout, func(secrets protocol.SecretFiles) state.ShipOp {
+			sel := sel
+			sel.Secrets = secrets
+			return func(ctx context.Context, cl *client.Client, ws protocol.Workspace, stage func(state.ShipStage)) (state.ShipResult, error) {
+				stage(state.ShipStageCommit)
+				var err error
+				if hash != "" {
+					err = state.AmendChanges(ctx, cl, ws.Cwd, sel, hash, msg)
+				} else {
+					err = state.CommitChanges(ctx, cl, ws.Cwd, sel, msg)
 				}
-			})
-			if err != nil || !push {
-				return state.ShipResult{Stage: state.ShipStageCommit, CommitMessage: msg, Amended: hash != ""}, err
+				app.Scope.Post(func() {
+					if err != nil {
+						refused.workspace, refused.cwd, refused.message, refused.excluded, refused.amend = ws.ID, ws.Cwd, msg, left, hash != ""
+					} else if refused.workspace == ws.ID && refused.cwd == ws.Cwd {
+						refused.workspace = ""
+					}
+				})
+				if err != nil || !push {
+					return state.ShipResult{Stage: state.ShipStageCommit, CommitMessage: msg, Amended: hash != ""}, err
+				}
+				stage(state.ShipStagePush)
+				n, err := workspace.ShipPush(ctx, cl, ws)
+				return state.ShipResult{Stage: state.ShipStagePush, Pushed: n}, err
 			}
-			stage(state.ShipStagePush)
-			n, err := workspace.ShipPush(ctx, cl, ws)
-			return state.ShipResult{Stage: state.ShipStagePush, Pushed: n}, err
 		})
 	}
 

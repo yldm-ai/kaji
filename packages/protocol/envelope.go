@@ -291,6 +291,8 @@ type ServerFeatures struct {
 	ModelHeaders bool `json:"modelHeaders,omitempty"`
 	// ProviderFallback advertises DaemonConfig.ProviderFallback automatic provider rotation.
 	ProviderFallback bool `json:"providerFallback,omitempty"`
+	// SecretFiles means that staging every change knows CheckoutStageRequest.SecretFiles.
+	SecretFiles bool `json:"secretFiles,omitempty"`
 	// HandOrder advertises prompt.order.request and bot.order.request.
 	HandOrder bool `json:"handOrder,omitempty"`
 	// ProviderOAuth advertises the provider_auth.* browser OAuth, daemon token storage, and Cloudflare proxy RPCs.
