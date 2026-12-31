@@ -847,6 +847,15 @@ func newBotSuggestionCmd() *cobra.Command {
 	return cmd
 }
 
+var (
+	// botItemStatuses are what the lists of the apps group work items by; an item with another one shows up in none of them.
+	botItemStatuses   = []protocol.BotItemStatus{protocol.BotItemNeedsYou, protocol.BotItemInProgress, protocol.BotItemWaiting, protocol.BotItemPlanned, protocol.BotItemClosed}
+	botConnectorKinds = []protocol.BotConnectorKind{
+		protocol.BotConnectorSlack, protocol.BotConnectorGitHub, protocol.BotConnectorLinear, protocol.BotConnectorGoogle, protocol.BotConnectorWebhook, protocol.BotConnectorMCP,
+		protocol.BotConnectorTelegram, protocol.BotConnectorDiscord, protocol.BotConnectorFeishu, protocol.BotConnectorLark, protocol.BotConnectorDingTalk, protocol.BotConnectorPlugin,
+	}
+)
+
 func newBotItemCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "item", Aliases: []string{"items"}, Short: "Manage tracked bot work items (Needs You, In Progress, Waiting, Planned, Closed)"}
 
@@ -862,11 +871,15 @@ func newBotItemCmd() *cobra.Command {
 			if len(args) == 1 {
 				targetBot = args[0]
 			}
+			only := protocol.BotItemStatus(strings.TrimSpace(status))
+			if err := cmdutil.CheckChoice("--status", only, botItemStatuses); only != "" && err != nil {
+				return err
+			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				list, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{
 					BotID:         targetBot,
 					GroupID:       strings.TrimSpace(groupID),
-					Status:        protocol.BotItemStatus(strings.TrimSpace(status)),
+					Status:        only,
 					IncludeClosed: includeClosed,
 				})
 				if err != nil {
@@ -899,12 +912,16 @@ func newBotItemCmd() *cobra.Command {
 		Short: "Create a work item on a bot",
 		Args:  cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			status := protocol.BotItemStatus(strings.TrimSpace(createStatus))
+			if err := cmdutil.CheckChoice("--status", status, botItemStatuses); status != "" && err != nil {
+				return err
+			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				item, err := cl.UpsertBotItem(ctx, protocol.BotItem{
 					BotID:            args[0],
 					Title:            strings.Join(args[1:], " "),
 					Summary:          strings.TrimSpace(createSummary),
-					Status:           protocol.BotItemStatus(strings.TrimSpace(createStatus)),
+					Status:           status,
 					WaitReason:       strings.TrimSpace(createWait),
 					SuggestedReplies: suggestedReplies,
 				})
@@ -1298,10 +1315,14 @@ func newBotAccessCmd() *cobra.Command {
 		Short: "Allow an external requester to ask a bot",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			from := protocol.BotConnectorKind(strings.ToLower(strings.TrimSpace(source)))
+			if err := cmdutil.CheckChoice("--source", from, botConnectorKinds); err != nil {
+				return err
+			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				rule, err := cl.AddBotAccessRule(ctx, protocol.BotAccessRule{
 					BotID:       args[0],
-					Source:      protocol.BotConnectorKind(strings.TrimSpace(source)),
+					Source:      from,
 					Principal:   args[1],
 					DisplayName: strings.TrimSpace(displayName),
 					MayDecide:   mayDecide,
@@ -1446,6 +1467,9 @@ func newBotConnectorCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			kind := protocol.BotConnectorKind(strings.ToLower(strings.TrimSpace(args[1])))
+			if err := cmdutil.CheckChoice("the kind", kind, botConnectorKinds); err != nil {
+				return err
+			}
 			token := ""
 			switch {
 			case kind == protocol.BotConnectorPlugin:
