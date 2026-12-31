@@ -947,6 +947,10 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 			GoOn:             req.GoOn,
 			Automation:       automation,
 		}
+		if answersNeeds(src, req.Text) {
+			// The answer is given, also when the running turn takes long to end and the session reads it only then.
+			la.snap.Progress = la.snap.Progress.Answered()
+		}
 		if isCompactionSource(src) {
 			// A compaction runs right after the running turn, ahead of queued prompts, and once however often it is asked for; one already running answers the request.
 			if !strings.HasPrefix(la.snap.ActiveTurnID, compactTurnPrefix) && (len(la.snap.QueuedMessages) == 0 || !isCompactionSource(la.snap.QueuedMessages[0].Source)) {
@@ -1652,7 +1656,7 @@ func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, sink *ma
 	case <-ctx.Done():
 		// The request of a closing daemon stays with the session, so the next one knows when it was made.
 		if !m.closing.Load() {
-			m.clearPendingQuestion(la, req.ID)
+			m.clearPendingQuestion(la, req.ID, false)
 		}
 		row.left()
 		return protocol.QuestionAnswerRequest{}, ctx.Err()
@@ -1662,7 +1666,8 @@ func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, sink *ma
 	}
 }
 
-func (m *Manager) clearPendingQuestion(la *liveSession, qID string) {
+// clearPendingQuestion takes the question qID back. With answered somebody answered it, and with it what the session said it needs to be told or allowed.
+func (m *Manager) clearPendingQuestion(la *liveSession, qID string, answered bool) {
 	la.mu.Lock()
 	delete(la.questionWaiters, qID)
 	// Snapshots handed out earlier share the slice.
@@ -1673,6 +1678,9 @@ func (m *Manager) clearPendingQuestion(la *liveSession, qID string) {
 		return
 	}
 	la.snap.PendingQuestions = next
+	if answered {
+		la.snap.Progress = la.snap.Progress.Answered(protocol.NeedInput, protocol.NeedApproval, protocol.NeedDecision)
+	}
 	if len(next) == 0 && len(la.snap.PendingPermissions) == 0 {
 		la.snap.AttentionRequired = false
 		la.snap.AttentionReason = ""
@@ -1713,7 +1721,7 @@ func (m *Manager) ResolveQuestion(req protocol.QuestionAnswerRequest) error {
 	if !first {
 		return fmt.Errorf("question %q not pending", req.QuestionID)
 	}
-	m.clearPendingQuestion(la, req.QuestionID)
+	m.clearPendingQuestion(la, req.QuestionID, true)
 	m.broadcastStream(protocol.SessionStreamEvent{
 		Type:      protocol.StreamQuestionResolved,
 		SessionID: req.SessionID,
@@ -1837,7 +1845,7 @@ func (m *Manager) askPermission(ctx context.Context, la *liveSession, req protoc
 	case <-ctx.Done():
 		// See requestQuestion.
 		if !m.closing.Load() {
-			m.clearPendingPermission(la, req.ID, "canceled")
+			m.clearPendingPermission(la, req.ID, false)
 		}
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, ctx.Err()
 	case resp := <-ch:
@@ -1845,7 +1853,8 @@ func (m *Manager) askPermission(ctx context.Context, la *liveSession, req protoc
 	}
 }
 
-func (m *Manager) clearPendingPermission(la *liveSession, permID, decision string) {
+// clearPendingPermission takes the request permID back. With answered somebody decided on it, and with it on the approval that the session said it needs.
+func (m *Manager) clearPendingPermission(la *liveSession, permID string, answered bool) {
 	la.mu.Lock()
 	delete(la.permWaiters, permID)
 	// Snapshots handed out earlier share the slice.
@@ -1856,6 +1865,9 @@ func (m *Manager) clearPendingPermission(la *liveSession, permID, decision strin
 		return
 	}
 	la.snap.PendingPermissions = next
+	if answered {
+		la.snap.Progress = la.snap.Progress.Answered(protocol.NeedApproval)
+	}
 	if len(next) == 0 && len(la.snap.PendingQuestions) == 0 {
 		la.snap.AttentionRequired = false
 		la.snap.AttentionReason = ""
@@ -1884,7 +1896,7 @@ func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) erro
 	if !waits.open() {
 		return fmt.Errorf("permission %q not pending", req.PermissionID)
 	}
-	m.clearPendingPermission(la, req.PermissionID, string(req.Decision))
+	m.clearPendingPermission(la, req.PermissionID, true)
 	m.broadcastStream(protocol.SessionStreamEvent{
 		Type:      protocol.StreamPermissionResolved,
 		SessionID: req.SessionID,

@@ -290,8 +290,8 @@ func TestAnsweringAPromptLeavesEarlierSnapshotsAlone(t *testing.T) {
 	la.snap.PendingQuestions = []protocol.SessionQuestionRequest{{ID: "qst-1"}, {ID: "qst-2"}}
 	la.mu.Unlock()
 	before, _ := mgr.Get(ag.ID)
-	mgr.clearPendingPermission(la, "perm-1", "allow")
-	mgr.clearPendingQuestion(la, "qst-1")
+	mgr.clearPendingPermission(la, "perm-1", true)
+	mgr.clearPendingQuestion(la, "qst-1", true)
 	if p, q := before.PendingPermissions, before.PendingQuestions; p[0].ID != "perm-1" || p[1].ID != "perm-2" || q[0].ID != "qst-1" || q[1].ID != "qst-2" {
 		t.Fatalf("earlier snapshot now holds %+v and %+v", p, q)
 	}
@@ -341,8 +341,8 @@ func TestPromptTakenBackLateKeepsTheAttentionOfTheTurn(t *testing.T) {
 	la.mu.Lock()
 	la.snap.AttentionRequired, la.snap.AttentionReason = true, protocol.AttentionError
 	la.mu.Unlock()
-	mgr.clearPendingPermission(la, "perm-1", "canceled")
-	mgr.clearPendingQuestion(la, "qst-1")
+	mgr.clearPendingPermission(la, "perm-1", false)
+	mgr.clearPendingQuestion(la, "qst-1", false)
 	if now, _ := mgr.Get(ag.ID); !now.AttentionRequired || now.AttentionReason != protocol.AttentionError {
 		t.Fatalf("attention = %v %q", now.AttentionRequired, now.AttentionReason)
 	}

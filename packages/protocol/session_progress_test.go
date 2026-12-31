@@ -68,6 +68,27 @@ func TestSessionProgressApply(t *testing.T) {
 	}
 }
 
+func TestSessionProgressAnswered(t *testing.T) {
+	now := time.Now().UTC()
+	p := applied(t, nil, SessionProgressReport{Phase: PhaseBlocked, Activity: "No key", Needs: []SessionNeed{{Kind: NeedApproval, Text: "push"}, {Kind: NeedCredentials, Text: "a key"}}}, now)
+	if got := p.Answered(NeedApproval); got.Phase != PhaseBlocked || len(got.Needs) != 1 || got.Needs[0].Kind != NeedCredentials || len(p.Needs) != 2 {
+		t.Errorf("one of two answered = %+v, before %+v", got, p)
+	}
+	if got := p.Answered(NeedInput); got != p {
+		t.Errorf("another kind answered = %+v", got)
+	}
+	if got := p.Answered(); got != nil {
+		t.Errorf("all answered = %+v", got)
+	}
+	works := applied(t, nil, SessionProgressReport{Phase: PhaseTesting, Activity: "Compiling", Needs: []SessionNeed{{Kind: NeedApproval, Text: "push"}}}, now)
+	if got := works.Answered(NeedApproval); got.Phase != PhaseTesting || got.Activity != "Compiling" || got.Needs != nil {
+		t.Errorf("answered while it works = %+v", got)
+	}
+	if got := (*SessionProgress)(nil).Answered(); got != nil {
+		t.Errorf("nothing answered = %+v", got)
+	}
+}
+
 func TestSessionProgressResumed(t *testing.T) {
 	now := time.Now().UTC()
 	blocked := applied(t, nil, SessionProgressReport{Phase: PhaseBlocked, Activity: "No key", Step: 1, Steps: 3, Needs: []SessionNeed{{Kind: NeedCredentials, Text: "a key"}}}, now)

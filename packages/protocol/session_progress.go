@@ -248,6 +248,29 @@ func (p *SessionProgress) Asked(ask string, routine bool, now time.Time) *Sessio
 	return &next
 }
 
+// Answered returns p after somebody answered what the session needs of the given kinds, or all of it when none is given, while its turn goes on. A session that needs nothing more is no longer blocked.
+func (p *SessionProgress) Answered(kinds ...string) *SessionProgress {
+	if p.NeedsSince() == nil {
+		return p
+	}
+	left := slices.DeleteFunc(slices.Clone(p.Needs), func(n SessionNeed) bool { return len(kinds) == 0 || slices.Contains(kinds, n.Kind) })
+	if len(left) == len(p.Needs) {
+		return p
+	}
+	next := *p
+	next.Needs = left
+	if len(left) == 0 {
+		next.Needs, next.Recheck = nil, nil
+		if next.Phase == PhaseBlocked {
+			next.Phase, next.Activity = "", ""
+		}
+	}
+	if next.isEmpty() {
+		return nil
+	}
+	return &next
+}
+
 // Resumed returns p after a message started or reached a turn: what the session waited for has happened, and one that was done has new work. With answered the message is from a person or another session, which also answers what the session needed.
 func (p *SessionProgress) Resumed(answered bool) *SessionProgress {
 	if p == nil {

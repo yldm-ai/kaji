@@ -76,14 +76,8 @@ func (m *Manager) noteTodos(la *liveSession, turnID string, todos []protocol.Tod
 
 // resumeProgressLocked brings the progress in line with a message that starts or reaches a turn. The caller holds la.mu and saves the session. A turn that only goes on with the same work, such as a goal's, changes nothing.
 func (la *liveSession) resumeProgressLocked(src *protocol.SessionMessageSource, text string) {
-	answered := false
-	if src == nil {
-		// The digests of a watched pull request look like a user's message.
-		answered = !prwatch.IsDigest(text)
-	} else {
+	if src != nil {
 		switch src.Kind {
-		case protocol.SessionMessageKindMessage, protocol.SessionMessageKindReply, protocol.SessionMessageKindPolicy:
-			answered = true
 		case protocol.SessionMessageKindGoal, protocol.SessionMessageKindUsageResume, protocol.SessionMessageKindModelBackup, protocol.SessionMessageKindCompactRetry, protocol.SessionMessageKindCompaction:
 			return
 		case protocol.SessionMessageKindRecheck:
@@ -91,7 +85,20 @@ func (la *liveSession) resumeProgressLocked(src *protocol.SessionMessageSource, 
 			return
 		}
 	}
-	la.snap.Progress = la.snap.Progress.Resumed(answered)
+	la.snap.Progress = la.snap.Progress.Resumed(answersNeeds(src, text))
+}
+
+// answersNeeds reports whether a message is from a person or another session, which answers what the session said it needs.
+func answersNeeds(src *protocol.SessionMessageSource, text string) bool {
+	if src == nil {
+		// The digests of a watched pull request look like a user's message.
+		return !prwatch.IsDigest(text)
+	}
+	switch src.Kind {
+	case protocol.SessionMessageKindMessage, protocol.SessionMessageKindReply, protocol.SessionMessageKindPolicy:
+		return true
+	}
+	return false
 }
 
 var errNothingRoutine = errors.New("the session does not wait for a routine answer only")
