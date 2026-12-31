@@ -367,12 +367,18 @@ func RemoteDesktopSettingsSwitch(t *testing.T) {
 
 	// While it is off, nobody knows whether a Linux host can run Tinydroid.
 	ui.Settle()
-	ui.Post(func() {
-		// What this computer said of its own simulators goes with it, as when another one is chosen.
-		app.RemoteDesktop.Simulators.List.Set(nil)
-		app.RemoteDesktop.Status.Set(&protocol.RemoteDesktopStatus{Supported: true, OS: "linux"})
+	ui.WaitUntil(5*time.Second, func() bool {
+		if ui.Exists("text:Linux x86-64 only") {
+			return true
+		}
+		// The switch had the app ask this computer again, whose answer may still take the place of this one.
+		ui.Post(func() {
+			// What this computer said of its own simulators goes with it, as when another one is chosen.
+			app.RemoteDesktop.Simulators.List.Set(nil)
+			app.RemoteDesktop.Status.Set(&protocol.RemoteDesktopStatus{Supported: true, OS: "linux"})
+		})
+		return false
 	})
-	ui.WaitFor("text:Linux x86-64 only", 5*time.Second)
 	ui.Settle()
 	ui.Screenshot("remote-desktop-settings-linux")
 	if ui.Exists("id:settings-tinydroid-status >> text:Ready") {
