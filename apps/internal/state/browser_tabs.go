@@ -128,6 +128,8 @@ type BrowserState struct {
 	rest   pageRest
 	// editAddress puts the keyboard into the address over the pages; nil while none shows.
 	editAddress *func()
+	// find opens the search in the shown page; nil while no browser shows.
+	find *func()
 	// given counts the files each tab's pages gave since the user was last asked.
 	given map[string]int
 	// forSession maps the path of a download to the session it is for.
@@ -352,6 +354,25 @@ func (b *BrowserState) EditAddress() bool {
 		return false
 	}
 	(*b.editAddress)()
+	return true
+}
+
+// OnFind says how text is looked for in the shown page until the returned function runs.
+func (b *BrowserState) OnFind(find func()) func() {
+	b.find = &find
+	return func() {
+		if b.find == &find {
+			b.find = nil
+		}
+	}
+}
+
+// Find opens the search in the shown page, or goes back to its field. It reports whether a browser shows.
+func (b *BrowserState) Find() bool {
+	if b.find == nil {
+		return false
+	}
+	(*b.find)()
 	return true
 }
 

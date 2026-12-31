@@ -14,7 +14,7 @@ The browser had no key for its address or for loading a page again, and its tabs
 
 ## Alternatives considered
 
-- Keys for finding in a page and for its zoom: NSGo's web view offers neither, and they belong there and not in scripts run in the page.
+- A key for the zoom of a page: NSGo's web view offers none, and it belongs there and not in scripts run in the page. The key that finds in a page came with NSGo's `Ref.Find`: `2026-12-28-find-in-a-browser-page.md`.
 
 ## Consequences
 

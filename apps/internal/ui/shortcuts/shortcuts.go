@@ -374,6 +374,16 @@ func ListBindings(app *state.AppState, list state.ListKind, run func(id string))
 	return bindScope(app, state.ScopeList, func(a state.ShortcutAction) bool { return a.Lists&list != 0 }, run)
 }
 
+// BindWithin gives the current key of the action id to press while the keyboard is in the view of ref, ahead of everything else that takes the key.
+func BindWithin(app *state.AppState, id string, ref *core.Ref, press func()) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		if combo := app.Shell.ShortcutCombo(id); combo != "" {
+			cx.OnKeyWith(combo, core.KeyOptions{When: core.KeyAlways, FocusWithin: ref}, press)
+		}
+		return core.Group{}
+	})
+}
+
 // bindScope binds the current keys of scope's actions that keep accepts.
 func bindScope(app *state.AppState, scope state.ShortcutScope, keep func(state.ShortcutAction) bool, run func(id string)) core.Node {
 	opts := core.KeyOptions{When: core.KeyNotEditing}

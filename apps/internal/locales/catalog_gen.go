@@ -1001,6 +1001,8 @@ var Parameters = map[string][]string{
 	"OfficeOpenFailed":                  {"error_"},
 	"OfficeSlide":                       {"number"},
 	"OfficeCell":                        {"cell"},
+	"BrowserFindCount":                  {"count"},
+	"BrowserFindMany":                   {"count"},
 	"TrayLaterCount":                    {"count"},
 	"LaterNotSent":                      {"error_"},
 	"ExplorerDropHint":                  {"folder"},
@@ -1894,6 +1896,8 @@ type Translation struct {
 	OfficeOpenFailed                  func(error_ string) string
 	OfficeSlide                       func(number string) string
 	OfficeCell                        func(cell string) string
+	BrowserFindCount                  func(count int) string
+	BrowserFindMany                   func(count int) string
 	TrayLaterCount                    func(count int) string
 	LaterNotSent                      func(error_ string) string
 	ExplorerDropHint                  func(folder string) string
@@ -6581,6 +6585,7 @@ const (
 	textShortcutBranches
 	textBrowserEditAddress
 	textBrowserReloadPage
+	textBrowserFindInPage
 	textBrowserReopenTab
 	textShortcutPromptPrevious
 	textShortcutPromptNext
@@ -11499,6 +11504,7 @@ var keyOfText = [numTexts]string{
 	"shortcutBranches",
 	"browserEditAddress",
 	"browserReloadPage",
+	"browserFindInPage",
 	"browserReopenTab",
 	"shortcutPromptPrevious",
 	"shortcutPromptNext",
@@ -16415,6 +16421,7 @@ Close the split, or the tab without one
 Switch branch
 Edit Address
 Reload Page
+Find in page
 Reopen Closed Browser Tab
 Previous Message You Sent
 Next Message You Sent
@@ -21331,6 +21338,7 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 ブランチを切り替え
 アドレスを編集
 ページを再読み込み
+ページ内を検索
 閉じたブラウザタブを開き直す
 前の自分のメッセージへ
 次の自分のメッセージへ
@@ -26247,6 +26255,7 @@ CPU 上限
 切换分支
 编辑地址
 重新加载页面
+在页面中查找
 重新打开关闭的浏览器标签页
 上一条自己发送的消息
 下一条自己发送的消息
@@ -27439,6 +27448,8 @@ func init() {
 		i18n.MessageSpec{Key: "officeOpenFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "officeSlide", Params: []i18n.Param{{Name: "number", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "officeCell", Params: []i18n.Param{{Name: "cell", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "browserFindCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "browserFindMany", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "trayLaterCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "laterNotSent", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerDropHint", Params: []i18n.Param{{Name: "folder", Kind: i18n.ParamString}}},
@@ -30010,6 +30021,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.OfficeCell != nil {
 		s.OfficeCell = t.OfficeCell
+	}
+	if t.BrowserFindCount != nil {
+		s.BrowserFindCount = t.BrowserFindCount
+	}
+	if t.BrowserFindMany != nil {
+		s.BrowserFindMany = t.BrowserFindMany
 	}
 	if t.TrayLaterCount != nil {
 		s.TrayLaterCount = t.TrayLaterCount
@@ -107050,6 +107067,145 @@ func BrowserReloadPage(cx *core.Scope) string { return textFor(cx, textBrowserRe
 
 // BrowserReloadPage is the package's BrowserReloadPage in the language of msgs.
 func (msgs Messages) BrowserReloadPage() string { return msgs.text(textBrowserReloadPage) }
+
+// BrowserFindInPage says "Find in page"
+// in the language the app shows under cx.
+func BrowserFindInPage(cx *core.Scope) string { return textFor(cx, textBrowserFindInPage) }
+
+// BrowserFindInPage is the package's BrowserFindInPage in the language of msgs.
+func (msgs Messages) BrowserFindInPage() string { return msgs.text(textBrowserFindInPage) }
+
+// BrowserFindCount says "{count, plural, one {# match} other {# matches}}"
+// in the language the app shows under cx.
+func BrowserFindCount(cx *core.Scope, count int) string { return For(cx).BrowserFindCount(count) }
+
+// BrowserFindCount is the package's BrowserFindCount in the language of msgs.
+func (msgs Messages) BrowserFindCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BrowserFindCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "browserFindCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BrowserFindCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "browserFindCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BrowserFindCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" match")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" matches")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件一致")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 处匹配")
+			}
+			return b.String()
+		}
+	}
+}
+
+// BrowserFindMany says "{count, plural, one {#+ match} other {#+ matches}}"
+// in the language the app shows under cx.
+func BrowserFindMany(cx *core.Scope, count int) string { return For(cx).BrowserFindMany(count) }
+
+// BrowserFindMany is the package's BrowserFindMany in the language of msgs.
+func (msgs Messages) BrowserFindMany(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BrowserFindMany(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "browserFindMany", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BrowserFindMany; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "browserFindMany", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BrowserFindMany; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString("+ match")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString("+ matches")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件以上一致")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 处以上匹配")
+			}
+			return b.String()
+		}
+	}
+}
 
 // BrowserReopenTab says "Reopen Closed Browser Tab"
 // in the language the app shows under cx.

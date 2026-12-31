@@ -10,6 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -426,6 +427,9 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 					}},
 				}}
 			}},
+			// The conversation beside the pages finds with the same key, so this one goes by where the keyboard is.
+			core.Show{When: b.Find.Available, Then: func(*core.Scope) core.Node { return shortcuts.BindWithin(app, "pane.find", pane, b.Find.Show) }},
+			b.Find.Bar(cx),
 			// Native WebView surface
 			core.View{StyleFunc: func() core.Style {
 				if empty() {

@@ -28,6 +28,7 @@ type BrowserModel struct {
 	App         *state.AppState
 	Bar         *addressBar
 	Console     *browserConsole
+	Find        *BrowserFind
 	WorkspaceID func() string
 	ActiveID    func() string
 	ActiveTab   func() (state.BrowserTab, bool)
@@ -496,13 +497,21 @@ return 'design-mode-disabled';
 		t, ok := activeTab()
 		return ok && t.SourceURL == "" && (t.URL == "" || t.URL == "about:blank") && !t.BySession
 	}
+	find := newBrowserFind(cx, br, func() string {
+		// A page that could not be loaded leaves the one before behind the message.
+		if t, ok := activeTab(); ok && !empty() && t.Failed == "" {
+			return t.ID
+		}
+		return ""
+	})
 	return &BrowserModel{
-		App: app, Bar: bar, Console: console, WorkspaceID: wsID, ActiveID: activeID, ActiveTab: activeTab, ActiveRef: activeRef,
+		App: app, Bar: bar, Console: console, Find: find, WorkspaceID: wsID, ActiveID: activeID, ActiveTab: activeTab, ActiveRef: activeRef,
 		Navigate: navigate, AddTab: addTab, EvalJS: evalJS, ToggleDesignMode: toggleDesignMode, CaptureActiveElement: captureActiveElement, handleWebMessage: handleWebMessage,
 		Empty:    empty,
 		Selected: func() bool { return !empty() && br.Console.Get()[activeID()].Selected },
 		Quote:    func() { br.QuoteSelection(core.Untracked(cx, activeID)) },
 		loaded: func(id string) {
+			find.loaded(id)
 			if app.BrowserDesignMode.GetUntracked() && core.Untracked(cx, activeID) == id {
 				evalActive(designModeEnableJS, func(_ string, _ error) {})
 				mark(id, true)
