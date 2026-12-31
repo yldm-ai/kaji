@@ -28,10 +28,16 @@ func (s *AppState) unsavedHosts() []HostEntry {
 	return out
 }
 
-// OnlineComputers counts the computers of the fleet that answer (tracked).
+// activeReturning reports whether the active computer, which the app has no connection to, was online a moment ago (tracked): its connection dropped, or the app has just come to it from another one of the fleet that had it online. A first dial, which Regaining covers as well, says nothing of the kind.
+func (s *AppState) activeReturning() bool {
+	lost, carried := s.LostAt.Get(), s.carried.Get()
+	return s.regaining.Get() && (!lost.IsZero() || carried != nil && s.enteredOnline)
+}
+
+// OnlineComputers counts the computers of the fleet that are online, by the same rule as Node.Online (tracked).
 func (s *AppState) OnlineComputers() int {
 	n := 0
-	if s.ShownStatus() == "connected" {
+	if s.ShownStatus() == "connected" || s.activeReturning() {
 		n++
 	}
 	for _, h := range s.RemoteHosts() {

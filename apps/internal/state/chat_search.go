@@ -111,10 +111,11 @@ func (s *AppState) SearchChats(query string) {
 			return
 		}
 		for i, h := range hosts {
+			asks := core.Untracked(s.Scope, func() bool { return s.asks(h) })
 			go func() {
 				err := errNotConnected
 				var matches []protocol.ChatSearchMatch
-				if h.Status != RemoteOffline {
+				if asks {
 					ctx, cancel := context.WithTimeout(context.Background(), chatSearchTimeout)
 					defer cancel()
 					matches, err = searchHost(q, chatSearchLimit, func(req protocol.SearchSessionsRequest, res *protocol.SearchSessionsResponse) error {

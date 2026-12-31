@@ -21,6 +21,7 @@ func newNodesSyncTestState(t *testing.T, features protocol.ServerFeatures) (*App
 	s.silent = core.NewSignal(s.Scope, false)
 	s.LostAt = core.NewSignal(s.Scope, time.Time{})
 	s.entryLinks = core.NewSignalFunc(s.Scope, []protocol.ConnectedHost(nil), nil)
+	s.carried = core.NewSignalFunc(s.Scope, []linkedHost(nil), nil)
 	s.dialed = core.NewSignal(s.Scope, HostEntry{ID: "entry", Name: "Entry"})
 	s.ServerInfo.Set(protocol.ServerInfoPayload{ServerID: "kaji-entry", Features: features})
 	s.Nodes = newNodesState(s.Scope, s)

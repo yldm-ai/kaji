@@ -98,6 +98,7 @@ func (s *AppState) usageSources(host string) (sources []usageSource, silent []st
 			case host != UsageAllHosts && h.ID != host:
 			case h.Status == RemoteOffline:
 				silent = append(silent, h.Name)
+			case !s.asks(h):
 			default:
 				sources = append(sources, usageSource{ID: h.ID, Name: h.Name, call: func(window time.Duration, fn func(context.Context, *client.Client) error) error {
 					return s.callElsewhere(h, window, fn)

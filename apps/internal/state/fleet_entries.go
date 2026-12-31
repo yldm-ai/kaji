@@ -41,7 +41,7 @@ func (e fleetEntry) host(own HostEntry) (h HostEntry, ok bool) {
 	if _, err := relay.DecodeKeyBase64(e.Key); err != nil || len(urls) == 0 || e.ServerID == "" {
 		return HostEntry{}, false
 	}
-	h = HostEntry{ID: e.ServerID, Name: e.Name, URL: urls[0], Token: own.Token, HasCredential: true, Color: own.Color, PubKey: e.Key, Addresses: strings.Join(urls, " ")}
+	h = HostEntry{ID: e.ServerID, ServerID: e.ServerID, Name: e.Name, URL: urls[0], Token: own.Token, HasCredential: true, Color: own.Color, PubKey: e.Key, Addresses: strings.Join(urls, " ")}
 	if i := slices.IndexFunc(urls, tailnet.ValidEndpoint); i >= 0 {
 		h.URL, h.Transport = urls[i], protocol.SessionTransportTailscale
 	}

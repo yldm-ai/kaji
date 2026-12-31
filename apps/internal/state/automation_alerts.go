@@ -215,7 +215,7 @@ type remoteAlertsPoll struct {
 func (s *AppState) pollDueRemoteAlerts(hosts []RemoteHost, now time.Time) {
 	for i := range hosts {
 		p := s.remoteSessions.alerts[hosts[i].ID]
-		if hosts[i].Status == RemoteOffline || p != nil && (p.busy || now.Sub(p.tried) < remoteSessionsPoll) {
+		if !core.Untracked(s.Scope, func() bool { return s.asks(hosts[i]) }) || p != nil && (p.busy || now.Sub(p.tried) < remoteSessionsPoll) {
 			continue
 		}
 		s.pollRemoteAlerts(hosts[i].ID)

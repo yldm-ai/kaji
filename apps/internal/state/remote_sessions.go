@@ -227,6 +227,13 @@ func syncHubHosts(hosts map[string]RemoteHost, hubs []linkedHost, self string, n
 			next[id] = h
 		}
 	}
+	// Each daemon has an ID of its own for the same computer, which keeps its state when the app goes on to another daemon.
+	byServer := map[string]RemoteHost{}
+	for _, h := range hosts {
+		if h.Hub && h.ServerID != "" {
+			byServer[h.ServerID] = h
+		}
+	}
 	for _, c := range hubs {
 		if c.Disabled || (c.ServerID != "" && c.ServerID == self) {
 			continue
@@ -234,6 +241,9 @@ func syncHubHosts(hosts map[string]RemoteHost, hubs []linkedHost, self string, n
 		h, known := hosts[c.ID]
 		if known && !h.Hub {
 			continue
+		}
+		if !known && c.ServerID != "" {
+			h, known = byServer[c.ServerID]
 		}
 		online := c.Status == "online"
 		wasLost := known && (h.Status == RemoteOffline || !h.Lost.IsZero())
@@ -288,7 +298,7 @@ func (s *AppState) initRemoteSessions(cx *core.Scope) {
 	s.remoteSessions.answers = map[string][]*remoteAnswer{}
 	s.remoteSessions.alerts = map[string]*remoteAlertsPoll{}
 	cx.Effect(func() {
-		hubs := s.linkedHosts()
+		hubs := s.fleetHosts()
 		self := s.ServerInfo.Get().ServerID
 		cx.Untrack(func() {
 			next, due := syncHubHosts(s.RemoteSessions.Get(), hubs, self, cx.Now())
