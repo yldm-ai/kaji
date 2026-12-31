@@ -82,7 +82,6 @@ func SchedulePreRunSilentVisual(t *testing.T) {
 		t.Fatalf("quiet round session: attention=%v archived=%v", a.AttentionRequired, a.Archived)
 	}
 
-	app.Press(card + " >> text:/Sessions/")
 	app.WaitFor("text:/Skipped/", 5*time.Second)
 	app.WaitFor("text:/Quiet$/", 5*time.Second)
 	app.Settle()

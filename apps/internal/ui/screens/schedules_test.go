@@ -1,0 +1,90 @@
+package screens
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/uitest/fakehost"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+func startSchedules(t *testing.T, ready func(*fakehost.Host)) *fakehost.App {
+	t.Helper()
+	return fakehost.Start(t, ready, func(cx *core.Scope, s *state.AppState) core.Node {
+		actions, body := schedulesTab(cx, s)
+		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{actions, body}}
+	})
+}
+
+// TestANewScheduleHasAFolder makes schedules with and without an open workspace. Without one it runs in a project, not wherever the daemon was started.
+func TestANewScheduleHasAFolder(t *testing.T) {
+	open := []protocol.Workspace{{ID: "ws", Title: "fix", Cwd: "/work/shop-fix", ProjectID: "p1"}}
+	for _, c := range []struct {
+		name       string
+		workspaces []protocol.Workspace
+		choose     string
+		folder, ws string
+	}{
+		{name: "no workspace is open", folder: "/work/shop"},
+		{name: "a workspace is open", workspaces: open, folder: "/work/shop-fix", ws: "ws"},
+		{name: "another project is chosen", workspaces: open, choose: "id:sched-folder-1", folder: "/work/site"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := startSchedules(t, func(h *fakehost.Host) {
+				h.Answer(protocol.MsgScheduleCreateReq, func(raw json.RawMessage) (any, string) { return raw, "" })
+			})
+			r.State.Projects.Set([]protocol.Project{{ID: "p1", Name: "shop", Path: "/work/shop"}, {ID: "p2", Name: "site", Path: "/work/site"}})
+			r.State.Workspaces.Set(c.workspaces)
+			if c.workspaces != nil {
+				r.State.SelectedWorkspaceID.Set("ws")
+			}
+			r.Press("id:schedules-new-btn")
+			r.WaitFor("id:sched-folder", 5*time.Second)
+			if c.choose != "" {
+				r.Press("id:sched-folder")
+				r.WaitFor(c.choose, 5*time.Second)
+				r.Press(c.choose)
+			}
+			r.Type("id:sched-name", "Nightly")
+			r.Type("id:sched-prompt", "look")
+			r.Press("id:sched-create-submit")
+			r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgScheduleCreateReq)) > 0 })
+			var sc protocol.Schedule
+			if err := json.Unmarshal(r.Host.Got(protocol.MsgScheduleCreateReq)[0], &sc); err != nil {
+				t.Fatal(err)
+			}
+			if sc.Cwd != c.folder || sc.WorkspaceID != c.ws {
+				t.Errorf("the schedule runs in %q of the workspace %q, want %q of %q", sc.Cwd, sc.WorkspaceID, c.folder, c.ws)
+			}
+		})
+	}
+}
+
+// TestTheRunsOfAScheduleAreInItsCard opens the runs of the first schedule of a long list, which were below the last one before.
+func TestTheRunsOfAScheduleAreInItsCard(t *testing.T) {
+	var list []protocol.Schedule
+	for i := range 12 {
+		list = append(list, protocol.Schedule{ID: fmt.Sprintf("s%d", i), Name: fmt.Sprintf("Schedule %d", i), Prompt: "look", Cron: "0 9 * * *"})
+	}
+	var runs []protocol.ScheduleRun
+	r := startSchedules(t, func(h *fakehost.Host) {
+		h.Always(protocol.MsgScheduleListReq, list)
+		h.Answer(protocol.MsgScheduleLogsReq, func(json.RawMessage) (any, string) { return runs, "" })
+	})
+	r.State.Schedules.Set(list)
+	r.WaitFor("id:schedule-card-s0", 5*time.Second)
+	r.Press("id:schedule-card-s0 >> text:Sessions")
+	r.WaitFor("id:schedule-card-s0 >> text:No runs yet", 5*time.Second)
+	r.Press("id:schedule-card-s0 >> text:Sessions")
+	r.WaitForGone("id:schedule-runs-s0", 5*time.Second)
+
+	runs = []protocol.ScheduleRun{{ID: "r1", ScheduleID: "s0", Status: protocol.ScheduleRunFailed, Error: "the disk is full", StartedAt: time.Now()}}
+	r.Press("id:schedule-card-s0 >> text:Sessions")
+	r.WaitFor("id:schedule-card-s0 >> text:the disk is full", 5*time.Second)
+	r.Press("id:schedule-card-s1 >> text:Sessions")
+	r.WaitForGone("id:schedule-runs-s0", 5*time.Second)
+}

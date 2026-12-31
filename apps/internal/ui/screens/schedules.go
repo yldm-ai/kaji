@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -54,9 +55,11 @@ type scheduleForm struct {
 	cron      *core.Signal[string]
 	interval  *core.Signal[string]
 	// at is the time of a one-time schedule as the date picker has it: its clock reading, in UTC.
-	at        *core.Signal[time.Time]
-	timezone  *core.Signal[string]
-	target    *core.Signal[string]
+	at       *core.Signal[time.Time]
+	timezone *core.Signal[string]
+	target   *core.Signal[string]
+	// folder is where new sessions run: that of a project or of the open workspace.
+	folder    *core.Signal[string]
 	sessionID *core.Signal[string]
 	botID     *core.Signal[string]
 	// profile is the session profile new sessions start from; empty means the provider, model, mode and thinking level below.
@@ -94,6 +97,7 @@ func newScheduleForm(cx *core.Scope) *scheduleForm {
 		at:        core.NewSignal(cx, nextHour()),
 		timezone:  core.NewSignal(cx, ""),
 		target:    core.NewSignal(cx, targetNewSession),
+		folder:    core.NewSignal(cx, ""),
 		sessionID: core.NewSignal(cx, ""),
 		botID:     core.NewSignal(cx, ""),
 		profile:   core.NewSignal(cx, ""),
@@ -137,6 +141,7 @@ func (f *scheduleForm) reset(defaultProvider string) {
 	f.at.Set(nextHour())
 	f.timezone.Set("")
 	f.target.Set(targetNewSession)
+	f.folder.Set("")
 	f.sessionID.Set("")
 	f.botID.Set("")
 	f.profile.Set("")
@@ -194,6 +199,7 @@ func (f *scheduleForm) load(sc protocol.Schedule) {
 			}
 		}
 	}
+	f.folder.Set(sc.Cwd)
 	f.botID.Set(sc.BotID)
 	f.sessionID.Set(sc.TargetSessionID)
 	switch {
@@ -295,6 +301,10 @@ func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, timeLimitLabe
 	} else {
 		sc.TargetSessionID = ""
 		sc.IsHeartbeat = false
+		if folder := f.folder.GetUntracked(); folder != "" && folder != sc.Cwd {
+			// The daemon finds the workspace of the folder as a run starts.
+			sc.Cwd, sc.WorkspaceID = folder, ""
+		}
 		if profile := f.profile.GetUntracked(); profile != sc.ProfileID {
 			// The profile gives the rest at each run; what a command set beside it stays until another one is chosen.
 			sc.ProfileID, sc.Provider, sc.Model, sc.Mode, sc.ThinkingOption = profile, "", "", "", ""
@@ -356,6 +366,35 @@ func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, timeLimitLabe
 	return sc, nil
 }
 
+// scheduleFolders are the folders that new sessions of a schedule can run in: the open workspace, the projects, and the one that the schedule has.
+func scheduleFolders(app *state.AppState, chosen string) []ui.Option[string] {
+	var out []ui.Option[string]
+	add := func(dir, label string) {
+		if dir != "" && !slices.ContainsFunc(out, func(o ui.Option[string]) bool { return o.Value == dir }) {
+			out = append(out, ui.Option[string]{Value: dir, Label: label})
+		}
+	}
+	for _, p := range app.Projects.Get() {
+		add(p.Path, p.Name)
+	}
+	if ws := app.SelectedWorkspace(); ws != nil {
+		add(ws.Cwd, cmp.Or(ws.Title, ws.Branch, ws.Cwd))
+	}
+	add(chosen, chosen)
+	return out
+}
+
+// defaultScheduleFolder is the folder of the open workspace, else that of the project that Home has. A project of another computer has no folder on this one.
+func defaultScheduleFolder(app *state.AppState) string {
+	if ws := app.SelectedWorkspace(); ws != nil {
+		return ws.Cwd
+	}
+	if home := app.Home.Project(); home != nil && slices.ContainsFunc(app.Projects.GetUntracked(), func(p protocol.Project) bool { return p.ID == home.ID }) {
+		return home.Path
+	}
+	return ""
+}
+
 func scheduleProvider(app *state.AppState, id string) (protocol.ProviderSnapshotEntry, bool) {
 	for _, p := range app.Providers.Get() {
 		if p.Provider == id {
@@ -401,6 +440,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		opened++
 		studioDraft = nil
 		form.reset(defaultScheduleProvider(app))
+		form.folder.Set(defaultScheduleFolder(app))
 		app.Bots.Refresh()
 		app.Bots.LoadChats()
 		showForm.Set(true)
@@ -564,6 +604,20 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 						OnChange:  form.target.Set,
 						LabelFunc: func() string { return locales.SchedulesTarget(cx) },
 						Style:     core.Style{Width: core.Pct(100)},
+					}),
+				}
+			},
+			"folder": func(cx *core.Scope) core.Node {
+				return motion.FormRow{
+					TitleFunc: func() string { return locales.HomeProject(cx) },
+					Control: formControl(motion.Select[string]{
+						TestID:      "sched-folder",
+						OptionsFunc: func() []ui.Option[string] { return scheduleFolders(app, form.folder.Get()) },
+						Value:       form.folder.Get,
+						OnChange:    form.folder.Set,
+						Searchable:  true,
+						LabelFunc:   func() string { return locales.HomeProject(cx) },
+						Style:       core.Style{Width: core.Pct(100)},
 					}),
 				}
 			},
@@ -915,6 +969,8 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			keys := []string{"name", "target"}
 			if target := form.target.Get(); !isNewSession() {
 				keys = append(keys, target)
+			} else if len(scheduleFolders(app, form.folder.Get())) > 0 {
+				keys = append(keys, "folder")
 			}
 			keys = append(keys, "cadence")
 			switch form.preset.Get() {
@@ -972,7 +1028,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			}
 			return append(keys, "silent", "prompt")
 		}
-		rowOrder := []string{"name", "target", targetSession, targetBot, "cadence", "cron", "interval", "at", "timezone",
+		rowOrder := []string{"name", "target", "folder", targetSession, targetBot, "cadence", "cron", "interval", "at", "timezone",
 			"webhook", "webhookEvents", "webhookMaxRuns", "webhookURL", "webhookSecret", "webhookSenderSecret", "webhookDeliveries", "prURL", "prChange",
 			"profile", "provider", "model", "mode", "thinking", "isolation", "archive", "maxRuns", "until", "timeLimit", "deliverTo", "preRun", "preRunTimeout", "silent", "prompt"}
 		rows := make([]core.Node, 0, len(rowOrder)+1)
@@ -1064,25 +1120,6 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 														func(cx *core.Scope, item func() protocol.Schedule, _ func() int) core.Node {
 															return scheduleCard(cx, app, item, openEdit)
 														}),
-													core.Show{
-														When: func() bool { return len(app.ScheduleRuns.Get()) > 0 },
-														Then: func(cx *core.Scope) core.Node {
-															return motion.FormSection{
-																TitleFunc: func() string { return locales.NavSessions(cx) },
-																Children: []core.Node{
-																	core.Each(app.ScheduleRuns.Get, func(r protocol.ScheduleRun) string { return r.ID },
-																		func(cx *core.Scope, rItem func() protocol.ScheduleRun, _ func() int) core.Node {
-																			// A run keeps its key while it moves from running to its outcome, so the row reads it reactively.
-																			return motion.FormRow{
-																				Title:      rItem().StartedAt.Local().Format("2006-01-02 15:04:05"),
-																				DetailFunc: func() string { return scheduleRunDetail(cx, rItem()) },
-																				Control:    scheduleRunBadgeNode(cx, rItem),
-																			}
-																		}),
-																},
-															}
-														},
-													},
 												},
 											}
 										},
@@ -1126,6 +1163,11 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 				p += "/" + sc.Model
 			}
 			parts = append(parts, p)
+		}
+		if !sc.TargetsSession() && sc.BotID == "" {
+			if i := slices.IndexFunc(app.Projects.Get(), func(p protocol.Project) bool { return p.Path == sc.Cwd }); i >= 0 {
+				parts = append(parts, app.Projects.Get()[i].Name)
+			}
 		}
 		if sc.KeepSession {
 			parts = append(parts, locales.SchedulesTargetOneSession(cx))
@@ -1239,7 +1281,7 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 								Icon:     lucide.ClockFading,
 								Variant:  ui.ButtonGhost,
 								Size:     ui.SizeSmall,
-								OnPress:  func() { app.LoadScheduleRuns(item().ID) },
+								OnPress:  func() { app.ToggleScheduleRuns(item().ID) },
 							},
 							core.Show{
 								When: func() bool { return !item().Completed },
@@ -1287,8 +1329,33 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 					},
 				},
 			},
+			core.Show{
+				When: func() bool { return app.ScheduleRunsOf.Get() == item().ID },
+				Then: func(cx *core.Scope) core.Node { return scheduleHistory(cx, app, item().ID) },
+			},
 		},
 	}
+}
+
+// scheduleHistory lists the runs of a schedule in its card, where they were asked for.
+func scheduleHistory(cx *core.Scope, app *state.AppState, id string) core.Node {
+	return core.View{TestID: "schedule-runs-" + id, Children: []core.Node{
+		core.Show{
+			When: func() bool { return len(app.ScheduleRuns.Get()) == 0 },
+			Then: func(cx *core.Scope) core.Node {
+				return theme.Textf(func() string { return locales.SchedulesRunsEmpty(cx) }, 12, ui.Regular, ui.ColorsOf(cx).Muted)
+			},
+		},
+		core.Each(app.ScheduleRuns.Get, func(r protocol.ScheduleRun) string { return r.ID },
+			func(cx *core.Scope, item func() protocol.ScheduleRun, _ func() int) core.Node {
+				// A run keeps its key while it moves from running to its outcome, so the row reads it reactively.
+				return motion.FormRow{
+					Title:      item().StartedAt.Local().Format("2006-01-02 15:04:05"),
+					DetailFunc: func() string { return scheduleRunDetail(cx, item()) },
+					Control:    scheduleRunBadgeNode(cx, item),
+				}
+			}),
+	}}
 }
 
 // scheduleRunBadge labels a run's outcome: a silent run that finished without asking for the user is quiet, and one that alerted (through schedule_notify or a failed pre-run check) says so.

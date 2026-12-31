@@ -5167,6 +5167,8 @@ schedulesResultsEmpty:
   message: "過去 7 日間に実行されたスケジュールはありません。"
 schedulesResultsQuiet:
   message: "{count, plural, other {過去 7 日間に、報告のない実行がほかに # 件ありました}}"
+schedulesRunsEmpty:
+  message: "まだ実行されていません"
 schedulesRunWaiting:
   message: "待機中"
 schedulesRunInterrupted:

@@ -267,8 +267,11 @@ func AcceptAutomations(t *testing.T) {
 	app.WaitForGone("id:sched-name", 3*time.Second)
 
 	// ---- Delete: the card and its run history go ----
+	app.WaitFor(card+" >> text:/^Completed$/", 5*time.Second)
 	app.Press(card + " >> text:Sessions")
-	app.WaitFor("id:screen-schedules >> text:/^Completed$/", 5*time.Second)
+	app.WaitForGone(card+" >> text:/^Completed$/", 5*time.Second)
+	app.Press(card + " >> text:Sessions")
+	app.WaitFor(card+" >> text:/^Completed$/", 5*time.Second)
 	app.Press(card + " >> label:Delete")
 	app.WaitForGone(card, 5*time.Second)
 	acceptWaitDaemon(t, "schedule deleted", func() bool { return len(acceptSchedules(t, cl)) == 1 })
