@@ -69,7 +69,7 @@ func useEveryAPI(t *testing.T, withLauncher bool) (dir string) {
 	}
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	dir = t.TempDir()
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+systemPath(t))
 	t.Setenv("CODEX_HOME", dir)
 	conf := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", conf)
