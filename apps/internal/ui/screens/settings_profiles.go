@@ -414,6 +414,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 					LabelFunc:       func() string { return locales.SchedulesPrompt(cx) },
 				}),
 				field(func() string { return locales.ProfilesMcpServers(cx) }, motion.Input{
+					NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone,
 					TestID:      "profile-mcp-input",
 					Multiline:   true,
 					Value:       mcpIn.Get,

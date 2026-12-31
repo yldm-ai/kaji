@@ -20,6 +20,7 @@ func addressesRow(cx *core.Scope, app *state.AppState) core.Node {
 	return motion.FormRow{
 		TitleFunc: func() string { return locales.SettingsAddresses(cx) },
 		Control: motion.Input{
+			NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone,
 			TestID:      "settings-addresses",
 			Value:       text.Get,
 			OnChange:    text.Set,

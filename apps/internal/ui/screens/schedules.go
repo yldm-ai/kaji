@@ -694,13 +694,13 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			"cron": func(cx *core.Scope) core.Node {
 				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesCron(cx) },
-					Control:   formControl(motion.Input{TestID: "sched-cron", Value: form.cron.Get, OnChange: form.cron.Set, Placeholder: "0 9 * * 1-5", LabelFunc: func() string { return locales.SchedulesCron(cx) }}),
+					Control:   formControl(motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, TestID: "sched-cron", Value: form.cron.Get, OnChange: form.cron.Set, Placeholder: "0 9 * * 1-5", LabelFunc: func() string { return locales.SchedulesCron(cx) }}),
 				}
 			},
 			"interval": func(cx *core.Scope) core.Node {
 				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesInterval(cx) },
-					Control:   formControl(motion.Input{TestID: "sched-interval", Value: form.interval.Get, OnChange: form.interval.Set, Placeholder: "30m", LabelFunc: func() string { return locales.SchedulesInterval(cx) }}),
+					Control:   formControl(motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, TestID: "sched-interval", Value: form.interval.Get, OnChange: form.interval.Set, Placeholder: "30m", LabelFunc: func() string { return locales.SchedulesInterval(cx) }}),
 				}
 			},
 			"at": func(cx *core.Scope) core.Node {
@@ -726,7 +726,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			"timezone": func(cx *core.Scope) core.Node {
 				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesTimezone(cx) },
-					Control:   formControl(motion.Input{TestID: "sched-timezone", Value: form.timezone.Get, OnChange: form.timezone.Set, Placeholder: time.Local.String(), LabelFunc: func() string { return locales.SchedulesTimezone(cx) }}),
+					Control:   formControl(motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, TestID: "sched-timezone", Value: form.timezone.Get, OnChange: form.timezone.Set, Placeholder: time.Local.String(), LabelFunc: func() string { return locales.SchedulesTimezone(cx) }}),
 				}
 			},
 			"profile": func(cx *core.Scope) core.Node {
@@ -892,7 +892,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			"until": func(cx *core.Scope) core.Node {
 				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesUntil(cx) },
-					Control:   formControl(motion.Input{TestID: "sched-until", Value: form.until.Get, OnChange: form.until.Set, PlaceholderFunc: func() string { return locales.LoopUntilExample(cx) }, LabelFunc: func() string { return locales.SchedulesUntil(cx) }}),
+					Control:   formControl(motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, TestID: "sched-until", Value: form.until.Get, OnChange: form.until.Set, PlaceholderFunc: func() string { return locales.LoopUntilExample(cx) }, LabelFunc: func() string { return locales.SchedulesUntil(cx) }}),
 				}
 			},
 			"deliverTo": func(cx *core.Scope) core.Node {
@@ -928,13 +928,13 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				return motion.FormRow{
 					TitleFunc:  func() string { return locales.SchedulesPreRun(cx) },
 					DetailFunc: func() string { return locales.SchedulesPreRunDetail(cx) },
-					Control:    formControl(motion.Input{TestID: "sched-pre-run", Value: form.preRun.Get, OnChange: form.setPreRun, Placeholder: "./scripts/has-new-work.sh", LabelFunc: func() string { return locales.SchedulesPreRun(cx) }}),
+					Control:    formControl(motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, TestID: "sched-pre-run", Value: form.preRun.Get, OnChange: form.setPreRun, Placeholder: "./scripts/has-new-work.sh", LabelFunc: func() string { return locales.SchedulesPreRun(cx) }}),
 				}
 			},
 			"preRunTimeout": func(cx *core.Scope) core.Node {
 				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesPreRunTimeout(cx) },
-					Control:   formControl(motion.Input{TestID: "sched-pre-run-timeout", Value: form.preRunTimeout.Get, OnChange: form.preRunTimeout.Set, Placeholder: "2m", LabelFunc: func() string { return locales.SchedulesPreRunTimeout(cx) }}),
+					Control:   formControl(motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, TestID: "sched-pre-run-timeout", Value: form.preRunTimeout.Get, OnChange: form.preRunTimeout.Set, Placeholder: "2m", LabelFunc: func() string { return locales.SchedulesPreRunTimeout(cx) }}),
 				}
 			},
 			"silent": func(cx *core.Scope) core.Node {

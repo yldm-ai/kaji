@@ -294,6 +294,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 								},
 								Children: []core.Node{
 									motion.Input{
+										NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone,
 										TestID:          "plugin-dir-input",
 										Value:           sourceInput.Get,
 										OnChange:        sourceInput.Set,
@@ -358,6 +359,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 										Style: core.Style{FlexGrow: 1},
 										Children: []core.Node{
 											motion.Input{
+												NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone,
 												TestID:          "plugin-settings-binary-input",
 												Value:           binaryPathInput.Get,
 												OnChange:        binaryPathInput.Set,

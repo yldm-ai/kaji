@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -221,6 +222,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
 						Children: []core.Node{motion.Input{
+							NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone,
 							TestID:      "hub-host-url-input",
 							Value:       hostURL.Get,
 							OnChange:    hostURL.Set,
@@ -279,7 +281,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 											Control: core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 												Children: []core.Node{
-													motion.State{TextFunc: func() string { return item().Status }},
+													motion.State{TextFunc: func() string { return hostview.LinkedWords(cx, item()) }},
 													motion.IconButton{
 														Icon:      lucide.Trash,
 														Size:      24,
@@ -308,14 +310,14 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 					TitleFunc: func() string { return locales.DirSyncSource(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{motion.Input{Value: syncSrc.Get, OnChange: syncSrc.Set, Placeholder: "/path/to/source", LabelFunc: func() string { return locales.DirSyncSource(cx) }}},
+						Children:  []core.Node{motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, Value: syncSrc.Get, OnChange: syncSrc.Set, Placeholder: "/path/to/source", LabelFunc: func() string { return locales.DirSyncSource(cx) }}},
 					},
 				}),
 				motion.FormRow{
 					TitleFunc: func() string { return locales.DirSyncTarget(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{motion.Input{Value: syncDst.Get, OnChange: syncDst.Set, Placeholder: "/path/to/target", LabelFunc: func() string { return locales.DirSyncTarget(cx) }}},
+						Children:  []core.Node{motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, Value: syncDst.Get, OnChange: syncDst.Set, Placeholder: "/path/to/target", LabelFunc: func() string { return locales.DirSyncTarget(cx) }}},
 					},
 				},
 				core.View{
@@ -356,14 +358,14 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 					TitleFunc: func() string { return locales.PushTokenLabel(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{motion.Input{TestID: "push-token-input", Value: pushToken.Get, OnChange: pushToken.Set, Placeholder: "ExponentPushToken[...]", LabelFunc: func() string { return locales.PushTokenLabel(cx) }}},
+						Children:  []core.Node{motion.Input{TestID: "push-token-input", NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, Value: pushToken.Get, OnChange: pushToken.Set, Placeholder: "ExponentPushToken[...]", LabelFunc: func() string { return locales.PushTokenLabel(cx) }}},
 					},
 				}),
 				motion.FormRow{
 					TitleFunc: func() string { return locales.PushWebhookURLLabel(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{motion.Input{TestID: "push-webhook-input", Value: pushEndpoint.Get, OnChange: pushEndpoint.Set, Placeholder: "https://hooks.example.com/notify", LabelFunc: func() string { return locales.PushWebhookURLLabel(cx) }}},
+						Children:  []core.Node{motion.Input{TestID: "push-webhook-input", NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, Value: pushEndpoint.Get, OnChange: pushEndpoint.Set, Placeholder: "https://hooks.example.com/notify", LabelFunc: func() string { return locales.PushWebhookURLLabel(cx) }}},
 					},
 				},
 				core.View{
