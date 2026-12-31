@@ -162,6 +162,22 @@ func (p *Pool) current() storedToken {
 	return storedToken{}
 }
 
+// Spare reports whether another token has requests left when those of the one in use end.
+func (p *Pool) Spare() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.loadLocked() != nil {
+		return false
+	}
+	now, free := p.now(), 0
+	for _, t := range p.data.Tokens {
+		if t.LimitedUntil == nil || !now.Before(*t.LimitedUntil) {
+			free++
+		}
+	}
+	return free > 1
+}
+
 // Use returns the selected token as its ID, for Report, and as Env does.
 func (p *Pool) Use(ctx context.Context) (id string, env []string) {
 	t := p.current()

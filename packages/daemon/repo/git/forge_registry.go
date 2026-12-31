@@ -94,6 +94,8 @@ type GitHubTokenPool interface {
 	Use(context.Context) (id string, env []string)
 	// Report hears how a command with token id failed, and says whether the token is out of requests and another one may do.
 	Report(ctx context.Context, id, output string, err error) bool
+	// Spare reports whether another token has requests left when those of the one in use end.
+	Spare() bool
 }
 
 var forgeGitHubTokenPool GitHubTokenPool
