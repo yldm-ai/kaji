@@ -135,3 +135,99 @@ states:
 		}
 	}
 }
+
+// The time without a daemon counts for the time limit of a gate, which else could stay open for ever on a computer that restarts often.
+func TestGateKeepsItsTimeLimitAcrossARestart(t *testing.T) {
+	for id, src := range map[string]string{
+		"steps":  "id: steps\nsteps:\n  - id: ask\n    kind: gate\n    timeout_seconds: 600\n",
+		"states": "id: states\ninitial: ask\nstates:\n  ask:\n    kind: gate\n    timeout_seconds: 600\n    on:\n      approve:\n        terminal: done\n",
+	} {
+		for _, open := range []time.Duration{time.Minute, time.Hour} {
+			t.Run(id+"/"+open.String(), func(t *testing.T) {
+				st := openStore(t)
+				eng, w := newTestEngine(t, st, nil)
+				wf, err := eng.Save(protocol.WorkflowSpec{YAMLSource: src})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if wf.ID != id {
+					t.Fatalf("saved as %q", wf.ID)
+				}
+				run, err := eng.Run(wf.ID, t.TempDir(), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				w.waitFor(t, run.ID, atGate)
+				eng.Close()
+				run, _, err = st.GetWorkflowRun(run.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				run.Steps[0].StartedAt = run.Steps[0].StartedAt.Add(-open)
+				if err := st.SaveWorkflowRun(run); err != nil {
+					t.Fatal(err)
+				}
+
+				_, w = newTestEngine(t, st, nil)
+				if open < 10*time.Minute {
+					if got := w.waitFor(t, run.ID, atGate); !got.Steps[0].StartedAt.Equal(run.Steps[0].StartedAt) {
+						t.Errorf("the gate counts from %s, but was opened at %s", got.Steps[0].StartedAt, run.Steps[0].StartedAt)
+					}
+					return
+				}
+				if got := w.waitFor(t, run.ID, finished); got.Status != "failed" {
+					t.Errorf("the run = %+v", got)
+				}
+			})
+		}
+	}
+}
+
+// A session step whose time is over by the time the daemon is back is stopped, once the session has the turn that the restart held up.
+func TestSessionStepKeepsItsTimeLimitAcrossARestart(t *testing.T) {
+	for id, src := range map[string]string{
+		"steps":  "id: steps\nsteps:\n  - id: ask\n    kind: session\n    provider: demo\n    prompt: hello\n    timeout_seconds: 600\n",
+		"states": "id: states\ninitial: ask\nstates:\n  ask:\n    kind: session\n    provider: demo\n    prompt: hello\n    timeout_seconds: 600\n    on:\n      ok:\n        terminal: done\n",
+	} {
+		t.Run(id, func(t *testing.T) {
+			st := openStore(t)
+			dir := t.TempDir()
+			eng, _ := newTestEngine(t, st, nil)
+			wf, err := eng.Save(protocol.WorkflowSpec{YAMLSource: src})
+			if err != nil {
+				t.Fatal(err)
+			}
+			eng.Close()
+			started := time.Now().Add(-time.Hour).UTC()
+			if _, err := st.SaveSession(protocol.SessionSnapshot{ID: "se-1", Cwd: dir, Provider: "demo", Status: protocol.SessionStatusRunning, ActiveTurnID: "turn-1", Labels: map[string]string{"resume_on_startup": "true"}}); err != nil {
+				t.Fatal(err)
+			}
+			run := protocol.WorkflowRun{ID: "wfrun-1", WorkflowID: wf.ID, Status: "running", Cwd: dir, StartedAt: started, Steps: []protocol.WorkflowStepRun{{StepID: "ask", Kind: "session", Status: "running", SessionID: "se-1", StartedAt: started}}}
+			if id == "states" {
+				run.CurrentState, run.LoopCounts = "ask", map[string]int{"ask": 1}
+			}
+			if err := st.SaveWorkflowRun(run); err != nil {
+				t.Fatal(err)
+			}
+			am, err := session.NewManager(st, providers.NewRegistry(protocol.DaemonConfig{}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			next, w := newTestEngine(t, st, am)
+			next.RecoverStepRuns()
+			time.Sleep(300 * time.Millisecond)
+			if got, _, err := st.GetWorkflowRun(run.ID); err != nil || got.FinishedAt != nil {
+				t.Fatalf("before the turn goes on the run is %s (%s), %v", got.Status, got.Error, err)
+			}
+			am.ResumeRecoveredSessions("hang forever")
+			if got := w.waitFor(t, run.ID, finished); got.Status != "failed" {
+				t.Errorf("the run = %+v", got)
+			}
+			for deadline := time.Now().Add(10 * time.Second); am.GoesOn("se-1"); time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("the session works on after its time limit")
+				}
+			}
+		})
+	}
+}

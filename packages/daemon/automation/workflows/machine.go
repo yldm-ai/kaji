@@ -804,8 +804,8 @@ func (e *Engine) transition(run *protocol.WorkflowRun, wf protocol.WorkflowSpec,
 	}
 }
 
-// stepContext bounds a state by timeout_seconds or max_runtime.
-func stepContext(ctx context.Context, step protocol.WorkflowStep) (context.Context, context.CancelFunc) {
+// stepContext bounds an attempt that began at startedAt by timeout_seconds or max_runtime.
+func stepContext(ctx context.Context, step protocol.WorkflowStep, startedAt time.Time) (context.Context, context.CancelFunc) {
 	var d time.Duration
 	if step.TimeoutS > 0 {
 		d = time.Duration(step.TimeoutS) * time.Second
@@ -818,7 +818,7 @@ func stepContext(ctx context.Context, step protocol.WorkflowStep) (context.Conte
 	if d <= 0 {
 		return context.WithCancel(ctx)
 	}
-	return context.WithTimeout(ctx, d)
+	return context.WithDeadline(ctx, startedAt.Add(d))
 }
 
 // classify maps a step error to the outcome a state can route: "timeout" when the state's own deadline fired, otherwise "error".
@@ -830,12 +830,16 @@ func classify(parent, stepCtx context.Context, err error) string {
 }
 
 func (e *Engine) execState(ctx context.Context, wf protocol.WorkflowSpec, run *protocol.WorkflowRun, idx int, step protocol.WorkflowStep, ectx *evalContext, persist func()) (string, error) {
-	sctx, cancel := stepContext(ctx, step)
+	attempt := &run.Steps[idx]
+	if attempt.SessionID != "" {
+		// The time limit stops a turn, so it waits for the one that a restart holds up.
+		_ = e.sessions.WaitForRestart(ctx, attempt.SessionID)
+	}
+	sctx, cancel := stepContext(ctx, step, attempt.StartedAt)
 	defer cancel()
 	if ectx == nil {
 		ectx = e.machineContext(run)
 	}
-	attempt := &run.Steps[idx]
 
 	switch step.Kind {
 	case "shell":
