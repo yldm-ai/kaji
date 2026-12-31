@@ -234,10 +234,17 @@ func printCloudStatus(st protocol.CloudStatus, now time.Time) {
 		idle := "-"
 		if n.IdleSince != nil && n.Phase == protocol.CloudNodeReady {
 			idle = now.Sub(*n.IdleSince).Round(time.Minute).String()
+			if n.OverdueSince != nil {
+				idle += fmt.Sprintf(" (OVERDUE by %s)", now.Sub(*n.OverdueSince).Round(time.Minute))
+			}
 		}
-		rows[i] = []string{n.ID, cmdutil.OrDash(n.Spec.Name), n.Spec.AccountRef(), n.Spec.Region, n.Spec.InstanceType, string(n.Phase), formatCloudPrice(n.Price), formatSessionCost(n.CloudSessionCost), idle, cmdutil.OrDash(strings.TrimSpace(cmp.Or(n.Error, n.Detail) + " " + n.Missing))}
+		cost := "-"
+		if n.CostUSD != nil {
+			cost = formatUSD(*n.CostUSD)
+		}
+		rows[i] = []string{n.ID, cmdutil.OrDash(n.Spec.Name), n.Spec.AccountRef(), n.Spec.Region, n.Spec.InstanceType, string(n.Phase), formatCloudPrice(n.Price), formatSessionCost(n.CloudSessionCost), cost, idle, cmdutil.OrDash(strings.TrimSpace(cmp.Or(n.Error, n.Detail) + " " + n.Missing))}
 	}
-	cmdutil.PrintTable([]string{"ID", "NAME", "ACCOUNT", "REGION", "TYPE", "PHASE", "PRICE", "PER SESSION", "IDLE", "DETAIL"}, rows)
+	cmdutil.PrintTable([]string{"ID", "NAME", "ACCOUNT", "REGION", "TYPE", "PHASE", "PRICE", "PER SESSION", "COST SO FAR", "IDLE", "DETAIL"}, rows)
 }
 
 func formatUSD(v float64) string { return fmt.Sprintf("%.2f USD", v) }

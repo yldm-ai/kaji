@@ -193,3 +193,57 @@ func TestDaemonBusyAndPrepareRestart(t *testing.T) {
 		return err == nil && len(ag.QueuedMessages) == 0 && ag.LastUserText == "tag the release"
 	})
 }
+
+// TestCloudActivityCountsTurnsOnly: what somebody does with a session without a turn, and a session that only inspects, does not start the idle time of a cloud node over.
+func TestCloudActivityCountsTurnsOnly(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	cl := connectTestClient(t, ctx, d, client.EventHandlers{})
+	activity := func() (a protocol.CloudActivity) {
+		t.Helper()
+		if err := cl.Call(ctx, protocol.MsgCloudActivityReq, nil, &a); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	const long = 365 * 24 * 60 * 60
+	create := func(prompt string, labels map[string]string) protocol.SessionSnapshot {
+		t.Helper()
+		s, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo", Labels: labels}, Prompt: prompt})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	const waits = "Run shell verification with permission"
+
+	read := create("", nil)
+	if _, err := cl.UpdateSession(ctx, protocol.UpdateSessionRequest{SessionID: read.ID, Title: "Renamed"}); err != nil {
+		t.Fatal(err)
+	}
+	if a := activity(); len(a.Working) != 0 || a.QuietSeconds < long {
+		t.Fatalf("a renamed session counts as work: %+v", a)
+	}
+
+	inspects := create(waits, map[string]string{protocol.InspectionLabel: "true"})
+	waitGate(t, "the inspection to run", func() bool { return len(activity().Working) > 0 })
+	if a := activity(); !a.OnlyInspecting || a.QuietSeconds < long {
+		t.Fatalf("an inspection counts as work: %+v", a)
+	}
+	works := create(waits, nil)
+	waitGate(t, "both to run", func() bool { a := activity(); return !a.OnlyInspecting && a.QuietSeconds < 60 })
+	for _, id := range []string{inspects.ID, works.ID} {
+		if err := cl.AbortSession(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitGate(t, "both to end", func() bool { return len(activity().Working) == 0 })
+	if a := activity(); a.OnlyInspecting || a.QuietSeconds > 60 {
+		t.Fatalf("a turn that just ended does not count: %+v", a)
+	}
+}

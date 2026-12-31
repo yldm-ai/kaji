@@ -4442,6 +4442,7 @@ func (c *storeCache) invalidateSettledRulesScopeLocked(scopeID string) {
 func cloneCloudNodeRecord(rec CloudNodeRecord) CloudNodeRecord {
 	rec.Node.ReadyAt = cloneTimePtr(rec.Node.ReadyAt)
 	rec.Node.IdleSince = cloneTimePtr(rec.Node.IdleSince)
+	rec.Node.OverdueSince = cloneTimePtr(rec.Node.OverdueSince)
 	return rec
 }
 

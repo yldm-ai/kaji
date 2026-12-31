@@ -19,8 +19,8 @@ import (
 )
 
 const (
-	// unsavedIdle is how long a node with unsaved work is idle at least before that is copied here and the node destroyed. It is longer than for a node without, so that somebody can come back to a session that waits for an answer.
-	unsavedIdle = 2 * time.Hour
+	// unsavedIdle is how long a node with unsaved work is idle at least before that is copied here and the node destroyed. A node costs the same whatever it holds, so this is the usual idle time, and only keeps a shorter one from ending a session that waits for an answer.
+	unsavedIdle = defaultIdleMinutes * time.Minute
 	// salvageRetry is the wait after a copy that failed. It doubles up to salvageRetryMax while the reason stays the same, since each attempt can move gigabytes.
 	salvageRetry    = 30 * time.Minute
 	salvageRetryMax = 6 * time.Hour

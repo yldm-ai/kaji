@@ -10,8 +10,12 @@ An idle cloud node with one uncommitted file, unpushed commit or stash was never
 
 The owner copies the unsaved work to its own computer, checks the copy, and then destroys the node. `packages/daemon/fleet/cloud/salvage.go` does this for the owner, `packages/daemon/server/cloud_salvage.go` packs on the node.
 
-- **Two idle hours, or the node's idle time if that is longer** (`unsavedIdle`). A session with uncommitted files often waits for an answer, so this is more than the 30 minutes of a node without unsaved work. `--idle never` still keeps a node for good. A node of the pool with a full disk [goes after its usual idle time](2026-12-30-full-cloud-nodes-are-replaced.md).
-- **An update of Kaji is no activity.** The node says how long ago a session last changed, and not since when its daemon runs. It used to count the start too: on 2026-12-30 rollouts restarted every node more often than each two hours, so nodes with unsaved work never became due, and two of them had stayed since 2026-12-27 and 2026-12-28.
+- **30 idle minutes, or the node's idle time if that is longer** (`unsavedIdle`), the same as for a node without unsaved work. It was two hours, so that somebody could come back to a session that waits for an answer. On 2026-12-31 three nodes that were idle for 41 to 63 minutes cost 0.69 USD per hour together for that. The work is in the copy, only the conversation is not. `--idle never` still keeps a node for good. A node of the pool with a full disk [goes after its usual idle time](2026-12-30-full-cloud-nodes-are-replaced.md).
+- **Commits whose patches a remote has are saved** (`patchesOnRemote`). One of the three nodes was kept for a commit that main had with the same patch ID and another hash. Each local commit needs a match, by `git patch-id --verbatim`, as the default ignores white space. Merges, empty commits and more than 200 commits are not compared and count as unsaved. A squash of several commits does not match either, and its commits are copied. The node fetches the default branch first, at most every 5 minutes, since it does not hear of a merge otherwise.
+- **Only turns are activity.** `UpdatedAt` of a session changes with every save, so reading or renaming one started the idle time over. The node now notes when a turn began or ended (`updateGate.lastTurn`). This is not kept over a restart: the owner has the idle time, and misses at most a turn that was shorter than its interval of one minute.
+- **An inspection does not count** (`kaji.inspection: true`, `CloudActivity.OnlyInspecting`). It holds the node while its turn runs, and the node goes right after. The label has to be set: Kaji cannot tell such a session by itself. Older owners take its turn for work.
+- **A node that is kept for too long shows it**: `OverdueSince` and `CostUSD` of the node in `kaji cloud list`, and the cost in `cloud.step_failed`. A node without unsaved work that three checks in a row could not destroy is reported in the same way; that was only in the log.
+- **An update of Kaji is no activity.** The node does not count since when its daemon runs. It used to count the start too: on 2026-12-30 rollouts restarted every node more often than each two hours, so nodes with unsaved work never became due, and two of them had stayed since 2026-12-27 and 2026-12-28.
 - **The node is held first**, as before every destruction. Then `cloud.salvage.create.request` packs everything into one archive, the owner reads it over the SSH access it has, and compares size and SHA-256. The hold ends by itself after two minutes, so the owner holds and asks again after the copy, and a session that changed since the start keeps the node.
 - **The work itself is compared too.** A dev server, a script or somebody over SSH changes files without a session. The node says with the archive what state its unsaved work had before the packing began, a hash over the branches, the stashes and the files of each checkout, and of a folder that is no repository the size and time of each file. After the second hold the owner asks for the state again (`cloud.salvage.state.request`), and another one keeps the node until the next try. A node from before this answers without a state and is handled as before.
 - **One packing at a time.** After a lost connection the owner may ask again while the first packing still runs, and both would write the same folder and the same refs. The second one is refused.
@@ -24,6 +28,9 @@ The owner copies the unsaved work to its own computer, checks the copy, and then
 
 ## Alternatives considered
 
+- **Take every read-only session or side chat for an inspection**: no label would be needed. The user may ask one about the code as the first work on a node, and the answer would be destroyed with the node within a minute.
+- **Compare by merging into main, as `LandedIn` does**: it also finds squashed branches. It says nothing about commits that later ones took back, and cannot say yes once main went on in the same lines. A copy costs little now that it comes at the same time.
+
 - **Push to a branch of the remote**: the work would be where the team looks for it, with no file to care for. A push publishes what nobody has looked at, uncommitted files with secrets included, and in a public repository to everyone. It also does nothing for folders without a remote, or when the node may not push.
 - **Stop the machine instead of destroying it**: AWS and Google Cloud can, and nothing has to be copied. The disk of 100 GB goes on costing about 10 USD per month for each node, and the work stays out of reach until somebody starts it.
 - **Destroy after a longer time without a copy**: simple, and most leftovers are worthless. The daemon cannot tell which are not.
@@ -31,7 +38,7 @@ The owner copies the unsaved work to its own computer, checks the copy, and then
 
 ## Consequences
 
-- An idle node costs at most about two hours more for unsaved work, as long as the copy succeeds.
+- Unsaved work does not make an idle node cost more, as long as the copy succeeds. A session that waits for an answer for 30 minutes ends with its node, and its history with it.
 - The copies use disk space on the owner's computer until someone deletes them.
 - `kaji cloud destroy` without `--force` still refuses a node with unsaved work, and a node stopped for the budget keeps its work until it runs again.
 
@@ -39,5 +46,6 @@ The owner copies the unsaved work to its own computer, checks the copy, and then
 
 - `packages/daemon/fleet/cloud/salvage_test.go` covers the time limit, a damaged or partial copy, work that starts during the copy, a file that is saved during it, and the pauses between attempts.
 - `packages/daemon/repo/git/salvage_test.go` restores a bundle into a fresh clone; `TestCloudSalvage` and `TestCloudSalvageFindsRepositoriesThatGitIgnores` in `packages/daemon/server` unpack what a real daemon packed.
-- `TestCloudActivity` checks that a node whose daemon just started was quiet for longer than that.
+- `packages/daemon/repo/git/patches_test.go` covers what counts as the same patch, and `TestCloudActivity` a commit that was cherry-picked into main.
+- `TestCloudActivityCountsTurnsOnly` renames a session, runs an inspection and then a turn. `TestInspectionDoesNotKeepAnIdleNode` and `TestIdleNodeThatCannotBeDestroyedIsReported` cover the owner.
 - No run has used a real cloud account.

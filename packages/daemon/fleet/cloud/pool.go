@@ -319,7 +319,7 @@ func (m *Manager) hold(n *node, a protocol.CloudActivity) {
 	}
 	if err := m.change(n, func(rec *store.CloudNodeRecord) {
 		// Its EveryAPI token works only from the address that the machine gives up now.
-		rec.Node.Phase, rec.Node.IdleSince, rec.TokenDone = protocol.CloudNodePaused, nil, false
+		rec.Node.Phase, rec.Node.IdleSince, rec.Node.OverdueSince, rec.TokenDone = protocol.CloudNodePaused, nil, nil, false
 		rec.Node.Detail = "Stopped because today's budget is used up; it goes on when the budget allows"
 	}); err != nil && !errors.Is(err, errDestroying) {
 		m.o.Logger.Error("save cloud node", "node", rec.Node.ID, "error", err)

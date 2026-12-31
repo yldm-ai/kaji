@@ -32,7 +32,7 @@ func TestUnsavedWorkIsCopiedBeforeTheNodeGoes(t *testing.T) {
 	bubble(t, func(t *testing.T, w *world, m *Manager) {
 		n := order(t, m, protocol.CloudNodeSpec{}, "")
 		w.set(func() { w.activity, w.packed, w.fetched = onlyThere, "the work", "the work" })
-		pass(unsavedIdle - time.Minute)
+		pass(29 * time.Minute)
 		if n := onlyNode(t, m, protocol.CloudNodeReady); !strings.Contains(n.Detail, "commits on no remote") || len(salvaged(t, m)) != 0 {
 			t.Fatalf("node = %+v", n)
 		}
@@ -114,6 +114,9 @@ func TestNodeStaysUntilItsWorkIsCopied(t *testing.T) {
 						failures++
 					}
 				}
+				if n := onlyNode(t, m, protocol.CloudNodeReady); name != "a turn ran meanwhile" && name != "work starts meanwhile" && (n.OverdueSince == nil || time.Since(*n.OverdueSince) < 2*time.Hour || m.costOf(n.ID) == nil || *m.costOf(n.ID) <= 0 || !strings.Contains(n.Detail, "could not be copied here")) {
+					t.Errorf("nobody can see that the node is kept for too long: %+v", n)
+				}
 				if w.destroys != 0 || w.held || failures != 1 || len(salvaged(t, m)) != 0 {
 					t.Fatalf("destroys = %d, held = %v, failures = %d, files = %v", w.destroys, w.held, failures, salvaged(t, m))
 				}
@@ -166,7 +169,7 @@ func TestFullNodeOfThePoolIsReplacedSooner(t *testing.T) {
 // TestFullNodeOfTheUserKeepsItsTime: only the pool makes a new node by itself.
 func TestFullNodeOfTheUserKeepsItsTime(t *testing.T) {
 	bubble(t, func(t *testing.T, w *world, m *Manager) {
-		order(t, m, protocol.CloudNodeSpec{}, "")
+		order(t, m, protocol.CloudNodeSpec{IdleMinutes: 5}, "")
 		w.set(func() {
 			w.activity, w.packed, w.fetched = onlyThere, "the work", "the work"
 			w.activity.DiskFull = true

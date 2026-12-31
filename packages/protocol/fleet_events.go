@@ -31,7 +31,7 @@ const (
 	HookCloudApproved      = "cloud.approved"       // somebody accepted the price of a node, or the cloud pool ordered it within its budget
 	HookCloudCreated       = "cloud.created"        // the provider made its machine
 	HookCloudReady         = "cloud.ready"          // work can go there
-	HookCloudStepFailed    = "cloud.step_failed"    // a step of setting the node up failed, or its unsaved work could not be copied
+	HookCloudStepFailed    = "cloud.step_failed"    // a step of setting the node up failed, or an idle node is kept because it or its unsaved work could not be dealt with
 	HookCloudDestroyed     = "cloud.destroyed"      // the machine is gone and costs nothing more
 	HookCloudDestroyFailed = "cloud.destroy_failed" // the machine could not be destroyed and goes on costing money
 	HookCloudPaused        = "cloud.paused"         // the machine is stopped until the budget allows it to go on
@@ -124,7 +124,7 @@ type HookCloud struct {
 	Step  string `json:"step,omitempty"`
 	Fatal bool   `json:"fatal,omitempty"`
 	Error string `json:"error,omitempty"`
-	// CostUSD is what the node has cost so far, on cloud.paused, cloud.destroyed and cloud.destroy_failed. It is left out when no price is known.
+	// CostUSD is what the node has cost so far, on cloud.paused, cloud.destroyed and cloud.destroy_failed, and on cloud.step_failed when an idle node is kept. It is left out when no price is known.
 	CostUSD *float64 `json:"costUsd,omitempty"`
 	// Salvaged is the archive on the daemon's computer with the unsaved work of a destroyed node.
 	Salvaged string `json:"salvaged,omitempty"`
@@ -618,7 +618,7 @@ func (c *HookCloud) describe(eventType string) string {
 		} else {
 			out += "; the node is kept"
 		}
-		return out + "." + because(c.Error)
+		return out + "." + c.cost() + because(c.Error)
 	case HookCloudDestroyed:
 		out := node + " is destroyed and costs nothing more." + c.cost()
 		if c.Salvaged != "" {

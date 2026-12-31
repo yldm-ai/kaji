@@ -224,6 +224,9 @@ type node struct {
 	salvageAt    time.Time
 	salvagePause time.Duration
 	salvageErr   string
+	// refusals counts the attempts in a row to destroy the node for being idle that it did not let through, and refusal is the last reason. Only watch uses them.
+	refusals int
+	refusal  string
 	// androidRetry is when Tinydroid may be installed again after a failure. Only the goroutine that drives the node uses it.
 	androidRetry time.Time
 	// refused has the repositories that the node may not have, and until when that is taken for granted.
@@ -1196,28 +1199,28 @@ func (m *Manager) credential(issued bool, n protocol.CloudNode, c protocol.NodeC
 }
 
 // costOf is what a node has cost so far in US dollars, nil when no price is known. The caller must not hold m.mu.
-func (m *Manager) costOf(id string) *float64 {
+func (m *Manager) costOf(id string) *float64 { return m.Costs()[id] }
+
+// Costs returns what each node that had a price has cost so far in US dollars, by its ID. It reads the whole history, which Status, asked for all the time, does not.
+func (m *Manager) Costs() map[string]*float64 {
 	spans, err := m.o.Store.ListCloudSpend(time.Unix(0, 0))
 	if err != nil {
-		m.o.Logger.Warn("read what a cloud node cost", "node", id, "error", err)
+		m.o.Logger.Warn("read what the cloud nodes cost", "error", err)
 		return nil
 	}
-	var cost *float64
+	out := map[string]*float64{}
 	now := time.Now()
 	for _, s := range spans {
-		if s.NodeID != id {
-			continue
-		}
 		end := s.End
 		if end.IsZero() {
 			end = now
 		}
-		if cost == nil {
-			cost = new(float64)
+		if out[s.NodeID] == nil {
+			out[s.NodeID] = new(float64)
 		}
-		*cost += max(end.Sub(s.Start), 0).Hours() * s.HourlyUSD
+		*out[s.NodeID] += max(end.Sub(s.Start), 0).Hours() * s.HourlyUSD
 	}
-	return cost
+	return out
 }
 
 // detail shows progress; it is not worth failing for.
@@ -1781,14 +1784,23 @@ func (m *Manager) watch(n *node) {
 // diskFull is what a node says about itself while it has less free space than placement keeps.
 const diskFull = "its disk is full, so it takes no new work"
 
+// notDestroyed comes before the reason why an idle node is still there.
+const notDestroyed = "it is idle for too long, but could not be destroyed: "
+
+// refusalsToTell is after how many failed attempts in a row, one per check, a node that is idle for too long is an event. A single one can meet work that just begins.
+const refusalsToTell = 3
+
 // observe updates the idle time of a node with what it answered, and destroys the node when it is due.
 func (m *Manager) observe(n *node, a protocol.CloudActivity) {
 	now := time.Now().UTC()
-	due, unsaved, ran := false, len(a.Unsaved) > 0, false
+	due, unsaved, ran, inspected := false, len(a.Unsaved) > 0, false, false
 	err := m.change(n, func(rec *store.CloudNodeRecord) {
 		stale := now.Sub(rec.CheckedAt) > staleCheck
-		rec.CheckedAt, rec.Node.Detail = now, ""
-		if len(a.Working) > 0 {
+		rec.CheckedAt, rec.Node.Detail, rec.Node.OverdueSince = now, "", nil
+		inspected = len(a.Working) > 0 && a.OnlyInspecting
+		if inspected {
+			rec.Node.Detail = "Only looked at, which does not count as work: " + strings.Join(a.Working, ", ")
+		} else if len(a.Working) > 0 {
 			ran = true
 			rec.Node.IdleSince, rec.Node.Detail = nil, "Working: "+strings.Join(a.Working, ", ")
 			if a.DiskFull {
@@ -1815,7 +1827,15 @@ func (m *Manager) observe(n *node, a protocol.CloudActivity) {
 		if a.DiskFull {
 			rec.Node.Detail = strings.TrimPrefix(rec.Node.Detail+"; "+diskFull, "; ")
 		}
-		due = rec.Node.Spec.IdleMinutes != protocol.CloudIdleNever && now.Sub(*rec.Node.IdleSince) >= limit
+		if rec.Node.Spec.IdleMinutes == protocol.CloudIdleNever || now.Sub(*rec.Node.IdleSince) < limit {
+			return
+		}
+		over := rec.Node.IdleSince.Add(limit)
+		// An inspection ends by itself, and the node goes then.
+		rec.Node.OverdueSince, due = &over, !inspected
+		if !unsaved && n.refusal != "" {
+			rec.Node.Detail = strings.TrimPrefix(rec.Node.Detail+"; "+notDestroyed+n.refusal, "; ")
+		}
 	})
 	if err != nil {
 		if !errors.Is(err, errDestroying) {
@@ -1823,11 +1843,18 @@ func (m *Manager) observe(n *node, a protocol.CloudActivity) {
 		}
 		return
 	}
+	if inspected {
+		// It did not say what is unsaved, and the pauses between the attempts go on.
+		return
+	}
 	if !unsaved {
 		n.salvageErr = ""
 	}
 	if !unsaved || ran {
 		n.salvageAt, n.salvagePause = time.Time{}, 0
+	}
+	if !due || unsaved {
+		n.refusals, n.refusal = 0, ""
 	}
 	if !due {
 		return
@@ -1848,8 +1875,14 @@ func (m *Manager) observe(n *node, a protocol.CloudActivity) {
 		m.o.Logger.Info("destroying idle cloud node", "node", m.record(n).Node.ID)
 		err = m.condemn(n, "")
 	}
-	if err != nil {
-		m.o.Logger.Info("idle cloud node kept", "reason", err)
+	if err == nil || n.step.Err() != nil {
+		return
+	}
+	id := m.record(n).Node.ID
+	m.o.Logger.Warn("idle cloud node kept", "node", id, "reason", err)
+	n.refusal = err.Error()
+	if n.refusals++; n.refusals == refusalsToTell {
+		m.event(protocol.HookCloudStepFailed, m.record(n).Node, protocol.HookCloud{Step: "destroy the idle node", Error: n.refusal, CostUSD: m.costOf(id)})
 	}
 }
 

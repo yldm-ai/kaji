@@ -113,6 +113,10 @@ func TestCloudNodeJoinsPlacement(t *testing.T) {
 		t.Error("clients were not told about the node")
 	}
 
+	if st, err := owner.cl.CloudStatus(ctx); err != nil || st.Nodes[0].CostUSD == nil {
+		t.Errorf("the list does not say what the node has cost: %+v %v", st.Nodes, err)
+	}
+
 	d.conn.placer.Refresh(ctx)
 	resp, err := owner.cl.CreateWorkspace(ctx, owner.request(waitsForever))
 	if err != nil {
@@ -205,6 +209,17 @@ func TestCloudActivity(t *testing.T) {
 	gitT(t, tree, "add", ".")
 	gitT(t, tree, "commit", "--quiet", "-m", "new")
 	unsaved("commits on no remote")
+	// Somebody rebased it into main, so that the same patch has another hash there.
+	other := filepath.Join(filepath.Dir(there.repo), "other")
+	gitT(t, there.repo, "clone", "--quiet", gitT(t, there.repo, "remote", "get-url", "origin"), other)
+	gitT(t, other, "config", "user.email", "test@kaji.dev")
+	gitT(t, other, "config", "user.name", "Kaji Test")
+	gitT(t, other, "commit", "--quiet", "--allow-empty", "-m", "before it")
+	gitT(t, other, "fetch", "--quiet", tree, "side")
+	gitT(t, other, "cherry-pick", "FETCH_HEAD")
+	gitT(t, other, "push", "--quiet", "origin", "main")
+	gitT(t, there.repo, "fetch", "--quiet", "origin")
+	unsaved("")
 	gitT(t, tree, "push", "--quiet", "origin", "side")
 	unsaved("")
 

@@ -62,6 +62,7 @@ type Service struct {
 	commitDiffs      commitDiffCache
 	branchDiffs      branchDiffCache
 	mergeBases       oidPairCache
+	patchVerdicts    sync.Map // map[string]patchVerdict, by checkout (see patchesOnRemote)
 	ancestors        ancestorCache
 	blobs            blobObjectCache
 	lastTrackedDirty sync.Map // map[string]bool (topLevel -> last LocalStatus had tracked changes)

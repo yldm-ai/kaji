@@ -36,6 +36,8 @@ type updateGate struct {
 	mu     sync.Mutex
 	// turns holds the sessions working on a turn or left with subagents that outlived one, by ID.
 	turns map[string]busySession
+	// lastTurn is when a turn last began or ended, zero when none did since the daemon started. Sessions with protocol.InspectionLabel do not count.
+	lastTurn time.Time
 	// workflows holds the running workflow runs, by run ID.
 	workflows map[string]busyWorkflow
 	// pushed is the last state sent as daemon.busy.changed.
@@ -55,6 +57,8 @@ type busySession struct {
 	permissions int
 	// subagentsOnly marks a session whose turn ended while its provider's subagents go on.
 	subagentsOnly bool
+	// inspects marks a session with protocol.InspectionLabel.
+	inspects bool
 }
 
 type busyWorkflow struct {
@@ -89,7 +93,7 @@ func (d *Daemon) wireUpdateGate() {
 		snap, _ := d.sessions.Get(id)
 		working := protocol.SessionHasOwnWork(snap)
 		prev, had := g.turns[id]
-		next := busySession{title: snap.Title, turnID: snap.ActiveTurnID, permissions: len(snap.PendingPermissions)}
+		next := busySession{title: snap.Title, turnID: snap.ActiveTurnID, permissions: len(snap.PendingPermissions), inspects: snap.Labels[protocol.InspectionLabel] == "true"}
 		next.subagentsOnly = snap.Status != protocol.SessionStatusRunning && snap.Status != protocol.SessionStatusInitializing
 		if working {
 			g.turns[id] = next
@@ -97,6 +101,9 @@ func (d *Daemon) wireUpdateGate() {
 			delete(g.turns, id)
 		}
 		moved := had != working || (working && prev != next)
+		if (had != working || working && prev.turnID != next.turnID) && !next.inspects && (!had || !prev.inspects) {
+			g.lastTurn = time.Now()
+		}
 		g.mu.Unlock()
 		if moved {
 			d.busyChanged()
@@ -106,8 +113,11 @@ func (d *Daemon) wireUpdateGate() {
 		OnSessionUpdate: setSession,
 		OnDeleted: func(sessionID string) {
 			g.mu.Lock()
-			_, had := g.turns[sessionID]
+			gone, had := g.turns[sessionID]
 			delete(g.turns, sessionID)
+			if had && !gone.inspects {
+				g.lastTurn = time.Now()
+			}
 			g.mu.Unlock()
 			if had {
 				d.busyChanged()
@@ -121,6 +131,18 @@ func (d *Daemon) wireUpdateGate() {
 		d.agentWorkers.OnTurnHeld(d.busyChanged)
 	}
 	d.workflows.OnParked(d.busyChanged)
+}
+
+// turnActivity returns when a turn last began or ended and how many sessions with protocol.InspectionLabel are at work.
+func (g *updateGate) turnActivity() (last time.Time, inspecting int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, s := range g.turns {
+		if s.inspects {
+			inspecting++
+		}
+	}
+	return g.lastTurn, inspecting
 }
 
 // trackWorkflowRun counts a workflow run while it executes; a run waiting at a gate is kept across a restart, so it does not block one.
