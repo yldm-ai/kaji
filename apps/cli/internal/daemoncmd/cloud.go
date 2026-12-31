@@ -242,7 +242,7 @@ func printCloudStatus(st protocol.CloudStatus, now time.Time) {
 		if n.CostUSD != nil {
 			cost = formatUSD(*n.CostUSD)
 		}
-		rows[i] = []string{n.ID, cmdutil.OrDash(n.Spec.Name), n.Spec.AccountRef(), n.Spec.Region, n.Spec.InstanceType, string(n.Phase), formatCloudPrice(n.Price), formatSessionCost(n.CloudSessionCost), cost, idle, cmdutil.OrDash(strings.TrimSpace(cmp.Or(n.Error, n.Detail) + " " + n.Missing))}
+		rows[i] = []string{n.ID, cmdutil.OrDash(n.Spec.Name), n.Spec.AccountRef(), n.Spec.Region, n.Spec.InstanceType, string(n.Phase), formatCloudPrice(n.Price), formatSessionCost(n.CloudSessionCost), cost, idle, cmdutil.OrDash(cmdutil.OneLine(cmp.Or(n.Error, n.Detail)+" "+n.Missing, 300))}
 	}
 	cmdutil.PrintTable([]string{"ID", "NAME", "ACCOUNT", "REGION", "TYPE", "PHASE", "PRICE", "PER SESSION", "COST SO FAR", "IDLE", "DETAIL"}, rows)
 }
