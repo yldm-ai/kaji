@@ -52,7 +52,9 @@ jobs:
           set -euo pipefail
           [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){3}$ ]]
           git merge-base --is-ancestor HEAD origin/main
-          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq '.assets[].name' | grep -qxF "kaji-${GITHUB_REF_NAME#v}-macos-arm64.dmg"; then
+          # Not a pipe: grep ends at the first match, and the rest that gh writes would then count as a failure.
+          files=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq '.assets[].name')
+          if grep -qxF "kaji-${GITHUB_REF_NAME#v}-macos-arm64.dmg" <<< "$files"; then
             echo "$GITHUB_REF_NAME has its app."
             exit
           fi
