@@ -41,9 +41,11 @@ type Manager struct {
 	chats   chatQueues
 	// providerIDs are the provider IDs currently registered from plugin processes.
 	providerIDs map[string]bool
-	// starting marks plugins whose process is between spawn and ready; stopGen counts stops per plugin so a start that raced a stop discards its process.
-	starting map[string]bool
+	// starting holds the plugins whose process is between spawn and ready; stopGen counts stops per plugin so a start that raced a stop discards its process.
+	starting map[string]*pluginStart
 	stopGen  map[string]int
+	// closed means that no process starts any more.
+	closed bool
 
 	// pluginsLoaded caches store.ListPlugins() in memory; invalidated on every Manager mutation.
 	pluginsLoaded   bool
@@ -64,7 +66,7 @@ func NewManager(st *store.Store) *Manager {
 		tunnels:  make(map[string]tunnelExposure),
 		tools:    newToolRegistry(),
 		notify:   newNotificationLimiter(),
-		starting: make(map[string]bool),
+		starting: make(map[string]*pluginStart),
 		stopGen:  make(map[string]int),
 	}
 }

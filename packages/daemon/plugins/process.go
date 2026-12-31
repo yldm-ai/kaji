@@ -190,7 +190,7 @@ func resolvePluginCommand(root string, argv []string) ([]string, error) {
 	return out, nil
 }
 
-func startPluginProcess(mgr *Manager, p protocol.PluginManifest, logs *logRing) (*pluginProcess, error) {
+func startPluginProcess(ctx context.Context, mgr *Manager, p protocol.PluginManifest, logs *logRing) (*pluginProcess, error) {
 	root, err := filepath.Abs(p.Path)
 	if err != nil {
 		return nil, err
@@ -272,6 +272,9 @@ func startPluginProcess(mgr *Manager, p protocol.PluginManifest, logs *logRing) 
 	case <-proc.ready:
 	case <-proc.done:
 		return nil, fmt.Errorf("plugin %s exited before ready: %s", p.ID, proc.lastError())
+	case <-ctx.Done():
+		proc.stop()
+		return nil, fmt.Errorf("plugin %s was stopped before it was ready", p.ID)
 	case <-time.After(pluginReadyTimeout):
 		proc.stop()
 		return nil, fmt.Errorf("plugin %s did not send ready within %s", p.ID, pluginReadyTimeout)
