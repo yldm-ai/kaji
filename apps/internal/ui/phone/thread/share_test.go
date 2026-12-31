@@ -142,6 +142,8 @@ func TestPhoneSaysWhichFileCannotBeShared(t *testing.T) {
 
 // TestTabletDragsAFileToAnotherApp lifts a file of the workspace, which its computer sends only once the other app asks for it.
 func TestTabletDragsAFileToAnotherApp(t *testing.T) {
+	// The copies lie in the temporary folder, where those of an earlier run of the tests would count as fetched.
+	t.Setenv("TMPDIR", t.TempDir())
 	s, _ := filesOf(t, phone.Toasts)
 	if s.Exists("id:explorer-drag-notes.txt") {
 		t.Error("a phone lifts files, where holding one opens its menu")
