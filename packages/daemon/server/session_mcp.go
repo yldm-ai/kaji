@@ -56,6 +56,7 @@ func (d *Daemon) configureSessionTools() {
 			on, err := d.cfgMgr.Config().ApprovesLowRisk()
 			return on && err == nil
 		},
+		AskerDecides: func(snap protocol.SessionSnapshot) bool { return d.bots != nil && d.bots.AskerDecides(snap) },
 	})
 }
 

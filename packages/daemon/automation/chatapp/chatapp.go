@@ -93,6 +93,21 @@ func SenderName(ctx context.Context, app App, message string) string {
 	return ""
 }
 
+// marker is a service that shows on a message itself that the bot works on it, until undo.
+type marker interface {
+	Mark(ctx context.Context, to Address) (undo func(context.Context), err error)
+}
+
+// Mark shows on the message that to answers that the bot works on it. ok is false for a service without such a sign, and when the bot may not set it.
+func Mark(ctx context.Context, app App, to Address) (undo func(context.Context), ok bool) {
+	m, has := app.(marker)
+	if !has || to.Message == "" {
+		return nil, false
+	}
+	undo, err := m.Mark(ctx, to)
+	return undo, err == nil
+}
+
 // SendAnswer writes what an agent answered, with its formatting as far as the service shows it.
 func SendAnswer(ctx context.Context, app App, to Address, text string) error {
 	if a, ok := app.(answerer); ok {

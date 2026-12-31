@@ -61,10 +61,13 @@ type fakeFeishu struct {
 	// names lets the app read who wrote a message, and named counts how often it asked.
 	names atomic.Bool
 	named atomic.Int32
+	// reacts lets the app set reactions, which come to marks.
+	reacts atomic.Bool
+	marks  chan string
 }
 
 func newFakeFeishu(t *testing.T) *fakeFeishu {
-	f := &fakeFeishu{events: make(chan map[string]any, 16), sent: make(chan feishuSent, 16), acks: make(chan string, 64), refused: make(chan string, 16)}
+	f := &fakeFeishu{events: make(chan map[string]any, 16), sent: make(chan feishuSent, 16), acks: make(chan string, 64), refused: make(chan string, 16), marks: make(chan string, 16)}
 	ctx, stop := context.WithCancel(context.Background())
 	mux := http.NewServeMux()
 	answer := func(w http.ResponseWriter, status int, v any) {
@@ -177,6 +180,24 @@ func newFakeFeishu(t *testing.T) *fakeFeishu {
 			return
 		}
 		answer(w, http.StatusOK, map[string]any{"code": 0, "msg": "ok", "data": map[string]any{"items": []any{map[string]any{"message_id": r.PathValue("message"), "sender": map[string]string{"id": "ou_8", "sender_name": "Kim Example"}}}}})
+	}))
+	mux.HandleFunc("POST /open-apis/im/v1/messages/{message}/reactions", signed(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Type struct {
+				Emoji string `json:"emoji_type"`
+			} `json:"reaction_type"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		if !f.reacts.Load() {
+			answer(w, http.StatusBadRequest, map[string]any{"code": 99991672, "msg": "no permission"})
+			return
+		}
+		f.marks <- "+" + in.Type.Emoji + " " + r.PathValue("message")
+		answer(w, http.StatusOK, map[string]any{"code": 0, "msg": "ok", "data": map[string]any{"reaction_id": "r1"}})
+	}))
+	mux.HandleFunc("DELETE /open-apis/im/v1/messages/{message}/reactions/{reaction}", signed(func(w http.ResponseWriter, r *http.Request) {
+		f.marks <- "-" + r.PathValue("reaction") + " " + r.PathValue("message")
+		answer(w, http.StatusOK, map[string]any{"code": 0, "msg": "ok"})
 	}))
 	mux.HandleFunc("POST /open-apis/im/v1/images", signed(func(w http.ResponseWriter, r *http.Request) {
 		answer(w, http.StatusOK, map[string]any{"code": 0, "data": map[string]string{"image_key": "img_" + r.FormValue("image_type")}})
@@ -424,6 +445,54 @@ func TestFeishuNamesRefused(t *testing.T) {
 				t.Errorf("asked %d times for the name", n)
 			}
 		})
+	}
+}
+
+// TestFeishuShowsThatItWorks sets a reaction while the bot answers, and does without where the app may not.
+func TestFeishuShowsThatItWorks(t *testing.T) {
+	fs := newFakeFeishu(t)
+	fs.reacts.Store(true)
+	began, answer := make(chan string, 4), make(chan struct{})
+	f, b, _ := feishuFixture(t, fs, func(p string) string {
+		began <- p
+		<-answer
+		return "answer"
+	}, protocol.BotConnector{})
+	if _, err := f.svc.AddAccessRule(protocol.BotAccessRule{BotID: b.ID, Source: protocol.BotConnectorFeishu, Principal: "ou_7", DisplayName: "Kim"}); err != nil {
+		t.Fatal(err)
+	}
+	mark := func() string {
+		t.Helper()
+		select {
+		case m := <-fs.marks:
+			return m
+		case <-time.After(20 * time.Second):
+			t.Fatal("no reaction")
+			return ""
+		}
+	}
+	id := fs.write(feishuWrite{from: "ou_7", chat: "oc_1", content: feishuPlain("hello")})
+	if got := mark(); got != "+Typing "+id {
+		t.Errorf("while it works: %q", got)
+	}
+	// The owner's name for the person goes to the bot, not the ID.
+	if p := <-began; !strings.Contains(p, "Feishu message from Kim:") || !strings.Contains(p, "asked by Kim via") || strings.Contains(p, "ou_7") {
+		t.Errorf("prompt = %q", p)
+	}
+	answer <- struct{}{}
+	fs.answer(t)
+	if got := mark(); got != "-r1 "+id {
+		t.Errorf("after the answer: %q", got)
+	}
+	fs.reacts.Store(false)
+	fs.write(feishuWrite{from: "ou_7", chat: "oc_1", content: feishuPlain("again")})
+	<-began
+	answer <- struct{}{}
+	if m := fs.answer(t); m.Text != "answer" {
+		t.Errorf("without the permission: %+v", m)
+	}
+	if len(fs.marks) != 0 {
+		t.Errorf("a reaction was set or taken away without the permission: %q", <-fs.marks)
 	}
 }
 

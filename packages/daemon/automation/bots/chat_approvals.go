@@ -265,6 +265,35 @@ func (s *Service) chatDeciders(conn protocol.BotConnector) []string {
 	return ids
 }
 
+// AskerDecides reports whether the running turn of a session answers a person who may decide in the chat and for whom the bot works everywhere, in a conversation with the bot alone and to words of their own. The rules are read again for each request, so a right that the owner takes away during the turn is gone at once. After a restart of the daemon nobody is known, so then it does not.
+func (s *Service) AskerDecides(a protocol.SessionSnapshot) bool {
+	if a.Labels[chatLabel] == "" || GroupChat(a) != "" {
+		return false
+	}
+	ref, asked := s.chatOfTurn(a)
+	connID, _, ok := parseChatRef(ref)
+	if !asked || !ok {
+		return false
+	}
+	s.chats.mu.Lock()
+	run := s.chats.runs[connID]
+	var who chatapp.Person
+	alone := run != nil && run.alone[ref]
+	if alone {
+		who = run.asked[ref]
+	}
+	s.chats.mu.Unlock()
+	if !alone || who.ID == "" {
+		return false
+	}
+	conn, _, ok, err := s.deps.Store.GetBotConnector(connID)
+	if err != nil || !ok || !conn.Enabled || !slices.Contains(s.chatDeciders(conn), who.ID) {
+		return false
+	}
+	all, err := s.reachesAll(conn, who)
+	return err == nil && all
+}
+
 // chatRequest is the oldest request of a session as a message for its chat, or an error when it has to be decided in Kaji.
 func chatRequest(kind protocol.BotConnectorKind, a protocol.SessionSnapshot) (*chatAsk, string, error) {
 	ask := &chatAsk{code: rand.Text()[:chatCodeLength]}

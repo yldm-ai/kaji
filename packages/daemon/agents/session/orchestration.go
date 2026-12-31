@@ -57,6 +57,8 @@ type RuntimeTools struct {
 	// Reads reports which of the daemon's own tools only read, and ApprovesLowRisk whether auto_approve is on; without them nothing is approved by policy.
 	Reads           func(tool string) bool
 	ApprovesLowRisk func() bool
+	// AskerDecides reports whether the running turn answers a person who may approve requests of the session, in a conversation with the bot alone.
+	AskerDecides func(snap protocol.SessionSnapshot) bool
 }
 
 // DeliveryReceipt describes what happened to a message delivered to a session.

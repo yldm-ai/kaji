@@ -19,6 +19,8 @@ import (
 type RemoteHosts interface {
 	// ListHosts returns saved hosts with live link status.
 	ListHosts() ([]protocol.ConnectedHost, error)
+	// AllHosts returns those too that only the control computer reaches, unless the caller is limited.
+	AllHosts(ctx context.Context) ([]protocol.ConnectedHost, error)
 	// IsLocal reports whether serverID names this daemon (including empty).
 	IsLocal(serverID string) bool
 	// Call forwards one session RPC to the host and decodes its response.
@@ -73,7 +75,7 @@ func (r *remoteHostsRef) isLocal(serverID string) bool {
 // host returns the serverId and the name of the host that ref names: ref itself when it is not known.
 func (r *remoteHostsRef) host(ref string) (serverID, name string) {
 	if h := r.get(); h != nil {
-		hosts, _ := h.ListHosts()
+		hosts, _ := h.AllHosts(context.Background())
 		for _, host := range hosts {
 			if ref == host.ID || ref == host.ServerID || strings.EqualFold(ref, host.Name) {
 				return cmp.Or(host.ServerID, host.ID), cmp.Or(host.Name, host.ID)
@@ -119,7 +121,7 @@ type hostSummary struct {
 // machineStatusTimeout bounds each host's machine.status call, which runs pmset and ioreg on macOS.
 const machineStatusTimeout = 4 * time.Second
 
-// fillMachineStatus asks every online host for its machine status in parallel. A host that fails keeps its summary without one.
+// fillMachineStatus asks every online host for its machine status in parallel. A host that does not answer says so in its summary.
 func fillMachineStatus(ctx context.Context, h RemoteHosts, out []hostSummary) {
 	var wg sync.WaitGroup
 	for i := range out {
@@ -132,8 +134,10 @@ func fillMachineStatus(ctx context.Context, h RemoteHosts, out []hostSummary) {
 			cctx, cancel := context.WithTimeout(ctx, machineStatusTimeout)
 			defer cancel()
 			var raw json.RawMessage
-			if err := h.Call(cctx, s.ID, protocol.MsgMachineStatusReq, nil, &raw); err != nil {
-				s.NeedsUpdate = protocol.IsUnsupportedRPCError(err)
+			if err := h.Call(cctx, cmp.Or(s.ID, s.ServerID), protocol.MsgMachineStatusReq, nil, &raw); err != nil {
+				if s.NeedsUpdate = protocol.IsUnsupportedRPCError(err); !s.NeedsUpdate {
+					s.Error = "did not answer: " + err.Error()
+				}
 				return
 			}
 			if st, err := protocol.ParseMachineStatus(raw); err == nil {
@@ -147,12 +151,12 @@ func fillMachineStatus(ctx context.Context, h RemoteHosts, out []hostSummary) {
 func registerRemoteHostTools(c *catalog, remote *remoteHostsRef) {
 	addTool(c, protocol.KajiToolGroupOrchestration, &sdkmcp.Tool{
 		Name:        "list_hosts",
-		Description: "List connected Kaji hosts this daemon can delegate to, with each online host's machine status (cores, CPU busy percent, load, available memory, free disk, battery, seconds since the last keyboard or mouse input, running sessions) to help pick an idle host; create_session with server_id \"auto\" picks the least loaded one by itself. Pass a host's serverId as server_id to list_workspaces, list_sessions, create_session, send_session_message, wait_for_session or stop_session to act on that host.",
+		Description: "List connected Kaji hosts this daemon can delegate to, those that only the control computer reaches too, with each online host's machine status (cores, CPU busy percent, load, available memory, free disk, battery, seconds since the last keyboard or mouse input, running sessions) to help pick an idle host; create_session with server_id \"auto\" picks the least loaded one by itself. A host that did not answer has an error. For the sessions of all hosts call list_sessions once with server_id \"all\". Pass a host's serverId as server_id to list_workspaces, list_sessions, create_session, send_session_message, wait_for_session or stop_session to act on that host.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in listHostsInput) (*sdkmcp.CallToolResult, any, error) {
 		h := remote.get()
 		out := []hostSummary{}
 		if h != nil {
-			hosts, err := h.ListHosts()
+			hosts, err := h.AllHosts(ctx)
 			if err != nil {
 				return nil, nil, err
 			}

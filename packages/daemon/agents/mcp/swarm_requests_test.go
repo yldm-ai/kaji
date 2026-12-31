@@ -121,6 +121,10 @@ func (f *farMachines) ListHosts() (out []protocol.ConnectedHost, err error) {
 	return out, nil
 }
 
+func (f *farMachines) AllHosts(context.Context) ([]protocol.ConnectedHost, error) {
+	return f.ListHosts()
+}
+
 func (f *farMachines) Call(_ context.Context, serverID, msg string, req, out any) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

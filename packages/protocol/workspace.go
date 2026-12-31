@@ -794,7 +794,7 @@ type DaemonConfig struct {
 	Bots BotsConfig `json:"bots" yaml:"bots,omitempty"`
 	// GC says what garbage collection removes and when. It is only set in config.yaml, so that no client can make the daemon delete more.
 	GC GCConfig `json:"-" yaml:"gc"`
-	// AutoApprove is on or off, and empty means on: sessions that were given their work (SessionDispatched) do not wait for an answer before they read, fetch or run the project's tests. It is only set in config.yaml, so that no client can loosen it.
+	// AutoApprove is on or off, and empty means on: sessions that were given their work (SessionDispatched) do not wait for an answer before they read, fetch or run the project's tests. A bot also lists hosts, sessions, workspaces and labels without a question for a person who may approve its requests. It is only set in config.yaml, so that no client can loosen it.
 	AutoApprove string `json:"-" yaml:"auto_approve,omitempty"`
 	// ToolHooks are commands that run before and after the tools of every session. They are no part of what clients read or set with the configuration: only an owner sees and changes them, with the tool_hooks messages.
 	ToolHooks []ToolHook `json:"-" yaml:"tool_hooks,omitempty"`

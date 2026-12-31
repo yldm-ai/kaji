@@ -1,3 +1,3 @@
 ### Bots and automation
 
-- A bot gets into Feishu with one QR code: scan it, confirm, and Kaji has the new app with everything it needs switched on. An App ID and secret can still be typed in, as for Lark, where Kaji opens the page that switches on the bot and its permissions. An app that is not ready yet is tried again by itself. On the command line it is `kaji bots connector add <bot> feishu --scan`.
+- A bot gets into Feishu by scanning one QR code, on the desktop, on the phone or with `kaji bots connector add <bot> feishu --scan`, and for an app of Lark that you made yourself Kaji opens the page that switches on what the bot needs.
