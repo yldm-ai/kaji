@@ -29,6 +29,8 @@ type DiffStackHooks struct {
 	// load fetches a deferred file's diff, and loading reports one in flight.
 	Load    func(f protocol.CheckoutDiffFile)
 	Loading func(f protocol.CheckoutDiffFile) bool
+	// Discard asks before the changes of an unstaged file are thrown away; without it no file offers that.
+	Discard func(f protocol.CheckoutDiffFile)
 	// nav moves through the stack for the Review keys.
 	Nav *DiffNav
 	// commit is set for the files of a commit, which can only be read.

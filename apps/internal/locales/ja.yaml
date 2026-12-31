@@ -4485,6 +4485,14 @@ diffAllChanges:
   message: ブランチ vs ベース
 diffIgnoreWhitespace:
   message: 空白の変更を隠す
+diffDiscardAsk:
+  message: "{name} の変更を破棄しますか？"
+diffDiscardNewFile:
+  message: "このファイルは一度もコミットされていません。削除され、元に戻せません。"
+diffEmptyFile:
+  message: 空のファイル
+diffModeChanged:
+  message: "ファイルモードのみ変更: {modes}"
 diffBinaryFile:
   message: バイナリファイルは表示されません
 diffTooLargeFile:

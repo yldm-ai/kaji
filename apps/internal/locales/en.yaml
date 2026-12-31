@@ -4621,6 +4621,14 @@ diffAllChanges:
   message: Branch vs base
 diffIgnoreWhitespace:
   message: Hide whitespace
+diffDiscardAsk:
+  message: "Discard changes to {name}?"
+diffDiscardNewFile:
+  message: "This file was never committed. It is deleted and cannot be brought back."
+diffEmptyFile:
+  message: Empty file
+diffModeChanged:
+  message: "Only the file mode changed: {modes}"
 diffBinaryFile:
   message: Binary file not shown
 diffTooLargeFile:
