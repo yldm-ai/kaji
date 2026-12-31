@@ -4058,6 +4058,11 @@ func (s *AppState) clearHostChoices() {
 	s.Projects.Set(nil)
 	s.Boards.ProjectID.Set("")
 	s.Boards.BoardID.Set("")
+	// The next computer does not know the label, so its sidebar would show no workspace and no label to take away.
+	s.SelectedLabelID.Set("")
+	s.Shell.leaveHost()
+	s.ProviderAuth.leaveHost()
+	s.Cloudflare.leaveHost()
 	s.Providers.Set(nil)
 	s.UsageSnapshots.Set(nil)
 	s.usageReadAt = time.Time{}
@@ -4066,6 +4071,7 @@ func (s *AppState) clearHostChoices() {
 	s.WorkflowRuns.Set(nil)
 	s.ScheduleResults.clear()
 	s.Tunnels.Set(nil)
+	s.ListeningPorts.Set(nil)
 	s.PushDevices.Set(nil)
 	s.SharedPages.List.Set(protocol.SharedPageList{})
 	s.Prompts.leaveHost()

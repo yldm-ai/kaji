@@ -186,11 +186,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		}
 	}
 
-	cx.Effect(func() {
-		if app.ExplorerTab.Get() == "ports" {
-			cx.Untrack(func() { app.RefreshListeningPorts() })
-		}
-	})
+	app.FollowListeningPorts(cx, func() bool { return app.ExplorerTab.Get() == "ports" })
 
 	// onScreen reports whether the workspace an answer is for is still the one shown. Another one may have files of the same paths.
 	onScreen := func(ws *protocol.Workspace) bool { return app.SelectedWorkspaceID.GetUntracked() == ws.ID }

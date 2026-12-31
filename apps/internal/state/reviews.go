@@ -21,6 +21,8 @@ type ReviewsState struct {
 	ChecksError *core.Signal[string]
 	// Picked names the checks the Review menu applies; empty applies every check that covers the changed files.
 	Picked *core.Signal[[]string]
+	// checksOf is the workspace that Checks and Picked are of, with its host.
+	checksOf string
 }
 
 func newReviewsState(cx *core.Scope, s *AppState) *ReviewsState {
@@ -194,6 +196,12 @@ func (r *ReviewsState) LoadChecks() {
 	wsID := r.app.SelectedWorkspaceID.GetUntracked()
 	if cl == nil || wsID == "" {
 		return
+	}
+	if of := r.app.ActiveHostID.GetUntracked() + ":" + wsID; r.checksOf != of {
+		r.checksOf = of
+		r.Checks.Set(nil)
+		r.ChecksError.Set("")
+		r.Picked.Set(nil)
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

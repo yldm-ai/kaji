@@ -3,7 +3,19 @@ package state
 import (
 	"context"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
 )
+
+// FollowListeningPorts reads the ports while shown says that the view of cx lists them, again for each connection and for each workspace, whose own come first.
+func (s *AppState) FollowListeningPorts(cx *core.Scope, shown func() bool) {
+	cx.Effect(func() {
+		if shown() && s.ConnStatus.Get() == "connected" {
+			s.SelectedWorkspaceID.Get()
+			cx.Untrack(s.RefreshListeningPorts)
+		}
+	})
+}
 
 // RefreshListeningPorts scans active TCP listeners on the connected host.
 func (s *AppState) RefreshListeningPorts() {
@@ -23,6 +35,11 @@ func (s *AppState) RefreshListeningPorts() {
 		if err != nil {
 			return
 		}
-		s.Scope.Post(func() { s.ListeningPorts.Set(list) })
+		s.Scope.Post(func() {
+			// The app may show another host by now.
+			if s.Client() == cl {
+				s.ListeningPorts.Set(list)
+			}
+		})
 	}()
 }

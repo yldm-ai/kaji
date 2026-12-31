@@ -171,6 +171,15 @@ func (p *ProviderAuthState) ApplyChanged(ev protocol.ProviderAuthChangedEvent) {
 	p.upsertStatus(ev.Status)
 }
 
+// leaveHost forgets the accounts of the computer the app leaves. An answer from the browser stays, as it also waits here while the app starts and has no computer yet.
+func (p *ProviderAuthState) leaveHost() {
+	p.Providers.Set(defaultProviderAuthStatuses())
+	p.Loading.Set(false)
+	p.BusyProvider.Set("")
+	p.PendingProvider.Set("")
+	p.Errors.Set(map[string]string{})
+}
+
 func (p *ProviderAuthState) changesNow() map[string]int { return maps.Clone(p.changes) }
 
 // adopt takes over list, which the daemon was asked for when the changes stood at before. A provider that changed since keeps its status.

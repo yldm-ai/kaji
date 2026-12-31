@@ -328,11 +328,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 
 	// Refresh live listening ports when opening the Fleet screen.
-	cx.Effect(func() {
-		if app.ActiveNav.Get() == state.NavFleet {
-			cx.Untrack(func() { app.RefreshListeningPorts() })
-		}
-	})
+	app.FollowListeningPorts(cx, func() bool { return app.ActiveNav.Get() == state.NavFleet })
 
 	type fleetStatsSnapshot struct {
 		rev  uint64
