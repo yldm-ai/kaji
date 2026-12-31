@@ -421,17 +421,20 @@ func (m *Manager) endCompaction(la *liveSession, snap protocol.SessionSnapshot, 
 	m.releaseArchived(la)
 }
 
-// finishCompaction settles compaction turnID: it records the tokens before and after on its row, counts a success, and hands the session to whatever waits next: the queued prompt (such as one resent after an overflow) or the goal's next turn.
+// finishCompaction settles compaction turnID: it records the tokens before and after on its row, counts a success, books the cost and tokens toward the session's limits, and hands the session, unless these hold it now, to whatever waits next: the queued prompt (such as one resent after an overflow) or the goal's next turn.
 func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.TimelineRow, startedAt time.Time, res *providers.TurnResult, compactErr error) {
 	defer m.clearDeleted(la)
 	// A compaction the stall watchdog stopped failed; its provider only reports the interrupt.
 	compactErr = turnErrAfterStall(la, turnID, compactErr)
 	waits := m.turnWaits(la, compactErr)
+	limitCfg := m.limitConfig()
 	la.mu.Lock()
 	if la.snap.ActiveTurnID != turnID {
 		la.mu.Unlock()
 		return
 	}
+	// The limits count what the usage history records, which resets it.
+	cost := la.usage.spend.cost
 	m.recordUsageLocked(la, turnID, res, TurnCompacted)
 	la.cancelTurn = nil
 	la.snap.ActiveTurnID = ""
@@ -466,6 +469,8 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 		switchResumed = m.applyProviderSwitchLocked(la, switchFrom, m.handoffBudgetTokens(la.snap.Provider, la.snap.Model))
 	}
 	var next *protocol.QueuedMessage
+	// queue is the queue next was taken from.
+	var queue []protocol.QueuedMessage
 	canceled := errors.Is(compactErr, context.Canceled)
 	switch {
 	case canceled:
@@ -480,6 +485,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 			if la.queueParkedLocked() {
 				m.noteHeldLocked(la)
 			} else {
+				queue = la.snap.QueuedMessages
 				next = new(la.takeQueuedLocked())
 			}
 		}
@@ -507,17 +513,26 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 		case la.reattaching || la.queueParkedLocked():
 			m.noteHeldLocked(la)
 		default:
+			queue = la.snap.QueuedMessages
 			next = new(la.takeQueuedLocked())
 		}
 	}
 	la.dispatchAfterCancel = false
+	heldStop := m.settleSpendLocked(la, turnID, cost, res, compactErr, limitCfg)
+	next, heldStop, limitHeld := m.holdNextLocked(la, turnID, queue, next, heldStop, limitCfg)
 	failed := compactErr != nil && !canceled
 	goalNext := next == nil && !failed && la.goalTurnReadyLocked()
-	if next != nil || goalNext {
+	if next != nil || goalNext || limitHeld {
 		waits = turnWait{}
 	}
 	m.startWaitLocked(la, waits)
 	attention := settleAttention(&la.snap, failed, next != nil || goalNext || waits.on != nil, time.Now().UTC())
+	if heldStop != nil {
+		markHeldAttention(&la.snap, heldStop, time.Now().UTC())
+		if attention == "" && heldStop.Kind != protocol.LimitDay {
+			attention = protocol.AttentionFinished
+		}
+	}
 	saved, _ := m.saveLocked(la)
 	la.snap = saved
 	writtenDown := la.beginSettlingLocked()
@@ -536,6 +551,9 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 	if err := m.store.UpdateTimelineRow(row); err == nil {
 		m.invalidateTimelineView(saved.ID)
 		m.broadcastStream(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, SessionID: saved.ID, TurnID: turnID, Row: &row, Timestamp: time.Now().UTC()})
+	}
+	if heldStop != nil {
+		m.recordLimitRow(la, limitStopItem(*heldStop))
 	}
 	if switchFrom != "" {
 		m.finishProviderSwitch(saved, switchFrom, switchResumed)

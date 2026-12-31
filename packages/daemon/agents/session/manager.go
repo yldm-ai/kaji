@@ -2071,25 +2071,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	if costUnknown {
 		unknownRow = la.costUnknownRowLocked(turnID, res, limitCfg)
 	}
-	limitHeld := la.snap.Limits != nil && la.snap.Limits.Stop.Holds()
-	if limitHeld && nextQueued != nil {
-		// The cost cap or budget holds the next turn, so the queue stays as it was until the limit is raised.
-		la.snap.QueuedMessages = queue
-		nextQueued = nil
-	}
-	if !limitHeld && nextQueued != nil {
-		if hold := m.holdLocked(la, limitCfg, la.queuedAutomationLocked(*nextQueued)); hold != nil {
-			// The budget of the day holds it, and a prompt of the user behind it would wait as well: that one goes first.
-			la.snap.QueuedMessages = queue
-			nextQueued = nil
-			if i := slices.IndexFunc(queue, func(q protocol.QueuedMessage) bool { return la.queuedAutomationLocked(q) == "" }); i >= 0 {
-				la.snap.QueuedMessages = slices.Concat(queue[i:i+1], queue[:i], queue[i+1:])
-				nextQueued = new(la.takeQueuedLocked())
-			} else {
-				heldStop, limitHeld = holdTurnLocked(la, hold, turnID), true
-			}
-		}
-	}
+	nextQueued, heldStop, limitHeld := m.holdNextLocked(la, turnID, queue, nextQueued, heldStop, limitCfg)
 	failed := turnErr != nil && !errors.Is(turnErr, context.Canceled)
 	goalFires, goalAchieved := false, (*protocol.TimelineGoal)(nil)
 	if !handedOver {

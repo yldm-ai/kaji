@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -415,7 +416,11 @@ func (m *Manager) recordLimitRow(la *liveSession, item protocol.TimelineItem) {
 
 // settleTurnLimitsLocked books what the finished turn turnID used toward the session's cost and budget and records the stop it ended in: the turn limit that stopped it, or the cost cap or budget that now holds the next turn. It returns a newly held stop, whose card the caller appends; a turn limit's card is the turn's error row. Caller holds la.mu.
 func (m *Manager) settleTurnLimitsLocked(la *liveSession, turnID string, res *providers.TurnResult, turnErr error, cfg protocol.DaemonConfig) *protocol.TurnLimit {
-	cost := m.settleTurnLimitsWatch(la.snap.ID, turnID)
+	return m.settleSpendLocked(la, turnID, m.settleTurnLimitsWatch(la.snap.ID, turnID), res, turnErr, cfg)
+}
+
+// settleSpendLocked books cost and what res used toward the session's cost and budget, for a turn or a compaction that ended. It returns the cost cap or budget that holds the next turn from now on, as settleTurnLimitsLocked does. Caller holds la.mu.
+func (m *Manager) settleSpendLocked(la *liveSession, turnID string, cost float64, res *providers.TurnResult, turnErr error, cfg protocol.DaemonConfig) *protocol.TurnLimit {
 	tokens := 0
 	if res != nil && res.Usage != nil {
 		tokens = res.Usage.InputTokens + res.Usage.OutputTokens
@@ -429,6 +434,10 @@ func (m *Manager) settleTurnLimitsLocked(la *liveSession, turnID string, res *pr
 	if la.snap.Limits != nil {
 		next = *la.snap.Limits
 	}
+	if next.Stop.Holds() {
+		// The work ran, so what held it before is over: a limit raised in the settings leaves the stop in place, and a compaction does not clear it.
+		next.Stop = nil
+	}
 	next.CostUsedUSD += cost
 	if next.Budget != nil {
 		b := *next.Budget
@@ -441,11 +450,35 @@ func (m *Manager) settleTurnLimitsLocked(la *liveSession, turnID string, res *pr
 		next.Stop = &stop
 	}
 	la.snap.Limits = &next
-	held := next.Held(cfg)
+	held := la.limitHoldLocked(cfg)
 	if held == nil {
 		return nil
 	}
 	return holdTurnLocked(la, held, turnID)
+}
+
+// holdNextLocked decides whether next, just taken from queue, may follow the turn or compaction turnID, whose settling returned heldStop. While a limit holds it the queue stays as it was. It returns what may start, the stop whose card is still to be appended, and whether the session is held. Caller holds la.mu.
+func (m *Manager) holdNextLocked(la *liveSession, turnID string, queue []protocol.QueuedMessage, next *protocol.QueuedMessage, heldStop *protocol.TurnLimit, cfg protocol.DaemonConfig) (*protocol.QueuedMessage, *protocol.TurnLimit, bool) {
+	limitHeld := la.snap.Limits != nil && la.snap.Limits.Stop.Holds()
+	if next == nil {
+		return nil, heldStop, limitHeld
+	}
+	if limitHeld {
+		// The cost cap or budget holds the next turn, so the queue stays as it was until the limit is raised.
+		la.snap.QueuedMessages = queue
+		return nil, heldStop, true
+	}
+	hold := m.holdLocked(la, cfg, la.queuedAutomationLocked(*next))
+	if hold == nil {
+		return next, heldStop, false
+	}
+	// The budget of the day holds it, and a prompt of the user behind it would wait as well: that one goes first.
+	la.snap.QueuedMessages = queue
+	if i := slices.IndexFunc(queue, func(q protocol.QueuedMessage) bool { return la.queuedAutomationLocked(q) == "" }); i >= 0 {
+		la.snap.QueuedMessages = slices.Concat(queue[i:i+1], queue[:i], queue[i+1:])
+		return new(la.takeQueuedLocked()), heldStop, false
+	}
+	return nil, holdTurnLocked(la, hold, turnID), true
 }
 
 // SetLimits changes a session's own limits and, when that lifts the stop it is in, lets the stopped work continue: the next queued message, else a continuation of the stopped turn. callerSessionID is the session asking through Kaji's MCP tools, which may only change the limits of sessions it descends from; it is empty for user clients, which may change any session's.
