@@ -65,10 +65,11 @@ func (s *AppState) FollowSwarms(cx *core.Scope) {
 	tick()
 }
 
-// TellSwarm gives a worker of a swarm, or all of them, a message of the user and calls sent once it is on its way.
-func (s *AppState) TellSwarm(swarmID, to, text string, sent func()) {
+// TellSwarm gives a worker of a swarm, or all of them, a message of the user and calls done with whether it is on its way.
+func (s *AppState) TellSwarm(swarmID, to, text string, done func(sent bool)) {
 	cl := s.askedClient()
 	if cl == nil {
+		done(false)
 		return
 	}
 	go func() {
@@ -79,12 +80,13 @@ func (s *AppState) TellSwarm(swarmID, to, text string, sent func()) {
 			s.refreshSwarms()
 			if err != nil {
 				s.NotifyError(err.Error())
+				done(false)
 				return
 			}
 			if len(res.Missed) > 0 {
 				s.NotifyError(strings.Join(res.Missed, "\n"))
 			}
-			sent()
+			done(true)
 		})
 	}()
 }
