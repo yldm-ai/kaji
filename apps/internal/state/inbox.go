@@ -880,6 +880,10 @@ func (sh *ShellUIState) refreshChangeRequestWatches(ctx context.Context) {
 		return
 	}
 	if list, err := cl.ListChangeRequestWatches(ctx, ""); err == nil {
-		sh.app.Scope.Post(func() { sh.ChangeRequestWatches.Set(list) })
+		sh.app.Scope.Post(func() {
+			if sh.app.Client() == cl {
+				sh.ChangeRequestWatches.Set(list)
+			}
+		})
 	}
 }
