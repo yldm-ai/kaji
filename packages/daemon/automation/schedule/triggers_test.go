@@ -348,3 +348,74 @@ func TestWebhookLimitCountsAWaitingEventOnce(t *testing.T) {
 		t.Fatalf("after the event ran: %+v %+v, run %+v", got, got.Webhook, runs[0])
 	}
 }
+
+// An event that waited for its schedule and never started a run is not left as queued in the delivery log, which says why it was dropped.
+func TestDroppedWebhookEventsAreLogged(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	gate := &protocol.ScheduleHook{Command: "while [ ! -f release ]; do sleep 0.05; done; exit 2", TimeoutMs: 15000}
+	for _, c := range []struct {
+		reason string
+		sc     protocol.Schedule
+		end    func(f *fixture, sc protocol.Schedule) error
+		want   []string // of the deliveries a, b and c
+	}{
+		{protocol.WebhookDroppedRunLimit, protocol.Schedule{Webhook: &protocol.ScheduleWebhookTrigger{MaxRuns: 2}, PreRun: gate}, nil, []string{"", "", protocol.WebhookDroppedRunLimit}},
+		{protocol.WebhookDroppedPaused, protocol.Schedule{Webhook: &protocol.ScheduleWebhookTrigger{}, PreRun: gate}, func(f *fixture, sc protocol.Schedule) error {
+			_, err := f.runner.SetPaused(sc.ID, true)
+			return err
+		}, []string{"", protocol.WebhookDroppedPaused, protocol.WebhookDroppedPaused}},
+		{protocol.WebhookDroppedCompleted, protocol.Schedule{Webhook: &protocol.ScheduleWebhookTrigger{}, MaxRuns: 1, PreRun: &protocol.ScheduleHook{Command: "while [ ! -f release ]; do sleep 0.05; done", TimeoutMs: 15000}}, nil, []string{"", protocol.WebhookDroppedCompleted, protocol.WebhookDroppedCompleted}},
+	} {
+		t.Run(c.reason, func(t *testing.T) {
+			f := newFixture(t)
+			dir := t.TempDir()
+			sc := c.sc
+			sc.Name, sc.Prompt, sc.Provider, sc.Cwd = "hooked", "p", "demo", dir
+			sc, err := f.runner.Create(sc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, d := range []string{"a", "b", "c"} {
+				if res, err := f.runner.TriggerWebhook(sc.ID, webhookEvent(d, "push", ""), nil); err != nil || res != protocol.WebhookResultQueued {
+					t.Fatalf("event %s: %q %v", d, res, err)
+				}
+				// The first one is taken before the others wait for it.
+				for deadline := time.Now().Add(10 * time.Second); d == "a"; time.Sleep(5 * time.Millisecond) {
+					if has, _ := f.st.HasScheduleTriggers(sc.ID); !has {
+						break
+					}
+					if time.Now().After(deadline) {
+						t.Fatal("the first event did not start")
+					}
+				}
+			}
+			if c.end != nil {
+				if err := c.end(f, sc); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(dir, "release"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+				log, err := f.st.WebhookLog(sc.Webhook.EndpointID, time.Now())
+				if err != nil || len(log) != 3 {
+					t.Fatalf("log: %+v %v", log, err)
+				}
+				slices.Reverse(log)
+				got := []string{log[0].Dropped, log[1].Dropped, log[2].Dropped}
+				if slices.Equal(got, c.want) {
+					for _, d := range log {
+						if want := map[bool]string{true: protocol.WebhookResultQueued, false: protocol.WebhookResultIgnored}[d.Dropped == ""]; d.Result != want || d.Status != 202 || d.Label() != "push · acme/widgets #7" {
+							t.Fatalf("line %+v, want %s", d, want)
+						}
+					}
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("dropped %q, want %q", got, c.want)
+				}
+			}
+		})
+	}
+}

@@ -8,9 +8,10 @@ A schedule or workflow with a webhook that did not start gave no hint. The endpo
 
 ## Decision
 
-- **Each endpoint keeps a delivery log** of its latest 50 deliveries, for a week: when, what became of it (started, repeated, not an accepted event, paused, refused), the reason of a refusal and the status the sender got.
+- **Each endpoint keeps a delivery log** of its latest 50 deliveries, for a week: when, what became of it (started, dropped while it waited, repeated, not an accepted event, paused, refused), the reason of a refusal and the status the sender got.
 - **The log keeps the names of the event and nothing else**: no body, no header, no secret. The names pass the same cleaning as the metadata of a run. Of a delivery that did not prove its sender it keeps only the time and the reason, since the rest is text of a stranger.
 - **Refusals in a row with the same reason are one line with a count**, and past a rate they are not written. A sender with an old secret does not push the good deliveries out, and unsigned traffic does not keep the disk busy.
+- **An event that is dropped while it waits changes its line.** The webhook's run limit, a pause and the end of the schedule all drop the events that wait. Their lines get `dropped` with the reason, and `result` becomes `ignored`, the word for a schedule that takes no events. The status stays 202, because that is what the sender got. The line is written together with the entry in the queue, so whatever drops the event finds it, also when two deliveries arrive at once.
 - **The sender still learns nothing new.** The reason is for the owner, over the same permission as the schedules.
 - **A test delivery goes the whole way.** The daemon signs a delivery as the sender would and posts it to the endpoint's own address, through the tunnel when one is open, so it also tests that the address reaches the computer. The receiving side knows it by a random id that only this daemon has and answers what a real one would have done. It starts nothing.
 - **Stripe, Slack and Standard Webhooks are senders** next to GitHub, GitLab and plain HMAC. Their secret is given to the endpoint: in the form, or on the standard input of `kaji schedule hooks --set-secret`, never as an argument. Slack's check of a new address is answered.
@@ -20,6 +21,7 @@ A schedule or workflow with a webhook that did not start gave no hint. The endpo
 
 - **Keeping bodies for a while, to send a delivery again**: they hold customers' and employees' data, and every sender can send again from its own side.
 - **The SDKs of Stripe, Slack and Svix**: each brings a client for a whole API for one HMAC, which the standard library has. The checks are tested with the examples that Slack and Standard Webhooks publish.
+- **A new `result` for a dropped event**: apps that do not know a result show it as refused, in red, with the code of the reason as text. With `ignored` they say "Paused", which is what happened or close to it.
 - **A test that starts a run**: "Run now" does that already, and a test should be free.
 
 ## Consequences
@@ -29,4 +31,4 @@ A schedule or workflow with a webhook that did not start gave no hint. The endpo
 
 ## Verification
 
-`webhook_senders_test.go` in the package `schedule` covers the published examples, changed and captured deliveries, a change of secrets and the test delivery of every sender, `webhook_log_test.go` in the package `store` the limits of the log and the secrets, `TestWebhookLogAndTestDelivery` the way through the daemon, `schedule_hooks_test.go` in `apps/cli` the command, and `TestKajiScheduleWebhookTriggersVisual` the form.
+`webhook_senders_test.go` in the package `schedule` covers the published examples, changed and captured deliveries, a change of secrets and the test delivery of every sender, `TestDroppedWebhookEventsAreLogged` there the events that never started, `webhook_log_test.go` in the package `store` the limits of the log and the secrets, `TestWebhookLogAndTestDelivery` the way through the daemon, `schedule_hooks_test.go` in `apps/cli` the command, and `TestKajiScheduleWebhookTriggersVisual` the form.

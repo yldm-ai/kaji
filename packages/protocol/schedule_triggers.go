@@ -235,6 +235,8 @@ type HookDelivery struct {
 	DeliveryID string `json:"deliveryId,omitempty"`
 	// Test marks a delivery made by WebhookTestRequest, which starts nothing.
 	Test bool `json:"test,omitempty"`
+	// Dropped says why the event of a delivery that was queued never started a run (WebhookDropped*). Result is then WebhookResultIgnored, which apps from before this field show as paused.
+	Dropped string `json:"dropped,omitempty"`
 }
 
 // Label renders the delivery's event like ScheduleRunTrigger.Label.
@@ -281,6 +283,13 @@ const (
 	WebhookRefusedRate      = "rate"   // too many deliveries a minute
 	WebhookRefusedFull      = "full"   // too many events wait for the schedule
 	WebhookRefusedFailed    = "failed" // the daemon could not start the run
+)
+
+// Why an event that waited for its schedule was dropped.
+const (
+	WebhookDroppedRunLimit  = "runLimit"  // the webhook reached its maxRuns, which paused the schedule
+	WebhookDroppedPaused    = "paused"    // the schedule was paused
+	WebhookDroppedCompleted = "completed" // the schedule ended: its own maxRuns, its time or its target
 )
 
 // WorkflowWebhookTriggerPrefix starts a workflow trigger fired by webhook deliveries: "webhook:<preset>" or "webhook:<preset>:<event>,<event>".

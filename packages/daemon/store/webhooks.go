@@ -405,7 +405,44 @@ func (s *Store) HasScheduleTriggers(scheduleID string) (bool, error) {
 	return exists != 0, err
 }
 
-// ClearScheduleTriggers drops the schedule's queued events.
+// DropScheduleTriggers drops the schedule's queued events and says so, with the reason, in the delivery log of the endpoint they came from. An event and its line in the log have the same time.
+func (s *Store) DropScheduleTriggers(scheduleID, endpointID, reason string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.Query(`DELETE FROM schedule_trigger_queue WHERE schedule_id = ? RETURNING data`, scheduleID)
+	if err != nil {
+		return err
+	}
+	var at []time.Time
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		var t protocol.ScheduleRunTrigger
+		if unmarshalStoreJSONString(raw, &t) == nil && t.Source == protocol.ScheduleTriggerWebhook {
+			at = append(at, t.ReceivedAt)
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, t := range at {
+		if _, err := tx.Exec(`UPDATE webhook_log SET data = json_set(data, '$.result', ?, '$.dropped', ?) WHERE endpoint_id = ? AND at = ? AND CASE WHEN json_valid(data) THEN json_extract(data, '$.result') = ? END`,
+			protocol.WebhookResultIgnored, reason, endpointID, t.UnixNano(), protocol.WebhookResultQueued); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// ClearScheduleTriggers forgets the queued events of a schedule that is deleted.
 func (s *Store) ClearScheduleTriggers(scheduleID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -96,6 +96,15 @@ func webhookRefusal(cx *core.Scope, reason string) string {
 
 // deliveryBadge labels what became of a delivery.
 func deliveryBadge(cx *core.Scope, d protocol.HookDelivery) (string, ui.BadgeVariant) {
+	switch d.Dropped {
+	case "":
+	case protocol.WebhookDroppedRunLimit:
+		return locales.SchedulesDeliveryDroppedRunLimit(cx), ui.BadgeWarn
+	case protocol.WebhookDroppedCompleted:
+		return locales.SchedulesDeliveryDroppedCompleted(cx), ui.BadgeNeutral
+	default:
+		return locales.SchedulesDeliveryDroppedPaused(cx), ui.BadgeNeutral
+	}
 	switch d.Result {
 	case protocol.WebhookResultQueued:
 		if d.Test {

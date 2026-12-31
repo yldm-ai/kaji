@@ -5137,6 +5137,12 @@ schedulesDeliveryFiltered:
   message: "対象外"
 schedulesDeliveryPaused:
   message: "一時停止中"
+schedulesDeliveryDroppedRunLimit:
+  message: "破棄：実行上限"
+schedulesDeliveryDroppedPaused:
+  message: "破棄：一時停止"
+schedulesDeliveryDroppedCompleted:
+  message: "破棄：終了"
 schedulesDeliveryPing:
   message: "確認"
 schedulesDeliveryRefused:
