@@ -314,6 +314,16 @@ func TestAStartNobodyWaitsForIsUndone(t *testing.T) {
 				var req protocol.RemoteDesktopStopRequest
 				return json.Unmarshal(stop, &req) == nil && req.StreamID != 0 && !req.All
 			}},
+		{"dictation", protocol.MsgDictationStartReq, protocol.MsgDictationCancel,
+			sessionReply(t, protocol.MsgDictationStartResp, protocol.DictationStartResponse{}),
+			func(cl *Client, ctx context.Context) error {
+				_, err := cl.StartDictationStream(ctx, DictationStreamOptions{Site: protocol.SpeechSiteCall})
+				return err
+			},
+			func(stop json.RawMessage) bool {
+				var msg protocol.DictationCancelMessage
+				return json.Unmarshal(stop, &msg) == nil && msg.DictationID != ""
+			}},
 	} {
 		for _, timeout := range []time.Duration{0, time.Minute} {
 			ctx, cancel := context.WithCancel(t.Context())
