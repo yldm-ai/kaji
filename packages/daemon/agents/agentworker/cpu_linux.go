@@ -22,7 +22,7 @@ import (
 const (
 	// agentsParent is the slice that systemd puts agentsSlice into. It competes with the slice of the daemon's service, so the weight counts here.
 	agentsParent = "kaji.slice"
-	// agentsWeight is the share of a full CPU that all agents get together, against 100 for the user's services, which include the daemon. Without anyone else at work they get all that their quota allows.
+	// agentsWeight is the share of a full CPU that all agents get together, against 100 for the other services of the same systemd, which include the daemon. Without anyone else at work they get all that their quota allows.
 	agentsWeight = 20
 	// unsetProperty is how systemd says that nobody set a weight or a quota.
 	unsetProperty = math.MaxUint64
@@ -35,7 +35,7 @@ func agentsQuota(cores int) uint64 {
 	return uint64((float64(cores) - min(1, float64(cores)/4)) * 1e6)
 }
 
-// capCPU keeps a part of the CPU free of the worker pid and what it started, so that the daemon answers while builds take all they can get. A worker in agentsSlice shares the quota of the slice. That needs a systemd that may control the CPU for the user, which many distributions do not allow; elsewhere the worker stays off one core.
+// capCPU keeps a part of the CPU free of the worker pid and what it started, so that the daemon answers while builds take all they can get. A worker in agentsSlice shares the quota of the slice. That needs a systemd that may control the CPU, which many distributions do not allow for that of the user; elsewhere the worker stays off one core.
 func capCPU(pid int) error {
 	if group := cgroupOf(pid); group != "" && controlsCPU(group) {
 		err := capSlice()
@@ -47,7 +47,7 @@ func capCPU(pid int) error {
 	return spareCore(pid)
 }
 
-// controlsCPU reports whether the user's systemd can limit the CPU of the slice that group is in.
+// controlsCPU reports whether the systemd that made group can limit the CPU of the slice that group is in.
 func controlsCPU(group cgroup) bool {
 	manager, _, ok := strings.Cut(string(group), "/"+agentsParent+"/")
 	if !ok {
@@ -61,7 +61,7 @@ func controlsCPU(group cgroup) bool {
 func capSlice() error {
 	ctx, cancel := context.WithTimeout(context.Background(), sliceTimeout)
 	defer cancel()
-	conn, err := userConn(ctx)
+	conn, err := systemdConn(ctx)
 	if err != nil {
 		return err
 	}
