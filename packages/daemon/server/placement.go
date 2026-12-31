@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/cloud"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/placement"
@@ -243,6 +244,9 @@ func (d *Daemon) handlePlacementRPC(ctx context.Context, client *wsClient, sm pr
 	return true
 }
 
+// refusesFullAccess is a variable for the tests, which do not run as root.
+var refusesFullAccess = providers.RefusesFullAccess
+
 // reserve keeps room for a workspace on this host, unless the host cannot do the work or has reached a cap. Without a RemoteURL the project is known to be here.
 func (d *Daemon) reserve(ctx context.Context, req protocol.HostReserveRequest) (res protocol.HostReserveResponse, err error) {
 	refuse := func(reason string) (protocol.HostReserveResponse, error) {
@@ -263,6 +267,9 @@ func (d *Daemon) reserve(ctx context.Context, req protocol.HostReserveRequest) (
 		}
 		if snap := p.Snapshot(ctx); !snap.Enabled || snap.Status != protocol.ProviderStatusReady {
 			return refuse(protocol.PlacementNoProvider)
+		}
+		if req.FullAccess && refusesFullAccess(p) {
+			return refuse(protocol.PlacementNoFullAccess)
 		}
 	}
 	for _, tool := range req.RequiredTools {
@@ -394,6 +401,8 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(str
 		if len(want.RequiredTools) == 0 {
 			want.RequiredTools = req.InitialSession.RequiredTools
 		}
+		// A session that says itself that the machine is a sandbox gets full access as root too.
+		want.FullAccess = req.InitialSession.Mode == protocol.SessionModeFullAccess && req.InitialSession.Env["IS_SANDBOX"] == ""
 		want.RequireKubeconfig = want.RequireKubeconfig || req.InitialSession.RequireKubeconfig
 	}
 	saidTier := req.Placement.Tier
@@ -895,6 +904,7 @@ func (d *Daemon) reserveOn(ctx context.Context, h placement.Host, want protocol.
 	if h.ID == "" {
 		return d.reserve(ctx, protocol.HostReserveRequest{
 			Provider:          want.Provider,
+			FullAccess:        want.FullAccess,
 			RequiredTools:     want.RequiredTools,
 			RequireKubeconfig: want.RequireKubeconfig,
 			HostRules:         want.HostRules,
@@ -942,7 +952,7 @@ func (d *Daemon) forwardWorkspace(ctx context.Context, req protocol.CreateWorksp
 // ownFault reports whether a lasting refusal is about the state of that one host, which a new cloud node does not share.
 func ownFault(reason string) bool {
 	switch reason {
-	case protocol.PlacementNoAgents, protocol.PlacementNoGit, protocol.PlacementLabels, protocol.PlacementTaint:
+	case protocol.PlacementNoAgents, protocol.PlacementNoGit, protocol.PlacementNoFullAccess, protocol.PlacementLabels, protocol.PlacementTaint:
 		return true
 	}
 	return false
@@ -951,7 +961,7 @@ func ownFault(reason string) bool {
 // lasting reports whether a refusal is about the work itself, which waiting does not change.
 func lasting(reason string) bool {
 	switch reason {
-	case protocol.PlacementNoProject, protocol.PlacementNoRepoAccess, protocol.PlacementNoTools, protocol.PlacementNoKubeconfig, protocol.PlacementNoProvider, protocol.PlacementNoAgents, protocol.PlacementNoGit, protocol.PlacementOtherBase, protocol.PlacementNotKnown, protocol.PlacementLabels, protocol.PlacementTaint:
+	case protocol.PlacementNoProject, protocol.PlacementNoRepoAccess, protocol.PlacementNoTools, protocol.PlacementNoKubeconfig, protocol.PlacementNoProvider, protocol.PlacementNoFullAccess, protocol.PlacementNoAgents, protocol.PlacementNoGit, protocol.PlacementOtherBase, protocol.PlacementNotKnown, protocol.PlacementLabels, protocol.PlacementTaint:
 		return true
 	}
 	return false

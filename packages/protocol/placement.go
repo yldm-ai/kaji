@@ -297,6 +297,7 @@ const (
 	PlacementNoRepoAccess = "no_repo_access" // the host cannot read the repository needed by the work
 	PlacementNoTools      = "no_tools"       // one or more tools required by the work are missing
 	PlacementNoKubeconfig = "no_kubeconfig"  // the work needs Kubernetes credentials the host does not have
+	PlacementNoFullAccess = "no_full_access" // the agent refuses full access there, as Claude Code does for root
 	// These depend on the work, so no host has them for all of it.
 	PlacementNoProject  = "no_project"
 	PlacementNoProvider = "no_provider"
@@ -387,6 +388,8 @@ type HostReserveRequest struct {
 	ChangeRequest int `json:"changeRequest,omitempty"`
 	// Provider is the provider the session needs, or empty.
 	Provider string `json:"provider,omitempty"`
+	// FullAccess says that the session starts with full access, which an agent may refuse on this host. A host that predates it takes the work, and the session fails there.
+	FullAccess bool `json:"fullAccess,omitempty"`
 	// RequiredTools are executables the session will use on the host, such as kubectl.
 	RequiredTools     []string `json:"requiredTools,omitempty"`
 	RequireKubeconfig bool     `json:"requireKubeconfig,omitempty"`
@@ -588,6 +591,8 @@ func PlacementReasonText(reason string, load *HostLoad, rules HostRules) string 
 		return "is missing a tool required by the work"
 	case PlacementNoKubeconfig:
 		return "has no kubeconfig for the work"
+	case PlacementNoFullAccess:
+		return "the agent this work needs refuses full access there, as its daemon runs as root"
 	case PlacementNoGit:
 		return "git is not installed, so it cannot get a project"
 	case PlacementNoProvider:

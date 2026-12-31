@@ -49,6 +49,30 @@ func TestClaudeRootRefusalSaysWhatToDo(t *testing.T) {
 	}
 }
 
+func TestRefusesFullAccess(t *testing.T) {
+	t.Setenv("IS_SANDBOX", "")
+	user := effectiveUser
+	t.Cleanup(func() { effectiveUser = user })
+	sandbox := protocol.ProviderUserConf{Env: map[string]string{"IS_SANDBOX": "1"}}
+	for name, tc := range map[string]struct {
+		p    Provider
+		root bool
+	}{
+		"claude":               {NewClaudeProvider(protocol.ProviderUserConf{}), true},
+		"claude in a sandbox":  {NewClaudeProvider(sandbox), false},
+		"profile of claude":    {&profileProvider{kind: "claude"}, true},
+		"profile in a sandbox": {&profileProvider{kind: "claude", conf: sandbox}, false},
+		"profile of codex":     {&profileProvider{kind: "codex"}, false},
+	} {
+		for uid, want := range map[int]bool{0: tc.root, 1000: false} {
+			effectiveUser = func() int { return uid }
+			if got := RefusesFullAccess(tc.p); got != want {
+				t.Errorf("%s as user %d: refuses = %v", name, uid, got)
+			}
+		}
+	}
+}
+
 func TestClaudeExitErrorKeepsOtherMessages(t *testing.T) {
 	if got := claudeExitError("root cause: boom").Error(); got != "claude exited with error: root cause: boom" {
 		t.Fatalf("unrelated error changed: %q", got)

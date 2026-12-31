@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/placement"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -401,6 +402,32 @@ func TestPlacementRefusesMissingKubeconfigBeforeReserving(t *testing.T) {
 	}
 	if res.ID != "" || res.Reason != protocol.PlacementNoKubeconfig {
 		t.Fatalf("reservation %+v; want missing-kubeconfig refusal", res)
+	}
+}
+
+// TestPlacementPassesOverAHostThatRefusesFullAccess: Claude Code refuses full access as root. A host where every such session fails at once is always idle, so it would draw all new work.
+func TestPlacementPassesOverAHostThatRefusesFullAccess(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	here, _, _ := newPlacedHosts(t, ctx, 8)
+	asked := refusesFullAccess
+	refusesFullAccess = func(p providers.Provider) bool { return p.ID() == "demo" }
+	t.Cleanup(func() { refusesFullAccess = asked })
+
+	req := here.request("Hello")
+	req.InitialSession.Mode = protocol.SessionModeFullAccess
+	if resp, err := here.cl.CreateWorkspace(ctx, req); err == nil {
+		t.Fatalf("placed where the agent refuses full access: %+v", resp.Workspace.ID)
+	} else if strings.Count(err.Error(), "refuses full access there") != 2 {
+		t.Fatalf("both hosts have to say why: %v", err)
+	}
+	req = here.request("Hello")
+	req.InitialSession.Mode, req.InitialSession.Env = protocol.SessionModeFullAccess, map[string]string{"IS_SANDBOX": "1"}
+	if _, err := here.cl.CreateWorkspace(ctx, req); err != nil {
+		t.Errorf("a session in a sandbox: %v", err)
+	}
+	if _, err := here.cl.CreateWorkspace(ctx, here.request("Hello")); err != nil {
+		t.Errorf("a session that asks: %v", err)
 	}
 }
 

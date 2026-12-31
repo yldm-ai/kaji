@@ -241,9 +241,23 @@ func applyClaudeDeprecatedAdvisorDefault(cmd *exec.Cmd) {
 // claudeRootHint names the ways past Claude Code's refusal to skip permissions as root. Kaji does not set IS_SANDBOX itself: only the user knows whether the machine is disposable.
 const claudeRootHint = "Run the daemon as a non-root user or, in a disposable VM only, set IS_SANDBOX=1: `kaji run --env IS_SANDBOX=1` for one session, or `env` under `providers.claude` in config.yaml and `kaji daemon reload` for all."
 
+// effectiveUser is a variable for the tests, which do not run as root.
+var effectiveUser = os.Geteuid
+
+// RefusesFullAccess reports whether every session of p with full access would fail on this computer.
+func RefusesFullAccess(p Provider) bool {
+	switch p := p.(type) {
+	case *ClaudeProvider:
+		return claudeRefusesFullAccess(p.conf.Env)
+	case *profileProvider:
+		return p.kind == "claude" && claudeRefusesFullAccess(p.conf.Env)
+	}
+	return false
+}
+
 // claudeRefusesFullAccess reports whether Claude Code would refuse to skip permissions here, as it does for root outside a sandbox. env is what the provider's configuration adds.
 func claudeRefusesFullAccess(env map[string]string) bool {
-	return os.Geteuid() == 0 && cmp.Or(env["IS_SANDBOX"], os.Getenv("IS_SANDBOX")) == ""
+	return effectiveUser() == 0 && cmp.Or(env["IS_SANDBOX"], os.Getenv("IS_SANDBOX")) == ""
 }
 
 // claudeExitError reports a Claude process that ended with msg, adding what to do when it refused full access because it runs as root. A refused --resume is a SessionLostError.
