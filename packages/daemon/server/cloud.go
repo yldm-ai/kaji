@@ -121,6 +121,21 @@ func (h cloudHosts) Remove(id string) error {
 	return err
 }
 
+func (h cloudHosts) CloudHosts() ([]string, error) {
+	hosts, err := h.d.hub.ListHosts()
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, c := range hosts {
+		// One that another daemon told of is that daemon's to remove.
+		if strings.HasPrefix(c.ID, "cloud-") && !c.FromFleet {
+			ids = append(ids, c.ID)
+		}
+	}
+	return ids, nil
+}
+
 func (h cloudHosts) Call(ctx context.Context, id, msgType string, req, out any) error {
 	return h.d.conn.links.Call(ctx, id, msgType, req, out)
 }

@@ -308,6 +308,11 @@ func (w *world) Remove(id string) error {
 	return nil
 }
 
+func (w *world) CloudHosts() ([]string, error) {
+	defer w.lock()()
+	return slices.Collect(maps.Keys(w.hosts)), nil
+}
+
 func (w *world) Call(_ context.Context, id, msgType string, req, out any) error {
 	defer w.lock()()
 	if w.hosts[id] == "" {
@@ -1218,6 +1223,26 @@ func TestStartClosesOrphanedSpendSpans(t *testing.T) {
 		wantSpent := time.Now().UTC().Sub(today).Hours() * awsBudget.HourlyUSD
 		if diff := awsBudget.SpentUSD - wantSpent; diff < -1e-3 || diff > 1e-3 {
 			t.Fatalf("spent = %v, want %v (live node only at %v USD/h)", awsBudget.SpentUSD, wantSpent, awsBudget.HourlyUSD)
+		}
+	})
+}
+
+// A host without a node is one that the daemon had no time to remove.
+func TestStartRemovesHostsWithoutANode(t *testing.T) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		live := order(t, m, protocol.CloudNodeSpec{IdleMinutes: protocol.CloudIdleNever}, "")
+		pass(2 * time.Minute)
+		onlyNode(t, m, protocol.CloudNodeReady)
+		m.Close()
+		if err := w.Add(hostID("gone"), "gone", "ssh://kaji@192.0.2.1"); err != nil {
+			t.Fatal(err)
+		}
+
+		again := w.manager(t, m.o.Dir)
+		defer again.Close()
+		pass(time.Minute)
+		if hosts, _ := w.CloudHosts(); !slices.Equal(hosts, []string{hostID(live.ID)}) {
+			t.Fatalf("hosts = %v, want that of the live node only", hosts)
 		}
 	})
 }
