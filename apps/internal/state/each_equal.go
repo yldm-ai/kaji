@@ -835,6 +835,7 @@ func EqualHomeDispatch(a, b HomeDispatch) bool {
 		a.Revision == b.Revision &&
 		a.Stage == b.Stage &&
 		a.Error == b.Error &&
+		a.Code == b.Code &&
 		slices.Equal(a.Failures, b.Failures)
 }
 
