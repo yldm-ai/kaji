@@ -142,6 +142,9 @@ func friendlyCFSectionError(section string, status int, raw []byte) string {
 	return fmt.Sprintf("Cloudflare returned HTTP %d.", status)
 }
 
+// cfPageSize is the most that Cloudflare gives of accounts and domains at once.
+const cfPageSize = 50
+
 // cfList reads every page of a list. For what Cloudflare refuses it returns the text to show in place of the list, with section as the permission that is missing.
 func cfList[T any](ctx context.Context, s *Service, section, path string) (list []T, problem string, err error) {
 	sep := "?"
@@ -149,8 +152,8 @@ func cfList[T any](ctx context.Context, s *Service, section, path string) (list 
 		sep = "&"
 	}
 	list = []T{}
-	for page, pages := 1, 1; page <= pages; page++ {
-		code, body, err := s.cfAPIRequest(ctx, http.MethodGet, fmt.Sprintf("%s%sper_page=50&page=%d", path, sep, page), nil)
+	for page := 1; ; page++ {
+		code, body, err := s.cfAPIRequest(ctx, http.MethodGet, fmt.Sprintf("%s%sper_page=%d&page=%d", path, sep, cfPageSize, page), nil)
 		if err != nil {
 			return nil, "", err
 		}
@@ -161,13 +164,12 @@ func cfList[T any](ctx context.Context, s *Service, section, path string) (list 
 		if err := json.Unmarshal(body, &env); err != nil {
 			return nil, "Could not read Cloudflare " + section + " response.", nil
 		}
-		if len(env.Result) == 0 {
-			break
-		}
 		list = append(list, env.Result...)
-		pages = env.ResultInfo.TotalPages
+		// The list of D1 databases does not say how many pages there are, so a page that is not full is the last one.
+		if len(env.Result) < cfPageSize || page == env.ResultInfo.TotalPages {
+			return list, "", nil
+		}
 	}
-	return list, "", nil
 }
 
 // CloudflareOverview fetches Kaji's native connected-service snapshot:
