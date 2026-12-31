@@ -1148,8 +1148,8 @@ func checkoutStatusEqualIgnoreTime(a, b *protocol.CheckoutStatus) bool {
 		pullRequestEqualIgnoreTime(a.PullRequest, b.PullRequest)
 }
 
+// cloneCheckoutStatus copies st with its times: the copy is also given out as the status that was read then, and clients take the newest of two by them. The comparison of statuses leaves the times out by itself.
 func cloneCheckoutStatus(st protocol.CheckoutStatus) protocol.CheckoutStatus {
-	st.UpdatedAt = time.Time{}
 	if len(st.ConflictFiles) > 0 {
 		st.ConflictFiles = slices.Clone(st.ConflictFiles)
 	}
@@ -1163,7 +1163,6 @@ func cloneCheckoutStatus(st protocol.CheckoutStatus) protocol.CheckoutStatus {
 	}
 	if st.PullRequest != nil {
 		pr := *st.PullRequest
-		pr.UpdatedAt = time.Time{}
 		if pr.Mergeable != nil {
 			v := *pr.Mergeable
 			pr.Mergeable = &v
