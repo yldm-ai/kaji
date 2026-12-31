@@ -313,7 +313,7 @@ func (s *Service) diffWithOptionsUncached(ctx context.Context, respCwd, cwd stri
 			return resp, err
 		}
 		if canCache && ctx.Err() == nil {
-			s.branchDiffs.set(bkey, attrSt, tracked, budget.exhausted)
+			s.branchDiffs.set(bkey, layout, attrSt, tracked, budget.exhausted)
 		}
 		files = tracked
 

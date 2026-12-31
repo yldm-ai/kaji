@@ -349,7 +349,7 @@ func (d *Daemon) createWorkspaceWorktree(ctx context.Context, repoRoot string, r
 // runWorktreeSetup copies .worktreeinclude files, links shared directories and runs onWorktreeCreate plugin hooks for a new worktree.
 func (d *Daemon) runWorktreeSetup(ctx context.Context, repoRoot, wtDir, branch, baseBranch string) {
 	if d.plugins.IsEnabled("worktree-include") {
-		_, _ = d.git.ApplyWorktreeInclude(ctx, repoRoot, wtDir)
+		d.copyWorktreeIncludes(ctx, repoRoot, wtDir)
 	}
 	d.shareWorktreeDirectories(ctx, repoRoot, wtDir)
 	_ = d.plugins.RunHook(ctx, "onWorktreeCreate", wtDir, map[string]any{
@@ -358,6 +358,13 @@ func (d *Daemon) runWorktreeSetup(ctx context.Context, repoRoot, wtDir, branch, 
 		"branch":      branch,
 		"baseBranch":  baseBranch,
 	})
+}
+
+// copyWorktreeIncludes copies the .worktreeinclude files. A worktree is of use without some of them, so what could not be copied goes to the log.
+func (d *Daemon) copyWorktreeIncludes(ctx context.Context, repoRoot, wtDir string) {
+	if _, err := d.git.ApplyWorktreeInclude(ctx, repoRoot, wtDir); err != nil {
+		d.log.Warn("files of .worktreeinclude are missing in a new worktree", "worktree", wtDir, "err", err)
+	}
 }
 
 // workspaceAutomationBlockedError mirrors Paseo's WorkspaceAutomationBlockedError message.

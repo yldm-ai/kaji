@@ -41,7 +41,7 @@ func TestCommitStatusesAreChecks(t *testing.T) {
 		"lookupGitHubPR":         func() (*protocol.PullRequestInfo, error) { return r.svc.lookupGitHubPR(r.ctx, r.dir) },
 		"PullRequestForCheckout": func() (*protocol.PullRequestInfo, error) { return r.svc.PullRequestForCheckout(r.ctx, r.dir) },
 		"ListGitHubPRs": func() (*protocol.PullRequestInfo, error) {
-			prs, err := r.svc.ListGitHubPRs(r.ctx, r.dir, "")
+			prs, err := r.svc.ListGitHubPRs(r.ctx, r.dir, "", 0)
 			if err != nil || len(prs) != 1 {
 				return nil, err
 			}

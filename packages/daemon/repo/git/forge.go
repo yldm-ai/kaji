@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -79,7 +80,7 @@ func (s *Service) listWorktreesUncached(ctx context.Context, cwd string, layout 
 	return entries, nil
 }
 
-// ApplyWorktreeInclude mirrors Paseo's worktree-include plugin: copies gitignored files that `.worktreeinclude` (gitignore syntax, e.g. .env, **/.env.local, !.env.example) selects from repoRoot into a new worktreeDir. Git itself evaluates the patterns, so `**`, `!` negation and `/` anchoring behave exactly as in .gitignore.
+// ApplyWorktreeInclude mirrors Paseo's worktree-include plugin: copies gitignored files that `.worktreeinclude` (gitignore syntax, e.g. .env, **/.env.local, !.env.example) selects from repoRoot into a new worktreeDir. Git itself evaluates the patterns, so `**`, `!` negation and `/` anchoring behave exactly as in .gitignore. The error names the files that could not be copied; the others are there.
 func (s *Service) ApplyWorktreeInclude(ctx context.Context, repoRoot, worktreeDir string) ([]string, error) {
 	incFile := filepath.Join(repoRoot, ".worktreeinclude")
 	if info, err := os.Stat(incFile); err != nil || info.IsDir() {
@@ -87,11 +88,11 @@ func (s *Service) ApplyWorktreeInclude(ctx context.Context, repoRoot, worktreeDi
 	}
 	selected, err := runGit(ctx, repoRoot, "ls-files", "-z", "--others", "--ignored", "--exclude-from="+incFile)
 	if err != nil || selected == "" {
-		return nil, nil
+		return nil, err
 	}
 	ignored, err := runGit(ctx, repoRoot, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
 	if err != nil {
-		return nil, nil
+		return nil, err
 	}
 	gitignored := map[string]bool{}
 	for _, rel := range strings.Split(ignored, "\x00") {
@@ -100,6 +101,7 @@ func (s *Service) ApplyWorktreeInclude(ctx context.Context, repoRoot, worktreeDi
 		}
 	}
 	var copied []string
+	var failed []error
 	for _, rel := range strings.Split(selected, "\x00") {
 		if rel == "" || !gitignored[rel] {
 			continue
@@ -109,11 +111,13 @@ func (s *Service) ApplyWorktreeInclude(ctx context.Context, repoRoot, worktreeDi
 		if s.ownFile(repoRoot, src) {
 			continue
 		}
-		if err := copyFileRegular(src, dst); err == nil {
-			copied = append(copied, rel)
+		if err := copyFileRegular(src, dst); err != nil {
+			failed = append(failed, fmt.Errorf("copy %s: %w", rel, err))
+			continue
 		}
+		copied = append(copied, rel)
 	}
-	return copied, nil
+	return copied, errors.Join(failed...)
 }
 
 func copyFileRegular(src, dst string) error {
@@ -133,8 +137,11 @@ func copyFileRegular(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	defer out.Close()
 	_, err = io.Copy(out, in)
+	if err = errors.Join(err, out.Close()); err != nil {
+		// Half a file reads like a whole one with other values.
+		_ = os.Remove(dst)
+	}
 	return err
 }
 
@@ -210,11 +217,11 @@ func (r ghReview) fill(pr *protocol.PullRequestInfo) {
 }
 
 // ListGitHubPRs lists GitHub pull requests for cwd via `gh pr list`.
-func (s *Service) ListGitHubPRs(ctx context.Context, cwd, state string) ([]protocol.PullRequestInfo, error) {
+func (s *Service) ListGitHubPRs(ctx context.Context, cwd, state string, limit int) ([]protocol.PullRequestInfo, error) {
 	if state == "" {
 		state = "open"
 	}
-	out, err := runGHTimeout(ctx, cwd, 10*time.Second, "pr", "list", "--state", state, "--limit", "30",
+	out, err := runGHTimeout(ctx, cwd, 10*time.Second, "pr", "list", "--state", state, "--limit", strconv.Itoa(pageLimit(limit, 30, 100)),
 		"--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,author,updatedAt,statusCheckRollup,mergeable,mergeStateStatus,"+ghReviewFields)
 	if err != nil {
 		return nil, err

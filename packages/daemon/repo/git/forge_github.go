@@ -22,8 +22,8 @@ func (g githubForge) CurrentPR(ctx context.Context, cwd string) (*protocol.PullR
 	return g.svc.lookupGitHubPR(ctx, cwd)
 }
 
-func (g githubForge) ListPRs(ctx context.Context, cwd, state string, _ int) ([]protocol.PullRequestInfo, error) {
-	return g.svc.ListGitHubPRs(ctx, cwd, state)
+func (g githubForge) ListPRs(ctx context.Context, cwd, state string, limit int) ([]protocol.PullRequestInfo, error) {
+	return g.svc.ListGitHubPRs(ctx, cwd, state, limit)
 }
 
 func (g githubForge) GetPR(ctx context.Context, cwd string, number int) (*protocol.PullRequestInfo, error) {

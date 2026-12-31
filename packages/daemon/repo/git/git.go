@@ -1480,7 +1480,23 @@ func (s *Service) RemoveWorktree(ctx context.Context, repoRoot, worktreeDir stri
 		}
 		return err
 	}
+	if !filepath.IsAbs(worktreeDir) {
+		worktreeDir = filepath.Join(repoRoot, worktreeDir)
+	}
+	s.forgetCheckout(worktreeDir)
 	return nil
+}
+
+// forgetCheckout drops what is known about the pull requests and commits of a checkout that is gone, or of folders in it.
+func (s *Service) forgetCheckout(dir string) {
+	for _, known := range []*sync.Map{&s.foundPRs, &s.unmerged} {
+		known.Range(func(cwd, _ any) bool {
+			if within(dir, cwd.(string)) {
+				known.Delete(cwd)
+			}
+			return true
+		})
+	}
 }
 
 // submodulesMayGo reports whether the worktree at worktreeDir has submodules, for which git removes it only by force, and fails when it has the changes for which git would refuse any other worktree. The work inside the submodules was looked for before.
@@ -1897,6 +1913,9 @@ func (s *Service) ListGitHubIssues(ctx context.Context, cwd, state string, limit
 	return res, nil
 }
 
+// trackerClient asks Linear and Jira.
+var trackerClient = &http.Client{Timeout: 20 * time.Second}
+
 // linearAPIURL is replaced by tests.
 var linearAPIURL = "https://api.linear.app/graphql"
 
@@ -1935,7 +1954,7 @@ func (s *Service) ListLinearIssues(ctx context.Context, state string, limit int)
 	}
 	req.Header.Set("Authorization", token)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := trackerClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("linear issues: %w", err)
 	}
@@ -2027,7 +2046,7 @@ func (s *Service) ListJiraIssues(ctx context.Context, state string, limit int) (
 	}
 	req.SetBasicAuth(user, token)
 	req.Header.Set("Accept", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := trackerClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("jira issues: %w", err)
 	}

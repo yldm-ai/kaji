@@ -77,12 +77,20 @@ func (s *Service) ReadIssueFeed(ctx context.Context, cwd, label string, since ti
 	if since.IsZero() {
 		limit = maxFeedOpen
 	}
+	from, at := since, make(map[int]int)
 	for read, page := 0, 1; ; page++ {
-		p, err := f.IssuePage(ctx, cwd, issueQuery{Label: label, Since: since, Page: page})
+		p, err := f.IssuePage(ctx, cwd, issueQuery{Label: label, Since: from, Page: page})
 		if err != nil {
 			return IssueFeed{}, err
 		}
-		out.Issues = append(out.Issues, p.Issues...)
+		for _, issue := range p.Issues {
+			if i, ok := at[issue.Number]; ok {
+				out.Issues[i] = issue
+				continue
+			}
+			at[issue.Number] = len(out.Issues)
+			out.Issues = append(out.Issues, issue)
+		}
 		if p.Newest.After(out.Next) {
 			out.Next = p.Newest
 		}
@@ -93,6 +101,10 @@ func (s *Service) ReadIssueFeed(ctx context.Context, cwd, label string, since ti
 		}
 		if read >= limit && (since.IsZero() || !p.NewestFirst) {
 			break
+		}
+		if !from.IsZero() && !p.NewestFirst && p.Newest.After(from) {
+			// An issue that changes meanwhile moves to the end and all behind it move up, so the next page by number would leave one out. This one goes on from the last change that was read, which comes again with it.
+			from, page = p.Newest, 0
 		}
 	}
 	if f.ID() != "github" && slices.ContainsFunc(out.Issues, func(i FeedIssue) bool { return i.Outside }) && f.PrivateRepo(ctx, cwd) {
