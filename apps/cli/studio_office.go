@@ -57,7 +57,7 @@ func newStudioStaffCmd() *cobra.Command {
 						}
 						rows = append(rows, []string{p.ID, p.Name, fmt.Sprintf("%dF", p.Level+1), p.Room, seat, duty, cmdutil.OrDash(model), cmdutil.FirstLine(p.Skill)})
 					}
-					cmdutil.PrintTable([]string{"ID", "NAME", "FLOOR", "ROOM", "SEAT", "DUTY", "MODEL", "SKILL"}, rows)
+					cmdutil.PrintList([]string{"ID", "NAME", "FLOOR", "ROOM", "SEAT", "DUTY", "MODEL", "SKILL"}, rows, "No staff.")
 				})
 				return nil
 			})
@@ -375,7 +375,7 @@ func newStudioReportsCmd() *cobra.Command {
 					for _, r := range reports {
 						rows = append(rows, []string{r.At.Local().Format("2006-01-02 15:04"), r.Period, strconv.Itoa(len(r.Jobs)), strconv.Itoa(r.Completed), fmt.Sprintf("%d/%d", r.Passed, r.Checked), fmt.Sprintf("$%.2f", r.USD)})
 					}
-					cmdutil.PrintTable([]string{"AT", "PERIOD", "JOBS", "DONE", "CHECKS PASSED", "COST"}, rows)
+					cmdutil.PrintList([]string{"AT", "PERIOD", "JOBS", "DONE", "CHECKS PASSED", "COST"}, rows, "No reports yet.")
 					if len(reports) == 0 || len(reports[0].Jobs) == 0 {
 						return
 					}

@@ -55,7 +55,7 @@ func newReviewListCmd() *cobra.Command {
 						findings := fmt.Sprintf("%dE %dW %dI", r.Findings.Errors, r.Findings.Warnings, r.Findings.Infos)
 						rows[i] = []string{r.ID, string(r.Status), cmdutil.OrDash(string(r.Verdict)), findings, cmdutil.OrDash(reviewHandled(r)), r.SessionID, string(r.Scope), r.CreatedAt.Local().Format("2006-01-02 15:04")}
 					}
-					cmdutil.PrintTable([]string{"REVIEW", "STATUS", "VERDICT", "FINDINGS", "HANDLED", "SESSION", "SCOPE", "CREATED"}, rows)
+					cmdutil.PrintList([]string{"REVIEW", "STATUS", "VERDICT", "FINDINGS", "HANDLED", "SESSION", "SCOPE", "CREATED"}, rows, "No reviews.")
 				})
 				return nil
 			})
@@ -159,7 +159,7 @@ func newReviewNoteCmd() *cobra.Command {
 					for i, n := range shown {
 						rows[i] = []string{n.ID, noteLocation(n), cmdutil.OrDash(noteState(n)), cmdutil.OrDash(string(n.Severity)), cmdutil.OneLine(n.Body, 80)}
 					}
-					cmdutil.PrintTable([]string{"NOTE", "LOCATION", "STATE", "SEVERITY", "TEXT"}, rows)
+					cmdutil.PrintList([]string{"NOTE", "LOCATION", "STATE", "SEVERITY", "TEXT"}, rows, "No notes.")
 				})
 				return nil
 			})

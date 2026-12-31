@@ -49,7 +49,7 @@ func newPushListCmd() *cobra.Command {
 					for i, d := range list {
 						rows[i] = []string{shortToken(d.Token), cmdutil.OrDash(d.DeviceName), d.Platform, cmdutil.OrDash(d.EndpointURL), d.RegisteredAt.Local().Format(time.DateTime)}
 					}
-					cmdutil.PrintTable([]string{"TOKEN", "NAME", "PLATFORM", "WEBHOOK", "REGISTERED"}, rows)
+					cmdutil.PrintList([]string{"TOKEN", "NAME", "PLATFORM", "WEBHOOK", "REGISTERED"}, rows, "No devices registered.")
 				})
 				return nil
 			})

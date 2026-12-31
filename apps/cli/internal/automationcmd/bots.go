@@ -88,7 +88,7 @@ func newBotLsCmd() *cobra.Command {
 							strconv.Itoa(b.OpenItemsCount),
 						}
 					}
-					cmdutil.PrintTable([]string{"BOT ID", "HANDLE", "NAME", "PROVIDER", "PERM", "STATE", "NEEDS YOU", "OPEN"}, rows)
+					cmdutil.PrintList([]string{"BOT ID", "HANDLE", "NAME", "PROVIDER", "PERM", "STATE", "NEEDS YOU", "OPEN"}, rows, "No bots.")
 				})
 				return nil
 			})
@@ -162,7 +162,7 @@ func newBotTemplatesCmd() *cobra.Command {
 					for i, t := range list {
 						rows[i] = []string{t.ID, t.Category, t.Name, t.Line}
 					}
-					cmdutil.PrintTable([]string{"TEMPLATE ID", "CATEGORY", "NAME", "SUMMARY"}, rows)
+					cmdutil.PrintList([]string{"TEMPLATE ID", "CATEGORY", "NAME", "SUMMARY"}, rows, "No templates in this category.")
 				})
 				return nil
 			})
@@ -804,7 +804,7 @@ func newBotSuggestionCmd() *cobra.Command {
 					for i, s := range list {
 						rows[i] = []string{s.ID, string(s.Status), s.Title, s.Reason}
 					}
-					cmdutil.PrintTable([]string{"SUGGESTION ID", "STATUS", "TITLE", "REASON"}, rows)
+					cmdutil.PrintList([]string{"SUGGESTION ID", "STATUS", "TITLE", "REASON"}, rows, "No suggestions.")
 				})
 				return nil
 			})
@@ -886,7 +886,7 @@ func newBotItemCmd() *cobra.Command {
 						}
 						rows[i] = []string{it.ID, "#" + strconv.Itoa(it.Number), string(it.Status), assignee, it.Title}
 					}
-					cmdutil.PrintTable([]string{"ITEM ID", "NUM", "STATUS", "ASSIGNEE", "TITLE"}, rows)
+					cmdutil.PrintList([]string{"ITEM ID", "NUM", "STATUS", "ASSIGNEE", "TITLE"}, rows, "No items.")
 				})
 				return nil
 			})
@@ -1058,7 +1058,7 @@ func newBotGroupCmd() *cobra.Command {
 					for i, g := range list {
 						rows[i] = []string{g.ID, g.Name, strconv.Itoa(len(g.MemberBotIDs)), cmdutil.OrDash(g.Description)}
 					}
-					cmdutil.PrintTable([]string{"GROUP ID", "NAME", "MEMBERS", "DESCRIPTION"}, rows)
+					cmdutil.PrintList([]string{"GROUP ID", "NAME", "MEMBERS", "DESCRIPTION"}, rows, "No groups.")
 				})
 				return nil
 			})
@@ -1306,7 +1306,7 @@ func newBotAccessCmd() *cobra.Command {
 						}
 						rows[i] = []string{r.ID, string(r.Source), r.Principal, cmdutil.OrDash(r.DisplayName), cmdutil.OrDash(string(r.Reach)), cmdutil.OrDash(decides)}
 					}
-					cmdutil.PrintTable([]string{"RULE ID", "SOURCE", "PRINCIPAL", "NAME", "REACH", "CAN APPROVE"}, rows)
+					cmdutil.PrintList([]string{"RULE ID", "SOURCE", "PRINCIPAL", "NAME", "REACH", "CAN APPROVE"}, rows, "No access rules.")
 				})
 				return nil
 			})
@@ -1445,7 +1445,7 @@ func newBotConnectorCmd() *cobra.Command {
 						}
 						rows[i] = []string{c.ID, kind, state, cmdutil.OrDash(c.ChannelOrRepo), cmdutil.OrDash(c.HowToAsk), cmdutil.OrDash(c.WebhookURL)}
 					}
-					cmdutil.PrintTable([]string{"CONNECTOR ID", "KIND", "STATE", "TARGET", "HOW TO ASK", "WEBHOOK URL"}, rows)
+					cmdutil.PrintList([]string{"CONNECTOR ID", "KIND", "STATE", "TARGET", "HOW TO ASK", "WEBHOOK URL"}, rows, "No connectors.")
 					for _, c := range list {
 						if c.OpenURL != "" {
 							fmt.Printf("%s: open it at %s\n", c.ID, c.OpenURL)

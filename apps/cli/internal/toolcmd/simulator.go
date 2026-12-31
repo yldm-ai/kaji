@@ -354,7 +354,7 @@ func printSimulators(list []protocol.RemoteSimulator) {
 	for i, sim := range list {
 		rows[i] = []string{sim.ID, sim.Name, sim.System, sim.State}
 	}
-	cmdutil.PrintTable([]string{"ID", "NAME", "SYSTEM", "STATE"}, rows)
+	cmdutil.PrintList([]string{"ID", "NAME", "SYSTEM", "STATE"}, rows, "No simulators.")
 }
 
 func simulatorDetail(sim protocol.RemoteSimulator) string {

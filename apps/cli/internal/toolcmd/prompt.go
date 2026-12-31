@@ -48,7 +48,7 @@ func newPromptListCmd() *cobra.Command {
 					for _, p := range resp.Prompts {
 						rows = append(rows, []string{p.Name, describePromptScope(p), promptFieldNames(p), p.DisplayTitle()})
 					}
-					cmdutil.PrintTable([]string{"NAME", "SCOPE", "FIELDS", "TITLE"}, rows)
+					cmdutil.PrintList([]string{"NAME", "SCOPE", "FIELDS", "TITLE"}, rows, "No prompts.")
 					if resp.RepoError != "" {
 						fmt.Fprintln(os.Stderr, "Some repository prompts were skipped:", resp.RepoError)
 					}
@@ -238,7 +238,7 @@ func newPromptHistoryCmd() *cobra.Command {
 						}
 						rows = append(rows, []string{u.At.Local().Format("2006-01-02 15:04"), u.SessionID, strings.Join(values, "  ")})
 					}
-					cmdutil.PrintTable([]string{"USED", "SESSION", "FIELDS"}, rows)
+					cmdutil.PrintList([]string{"USED", "SESSION", "FIELDS"}, rows, "Not used yet.")
 				})
 				return nil
 			})

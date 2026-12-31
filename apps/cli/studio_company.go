@@ -157,7 +157,7 @@ func newStudioListCmd() *cobra.Command {
 						m := it.Studio
 						rows = append(rows, []string{it.ID, string(it.Status), m.Phase, studioStage(m), m.Lead, cmdutil.OrDash(m.Decision), cmdutil.FirstLine(it.Title)})
 					}
-					cmdutil.PrintTable([]string{"ID", "STATUS", "PHASE", "STAGE", "LEAD", "DECISION", "BRIEF"}, rows)
+					cmdutil.PrintList([]string{"ID", "STATUS", "PHASE", "STAGE", "LEAD", "DECISION", "BRIEF"}, rows, "No jobs.")
 				})
 				return nil
 			})

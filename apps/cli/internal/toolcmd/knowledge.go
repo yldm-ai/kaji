@@ -70,7 +70,7 @@ func newKnowledgeLsCmd() *cobra.Command {
 					rows[i] = []string{e.ID, e.Kind, where, e.Key, fmt.Sprintf("v%d", e.Version), cmdutil.OneLine(e.Summary, 80)}
 				}
 				cmdutil.PrintOutputIDs(list, ids, func() {
-					cmdutil.PrintTable([]string{"ID", "KIND", "SCOPE", "KEY", "VER", "SUMMARY"}, rows)
+					cmdutil.PrintList([]string{"ID", "KIND", "SCOPE", "KEY", "VER", "SUMMARY"}, rows, "No knowledge.")
 				})
 				return nil
 			})

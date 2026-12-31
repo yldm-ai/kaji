@@ -46,7 +46,7 @@ func addWorkspaceCleanupCommands(cmd *cobra.Command) {
 						}
 						rows = append(rows, []string{string(c.Action), c.WorkspaceID, cmdutil.OrDash(c.Title), cmdutil.OrDash(c.Branch), cliAge(c.LastActivityAt), size, cleanupGitSummary(c.Git), cleanupWhy(c.Reason, c.Keep, c.DaysLeft)})
 					}
-					cmdutil.PrintTable([]string{"ACTION", "WORKSPACE", "TITLE", "BRANCH", "ACTIVE", "SIZE", "GIT", "WHY"}, rows)
+					cmdutil.PrintList([]string{"ACTION", "WORKSPACE", "TITLE", "BRANCH", "ACTIVE", "SIZE", "GIT", "WHY"}, rows, "Nothing to clean up.")
 				})
 				return nil
 			})
@@ -141,7 +141,7 @@ func addWorkspaceCleanupCommands(cmd *cobra.Command) {
 						}
 						rows = append(rows, []string{u.WorkspaceID, cmdutil.OrDash(u.Title), size, protocol.FormatBytes(uint64(u.ReclaimableBytes)), cmdutil.OrDash(strings.Join(top, ", "))})
 					}
-					cmdutil.PrintTable([]string{"WORKSPACE", "TITLE", "SIZE", "RECLAIMABLE", "LARGEST"}, rows)
+					cmdutil.PrintList([]string{"WORKSPACE", "TITLE", "SIZE", "RECLAIMABLE", "LARGEST"}, rows, "No workspaces.")
 					fmt.Printf("total %s, reclaimable %s\n", protocol.FormatBytes(uint64(res.TotalBytes)), protocol.FormatBytes(uint64(res.ReclaimableBytes)))
 				})
 				return nil
@@ -202,7 +202,9 @@ func printCleanupRun(res protocol.WorkspaceCleanupRun) {
 		}
 		rows = append(rows, []string{string(r.Outcome), r.WorkspaceID, cmdutil.OrDash(r.Title), note})
 	}
-	cmdutil.PrintTable([]string{"OUTCOME", "WORKSPACE", "TITLE", "NOTE"}, rows)
+	if len(rows) > 0 {
+		cmdutil.PrintTable([]string{"OUTCOME", "WORKSPACE", "TITLE", "NOTE"}, rows)
+	}
 }
 
 func cleanupGitSummary(g protocol.WorkspaceCleanupGit) string {

@@ -104,7 +104,7 @@ func newLockLsCmd() *cobra.Command {
 							cmdutil.OrDash(strings.Join(waiting, ", ")),
 						}
 					}
-					cmdutil.PrintTable([]string{"KIND", "LOCK", "HOLDER", "HELD FOR", "EXPIRES", "REASON", "WAITING"}, rows)
+					cmdutil.PrintList([]string{"KIND", "LOCK", "HOLDER", "HELD FOR", "EXPIRES", "REASON", "WAITING"}, rows, "No locks are held.")
 				})
 				return nil
 			})
@@ -188,7 +188,7 @@ func newLockRenewCmd() *cobra.Command {
 				cmdutil.PrintOutputIDs(res, renewed, func() {
 					switch {
 					case !res.Renewed:
-						fmt.Printf("You do not hold the lock on %s\n", res.Lock.Name)
+						// The error below says it.
 					case res.Lock.Holder.ExpiresAt == nil:
 						fmt.Printf("Renewed %s\n", res.Lock.Name)
 					default:

@@ -120,7 +120,7 @@ func newReviewChecksCmd() *cobra.Command {
 						}
 						rows[i] = []string{c.Name, string(c.Severity), globs, c.Source, c.Description}
 					}
-					cmdutil.PrintTable([]string{"NAME", "SEVERITY", "FILES", "SOURCE", "DESCRIPTION"}, rows)
+					cmdutil.PrintList([]string{"NAME", "SEVERITY", "FILES", "SOURCE", "DESCRIPTION"}, rows, "No review checks.")
 					if resp.RepoError != "" {
 						fmt.Fprintln(os.Stderr, "Some repository checks were skipped:", resp.RepoError)
 					}

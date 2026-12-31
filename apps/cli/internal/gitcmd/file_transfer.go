@@ -62,7 +62,7 @@ func newFileListCmd(root func() string, withClient fileClientRunner) *cobra.Comm
 						}
 						rows[i] = []string{cmdutil.OrDash(e.GitState), size, name}
 					}
-					cmdutil.PrintTable([]string{"GIT", "SIZE", "PATH"}, rows)
+					cmdutil.PrintList([]string{"GIT", "SIZE", "PATH"}, rows, "The folder is empty.")
 				})
 				return nil
 			})

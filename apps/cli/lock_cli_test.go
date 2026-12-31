@@ -55,6 +55,9 @@ func TestCLILockFailsUntilTheSessionHoldsIt(t *testing.T) {
 	if err != nil || json.Unmarshal([]byte(out), &list) != nil || len(list) != 1 || list[0].Name != "app" || list[0].Holder.SessionID != ids[0] || len(list[0].Queue) != 1 {
 		t.Fatalf("ls: %v %s", err, out)
 	}
+	if out, err := run("lock", "renew", "--cwd", repo, "--session", ids[1], "-o", "table"); err == nil || !strings.Contains(err.Error(), "you do not hold the lock") || strings.TrimSpace(out) != "" {
+		t.Fatalf("lock renew of another session's lock = %q, %v", out, err)
+	}
 	if _, err := run("lock", "release", "--cwd", repo); err == nil || !strings.Contains(err.Error(), "--force") {
 		t.Fatalf("a release needs a session or --force: %v", err)
 	}

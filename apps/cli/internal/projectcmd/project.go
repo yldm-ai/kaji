@@ -42,7 +42,7 @@ func printProjects(list []protocol.Project) {
 		for i, p := range list {
 			rows[i] = []string{p.ID, p.Name, p.Path}
 		}
-		cmdutil.PrintTable([]string{"PROJECT ID", "NAME", "PATH"}, rows)
+		cmdutil.PrintList([]string{"PROJECT ID", "NAME", "PATH"}, rows, "No projects.")
 	})
 }
 
@@ -171,7 +171,7 @@ func printWorkspaces(list []protocol.Workspace) {
 		for i, w := range list {
 			rows[i] = []string{w.ID, w.Title, cmdutil.OrDash(w.CurrentBranch()), w.Cwd}
 		}
-		cmdutil.PrintTable([]string{"WORKSPACE ID", "TITLE", "BRANCH", "CWD"}, rows)
+		cmdutil.PrintList([]string{"WORKSPACE ID", "TITLE", "BRANCH", "CWD"}, rows, "No workspaces.")
 		for _, w := range list {
 			if w.WorktreeRemovalError != nil {
 				fmt.Fprintf(os.Stderr, "\n%s: %s\n", w.ID, worktreeRemovalNote(w.ID, *w.WorktreeRemovalError))

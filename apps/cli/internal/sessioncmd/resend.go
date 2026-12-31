@@ -67,6 +67,15 @@ func (c *runConn) resend(ctx context.Context, fn func() error) error {
 	}
 }
 
+// goneError ends a command whose daemon went away for good, in words for people. It still counts as client.ErrConnectionLost.
+type goneError struct {
+	msg   string
+	cause error
+}
+
+func (e *goneError) Error() string   { return e.msg }
+func (e *goneError) Unwrap() []error { return []error{client.ErrConnectionLost, e.cause} }
+
 // goOn runs follow, and again over a new connection each time the connection ends under it. follow is told whether it goes on after such a gap, in which it heard of nothing. With a deadline it does not wait longer than that for the daemon.
 func (c *runConn) goOn(ctx context.Context, deadline time.Time, follow func(again bool) error) error {
 	var goneSince time.Time
@@ -80,11 +89,13 @@ func (c *runConn) goOn(ctx context.Context, deadline time.Time, follow func(agai
 		if goneSince.IsZero() || time.Since(began) >= steadyConnection {
 			goneSince = time.Now()
 		} else if time.Since(goneSince) >= cmdutil.DaemonReturn || !deadline.IsZero() && !time.Now().Before(deadline) {
-			return fmt.Errorf("%w: %w", client.ErrConnectionLost, err)
+			return &goneError{fmt.Sprintf("the connection to the daemon keeps ending; check it with kaji daemon status%s", cmdutil.OnArg()), err}
 		}
 		fmt.Fprintln(os.Stderr, "The daemon went away, perhaps for an update. Waiting for it to come back; the session goes on.")
-		if err := c.comeBack(ctx, deadline); err != nil {
-			return fmt.Errorf("%w: %w", client.ErrConnectionLost, err)
+		if err := c.comeBack(ctx, deadline); ctx.Err() != nil {
+			return ctx.Err()
+		} else if err != nil {
+			return &goneError{err.Error(), err}
 		}
 	}
 }

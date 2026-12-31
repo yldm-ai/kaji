@@ -91,7 +91,7 @@ func newMachineUsageCmd() *cobra.Command {
 					for i, u := range snap.Usage {
 						rows[i] = []string{u.Kind, u.ID, cmdutil.OrDash(resourcePlace(u)), protocol.FormatBytes(u.MemoryBytes), fmt.Sprintf("%.0f%%", u.CPUPercent), fmt.Sprint(u.Processes), fmt.Sprint(u.PID), cmdutil.OneLine(u.Name, 40)}
 					}
-					cmdutil.PrintTable([]string{"KIND", "ID", "WORKSPACE", "MEMORY", "CPU", "PROCESSES", "PID", "NAME"}, rows)
+					cmdutil.PrintList([]string{"KIND", "ID", "WORKSPACE", "MEMORY", "CPU", "PROCESSES", "PID", "NAME"}, rows, "No session, terminal or script is running.")
 				})
 				return nil
 			})
@@ -186,7 +186,7 @@ func newMachinePortsCmd() *cobra.Command {
 					for i, p := range list {
 						rows[i] = []string{fmt.Sprint(p.Port), p.Address, fmt.Sprint(p.PID), p.Process, cmdutil.OrDash(p.WorkspaceID), cmdutil.OrDash(p.Cwd)}
 					}
-					cmdutil.PrintTable([]string{"PORT", "ADDRESS", "PID", "PROCESS", "WORKSPACE", "DIRECTORY"}, rows)
+					cmdutil.PrintList([]string{"PORT", "ADDRESS", "PID", "PROCESS", "WORKSPACE", "DIRECTORY"}, rows, "No open ports.")
 				})
 				return nil
 			})

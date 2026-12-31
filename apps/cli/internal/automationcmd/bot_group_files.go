@@ -62,7 +62,7 @@ func newBotGroupFileLsCmd() *cobra.Command {
 					for i, f := range snap.Files {
 						rows[i] = []string{f.Name, strconv.FormatInt(f.SizeBytes, 10), formatOptTime(&f.UpdatedAt)}
 					}
-					cmdutil.PrintTable([]string{"NAME", "BYTES", "UPDATED"}, rows)
+					cmdutil.PrintList([]string{"NAME", "BYTES", "UPDATED"}, rows, "No shared files.")
 				})
 				return nil
 			})
