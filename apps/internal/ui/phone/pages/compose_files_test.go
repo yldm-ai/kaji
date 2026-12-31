@@ -76,3 +76,21 @@ func TestComposeLeavesTheMicrophoneToACall(t *testing.T) {
 		t.Error("the button listens while the call has the microphone")
 	}
 }
+
+// TestComposeKeepsWhatIsTypedWhileItListens corrects the words that the page has heard and says more.
+func TestComposeKeepsWhatIsTypedWhileItListens(t *testing.T) {
+	r := startDictating(t)
+	const field = "id:home-dispatch-input"
+	r.Press("id:compose-mic")
+	r.Settle()
+	r.HearSpeech("Rebuild this cage", false)
+	r.Settle()
+	r.Clear(field)
+	r.Type(field, "Rebuild this page")
+	r.Settle()
+	r.HearSpeech("Rebuild this cage and test it", true)
+	r.Settle()
+	if got := r.Find(field).Text; got != "Rebuild this page and test it" {
+		t.Errorf("the page has %q", got)
+	}
+}

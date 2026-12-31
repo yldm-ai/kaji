@@ -11,17 +11,36 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 )
 
-// dictationDraft is the composer draft one recording writes into. The user may go on editing it meanwhile: their version wins, and what is recognized after that goes behind it.
-type dictationDraft struct {
-	app     *AppState
-	key     string // the composer the recording began in
-	epoch   int    // SpeechState.epoch when it began
-	voice   bool   // whether it began in voice mode, which sends what it hears
+// Dictation is a text that recognized words are written behind. The user may go on editing it meanwhile: their version wins, and what is recognized after that goes behind it.
+type Dictation struct {
 	prefix  string // what stands in front of the recognized words
 	skip    string // the recognized words the prefix already has, as the user left them
 	heard   string // all the words written so far
-	written string // the draft as it was last read or written here
-	talk    bool   // whether its words belong to HoldTalk and stay out of the draft
+	written string // the text as it was last read or written here
+}
+
+// NewDictation begins to write behind text.
+func NewDictation(text string) *Dictation { return &Dictation{prefix: text, written: text} }
+
+// Write returns the text with all that was recognized so far, and the part of that which stands behind the user's own version. now is the text as it is.
+func (d *Dictation) Write(now, recognized string) (text, added string) {
+	if now != d.written {
+		d.prefix, d.skip = now, d.heard
+	}
+	d.heard = strings.TrimSpace(recognized)
+	added = afterHeard(d.heard, d.skip)
+	d.written = joinDictated(d.prefix, added)
+	return d.written, added
+}
+
+// dictationDraft is the composer draft one recording writes into.
+type dictationDraft struct {
+	*Dictation
+	app   *AppState
+	key   string // the composer the recording began in
+	epoch int    // SpeechState.epoch when it began
+	voice bool   // whether it began in voice mode, which sends what it hears
+	talk  bool   // whether its words belong to HoldTalk and stay out of the draft
 }
 
 func (s *AppState) newDictationDraft() *dictationDraft {
@@ -29,7 +48,7 @@ func (s *AppState) newDictationDraft() *dictationDraft {
 		s.beginDraft()
 	}
 	draft := s.ComposerDraft.GetUntracked()
-	return &dictationDraft{app: s, key: s.Chat.ActiveDraftKey(), epoch: s.Speech.epoch, voice: s.VoiceModeEnabled.GetUntracked(), prefix: draft, written: draft, talk: s.Talk.Phase.GetUntracked() != ""}
+	return &dictationDraft{app: s, key: s.Chat.ActiveDraftKey(), epoch: s.Speech.epoch, voice: s.VoiceModeEnabled.GetUntracked(), Dictation: NewDictation(draft), talk: s.Talk.Phase.GetUntracked() != ""}
 }
 
 // live reports whether the recording may still write: its composer is on screen, and dictation into it has not ended since (tracked). Sending does not end a voice conversation.
@@ -43,13 +62,8 @@ func (d *dictationDraft) write(text string) string {
 		d.app.Talk.hear(strings.TrimSpace(text))
 		return ""
 	}
-	if cur := d.app.ComposerDraft.GetUntracked(); cur != d.written {
-		d.prefix, d.skip = cur, d.heard
-	}
-	d.heard = strings.TrimSpace(text)
-	added := afterHeard(d.heard, d.skip)
-	d.written = joinDictated(d.prefix, added)
-	d.app.ComposerDraft.Set(d.written)
+	draft, added := d.Write(d.app.ComposerDraft.GetUntracked(), text)
+	d.app.ComposerDraft.Set(draft)
 	return added
 }
 
