@@ -26,3 +26,20 @@ func TestDevelopmentViews(t *testing.T) {
 	a.Press("id:tool-close")
 	a.WaitFor("id:ade-console", wait)
 }
+
+func TestReviewKeepsScopeAndWorkspaceSearch(t *testing.T) {
+	a := focused.Start(t, desktop.ADE, "review", false)
+	const wait = 10 * time.Second
+	a.WaitFor("id:focus-workspace-"+a.Workspace.ID, wait)
+	a.Type("id:focus-search", "payments")
+	a.Press("id:review-pulls")
+	a.WaitFor("id:screen-pull-requests", wait)
+	focused.Open(a.App, "arena")
+	focused.Open(a.App, "review")
+	a.WaitFor("id:screen-pull-requests", wait)
+	a.Press("id:review-local")
+	a.WaitFor("id:focus-workspace-"+a.Workspace.ID, wait)
+	if got := a.Find("id:focus-search").Text; got != "payments" {
+		t.Fatalf("workspace search after switching views = %q", got)
+	}
+}

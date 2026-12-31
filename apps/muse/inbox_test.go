@@ -16,9 +16,9 @@ func TestFocusedInbox(t *testing.T) {
 	const wait = 15 * time.Second
 	a.WaitFor("id:inbox-needs-input", wait)
 	a.Press("id:inbox-needs-input")
-	a.WaitFor("text:Release checks", wait)
+	a.WaitFor("id:tool-page-inbox >> text:/^Release checks$/", wait)
 	a.Screenshot("inbox")
-	a.Press("text:Release checks")
+	a.Press("id:tool-page-inbox >> text:/^Release checks$/")
 	a.WaitFor("id:perm-allow-once", wait)
 	a.Press("id:focus-settings")
 	a.WaitFor("id:btn-settings-back", wait)
@@ -31,7 +31,7 @@ func TestFocusedInbox(t *testing.T) {
 	a.Press("id:perm-allow-once")
 	a.WaitForGone("id:permission-card", wait)
 	a.Press("id:focus-back")
-	a.WaitForGone("text:Release checks", wait)
+	a.WaitForGone("id:tool-page-inbox >> text:/^Release checks$/", wait)
 }
 
 func TestLiveFailedSession(t *testing.T) {
@@ -53,4 +53,30 @@ func TestLiveFailedSession(t *testing.T) {
 	a.WaitFor("id:session-composer", wait)
 	a.Press("id:focus-back")
 	a.WaitFor("text:"+title, wait)
+}
+
+func TestInboxKeepsSearchAcrossChatAndTeam(t *testing.T) {
+	a := focused.Start(t, shell.Client, "inbox", true)
+	const wait = 10 * time.Second
+	a.WaitFor("id:tool-page-inbox >> text:/^Release checks$/", wait)
+	a.Press("id:inbox-needs-input")
+	a.Type("id:focus-search", "release")
+	a.Press("id:tool-page-inbox >> text:/^Release checks$/")
+	a.WaitFor("id:perm-allow-once", wait)
+	a.Press("id:focus-back")
+	a.WaitFor("id:inbox-refresh", wait)
+	focused.Open(a.App, "chat")
+	focused.Open(a.App, "inbox")
+	a.WaitFor("id:tool-page-inbox >> text:/^Release checks$/", wait)
+	if got := a.Find("id:focus-search").Text; got != "release" {
+		t.Fatalf("search after returning = %q", got)
+	}
+	a.Type("id:focus-search", "x")
+	a.WaitFor("id:inbox-needs-input >> text:Requests   0", wait)
+	a.WaitForGone("id:tool-page-inbox >> text:/^Release checks$/", wait)
+	a.Press("id:inbox-reset")
+	a.WaitFor("id:tool-page-inbox >> text:/^Release checks$/", wait)
+	if a.Find("id:focus-search").Text != "" {
+		t.Fatal("reset kept the search")
+	}
 }

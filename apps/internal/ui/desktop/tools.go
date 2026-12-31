@@ -36,10 +36,10 @@ func (t *Tool) at(app *state.AppState, nav state.NavSection) bool {
 	return nav == t.Home || nav == state.NavHome
 }
 
-func newToolWindow(cx *core.Scope) *toolWindow {
+func newToolWindow(cx *core.Scope, app *state.AppState) *toolWindow {
 	return &toolWindow{active: core.NewSignal[*Tool](cx, nil), tools: []*Tool{
 		{ID: "arena", Icon: lucide.Trophy, Title: locales.FleetLaunchArena, Home: state.NavFleet, Page: arena.Page},
-		{ID: "review", Icon: lucide.GitPullRequest, Title: locales.ShipReview, Home: state.NavPulls, Page: review.Page},
+		{ID: "review", Icon: lucide.GitPullRequest, Title: locales.ShipReview, Home: state.NavPulls, Page: review.New(cx, app).Page},
 	}}
 }
 

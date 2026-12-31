@@ -4,13 +4,16 @@ package main
 
 import (
 	"encoding/json"
+	"strconv"
+	"testing"
+	"time"
+
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/focused"
 	"github.com/yldm-ai/kaji/apps/ops/internal/shell"
-	"testing"
-	"time"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestFocusedPilot(t *testing.T) {
@@ -20,6 +23,11 @@ func TestFocusedPilot(t *testing.T) {
 	a.WaitFor("id:home-dispatch-bar >> text:payments", wait)
 	a.Type("id:home-dispatch", "Review the release notes")
 	a.Screenshot("pilot")
+	a.WaitFor("id:shortcut-key-task.quick >> text:Unassigned", wait)
+	a.Press("id:shortcut-record-task.quick")
+	a.WaitFor("id:shortcut-key-task.quick >> text:Press keys…", wait)
+	a.Key("escape")
+	a.WaitFor("id:shortcut-key-task.quick >> text:Unassigned", wait)
 	a.Press("id:pilot-quick")
 	var panel *nsgotest.Surface
 	for _, surface := range a.Surfaces() {
@@ -98,4 +106,57 @@ func TestFocusedPilotInterruptedDispatch(t *testing.T) {
 	if a.Enabled("id:home-retry-interrupted") || a.Exists("id:pilot-retry-interrupted") {
 		t.Fatal("Pilot offers a second retry or would retry on the wrong project")
 	}
+}
+
+func TestPilotFindsAndReopensRequests(t *testing.T) {
+	a := focused.Start(t, shell.Client, "pilot", true)
+	const wait = 10 * time.Second
+	a.WaitFor("id:pilot-session-"+a.Second.ID+" >> text:/Needs me/", wait)
+	a.Type("id:home-dispatch", "Review the release notes")
+	a.Press("id:pilot-filter")
+	a.WaitFor("id:pilot-filter-needs-input", wait)
+	a.Press("id:pilot-filter-needs-input")
+	a.WaitForGone("id:pilot-session-"+a.First.ID, wait)
+	a.Type("id:focus-search", "RELEASE")
+	a.WaitForGone("id:pilot-session-"+a.First.ID, wait)
+	a.Press("id:pilot-session-" + a.Second.ID)
+	a.WaitFor("id:perm-allow-once", wait)
+	a.Press("id:focus-back")
+	a.WaitFor("id:pilot-session-"+a.Second.ID, wait)
+	if a.Exists("id:pilot-session-"+a.First.ID) || a.Find("id:focus-search").Text != "RELEASE" || a.Find("id:home-dispatch-input").Text != "Review the release notes" {
+		t.Fatal("returning from a request lost the query or dispatch draft")
+	}
+	a.Clear("id:focus-search")
+	a.Settle()
+	if a.Exists("id:pilot-session-" + a.First.ID) {
+		t.Fatal("lost the request filter")
+	}
+	a.Press("id:pilot-reset")
+	a.WaitFor("id:pilot-session-"+a.First.ID, wait)
+}
+
+func TestPilotSearchesBeyondFirstPage(t *testing.T) {
+	a := focused.Start(t, shell.Client, "pilot", false)
+	const wait = 15 * time.Second
+	var first, last string
+	for i := range 7 {
+		s, err := a.Client.CreateSession(t.Context(), protocol.CreateSessionRequest{WorkspaceID: a.Workspace.ID, Cwd: a.Workspace.Cwd, Config: protocol.SessionConfig{Title: "Deployment " + strconv.Itoa(i), Provider: "demo"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			first = s.ID
+		}
+		last = s.ID
+	}
+	a.WaitFor("id:pilot-session-"+last, wait)
+	a.WaitFor("id:pilot-more", wait)
+	a.WaitForGone("id:pilot-session-"+first, wait)
+	a.Type("id:focus-search", "demo deployment 0")
+	a.WaitFor("id:pilot-session-"+first, wait)
+	a.WaitForGone("id:pilot-more", wait)
+	a.Press("id:pilot-reset")
+	a.WaitFor("id:pilot-more", wait)
+	a.Press("id:pilot-more")
+	a.WaitFor("id:pilot-session-"+first, wait)
 }

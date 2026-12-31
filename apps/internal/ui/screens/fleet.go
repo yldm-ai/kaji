@@ -726,7 +726,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 																		func(cx *core.Scope, wItem func() fleetWorkspace, _ func() int) core.Node {
 																			fw := wItem()
 																			if fw.HostID == "" {
-																				return ArenaLaneCard(cx, app, func() protocol.Workspace { return wItem().Workspace }, isCompact.Get, func() { app.AdoptArenaWinner(wItem().Workspace.ID, true) })
+																				return ArenaLaneCard(cx, app, func() protocol.Workspace { return wItem().Workspace }, isCompact.Get, core.Group{}, func() { app.AdoptArenaWinner(wItem().Workspace.ID, true) })
 																			}
 																			return fleetRemoteArenaLaneCard(cx, app, wItem, isCompact.Get)
 																		}),
@@ -771,8 +771,8 @@ func arenaDiffSummary(cx *core.Scope, st *protocol.CheckoutStatus) string {
 	}
 }
 
-// ArenaLaneCard is one lane of an arena; its title, diff and branch follow the workspace as its session works.
-func ArenaLaneCard(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, compact func() bool, adopt func()) core.Node {
+// ArenaLaneCard follows the workspace as its session works. The comparison view supplies a review action before adoption.
+func ArenaLaneCard(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, compact func() bool, review core.Node, adopt func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	w := item()
 	diffSummary := func() string { return arenaDiffSummary(cx, item().CheckoutStatus) }
@@ -801,7 +801,7 @@ func ArenaLaneCard(cx *core.Scope, app *state.AppState, item func() protocol.Wor
 			theme.Textf(func() string { return item().Branch }, 11.5, ui.Regular, colors.Muted),
 			core.Show{When: func() bool { return item().ArenaCheck != nil }, Then: func(cx *core.Scope) core.Node { return arenaLaneCheck(cx, app, item) }},
 			core.View{
-				Style: core.Style{Direction: core.Row, Gap: 6, Margin: core.Edges{Top: 2}},
+				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Margin: core.Edges{Top: 2}},
 				Children: []core.Node{
 					motion.Action{
 						TestID:   "arena-open-" + w.ID,
@@ -810,6 +810,7 @@ func ArenaLaneCard(cx *core.Scope, app *state.AppState, item func() protocol.Wor
 						Size:     ui.SizeSmall,
 						OnPress:  func() { app.SelectWorkspace(w.ID) },
 					},
+					review,
 					motion.Action{
 						TestID:   "arena-adopt-" + w.ID,
 						TextFunc: func() string { return locales.FleetAdoptWinner(cx) },

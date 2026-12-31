@@ -38,8 +38,15 @@ func Page(cx *core.Scope, a *state.AppState) core.Node {
 							}
 							return ""
 						}
+						review := motion.Action{
+							TestID: "arena-review-" + item().ID, Icon: lucide.FileDiff, Size: ui.SizeSmall, Variant: ui.ButtonSecondary,
+							TextFunc: func() string { return locales.ComposerViewDiff(cx) },
+							OnPress: func() {
+								cx.Batch(func() { a.SelectWorkspace(item().ID); a.ShowPane(state.PaneDiff) })
+							},
+						}
 						return core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(246), Gap: 10}, Children: []core.Node{
-							screens.ArenaLaneCard(cx, a, item, func() bool { return false }, func() { confirm.Set(true) }),
+							screens.ArenaLaneCard(cx, a, item, func() bool { return false }, review, func() { confirm.Set(true) }),
 							core.Show{When: func() bool { return reply() != "" }, Then: func(cx *core.Scope) core.Node {
 								return core.Text{ContentFunc: reply, MaxLines: 6, Style: core.Style{FontSize: 13, LineHeight: 19, Padding: core.Symmetric(4, 10)}, StyleFunc: theme.Colored(colors.Muted)}
 							}},

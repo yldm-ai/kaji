@@ -13,11 +13,23 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 )
 
-func Page(cx *core.Scope, a *state.AppState) core.Node {
-	local := core.NewSignal(cx, true)
+type Review struct {
+	local, choosing *core.Signal[bool]
+	query           *core.Signal[string]
+}
+
+func New(cx *core.Scope, a *state.AppState) *Review {
+	r := &Review{local: core.NewSignal(cx, true), choosing: core.NewSignal(cx, false), query: focus.WorkspaceQuery(cx, a)}
+	cx.Effect(func() {
+		_ = a.ActiveHostID.Get()
+		r.choosing.Set(false)
+	})
+	return r
+}
+
+func (r *Review) Page(cx *core.Scope, a *state.AppState) core.Node {
+	local, choosing, query := r.local, r.choosing, r.query
 	colors := ui.ColorsOf(cx)
-	choosing := core.NewSignal(cx, false)
-	query := focus.WorkspaceQuery(cx, a)
 	reviewing := func() bool { return a.SelectedWorkspace() != nil && !choosing.Get() }
 	choose := func(id string) {
 		cx.Batch(func() {

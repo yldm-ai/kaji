@@ -14,10 +14,11 @@ import (
 	"strings"
 )
 
-func queue(all []state.SessionEntry, filter state.SessionCategory, query string) []state.SessionEntry {
+func queue(all []state.SessionEntry, query string) []state.SessionEntry {
+	matcher := state.NewSearchMatcher(query)
 	var out []state.SessionEntry
 	for _, s := range all {
-		if (s.In(state.SessionsNeedsInput) || s.In(state.SessionsFailed)) && s.In(filter) && focus.Matches(s.Title+" "+s.HostName+" "+s.Provider, query) {
+		if (s.In(state.SessionsNeedsInput) || s.In(state.SessionsFailed)) && matcher.Matches3(s.Title, s.HostName, s.Provider) {
 			out = append(out, s)
 		}
 	}
@@ -32,24 +33,46 @@ func queue(all []state.SessionEntry, filter state.SessionCategory, query string)
 	})
 	return out
 }
-func Page(cx *core.Scope, a *state.AppState) core.Node {
+
+// Keep the search in the window and poll the fleet only while the inbox is visible.
+type Inbox struct {
+	filter *core.Signal[state.SessionCategory]
+	query  *core.Signal[string]
+}
+
+func New(cx *core.Scope) *Inbox {
+	return &Inbox{filter: core.NewSignal(cx, state.SessionsAll), query: core.NewSignal(cx, "")}
+}
+
+func (in *Inbox) Page(cx *core.Scope, a *state.AppState) core.Node {
+	filter, q := in.filter, in.query
 	l := state.NewSessionList(cx, a, func() bool { return true })
-	filter := core.NewSignal(cx, state.SessionsAll)
-	q := core.NewSignal(cx, "")
-	rows := func() []state.SessionEntry { return queue(l.Entries.Get(), filter.Get(), q.Get()) }
-	c := ui.ColorsOf(cx)
-	chip := func(k state.SessionCategory, label func(*core.Scope) string) core.Node {
-		return focus.Entry(cx, "inbox-"+string(k), lucide.ListFilter, func() string { return label(cx) + "   " + strconv.Itoa(len(queue(l.Entries.Get(), k, ""))) }, nil, func() bool { return filter.Get() == k }, func() { filter.Set(k) })
+	matches := core.NewMemoFunc(cx, func() []state.SessionEntry { return queue(l.Entries.Get(), q.Get()) }, slices.Equal[[]state.SessionEntry])
+	counts := core.NewMemoFunc(cx, func() map[state.SessionCategory]int { return state.CountSessions(matches.Get()) }, nil)
+	rows := func() []state.SessionEntry {
+		category := filter.Get()
+		if category == state.SessionsAll {
+			return matches.Get()
+		}
+		var out []state.SessionEntry
+		for _, entry := range matches.Get() {
+			if entry.In(category) {
+				out = append(out, entry)
+			}
+		}
+		return out
 	}
-	rail := core.View{Style: core.Style{Padding: core.All(12), Gap: 6}, Children: []core.Node{chip(state.SessionsAll, locales.FocusAll), chip(state.SessionsNeedsInput, locales.FocusRequests), chip(state.SessionsFailed, locales.FocusErrors)}}
+	c := ui.ColorsOf(cx)
+	chip := func(k state.SessionCategory, icon func() *core.SVG, label func(*core.Scope) string) core.Node {
+		return focus.Entry(cx, "inbox-"+string(k), icon, func() string { return label(cx) + "   " + strconv.Itoa(counts.Get()[k]) }, nil, func() bool { return filter.Get() == k }, func() { filter.Set(k) })
+	}
+	rail := core.View{Style: core.Style{Padding: core.All(12), Gap: 6}, Children: []core.Node{chip(state.SessionsAll, lucide.Inbox, locales.FocusAll), chip(state.SessionsNeedsInput, lucide.MessageSquareDot, locales.FocusRequests), chip(state.SessionsFailed, lucide.CircleAlert, locales.FocusErrors)}}
 	return focus.Split(cx, rail, core.View{Style: ui.FillRest, Children: []core.Node{
-		focus.Bar(focus.Search(cx, q), motion.IconButton{TestID: "inbox-refresh", Icon: lucide.RefreshCw, LabelFunc: func() string { return locales.UsageRefresh(cx) }, OnPress: func() { l.Refresh(nil) }}),
-		core.Show{When: func() bool { return len(l.Missing()) > 0 }, Then: func(cx *core.Scope) core.Node {
-			return core.Text{TestID: "inbox-missing", ContentFunc: func() string { return locales.PhSessionsMissing(cx, strings.Join(l.Missing(), ", ")) }, Style: core.Style{FontSize: 13, Padding: core.Symmetric(4, 16)}, StyleFunc: func() core.Style { return core.Style{Color: theme.DotWarning(cx.Dark())} }}
-		}},
-		core.Show{When: func() bool { return len(rows()) == 0 }, Then: func(cx *core.Scope) core.Node {
+		focus.Bar(focus.Search(cx, q), focus.ResetSessions(cx, "inbox-reset", q, filter), motion.IconButton{TestID: "inbox-refresh", Icon: lucide.RefreshCw, LabelFunc: func() string { return locales.UsageRefresh(cx) }, OnPress: func() { l.Refresh(nil) }}),
+		focus.MissingSessions(cx, "inbox-missing", l),
+		core.Show{When: func() bool { return counts.Get()[filter.Get()] == 0 }, Then: func(cx *core.Scope) core.Node {
 			return focus.Empty(cx, func() string {
-				if q.Get() != "" || filter.Get() != state.SessionsAll {
+				if strings.TrimSpace(q.Get()) != "" || filter.Get() != state.SessionsAll {
 					return locales.FlowNoMatch(cx)
 				}
 				return locales.FocusClear(cx)

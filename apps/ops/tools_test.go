@@ -33,3 +33,20 @@ func TestOpsKeepsDispatchDraft(t *testing.T) {
 		t.Fatalf("draft after switching tools = %q", got)
 	}
 }
+
+func TestOpsReturnsToRuns(t *testing.T) {
+	a := focused.Start(t, shell.Client, "automation", false)
+	const wait = 10 * time.Second
+	a.WaitFor("id:automation-name", wait)
+	a.Type("id:automation-name", "Nightly checks")
+	a.Press("id:automation-runs")
+	a.WaitFor("id:automations-surface", wait)
+	focused.Open(a.App, "ops")
+	focused.Open(a.App, "automation")
+	a.WaitFor("id:automations-surface", wait)
+	a.Press("id:automation-build")
+	a.WaitFor("id:automation-name", wait)
+	if got := a.Find("id:automation-name").Text; got != "Nightly checks" {
+		t.Fatalf("workflow draft after visiting computers = %q", got)
+	}
+}

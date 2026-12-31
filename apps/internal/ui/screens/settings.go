@@ -1584,6 +1584,11 @@ func settingsShortcuts(cx *core.Scope, app *state.AppState) core.Node {
 	return core.View{TestID: "settings-shortcuts", Style: core.Style{Gap: 16}, Children: sectionsOut}
 }
 
+// QuickTaskKeyRow edits the same system shortcut as the Shortcuts section in Settings.
+func QuickTaskKeyRow(cx *core.Scope, app *state.AppState) core.Node {
+	return shortcutRowNamed(cx, app, state.ActionQuickTask, func() string { return locales.FocusGlobalKey(cx) }, ui.ColorsOf(cx))
+}
+
 // PromptKeyRow is the row of the key that opens a saved prompt from any app, which has none until the user records one. id is the prompt's state.PromptKeyID.
 func PromptKeyRow(cx *core.Scope, app *state.AppState, id string, title func() string) core.Node {
 	return shortcutRowNamed(cx, app, id, title, ui.ColorsOf(cx))
