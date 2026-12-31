@@ -21,14 +21,14 @@ func TestUserErrorTranslatesDaemonPermissionDenials(t *testing.T) {
 		s = NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1/ws", SkipFirstRun: true})
 		return core.View{}
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
-	app.Post(func() {
-		s.Hosts.Set([]HostEntry{{ID: "gcp-71bb020a86cc", Name: "gcp-71bb020a86cc"}})
-		s.ActiveHostID.Set("gcp-71bb020a86cc")
-	})
-	app.Settle()
 	userErr := func(raw string) string {
 		var got string
-		app.Post(func() { got = s.UserError(errors.New(raw)) })
+		app.Post(func() {
+			// Set each time: the app dials its own daemon in the background, which makes that one the active computer whenever it gets to it.
+			s.Hosts.Set([]HostEntry{{ID: "gcp-71bb020a86cc", Name: "gcp-71bb020a86cc"}})
+			s.ActiveHostID.Set("gcp-71bb020a86cc")
+			got = s.UserError(errors.New(raw))
+		})
 		app.Settle()
 		return got
 	}
