@@ -916,6 +916,8 @@ schedulesRunNow:
   message: 立即运行
 schedulesDelete:
   message: 删除
+automationsDeleteDetail:
+  message: 运行记录也会一并删除。
 sessionsEmpty:
   message: 暂无会话记录
 sessionsImport:

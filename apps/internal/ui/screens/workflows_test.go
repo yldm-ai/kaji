@@ -1,3 +1,5 @@
+//go:build !js
+
 package screens
 
 import (
@@ -7,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fakehost"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -55,4 +58,59 @@ func TestRunOfAWorkflow(t *testing.T) {
 		gate, page := r.Find("id:workflow-gate-card").WindowFrame(), r.Find("id:screen-workflows").WindowFrame()
 		return gate.Origin.Y >= page.Origin.Y && gate.Origin.Y+gate.Size.Height <= page.Origin.Y+page.Size.Height
 	})
+}
+
+func startWorkflows(t *testing.T, runs []protocol.WorkflowRun, ready func(*fakehost.Host), opts ...nsgotest.Option) *fakehost.App {
+	t.Helper()
+	list := []protocol.WorkflowSpec{{ID: "release", Name: "Release", YAMLSource: "name: Release\n"}}
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Always(protocol.MsgWorkflowListReq, list)
+		h.Always(protocol.MsgWorkflowRunsReq, runs)
+		if ready != nil {
+			ready(h)
+		}
+	}, func(cx *core.Scope, s *state.AppState) core.Node {
+		_, body := workflowsTab(cx, s)
+		return body
+	}, opts...)
+	r.Post(func() {
+		r.State.Workflows.Set(list)
+		r.State.WorkflowRuns.Set(runs)
+	})
+	r.WaitFor("id:wf-run-release", 5*time.Second)
+	return r
+}
+
+func TestAWorkflowIsDeletedAfterAsking(t *testing.T) {
+	r := startWorkflows(t, nil, nil)
+	r.Press("label:Delete")
+	r.WaitFor("id:workflow-delete-dialog", 3*time.Second)
+	if n := len(r.Host.Got(protocol.MsgWorkflowDeleteReq)); n != 0 {
+		t.Fatalf("asked %d times to delete before the user said so", n)
+	}
+	r.Press("id:workflow-delete-confirm")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgWorkflowDeleteReq)) == 1 })
+}
+
+func TestADoubleTapRunsAWorkflowOnce(t *testing.T) {
+	r := startWorkflows(t, nil, func(h *fakehost.Host) {
+		h.Always(protocol.MsgWorkflowRunReq, protocol.WorkflowRun{ID: "one", WorkflowID: "release", Name: "Release", Status: "running"})
+	})
+	r.Press("id:wf-run-release")
+	r.Press("id:wf-run-release")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.State.WorkflowRuns.GetUntracked()) == 1 })
+	r.Press("id:wf-run-release")
+	time.Sleep(100 * time.Millisecond)
+	if n := len(r.Host.Got(protocol.MsgWorkflowRunReq)); n != 1 {
+		t.Fatalf("started %d runs", n)
+	}
+}
+
+// TestARunCanBeCancelledOnANarrowPhone has a run whose name and status fill the width of a phone.
+func TestARunCanBeCancelledOnANarrowPhone(t *testing.T) {
+	r := startWorkflows(t, []protocol.WorkflowRun{{ID: "one", WorkflowID: "release", Name: "Release-with-the-approval-of-a-person", Status: "waiting_gate", PendingGate: &protocol.WorkflowGateState{StepID: "gate"}}}, nil, nsgotest.Size(320, 568))
+	cancel := r.Find("role:button Cancel").WindowFrame()
+	if right := cancel.Origin.X + cancel.Size.Width; right > 320 {
+		t.Fatalf("Cancel ends at %v of 320", right)
+	}
 }
