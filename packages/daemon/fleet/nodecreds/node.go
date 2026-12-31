@@ -40,6 +40,8 @@ const (
 	// moreInstallTimeout is for each of moreAgents, which nothing waits for, and moreInstallAgain spaces the tries of one that failed, since each can download hundreds of megabytes.
 	moreInstallTimeout = 15 * time.Minute
 	moreInstallAgain   = time.Hour
+	// readTokenLife is how long GitHub lets an installation token work.
+	readTokenLife = time.Hour
 )
 
 const gitHubKnownHost = "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n"
@@ -418,6 +420,50 @@ func (n *Node) maskReadTokens(h held) {
 	}
 }
 
+// readTokenOver reports whether the read-only token of an owner no longer works. It was issued just before it was written.
+func (n *Node) readTokenOver(owner string) bool {
+	info, err := os.Stat(n.readTokenFile(owner))
+	return errors.Is(err, fs.ErrNotExist) || err == nil && time.Since(info.ModTime()) >= readTokenLife
+}
+
+// endReadTokens deletes the read-only tokens of the owners that over reports. Git's settings go with them, as their helper takes the place of any other sign-in.
+func (n *Node) endReadTokens(ctx context.Context, h *held, over func(owner string) bool) error {
+	left := maps.Clone(h.ReadRepos)
+	maps.DeleteFunc(left, func(owner string, _ []string) bool { return over(owner) })
+	if len(left) == len(h.ReadRepos) {
+		return nil
+	}
+	now := *h
+	now.ReadRepos = left
+	err := n.syncGitConfig(ctx, now)
+	for owner := range h.ReadRepos {
+		if _, ok := left[owner]; !ok {
+			err = errors.Join(err, os.RemoveAll(n.readTokenFile(owner)))
+		}
+	}
+	if len(left) == 0 {
+		err = errors.Join(err, os.RemoveAll(n.readCredentialFile()))
+	}
+	if err != nil {
+		return err
+	}
+	*h = now
+	return n.save(now)
+}
+
+// EndReadTokens deletes the read-only tokens that expired, which their issuer replaces before that while it can reach this computer.
+func (n *Node) EndReadTokens(ctx context.Context) error {
+	if !n.mu.TryLock() {
+		return nil // the round after it is free
+	}
+	defer n.mu.Unlock()
+	h, err := n.load()
+	if err != nil {
+		return err
+	}
+	return n.endReadTokens(ctx, &h, n.readTokenOver)
+}
+
 func (n *Node) git(ctx context.Context, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
@@ -515,7 +561,7 @@ func (n *Node) Prepare(ctx context.Context, req protocol.NodePrepareRequest) (pr
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	var resp protocol.NodePrepareResponse
-	resp.SupportsGitHubToken = true
+	resp.SupportsGitHubToken, resp.EndsReadTokens = true, true
 	h, err := n.load()
 	if err == nil {
 		h, err = n.follow(ctx, h, req.Issuer)
@@ -537,6 +583,9 @@ func (n *Node) Prepare(ctx context.Context, req protocol.NodePrepareRequest) (pr
 	resp.OwnGitHub = ownGH || ownSSH
 	resp.HasGitHubToken = hasKajiGH
 	resp.HasGitIdentity = n.hasGitIdentity(ctx)
+	if err := n.endReadTokens(ctx, &h, func(owner string) bool { return ownGH || n.readTokenOver(owner) }); err != nil {
+		return resp, err
+	}
 	for owner := range h.ReadRepos {
 		if b, readErr := os.ReadFile(n.readTokenFile(owner)); readErr == nil && len(strings.TrimSpace(string(b))) > 0 {
 			resp.HasReadOwners = append(resp.HasReadOwners, owner)
@@ -754,6 +803,9 @@ func (n *Node) Install(ctx context.Context, req protocol.NodeInstallRequest) err
 		}
 		h.PushRepos = push
 		gitDirty = true
+	}
+	if err := n.endReadTokens(ctx, &h, func(owner string) bool { return slices.Contains(req.EndReadOwners, owner) }); err != nil {
+		return err
 	}
 	if len(req.ReadTokens) > 0 {
 		if h.ReadRepos == nil {

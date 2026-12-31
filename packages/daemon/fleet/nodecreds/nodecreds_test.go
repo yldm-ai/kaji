@@ -1264,6 +1264,123 @@ func TestHostGitHubAppDeployKeyReadReposAndOpenRepos(t *testing.T) {
 	}
 }
 
+// TestReadTokensLeaveTheHost takes a host with read-only tokens through the ways in which one ends. The token must go from its disk, and Git must stop using it: its helper replaces every other one, so what the user signed in with would not be tried.
+func TestReadTokensLeaveTheHost(t *testing.T) {
+	start := func(t *testing.T) (*world, *fakeGitHubApp) {
+		w := newWorld(t)
+		w.node.o.GHDir = filepath.Join(w.home, ".config", "gh")
+		w.node.o.CheckGH = func(context.Context, string) bool { return false }
+		app := &fakeGitHubApp{write: true, byInst: map[int64][]string{1: {"acme/app"}}}
+		w.m.o.GitHubTokens = app
+		w.settings = protocol.NodeCredentials{Enabled: true, QuotaUSD: 50, GitHubApp: protocol.CloudGitHubApp{ID: 42, KeyFile: "/key.pem"}, ReadRepos: []string{"priv/mod", "corp/lib"}}
+		w.mine = []string{"https://github.com/acme/app.git"}
+		w.round()
+		return w, app
+	}
+	check := func(t *testing.T, w *world, want ...string) {
+		t.Helper()
+		helpers, _ := w.node.git(t.Context(), "--includes", "--get-regexp", `^credential\..*\.helper$`)
+		for owner, repo := range map[string]string{"priv": "priv/mod", "corp": "corp/lib"} {
+			_, err := os.Stat(w.node.readTokenFile(owner))
+			onDisk, used := err == nil, strings.Contains(helpers, "https://github.com/"+repo+".helper")
+			if has := slices.Contains(want, owner); onDisk != has || used != has {
+				t.Errorf("the token for %s is on the disk: %v, used by Git: %v, want %v", repo, onDisk, used, has)
+			}
+		}
+	}
+	age := func(t *testing.T, w *world, owner string, by time.Duration) {
+		t.Helper()
+		then := time.Now().Add(-by)
+		if err := os.Chtimes(w.node.readTokenFile(owner), then, then); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("it expired and its issuer is gone", func(t *testing.T) {
+		w, _ := start(t)
+		check(t, w, "priv", "corp")
+		// From here on these are the rounds of the host's own daemon, which nobody reaches.
+		w.m.o.Node, w.hosts = w.node, nil
+		w.m.o.Paused = func() bool { return true }
+		age(t, w, "priv", 61*time.Minute)
+		age(t, w, "corp", 50*time.Minute)
+		w.round()
+		check(t, w, "corp")
+		age(t, w, "corp", 61*time.Minute)
+		w.round()
+		check(t, w)
+		if _, err := os.Stat(w.node.readCredentialFile()); !os.IsNotExist(err) {
+			t.Errorf("the helper without a token is still there: %v", err)
+		}
+	})
+	t.Run("the user signed in", func(t *testing.T) {
+		w, _ := start(t)
+		if err := os.WriteFile(w.node.ghHostsFile(), []byte("github.com:\n    user: alice\n    oauth_token: gho_user\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		w.round()
+		check(t, w)
+	})
+	t.Run("the list has the repository no more", func(t *testing.T) {
+		w, app := start(t)
+		token, err := os.ReadFile(w.node.readTokenFile("priv"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.settings.ReadRepos = []string{"corp/lib"}
+		w.round()
+		check(t, w, "corp")
+		if !slices.Equal(app.revoked, []string{string(token)}) {
+			t.Errorf("revoked %v, want %s", app.revoked, token)
+		}
+		var live []string
+		for _, c := range w.live() {
+			if c.Kind == protocol.NodeCredentialGitHubToken {
+				live = append(live, c.Scope)
+			}
+		}
+		slices.Sort(live)
+		if want := []string{"acme/app", "corp/lib"}; !slices.Equal(live, want) {
+			t.Errorf("the record has %v as active, want %v", live, want)
+		}
+	})
+	t.Run("the token of gh covers the repository", func(t *testing.T) {
+		w, app := start(t)
+		app.byInst[1] = []string{"acme/app", "priv/mod"}
+		w.mine = append(w.mine, "https://github.com/priv/mod.git")
+		w.round()
+		check(t, w, "corp")
+		if !slices.ContainsFunc(w.live(), func(c protocol.NodeCredential) bool { return c.Scope == "priv/mod" }) {
+			t.Error("the record lost priv/mod, which the token of gh opens")
+		}
+	})
+	t.Run("GitHub is off", func(t *testing.T) {
+		w, _ := start(t)
+		w.settings.GitHubOff = true
+		w.round()
+		check(t, w)
+	})
+	t.Run("GitHub is off and there is no EveryAPI account", func(t *testing.T) {
+		w, _ := start(t)
+		w.settings.Automatic = true
+		w.m.o.Account = func(context.Context) error { return errors.New("not signed in") }
+		w.settings.GitHubOff = true
+		w.round()
+		check(t, w)
+	})
+	t.Run("an older daemon keeps it", func(t *testing.T) {
+		w, _ := start(t)
+		w.m.o.Hosts = keepsReadTokens{w}
+		installs := 0
+		w.node.o.Changed = func() { installs++ }
+		w.settings.ReadRepos = nil
+		w.round()
+		if installs != 0 {
+			t.Errorf("it was asked %d times for what it cannot do", installs)
+		}
+	})
+}
+
 func TestHostGitHubAppOlderDaemonAndControlHandover(t *testing.T) {
 	t.Run("older daemon without GitHub token support", func(t *testing.T) {
 		w := newWorld(t)
@@ -1318,6 +1435,17 @@ func (o oldHostWrapper) Call(ctx context.Context, id, msgType string, req, out a
 	err := o.world.Call(ctx, id, msgType, req, out)
 	if msgType == protocol.MsgNodeCredentialsPrepareReq && err == nil {
 		out.(*protocol.NodePrepareResponse).SupportsGitHubToken = false
+	}
+	return err
+}
+
+// keepsReadTokens is a node from before one could be told to end a read-only token.
+type keepsReadTokens struct{ *world }
+
+func (o keepsReadTokens) Call(ctx context.Context, id, msgType string, req, out any) error {
+	err := o.world.Call(ctx, id, msgType, req, out)
+	if msgType == protocol.MsgNodeCredentialsPrepareReq && err == nil {
+		out.(*protocol.NodePrepareResponse).EndsReadTokens = false
 	}
 	return err
 }
