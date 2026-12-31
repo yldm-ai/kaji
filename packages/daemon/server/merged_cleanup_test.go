@@ -174,6 +174,24 @@ func TestMergeRemovesTheWorktree(t *testing.T) {
 	}
 }
 
+// The forge often gives no answer when the merge is looked at once more, as gh has only a few seconds for it. What was seen of the merge is enough.
+func TestMergeThatWasSeenNeedsNoSecondAnswer(t *testing.T) {
+	b := newMergeBench(t)
+	ws, _ := b.open("feat/seen")
+	pr := *cleanupStoredPR(b.now(ws.ID))
+	if err := os.WriteFile(filepath.Join(b.pulls, "feat_seen"), []byte("no answer"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.d.maybeAutoArchiveMergedPR(ws.Cwd, protocol.CheckoutStatus{PullRequest: &pr})
+	merged := pr
+	merged.State = "merged"
+	b.d.maybeAutoArchiveMergedPR(ws.Cwd, protocol.CheckoutStatus{PullRequest: &merged})
+	if ev := b.event("the removal", ws); ev.Outcome != protocol.CleanupRemoved || ev.PullRequest != pr.URL {
+		t.Errorf("event = %+v", ev)
+	}
+	b.gone(ws)
+}
+
 // The pull request got a commit from elsewhere, so the branch here is behind its head. All of it is merged, and it goes as well.
 func TestMergeRemovesABranchBehindThePullRequest(t *testing.T) {
 	b := newMergeBench(t)

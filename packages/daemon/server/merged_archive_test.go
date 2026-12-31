@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -98,7 +99,8 @@ printf '{"number":9,"title":"t","state":"MERGED","url":"https://example.test/pr/
 	}
 
 	for _, ws := range []protocol.Workspace{working, pinned, idle} {
-		d.autoArchiveIfSafe(ws.Cwd, "https://example.test/pr/9")
+		// With the commit that was merged it does not matter whether gh answers in time on a busy computer.
+		d.cleanUpMerged(ws.Cwd, protocol.PullRequestInfo{Number: 9, State: "merged", URL: "https://example.test/pr/9", HeadBranch: ws.Branch, BaseBranch: "main", HeadSHA: strings.TrimSpace(gitCmd(t, ws.Cwd, "rev-parse", "HEAD"))})
 	}
 	if ws := now(working.ID); ws.Archived || status() != protocol.SessionStatusRunning || !isDir(working.Cwd) {
 		t.Errorf("the merge stopped a session at work: archived %v, session %s, worktree there %v", ws.Archived, status(), isDir(working.Cwd))
