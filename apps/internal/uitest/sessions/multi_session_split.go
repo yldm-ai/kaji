@@ -153,3 +153,24 @@ func FindKeySearchesTheChat(t *testing.T) {
 	finds("session-composer", "pane-chat")
 	finds("side-chat-composer", "pane-side-chat")
 }
+
+// FindKeyOfTheUserReplacesItsDefault gives the find another key: Mod+F does nothing in a chat then, so that it is free for what else the user gives it to.
+func FindKeyOfTheUserReplacesItsDefault(t *testing.T) {
+	app, _, _ := fixture.StartApprovalsTestApp(t, fixture.EnglishStorage(map[string]string{"kaji.shortcutOverrides": `{"version":0,"value":{"pane.find":"mod+shift+y"}}`}))
+	app.Type("id:session-composer", "/btw Which files did you inspect?")
+	app.Focus("id:session-composer-input")
+	app.Key("enter")
+	app.WaitFor("id:pane-side-chat", 5*time.Second)
+	for composer, pane := range map[string]string{"session-composer": "pane-chat", "side-chat-composer": "pane-side-chat"} {
+		app.Focus("id:" + composer + "-input")
+		app.Key("mod+f")
+		app.Settle()
+		if app.Exists("id:chat-find") {
+			t.Fatalf("Mod+F still finds in the chat of %s", composer)
+		}
+		app.Key("mod+shift+y")
+		app.WaitFor("id:"+pane+" >> id:chat-find", 3*time.Second)
+		app.Key("escape")
+		app.WaitForGone("id:chat-find", 3*time.Second)
+	}
+}

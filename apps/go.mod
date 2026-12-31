@@ -25,7 +25,7 @@ require (
 	github.com/kardianos/xls v0.1.0
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/nsgo-dev/nsgo v0.8.1-nightly.20261231.0.20261231185019-411102a786dc
+	github.com/nsgo-dev/nsgo v0.8.1-nightly.20261231.0.20261231192650-43d0ce0e8b97
 	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261229180742-040da6fcd472
 	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261230062601-4bd4d98e91c7
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261230053809-826c42bc8f35

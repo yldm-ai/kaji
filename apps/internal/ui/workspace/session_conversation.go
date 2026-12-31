@@ -485,6 +485,7 @@ func (c *SessionConversation) Viewport(cx *core.Scope, testID string, contentWid
 				State:        c.Conv,
 				ContentWidth: contentWidth,
 				JumpLabel:    locales.ChatJumpToLatest(cx),
+				NoFindKey:    true, // The pane binds the key that the user has for it.
 				// Scrolling near the start loads older turns, and the scroll view's anchoring keeps the turn the reader is on in place as they are put before it.
 				OnLoadMoreAtStart: func() { app.LoadOlderTimeline(core.Untracked(cx, c.SessionID)) },
 				Children: []core.Node{

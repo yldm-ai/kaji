@@ -14,7 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// TestThePaletteFindsInTheChat runs "Find in pane" from the command center over a chat, over the split beside it that was written in last, and over a side chat, whose composer has the keyboard. The find bar opens with the keyboard, as it does by the key.
+// TestThePaletteFindsInTheChat runs "Find in pane" from the command center over a chat, over the split beside it that was written in last, and over a side chat, whose composer has the keyboard. The find bar opens with the keyboard, as it does by the key, also when the keyboard is elsewhere.
 func TestThePaletteFindsInTheChat(t *testing.T) {
 	const (
 		wait = 5 * time.Second
@@ -70,6 +70,11 @@ func TestThePaletteFindsInTheChat(t *testing.T) {
 			}
 			app.Key("escape")
 			app.WaitForGone(c.pane+" >> id:chat-find-input", wait)
+
+			// The key does the same while the keyboard is outside of the chats.
+			app.Focus("id:session-tab-s-1")
+			app.Key("mod+f")
+			app.WaitFor(c.pane+" >> id:chat-find-input", wait)
 		})
 	}
 }

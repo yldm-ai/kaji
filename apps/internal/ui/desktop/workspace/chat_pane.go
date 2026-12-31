@@ -662,7 +662,7 @@ func archivedConversations(cx *core.Scope, app *state.AppState) core.Node {
 	}}
 }
 
-// findKey opens the find bar of conv, the conversation of the chat pane named pane, with the app's find key while the keyboard is in the view of ref, and when "Find in pane" runs for it from elsewhere, as from the command center. The other chat of a split and the pane beside the chat take the same key wherever the keyboard is, so without the binding of its own the last of them would get the key.
+// findKey opens the find bar of conv, the conversation of the chat pane named pane, with the app's find key while the keyboard is in the view of ref, and when "Find in pane" runs for it from elsewhere, as from the command center. The conversation leaves the key alone (NoFindKey), as the user can give the find another one.
 func findKey(app *state.AppState, pane string, ref *core.Ref, conv *chat.ConversationState) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		cx.Cleanup(app.Chat.OnFind(pane, conv.OpenSearch))
