@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -173,13 +174,21 @@ func (m mcpRemoteHosts) AllHosts(ctx context.Context) ([]protocol.ConnectedHost,
 }
 func (m mcpRemoteHosts) IsLocal(serverID string) bool { return m.d.conn.links.IsLocal(serverID) }
 func (m mcpRemoteHosts) Call(ctx context.Context, serverID, msgType string, req, out any) error {
+	return withoutTokens(m.call(ctx, serverID, msgType, req, out))
+}
+func (m mcpRemoteHosts) call(ctx context.Context, serverID, msgType string, req, out any) error {
 	if h, ok := m.d.conn.links.Resolve(serverID); ok {
 		m.d.openReposOf(ctx, h.ID, msgType, req)
 	}
 	if mcp.CallerIsLimited(ctx) {
 		return m.d.conn.links.Call(ctx, serverID, msgType, req, out)
 	}
+	reported := m.d.conn.links.HasReport()
 	h, err := m.d.entryHost(serverID)
+	if errors.Is(err, protocol.ErrHostNotFound) && !m.d.isControl() && !(reported && m.d.conn.links.HasReport()) {
+		// After a start, or while the control computer is away, nobody knows its hosts here. That is no reason to give up on one.
+		return fmt.Errorf("%w: %s; the control computer has not said yet which computers there are", hub.ErrHostNotConnected, serverID)
+	}
 	if err != nil {
 		return err
 	}
@@ -189,9 +198,33 @@ func (m mcpRemoteHosts) Call(ctx context.Context, serverID, msgType string, req,
 		return cli.RouteCall(ctx, h.ServerID, msgType, req, out)
 	})
 }
+
+// urlQuery finds the query of an address in the text of an error.
+var urlQuery = regexp.MustCompile(`((?:wss?|https?)://[^\s"?]+)\?[^\s"]*`)
+
+// tokenlessError is an error for a session, which gets to see no credentials.
+type tokenlessError struct {
+	error
+	text string
+}
+
+func (e tokenlessError) Error() string { return e.text }
+func (e tokenlessError) Unwrap() error { return e.error }
+
+// withoutTokens takes the query out of the addresses in err: it can hold a token of the proxy in front of a host.
+func withoutTokens(err error) error {
+	if err == nil {
+		return nil
+	}
+	if text := urlQuery.ReplaceAllString(err.Error(), "$1"); text != err.Error() {
+		return tokenlessError{err, text}
+	}
+	return err
+}
+
 func (m mcpRemoteHosts) ImportProject(ctx context.Context, serverID, remoteURL string) (string, error) {
 	res, err := m.d.importProjectOn(ctx, serverID, remoteURL)
-	return res.Project.ID, err
+	return res.Project.ID, withoutTokens(err)
 }
 
 func (d *Daemon) stopConnectedHosts() {
