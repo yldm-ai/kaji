@@ -141,7 +141,7 @@ func (d *Dispatcher) Start() {
 		t := time.NewTicker(autoRunTick)
 		defer t.Stop()
 		d.forgiveOldFailures()
-		d.takeBackLost()
+		d.takeBackLost(d.neverAsked)
 		d.autoRun()
 		for {
 			select {
@@ -149,7 +149,7 @@ func (d *Dispatcher) Start() {
 				return
 			case <-d.kick:
 			case <-t.C:
-				d.takeBackLost()
+				d.takeBackLost(nil)
 			}
 			d.autoRun()
 		}
@@ -927,8 +927,8 @@ func (d *Dispatcher) tellWaits(boards []protocol.Board) {
 	}
 }
 
-// takeBackLost returns the cards in progress whose session does not exist to To do: the daemon ended before it was made, or somebody deleted it. Nothing would ever move such a card on.
-func (d *Dispatcher) takeBackLost() {
+// takeBackLost returns the cards in progress whose session does not exist to To do: the daemon ended before it was made, or somebody deleted it. Nothing would ever move such a card on. neverAsked, unless it is nil, finds those that nothing moves on although their session exists.
+func (d *Dispatcher) takeBackLost(neverAsked func(protocol.BoardCard) bool) {
 	boards, err := d.store.ListBoards("")
 	if err != nil {
 		return
@@ -939,21 +939,28 @@ func (d *Dispatcher) takeBackLost() {
 			continue
 		}
 		for _, c := range cards {
-			if d.lost(c) {
-				d.takeBack(c.ID)
+			switch {
+			case d.lost(c):
+				d.takeBack(c.ID, d.lost, "Its chat is gone. Start the card again.")
+			case neverAsked != nil && neverAsked(c):
+				if d.takeBack(c.ID, neverAsked, "Kaji ended before the agent got the card. Start the card again.") {
+					// Nothing was done there. As after a failed start, the worktree stays.
+					_ = d.ops.ArchiveWorkspace(c.WorkspaceID)
+				}
 			}
 		}
 	}
 }
 
-func (d *Dispatcher) takeBack(cardID string) {
+// takeBack returns a card to To do and says why, unless still no longer holds for it.
+func (d *Dispatcher) takeBack(cardID string, still func(protocol.BoardCard) bool, why string) bool {
 	d.mu.Lock()
 	c, err := d.card(cardID)
-	if err != nil || d.starting[cardID] || !d.lost(c) {
+	if err != nil || d.starting[cardID] || !still(c) {
 		d.mu.Unlock()
-		return
+		return false
 	}
-	c.Status, c.Error, c.StartedAt = protocol.BoardTodo, "Its chat is gone. Start the card again.", nil
+	c.Status, c.Error, c.StartedAt = protocol.BoardTodo, why, nil
 	c.WorkspaceID, c.SessionID = "", ""
 	if order, err := d.firstOrder(c.BoardID, protocol.BoardTodo, c.ID); err == nil {
 		c.Order = order
@@ -963,6 +970,7 @@ func (d *Dispatcher) takeBack(cardID string) {
 	if err == nil {
 		d.cardsChanged(saved)
 	}
+	return err == nil
 }
 
 // forgiveOldFailures keeps auto-run going on the boards whose cards failed before a daemon knew BoardAutoRun.Since.
@@ -984,6 +992,15 @@ func (d *Dispatcher) forgiveOldFailures() {
 
 func (d *Dispatcher) lost(c protocol.BoardCard) bool {
 	return c.Status == protocol.BoardInProgress && c.Started() && c.SessionID != "" && d.ops.SessionGone(c.SessionID)
+}
+
+// neverAsked reports a card whose session was made for it but never got its prompt. That is only certain as the daemon starts: before, the session may be about to get it.
+func (d *Dispatcher) neverAsked(c protocol.BoardCard) bool {
+	if c.Status != protocol.BoardInProgress || !c.Started() || c.Error != "" {
+		return false
+	}
+	ag, ok := d.ops.Session(c.SessionID)
+	return ok && ag.LastSequence == 0 && ag.LastUserText == "" && len(ag.QueuedMessages) == 0 && !protocol.SessionWorking(ag) && !protocol.SessionNeedsInput(ag) && d.startedFor(c)
 }
 
 // nextAutoRunCard is the top To do card a board's auto-run starts next, if the board is on, not in its pause hours and has room.
