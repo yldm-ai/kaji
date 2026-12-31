@@ -392,13 +392,17 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 																						// A project without a name could not be told from the others.
 																						updated.Name = cmp.Or(strings.TrimSpace(nameDraft.GetUntracked()), p.Name)
 																						nameDraft.Set(updated.Name)
+																						// The fields show what is saved, else they would hold an edit for good and hide what another client changes.
 																						updated.WorktreeSetup = strings.TrimSpace(setupDraft.GetUntracked())
+																						setupDraft.Set(updated.WorktreeSetup)
 																						updated.SharedPaths = shellkit.ParseSharedPaths(sharedDraft.GetUntracked())
+																						sharedDraft.Set(shellkit.SharedPathsText(updated.SharedPaths))
 																						updated.Agent = agentDraft.GetUntracked()
 																						updated.ShipMode = shipModeDraft.GetUntracked()
 																						updated.ShipPrompt = ""
 																						if updated.ShipMode == protocol.ShipCustom {
 																							updated.ShipPrompt = strings.TrimSpace(shipPromptDraft.GetUntracked())
+																							shipPromptDraft.Set(updated.ShipPrompt)
 																						}
 																						switch mode := cleanupModeDraft.GetUntracked(); mode {
 																						case protocol.ProjectCleanupInherit:
