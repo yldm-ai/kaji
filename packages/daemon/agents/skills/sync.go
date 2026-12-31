@@ -248,7 +248,8 @@ func assertInsideSkill(root string, rels []string) error {
 				continue
 			}
 			info, err := os.Lstat(current)
-			if errors.Is(err, fs.ErrNotExist) {
+			// ENOTDIR: a file of the last version stands where this one has a folder.
+			if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 				break
 			}
 			if err != nil {
