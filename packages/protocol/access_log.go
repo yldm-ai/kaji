@@ -19,6 +19,7 @@ const (
 	AccessAllowedAlways   AccessAction = "permission.allowed_always"
 	AccessDenied          AccessAction = "permission.denied"
 	AccessAnswered        AccessAction = "question.answered"
+	AccessDeclined        AccessAction = "question.declined"
 	AccessPlanApproved    AccessAction = "plan.approved"
 	AccessPlanRefused     AccessAction = "plan.refused"
 	AccessTurnStopped     AccessAction = "turn.stopped"

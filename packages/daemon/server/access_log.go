@@ -80,6 +80,9 @@ func permissionEntry(req protocol.PermissionResponseRequest) protocol.AccessLogE
 // questionEntry is about the answer to a question or a plan.
 func (d *Daemon) questionEntry(req protocol.QuestionAnswerRequest) protocol.AccessLogEntry {
 	e := protocol.AccessLogEntry{Action: protocol.AccessAnswered, SessionID: req.SessionID, Target: req.QuestionID}
+	if req.Declined() {
+		e.Action = protocol.AccessDeclined
+	}
 	snap, _ := d.sessions.Get(req.SessionID)
 	if slices.ContainsFunc(snap.PendingQuestions, func(q protocol.SessionQuestionRequest) bool { return q.ID == req.QuestionID && q.Kind == "plan" }) {
 		e.Action = protocol.AccessPlanRefused

@@ -36,7 +36,10 @@ func (p *askingProvider) RunTurn(ctx context.Context, req providers.TurnRequest,
 		if err != nil {
 			return providers.TurnResult{}, err
 		}
-		told = ans.Answers["Next"]
+		// Codex, Pi, Muse and OMP take an answer without the approval for none.
+		if told = ans.Answers["Next"]; !ans.Approved {
+			told = "nothing"
+		}
 	}
 	p.mu.Lock()
 	p.told = append(p.told, told)

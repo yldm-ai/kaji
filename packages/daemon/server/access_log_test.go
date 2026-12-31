@@ -151,3 +151,42 @@ func TestAccessLogSaysWhoApprovedAndStopped(t *testing.T) {
 		t.Fatalf("a revoked device lost its entries: %+v", list)
 	}
 }
+
+// TestAccessLogTellsADeclinedQuestionFromAnAnswer uses the question of the demo agent, which has one header, "Storage".
+func TestAccessLogTellsADeclinedQuestionFromAnAnswer(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	d := startTestDaemon(t, t.TempDir())
+	owner, err := dialAs(t, d, "", client.EventHandlers{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		answer protocol.QuestionAnswerRequest
+		want   protocol.AccessAction
+	}{
+		{protocol.QuestionAnswerRequest{Approved: true, Answers: map[string]string{"Storage": "SQLite WAL"}}, protocol.AccessAnswered},
+		{protocol.QuestionAnswerRequest{}, protocol.AccessDeclined},
+		{protocol.QuestionAnswerRequest{Feedback: "decide it yourself"}, protocol.AccessDeclined},
+	} {
+		ag, err := owner.CreateSession(ctx, protocol.CreateSessionRequest{Cwd: t.TempDir(), Prompt: "ask a question", Config: protocol.SessionConfig{Provider: "demo", Mode: protocol.SessionModeFullAccess}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, 20*time.Second, "the question", func() bool {
+			snap, err := owner.GetSession(ctx, ag.ID)
+			if err != nil || len(snap.PendingQuestions) != 1 {
+				return false
+			}
+			c.answer.SessionID, c.answer.QuestionID = ag.ID, snap.PendingQuestions[0].ID
+			return true
+		})
+		if err := owner.AnswerQuestion(ctx, c.answer); err != nil {
+			t.Fatal(err)
+		}
+		list, err := owner.AccessLog(ctx, protocol.AccessLogRequest{SessionID: ag.ID})
+		if err != nil || len(list) != 1 || list[0].Action != c.want {
+			t.Errorf("answer %+v is logged as %+v, %v, want %s", c.answer, list, err, c.want)
+		}
+	}
+}

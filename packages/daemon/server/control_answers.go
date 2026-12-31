@@ -133,7 +133,7 @@ func (d *Daemon) autoAnswer(sessionID string) (protocol.SessionAutoAnswerRespons
 			if !ok {
 				return protocol.SessionAutoAnswerResponse{}, errors.New("the session asks for more than a routine answer")
 			}
-			if err := d.sessions.ResolveQuestion(protocol.QuestionAnswerRequest{SessionID: sessionID, QuestionID: q.ID, Answers: answers}); err != nil {
+			if err := d.sessions.ResolveQuestion(protocol.QuestionAnswerRequest{SessionID: sessionID, QuestionID: q.ID, Approved: true, Answers: answers}); err != nil {
 				return protocol.SessionAutoAnswerResponse{}, err
 			}
 			for _, k := range slices.Sorted(maps.Keys(answers)) {
