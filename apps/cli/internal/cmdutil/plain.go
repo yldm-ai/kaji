@@ -118,8 +118,13 @@ func NeedsPlainTextBytes(b []byte) bool {
 }
 
 // ProgramOutput is the output of a program that ran elsewhere, for the output of this command. A terminal gets its colors and nothing else that drives it; a file or another program gets everything.
-func ProgramOutput(s string) string {
-	if !term.IsTerminal(int(os.Stdout.Fd())) {
+func ProgramOutput(s string) string { return outputFor(os.Stdout, s) }
+
+// ProgramErrors is ProgramOutput for what goes to the standard error, such as an error that holds the output of a program that failed.
+func ProgramErrors(s string) string { return outputFor(os.Stderr, s) }
+
+func outputFor(out *os.File, s string) string {
+	if !term.IsTerminal(int(out.Fd())) {
 		return s
 	}
 	return colorsOnly(s) + colorsEnd(s)
