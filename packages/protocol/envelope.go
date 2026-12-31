@@ -217,6 +217,8 @@ type ServerFeatures struct {
 	Loops bool `json:"loops,omitempty"`
 	// ScheduleProfile means the new sessions of a schedule can start from a session profile (Schedule.ProfileID).
 	ScheduleProfile bool `json:"scheduleProfile,omitempty"`
+	// ScheduleKeepSession means all runs of a schedule can share one session (Schedule.KeepSession).
+	ScheduleKeepSession bool `json:"scheduleKeepSession,omitempty"`
 	// BotChats advertises the bot.chat.* requests and schedules that send their answers to a chat (Schedule.DeliverTo).
 	BotChats bool `json:"botChats,omitempty"`
 	// SideChatMessageID means that SideChatCreateRequest.ClientMessageID counts.

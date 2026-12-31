@@ -189,7 +189,7 @@ func (d *Daemon) loadCleanupContext() (cleanupContext, error) {
 	planned := map[string]bool{}
 	for _, sc := range schedules {
 		if !sc.Completed {
-			planned[sc.WorkspaceID], planned[sc.TargetSessionID] = true, true
+			planned[sc.WorkspaceID], planned[sc.SessionInUse()] = true, true
 			if !sc.TargetsSession() {
 				cc.plannedFolders = append(cc.plannedFolders, sc.Cwd)
 			}

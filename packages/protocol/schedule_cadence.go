@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"cmp"
 	"fmt"
 	"strconv"
 	"strings"
@@ -147,6 +148,11 @@ func (c SchedulesConfig) Validate() error {
 
 // TargetsSession reports whether each run prompts an existing session (heartbeat) instead of creating one.
 func (s Schedule) TargetsSession() bool { return strings.TrimSpace(s.TargetSessionID) != "" }
+
+// SessionInUse is the session that the next run goes on in: the one the user chose, or the one the schedule keeps for all its runs. It is empty when the next run creates a session.
+func (s Schedule) SessionInUse() string {
+	return cmp.Or(strings.TrimSpace(s.TargetSessionID), s.KeptSessionID)
+}
 
 // Every returns the interval cadence, or 0 for cron schedules.
 func (s Schedule) Every() time.Duration { return time.Duration(s.EveryMs) * time.Millisecond }

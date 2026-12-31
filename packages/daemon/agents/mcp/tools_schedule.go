@@ -43,6 +43,7 @@ type createScheduleInput struct {
 	Cwd             string `json:"cwd,omitempty" jsonschema:"Working directory; defaults to the workspace directory"`
 	Isolation       string `json:"isolation,omitempty" jsonschema:"local or worktree to create a fresh workspace per run"`
 	ArchiveOnFinish bool   `json:"archiveOnFinish,omitempty" jsonschema:"Archive each run's session and workspace when it ends"`
+	KeepSession     bool   `json:"keepSession,omitempty" jsonschema:"All runs share one session, so each run can read what the earlier ones wrote; it is not archived when a run ends"`
 	MaxRuns         int    `json:"maxRuns,omitempty" jsonschema:"Complete the schedule after this many runs"`
 	ExpiresIn       string `json:"expiresIn,omitempty" jsonschema:"Complete the schedule after this duration (e.g. 7d)"`
 	Until           string `json:"until,omitempty" jsonschema:"Complete the schedule once a run's session finds this condition to hold (e.g. 'the release is live')"`
@@ -337,6 +338,7 @@ func (s *Server) registerScheduleTools(c *catalog) {
 			Cwd:             in.Cwd,
 			Isolation:       in.Isolation,
 			ArchiveOnFinish: in.ArchiveOnFinish,
+			KeepSession:     in.KeepSession,
 			MaxRuns:         in.MaxRuns,
 			Until:           in.Until,
 			ProfileID:       profile,

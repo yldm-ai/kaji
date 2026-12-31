@@ -116,10 +116,11 @@ func AutomatedWorkspaces(schedules []protocol.Schedule, watches []protocol.Chang
 		if sc.Paused || sc.Completed {
 			continue
 		}
-		if sc.TargetSessionID != "" {
-			if ws := sessionWS[sc.TargetSessionID]; ws != "" {
-				out[ws] = true
-			}
+		if ws := sessionWS[sc.SessionInUse()]; ws != "" {
+			out[ws] = true
+			continue
+		}
+		if sc.TargetsSession() {
 			continue
 		}
 		if sc.Isolation == "" && sc.WorkspaceID != "" {

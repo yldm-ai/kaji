@@ -478,6 +478,10 @@ type Schedule struct {
 	Isolation string `json:"isolation,omitempty"`
 	// ArchiveOnFinish archives each run's session (and its per-run workspace) when the run ends, unless the user wrote in it meanwhile.
 	ArchiveOnFinish bool `json:"archiveOnFinish,omitempty"`
+	// KeepSession makes all runs of a new-session schedule share one session: the first run creates it, and the later ones prompt it. When it was archived or deleted, or the schedule's setup changed, the next run creates another one. It needs a daemon with ServerFeatures.ScheduleKeepSession.
+	KeepSession bool `json:"keepSession,omitempty"`
+	// KeptSessionID is the session of KeepSession once a run created it; it is daemon-owned.
+	KeptSessionID string `json:"keptSessionId,omitempty"`
 	// MaxRuns completes the schedule once RunCount reaches it; 0 is no limit. A run the user starts by hand does not count.
 	MaxRuns   int        `json:"maxRuns,omitempty"`
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`

@@ -19,13 +19,14 @@ func TestWorkspaceSchedules(t *testing.T) {
 		{ID: "done", WorkspaceID: "ws-1", Completed: true},
 		{ID: "other", WorkspaceID: "ws-2"},
 		{ID: "other-session", TargetSessionID: "session-2"},
+		{ID: "kept", WorkspaceID: "ws-2", KeepSession: true, KeptSessionID: "session-1", NextRunAt: at(4 * time.Hour)},
 	}
 	sessions := []protocol.SessionSnapshot{{ID: "session-1", WorkspaceID: "ws-1"}, {ID: "session-2", WorkspaceID: "ws-2"}}
 	var ids []string
 	for _, sc := range WorkspaceSchedules(schedules, sessions, "ws-1") {
 		ids = append(ids, sc.ID)
 	}
-	if want := []string{"soon", "later", "heartbeat", "event"}; !reflect.DeepEqual(ids, want) {
+	if want := []string{"soon", "later", "heartbeat", "kept", "event"}; !reflect.DeepEqual(ids, want) {
 		t.Fatalf("WorkspaceSchedules = %v, want %v", ids, want)
 	}
 	if got := WorkspaceSchedules(schedules, sessions, ""); got != nil {

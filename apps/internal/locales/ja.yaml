@@ -4967,6 +4967,8 @@ schedulesTarget:
   message: "対象"
 schedulesTargetNewSession:
   message: "毎回新しいセッション"
+schedulesTargetOneSession:
+  message: "すべての実行で同じセッション"
 schedulesTargetExistingSession:
   message: "既存のセッション（ハートビート）"
 schedulesTargetBot:
@@ -4993,6 +4995,10 @@ schedulesIsolationNone:
   message: "現在のワークスペース"
 schedulesIsolationLocal:
   message: "実行ごとに新しいワークスペース"
+schedulesIsolationOwnLocal:
+  message: "専用のワークスペース"
+schedulesIsolationOwnWorktree:
+  message: "専用のワークツリー"
 schedulesIsolationWorktree:
   message: "実行ごとに新しいワークツリー"
 schedulesArchiveOnFinish:

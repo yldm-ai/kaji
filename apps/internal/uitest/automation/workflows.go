@@ -67,7 +67,7 @@ func SchedulesAndScriptsVisual(t *testing.T) {
 	app.Press("id:schedules-new-btn")
 	app.Type("id:sched-name", "Session check-in")
 	app.Press("id:sched-target")
-	app.Press("id:sched-target-1")
+	app.Press("text:Existing session (heartbeat)")
 	app.WaitFor("id:sched-session", 3*time.Second)
 	app.Type("id:sched-prompt", "Reassess progress and continue")
 	// Submitting without a session must not fall back to a new-session schedule.

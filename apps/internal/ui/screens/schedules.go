@@ -27,6 +27,7 @@ const (
 	presetInterval   = "interval"
 	presetOnce       = "once"
 	targetNewSession = "new-session"
+	targetOneSession = "one-session"
 	targetSession    = "session"
 	targetBot        = "bot"
 )
@@ -200,6 +201,8 @@ func (f *scheduleForm) load(sc protocol.Schedule) {
 		f.target.Set(targetBot)
 	case sc.TargetsSession():
 		f.target.Set(targetSession)
+	case sc.KeepSession:
+		f.target.Set(targetOneSession)
 	default:
 		f.target.Set(targetNewSession)
 	}
@@ -270,6 +273,7 @@ func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, timeLimitLabe
 		sc.Timezone = strings.TrimSpace(f.timezone.GetUntracked())
 	}
 	target := f.target.GetUntracked()
+	sc.KeepSession = target == targetOneSession
 	if target != targetBot {
 		sc.BotID = ""
 	}
@@ -302,7 +306,7 @@ func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, timeLimitLabe
 			sc.ThinkingOption = f.thinking.GetUntracked()
 		}
 		sc.Isolation = f.isolation.GetUntracked()
-		sc.ArchiveOnFinish = f.archive.GetUntracked()
+		sc.ArchiveOnFinish = f.archive.GetUntracked() && !sc.KeepSession
 	}
 	sc.MaxRuns = 0
 	if raw := strings.TrimSpace(f.maxRuns.GetUntracked()); raw != "" && !once {
@@ -512,7 +516,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		}
 		return protocol.AgentModelDefinition{}
 	}
-	isNewSession := func() bool { return form.target.Get() == targetNewSession }
+	isNewSession := func() bool { return form.target.Get() == targetNewSession || form.target.Get() == targetOneSession }
 
 	formView := func(cx *core.Scope) core.Node {
 		rowNodes := map[string]func(cx *core.Scope) core.Node{
@@ -530,8 +534,11 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 						OptionsFunc: func() []ui.Option[string] {
 							out := []ui.Option[string]{
 								{Value: targetNewSession, LabelFunc: func() string { return locales.SchedulesTargetNewSession(cx) }},
-								{Value: targetSession, LabelFunc: func() string { return locales.SchedulesTargetExistingSession(cx) }},
 							}
+							if app.ServerInfo.Get().Features.ScheduleKeepSession || form.target.Get() == targetOneSession {
+								out = append(out, ui.Option[string]{Value: targetOneSession, LabelFunc: func() string { return locales.SchedulesTargetOneSession(cx) }})
+							}
+							out = append(out, ui.Option[string]{Value: targetSession, LabelFunc: func() string { return locales.SchedulesTargetExistingSession(cx) }})
 							if len(app.Bots.Bots.Get()) > 0 || form.target.Get() == targetBot {
 								out = append(out, ui.Option[string]{Value: targetBot, LabelFunc: func() string { return locales.SchedulesTargetBot(cx) }})
 							}
@@ -775,8 +782,18 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 						TestID: "sched-isolation",
 						Options: []ui.Option[string]{
 							{Value: protocol.ScheduleIsolationNone, LabelFunc: func() string { return locales.SchedulesIsolationNone(cx) }},
-							{Value: protocol.ScheduleIsolationLocal, LabelFunc: func() string { return locales.SchedulesIsolationLocal(cx) }},
-							{Value: protocol.ScheduleIsolationWorktree, LabelFunc: func() string { return locales.SchedulesIsolationWorktree(cx) }},
+							{Value: protocol.ScheduleIsolationLocal, LabelFunc: func() string {
+								if form.target.Get() == targetOneSession {
+									return locales.SchedulesIsolationOwnLocal(cx)
+								}
+								return locales.SchedulesIsolationLocal(cx)
+							}},
+							{Value: protocol.ScheduleIsolationWorktree, LabelFunc: func() string {
+								if form.target.Get() == targetOneSession {
+									return locales.SchedulesIsolationOwnWorktree(cx)
+								}
+								return locales.SchedulesIsolationWorktree(cx)
+							}},
 						},
 						Value:     form.isolation.Get,
 						OnChange:  form.isolation.Set,
@@ -880,7 +897,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		}
 		visibleRows := func() []string {
 			keys := []string{"name", "target"}
-			if target := form.target.Get(); target != targetNewSession {
+			if target := form.target.Get(); !isNewSession() {
 				keys = append(keys, target)
 			}
 			keys = append(keys, "cadence")
@@ -916,7 +933,10 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				}
 			}
 			if isNewSession() {
-				keys = append(keys, "isolation", "archive")
+				keys = append(keys, "isolation")
+				if form.target.Get() == targetNewSession {
+					keys = append(keys, "archive")
+				}
 			}
 			if !once {
 				keys = append(keys, "maxRuns")
@@ -1090,6 +1110,9 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 				p += "/" + sc.Model
 			}
 			parts = append(parts, p)
+		}
+		if sc.KeepSession {
+			parts = append(parts, locales.SchedulesTargetOneSession(cx))
 		}
 		// The deferral comes before the run count and next fire, which the one-line meta may cut off.
 		if scheduleDeferred(sc) {

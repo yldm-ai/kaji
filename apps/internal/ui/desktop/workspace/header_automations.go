@@ -29,7 +29,7 @@ func headerAutomations(cx *core.Scope, app *state.AppState) core.Node {
 		needSessions := false
 		for i := range all {
 			sc := &all[i]
-			if !sc.Completed && sc.WorkspaceID != wsID && sc.TargetSessionID != "" {
+			if !sc.Completed && sc.WorkspaceID != wsID && sc.SessionInUse() != "" {
 				needSessions = true
 				break
 			}
