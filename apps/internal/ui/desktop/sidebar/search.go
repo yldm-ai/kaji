@@ -593,7 +593,7 @@ func shortcutRow(cx *core.Scope, app *state.AppState, pins *core.Persisted[[]ses
 						if item().bucket == protocol.BucketRunning || item().updated.IsZero() {
 							return ""
 						}
-						return shellkit.ShortDuration(max(0, now().Sub(item().updated)))
+						return shellkit.ShortDuration(max(0, app.HostTime(now()).Sub(item().updated)))
 					}, MaxLines: 1, Style: core.Style{FontSize: 11, FlexShrink: core.NoShrink}, StyleFunc: theme.Colored(colors.Muted)}
 				}},
 			}},
