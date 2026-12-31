@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,6 +16,8 @@ import (
 	"github.com/klauspost/compress/zstd"
 	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"mvdan.cc/sh/v3/expand"
+	"mvdan.cc/sh/v3/syntax"
 )
 
 // codexSessionsDir is where Codex keeps its rollout files when it runs with env.
@@ -162,7 +165,7 @@ func codexToolItem(item map[string]any) (name string, status protocol.ToolCallSt
 // codexCommand is a command as the user would type it: Codex runs it through a shell, and older versions list its arguments.
 func codexCommand(v any) string {
 	if s, ok := v.(string); ok {
-		return s
+		return codexScript(s)
 	}
 	list, _ := v.([]any)
 	args := make([]string, 0, len(list))
@@ -174,6 +177,45 @@ func codexCommand(v any) string {
 		return args[2]
 	}
 	return strings.Join(args, " ")
+}
+
+// codexShellDirs are where the shell is that Codex runs commands with. The agent may name another one for a command, and a program of its own that is called bash is not to pass for the script it is given.
+var codexShellDirs = []string{"/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin", "/run/current-system/sw/bin"}
+
+// codexScript is the script in a command that Codex wrapped in the user's shell, such as /bin/bash -lc 'git fetch origin'. Any other command stays as it is.
+func codexScript(command string) string {
+	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(command), "")
+	if err != nil || len(f.Stmts) != 1 {
+		return command
+	}
+	st := f.Stmts[0]
+	call, ok := st.Cmd.(*syntax.CallExpr)
+	if !ok || st.Negated || st.Background || st.Coprocess || len(st.Redirs) > 0 || len(call.Assigns) > 0 || len(call.Args) != 3 {
+		return command
+	}
+	var args [3]string
+	for i, w := range call.Args {
+		literal := true
+		syntax.Walk(w, func(n syntax.Node) bool {
+			switch n.(type) {
+			case nil, *syntax.Word, *syntax.Lit, *syntax.SglQuoted, *syntax.DblQuoted:
+			default:
+				literal = false
+			}
+			return literal
+		})
+		if !literal {
+			return command
+		}
+		if args[i], err = expand.Literal(nil, w); err != nil {
+			return command
+		}
+	}
+	dir, shell := path.Split(args[0])
+	if !slices.Contains(codexShellDirs, path.Clean(dir)) || shell != "bash" && shell != "zsh" && shell != "sh" || args[1] != "-lc" && args[1] != "-c" || strings.TrimSpace(args[2]) == "" {
+		return command
+	}
+	return args[2]
 }
 
 // codexChangedFiles lists the files of a file change, with the new places of those it moves. The app-server lists the changes, a rollout file maps them by path.

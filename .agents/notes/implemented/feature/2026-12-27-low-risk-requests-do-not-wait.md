@@ -12,6 +12,7 @@ A manager agent behind the control center had to look into sessions to find out 
 - **Only for sessions that were given their work** (`SessionDispatched`), as with [routine asks](2026-12-27-routine-asks-are-answered-by-policy.md). Whoever starts a session in the app sits in front of it and has chosen to be asked.
 - **`auto_approve` in `config.yaml` is on unless it is `off`**, on each host. No client can change it, since it loosens a protection.
 - **It is a list of what may run, judged by the shell parser of the auto mode.** A script passes only when every command in it does. Expansions, redirections into files, environment assignments, unknown programs and unknown options wait for an answer.
+- **What an agent wraps around a command is taken off by the adapter of that agent** (`codexScript`). Codex sends each command as `/bin/bash -lc '...'`, and the parser knows no shell among the programs that may run. Only a wrapper of exactly three literal words is taken off, with a shell from a system folder, because the agent can name a shell of its own. Whoever is asked, and the conversation, see the command without it too.
 - **Reaching out counts as reading only towards a known place.** `git fetch` takes the name of a remote and no address, `gh` takes repositories on github.com only, since another host could be sent a token. `WebFetch` waits: a URL can carry data away.
 - **Tests run only in the folder of the session and not in the plan mode**, because they run code.
 - **Everything else is pushed at once with all of it.** `needs[].request` has the tool, the command, the input and the folder, or the form with its options, or the plan. `needs[].commands` has the command lines that answer it from the computer whose webhook sent the event, with `--on` for another host.
@@ -25,6 +26,7 @@ A manager agent behind the control center had to look into sessions to find out 
 - **Start dispatched sessions in the auto mode**: exists, and asks a model about what the list does not know. It also lets sessions edit files and spends money on reviews, which nobody asked for.
 - **A list of dangerous commands, everything else passes**: fewer requests. A danger that is not on the list would run.
 - **Approve for sessions of the app too**: would change what the default mode promises to a person.
+- **Look into every `bash -c`**, in the shell parser: one place for all agents. Another agent that writes it chose to, and the rule that "always allow" adds for it is meant for exactly that command.
 - **A second webhook only for requests**: the events are delivered in order within milliseconds, so it would not be faster.
 
 ## Consequences
@@ -38,4 +40,4 @@ A manager agent behind the control center had to look into sessions to find out 
 
 ## Verification
 
-`TestLowRisk` has what passes and the ways around it that do not. `TestPermissionRequestsArePushedWhole` and `TestQuestionsArePushedWhole` run a center and a host over a real link: what is harmless does not wait, the rest arrives within five seconds with its input and commands, and a session of a person asks as before. `TestControlCenterSendsSeverePressureAtOnce` and `TestControlCenterReportsStoppedSessions` cover the delays.
+`TestCodexScript` has the wrappers of Codex that are taken off and those that stay. `TestLowRisk` has what passes and the ways around it that do not. `TestPermissionRequestsArePushedWhole` and `TestQuestionsArePushedWhole` run a center and a host over a real link: what is harmless does not wait, the rest arrives within five seconds with its input and commands, and a session of a person asks as before. `TestControlCenterSendsSeverePressureAtOnce` and `TestControlCenterReportsStoppedSessions` cover the delays.

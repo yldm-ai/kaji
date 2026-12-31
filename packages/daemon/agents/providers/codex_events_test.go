@@ -98,6 +98,58 @@ func TestCodexToolRowsSayWhatHappened(t *testing.T) {
 	}
 }
 
+// Codex runs each command through the user's shell. The request is about the command, so that the policies for commands know it.
+func TestCodexCommandApprovalNamesTheCommand(t *testing.T) {
+	const wrapped = `"/bin/bash -lc \u0027git fetch origin\u0027"`
+	var asked protocol.SessionPermissionRequest
+	sink := newRowSink()
+	runCodexTurn(t, sink, func(_ context.Context, r protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+		asked = r
+		return protocol.PermissionAllowOnce, nil
+	}, `{"jsonrpc":"2.0","id":"ask","method":"item/commandExecution/requestApproval","params":{"threadId":"th","turnId":"tu","itemId":"cmd","command":`+wrapped+`}}`,
+		`{"method":"item/completed","params":{"threadId":"th","item":{"type":"commandExecution","id":"cmd","command":`+wrapped+`,"status":"completed","exitCode":0}}}`)
+	if asked.Command != "git fetch origin" || asked.Title != "Run command: git fetch origin" || firstString(asked.Input, "command") != "/bin/bash -lc 'git fetch origin'" {
+		t.Errorf("asked about %q as %q with %v", asked.Command, asked.Title, asked.Input)
+	}
+	if got := sink.rows["cmd"].detail.Command; got != "git fetch origin" {
+		t.Errorf("the conversation has %q", got)
+	}
+}
+
+func TestCodexScript(t *testing.T) {
+	for _, c := range []struct{ sent, want string }{
+		{`/bin/bash -lc 'git fetch origin'`, "git fetch origin"},
+		{`/usr/bin/zsh -lc "go test ./... | tail -n 3"`, "go test ./... | tail -n 3"},
+		{`/bin/bash -lc 'echo '"'"'two words'"'"''`, "echo 'two words'"},
+		{`/bin/bash -lc pwd`, "pwd"},
+		{`/bin/bash -lc 'echo $(id) > out'`, "echo $(id) > out"},
+		{"go test ./...", "go test ./..."},
+		// Whatever else runs beside the script stays in sight.
+		{`/bin/bash -lc 'git status'; rm -rf x`, ""},
+		{`/bin/bash -lc 'git status' > /etc/hosts`, ""},
+		{`/bin/bash -lc 'git status' &`, ""},
+		{`A=b /bin/bash -lc 'git status'`, ""},
+		{`/bin/bash -lc 'git status' extra`, ""},
+		{`/bin/bash -lc "git status $(rm -rf x)"`, ""},
+		{`/bin/bash -lc "$SCRIPT"`, ""},
+		{`/bin/bash --rcfile 'git status'`, ""},
+		{`/bin/bash -lc ''`, ""},
+		// The agent can name a shell of its own.
+		{`/w/bash -lc 'git status'`, ""},
+		{`/bin/../w/bash -lc 'git status'`, ""},
+		{`bash -lc 'git status'`, ""},
+		{`./bash -lc 'git status'`, ""},
+		{`/bin/dash -lc 'git status'`, ""},
+	} {
+		if c.want == "" {
+			c.want = c.sent
+		}
+		if got := codexScript(c.sent); got != c.want {
+			t.Errorf("%s = %q, want %q", c.sent, got, c.want)
+		}
+	}
+}
+
 // The approval request of a file change only names the item, whose files were announced before it.
 func TestCodexFileApprovalNamesTheFiles(t *testing.T) {
 	var asked protocol.SessionPermissionRequest
