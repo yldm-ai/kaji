@@ -4,20 +4,16 @@ package resources
 
 import (
 	"context"
-	"os"
 	"sync"
 	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
-	"golang.org/x/sys/unix"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/proctable"
 )
 
 const (
 	procPIDTaskInfo = 4
-	darwinCTLKern   = 1
-	darwinKernProc  = 14
-	darwinKernAll   = 0
 )
 
 // procTaskInfo matches Darwin's struct proc_taskinfo (identical layout on arm64 and amd64).
@@ -51,7 +47,6 @@ var (
 	darwinProcOnce  sync.Once
 	darwinProcReady bool
 	symProcPidInfo  uintptr
-	symSysctl       uintptr
 	machTimeScale   float64
 )
 
@@ -70,9 +65,6 @@ func initDarwinProc() {
 			return
 		}
 		symProcPidInfo = pidInfoSym
-		if scSym, err := purego.Dlsym(lib, "sysctl"); err == nil {
-			symSysctl = scSym
-		}
 		var tb machTimebaseInfo
 		purego.SyscallN(tbSym, uintptr(unsafe.Pointer(&tb)))
 		if tb.Denom == 0 {
@@ -85,12 +77,9 @@ func initDarwinProc() {
 }
 
 type darwinProcScratch struct {
-	data        []byte
-	mib         [4]int32
-	size        uintptr
+	procs       []proctable.Entry
 	ti          procTaskInfo
 	pidArgs     [5]uintptr
-	scArgs      [6]uintptr
 	pidTable    pidMap
 	firstChild  []int32
 	nextSibling []int32
@@ -101,62 +90,9 @@ type darwinProcScratch struct {
 var darwinProcPool = sync.Pool{
 	New: func() any {
 		return &darwinProcScratch{
-			data:  make([]byte, 1<<20), // 1 MiB fits ~1600 KinfoProc structs without a size-query round-trip
 			stack: make([]int32, 0, 32),
 		}
 	},
-}
-
-func acquireKinfoProcs(sc *darwinProcScratch) ([]unix.KinfoProc, error) {
-	if symSysctl == 0 {
-		return unix.SysctlKinfoProcSlice("kern.proc.all")
-	}
-	sc.mib = [4]int32{darwinCTLKern, darwinKernProc, darwinKernAll, 0}
-	const kpSize = unsafe.Sizeof(unix.KinfoProc{})
-	for attempt := 0; attempt < 4; attempt++ {
-		if len(sc.data) < int(kpSize) {
-			sc.data = make([]byte, 1<<20)
-		}
-		sc.size = uintptr(len(sc.data))
-		sc.scArgs = [6]uintptr{
-			uintptr(unsafe.Pointer(&sc.mib[0])),
-			4,
-			uintptr(unsafe.Pointer(&sc.data[0])),
-			uintptr(unsafe.Pointer(&sc.size)),
-			0,
-			0,
-		}
-		r1, _, errno := purego.SyscallN(symSysctl, sc.scArgs[:]...)
-		if int32(r1) == 0 {
-			n := int(sc.size / kpSize)
-			if n == 0 {
-				return nil, nil
-			}
-			return unsafe.Slice((*unix.KinfoProc)(unsafe.Pointer(&sc.data[0])), n), nil
-		}
-		if errno != uintptr(unix.ENOMEM) {
-			return unix.SysctlKinfoProcSlice("kern.proc.all")
-		}
-		// Query current needed size and grow buffer with headroom.
-		sc.size = 0
-		sc.scArgs = [6]uintptr{
-			uintptr(unsafe.Pointer(&sc.mib[0])),
-			4,
-			0,
-			uintptr(unsafe.Pointer(&sc.size)),
-			0,
-			0,
-		}
-		r2, _, _ := purego.SyscallN(symSysctl, sc.scArgs[:]...)
-		needed := int(sc.size)
-		if int32(r2) != 0 || needed <= len(sc.data) {
-			needed = len(sc.data) * 2
-		} else {
-			needed += needed/4 + int(kpSize)*16
-		}
-		sc.data = make([]byte, needed)
-	}
-	return unix.SysctlKinfoProcSlice("kern.proc.all")
 }
 
 func fillDarwinTaskInfo(p *procInfo, sc *darwinProcScratch) {
@@ -177,25 +113,15 @@ func fillDarwinTaskInfo(p *procInfo, sc *darwinProcScratch) {
 	p.CPUTime = time.Duration(float64(sc.ti.TotalUser+sc.ti.TotalSystem) * machTimeScale)
 }
 
-var darwinEUID = uint32(os.Geteuid())
-
-func canInspectDarwinTask(kp *unix.KinfoProc) bool {
-	if darwinEUID == 0 {
-		return true
-	}
-	return kp.Eproc.Ucred.Uid == darwinEUID || kp.Eproc.Pcred.P_ruid == darwinEUID || kp.Eproc.Pcred.P_svuid == darwinEUID
-}
-
-func kinfoElapsedNano(kp *unix.KinfoProc, nowUnixNano int64) time.Duration {
-	startNano := kp.Proc.P_starttime.Sec*1e9 + int64(kp.Proc.P_starttime.Usec)*1000
-	if d := nowUnixNano - startNano; d > 0 {
+// elapsed is how long a process runs, 0 when that is not known.
+func elapsed(e *proctable.Entry, nowUnixNano int64) time.Duration {
+	if d := nowUnixNano - e.Started; e.Started > 0 && d > 0 {
 		return time.Duration(d)
 	}
 	return 0
 }
 
-// listProcesses reads every process from the kernel in one kern.proc.all sysctl plus
-// proc_pidinfo(PROC_PIDTASKINFO) for inspectable PIDs (skipping cross-UID PIDs that always fail EPERM for non-root).
+// listProcesses reads every process from the process table plus proc_pidinfo(PROC_PIDTASKINFO) for inspectable PIDs (skipping cross-UID PIDs that always fail EPERM for non-root).
 func listProcesses(ctx context.Context) ([]procInfo, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -204,24 +130,25 @@ func listProcesses(ctx context.Context) ([]procInfo, error) {
 	sc := darwinProcPool.Get().(*darwinProcScratch)
 	defer darwinProcPool.Put(sc)
 
-	kprocs, err := acquireKinfoProcs(sc)
+	entries, err := proctable.Entries(sc.procs[:0])
 	if err != nil {
 		return nil, err
 	}
+	sc.procs = entries
 	nowUnixNano := time.Now().UnixNano()
-	procs := make([]procInfo, 0, len(kprocs))
-	for i := range kprocs {
-		kp := &kprocs[i]
-		pid := int(kp.Proc.P_pid)
+	procs := make([]procInfo, 0, len(entries))
+	for i := range entries {
+		e := &entries[i]
+		pid := int(e.PID)
 		if pid <= 0 {
 			continue
 		}
 		info := procInfo{
 			PID:     pid,
-			PPID:    int(kp.Eproc.Ppid),
-			Elapsed: kinfoElapsedNano(kp, nowUnixNano),
+			PPID:    int(e.Parent),
+			Elapsed: elapsed(e, nowUnixNano),
 		}
-		if canInspectDarwinTask(kp) {
+		if e.Own {
 			fillDarwinTaskInfo(&info, sc)
 		}
 		procs = append(procs, info)
@@ -229,9 +156,7 @@ func listProcesses(ctx context.Context) ([]procInfo, error) {
 	return procs, nil
 }
 
-// listProcessesForOwners fetches the process table in a single kern.proc.all sysctl,
-// finds only the subtrees rooted at owners, and invokes proc_pidinfo exclusively on
-// those owned processes (zero proc_pidinfo calls when there are no owners).
+// listProcessesForOwners reads the process table, finds only the subtrees rooted at owners, and asks for the CPU time and memory of those processes alone. It reads nothing when there are no owners.
 func listProcessesForOwners(ctx context.Context, owners []Owner) ([]procInfo, error) {
 	if len(owners) == 0 {
 		return nil, nil
@@ -243,16 +168,17 @@ func listProcessesForOwners(ctx context.Context, owners []Owner) ([]procInfo, er
 	sc := darwinProcPool.Get().(*darwinProcScratch)
 	defer darwinProcPool.Put(sc)
 
-	kprocs, err := acquireKinfoProcs(sc)
+	entries, err := proctable.Entries(sc.procs[:0])
 	if err != nil {
 		return nil, err
 	}
+	sc.procs = entries
 	now := time.Now()
 	nowUnixNano := now.UnixNano()
-	n := len(kprocs)
+	n := len(entries)
 	sc.pidTable.reset(n)
-	for i := range kprocs {
-		pid := kprocs[i].Proc.P_pid
+	for i := range entries {
+		pid := entries[i].PID
 		if pid > 0 {
 			sc.pidTable.set(pid, int32(i))
 		}
@@ -281,9 +207,9 @@ func listProcessesForOwners(ctx context.Context, owners []Owner) ([]procInfo, er
 	}
 	firstChild := sc.firstChild
 	nextSibling := sc.nextSibling
-	for i := range kprocs {
-		pid := kprocs[i].Proc.P_pid
-		ppid := kprocs[i].Eproc.Ppid
+	for i := range entries {
+		pid := entries[i].PID
+		ppid := entries[i].Parent
 		if pid <= 0 || ppid <= 0 || ppid == pid {
 			continue
 		}
@@ -312,11 +238,11 @@ func listProcessesForOwners(ctx context.Context, owners []Owner) ([]procInfo, er
 			continue
 		}
 		visited[rIdx>>6] |= 1 << (uint(rIdx) & 63)
-		kp := &kprocs[rIdx]
-		rootElapsed := kinfoElapsedNano(kp, nowUnixNano)
+		e := &entries[rIdx]
+		rootElapsed := elapsed(e, nowUnixNano)
 		rootInfo := procInfo{
-			PID:     int(kp.Proc.P_pid),
-			PPID:    int(kp.Eproc.Ppid),
+			PID:     int(e.PID),
+			PPID:    int(e.Parent),
 			Elapsed: rootElapsed,
 		}
 		// If StartedAt mismatches, include the root so attribute() marks it gone without walking unrelated descendants.
@@ -332,21 +258,21 @@ func listProcessesForOwners(ctx context.Context, owners []Owner) ([]procInfo, er
 		for len(stack) > 0 {
 			cur := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
-			pElapsed := kinfoElapsedNano(&kprocs[cur], nowUnixNano)
+			pElapsed := elapsed(&entries[cur], nowUnixNano)
 			for c1 := firstChild[cur]; c1 != 0; c1 = nextSibling[c1-1] {
 				cIdx := c1 - 1
 				if (visited[cIdx>>6] & (1 << (uint(cIdx) & 63))) != 0 {
 					continue
 				}
-				ckp := &kprocs[cIdx]
-				cElapsed := kinfoElapsedNano(ckp, nowUnixNano)
+				child := &entries[cIdx]
+				cElapsed := elapsed(child, nowUnixNano)
 				if pElapsed > 0 && cElapsed > pElapsed+startSlack {
 					continue
 				}
 				visited[cIdx>>6] |= 1 << (uint(cIdx) & 63)
 				cInfo := procInfo{
-					PID:     int(ckp.Proc.P_pid),
-					PPID:    int(ckp.Eproc.Ppid),
+					PID:     int(child.PID),
+					PPID:    int(child.Parent),
 					Elapsed: cElapsed,
 				}
 				fillDarwinTaskInfo(&cInfo, sc)

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/shirou/gopsutil/v4/process"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/proctable"
 )
 
 // builders are the programs that read the caches of BuildCaches. The go command runs as long as the build or test it started, so the tools it calls are only here for one that was killed. It also runs as long as a program that it built and started (see onlyWaits).
@@ -17,17 +18,16 @@ var builders = []string{"go", "compile", "link", "vet", "golangci-lint", "static
 
 // Building reports whether a program that uses a build cache runs on this computer, and since when the oldest one does. When that cannot be found out, one runs, since the zero time.
 func Building(ctx context.Context) (since time.Time, running bool) {
-	procs, err := process.ProcessesWithContext(ctx)
+	procs, err := proctable.All(ctx)
 	if err != nil {
 		return time.Time{}, true
 	}
 	unknown := false
 	for _, p := range procs {
 		// One that ended meanwhile has no name.
-		if name, err := p.NameWithContext(ctx); err == nil && isBuilder(name) && !ended(ctx, p) && !onlyWaits(ctx, p) {
+		if name, err := proctable.Name(ctx, p); err == nil && isBuilder(name) && !ended(ctx, p) && !onlyWaits(ctx, p) {
 			running = true
-			ms, err := p.CreateTimeWithContext(ctx)
-			if at := time.UnixMilli(ms); err != nil || ms <= 0 {
+			if at, err := proctable.Started(ctx, p); err != nil || at.UnixMilli() <= 0 {
 				unknown = true
 			} else if since.IsZero() || at.Before(since) {
 				since = at
@@ -45,8 +45,7 @@ func ended(ctx context.Context, p *process.Process) bool {
 	if args, err := p.CmdlineSliceWithContext(ctx); err == nil && len(args) > 0 {
 		return false
 	}
-	state, err := p.StatusWithContext(ctx)
-	return err == nil && (slices.Contains(state, process.Zombie) || slices.Contains(state, process.UnknownState))
+	return proctable.Ended(ctx, p)
 }
 
 // onlyWaits reports whether p is a "go run" or "go tool" whose program runs, so that its own build is over. A development server that runs all day would otherwise keep a cache from being cut for as long. What such a program builds has a go command of its own.
@@ -55,7 +54,7 @@ func onlyWaits(ctx context.Context, p *process.Process) bool {
 	if err != nil || !runsProgram(args) {
 		return false
 	}
-	children, err := p.ChildrenWithContext(ctx)
+	children, err := proctable.Children(ctx, p)
 	if err != nil {
 		return false
 	}

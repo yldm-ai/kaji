@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/shirou/gopsutil/v4/process"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/proctable"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -201,7 +201,7 @@ var simctlBusySubcommands = []string{"boot", "install", "launch", "spawn", "io",
 
 // RunningSimulatorTest reports whether an iOS/Xcode simulator build or test workload (such as xcodebuild, xctest, a *TestHost app, or a mutating simctl command) is currently running on this host, along with a plain-language description.
 func RunningSimulatorTest(ctx context.Context) (string, bool) {
-	procs, err := process.ProcessesWithContext(ctx)
+	procs, err := proctable.All(ctx)
 	if err != nil {
 		return "", false
 	}
@@ -214,22 +214,17 @@ func RunningSimulatorTest(ctx context.Context) (string, bool) {
 		if p.Pid == self {
 			continue
 		}
-		name, err := p.NameWithContext(ctx)
+		name, err := proctable.Name(ctx, p)
 		if err != nil || name == "" {
 			continue
 		}
 		args, _ := p.CmdlineSliceWithContext(ctx)
-		if len(args) == 0 && processEnded(ctx, p) {
+		if len(args) == 0 && proctable.Ended(ctx, p) {
 			continue
 		}
 		live = append(live, simProcess{pid: p.Pid, name: name, args: args})
 	}
 	return detectSimulatorTest(live)
-}
-
-func processEnded(ctx context.Context, p *process.Process) bool {
-	state, err := p.StatusWithContext(ctx)
-	return err == nil && (slices.Contains(state, process.Zombie) || slices.Contains(state, process.UnknownState))
 }
 
 func detectSimulatorTest(procs []simProcess) (string, bool) {

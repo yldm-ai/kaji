@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/shirou/gopsutil/v4/process"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/proctable"
 	"golang.org/x/sys/unix"
 )
 
@@ -23,7 +24,7 @@ func findForegroundChild(ctx context.Context, shell *process.Process, children [
 		if err != nil || job == own {
 			continue
 		}
-		if front, err := child.ForegroundWithContext(ctx); err == nil && front {
+		if front, err := proctable.InFront(ctx, shell, child); err == nil && front {
 			return child
 		}
 	}

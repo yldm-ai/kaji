@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/shirou/gopsutil/v4/process"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/proctable"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -78,11 +79,11 @@ func (m *Manager) Running(ctx context.Context, ids []string) []protocol.RunningT
 
 // runningProgram is the program in the foreground of the terminal whose first process is pid.
 func runningProgram(ctx context.Context, pid int32) (name string, running bool) {
-	root, err := process.NewProcessWithContext(ctx, pid)
+	root := &process.Process{Pid: pid}
+	name, err := programName(ctx, root)
 	if err != nil {
 		return "", false
 	}
-	name = programName(ctx, root)
 	if !shells[strings.ToLower(name)] {
 		return name, true
 	}
@@ -90,15 +91,16 @@ func runningProgram(ctx context.Context, pid int32) (name string, running bool) 
 	if len(args) > 1 && slices.ContainsFunc(args[1:], isCommandFlag) {
 		return name, true
 	}
-	children, _ := root.ChildrenWithContext(ctx)
+	children, _ := proctable.Children(ctx, root)
 	if child := findForegroundChild(ctx, root, children); child != nil {
-		return programName(ctx, child), true
+		name, _ = programName(ctx, child)
+		return name, true
 	}
 	return "", false
 }
 
-func programName(ctx context.Context, p *process.Process) string {
-	name, _ := p.NameWithContext(ctx)
+func programName(ctx context.Context, p *process.Process) (string, error) {
+	name, err := proctable.Name(ctx, p)
 	name = strings.TrimPrefix(filepath.Base(name), "-")
-	return strings.TrimSuffix(name, ".exe")
+	return strings.TrimSuffix(name, ".exe"), err
 }
