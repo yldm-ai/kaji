@@ -370,6 +370,7 @@ func timelineRowNeedsMask(r *protocol.TimelineRow) bool {
 		strNeedsMask(it.ID) ||
 		strNeedsMask(it.TurnID) ||
 		strNeedsMask(it.ProviderMessageID) ||
+		strNeedsMask(it.SentFor) ||
 		strNeedsMask(it.Text) ||
 		strNeedsMask(it.CallID) ||
 		strNeedsMask(it.ToolName) ||
