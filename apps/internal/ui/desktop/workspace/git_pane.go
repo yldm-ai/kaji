@@ -176,8 +176,9 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						Children: []core.Node{
 							theme.Icon(lucide.GitBranch, 15, colors.Muted),
 							motion.Select[string]{
-								TestID: "git-branch-select",
-								Style:  core.Style{Width: core.Pt(148), Height: core.Pt(28), FontSize: 12},
+								TestID:    "git-branch-select",
+								LabelFunc: func() string { return locales.GitBranch(cx) },
+								Style:     core.Style{Width: core.Pt(148), Height: core.Pt(28), FontSize: 12},
 								Value: func() string {
 									if st := app.CheckoutStatus.Get(); st != nil {
 										return st.Branch

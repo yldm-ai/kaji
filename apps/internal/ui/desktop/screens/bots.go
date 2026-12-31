@@ -1156,9 +1156,10 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 												When: func() bool { return len(app.Projects.Get()) > 0 },
 												Then: func(cx *core.Scope) core.Node {
 													return motion.Select[string]{
-														TestID:   "bot-worker-project",
-														Value:    workerProject.Get,
-														OnChange: workerProject.Set,
+														TestID:    "bot-worker-project",
+														LabelFunc: func() string { return locales.HomeProject(cx) },
+														Value:     workerProject.Get,
+														OnChange:  workerProject.Set,
 														OptionsFunc: func() []ui.Option[string] {
 															projs := app.Projects.Get()
 															opts := make([]ui.Option[string], 0, len(projs)+1)
@@ -1461,9 +1462,10 @@ func botItemsTab(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					motion.Select[string]{
-						TestID:   "bot-item-new-status",
-						Value:    newStatus.Get,
-						OnChange: newStatus.Set,
+						TestID:    "bot-item-new-status",
+						LabelFunc: func() string { return locales.DaemonStatus(cx) },
+						Value:     newStatus.Get,
+						OnChange:  newStatus.Set,
 						OptionsFunc: func() []ui.Option[string] {
 							return []ui.Option[string]{
 								{Value: string(protocol.BotItemNeedsYou), Label: locales.BotsNeedsYou(cx)},
@@ -1544,8 +1546,9 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 								When: func() bool { return len(otherBots.Get()) > 0 && item().Status != protocol.BotItemClosed },
 								Then: func(cx *core.Scope) core.Node {
 									return motion.Select[string]{
-										TestID: "bot-item-handoff-" + it0.ID,
-										Value:  handoffTarget.Get,
+										TestID:    "bot-item-handoff-" + it0.ID,
+										LabelFunc: func() string { return locales.BotsHandOffSelect(cx) },
+										Value:     handoffTarget.Get,
 										OnChange: func(targetID string) {
 											if targetID == "" {
 												return
