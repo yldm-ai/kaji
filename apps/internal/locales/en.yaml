@@ -11733,6 +11733,10 @@ focusApproval:
   message: "Approval"
 focusSave:
   message: "Save workflow"
+focusMissing:
+  message: "Still missing: {what}"
+  placeholders:
+    what: {type: String}
 focusEarlier:
   message: "Move earlier"
 focusLater:

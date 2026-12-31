@@ -46,3 +46,41 @@ func TestFailedSaveIsShownAfterAReconnect(t *testing.T) {
 		t.Errorf("the draft reads %q", got)
 	}
 }
+
+// A builder that cannot be saved yet says what it still needs, once something was entered.
+func TestBuilderSaysWhatIsMissing(t *testing.T) {
+	const wait = 20 * time.Second
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Always(protocol.MsgFetchWorkspacesReq, []protocol.Workspace{{ID: "main", ProjectID: "kaji", Cwd: "/kaji", Title: "Main"}})
+	}, func(cx *core.Scope, a *state.AppState) core.Node { return New(cx).Page(cx, a) })
+	r.WaitFor("id:automation-name", wait)
+	r.WaitUntil(wait, func() bool {
+		return r.State.ConnStatus.GetUntracked() == "connected" && len(r.State.Workspaces.GetUntracked()) == 1
+	})
+	r.Post(func() {
+		info := r.State.ServerInfo.GetUntracked()
+		info.Features.WorkflowBots = true
+		r.State.ServerInfo.Set(info)
+	})
+	r.Settle()
+	if r.Exists("id:automation-missing") {
+		t.Error("an untouched form complains")
+	}
+	says := func(want string) {
+		t.Helper()
+		r.Settle()
+		if got := r.Find("id:automation-missing").Text; got != want || r.Enabled("id:automation-save") {
+			t.Errorf("the builder says %q, want %q", got, want)
+		}
+	}
+	r.Type("id:step-1-text", "Check the build")
+	says("Still missing: Workflow name")
+	r.Type("id:automation-name", "Delivery check")
+	r.Settle()
+	if r.Exists("id:automation-missing") || !r.Enabled("id:automation-save") {
+		t.Error("a complete workflow cannot be saved")
+	}
+	r.Press("id:automation-gate")
+	r.WaitFor("id:step-2-text", wait)
+	says("Still missing: Instructions (2)")
+}

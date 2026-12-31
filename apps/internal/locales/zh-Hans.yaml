@@ -11443,6 +11443,8 @@ focusApproval:
   message: "人工确认"
 focusSave:
   message: "保存流程"
+focusMissing:
+  message: "还缺：{what}"
 focusEarlier:
   message: "向前移动"
 focusLater:
