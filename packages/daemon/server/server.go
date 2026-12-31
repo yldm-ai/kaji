@@ -447,6 +447,11 @@ func Start(opts Options) (*Daemon, error) {
 			return nil, e
 		}
 	}
+	if opts.StudioPractice {
+		if err := usePracticeAgent(cfgMgr); err != nil {
+			return nil, err
+		}
+	}
 	if opts.PracticeLAN && !cfgMgr.PasswordConfigured() {
 		// Without a password every client on this computer would be the owner. Nobody learns this one: devices pair with an invitation.
 		if err := cfgMgr.SetPassword(rand.Text()); err != nil {
