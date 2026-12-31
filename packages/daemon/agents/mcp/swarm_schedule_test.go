@@ -273,3 +273,58 @@ func TestSwarmGrowsAndShrinksWithWorkAndLoad(t *testing.T) {
 	g.finish(11)
 	settle("the user lowered it", 3)
 }
+
+// endingOps ends the swarm of lead while the worktree of its first worker is created.
+type endingOps struct {
+	worktreeOps
+	am   *session.Manager
+	lead *string
+}
+
+func (o endingOps) CreateWorkspace(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
+	if sw, ok := o.am.SwarmOf(*o.lead); ok {
+		_ = o.am.EndSwarm(sw.ID)
+	}
+	return o.worktreeOps.CreateWorkspace(ctx, req)
+}
+
+func TestSwarmEndedWhileItsFirstWorkerStarts(t *testing.T) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	reg := providers.NewRegistry(protocol.DaemonConfig{})
+	reg.Register(&gated{running: map[string]chan struct{}{}})
+	am, err := session.NewManager(st, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	t.Cleanup(am.CloseCheckpoints)
+	for _, args := range [][]string{{"init", "-q"}, {"-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "base"}} {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("%s", out)
+		}
+	}
+	var leadID string
+	status := func(context.Context) protocol.MachineStatus { return machine(10, 0, 0, 0, 64) }
+	srv := NewServer(st, am, git.NewService(), ExtendedDeps{Ops: endingOps{worktreeOps{&fakeOps{}, st, dir}, am, &leadID}, MachineStatus: status})
+	t.Cleanup(srv.Close)
+	if _, err := st.SaveWorkspace(protocol.Workspace{ID: "ws-lead", ProjectID: "proj", Cwd: dir}); err != nil {
+		t.Fatal(err)
+	}
+	lead, err := am.Create(protocol.CreateSessionRequest{WorkspaceID: "ws-lead", Cwd: dir, Config: protocol.SessionConfig{Provider: "gated", Title: "Lead"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	leadID = lead.ID
+
+	res, err := connect(t, srv, lead.ID).CallTool(context.Background(), &sdkmcp.CallToolParams{Name: "swarm", Arguments: map[string]any{"tasks": []map[string]any{{"title": "One", "prompt": "part 1"}, {"title": "Two", "prompt": "part 2"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := res.Content[0].(*sdkmcp.TextContent).Text; !res.IsError || !strings.Contains(text, "was ended before a worker started") {
+		t.Fatalf("error %v: %s", res.IsError, text)
+	}
+}
