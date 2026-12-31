@@ -125,7 +125,8 @@ func PhoneView(cx *core.Scope, app *state.AppState) core.Node {
 	narrowed := func() bool { return app.SelectedLabelID.Get() != "" || len(sh.HiddenProvenance.Get()) > 0 }
 	actions := func(cx *core.Scope) core.Node {
 		return core.Show{When: listed, Then: func(cx *core.Scope) core.Node {
-			return core.Group{
+			// The system's bar lays nothing out by itself, so the keys bring their own row.
+			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: []core.Node{
 				phone.IconButton{TestID: "sidebar-search", Icon: lucide.Search, Tint: colors.Text, Label: func() string { return locales.SidebarSearch(cx) }, OnPress: func() {
 					if core.Untracked(cx, filtering) {
 						endSearch()
@@ -139,7 +140,7 @@ func PhoneView(cx *core.Scope, app *state.AppState) core.Node {
 						return core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Top: core.Pt(9), Right: core.Pt(8), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}, StyleFunc: theme.Filled(colors.Unread)}
 					}},
 				}},
-			}
+			}}
 		}}
 	}
 	return core.View{TestID: "left-sidebar", Style: phone.Fill, StyleFunc: theme.Filled(colors.Background), Children: []core.Node{

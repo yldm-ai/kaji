@@ -37,6 +37,20 @@ func TestSystemBarsOfThePhone(t *testing.T) {
 	app.Find("id:tab-bar-system")
 }
 
+// The system's bar lays out nothing by itself, so that what the archive has at its end stood one above the other.
+func TestTheKeysOfTheArchiveStandInOneLine(t *testing.T) {
+	app, s := startRoot(t, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, OSVersion: core.OSVersion{Major: 26}, HeaderHeight: 44, SafeArea: core.Edges{Top: 47, Bottom: 34}}))
+	app.WaitFor("id:tab-bar-system", 3*time.Second)
+	app.SelectTab("id:tab-bar-system", 2)
+	app.Post(func() { s.ShowArchived.Set(true) })
+	app.WaitFor("id:btn-mobile-back", 3*time.Second)
+	app.Settle()
+	search, options := app.Find("id:sidebar-search").WindowFrame(), app.Find("id:sidebar-options").WindowFrame()
+	if search.Origin.Y != options.Origin.Y || options.Origin.X < search.Origin.X+search.Size.Width {
+		t.Errorf("the search is at %v and the options at %v, want them side by side", search, options)
+	}
+}
+
 // The controls over a remote screen and the app's toasts, which the desktop has too, are the phone's glass.
 func TestSharedOverlaysOfThePhoneAreGlass(t *testing.T) {
 	app, s := startRoot(t, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, OSVersion: core.OSVersion{Major: 26}, HeaderHeight: 44, SafeArea: core.Edges{Top: 47, Bottom: 34}}))
