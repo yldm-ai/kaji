@@ -441,7 +441,7 @@ func (s *StudioState) refreshStaff() {
 }
 
 func (s *StudioState) Employ(person protocol.StudioEmployee, done func(protocol.StudioEmployee)) {
-	cl := s.app.Client()
+	cl := s.app.askedClient()
 	if cl == nil || s.Busy.GetUntracked() {
 		return
 	}

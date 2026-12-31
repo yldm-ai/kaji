@@ -148,7 +148,7 @@ func (s *AppState) LoadBackgroundOutput(sessionID, itemID string, done func(prot
 
 // ArchiveFinishedSubagents archives the selected parent's finished child sessions and dismisses its finished provider subagents.
 func (s *AppState) ArchiveFinishedSubagents(parentSessionID string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}
@@ -170,7 +170,7 @@ func (s *AppState) ArchiveFinishedSubagents(parentSessionID string) {
 
 // ArchiveSubagent archives one finished child session.
 func (s *AppState) ArchiveSubagent(sessionID string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}
@@ -190,7 +190,7 @@ func (s *AppState) ArchiveSubagent(sessionID string) {
 
 // DismissProviderSubagent hides one finished provider subagent from its parent's subagent track.
 func (s *AppState) DismissProviderSubagent(parentSessionID, subagentID string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}
@@ -210,7 +210,7 @@ func (s *AppState) DismissProviderSubagent(parentSessionID, subagentID string) {
 
 // DetachSubagent turns a child session into a standalone session and opens it.
 func (s *AppState) DetachSubagent(sessionID string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}

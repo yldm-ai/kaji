@@ -138,7 +138,7 @@ func (p *PromptImprover) cwd() string {
 // Improve asks for a better wording of the draft in the main composer. Nothing is sent to the session.
 func (p *PromptImprover) Improve() {
 	s := p.app
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || !core.Untracked(s.Scope, p.Offered) {
 		return
 	}

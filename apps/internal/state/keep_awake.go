@@ -37,7 +37,7 @@ func (s *AppState) keepAwakePushMark() uint64 {
 
 // SetKeepAwakeMode changes the active host's keep-awake mode. The chosen mode shows at once: the selector ignores a choice equal to the mode it shows, so showing the old mode until the daemon answers would drop a quick switch back to it.
 func (s *AppState) SetKeepAwakeMode(mode protocol.KeepAwakeMode) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}

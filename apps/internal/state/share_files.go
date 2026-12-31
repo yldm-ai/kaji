@@ -13,7 +13,7 @@ import (
 
 // ShareFiles hands files of the workspace to another app of this device, as copies their host sends. The system asks which app once all have come, and none goes when one is missing.
 func (s *AppState) ShareFiles(files []protocol.FileEntry) {
-	cl, ws := s.Client(), s.SelectedWorkspace()
+	cl, ws := s.askedClient(), s.SelectedWorkspace()
 	if cl == nil || ws == nil || len(files) == 0 {
 		return
 	}

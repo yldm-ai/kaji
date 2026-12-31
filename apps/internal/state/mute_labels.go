@@ -34,7 +34,7 @@ func MutePresets(now time.Time) []MutePreset {
 
 // SetWorkspaceMute mutes the workspace's notifications until until (nil: until unmuted), or unmutes it when muted is false.
 func (s *AppState) SetWorkspaceMute(workspaceID string, muted bool, until *time.Time) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || workspaceID == "" {
 		return
 	}
@@ -54,7 +54,7 @@ func (s *AppState) SetWorkspaceMute(workspaceID string, muted bool, until *time.
 
 // SetSessionMute mutes one session's notifications until until (nil: until unmuted), or unmutes it when muted is false.
 func (s *AppState) SetSessionMute(sessionID string, muted bool, until *time.Time) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || sessionID == "" {
 		return
 	}
@@ -74,7 +74,7 @@ func (s *AppState) SetSessionMute(sessionID string, muted bool, until *time.Time
 
 // SetWorkspaceColor tints the workspace with a palette colour, or clears its tint when color is empty.
 func (s *AppState) SetWorkspaceColor(workspaceID, color string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || workspaceID == "" {
 		return
 	}

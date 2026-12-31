@@ -9,7 +9,7 @@ import (
 
 // RunInTerminal opens a terminal of the selected workspace's host in its directory and runs command there.
 func (s *AppState) RunInTerminal(command string) {
-	cl, ws := s.Client(), s.SelectedWorkspace()
+	cl, ws := s.askedClient(), s.SelectedWorkspace()
 	if cl == nil || ws == nil {
 		return
 	}

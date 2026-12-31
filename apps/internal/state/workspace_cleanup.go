@@ -348,7 +348,7 @@ func (c *WorkspaceCleanupState) applyPreview(p *protocol.WorkspaceCleanupPreview
 
 // ScanSpace measures every worktree's disk usage, updating sizes as each one finishes.
 func (c *WorkspaceCleanupState) ScanSpace() {
-	cl := c.app.Client()
+	cl := c.app.askedClient()
 	if cl == nil || c.Scan.GetUntracked().Running {
 		return
 	}
@@ -448,7 +448,7 @@ func cleanupRiskWorkspace(cand protocol.WorkspaceCleanupCandidate) protocol.Work
 }
 
 func (c *WorkspaceCleanupState) run(req protocol.WorkspaceCleanupRunRequest) {
-	cl := c.app.Client()
+	cl := c.app.askedClient()
 	if cl == nil || c.Running.GetUntracked() {
 		return
 	}
@@ -519,7 +519,7 @@ func (c *WorkspaceCleanupState) ToggleBranchPick(workspaceID string, on bool) {
 
 // ForceDeletePickedBranches force-deletes the picked kept branches and keeps the rest listed with any error.
 func (c *WorkspaceCleanupState) ForceDeletePickedBranches() {
-	cl := c.app.Client()
+	cl := c.app.askedClient()
 	picks := c.BranchPicks.GetUntracked()
 	if cl == nil || len(picks) == 0 {
 		return

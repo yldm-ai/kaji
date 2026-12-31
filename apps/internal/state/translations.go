@@ -243,7 +243,7 @@ func (t *TranslationsState) Passage() *Passage { return t.passage.Get() }
 
 // TranslatePassage translates a text the reader selected and shows it beside the original.
 func (t *TranslationsState) TranslatePassage(sessionID, source string) {
-	cl := t.app.Client()
+	cl := t.app.askedClient()
 	if source = strings.TrimSpace(source); cl == nil || source == "" {
 		return
 	}

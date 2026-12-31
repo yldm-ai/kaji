@@ -15,7 +15,7 @@ func (s *AppState) FilesGoToTrash() bool { return s.ServerInfo.Get().Features.Tr
 
 // DeleteEntry deletes the file or folder rel of the selected workspace: into the host's trash with an Undo, or for good when forGood is set or the host has no trash. changed follows a deletion and its undoing, and noTrash gets the reason when the trash does not take the entry, which is still there then.
 func (s *AppState) DeleteEntry(rel string, forGood bool, changed func(), noTrash func(reason string)) {
-	cl, ws := s.Client(), s.SelectedWorkspace()
+	cl, ws := s.askedClient(), s.SelectedWorkspace()
 	if rel == "" || cl == nil || ws == nil {
 		return
 	}

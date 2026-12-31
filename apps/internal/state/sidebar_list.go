@@ -144,7 +144,7 @@ func (sh *ShellUIState) ToggleWorkspaceSelected(wsID string) {
 // TogglePin pins or unpins a workspace (Paseo workspace.pin).
 func (sh *ShellUIState) TogglePin(wsID string) {
 	app := sh.app
-	cl := app.Client()
+	cl := app.askedClient()
 	w := app.workspaceByID(wsID)
 	if cl == nil || w == nil {
 		return

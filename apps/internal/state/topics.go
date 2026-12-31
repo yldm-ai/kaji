@@ -137,7 +137,7 @@ func (t *TopicsState) SetOn(cx *core.Scope, on bool) {
 
 // Sort has the host sort the workspaces without a topic, and with anew all but those the user sorted.
 func (t *TopicsState) Sort(anew bool) {
-	cl, host := t.app.Client(), t.app.ActiveHostID.GetUntracked()
+	cl, host := t.app.askedClient(), t.app.ActiveHostID.GetUntracked()
 	if cl == nil || t.sorting.GetUntracked() == host {
 		return
 	}
@@ -181,7 +181,7 @@ func (t *TopicsState) Drop(topic, workspaceID string) {
 
 // Rename gives the workspaces of a topic another one, or none when to is empty.
 func (t *TopicsState) Rename(topic, to string) {
-	cl := t.app.Client()
+	cl := t.app.askedClient()
 	if cl == nil || topic == "" || topic == to {
 		return
 	}

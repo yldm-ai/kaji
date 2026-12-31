@@ -125,7 +125,7 @@ func (s *AppState) ProposedRule(a *protocol.SessionSnapshot, p protocol.RuleProp
 
 // ResolveRuleProposal takes a proposed rule off its session: the user adopted or declined it, or keeps it among the suggestions for later.
 func (s *AppState) ResolveRuleProposal(sessionID, proposalID string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}

@@ -114,7 +114,7 @@ func (s *AppState) refreshSelectedWorkspaceRecovery(workspaceID string) {
 
 // RunWorkspaceSetup allows blocked repository setup commands and runs, or re-runs, the workspace's worktree setup.
 func (s *AppState) RunWorkspaceSetup(workspaceID string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || workspaceID == "" {
 		return
 	}
@@ -129,7 +129,7 @@ func (s *AppState) RunWorkspaceSetup(workspaceID string) {
 
 // RestoreWorkspace recreates a missing worktree when needed and unarchives the workspace with its sessions.
 func (s *AppState) RestoreWorkspace(workspaceID string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || workspaceID == "" {
 		return
 	}

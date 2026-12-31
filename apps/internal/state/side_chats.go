@@ -363,7 +363,7 @@ func (s *AppState) sendBeside(cl *client.Client, id, text string, files []protoc
 
 // AllowSideChatChanges lets side chat id work as its mode allows, or holds it to reading again.
 func (s *AppState) AllowSideChatChanges(id string, allow bool) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || id == "" {
 		return
 	}

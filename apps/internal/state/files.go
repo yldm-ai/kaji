@@ -748,7 +748,7 @@ func (s *AppState) RevealInFileManager(rel string) {
 
 // SaveFileHere copies a workspace file from its host to a place the user chooses on the device the app runs on.
 func (s *AppState) SaveFileHere(e protocol.FileEntry) {
-	cl, ws := s.Client(), s.SelectedWorkspace()
+	cl, ws := s.askedClient(), s.SelectedWorkspace()
 	if cl == nil || ws == nil {
 		return
 	}

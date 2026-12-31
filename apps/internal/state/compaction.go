@@ -20,7 +20,7 @@ func newCompactionState(cx *core.Scope) *CompactionState {
 
 // CompactSession asks the daemon to compact the session's provider context with optional instructions; a busy session compacts once its turn ends. A provider that cannot compact natively opens the handoff offer instead. Instructions of a refused request go back into the session's composer as a /compact command.
 func (s *AppState) CompactSession(sessionID, instructions string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || sessionID == "" {
 		return
 	}
@@ -47,7 +47,7 @@ func (s *AppState) CompactSession(sessionID, instructions string) {
 
 // StartFreshWithHandoff drops the session's provider session and seeds its next turn with the conversation's chat history, for a provider that cannot compact natively.
 func (s *AppState) StartFreshWithHandoff(sessionID string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || sessionID == "" {
 		return
 	}
@@ -67,7 +67,7 @@ func (s *AppState) StartFreshWithHandoff(sessionID string) {
 
 // SetSessionAutoCompact sets the session's auto-compact override, or follows the daemon default again with nil.
 func (s *AppState) SetSessionAutoCompact(sessionID string, setting *protocol.AutoCompactSetting) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || sessionID == "" {
 		return
 	}

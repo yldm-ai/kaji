@@ -56,7 +56,7 @@ func (s *AppState) EditLater(sessionID string, msg protocol.LaterMessage) {
 
 // WithdrawLater withdraws a message that waits for its time and offers to put it back into the session's composer.
 func (s *AppState) WithdrawLater(sessionID string, msg protocol.LaterMessage) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}

@@ -731,7 +731,7 @@ func (s *AppState) WakeWorkspace(workspaceID string) {
 }
 
 func (s *AppState) setWorkspaceSnooze(req protocol.WorkspaceSnoozeRequest) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || req.WorkspaceID == "" {
 		return
 	}

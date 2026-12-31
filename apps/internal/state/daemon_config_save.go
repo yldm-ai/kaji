@@ -45,7 +45,7 @@ func (s *AppState) UpdateDaemonConfig(edit func(*protocol.DaemonConfig), after f
 //
 // The edit applies to the local DaemonConfig signal at once, so the UI shows it and the next edit builds on it. Saves go out one at a time, in order; edits made while a save is out are coalesced into one next save of the then current local config. Rule for writing back: a reply (or, on error, the last config the daemon confirmed) is written to the local signal only if no newer edit is pending, that is, no edit was made after the reply's save was sent; otherwise the local signal keeps the newer edit and the next save carries it. A failed save is always notified.
 func (s *AppState) UpdateDaemonConfigLabeled(errLabel string, edit func(*protocol.DaemonConfig), after func(saved protocol.DaemonConfig)) {
-	if s.Client() == nil {
+	if s.askedClient() == nil {
 		return
 	}
 	host := s.ActiveHostID.GetUntracked()

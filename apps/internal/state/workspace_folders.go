@@ -32,7 +32,7 @@ func (s *AppState) RemoveWorkspaceFolder(dir string) {
 }
 
 func (s *AppState) setWorkspaceFolders(ws protocol.Workspace, dirs []string, done func(ok bool)) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}
