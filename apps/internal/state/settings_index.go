@@ -428,11 +428,14 @@ func (s *AppState) SettingVisible(id string) {
 	if id == "" || s.SettingsHighlight.GetUntracked() != id || s.stopSettingHighlight != nil {
 		return
 	}
-	s.stopSettingHighlight = s.Scope.AfterFunc(settingHighlightTime, func() {
-		if s.SettingsHighlight.GetUntracked() == id {
-			s.stopSettingHighlight = nil
-			s.SettingsHighlight.Set("")
-		}
+	// Armed in the app's scope: the row that calls this goes when the user leaves Settings, and the highlight has to end all the same.
+	s.Scope.Run(func() {
+		s.stopSettingHighlight = s.Scope.AfterFunc(settingHighlightTime, func() {
+			if s.SettingsHighlight.GetUntracked() == id {
+				s.stopSettingHighlight = nil
+				s.SettingsHighlight.Set("")
+			}
+		})
 	})
 }
 

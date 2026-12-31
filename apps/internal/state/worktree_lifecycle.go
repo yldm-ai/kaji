@@ -163,8 +163,12 @@ func (s *AppState) sayRestoring(id string) (done func()) {
 		return func() {}
 	}
 	toast := "workspace-restoring-" + id
-	stop := s.Scope.AfterFunc(time.Second, func() {
-		s.Toasts.Show(ui.ToastContent{ID: toast, Type: ui.ToastInfo, Title: locales.WorkspaceRestoring(s.Scope, w.Title), Duration: -1})
+	var stop func() bool
+	// Armed in the app's scope, as the menu, notice or row that calls this may go before the toast is due.
+	s.Scope.Run(func() {
+		stop = s.Scope.AfterFunc(time.Second, func() {
+			s.Toasts.Show(ui.ToastContent{ID: toast, Type: ui.ToastInfo, Title: locales.WorkspaceRestoring(s.Scope, w.Title), Duration: -1})
+		})
 	})
 	return func() {
 		stop()
