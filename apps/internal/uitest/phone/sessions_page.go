@@ -273,6 +273,9 @@ func MobileSessionNavigationNoReconnect(t *testing.T) {
 	app.WaitFor("id:control-chips-all", 10*time.Second)
 	app.Press("id:control-chips-all")
 	app.WaitFor("id:control-row-workspace:"+ownWS, 10*time.Second)
+	// The session of the other computer may still move the row, which takes no tap for a moment then.
+	app.WaitFor("id:control-list >> text:Remote review", 20*time.Second)
+	app.Advance(state.CardGuard)
 
 	var flashed, unreachable, lostSet atomic.Bool
 	app.Post(func() {
