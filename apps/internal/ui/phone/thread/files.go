@@ -341,13 +341,16 @@ func (f *phoneFiles) row(cx *core.Scope, e func() protocol.FileEntry) core.Node 
 		hold, lifted = nil, "explorer-drag-"+first.Name
 	}
 	return core.Group{core.View{TestID: lifted, Desktop: out, IOS: load, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Right: 4}}, Children: []core.Node{
-		base.Button{TestID: "explorer-entry-" + first.Name, LabelFunc: func() string { return phone.Spoken(e().Name, where(), gitStateLabel(cx, e().GitState)) }, OnPress: func(core.PressEvent) { f.open(core.Untracked(cx, e)) }, Selected: func() bool { return f.picks.has(e().Path) }, OnLongPress: hold,
+		base.Button{TestID: "explorer-entry-" + first.Name, LabelFunc: func() string {
+			return phone.Spoken(e().Name, where(), state.LinkUnread(cx, e()), gitStateLabel(cx, e().GitState))
+		}, OnPress: func(core.PressEvent) { f.open(core.Untracked(cx, e)) }, Selected: func() bool { return f.picks.has(e().Path) }, OnLongPress: hold,
 			Style: phone.Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(48), Padding: core.Edges{Left: phone.Inset, Top: 5, Bottom: 5}}), StyleFunc: phone.Pressed(cx), Children: []core.Node{
 				core.Show{When: func() bool { return f.picks.on.Get() && !first.IsDir }, Then: func(cx *core.Scope) core.Node { return f.picks.mark(cx, first.Path) }, Else: func(*core.Scope) core.Node { return theme.Icon(icon, 21, colors.Muted) }},
 				core.View{Style: phone.Grow, Children: []core.Node{
 					phone.Label(func() string { return e().Name }, phone.TypeLabel, colors.Text, 1),
 					core.Show{When: func() bool { return where() != "" }, Then: func(*core.Scope) core.Node { return phone.Label(where, phone.TypeMeta, colors.Faint, 1) }},
 				}},
+				phone.Label(func() string { return state.LinkUnread(cx, e()) }, phone.TypeMeta, colors.Faint, 1),
 				phone.Label(func() string { return e().GitState }, phone.TypeMonoName, func() core.Color {
 					switch e().GitState {
 					case "A", "?":

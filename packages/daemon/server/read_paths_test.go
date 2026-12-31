@@ -187,6 +187,60 @@ func TestReadOnlyRequestsCheckTheirPaths(t *testing.T) {
 	}
 }
 
+// TestAFolderBehindALinkIsListedForWhoMayReadIt lists links as folders to those who can open them, and tells a viewer neither what lies outside nor whether it is there.
+func TestAFolderBehindALinkIsListedForWhoMayReadIt(t *testing.T) {
+	ctx, rt := newReadTest(t)
+	writeTestFile(t, filepath.Join(rt.repo, "docs", "a.txt"), "a")
+	symlink(t, "docs", filepath.Join(rt.repo, "guide"))
+	entry := func(list []protocol.FileEntry, err error, name string) string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(list, func(e protocol.FileEntry) bool { return e.Name == name })
+		if i < 0 {
+			t.Fatalf("no %s in %+v", name, list)
+		}
+		if list[i].IsDir {
+			return list[i].Link + " folder"
+		}
+		return list[i].Link
+	}
+	for _, c := range []struct {
+		name          string
+		owner, viewer string
+	}{
+		{"guide", "followed folder", "followed folder"},
+		{"linked-dir", "followed folder", "refused"},
+		{"linked.txt", "followed", "refused"},
+		{"dangling.txt", "missing", "refused"},
+		{"main.txt", "", ""},
+	} {
+		for who, cl := range map[string]*client.Client{"owner": rt.owner, "viewer": rt.viewer} {
+			want := c.owner
+			if who == "viewer" {
+				want = c.viewer
+			}
+			list, err := cl.ListFiles(ctx, rt.repo, "")
+			if got := entry(list, err, c.name); got != want {
+				t.Errorf("%s lists %s as %q, want %q", who, c.name, got, want)
+			}
+			found, err := cl.SearchFiles(ctx, rt.repo, c.name, 50)
+			if got := entry(found, err, c.name); got != want {
+				t.Errorf("%s finds %s as %q, want %q", who, c.name, got, want)
+			}
+		}
+	}
+	for who, cl := range map[string]*client.Client{"owner": rt.owner, "viewer": rt.viewer} {
+		if list, err := cl.ListFiles(ctx, rt.repo, "guide"); err != nil || len(list) != 1 || list[0].Path != "guide/a.txt" {
+			t.Errorf("%s opens the folder behind the link: %+v, %v", who, list, err)
+		}
+	}
+	if list, err := rt.viewer.ListFiles(ctx, rt.repo, "linked-dir"); !refused(err) {
+		t.Errorf("a viewer opens the folder outside: %+v, %v", list, err)
+	}
+}
+
 // insideBlob is git's blob id of "inside\n".
 const insideBlob = "5be24b7e8f4ff445fb089b101bb4f0f4909d84d5"
 

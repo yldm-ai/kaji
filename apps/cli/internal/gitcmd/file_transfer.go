@@ -60,6 +60,12 @@ func newFileListCmd(root func() string, withClient fileClientRunner) *cobra.Comm
 						if e.IsDir {
 							name, size = name+"/", "-"
 						}
+						switch e.Link {
+						case protocol.FileLinkMissing:
+							name, size = name+" (link to nothing)", "-"
+						case protocol.FileLinkRefused:
+							name, size = name+" (link to what you may not read)", "-"
+						}
 						rows[i] = []string{cmdutil.OrDash(e.GitState), size, name}
 					}
 					cmdutil.PrintList([]string{"GIT", "SIZE", "PATH"}, rows, "The folder is empty.")
@@ -152,7 +158,7 @@ func newFileDeleteCmd(root func() string, withClient fileClientRunner) *cobra.Co
 	return cmd
 }
 
-// isLink reports whether the entry at rel is something other than a folder, although it lists like one.
+// isLink reports whether the entry at rel is a link, although it lists like a folder. An older daemon shows such a link as a file.
 func isLink(ctx context.Context, cl *client.Client, root, rel string) bool {
 	clean := path.Clean(strings.ReplaceAll(rel, `\`, "/"))
 	if clean == "." {
@@ -163,7 +169,7 @@ func isLink(ctx context.Context, cl *client.Client, root, rel string) bool {
 		parent = ""
 	}
 	siblings, err := cl.ListFiles(ctx, root, parent)
-	return err == nil && slices.ContainsFunc(siblings, func(e protocol.FileEntry) bool { return e.Name == path.Base(clean) && !e.IsDir })
+	return err == nil && slices.ContainsFunc(siblings, func(e protocol.FileEntry) bool { return e.Name == path.Base(clean) && (e.Link != "" || !e.IsDir) })
 }
 
 type fileTransferResult struct {

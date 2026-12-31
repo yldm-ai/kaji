@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/daemon/internal/move"
@@ -125,7 +126,7 @@ func relativeInside(dir, path string) (string, bool) {
 // hiddenEntries are the VCS, dependency and build folders the file tree leaves out.
 var hiddenEntries = map[string]bool{".git": true, "node_modules": true, ".nsgo": true}
 
-// List returns directory entries inside root/rel sorted directories-first, skipping heavy VCS/build dirs. A folder whose only entry is another folder comes as one entry with it, named "a/b" with the path of the innermost folder. The further folders of the workspace come last in the listing of its root.
+// List returns directory entries inside root/rel sorted directories-first, a link to a folder among them, skipping heavy VCS/build dirs. A folder whose only entry is another folder comes as one entry with it, named "a/b" with the path of the innermost folder. The further folders of the workspace come last in the listing of its root.
 func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
 	return s.Through(realpath.Plain).List(root, rel)
 }
@@ -160,6 +161,11 @@ func (r Reader) List(root, rel string) ([]protocol.FileEntry, error) {
 	out, err := listDirEntries(folder, dir, dirRel, states)
 	if err != nil {
 		return nil, err
+	}
+	for i := range out {
+		if out[i].Link != "" {
+			r.follow(&out[i], filepath.Join(dir, out[i].Name))
+		}
 	}
 	slices.SortFunc(out, func(a, b protocol.FileEntry) int {
 		if a.IsDir != b.IsDir {
@@ -237,6 +243,25 @@ type Reader struct {
 
 // Through returns a Reader for whoever may only read what place finds.
 func (s *Service) Through(place realpath.Place) Reader { return Reader{s, place} }
+
+// follow says where the link at path leads that e shows. What the Reader may not read stays unknown, also whether it exists.
+func (r Reader) follow(e *protocol.FileEntry, path string) {
+	file, err := r.place(path)
+	if err != nil {
+		e.Link = protocol.FileLinkRefused
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	switch {
+	case err == nil:
+		e.Link, e.IsDir = protocol.FileLinkFollowed, info.IsDir()
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ELOOP), errors.Is(err, syscall.ENOTDIR):
+		e.Link = protocol.FileLinkMissing
+	default:
+		e.Link = protocol.FileLinkRefused
+	}
+}
 
 func (s *Service) Read(root, rel string) (protocol.FileReadResponse, error) {
 	return s.Through(realpath.Plain).Read(root, rel)

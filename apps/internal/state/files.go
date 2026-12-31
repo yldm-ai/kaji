@@ -814,3 +814,14 @@ func (s *AppState) syncDirectory(ctx context.Context, cl *client.Client) ([]prot
 	}
 	return mirror.Projects(), mirror.Sessions(), nil
 }
+
+// LinkUnread says why nothing can be opened behind the link that e is, and "" for everything else.
+func LinkUnread(cx *core.Scope, e protocol.FileEntry) string {
+	switch e.Link {
+	case protocol.FileLinkMissing:
+		return locales.ExplorerLinkMissing(cx)
+	case protocol.FileLinkRefused:
+		return locales.ExplorerLinkRefused(cx)
+	}
+	return ""
+}

@@ -5055,6 +5055,10 @@ explorerEmptyFolder:
   message: "This folder is empty"
 explorerNoMatches:
   message: No matching files
+explorerLinkMissing:
+  message: Broken link
+explorerLinkRefused:
+  message: No access
 explorerGitAdded:
   message: Added
 explorerGitModified:

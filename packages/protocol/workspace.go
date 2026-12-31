@@ -323,12 +323,21 @@ type PullRequestInfo struct {
 	ChangedFiles int `json:"changedFiles,omitempty"`
 }
 
+// Where the symbolic link of a FileEntry leads.
+const (
+	FileLinkFollowed = "followed" // to what can be read through it
+	FileLinkMissing  = "missing"  // to nothing
+	FileLinkRefused  = "refused"  // to what whoever asked may not read
+)
+
 // FileEntry describes a file or directory inside a workspace.
 type FileEntry struct {
-	Name     string    `json:"name"`
-	Path     string    `json:"path"` // relative to the workspace root, absolute in one of Workspace.ExtraDirs
-	IsDir    bool      `json:"isDir"`
-	Extra    bool      `json:"extra,omitempty"` // the entry is one of Workspace.ExtraDirs itself
+	Name  string `json:"name"`
+	Path  string `json:"path"` // relative to the workspace root, absolute in one of Workspace.ExtraDirs
+	IsDir bool   `json:"isDir"`
+	Extra bool   `json:"extra,omitempty"` // the entry is one of Workspace.ExtraDirs itself
+	// Link is where a symbolic link leads, one of the FileLink constants. One to a folder has IsDir as well. It is empty for what is no link, and from daemons that do not say.
+	Link     string    `json:"link,omitempty"`
 	Size     int64     `json:"size,omitempty"`
 	GitState string    `json:"gitState,omitempty"` // "M", "A", "D", "?", ""
 	ModTime  time.Time `json:"modTime,omitempty"`

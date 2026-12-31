@@ -4,6 +4,7 @@ package thread
 
 import (
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -91,4 +92,57 @@ func TestExplorerKeepsUnreadFoldersOpen(t *testing.T) {
 	if s.Exists(unread) || s.Exists("id:explorer-file-a.md") || !s.Exists("id:explorer-file-b.go") {
 		t.Fatal("only the deleted folder should go")
 	}
+}
+
+// linkedFiles is a host with a link to a folder and one to nothing.
+func linkedFiles(host *recordingHost) []protocol.FileEntry {
+	root := []protocol.FileEntry{
+		{Name: "shared", Path: "shared", IsDir: true, Link: protocol.FileLinkFollowed}, {Name: "src", Path: "src", IsDir: true},
+		{Name: "gone", Path: "gone", Link: protocol.FileLinkMissing}, {Name: "secret", Path: "secret", Link: protocol.FileLinkRefused},
+	}
+	lists := map[string][]protocol.FileEntry{"": root, "shared": {{Name: "a.md", Path: "shared/a.md"}}, "src": {{Name: "b.go", Path: "src/b.go"}}}
+	host.answer(protocol.MsgFileListReq, func(data json.RawMessage) any {
+		var req struct{ Path string }
+		_ = json.Unmarshal(data, &req)
+		return lists[req.Path]
+	})
+	return root
+}
+
+// TestExplorerOpensALinkedFolder opens the folder behind a link, says of the other links why there is nothing to open, and leaves links closed when all folders are opened, as one may lead back up.
+func TestExplorerOpensALinkedFolder(t *testing.T) {
+	s, host := startLive(t, nil, func(_ *core.Scope, app *state.AppState) core.Node {
+		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{explorer.View{App: app, FullWidth: true}}}
+	})
+	root := linkedFiles(host)
+	s.Post(func() { s.state.WorkspaceFiles.Set(root) })
+	s.WaitFor("id:explorer-file-shared", 5*time.Second)
+	for name, want := range map[string]string{"gone": "gone Broken link", "secret": "secret No access", "shared": "shared"} {
+		if got := s.Find("id:explorer-file-" + name).Props.Label; got != want {
+			t.Errorf("%s is called %q, want %q", name, got, want)
+		}
+	}
+	s.Press("id:btn-explorer-expand")
+	s.WaitFor("id:explorer-file-b.go", 5*time.Second)
+	s.Settle()
+	if s.Exists("id:explorer-file-a.md") {
+		t.Error("opening all folders went through a link")
+	}
+	s.Press("id:explorer-file-shared")
+	s.WaitFor("id:explorer-file-a.md", 5*time.Second)
+}
+
+// TestPhoneOpensALinkedFolder does it on the phone.
+func TestPhoneOpensALinkedFolder(t *testing.T) {
+	s, host := startLive(t, nil, pushed(phoneFilesPage))
+	root := linkedFiles(host)
+	s.Post(func() { s.state.WorkspaceFiles.Set(root) })
+	s.WaitFor("id:explorer-entry-gone", 5*time.Second)
+	for name, want := range map[string]string{"gone": "Broken link", "secret": "No access"} {
+		if got := s.Find("id:explorer-entry-" + name).Props.Label; !strings.Contains(got, want) {
+			t.Errorf("%s is called %q, want %q in it", name, got, want)
+		}
+	}
+	s.Press("id:explorer-entry-shared")
+	s.WaitFor("id:explorer-entry-a.md", 5*time.Second)
 }
