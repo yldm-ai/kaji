@@ -4,9 +4,12 @@ package sheets
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,9 +21,16 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// startCommit mounts the commit dialog in its form for idiom, on a host with two workspaces, each with a changed file. The host refuses every commit, and writes a commit message once written has a value.
-func startCommit(t *testing.T, idiom core.Idiom) (app *nsgotest.App, st *state.AppState, writing chan struct{}, written chan string) {
+// startCommit mounts the commit dialog in its form for idiom, on a host with two workspaces, each with a changed file. The host refuses every commit, writes a commit message once written has a value, and says in index which files are staged.
+func startCommit(t *testing.T, idiom core.Idiom) (app *nsgotest.App, st *state.AppState, writing chan struct{}, written chan string, index func() []string) {
 	t.Helper()
+	var mu sync.Mutex
+	staged := map[string]bool{}
+	index = func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Sorted(maps.Keys(staged))
+	}
 	writing, written = make(chan struct{}, 4), make(chan string, 4)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
@@ -58,6 +68,18 @@ func startCommit(t *testing.T, idiom core.Idiom) (app *nsgotest.App, st *state.A
 			case protocol.MsgCheckoutDiffReq:
 				answer(req, protocol.CheckoutDiffResponse{Files: []protocol.CheckoutDiffFile{{Path: "main.go", Additions: 1}, {Path: "notes.md", Additions: 1}}})
 			case protocol.MsgCheckoutStageReq, protocol.MsgCheckoutUnstageReq:
+				var in struct{ Paths []string }
+				_ = json.Unmarshal(req.Data, &in)
+				if req.Type == protocol.MsgCheckoutStageReq && len(in.Paths) == 0 {
+					in.Paths = []string{"main.go", "notes.md"}
+				}
+				mu.Lock()
+				for _, p := range in.Paths {
+					if staged[p] = true; req.Type == protocol.MsgCheckoutUnstageReq {
+						delete(staged, p)
+					}
+				}
+				mu.Unlock()
 				answer(req, nil)
 			case protocol.MsgMetadataCommitMessageReq:
 				writing <- struct{}{}
@@ -83,7 +105,7 @@ func startCommit(t *testing.T, idiom core.Idiom) (app *nsgotest.App, st *state.A
 	st.Workspaces.Set([]protocol.Workspace{{ID: "a", Title: "A", Cwd: "/a"}, {ID: "b", Title: "B", Cwd: "/b"}})
 	st.SelectedWorkspaceID.Set("a")
 	app.Settle()
-	return app, st, writing, written
+	return app, st, writing, written, index
 }
 
 const (
@@ -95,7 +117,7 @@ const (
 func TestRefusedCommitKeepsItsMessage(t *testing.T) {
 	for form, idiom := range map[string]core.Idiom{"desktop": core.IdiomDesktop, "phone": core.IdiomPhone} {
 		t.Run(form, func(t *testing.T) {
-			app, st, _, _ := startCommit(t, idiom)
+			app, st, _, _, _ := startCommit(t, idiom)
 			reopen := func(id string) {
 				t.Helper()
 				st.SelectedWorkspaceID.Set(id)
@@ -130,7 +152,7 @@ func TestRefusedCommitKeepsItsMessage(t *testing.T) {
 func TestWrittenMessageStaysWithItsWorkspace(t *testing.T) {
 	for form, idiom := range map[string]core.Idiom{"desktop": core.IdiomDesktop, "phone": core.IdiomPhone} {
 		t.Run(form, func(t *testing.T) {
-			app, st, writing, written := startCommit(t, idiom)
+			app, st, writing, written, _ := startCommit(t, idiom)
 			st.Ship.CommitOpen.Set(true)
 			app.WaitFor("id:ship-commit-file-main.go", 5*time.Second)
 			app.Press("id:ship-commit-generate")
@@ -162,7 +184,7 @@ func TestWrittenMessageStaysWithItsWorkspace(t *testing.T) {
 func TestWrittenCommitMessageLeavesWhatWasTyped(t *testing.T) {
 	for form, idiom := range map[string]core.Idiom{"desktop": core.IdiomDesktop, "phone": core.IdiomPhone} {
 		t.Run(form, func(t *testing.T) {
-			app, st, writing, written := startCommit(t, idiom)
+			app, st, writing, written, _ := startCommit(t, idiom)
 			st.Ship.CommitOpen.Set(true)
 			app.WaitFor("id:ship-commit-file-main.go", 5*time.Second)
 			app.Press("id:ship-commit-generate")
@@ -172,6 +194,27 @@ func TestWrittenCommitMessageLeavesWhatWasTyped(t *testing.T) {
 			app.WaitUntil(5*time.Second, func() bool { return app.Exists("id:ship-commit-generate") && app.Enabled("id:ship-commit-generate") })
 			if got := app.Find(commitMsg).Text; got != "fix: my own words" {
 				t.Errorf("the message reads %q", got)
+			}
+		})
+	}
+}
+
+// TestCommitLeavesOutAFileUntickedAfterTheMessage has Kaji write the message, which stages the chosen files, and then takes one of them out of the commit.
+func TestCommitLeavesOutAFileUntickedAfterTheMessage(t *testing.T) {
+	for form, idiom := range map[string]core.Idiom{"desktop": core.IdiomDesktop, "phone": core.IdiomPhone} {
+		t.Run(form, func(t *testing.T) {
+			app, st, writing, written, index := startCommit(t, idiom)
+			st.Ship.CommitOpen.Set(true)
+			app.WaitFor("id:ship-commit-file-main.go", 5*time.Second)
+			app.Press("id:ship-commit-generate")
+			app.WaitUntil(5*time.Second, func() bool { return len(writing) == 1 })
+			written <- "feat: both"
+			app.WaitUntil(5*time.Second, func() bool { return app.Find(commitMsg).Text == "feat: both" })
+			app.Press("id:ship-commit-file-main.go")
+			app.Press(commitSubmit)
+			app.WaitUntil(5*time.Second, func() bool { return st.Ship.Current().Phase == state.ShipFailed })
+			if got := index(); !slices.Equal(got, []string{"notes.md"}) {
+				t.Errorf("the commit takes %q, want notes.md alone", got)
 			}
 		})
 	}
