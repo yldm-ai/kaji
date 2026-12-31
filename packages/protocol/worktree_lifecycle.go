@@ -2,7 +2,6 @@ package protocol
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -169,7 +168,7 @@ type AtRiskLocalFilesError struct {
 }
 
 func (e *AtRiskLocalFilesError) Error() string {
-	name := filepath.Base(e.Path)
+	name := PathName(e.Path)
 	if e.Files.Total == 0 {
 		return fmt.Sprintf("worktree %s may hold local files that are not in the main checkout (the check did not finish); archive with force to delete it anyway", name)
 	}
@@ -207,7 +206,7 @@ func (e *NestedRepositoriesError) Error() string {
 	default:
 		why = "could not be searched to the end for other repositories; look there"
 	}
-	return fmt.Sprintf("worktree %s %s, or remove it with force", filepath.Base(e.Path), why)
+	return fmt.Sprintf("worktree %s %s, or remove it with force", PathName(e.Path), why)
 }
 
 // WorkspaceArchiveInspectRequest addresses the workspace a client is about to archive.

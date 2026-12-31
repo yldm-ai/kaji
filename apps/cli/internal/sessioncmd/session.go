@@ -634,7 +634,7 @@ func filterSessions(list []protocol.SessionSnapshot, activeWorkspaces map[string
 }
 
 func normalizeRootPath(root string) (string, bool) {
-	win := filepath.Separator == '/' && cmdutil.IsWindowsPath(root)
+	win := filepath.Separator == '/' && protocol.IsWindowsPath(root)
 	if win {
 		root = strings.ReplaceAll(root, `\`, "/")
 	}

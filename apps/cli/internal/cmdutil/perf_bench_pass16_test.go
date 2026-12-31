@@ -11,6 +11,7 @@ import (
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/go-json-experiment/json/jsontext"
 	jsonv1 "github.com/go-json-experiment/json/v1"
+	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -214,7 +215,7 @@ func TestPass16AppendOneLineAndIsWindowsPath(t *testing.T) {
 		{`C:relative`, false},
 		{``, false},
 	} {
-		if got := IsWindowsPath(tc.p); got != tc.want {
+		if got := protocol.IsWindowsPath(tc.p); got != tc.want {
 			t.Errorf("IsWindowsPath(%q) = %v, want %v", tc.p, got, tc.want)
 		}
 	}

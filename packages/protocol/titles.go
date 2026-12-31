@@ -1,7 +1,6 @@
 package protocol
 
 import (
-	"path/filepath"
 	"strings"
 )
 
@@ -67,7 +66,7 @@ func WorkspacePlaceholderTitle(branch, cwd string) string {
 	if branch != "" {
 		return branch
 	}
-	return filepath.Base(cwd)
+	return PathName(cwd)
 }
 
 // UserTitled reports whether the session's title was chosen by the user rather than derived or generated.
