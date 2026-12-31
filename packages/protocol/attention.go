@@ -888,6 +888,113 @@ func stripFencesInPlace(b []byte) []byte {
 	return b[:w]
 }
 
+// codeFence is a line that opens a fenced code block: size characters ch.
+type codeFence struct {
+	ch   byte
+	size int
+	// info is whether a language or something else follows them.
+	info bool
+}
+
+// fenceRun returns how many characters of a fence line begins with, 0 for any other line, and what follows them.
+func fenceRun(line []byte) (size int, rest []byte) {
+	if len(line) < 3 || line[0] != '`' && line[0] != '~' {
+		return 0, nil
+	}
+	n := 1
+	for n < len(line) && line[n] == line[0] {
+		n++
+	}
+	if n < 3 {
+		return 0, nil
+	}
+	return n, bytes.TrimSpace(line[n:])
+}
+
+// openingFence reads the fence that line opens, also as the first line of a list item. Ticks with more ticks behind them are code within the line.
+func openingFence(line []byte) (codeFence, bool) {
+	line = bytes.TrimLeft(line, " \t")
+	size, rest := fenceRun(line)
+	if size == 0 {
+		n := listMarker(line)
+		if n == 0 {
+			return codeFence{}, false
+		}
+		line = bytes.TrimLeft(line[n:], " \t")
+		if size, rest = fenceRun(line); size == 0 {
+			return codeFence{}, false
+		}
+	}
+	f := codeFence{ch: line[0], size: size, info: len(rest) > 0}
+	return f, f.ch != '`' || bytes.IndexByte(rest, '`') < 0
+}
+
+// listMarker is the length of the marker that line begins with as an item of a list, or 0.
+func listMarker(line []byte) int {
+	n := 0
+	for n < len(line) && line[n] >= '0' && line[n] <= '9' {
+		n++
+	}
+	if n < len(line)-1 && (line[n+1] == ' ' || line[n+1] == '\t') {
+		if c := line[n]; n > 0 && (c == '.' || c == ')') || n == 0 && (c == '-' || c == '*' || c == '+') {
+			return n + 1
+		}
+	}
+	return 0
+}
+
+// closedBy reports whether line ends the block that f opened.
+func (f codeFence) closedBy(line []byte) bool {
+	line = bytes.TrimLeft(line, " \t")
+	size, rest := fenceRun(line)
+	return size >= f.size && line[0] == f.ch && len(rest) == 0
+}
+
+// lineEnd is where the line at b[i:] ends, after its newline if it has one.
+func lineEnd(b []byte, i int) int {
+	if nl := bytes.IndexByte(b[i:], '\n'); nl >= 0 {
+		return i + nl + 1
+	}
+	return len(b)
+}
+
+// stripFencedInPlace strips the markdown around the fenced code blocks of b and only the fences of the blocks. As in CommonMark, code whose closing fence is missing lasts until the end. A last fence without a language, though, is taken for the end of a block whose beginning was cut off.
+func stripFencedInPlace(b []byte, flags uint16) []byte {
+	w, text := 0, 0
+	// put moves a part to the end of what is done, on a line of its own, for which the fences make room.
+	put := func(part []byte) {
+		w += copy(b[w:], part)
+		if w > 0 && b[w-1] != '\n' && w < len(b) {
+			b[w] = '\n'
+			w++
+		}
+	}
+	for i := 0; i < len(b); {
+		begin := lineEnd(b, i)
+		fence, ok := openingFence(b[i:begin])
+		if !ok {
+			i = begin
+			continue
+		}
+		end, next := begin, len(b)
+		closed := false
+		for end < len(b) && !closed {
+			next = lineEnd(b, end)
+			if closed = fence.closedBy(b[end:next]); !closed {
+				end = next
+			}
+		}
+		if !closed && !fence.info {
+			break
+		}
+		put(stripMarkupInPlace(stripFencesInPlace(b[text:i]), flags))
+		put(b[begin:end])
+		i, text = next, next
+	}
+	w += copy(b[w:], stripMarkupInPlace(stripFencesInPlace(b[text:]), flags))
+	return b[:w]
+}
+
 // stripImagesInPlace replaces `![alt](url)` with `alt` using SIMD IndexByte skipping.
 func stripImagesInPlace(b []byte) []byte {
 	w := 0
@@ -1151,12 +1258,15 @@ func stripRulesInPlace(b []byte) []byte {
 	return b[:w]
 }
 
-// heldCode stands for the characters of a code span that mean something outside of one. These bytes occur in no UTF-8 text.
-const heldCode = "\xf8\xf9\xfa\xfb\xfc"
+// heldCode stands for the characters of a code span that mean something outside of one, and heldTick for the ticks around it, next to which emphasis may begin and end. These bytes occur in no UTF-8 text.
+const (
+	heldCode = "\xf8\xf9\xfa\xfb\xfc"
+	heldTick = 0xfd
+)
 
 const codeMarks = "*_~<>"
 
-// stripCodeInPlace strips `<tick>([^<tick>]+)<tick>`. It puts heldCode in place of the codeMarks in the code, which the later passes would take for markdown, and reports whether releaseCode has to put them back.
+// stripCodeInPlace strips `<tick>([^<tick>]+)<tick>`. It puts heldCode in place of the codeMarks in the code, which the later passes would take for markdown, and heldTick in place of the ticks. It reports whether releaseCode has to undo that.
 func stripCodeInPlace(b []byte) (_ []byte, held bool) {
 	w := 0
 	n := len(b)
@@ -1175,45 +1285,123 @@ func stripCodeInPlace(b []byte) (_ []byte, held bool) {
 			i = pos + 1
 			continue
 		}
+		held = true
+		b[w] = heldTick
+		w++
 		code := b[w : w+closeOff]
 		copy(code, b[pos+1:])
 		for k, c := range code {
 			if mark := strings.IndexByte(codeMarks, c); mark >= 0 {
 				code[k] = heldCode[mark]
-				held = true
 			}
 		}
 		w += closeOff
+		b[w] = heldTick
+		w++
 		i = pos + 1 + closeOff + 1
 	}
 	return b[:w], held
 }
 
-// releaseCode undoes the replacement of stripCodeInPlace.
-func releaseCode(b []byte) {
-	for i, c := range b {
+// releaseCode undoes the replacement of stripCodeInPlace and drops the ticks.
+func releaseCode(b []byte) []byte {
+	w := 0
+	for _, c := range b {
 		if c >= heldCode[0] {
+			if c == heldTick {
+				continue
+			}
 			if mark := strings.IndexByte(heldCode, c); mark >= 0 {
-				b[i] = codeMarks[mark]
+				c = codeMarks[mark]
 			}
 		}
+		b[w] = c
+		w++
 	}
+	return b[:w]
 }
 
-// emphasizes reports whether the run of the mark ch at b[open:text] begins emphasis of b[text:end], which the run at b[end:after] ends. As in CommonMark there is no space inside next to the marks, and underscores within a word are part of a name such as read_file_tool.
+// emphasizes reports whether the run of the mark ch at b[open:text] begins emphasis of b[text:end], which the run at b[end:after] ends. As in CommonMark there is no space inside next to the marks, a star between a word and punctuation belongs to the punctuation, as in a*.go, and underscores within a word are part of a name such as read_file_tool. CommonMark would also take marks from src/*.go, **/dist/** and __init__.py, which stay as they are written.
 func emphasizes(b []byte, ch byte, open, text, end, after int) bool {
-	if isASCIISpace(b[text]) || isASCIISpace(b[end-1]) {
+	first, last := b[text], b[end-1]
+	if isASCIISpace(first) || isASCIISpace(last) {
 		return false
 	}
-	if ch != '_' {
+	if ch == '~' {
 		return true
 	}
-	before, _ := utf8.DecodeLastRune(b[:open])
-	next, _ := utf8.DecodeRune(b[after:])
-	return !isWordRune(before) && !isWordRune(next)
+	double := text-open == 2
+	for open > 0 && b[open-1] == ch {
+		open--
+	}
+	for after < len(b) && b[after] == ch {
+		after++
+	}
+	before, next := b[:open], b[after:]
+	if ch == '_' {
+		return !nameBefore(before) && !nameAfter(next)
+	}
+	if isASCIIPunct(first) && spacedWordBefore(before) || isASCIIPunct(last) && spacedWordAfter(next) {
+		return false
+	}
+	if double {
+		return first != '/' || last != '/'
+	}
+	return last != '/' && !(first == '.' && end-text == 1) && !(open > 0 && b[open-1] == '/') && !wordAfter(next, '.')
+}
+
+// nameBefore reports whether an underscore after b goes on with a name: a word, a path or the name before a dot, as in pkg.__init__.
+func nameBefore(b []byte) bool {
+	if n := len(b); n > 0 && b[n-1] < utf8.RuneSelf {
+		switch b[n-1] {
+		case '/', '\\':
+			return true
+		case '.':
+			r, _ := utf8.DecodeLastRune(b[:n-1])
+			return isWordRune(r)
+		}
+	}
+	r, _ := utf8.DecodeLastRune(b)
+	return isWordRune(r)
+}
+
+// nameAfter reports whether b goes on with the name that an underscore before it belongs to: a word, a path, a call or an extension, as in __init__.py.
+func nameAfter(b []byte) bool {
+	if len(b) > 0 && (b[0] == '/' || b[0] == '(') {
+		return true
+	}
+	r, _ := utf8.DecodeRune(b)
+	return isWordRune(r) || wordAfter(b, '.') || wordAfter(b, '\\')
+}
+
+// wordAfter reports whether b begins with c and a word.
+func wordAfter(b []byte, c byte) bool {
+	if len(b) == 0 || b[0] != c {
+		return false
+	}
+	r, _ := utf8.DecodeRune(b[1:])
+	return isWordRune(r)
 }
 
 func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// spacedWordBefore and spacedWordAfter tell whether a word of a script that puts spaces between words touches the mark. Chinese and Japanese put none, so there a mark next to a word can begin or end emphasis whatever it surrounds.
+func spacedWordBefore(b []byte) bool {
+	r, _ := utf8.DecodeLastRune(b)
+	return r < firstUnspacedRune && isWordRune(r)
+}
+
+func spacedWordAfter(b []byte) bool {
+	r, _ := utf8.DecodeRune(b)
+	return r < firstUnspacedRune && isWordRune(r)
+}
+
+// firstUnspacedRune is where the blocks of Chinese and Japanese begin.
+const firstUnspacedRune = 0x2e80
+
+func isASCIIPunct(c byte) bool {
+	return c > ' ' && c < 0x7f && !(c >= '0' && c <= '9') && !(c|0x20 >= 'a' && c|0x20 <= 'z')
+}
 
 // stripEmphasisInPlace strips `<ch>([^<ch>\n]+)<ch>` where it emphasizes, using SIMD IndexByte skipping.
 func stripEmphasisInPlace(b []byte, ch byte) []byte {
@@ -1550,43 +1738,8 @@ func collapseWhitespaceInPlaceASCII(b []byte) string {
 	return string(b[:w])
 }
 
-// PlainMarkdown strips markdown syntax from text and collapses its whitespace, leaving what a one-line preview shows.
-func PlainMarkdown(text string) string {
-	if text == "" {
-		return ""
-	}
-	flags, ascii, needsCollapse, needsTrim := scanMarkdownFlags(text)
-	if flags == 0 {
-		if ascii {
-			if !needsCollapse {
-				if needsTrim {
-					return trimASCIISpaceString(text)
-				}
-				return text
-			}
-			sc := plainMDPool.Get().(*plainMDScratch)
-			b := append(sc.buf[:0], text...)
-			out := collapseWhitespaceInPlaceASCII(b)
-			if cap(b) <= maxPooledSearchBytes {
-				sc.buf = b[:0]
-			} else {
-				sc.buf = nil
-			}
-			plainMDPool.Put(sc)
-			return out
-		}
-		return collapseWhitespace(text)
-	}
-	sc := plainMDPool.Get().(*plainMDScratch)
-	b := append(sc.buf[:0], text...)
-	if flags&mdFlagCR != 0 {
-		b = stripCRLFInPlace(b)
-	}
-	if flags&(mdFlagTick|mdFlagTilde) != 0 {
-		if (flags&mdFlagTick != 0 && bytes.Contains(b, mdFenceTicks)) || (flags&mdFlagTilde != 0 && bytes.Contains(b, mdFenceTildes)) {
-			b = stripFencesInPlace(b)
-		}
-	}
+// stripMarkupInPlace strips all markdown but fenced code from b, of which flags tell what it may have.
+func stripMarkupInPlace(b []byte, flags uint16) []byte {
 	if flags&mdFlagBracket != 0 {
 		if flags&mdFlagBang != 0 {
 			b = stripImagesInPlace(b)
@@ -1621,7 +1774,47 @@ func PlainMarkdown(text string) string {
 		b = stripAutolinksInPlace(b)
 	}
 	if held {
-		releaseCode(b)
+		b = releaseCode(b)
+	}
+	return b
+}
+
+// PlainMarkdown strips markdown syntax from text and collapses its whitespace, leaving what a one-line preview shows.
+func PlainMarkdown(text string) string {
+	if text == "" {
+		return ""
+	}
+	flags, ascii, needsCollapse, needsTrim := scanMarkdownFlags(text)
+	if flags == 0 {
+		if ascii {
+			if !needsCollapse {
+				if needsTrim {
+					return trimASCIISpaceString(text)
+				}
+				return text
+			}
+			sc := plainMDPool.Get().(*plainMDScratch)
+			b := append(sc.buf[:0], text...)
+			out := collapseWhitespaceInPlaceASCII(b)
+			if cap(b) <= maxPooledSearchBytes {
+				sc.buf = b[:0]
+			} else {
+				sc.buf = nil
+			}
+			plainMDPool.Put(sc)
+			return out
+		}
+		return collapseWhitespace(text)
+	}
+	sc := plainMDPool.Get().(*plainMDScratch)
+	b := append(sc.buf[:0], text...)
+	if flags&mdFlagCR != 0 {
+		b = stripCRLFInPlace(b)
+	}
+	if flags&mdFlagTick != 0 && bytes.Contains(b, mdFenceTicks) || flags&mdFlagTilde != 0 && bytes.Contains(b, mdFenceTildes) {
+		b = stripFencedInPlace(b, flags)
+	} else {
+		b = stripMarkupInPlace(b, flags)
 	}
 	var out string
 	if ascii {
