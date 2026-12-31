@@ -194,6 +194,25 @@ func TestLegacyServer(t *testing.T) {
 	roundTrip(t, dial(t, srv.Target(echo(t))), 100000)
 }
 
+// A server of version 1 never confirms a stream, so only what it sends shows that it took the password.
+func TestAnEndedLegacyConnectionIsNoWrongPassword(t *testing.T) {
+	srv := anytlstest.Start(t, "secret")
+	srv.Legacy = true
+	target := srv.Target(echo(t))
+	c := dial(t, target)
+	roundTrip(t, c, 10)
+	srv.DropAll()
+	if _, err := c.Read(make([]byte, 1)); err == nil || err == io.EOF || errors.Is(err, anytls.ErrRefused) {
+		t.Fatalf("a lost connection ended with %v", err)
+	}
+	target.Password = "hunter2"
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if _, err := anytls.Dial(ctx, target); !errors.Is(err, anytls.ErrRefused) {
+		t.Fatalf("wrong password: %v", err)
+	}
+}
+
 func TestFailuresSayWhatIsWrong(t *testing.T) {
 	srv := anytlstest.Start(t, "secret")
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)

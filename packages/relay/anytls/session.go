@@ -73,7 +73,7 @@ type session struct {
 	active    atomic.Pointer[stream]
 	lastID    uint32
 	v2        bool
-	confirmed bool // the server has opened a stream, so it took the password
+	confirmed bool // the server has answered on a stream, so it took the password
 	idleSince time.Time
 }
 
@@ -241,10 +241,7 @@ func (s *session) read() {
 		if cmd == cmdPSH {
 			if st := s.current(id); st != nil {
 				if !st.openedFlag.Load() {
-					st.openOnce.Do(func() {
-						st.openedFlag.Store(true)
-						close(st.opened)
-					})
+					s.answered(st)
 				}
 				if n > 0 {
 					if err := st.pipe.writeFrom(r, n); err != nil {
@@ -302,15 +299,13 @@ func (s *session) handle(cmd byte, id uint32, data []byte) error {
 		// Frames of a stream closed on this side can still arrive.
 		if st := s.current(id); st != nil {
 			if !st.openedFlag.Load() {
-				st.openOnce.Do(func() {
-					st.openedFlag.Store(true)
-					close(st.opened)
-				})
+				s.answered(st)
 			}
 			_, _ = st.pipe.Write(data)
 		}
 	case cmdFIN:
 		if st := s.current(id); st != nil {
+			s.confirm()
 			st.end(io.EOF)
 		}
 	case cmdSYNACK:
@@ -322,15 +317,7 @@ func (s *session) handle(cmd byte, id uint32, data []byte) error {
 			st.end(&UnreachableError{Reason: printable(data)})
 			return nil
 		}
-		s.mu.Lock()
-		s.confirmed = true
-		s.mu.Unlock()
-		if !st.openedFlag.Load() {
-			st.openOnce.Do(func() {
-				st.openedFlag.Store(true)
-				close(st.opened)
-			})
-		}
+		s.answered(st)
 	case cmdHeartRequest:
 		var frame [headerSize]byte
 		frame[0] = cmdHeartResponse
@@ -358,6 +345,22 @@ func (s *session) handle(cmd byte, id uint32, data []byte) error {
 	}
 	// Unknown commands are skipped, waste and heart responses among them.
 	return nil
+}
+
+// confirm notes that the server took the password. A server of version 1 shows it only by what it sends for a stream.
+func (s *session) confirm() {
+	s.mu.Lock()
+	s.confirmed = true
+	s.mu.Unlock()
+}
+
+// answered marks st as reached by the server.
+func (s *session) answered(st *stream) {
+	s.confirm()
+	st.openOnce.Do(func() {
+		st.openedFlag.Store(true)
+		close(st.opened)
+	})
 }
 
 func (s *session) control(frame []byte) error {
