@@ -56,6 +56,8 @@ type diffSectionSlot struct {
 	path    string
 	ref     *core.Ref
 	mounted *core.Signal[bool]
+	// height is what the diff takes: an estimate until its view was built.
+	height  *core.Signal[core.Points]
 	initial bool
 	// jump is the step of the change key that had this diff built, and goes on to its changes once the diff reports them; 0 for none.
 	jump int
@@ -468,7 +470,6 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 	if hooks.commit != nil {
 		selected = hooks.commit.selected
 	}
-	hooks.heights = map[diffSectionKey]core.Points{}
 	hooks.Nav.waiting = map[*diffWaiting]bool{}
 	versionOpen, version := core.NewSignal(cx, false), core.NewSignalFunc(cx, protocol.CheckoutDiffFile{}, nil)
 	hooks.version = func(f protocol.CheckoutDiffFile) {
@@ -913,7 +914,7 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		p := core.Untracked(cx, partitioned.Get)
 		total := len(p.authored) + len(p.generated)
 		initial := total <= diffLazyMinFiles || total > diffStackMaxMounted || core.Untracked(cx, index) < diffInitialMounted || path == selected.GetUntracked()
-		slot := &diffSectionSlot{path: path, ref: ref, mounted: core.NewSignal(cx, initial), initial: initial}
+		slot := &diffSectionSlot{path: path, ref: ref, mounted: core.NewSignal(cx, initial), initial: initial, height: core.NewSignal(cx, core.Points(160))}
 		slots[slot] = struct{}{}
 		cx.Cleanup(func() {
 			delete(slots, slot)
@@ -1329,33 +1330,11 @@ func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string
 	}
 }
 
-// diffFileBody is one stacked file's diff, with its inline review annotations. A uidiff.View has no height of its own: its rows scroll in an absolutely positioned core.Scroll (nsgo base/diff/view.go:453-455), so the body starts at an estimated height, takes the content height the view reports through OnScroll, and the pane's scroll view scrolls the whole stack (https://github.com/nsgo-dev/nsgo/issues/3021). Each file gets its own view, built from the file's whole old and new content, under the stack's own header with its viewed state, collapse and notices, rather than one multi-file Patch view. For large stacks, offscreen files hold their height with a lightweight placeholder until scrolled near the viewport.
+// diffFileBody is one stacked file's diff, with its inline review annotations. Its view is as tall as its lines and makes only those that the pane's scroll view shows, so the pane scrolls the whole stack and a file may have any length. Each file gets its own view, built from the file's whole old and new content, under the stack's own header with its viewed state, collapse and notices, rather than one multi-file Patch view. In a large change a file far out of view has no view at all: an empty box holds the height that its view had, or an estimate.
 func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.CheckoutDiffFile, slot *diffSectionSlot, notes DiffNoteHooks, hooks DiffStackHooks, recycled bool) core.Node {
-	at := core.NewMemo(cx, func() diffSectionKey {
-		f := file()
-		return diffSectionKey{staged: f.Staged, path: f.Path}
-	})
-	height := core.NewSignal(cx, core.Points(160))
-	if recycled {
-		cx.Effect(func() {
-			k := at.Get()
-			cx.Untrack(func() {
-				if known := hooks.heights[k]; known > 0 {
-					height.Set(known)
-				} else {
-					height.Set(160)
-				}
-			})
-		})
-	} else if known := hooks.heights[at.GetUntracked()]; known > 0 {
-		height.Set(known)
-	}
-	sized := core.Style{Width: core.Pct(100)}
-	styleFunc := func() core.Style { return core.Style{Height: core.Pt(height.Get())} }
-	onScroll := func(e core.ScrollEvent) {
-		if h := e.ContentSize.Height; h > 0 {
-			height.Set(h)
-			hooks.heights[at.GetUntracked()] = h
+	onLayout := func(b core.Bounds) {
+		if slot != nil && b.Size.Height > 0 {
+			slot.height.Set(b.Size.Height)
 		}
 	}
 	fileFn := func() *protocol.CheckoutDiffFile { f := file(); return &f }
@@ -1413,7 +1392,7 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 		return core.View{Ref: hunks.body, Children: []core.Node{core.Show{
 			When: showsPatch,
 			Then: func(cx *core.Scope) core.Node {
-				return PatchDiffView(cx, app, fileFn, onScroll, styleFunc, hunks.view, onHunks)
+				return PatchDiffView(cx, app, fileFn, onLayout, hunks.view, onHunks)
 			},
 			Else: func(cx *core.Scope) core.Node {
 				return uidiff.View{
@@ -1430,11 +1409,11 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 					RenderAnnotation:      renderAnnotation,
 					RenderAddAnnotation:   renderAdd,
 					OnLineSelectionChange: selectLines,
-					OnScroll:              onScroll,
+					FitContent:            true,
+					OnLayout:              onLayout,
 					OnHunkBoundsChange:    onHunks,
 					Ref:                   hunks.view,
-					Style:                 sized,
-					StyleFunc:             styleFunc,
+					Style:                 core.Style{Width: core.Pct(100)},
 				}
 			},
 		}}}
@@ -1456,7 +1435,7 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 							w := &diffWaiting{slot: slot, file: file, body: &core.Ref{}}
 							hooks.Nav.waiting[w] = true
 							cx.Cleanup(func() { delete(hooks.Nav.waiting, w) })
-							return core.View{Ref: w.body, Style: sized, StyleFunc: styleFunc}
+							return core.View{Ref: w.body, Style: core.Style{Width: core.Pct(100)}, StyleFunc: func() core.Style { return core.Style{Height: core.Pt(slot.height.Get())} }}
 						},
 					}
 				},

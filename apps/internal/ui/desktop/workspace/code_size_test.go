@@ -32,10 +32,9 @@ func TestDiffsKeepTheCodeSize(t *testing.T) {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 		cx.Effect(func() { cx.SetFontScale(cx.Env().SystemFontScale() * st.InterfaceScale()) })
 		file := &protocol.CheckoutDiffFile{Path: "a.txt", Patch: "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-before\n+after\n"}
-		height := func() core.Style { return core.Style{Height: core.Pt(300)} }
 		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
 			core.Text{TestID: "label", Content: "a.txt", Style: core.Style{FontSize: 14}},
-			workspace.PatchDiffView(cx, st, func() *protocol.CheckoutDiffFile { return file }, nil, height, &basediff.Ref{}, nil),
+			workspace.PatchDiffView(cx, st, func() *protocol.CheckoutDiffFile { return file }, nil, &basediff.Ref{}, nil),
 		}}
 	}, nsgotest.Size(700, 400), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), nsgotest.Storage(map[string]string{}), nsgotest.Secrets(map[string]string{}))
 	check := func(label, code core.Points) {
