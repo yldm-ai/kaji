@@ -1451,6 +1451,9 @@ func (s *AppState) askedClient() *client.Client {
 	return cl
 }
 
+// offline is the error of a request that cannot be sent for want of a connection, in the language of the user (UI goroutine).
+func (s *AppState) offline() error { return errors.New(locales.DaemonNotConnected(s.Scope)) }
+
 // HostClient is the connection to the host hostID, or nil while the app has none to it.
 func (s *AppState) HostClient(hostID string) *client.Client {
 	s.mu.Lock()

@@ -19,6 +19,7 @@ func (s *AppState) SkillProposal(sessionID, proposalID string) protocol.SkillPro
 func (s *AppState) ResolveSkillProposal(req protocol.SessionSkillProposalResolveRequest, done func(error)) {
 	cl := s.Client()
 	if cl == nil {
+		done(s.offline())
 		return
 	}
 	go func() {

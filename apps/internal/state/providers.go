@@ -554,10 +554,13 @@ func (s *AppState) upsertProvider(p protocol.ProviderSnapshotEntry) {
 	s.Providers.Set(append(list, p))
 }
 
-// RefreshProviderCatalog re-discovers one provider's models and modes; done runs on the UI thread.
+// RefreshProviderCatalog re-discovers one provider's models and modes; done runs on the UI thread, also without an answer.
 func (s *AppState) RefreshProviderCatalog(id string, done func(err error)) {
 	cl := s.Client()
 	if cl == nil {
+		if done != nil {
+			done(s.offline())
+		}
 		return
 	}
 	go func() {
@@ -565,10 +568,8 @@ func (s *AppState) RefreshProviderCatalog(id string, done func(err error)) {
 		defer cancel()
 		snap, err := cl.RefreshProvider(ctx, id)
 		s.Scope.Post(func() {
-			if s.Client() != cl {
-				return
-			}
-			if snap.Provider != "" {
+			// The connection may have been made anew meanwhile, or to another host. The caller waits either way.
+			if s.Client() == cl && snap.Provider != "" {
 				s.upsertProvider(snap)
 			}
 			if done != nil {
@@ -582,6 +583,7 @@ func (s *AppState) RefreshProviderCatalog(id string, done func(err error)) {
 func (s *AppState) LoadProviderDiagnostic(id string, done func(protocol.ProviderDiagnostic, error)) {
 	cl := s.Client()
 	if cl == nil {
+		done(protocol.ProviderDiagnostic{}, s.offline())
 		return
 	}
 	go func() {
@@ -596,6 +598,7 @@ func (s *AppState) LoadProviderDiagnostic(id string, done func(protocol.Provider
 func (s *AppState) CheckProviderUpdate(id string, done func(protocol.ProviderUpdateCheck, error)) {
 	cl := s.Client()
 	if cl == nil {
+		done(protocol.ProviderUpdateCheck{}, s.offline())
 		return
 	}
 	go func() {
@@ -610,6 +613,7 @@ func (s *AppState) CheckProviderUpdate(id string, done func(protocol.ProviderUpd
 func (s *AppState) UpdateProviderCLI(id string, done func(protocol.ProviderUpdateResult, error)) {
 	cl := s.Client()
 	if cl == nil {
+		done(protocol.ProviderUpdateResult{}, s.offline())
 		return
 	}
 	go func() {
@@ -651,7 +655,7 @@ type ProviderUpdates struct {
 
 // UpdateAllProviders updates every outdated agent of the active host in turn. working runs on the UI thread with the label of the one that begins, and done with the outcome.
 func (s *AppState) UpdateAllProviders(working func(label string), done func(ProviderUpdates)) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}
@@ -681,6 +685,7 @@ func (s *AppState) UpdateAllProviders(working func(label string), done func(Prov
 func (s *AppState) LoadACPCatalog(done func([]protocol.ACPCatalogEntry, error)) {
 	cl := s.Client()
 	if cl == nil {
+		done(nil, s.offline())
 		return
 	}
 	go func() {
@@ -723,6 +728,7 @@ func (s *AppState) AddProviderAccount(agent, name string, done func(provider str
 func (s *AppState) AddACPPreset(id string, done func(error)) {
 	cl := s.Client()
 	if cl == nil {
+		done(s.offline())
 		return
 	}
 	go func() {
