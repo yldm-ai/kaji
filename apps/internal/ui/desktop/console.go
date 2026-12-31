@@ -2,13 +2,17 @@ package desktop
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	deskscreens "github.com/yldm-ai/kaji/apps/internal/ui/desktop/screens"
 	desksidebar "github.com/yldm-ai/kaji/apps/internal/ui/desktop/sidebar"
 	deskworkspace "github.com/yldm-ai/kaji/apps/internal/ui/desktop/workspace"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/screens"
+	"github.com/yldm-ai/kaji/apps/internal/ui/shellkit"
+	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 )
 
 // Console mounts the ADE tools in Studio's desk. Kaji Desktop lays the same pages out as an editor does (standalone).
@@ -51,39 +55,65 @@ func Console(cx *core.Scope, app *state.AppState, details, message func() bool, 
 
 // pages is the page of each destination, apart from the office, which is Studio's own. sheet reports whether the files open over the workspace instead of beside it.
 func pages(cx *core.Scope, app *state.AppState, testID string, sheet, details, message func() bool) core.Node {
+	unreached := core.NewMemo(cx, app.Home.Unreached)
+	// listed is a page about what the computer has. Until the computer answers for the first time it says so, not that there is nothing.
+	listed := func(title func(*core.Scope) string, page func(*core.Scope) core.Node) func(*core.Scope) core.Node {
+		return func(cx *core.Scope) core.Node {
+			return core.Show{When: unreached.Get, Then: func(cx *core.Scope) core.Node { return unreachedPage(cx, app, title) }, Else: page}
+		}
+	}
 	return core.View{TestID: testID, Ref: &app.Shell.Parts.Page.View,
 		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			// Home stands in for the workspace view while no workspace is selected (state.AppState.HomeShown).
-			core.Show{When: app.HomeShown, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: app.HomeShown, Then: listed(locales.NavHome, func(cx *core.Scope) core.Node {
 				return deskscreens.HomeScreen(cx, app, details())
-			}},
+			})},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavWorkspace && app.SelectedWorkspaceID.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 				return deskworkspace.View{App: app, ExplorerSheet: sheet, Details: details, Message: message}
 			}},
-			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavFleet }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavFleet }, Then: listed(locales.NavFleet, func(cx *core.Scope) core.Node {
 				return screens.FleetScreen(cx, app)
-			}},
-			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavBotHub }, Then: func(cx *core.Scope) core.Node {
+			})},
+			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavBotHub }, Then: listed(locales.PhoneTeam, func(cx *core.Scope) core.Node {
 				return deskscreens.BotsScreen(cx, app)
-			}},
-			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavProjects }, Then: func(cx *core.Scope) core.Node {
+			})},
+			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavProjects }, Then: listed(locales.NavProjects, func(cx *core.Scope) core.Node {
 				return screens.ProjectsScreen(cx, app, details())
-			}},
+			})},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavPulls }, Then: func(cx *core.Scope) core.Node {
 				return deskscreens.PullRequestsScreen(cx, app)
 			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavTasks }, Then: func(cx *core.Scope) core.Node {
 				return deskscreens.TaskBoardScreen(cx, app)
 			}},
-			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavAutomations }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavAutomations }, Then: listed(locales.NavAutomations, func(cx *core.Scope) core.Node {
 				return screens.AutomationsScreen(cx, app)
-			}},
+			})},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavSettings }, Then: func(cx *core.Scope) core.Node {
 				return screens.SettingsScreen(cx, app, !details())
 			}},
 		},
 	}
+}
+
+// unreachedPage stands in for a page whose lists nobody could read yet.
+func unreachedPage(cx *core.Scope, app *state.AppState, title func(*core.Scope) string) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{TestID: "page-unreached", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
+		screens.ScreenHeader(cx, app, lucide.Unplug, func() string { return title(cx) }, nil),
+		core.View{Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 10, Padding: core.All(24)}, Children: []core.Node{
+			theme.Icon(lucide.Unplug, 22, colors.Faint),
+			core.Text{ContentFunc: func() string { return locales.PullsNotConnected(cx) }, Style: core.Style{FontSize: 13.5, FontWeight: ui.Medium, TextAlign: core.TextAlignCenter}, StyleFunc: theme.Colored(colors.Muted)},
+			motion.Action{TestID: "page-unreached-remedy", Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
+				TextFunc: func() string { label, _ := shellkit.ConnRemedy(cx, app); return label },
+				OnPress: func() {
+					var run func()
+					cx.Untrack(func() { _, run = shellkit.ConnRemedy(cx, app) })
+					run()
+				}},
+		}},
+	}}
 }
 
 // Destination shows a full workspace or settings page reached from a focused client.

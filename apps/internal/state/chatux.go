@@ -637,8 +637,8 @@ func (s *AppState) preparePrompt(text string, restoreText bool, how sendMode, re
 			}
 			return e
 		}
-		// The outbox also takes what became ready while another host shows.
-		if s.Client() == nil || s.ActiveHostID.GetUntracked() != host {
+		// The outbox also takes what became ready while another host shows, and what is sent while the connection is down: there the message shows as waiting, and stays if the app quits before the host is back.
+		if !s.hostAnswers(host) {
 			if sessionID == "" && wsID == "" {
 				s.NotifyError(locales.DaemonNotConnected(s.Scope))
 				return
@@ -718,6 +718,12 @@ func (s *AppState) preparePrompt(text string, restoreText bool, how sendMode, re
 			s.sendSessionMessage(sessionID, text, attachments, messageID, fail)
 		}()
 	}
+}
+
+// hostAnswers reports whether host is the one on screen and its connection is up now. Client alone keeps a dropped connection until another takes its place.
+func (s *AppState) hostAnswers(host string) bool {
+	cl := s.Client()
+	return cl != nil && cl.Connected() && s.ActiveHostID.GetUntracked() == host
 }
 
 // sendSessionMessage sends text with attachments to sessionID, which queues it while it runs; fail gets the error of a send that did not arrive. It runs off the UI thread.

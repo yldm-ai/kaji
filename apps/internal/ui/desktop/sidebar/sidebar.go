@@ -546,12 +546,18 @@ func homeRow(cx *core.Scope, app *state.AppState, onDismiss func()) core.Node {
 // emptyList is the list before any workspace exists: start a task, or try the demo.
 func emptyList(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
+	nothing := func() string {
+		if app.Home.Unreached() {
+			return locales.PullsNotConnected(cx)
+		}
+		return locales.SidebarNoWorkspaces(cx)
+	}
 	if app.Workbench() {
 		return core.View{Style: core.Style{Padding: core.Symmetric(12, 8), Gap: 6}, Children: []core.Node{
 			core.Show{When: func() bool { return app.SidebarFilter.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 				return core.Text{TestID: "sidebar-no-results", ContentFunc: func() string { return locales.ContentSearchNoResults(cx) }, Style: core.Style{FontSize: 13}, StyleFunc: theme.Colored(colors.Muted)}
 			}, Else: func(cx *core.Scope) core.Node {
-				return theme.Textf(func() string { return locales.SidebarNoWorkspaces(cx) }, 13, ui.Regular, colors.Muted)
+				return theme.Textf(nothing, 13, ui.Regular, colors.Muted)
 			}},
 		}}
 	}
@@ -570,30 +576,34 @@ func emptyList(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		},
 		Children: []core.Node{
-			theme.Textf(func() string { return locales.SidebarNoWorkspaces(cx) }, 13, ui.Medium, colors.Text),
-			theme.Textf(func() string { return locales.SidebarNoWorkspacesDesc(cx) }, 12, ui.Regular, colors.Muted),
-			core.View{
-				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Margin: core.Edges{Top: 4}},
-				Children: []core.Node{
-					motion.Action{
-						TestID:   "sidebar-empty-new",
-						TextFunc: func() string { return locales.NewWorkspace(cx) },
-						Variant:  ui.ButtonSecondary,
-						Size:     ui.SizeSmall,
-						OnPress:  func() { app.Home.Show(true) },
+			theme.Textf(nothing, 13, ui.Medium, colors.Text),
+			core.Show{When: func() bool { return !app.Home.Unreached() }, Then: func(cx *core.Scope) core.Node {
+				return core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
+					theme.Textf(func() string { return locales.SidebarNoWorkspacesDesc(cx) }, 12, ui.Regular, colors.Muted),
+					core.View{
+						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Margin: core.Edges{Top: 4}},
+						Children: []core.Node{
+							motion.Action{
+								TestID:   "sidebar-empty-new",
+								TextFunc: func() string { return locales.NewWorkspace(cx) },
+								Variant:  ui.ButtonSecondary,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { app.Home.Show(true) },
+							},
+							motion.Action{
+								TestID:   "sidebar-empty-demo",
+								TextFunc: func() string { return locales.WelcomeStartDemo(cx) },
+								Variant:  ui.ButtonOutline,
+								Size:     ui.SizeSmall,
+								// The longest label ends in an ellipsis where larger texts leave the card too narrow for it.
+								Style:     core.Style{MaxWidth: core.Pct(100)},
+								TextStyle: core.Style{NumberOfLines: 1, TextOverflow: core.EllipsizeTail, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+								OnPress:   func() { app.CreateDemoWorkspace() },
+							},
+						},
 					},
-					motion.Action{
-						TestID:   "sidebar-empty-demo",
-						TextFunc: func() string { return locales.WelcomeStartDemo(cx) },
-						Variant:  ui.ButtonOutline,
-						Size:     ui.SizeSmall,
-						// The longest label ends in an ellipsis where larger texts leave the card too narrow for it.
-						Style:     core.Style{MaxWidth: core.Pct(100)},
-						TextStyle: core.Style{NumberOfLines: 1, TextOverflow: core.EllipsizeTail, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-						OnPress:   func() { app.CreateDemoWorkspace() },
-					},
-				},
-			},
+				}}
+			}},
 		},
 	}
 }
