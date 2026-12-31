@@ -98,6 +98,16 @@ func TestLargeChangeBuildsOnlyTheFilesOnScreen(t *testing.T) {
 	if mounted(far + 1) {
 		t.Fatal("a hidden test file is still in the stack")
 	}
+	app.Press("id:diff-path-picker")
+	app.Type("label:Search", "area_12/file_120")
+	if app.Exists("id:diff-path-" + files[1201].Path) {
+		t.Fatal("a hidden test file appeared in search")
+	}
+	app.Press("id:diff-path-" + files[1202].Path)
+	app.Settle()
+	if st.SelectedDiffPath.GetUntracked() != files[1202].Path || !mounted(1202) || built() > 100 {
+		t.Fatal("search did not reveal the selected file in the windowed stack")
+	}
 	if out := logBuf.String(); strings.Contains(out, "diff-file-stack") && strings.Contains(out, "while reusing") {
 		t.Fatalf("unexpected reuse-churn warning in diff-file-stack: %q", out)
 	}

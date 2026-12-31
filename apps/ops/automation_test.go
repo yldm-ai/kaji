@@ -120,3 +120,44 @@ func TestAutomationKeepsChosenWorkspace(t *testing.T) {
 		t.Fatalf("workflow changed its destination: %+v, %v", list, err)
 	}
 }
+
+func TestAutomationRestoresSteps(t *testing.T) {
+	const wait = 10 * time.Second
+	a := focused.Start(t, shell.Client, "automation", false)
+	a.WaitFor("id:step-1-text", wait)
+	a.Type("id:automation-name", "Build checks")
+	a.Type("id:step-1-text", "Inspect")
+	a.Press("id:automation-gate")
+	a.Type("id:step-2-text", "Approve?")
+	a.Press("id:step-1-duplicate")
+	if a.Find("id:step-3-text").Text != "Inspect" || !a.Exists("id:step-3-bot") {
+		t.Fatal("duplicating a bot step lost its target or prompt")
+	}
+	a.Type("id:step-3-text", " again")
+	a.Press("id:step-2-duplicate")
+	if a.Find("id:step-4-text").Text != "Approve?" || a.Exists("id:step-4-bot") {
+		t.Fatal("duplicating an approval changed the step kind")
+	}
+	a.Press("id:step-4-remove")
+	a.Press("id:step-3-remove")
+	a.Type("id:step-1-text", " files")
+	a.Press("id:automation-undo-remove")
+	if a.Find("id:step-1-text").Text != "Inspect files" || a.Find("id:step-3-text").Text != "Inspect again" {
+		t.Fatal("undo restored an older draft over an edit")
+	}
+	a.Press("id:automation-undo-remove")
+	if a.Enabled("id:automation-undo-remove") {
+		t.Fatal("undo remained available with no steps left to restore")
+	}
+	a.WaitUntil(wait, func() bool { return a.Enabled("id:automation-save") })
+	a.Press("id:automation-save")
+	a.WaitFor("id:automations-surface", wait)
+	list, err := a.Client.ListWorkflows(t.Context())
+	if err != nil || len(list) != 1 || len(list[0].Steps) != 4 {
+		t.Fatalf("saved workflows = %d, error = %v", len(list), err)
+	}
+	s := list[0].Steps
+	if s[0].Prompt != "Inspect files" || s[1].Prompt != "Inspect again" || s[2].Prompt != "Approve?\n\n{{steps.step_2.output}}" || s[3].Prompt != "Approve?\n\n{{steps.step_3.output}}" {
+		t.Fatalf("wrong order or references after restore: %+v", s)
+	}
+}

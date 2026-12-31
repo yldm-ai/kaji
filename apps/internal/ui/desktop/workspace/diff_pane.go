@@ -34,7 +34,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	focusNote := false
 	// selectedLines are the lines last selected on a file's numbers, which the 'c' key writes a note on.
 	selectedLines := core.NewSignal[*workspace.DiffNoteDraft](cx, nil)
-	revealNoteFile := core.NewSignal(cx, "")
+	revealFile := core.NewSignal(cx, "")
 	// The pane stays mounted across workspaces, so a line selection made in one checkout must not write a note into the next.
 	cx.Effect(func() {
 		app.CheckoutID()
@@ -106,7 +106,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			selectedLines.Set(&workspace.DiffNoteDraft{Path: path, Side: workspace.NoteSide(lines.Side), Start: lines.Start, End: lines.End})
 		},
-		Reveal: revealNoteFile,
+		Reveal: revealFile,
 	}
 	// addNoteHere opens the note composer on the selected lines, else on the first line of the selected file (Orca's 'c' on the focused line).
 	addNoteHere := func() {
@@ -211,6 +211,12 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 							diffScopeSelect(cx, app, refreshDiff),
 							diffOrderSelect(cx, app),
 							diffApplyOrderButton(cx, app, app.DiffFiles.Get, stackHooks),
+							core.Show{When: func() bool { return len(visibleFiles.Get()) > 1 }, Then: func(cx *core.Scope) core.Node {
+								return diffPathPicker(cx, visibleFiles.Get, func(path string) {
+									selectedLines.Set(nil)
+									revealFile.Set(path)
+								})
+							}},
 						},
 					},
 					core.View{
@@ -397,7 +403,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 							}
 							return under
 						},
-						Children: []core.Node{reviewCommentColumn(cx, app, comments, revealNoteFile.Set)},
+						Children: []core.Node{reviewCommentColumn(cx, app, comments, revealFile.Set)},
 					},
 				},
 			},
@@ -407,6 +413,40 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 					a.Run(app)
 				}
 			}),
+		},
+	}
+}
+
+// Searching changes only the jump target. The stack, its order and the scope of Git actions stay intact.
+func diffPathPicker(cx *core.Scope, files func() []protocol.CheckoutDiffFile, reveal func(string)) core.Node {
+	paths := core.NewMemoFunc(cx, func() []string {
+		list := files()
+		paths := make([]string, 0, len(list))
+		for _, f := range list {
+			paths = append(paths, f.Path)
+		}
+		// The stack keeps the staged and unstaged entries for a path together.
+		return slices.Compact(paths)
+	}, slices.Equal[[]string])
+	// Select reads its options once per row. Build them only when the ordered paths change.
+	options := core.NewMemoFunc(cx, func() []ui.Option[string] {
+		out := make([]ui.Option[string], 0, len(paths.Get()))
+		for _, path := range paths.Get() {
+			out = append(out, ui.Option[string]{TestID: "diff-path-" + path, Value: path, Label: path})
+		}
+		return out
+	}, nil)
+	picker := &core.Ref{}
+	return motion.Select[string]{
+		TestID: "diff-path-picker", Ref: picker, Searchable: true,
+		Style:           core.Style{Width: core.Pt(178), Height: core.Pt(28), FontSize: 12},
+		PlaceholderFunc: func() string { return locales.ShellSearchFiles(cx) },
+		LabelFunc:       func() string { return locales.DiffChangedFiles(cx) },
+		OptionsFunc:     options.Get,
+		OnChange: func(path string) {
+			reveal(path)
+			// The closed select handles letters for typeahead. Give c, j and k back to Review after the popup returns focus.
+			cx.Post(picker.Blur)
 		},
 	}
 }
