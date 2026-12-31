@@ -796,7 +796,7 @@ func (s *Store) ProjectTeam(projectID string) (protocol.BotGroup, error) {
 		return protocol.BotGroup{}, nil
 	}
 	var raw []byte
-	err := s.roDB().QueryRow("SELECT data FROM bot_groups WHERE json_extract(data, '$.projectId') = ?", projectID).Scan(&raw)
+	err := s.roDB().QueryRow("SELECT data FROM bot_groups WHERE CASE WHEN json_valid(data) THEN json_extract(data, '$.projectId') = ? END", projectID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.BotGroup{}, nil
 	}
@@ -817,7 +817,7 @@ func (s *Store) saveBotGroupLocked(g protocol.BotGroup) (protocol.BotGroup, erro
 	// Serialize competing assignments with the group write, including two simultaneous creates.
 	if id := g.ProjectKey(); id != "" {
 		var taken bool
-		if err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM bot_groups WHERE id <> ? AND json_extract(data, '$.projectId') = ?)", g.ID, id).Scan(&taken); err != nil {
+		if err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM bot_groups WHERE id <> ? AND CASE WHEN json_valid(data) THEN json_extract(data, '$.projectId') = ? END)", g.ID, id).Scan(&taken); err != nil {
 			return g, err
 		}
 		if taken {

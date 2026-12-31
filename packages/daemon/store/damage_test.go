@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -328,5 +329,85 @@ func TestDamagedRecordsDoNotKeepTheOthersFromStopping(t *testing.T) {
 		if err := st.db.QueryRow(`SELECT data FROM ` + table + ` WHERE id = 'bad'`).Scan(&raw); err != nil || raw != broken {
 			t.Errorf("the damaged row in %s became %q, %v", table, raw, err)
 		}
+	}
+}
+
+// One damaged record neither hides the failed runs in the inbox, nor keeps projects from their teams.
+func TestDamagedRunAndGroupLeaveTheOthers(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.SaveWorkflow(protocol.WorkflowSpec{ID: "flow", Name: "flow"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"bad", "good"} {
+		if err := st.SaveWorkflowRun(protocol.WorkflowRun{ID: id, WorkflowID: "flow", Unseen: true}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.SaveBotGroup(protocol.BotGroup{ID: id, Name: id, MemberBotIDs: []string{"bot"}, ProjectID: new("project-" + id)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, table := range []string{"workflow_runs", "bot_groups"} {
+		if _, err := st.db.Exec(`UPDATE ` + table + ` SET data = '{"id":"bad","na' WHERE id = 'bad'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, workflow := range []string{"", "flow"} {
+		if runs, err := st.ListUnseenWorkflowRuns(workflow); err != nil || len(runs) != 1 || runs[0].ID != "good" {
+			t.Errorf("unseen runs of %q = %+v, %v", workflow, runs, err)
+		}
+	}
+	if team, err := st.ProjectTeam("project-good"); err != nil || team.ID != "good" {
+		t.Errorf("team = %+v, %v", team, err)
+	}
+	if _, err := st.SaveBotGroup(protocol.BotGroup{ID: "new", Name: "new", MemberBotIDs: []string{"bot"}, ProjectID: new("project-new")}); err != nil {
+		t.Errorf("make another team: %v", err)
+	}
+}
+
+// The other devices and invitations stay listed, and the damaged ones can be removed.
+func TestDamagedDeviceLeavesTheOthersListed(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	now := time.Now()
+	for i, id := range []string{"good", "bad"} {
+		if err := st.CreateInvitation(protocol.PairingInvitation{ID: "phone-" + id, ExpiresAt: now.Add(time.Hour)}, "token-"+id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.RedeemInvitation("token-"+id, protocol.AccessPrincipal{ID: id, Name: id, CreatedAt: now.Add(time.Duration(i) * time.Second)}, "secret-"+id, now); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.CreateInvitation(protocol.PairingInvitation{ID: id, ExpiresAt: now.Add(time.Hour)}, "open-"+id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, table := range []string{"access_principals", "access_invitations"} {
+		if _, err := st.db.Exec(`UPDATE ` + table + ` SET data = '{"id":"bad","na' WHERE id = 'bad'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st.cache.clearAll()
+	for range 2 {
+		if list, err := st.ListPrincipals(); err != nil || len(list) != 1 || list[0].ID != "good" {
+			t.Errorf("devices = %+v, %v", list, err)
+		}
+	}
+	if list, err := st.FleetDevices(); err != nil || len(list) != 1 || list[0].ID != "good" {
+		t.Errorf("devices of the fleet = %+v, %v", list, err)
+	}
+	if list, err := st.ListInvitations(now); err != nil || len(list) != 1 || list[0].ID != "good" {
+		t.Errorf("invitations = %+v, %v", list, err)
+	}
+	if ok, err := st.RevokePrincipal("bad"); err != nil || !ok {
+		t.Errorf("remove the damaged device: %v, %v", ok, err)
+	}
+	if ids := idsIn(t, st, "access_principals"); !slices.Equal(ids, []string{"good"}) {
+		t.Errorf("devices left: %v", ids)
 	}
 }

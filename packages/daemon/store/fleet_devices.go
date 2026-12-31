@@ -26,7 +26,7 @@ func (s *Store) FleetDevices() ([]protocol.FleetDevice, error) {
 		SELECT p.id, p.data, c.token_hash, coalesce(a.changed_at, 0), 0 FROM access_principals p
 			JOIN access_credentials c ON c.principal_id = p.id
 			LEFT JOIN access_changes a ON a.principal_id = p.id
-			WHERE coalesce(json_extract(p.data, '$.kind'), '') = ''
+			WHERE CASE WHEN json_valid(p.data) THEN coalesce(json_extract(p.data, '$.kind'), '') = '' ELSE 1 END
 		UNION ALL SELECT principal_id, '', '', changed_at, 1 FROM access_changes WHERE revoked
 		ORDER BY 1`)
 	if err != nil {
@@ -43,7 +43,8 @@ func (s *Store) FleetDevices() ([]protocol.FleetDevice, error) {
 		if !d.Revoked {
 			var p protocol.AccessPrincipal
 			if err := unmarshalStoreJSON(raw, &p); err != nil {
-				return nil, err
+				s.tellUnreadable("access_principals", d.ID, err)
+				continue
 			}
 			d.Name, d.Permissions, d.ClientType, d.CreatedAt, d.ExpiresAt = p.Name, p.Permissions, p.ClientType, p.CreatedAt, p.ExpiresAt
 		}

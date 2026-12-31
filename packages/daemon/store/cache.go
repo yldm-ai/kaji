@@ -3971,7 +3971,7 @@ func (s *Store) prepareHotStmts() error {
 	prep(r, &ps.listReviewNotes, `SELECT data FROM review_notes WHERE workspace_id = ? ORDER BY created_at ASC, rowid ASC`)
 	prep(r, &ps.getLaunchConfig, `SELECT data FROM session_launch_configs WHERE session_id = ?`)
 	prep(r, &ps.getPrincipal, `SELECT data FROM access_principals WHERE id = ?`)
-	prep(r, &ps.listPrincipals, `SELECT data FROM access_principals ORDER BY created_at ASC`)
+	prep(r, &ps.listPrincipals, `SELECT id, data FROM access_principals ORDER BY created_at ASC`)
 	prep(r, &ps.listLabels, `SELECT id, name, color, seq FROM workspace_labels ORDER BY name ASC`)
 	prep(r, &ps.listProfiles, `SELECT id, data FROM session_profiles ORDER BY updated_at DESC`)
 	prep(r, &ps.getPluginSettings, `SELECT data FROM plugin_settings WHERE plugin_id = ?`)
