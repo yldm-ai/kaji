@@ -324,8 +324,8 @@ func (c *controlCenter) promote() error {
 	return c.d.conn.fleet.Promote()
 }
 
-// tick takes up a changed role, reports what has lasted too long, and sends the digest when it is due and says something. The first one goes out a whole interval after the center started or got its webhook.
-func (c *controlCenter) tick(now time.Time) {
+// takeUpRole follows the hosts, or no longer follows them, when the role or the setting changed since they were last followed.
+func (c *controlCenter) takeUpRole() protocol.ControlCenterConfig {
 	cfg := c.takeUpSetting()
 	c.mu.Lock()
 	changed := c.on() != c.enabled
@@ -333,6 +333,12 @@ func (c *controlCenter) tick(now time.Time) {
 	if changed {
 		c.hostsChanged()
 	}
+	return cfg
+}
+
+// tick takes up a changed role, reports what has lasted too long, and sends the digest when it is due and says something. The first one goes out a whole interval after the center started or got its webhook.
+func (c *controlCenter) tick(now time.Time) {
+	cfg := c.takeUpRole()
 	// The config was validated when it was read.
 	interval, _ := cfg.Digest()
 	c.mu.Lock()
@@ -1542,6 +1548,10 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 			return d.errNotControl()
 		}
 		return nil
+	}
+	if sm.Type != protocol.MsgControlWatchReq && sm.Type != protocol.MsgControlHostReq {
+		// Between two ticks the center would answer for a fleet that it does not follow yet, and call every other host offline.
+		d.control.takeUpRole()
 	}
 	// These are about all hosts.
 	if resp := map[string]string{

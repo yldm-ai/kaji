@@ -401,7 +401,7 @@ func needsFleetMerge(known map[string]protocol.FleetMember, want protocol.FleetM
 	if !exists {
 		return true
 	}
-	return (want.Name != "" && cur.Name == "") || want.JoinedAt > cur.JoinedAt || want.RemovedAt > cur.RemovedAt || want.ControlAt > cur.ControlAt || want.EntryAt > cur.EntryAt
+	return (want.Name != "" && want.Name != cur.Name) || want.JoinedAt > cur.JoinedAt || want.RemovedAt > cur.RemovedAt || want.ControlAt > cur.ControlAt || want.EntryAt > cur.EntryAt
 }
 
 func applyFleetMergeLocal(known map[string]protocol.FleetMember, want protocol.FleetMember) {
@@ -410,7 +410,7 @@ func applyFleetMergeLocal(known map[string]protocol.FleetMember, want protocol.F
 		known[want.ServerID] = want
 		return
 	}
-	if cur.Name == "" && want.Name != "" {
+	if want.Name != "" {
 		cur.Name = want.Name
 	}
 	if want.JoinedAt > cur.JoinedAt {
@@ -617,8 +617,10 @@ func (f *Fleet) applyLocked(in protocol.FleetSync, before map[string]protocol.Fl
 			want.EntryAddresses, want.EntryKey, want.EntryAt = m.EntryAddresses, m.EntryKey, m.EntryAt
 		}
 		if m.ServerID == f.cfg.ServerID {
-			// This computer then introduces itself with the name its user gave it on the other one.
-			want.Name = fleetName(m.Name)
+			// This computer then introduces itself with the name its user gave it on the other one. The first name stays, so that the others do not take turns, until the control computer gives it another.
+			if want.Name = fleetName(m.Name); known[m.ServerID].Name != "" && in.ServerID != f.control {
+				want.Name = ""
+			}
 		}
 		if !needsFleetMerge(known, want) {
 			return false, nil
@@ -823,6 +825,10 @@ func fleetAddresses(in []string) []string {
 
 func fleetName(name string) string {
 	name = strings.TrimSpace(name)
+	if strings.Contains(name, "://") {
+		// A host that nobody named is listed by its address, which is no name for it elsewhere.
+		return ""
+	}
 	if len(name) <= fleetMaxName {
 		return name
 	}

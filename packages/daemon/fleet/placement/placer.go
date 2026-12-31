@@ -228,6 +228,10 @@ func reasonFor(h Host, r *reading, now time.Time, rules protocol.HostRules) stri
 	case r == nil || r.at.IsZero() || now.Sub(r.at) > maxAge:
 		return protocol.PlacementNoAnswer
 	}
+	if protocol.PlacementClosed(r.load.Reason) {
+		// Work that tolerates its taints does not get in either.
+		return r.load.Reason
+	}
 	reason := cmp.Or(mismatch(r, rules), r.load.Reason)
 	if reason == "" && !r.load.HasRoom() {
 		// A daemon that predates this reason accepts work without a free slot.

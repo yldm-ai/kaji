@@ -789,3 +789,18 @@ func TestABusyHostDoesNotAnswer(t *testing.T) {
 		t.Errorf("away: %q", got)
 	}
 }
+
+// Taking the taint of a host that is closed to work away would not help, so what closes it is what it says.
+func TestAClosedHostSaysSoBeforeItsTaint(t *testing.T) {
+	now := time.Now()
+	for _, closed := range []string{protocol.PlacementOff, protocol.PlacementControlOnly} {
+		r := &reading{at: now, load: protocol.HostLoad{Reason: closed, Caps: protocol.PlacementConfig{Taints: []string{"ci"}}}}
+		if got := reasonFor(Host{Online: true}, r, now, anyWork); got != closed {
+			t.Errorf("a host with a taint that is closed as %q says %q", closed, got)
+		}
+	}
+	full := &reading{at: now, load: protocol.HostLoad{Reason: protocol.PlacementNoSlot, Caps: protocol.PlacementConfig{Taints: []string{"ci"}}}}
+	if got := reasonFor(Host{Online: true}, full, now, anyWork); got == protocol.PlacementNoSlot || got == "" {
+		t.Errorf("a full host with a taint says %q", got)
+	}
+}

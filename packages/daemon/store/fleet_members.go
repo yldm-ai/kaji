@@ -100,7 +100,7 @@ func (s *Store) loadFleetMembers(gen uint64) (map[string]protocol.FleetMember, e
 	return out, nil
 }
 
-// MergeFleetMember takes over the times and the name of m where they are news. The first name stays.
+// MergeFleetMember takes over the times of m where they are news, and its name if it has one.
 func (s *Store) MergeFleetMember(m protocol.FleetMember) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -111,7 +111,7 @@ func (s *Store) MergeFleetMember(m protocol.FleetMember) error {
 		_, err = s.db.Exec(`
 		INSERT INTO fleet_members(server_id, name, joined_at, removed_at, control_at, entry_addresses, entry_key, entry_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(server_id) DO UPDATE SET
-			name = CASE WHEN name = '' THEN excluded.name ELSE name END,
+			name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE name END,
 			joined_at = max(joined_at, excluded.joined_at),
 			removed_at = max(removed_at, excluded.removed_at),
 			control_at = max(control_at, excluded.control_at),

@@ -337,3 +337,33 @@ func TestControlWebhookMissing(t *testing.T) {
 		t.Errorf("sending without a webhook: %v", err)
 	}
 }
+
+// Whoever turns the control center on and looks at it does not see a fleet that is away, which it was until the next tick.
+func TestTheControlCenterFollowsTheFleetAtOnce(t *testing.T) {
+	d, host := startMockDaemon(t, t.TempDir(), "127.0.0.1:0"), startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	cl := dialTestClient(t, t.Context(), client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	h, err := cl.AddHubHost(t.Context(), protocol.ConnectedHost{Name: "alpha", URL: host.WSURL()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 15*time.Second, "the link", func() bool { return slices.Contains(d.conn.links.Online(), h.ID) })
+	for range 3 {
+		if _, err := d.cfgMgr.SetConfigValue("control_center.enabled", true); err != nil {
+			t.Fatal(err)
+		}
+		st, err := cl.ControlStatus(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(st.Hosts, func(h protocol.ControlHost) bool { return h.Name == "alpha" && h.Online }) {
+			t.Fatalf("right after it was turned on, the control center knows the hosts %+v", st.Hosts)
+		}
+		if _, err := d.cfgMgr.SetConfigValue("control_center.enabled", false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cl.ControlStatus(t.Context()); err == nil {
+			t.Fatal("a control center that is off answers")
+		}
+		d.control.tick(time.Now())
+	}
+}

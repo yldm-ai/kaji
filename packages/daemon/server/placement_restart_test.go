@@ -276,3 +276,40 @@ func TestPlacementClonesOnceForOneTask(t *testing.T) {
 		t.Errorf("the project was cloned to a second host too: %+v", list)
 	}
 }
+
+// The load differs at every look, so work that waits said the same again every two seconds.
+func TestWaitingWorkDoesNotRepeatItself(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	here, there, _ := newPlacedHosts(t, ctx, 8)
+	here.cpu.Store(95)
+	there.cpu.Store(5)
+	here.conn.placer.Refresh(ctx)
+	var log placementLog
+	caller := dialTestClient(t, ctx, client.Options{URL: here.WSURL(), ClientType: protocol.ClientCLI}, log.handlers())
+	req := here.request("Hello")
+	// Without a worktree of its own the work stays in this checkout.
+	req.CreateWorktree, req.Subscribe = false, true
+	waiting, stop := context.WithCancel(ctx)
+	defer stop()
+	go func() { _, _ = caller.CreateWorkspace(waiting, req) }()
+	for i := range 5 {
+		here.cpu.Store(int64(90 + i))
+		here.conn.placer.Refresh(ctx)
+		time.Sleep(placementRetry)
+	}
+	log.mu.Lock()
+	defer log.mu.Unlock()
+	var waits []string
+	for _, said := range log.said {
+		if strings.HasPrefix(said, "Queued for up to") {
+			waits = append(waits, said)
+		}
+	}
+	if len(waits) != 1 {
+		t.Fatalf("it says %d times that it waits:\n%s", len(waits), strings.Join(waits, "\n"))
+	}
+	if !strings.Contains(waits[0], "Build Server: not asked, as this work can only start on ") {
+		t.Errorf("of a host that has room it says %q", waits[0])
+	}
+}

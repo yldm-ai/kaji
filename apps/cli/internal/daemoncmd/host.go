@@ -3,10 +3,12 @@
 package daemoncmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -119,8 +121,9 @@ func NewHostCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			saved = settledHost(ctx, cl, saved)
 			saved.AuthToken, saved.URL = "", anytls.Redact(saved.URL)
-			cmdutil.PrintOutput(saved, func() { fmt.Printf("Added host %s (%s)\n", saved.ID, saved.Name) })
+			cmdutil.PrintOutput(saved, func() { printSavedHost("Added", saved) })
 			return nil
 		},
 	}
@@ -157,8 +160,8 @@ func NewHostCmd() *cobra.Command {
 	}
 
 	rmCmd := &cobra.Command{
-		Use:   "rm <host-id>",
-		Short: "Remove a registered host, here and on every host that shares its list with this one",
+		Use:   "rm <host>",
+		Short: "Remove a registered host, named by its ID, its serverId or its label, here and on every host that shares its list with this one",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -168,16 +171,67 @@ func NewHostCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			if err := cl.RemoveHubHost(ctx, args[0]); err != nil {
+			host, err := findSavedHost(ctx, cl, args[0])
+			if err != nil {
 				return err
 			}
-			cmdutil.PrintDone("removed", args[0], "Removed host "+args[0])
+			if err := cl.RemoveHubHost(ctx, host.ID); err != nil {
+				return err
+			}
+			cmdutil.PrintDone("removed", host.ID, fmt.Sprintf("Removed host %s (%s)", host.ID, host.Name))
 			return nil
 		},
 	}
 
 	cmd.AddCommand(newHostCredentialsCmd(), lsCmd, addCmd, probeCmd, rmCmd, newHostUpdateCmd(), newHostInstallCmd(), newHostWaitingCmd())
 	return cmd
+}
+
+// findSavedHost returns the registered host that ref names by its ID, its serverId or its label.
+func findSavedHost(ctx context.Context, cl *client.Client, ref string) (protocol.ConnectedHost, error) {
+	hosts, err := cl.ListHubHosts(ctx)
+	if err != nil {
+		return protocol.ConnectedHost{}, err
+	}
+	h, err := protocol.FindConnectedHost(hosts, ref)
+	if errors.Is(err, protocol.ErrHostNotFound) {
+		return h, fmt.Errorf("%w; kaji host ls shows their IDs and labels", err)
+	}
+	return h, err
+}
+
+// hostSettle is how long a command that saved a host waits to hear whether it answers.
+const hostSettle = 5 * time.Second
+
+// settledHost returns saved as its link sees it once that is connected or has failed, so that a mistyped address is noticed right away.
+func settledHost(ctx context.Context, cl *client.Client, saved protocol.ConnectedHost) protocol.ConnectedHost {
+	ctx, cancel := context.WithTimeout(ctx, hostSettle)
+	defer cancel()
+	for !saved.Disabled && (saved.Status == "" || saved.Status == "unknown" || saved.Status == "connecting") {
+		select {
+		case <-ctx.Done():
+			return saved
+		case <-time.After(100 * time.Millisecond):
+		}
+		hosts, err := cl.ListHubHosts(ctx)
+		i := slices.IndexFunc(hosts, func(h protocol.ConnectedHost) bool { return h.ID == saved.ID })
+		if err != nil || i < 0 {
+			return saved
+		}
+		saved = hosts[i]
+	}
+	return saved
+}
+
+func printSavedHost(what string, h protocol.ConnectedHost) {
+	state := cmp.Or(h.Status, "unknown")
+	if h.Disabled {
+		state = "disabled"
+	}
+	fmt.Printf("%s host %s (%s): %s\n", what, h.ID, h.Name, state)
+	if h.Error != "" {
+		fmt.Printf("  %s\n", h.Error)
+	}
 }
 
 // hideHostPasswords takes the stored passwords, of the host and of an AnyTLS server on the way to it, out of hosts that are printed. The daemon has to send them, because the desktop app signs in to a host with them.

@@ -959,6 +959,10 @@ func (d *Daemon) handleConnectedHostsRPC(ctx context.Context, client *wsClient, 
 		saved, err := d.hub.UpdateHost(req)
 		if err == nil {
 			d.conn.links.Sync()
+			if req.Name != nil {
+				// The others show it by its new name, and it goes by it.
+				d.conn.fleet.Wake()
+			}
 			if list := d.conn.links.Overlay([]protocol.ConnectedHost{saved}); len(list) == 1 {
 				saved = list[0]
 			}

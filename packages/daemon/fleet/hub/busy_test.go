@@ -465,3 +465,31 @@ func TestDialAddress(t *testing.T) {
 		}
 	}
 }
+
+// The list of hosts shows why one is away to people who do not know the libraries the link is made of.
+func TestAnAwayHostSaysWhyInPlainWords(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+	_, refused := net.Dial("tcp", addr)
+	if refused == nil {
+		t.Fatal("something listens at the closed port")
+	}
+	dial := func(cause error) error {
+		return fmt.Errorf("failed to WebSocket dial: %w", &net.OpError{Op: "dial", Net: "tcp", Addr: &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 6767}, Err: cause})
+	}
+	for want, err := range map[string]error{
+		"it ended the connection: the daemon shuts down":          fmt.Errorf("connection lost: failed to get reader: %w", websocket.CloseError{Code: websocket.StatusGoingAway, Reason: "the daemon shuts down"}),
+		"no daemon listens at " + addr + " (connection refused)":  fmt.Errorf("failed to WebSocket dial: %w", refused),
+		"nothing answers at 192.0.2.1:6767":                       dial(timeoutNetErr{timeout: true}),
+		"the name studio.example is unknown":                      dial(&net.DNSError{Err: "no such host", Name: "studio.example", IsNotFound: true}),
+		"pairing invitation is invalid, expired, or already used": errors.New("pairing invitation is invalid, expired, or already used"),
+	} {
+		if got := offlineReason(err); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}

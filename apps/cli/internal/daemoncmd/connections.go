@@ -50,14 +50,14 @@ func newHostUpdateCmd() *cobra.Command {
 	var name, url, token string
 	var disable, enable, replace bool
 	cmd := &cobra.Command{
-		Use:   "update <host-id>",
-		Short: "Change a connected host (label, connection, enabled state, identity)",
+		Use:   "update <host>",
+		Short: "Change a connected host (label, connection, enabled state, identity), named by its ID, its serverId or its label",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if disable && enable {
 				return errors.New("use either --disable or --enable")
 			}
-			req := protocol.UpdateConnectedHostRequest{ID: args[0], ReplaceIdentity: replace}
+			req := protocol.UpdateConnectedHostRequest{ReplaceIdentity: replace}
 			flags := cmd.Flags()
 			if flags.Changed("label") {
 				req.Name = &name
@@ -79,12 +79,18 @@ func newHostUpdateCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
+			host, err := findSavedHost(ctx, cl, args[0])
+			if err != nil {
+				return err
+			}
+			req.ID = host.ID
 			saved, err := cl.UpdateHubHost(ctx, req)
 			if err != nil {
 				return err
 			}
+			saved = settledHost(ctx, cl, saved)
 			saved.AuthToken, saved.URL = "", anytls.Redact(saved.URL)
-			cmdutil.PrintOutput(saved, func() { fmt.Printf("Updated host %s (%s): %s\n", saved.ID, saved.Name, saved.Status) })
+			cmdutil.PrintOutput(saved, func() { printSavedHost("Updated", saved) })
 			return nil
 		},
 	}
