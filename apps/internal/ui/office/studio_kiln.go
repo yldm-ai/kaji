@@ -298,13 +298,15 @@ func studioKiln(cx *core.Scope, app *state.AppState, back func(), demo func() bo
 			var nodes []core.Node
 			add := func(items ...core.Node) { nodes = append(nodes, items...) }
 			unsupported := app != nil && app.ConnStatus.Get() == "connected" && !app.ServerInfo.Get().Features.Kiln
+			// The daemon reads and writes models on its own computer. The file dialog and the file manager only know the files of this one.
+			here := app == nil || app.FilesOnThisDevice()
 			if busy := stage.Get(); busy != "" {
 				top = append(top, title(busy+" …"))
 				if busy != "GLB" {
 					top = append(top, action("cancel", locales.ActionCancel(cx), lucide.X, cancelActive))
 				}
 			} else {
-				if !unsupported {
+				if !unsupported && here {
 					top = append(top, action("open-glb", locales.ModelOpen(cx), lucide.Box, func() {
 						pick(core.PickFilesOptions{Title: locales.ModelOpen(cx), Types: []string{".glb"}}, open)
 					}))
@@ -354,14 +356,16 @@ func studioKiln(cx *core.Scope, app *state.AppState, back func(), demo func() bo
 					})
 				}
 				if result.Dir != "" {
-					actions = append(actions, action("output", locales.KilnOutput(cx), lucide.Image, func() {
-						path := result.Sheet
-						if path == "" {
-							path = result.Dir
-						}
-						reveal(path)
-					}))
-					if result.Source != "" {
+					if here {
+						actions = append(actions, action("output", locales.KilnOutput(cx), lucide.Image, func() {
+							path := result.Sheet
+							if path == "" {
+								path = result.Dir
+							}
+							reveal(path)
+						}))
+					}
+					if here && result.Source != "" {
 						actions = append(actions, action("source", locales.KilnSource(cx), lucide.FileBox, func() { reveal(result.Source) }))
 					}
 					if len(preview) > 0 && strings.EqualFold(filepath.Ext(result.Model), ".glb") {
@@ -379,7 +383,11 @@ func studioKiln(cx *core.Scope, app *state.AppState, back func(), demo func() bo
 							if cover.Get() {
 								toggle = locales.KilnReady(cx)
 							}
-							add(row(action("movie", locales.StageReveal(cx), lucide.Film, func() { reveal(movie.Path) }), action("toggle", toggle, lucide.Image, func() { cover.Set(!cover.GetUntracked()) })))
+							var shown []core.Node
+							if here {
+								shown = append(shown, action("movie", locales.StageReveal(cx), lucide.Film, func() { reveal(movie.Path) }))
+							}
+							add(row(append(shown, action("toggle", toggle, lucide.Image, func() { cover.Set(!cover.GetUntracked()) }))...))
 						}
 					}
 				}
@@ -393,10 +401,12 @@ func studioKiln(cx *core.Scope, app *state.AppState, back func(), demo func() bo
 					add(title(locales.KilnLocal(cx)), row(
 						action("arcade", locales.KilnArcade(cx), lucide.Box, func() { showTemplates.Set(false); build(protocol.KilnBuildRequest{Template: "arcade"}) }),
 						action("character", locales.KilnCharacter(cx), lucide.User, func() { showTemplates.Set(false); build(protocol.KilnBuildRequest{Template: "character"}) }),
-						action("scene", locales.KilnScene(cx), lucide.Boxes, func() { showTemplates.Set(false); build(protocol.KilnBuildRequest{Template: "scene"}) })),
-						action("pick", locales.KilnPick(cx), lucide.FolderOpen, func() {
+						action("scene", locales.KilnScene(cx), lucide.Boxes, func() { showTemplates.Set(false); build(protocol.KilnBuildRequest{Template: "scene"}) })))
+					if here {
+						add(action("pick", locales.KilnPick(cx), lucide.FolderOpen, func() {
 							pick(core.PickFilesOptions{Title: locales.KilnPick(cx), Types: []string{".yaml", ".glb", ".gltf", ".obj", ".stl"}}, open)
 						}), text(locales.KilnPickHint(cx)))
+					}
 				}
 				add(motion.Input{TestID: "kiln-brief", Multiline: true, PlaceholderFunc: func() string { return locales.KilnBrief(cx) }, LabelFunc: func() string { return locales.KilnBrief(cx) }, Value: input.Get, OnChange: input.Set},
 					motion.Action{TestID: "kiln-prepare", Icon: lucide.Pencil, Size: ui.SizeSmall, TextFunc: func() string { return locales.KilnPrepare(cx) }, Disabled: func() bool { return strings.TrimSpace(input.Get()) == "" }, OnPress: func() { prepare(strings.TrimSpace(input.GetUntracked())) }})

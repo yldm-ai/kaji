@@ -247,3 +247,25 @@ func TestStudioKilnKeepsTheNewestAnswer(t *testing.T) {
 	app.Settle()
 	app.WaitFor("id:kiln-arcade", time.Second)
 }
+
+// A path of this computer means nothing to the daemon of another one, so its files are only offered where the daemon runs.
+func TestStudioKilnOffersFilesOnlyOnThisComputer(t *testing.T) {
+	url := startFakeKilnDaemonWithState(t, &fakeKilnDaemonState{features: protocol.ServerFeatures{Kiln: true}, kilnAvailable: true})
+	var appState *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.SetTheme(theme.CampusTheme(""))
+		appState = state.NewAppState(cx, state.BootOptions{DaemonURL: url, SkipFirstRun: true})
+		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{studioKiln(cx, appState, func() {}, func() bool { return false }, func() string { return "" }, func(string) {})()}}
+	}, nsgotest.Size(540, 460), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(core.IdiomDesktop))
+	app.WaitFor("id:kiln-pick", 5*time.Second)
+	app.WaitFor("id:kiln-open-glb", time.Second)
+
+	appState.ActiveHostID.Set("other")
+	app.Settle()
+	app.WaitFor("id:kiln-arcade", 5*time.Second)
+	for _, id := range []string{"id:kiln-pick", "id:kiln-open-glb"} {
+		if app.Exists(id) {
+			t.Errorf("%s is offered for another computer", id)
+		}
+	}
+}
