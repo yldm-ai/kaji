@@ -58,6 +58,9 @@ type FileCacheState struct {
 	mu    sync.Mutex
 	lru   *freelru.LRU[string, ViewedFile]
 	bytes int64
+
+	// writes are the copies on their way to the disk. The app waits for them as it ends, so that none stays half written.
+	writes sync.WaitGroup
 }
 
 func newFileCacheState(cx *core.Scope, s *AppState, enabled bool) *FileCacheState {
@@ -88,6 +91,7 @@ func newFileCacheIn(cx *core.Scope, s *AppState, dir string, maxCount int, maxBy
 		}
 	}
 	c.trimLocked()
+	cx.Cleanup(c.writes.Wait)
 	return c
 }
 
@@ -122,7 +126,7 @@ func (c *FileCacheState) put(kind, hostID, cwd, path string, size int64, read pr
 		return
 	}
 	fetched := c.app.Scope.WallTime()
-	go c.store(kind, hostID, cwd, path, size, read, data, fetched)
+	c.writes.Go(func() { c.store(kind, hostID, cwd, path, size, read, data, fetched) })
 }
 
 // store keeps data as the copy under kind's key and makes it the most recently opened. A file over maxFile, or an image without bytes, drops any older copy instead.

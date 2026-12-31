@@ -354,3 +354,17 @@ func TestViewedFileCacheEvictsLeastRecentAndReadsOffline(t *testing.T) {
 		t.Fatalf("logo.png = %+v %q %v", res, img, ok)
 	}
 }
+
+// TestTheAppWaitsForTheCopiesItWrites ends the app right after a file was opened: nothing is written to its folder afterwards.
+func TestTheAppWaitsForTheCopiesItWrites(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := newShareTestState(t, mapBackend{}, dir)
+	c := s.ViewedFiles
+	c.mu.Lock()
+	c.PutRead("local", "/repo", protocol.FileReadResponse{Path: "a.go", Content: "package a"})
+	time.AfterFunc(50*time.Millisecond, c.mu.Unlock)
+	s.Scope.Dispose()
+	if kept, err := os.ReadDir(filepath.Join(dir, "viewed-files")); err != nil || len(kept) != 1 {
+		t.Errorf("the app ended with %d copies: %v", len(kept), err)
+	}
+}
