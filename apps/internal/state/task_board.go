@@ -400,6 +400,14 @@ func (f *TaskForm) changes() (req protocol.TaskUpdateRequest, any bool) {
 	return req, any
 }
 
+// wrote has the fields start from t, the task as the host keeps it since a change of which only the last part was refused. What adds to the task would be added again with the next try.
+func (f *TaskForm) wrote(t protocol.TaskRecord) {
+	f.was = t
+	f.PullRequests.Set("")
+	f.EvidenceText.Set("")
+	f.EvidenceURL.Set("")
+}
+
 // Save writes what was typed, and closes the editor once the host has it.
 func (b *TaskBoardState) Save() {
 	f := b.Form
@@ -435,9 +443,13 @@ func (b *TaskBoardState) Save() {
 			}
 		}
 		if session != "" {
-			t, err = cl.LinkTask(ctx, protocol.TaskLinkRequest{ID: req.ID, SessionID: session, By: taskBoardActor})
+			linked, err := cl.LinkTask(ctx, protocol.TaskLinkRequest{ID: req.ID, SessionID: session, By: taskBoardActor})
+			if err != nil {
+				return t, err
+			}
+			t = linked
 		}
-		return t, err
+		return t, nil
 	}, func(protocol.TaskRecord) { b.Close() })
 }
 
@@ -463,7 +475,7 @@ func (b *TaskBoardState) MoveCurrent(column string) {
 	})
 }
 
-// send runs one change of the editor. A refusal stays beside the fields.
+// send runs one change of the editor. A refusal stays beside the fields; with a task, call says that the host kept what came before the part it refused.
 func (b *TaskBoardState) send(call func(context.Context, *client.Client) (protocol.TaskRecord, error), done func(protocol.TaskRecord)) {
 	f := b.Form
 	if f.Busy.GetUntracked() {
@@ -486,6 +498,9 @@ func (b *TaskBoardState) send(call func(context.Context, *client.Client) (protoc
 		}
 		f.Busy.Set(false)
 		if err != nil {
+			if t.ID != "" {
+				f.wrote(t)
+			}
 			b.refused(err)
 			return
 		}
