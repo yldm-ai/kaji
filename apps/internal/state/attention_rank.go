@@ -81,7 +81,7 @@ func SessionAttention(a protocol.SessionSnapshot) AttentionKind {
 	case a.Archived:
 		return AttentionIdle
 	case protocol.SessionNeedsInput(a):
-		if len(a.PendingPermissions) == 0 && (len(a.PendingQuestions) > 0 || strings.HasPrefix(a.AttentionReason, "question:")) {
+		if protocol.SessionAsksQuestion(a) {
 			return AttentionQuestion
 		}
 		return AttentionPermission

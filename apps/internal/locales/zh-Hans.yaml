@@ -3773,6 +3773,8 @@ notifyEvents:
   message: 事件
 notifyTitleSessionPermission:
   message: 会话需要权限
+notifyTitleSessionQuestion:
+  message: "会话向你提问"
 notifySessionPermissionDetail:
   message: 审批、计划与提问
 notifySessionErrorLabel:

@@ -1837,6 +1837,9 @@ func BuildSessionAttentionNotification(serverID string, session SessionSnapshot,
 	switch reason {
 	case AttentionPermission:
 		title, fallback = "Session needs permission", "Permission requested."
+		if SessionAsksQuestion(session) {
+			title, fallback = "Session has a question", "Asked a question."
+		}
 		preview = NotificationPreview(permissionDetails(session))
 	case AttentionError:
 		title, fallback = "Session needs attention", "Encountered an error."
@@ -1919,6 +1922,14 @@ func SessionNeedsInput(a SessionSnapshot) bool {
 		return true
 	}
 	return a.AttentionRequired && AttentionKind(a.AttentionReason) == AttentionPermission
+}
+
+// SessionAsksQuestion reports whether what a session waits for is an answer to a question or a plan, and not a permission. While it waits for both, the permission counts.
+func SessionAsksQuestion(a SessionSnapshot) bool {
+	if len(a.PendingPermissions) > 0 {
+		return false
+	}
+	return len(a.PendingQuestions) > 0 || a.AttentionRequired && strings.HasPrefix(a.AttentionReason, "question:")
 }
 
 // SessionNeedsInputSince is when the oldest request a session still waits for was made; nil when it waits for none or the time is not known.
