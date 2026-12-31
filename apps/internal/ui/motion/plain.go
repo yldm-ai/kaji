@@ -73,6 +73,7 @@ func plainLimit(cx *core.Scope) core.Points {
 
 // plainBeside is a row with a detail and a field: the field stands at the end of the row, where every other control does, and under the text once the row is too narrow for both.
 func plainBeside(cx *core.Scope, r FormRow, field resizable) core.Node {
+	r.Style = core.Style{Wrap: core.NoWrap}.Merge(r.Style)
 	r.Control = core.View{Class: "@max-[480px]:w-full!", Style: core.Style{Width: field.width()}, Children: []core.Node{field.across()}}
 	row := ui.FormRow(r).Render(cx).(core.View)
 	row.Class = "@max-[480px]:flex-col! @max-[480px]:items-stretch! @max-[480px]:gap-2! @max-[480px]:pb-2.5!"
