@@ -42,6 +42,8 @@ type phoneGit struct {
 	open                                                   *core.Signal[[]protocol.PullRequestInfo]
 	// loading is the open pull requests on their way, and creating a new branch.
 	loading, creating *core.Signal[bool]
+	// unread is why the open pull requests could not be read, "" when they were.
+	unread *core.Signal[string]
 	// into is how the branch is about to be merged into its base, and merging whether that is asked.
 	into    *core.Signal[string]
 	merging *core.Signal[bool]
@@ -51,7 +53,7 @@ func phoneGitPage(cx *core.Scope, app *state.AppState) core.Node {
 	sheet := func() *core.Signal[bool] { return core.NewSignal(cx, false) }
 	g := &phoneGit{app: app, colors: phone.ColorsOf(cx), ops: workspace.NewGitOps(cx, app, func() { app.Scope.Post(func() { workspace.RefreshCheckout(app) }) }, ui.NewSelection(cx, false)), ship: newPhoneShip(cx, app),
 		menu: sheet(), merge: sheet(), branches: sheet(), bases: sheet(), naming: sheet(), review: sheet(), requests: sheet(),
-		name: core.NewSignal(cx, ""), open: core.NewSignalFunc(cx, []protocol.PullRequestInfo(nil), nil), loading: sheet(), creating: sheet(), into: core.NewSignal(cx, ""), merging: sheet()}
+		name: core.NewSignal(cx, ""), open: core.NewSignalFunc(cx, []protocol.PullRequestInfo(nil), nil), loading: sheet(), creating: sheet(), unread: core.NewSignal(cx, ""), into: core.NewSignal(cx, ""), merging: sheet()}
 	return core.View{TestID: "pane-git", Style: phone.Fill, Children: []core.Node{
 		toolHeader(cx, app, state.PaneGit, phone.IconButton{TestID: "git-more", Icon: lucide.Ellipsis, Label: reviewdata.Saying(cx, locales.WorkspaceHeaderMore), OnPress: func() { g.menu.Set(true) }}),
 		phone.OfflineBar(cx, app),
@@ -330,6 +332,8 @@ func (g *phoneGit) menuRows(cx *core.Scope) core.Node {
 	push := func(r phone.ActionRow) phone.ActionRow { r.Push = true; return r }
 	baseRow := push(g.row(cx, "git-base-branch-select", lucide.GitCompare, locales.GitBaseBranch, func() bool { return app.ActiveRepository() != "" }, func() { g.bases.Set(true) }))
 	baseRow.Value, baseRow.ValueMono = ops.BaseBranch, true
+	pull := g.row(cx, "git-pull", lucide.ArrowDown, func(cx *core.Scope) string { return workspace.PullLabel(cx, app) }, func() bool { return app.Ship.Running() || app.Ship.Pull().Disabled() }, func() { g.ship.press(cx, state.ShipStep{Kind: state.ShipPull}) })
+	pull.Value = func() string { return app.Ship.Pull().ReasonText(locales.For(cx)) }
 	noRequest := func() bool { return ops.OpenPR() == nil }
 	source := func(id, text string) phone.ActionRow {
 		return push(g.row(cx, "ws-more-tasks-"+id, lucide.CircleDot, func(*core.Scope) string { return text }, nil, func() { app.OpenTaskDrawer(id) }))
@@ -338,7 +342,7 @@ func (g *phoneGit) menuRows(cx *core.Scope) core.Node {
 		phone.Actions(cx,
 			g.step(cx, state.ShipCommitDialog, "ship-menu-commit"),
 			g.step(cx, state.ShipPush, "ship-menu-push"),
-			g.row(cx, "git-pull", lucide.ArrowDown, func(cx *core.Scope) string { return workspace.PullLabel(cx, app) }, app.Ship.Running, func() { g.ship.press(cx, state.ShipStep{Kind: state.ShipPull}) }),
+			pull,
 			g.step(cx, state.ShipCreatePRForm, "ship-menu-create-pr"),
 			core.Show{When: func() bool { _, menu := app.Ship.Action(); return menu[0].Kind == state.ShipRebase }, Then: func(cx *core.Scope) core.Node { return g.step(cx, state.ShipRebase, "ship-menu-rebase") }},
 			push(g.row(cx, "git-merge-menu", lucide.GitMerge, locales.GitMergeMenu, func() bool { return noRequest() && ops.OnBaseBranch() }, func() { g.merge.Set(true) })),
@@ -692,7 +696,11 @@ func (g *phoneGit) reviewSheet(cx *core.Scope) core.Node {
 // list opens the repository's open pull requests, read afresh.
 func (g *phoneGit) list() {
 	g.requests.Set(true)
+	g.unread.Set("")
 	cl, ws := g.app.Client(), g.app.GitWorkspace()
+	if cl == nil {
+		g.unread.Set(locales.DaemonNotConnected(g.app.Scope))
+	}
 	if cl == nil || ws == nil {
 		return
 	}
@@ -705,7 +713,10 @@ func (g *phoneGit) list() {
 		g.app.Scope.Post(func() {
 			g.loading.Set(false)
 			if err != nil {
-				g.app.NotifyError(g.app.UserError(err))
+				g.unread.Set(g.app.UserError(err))
+				if len(g.open.GetUntracked()) > 0 {
+					g.app.NotifyError(g.app.UserError(err))
+				}
 				return
 			}
 			if g.app.InCheckout(*ws) {
@@ -729,7 +740,10 @@ func (g *phoneGit) openRequests(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter}, Children: []core.Node{ui.Spinner{}}}
 			}, Else: func(cx *core.Scope) core.Node {
 				return phone.Pad(0, phone.Label(func() string {
-					if g.gitLab() {
+					switch {
+					case g.unread.Get() != "":
+						return g.unread.Get()
+					case g.gitLab():
 						return locales.GitNoOpenMRs(cx)
 					}
 					return locales.GitNoOpenPRs(cx)

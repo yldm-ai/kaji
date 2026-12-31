@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -29,6 +30,43 @@ func TestPhoneAddsTheCheckThatIsOpen(t *testing.T) {
 		if added := s.state.PendingAttachments.GetUntracked(); len(added) != i+1 || !strings.Contains(added[i].Data, url) {
 			t.Fatalf("check %d added %+v", i+1, added)
 		}
+	}
+}
+
+// TestPhonePullSaysWhyItIsOff opens the menu of a repository without a remote, of a branch that was never pushed and of one that was.
+func TestPhonePullSaysWhyItIsOff(t *testing.T) {
+	s, _ := startLive(t, nil, phoneGitPage)
+	s.WaitFor("id:git-more", 3*time.Second)
+	s.Press("id:git-more")
+	s.WaitFor("id:git-pull", 3*time.Second)
+	for _, c := range []struct {
+		status protocol.CheckoutStatus
+		reason string
+	}{
+		{protocol.CheckoutStatus{}, locales.ShipBlockNoRemote(s.state.Scope)},
+		{protocol.CheckoutStatus{HasOrigin: true}, locales.ShipBlockNotPushed(s.state.Scope)},
+		{protocol.CheckoutStatus{HasOrigin: true, Upstream: "origin/fix"}, ""},
+	} {
+		st := c.status
+		st.Cwd, st.IsGitRepo, st.Branch = "/work", true, "fix"
+		s.state.CheckoutStatus.Set(&st)
+		s.Settle()
+		if on, said := s.Enabled("id:git-pull"), c.reason != "" && s.Exists("id:git-pull >> text:"+c.reason); on != (c.reason == "") || said == on {
+			t.Errorf("%+v: pull can run %v, and says why not %v, want %q", c.status, on, said, c.reason)
+		}
+	}
+}
+
+// TestPhoneSaysWhyPullRequestsAreNotListed has the host refuse the list, which says nothing about whether there are any.
+func TestPhoneSaysWhyPullRequestsAreNotListed(t *testing.T) {
+	s, _ := startLive(t, nil, phoneGitPage)
+	s.WaitFor("id:git-more", 3*time.Second)
+	s.Press("id:git-more")
+	s.WaitFor("id:git-open-prs-btn", 3*time.Second)
+	s.Press("id:git-open-prs-btn")
+	s.WaitFor("id:git-open-prs-drawer >> text:refused", 3*time.Second)
+	if none := locales.GitNoOpenPRs(s.state.Scope); s.Exists("text:" + none) {
+		t.Errorf("a list that could not be read says %q", none)
 	}
 }
 

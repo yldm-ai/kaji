@@ -134,6 +134,12 @@ func TestShipAndRestackDaemonFlows(t *testing.T) {
 	}
 	wsID := created.Workspace.ID
 
+	// Without a remote there is nowhere to ship to, which the confirmation does not promise.
+	if _, err := cl.ShipWorkspace(ctx, protocol.WorkspaceShipRequest{WorkspaceID: wsID, DryRun: true}); protocol.AsCheckoutError(err) == nil || protocol.AsCheckoutError(err).Code != protocol.CheckoutErrNoRemote {
+		t.Fatalf("shipping without a remote: %v", err)
+	}
+	shipGit(t, repo, "remote", "add", "origin", t.TempDir())
+
 	// 1. A dry run names the default branch_pr target and says a new session would ship.
 	preview, err := cl.ShipWorkspace(ctx, protocol.WorkspaceShipRequest{WorkspaceID: wsID, DryRun: true})
 	if err != nil {

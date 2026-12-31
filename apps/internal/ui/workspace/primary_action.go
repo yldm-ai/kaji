@@ -133,6 +133,8 @@ func ShipStepIcon(kind state.ShipStepKind) func() *core.SVG {
 		return lucide.Archive
 	case state.ShipStash:
 		return lucide.Archive
+	case state.ShipRenameBranch:
+		return lucide.Pencil
 	}
 	return lucide.ArrowUp
 }

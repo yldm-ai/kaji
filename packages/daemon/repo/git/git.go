@@ -319,6 +319,12 @@ func (s *Service) BranchRemote(ctx context.Context, cwd, branch string) string {
 	return "origin"
 }
 
+// WithoutRemote reports that the repository of cwd is known to have no remote.
+func (s *Service) WithoutRemote(ctx context.Context, cwd string) bool {
+	out, err := runGit(ctx, cwd, "remote")
+	return err == nil && strings.TrimSpace(out) == ""
+}
+
 // DefaultBranch guesses the repository's default branch (origin/HEAD -> main -> master -> current).
 func (s *Service) DefaultBranch(ctx context.Context, cwd string) string {
 	if layout, ok := s.repoLayout(ctx, cwd); ok {
