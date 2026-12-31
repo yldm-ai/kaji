@@ -112,7 +112,7 @@ func (s *AppState) RunScheduleNow(id string) {
 		if _, err := cl.RunScheduleOnce(ctx, id); err != nil {
 			return err
 		}
-		s.LoadScheduleRuns(id)
+		s.Scope.Post(func() { s.LoadScheduleRuns(id) })
 		return nil
 	})
 }
