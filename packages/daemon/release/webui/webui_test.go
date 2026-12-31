@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -99,5 +101,59 @@ func TestNoOtherSiteFramesTheApp(t *testing.T) {
 		if w.Code != http.StatusOK || w.Header().Get("Content-Security-Policy") != "frame-ancestors 'self'" || w.Header().Get("X-Frame-Options") != "SAMEORIGIN" {
 			t.Errorf("%s: %d %v", path, w.Code, w.Header())
 		}
+	}
+}
+
+// TestAFolderBuiltAgainIsServedAsItIs: a build that is made again in the same folder replaces the files without a hash in their names, among them the one by which an open page learns of a new version.
+func TestAFolderBuiltAgainIsServedAsItIs(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("index.html", "<head></head>")
+	write("nsgo.json", `{"version":"1"}`)
+	assets, err := Dir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(Handler(assets))
+	defer srv.Close()
+	get := func(name, etag string) (int, string, string) {
+		req, _ := http.NewRequest(http.MethodGet, srv.URL+"/"+name, nil)
+		if etag != "" {
+			req.Header.Set("If-None-Match", etag)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, string(b), resp.Header.Get("Etag")
+	}
+	_, body, etag := get("nsgo.json", "")
+	if body != `{"version":"1"}` {
+		t.Fatalf("the first build: %q", body)
+	}
+	if code, _, _ := get("app.60b8d1deb2.wasm", ""); code != http.StatusNotFound {
+		t.Fatalf("a file that is not there yet: %d", code)
+	}
+
+	const next = `{"version":"2, which is longer"}`
+	write("nsgo.json", next)
+	write("app.60b8d1deb2.wasm", "wasm")
+	if code, body, _ := get("nsgo.json", etag); code != http.StatusOK || body != next {
+		t.Errorf("a page that knows the first build gets %d %q", code, body)
+	}
+	if code, body, _ := get("nsgo.json", ""); code != http.StatusOK || body != next {
+		t.Errorf("a new page gets %d %q", code, body)
+	}
+	if code, body, _ := get("app.60b8d1deb2.wasm", ""); code != http.StatusOK || body != "wasm" {
+		t.Errorf("the file that came with the second build: %d %q", code, body)
 	}
 }
