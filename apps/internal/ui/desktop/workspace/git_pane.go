@@ -811,7 +811,11 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 							core.Show{
 								When: func() bool { return len(activeIssues()) == 0 },
 								Then: func(cx *core.Scope) core.Node {
-									return theme.Textf(func() string { return locales.GitIssuesEmpty(cx) }, 12, ui.Regular, colors.Muted)
+									return core.Show{When: func() bool { return app.IssueRead(app.TaskDrawer.Get()).Reading }, Then: func(cx *core.Scope) core.Node {
+										return core.View{TestID: "git-issues-reading", Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{ui.Spinner{Size: 14, LineWidth: 2, Tint: colors.Muted}}}
+									}, Else: func(cx *core.Scope) core.Node {
+										return core.Text{TestID: "git-issues-none", ContentFunc: func() string { return workspace.NoIssuesText(cx, app) }, Selectable: core.SelectableOn, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Muted)}
+									}}
 								},
 								Else: func(cx *core.Scope) core.Node {
 									return core.Scroll{

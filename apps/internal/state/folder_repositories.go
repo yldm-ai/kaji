@@ -263,7 +263,7 @@ func (s *AppState) setRepository(ws protocol.Workspace, repository string) {
 	s.Scope.Batch(func() {
 		_ = s.chosenRepositories.Set(pruneOldest(next, func(c chosenRepository) int64 { return c.At }))
 		s.SelectedDiffPath.Set("")
-		s.ForgeIssues.Set(nil)
+		s.forgetIssues(TaskSourceForge)
 		s.GitBranches.Set(nil)
 		s.CheckoutStatus.Set(nil)
 		if repository == "" && len(s.FolderRepositories.GetUntracked().Repositories) > 0 {
