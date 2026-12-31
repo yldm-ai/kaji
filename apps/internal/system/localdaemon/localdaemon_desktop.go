@@ -150,7 +150,7 @@ func attach(opts LaunchOptions) *Handle {
 		if active != "" && !sameExecutable(inst.Executable, active) {
 			var activeSHA string
 			shaMismatch := false
-			if inst.BuildSHA256 != "" {
+			if inst.BuildSHA256 != "" && (userPicked(opts.Home, active, inst.Executable) || !sameRelease(opts.Home, inst, targetVer)) {
 				if sum, err := devrelease.Digest(active); err == nil && sum != "" {
 					activeSHA = sum
 					shaMismatch = activeSHA != inst.BuildSHA256
@@ -177,6 +177,12 @@ func attach(opts LaunchOptions) *Handle {
 		return external(opts.Home, defaultListen)
 	}
 	return nil
+}
+
+// sameRelease reports whether the running daemon inst is the released backend of version that was downloaded before the app reached that version. The CLI in the app's bundle is the same build and only signed as a part of the app, so its digest says nothing.
+func sameRelease(home string, inst control.Instance, version string) bool {
+	sel, err := devrelease.LoadDaemonSelection(home)
+	return err == nil && sel.Current.Repo == backendrelease.Repository && sel.Current.Version == version && inst.Version == version && inst.BuildSHA256 == sel.Current.SHA256
 }
 
 // keepNewer reports whether the running daemon inst is a newer build than version and new enough for this app's RPCs.

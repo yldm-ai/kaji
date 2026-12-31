@@ -28,6 +28,8 @@ The user asked on 2026-12-30 for the client to be built and updated by itself as
 
 **The old version comes back when the new one does not work.** A watcher runs from the kept copy, because the new version cannot be trusted to watch itself. The new version notes its start and confirms after 20 seconds in its main window. When it ends before that, does not start or does not confirm within three minutes, the watcher checks the signature of the copy, puts it into the bundle and opens it. It ends only the app's program and never `kaji-cli`, which is the daemon and runs from the same bundle. The version that failed is not installed again. After a quit nobody watches, so the third start of a version that never confirmed starts the watcher itself.
 
+**An app that catches up with its daemon leaves it running.** The daemon downloads a release before the app has it. The CLI in the bundle is the same build, signed as a part of the app, so its digest differs. `localdaemon` therefore does not replace a downloaded release by the bundled CLI of the same version, which would cut every connection for some seconds after each update of the app. A build that the user picked still replaces it.
+
 The app of `apps/ade` passes the updater in with `BootOptions.AppUpdates`. Without one, as in the other clients and on Linux, NSGo installs at the next quit as before.
 
 ## Alternatives considered

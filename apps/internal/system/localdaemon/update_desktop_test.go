@@ -660,6 +660,45 @@ func TestLaunchDetectsSameVersionDifferentBuildSHA256(t *testing.T) {
 }
 
 // An app that quits while it replaces its daemon leaves none behind, neither the new one nor the previous one started again. With the other product running, the daemon comes up for that one.
+// The daemon downloads a release before the app is updated to it. The CLI in the bundle of that app is the same build with another signature.
+func TestLaunchKeepsTheDownloadedDaemonOfItsOwnRelease(t *testing.T) {
+	downloaded, _, _ := fakeCLIs(t)
+	home, old := startPrevious(t, downloaded)
+	bundled := filepath.Join(t.TempDir(), "kaji-0.9.0")
+	if err := os.WriteFile(bundled, []byte("#!/bin/sh\nexec \""+downloaded+"\" \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bundledSiblingCLI()
+	path, version := bundledSiblingPath, backendVersion
+	t.Cleanup(func() { bundledSiblingPath, backendVersion = path, version })
+	bundledSiblingPath, backendVersion = bundled, "0.9.0"
+
+	for _, tc := range []struct {
+		name, version, repo, env string
+		want                     bool
+	}{
+		{name: "the same release", version: "0.9.0", repo: backendrelease.Repository},
+		{name: "a build of the user", version: "0.9.0-custom", want: true},
+		{name: "KAJI_CLI_PATH", version: "0.9.0", repo: backendrelease.Repository, env: bundled, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("KAJI_CLI_PATH", tc.env)
+			selected := downloaded
+			if tc.repo == "" {
+				selected = bundled
+			}
+			selectCLI(t, home, selected, tc.version, tc.repo)
+			h, err := Launch(LaunchOptions{Home: home, AppVersion: "0.9.0", StartTimeout: 20 * time.Second})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p := h.PendingUpdate(); (p != nil) != tc.want || h.PID() != old.PID {
+				t.Fatalf("pending update %+v of the daemon %d, now %d", p, old.PID, h.PID())
+			}
+		})
+	}
+}
+
 func TestQuittingGivesUpAReplacement(t *testing.T) {
 	for _, peer := range []bool{false, true} {
 		t.Run("peer "+strconv.FormatBool(peer), func(t *testing.T) {
