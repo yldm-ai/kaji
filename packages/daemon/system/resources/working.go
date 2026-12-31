@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/shirou/gopsutil/v4/process"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/proctable"
 )
 
 // shells are the programs that wait for a command in a terminal. One that only stands in a directory does no work there, and what it runs is a process of its own.
@@ -21,7 +21,7 @@ func WorkingIn(ctx context.Context, dir string, owners []Owner) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	procs, err := process.ProcessesWithContext(ctx)
+	procs, err := proctable.All(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -48,7 +48,7 @@ func WorkingIn(ctx context.Context, dir string, owners []Owner) (string, error) 
 		if rel, err := filepath.Rel(root, cwd); err != nil || !filepath.IsLocal(rel) {
 			continue
 		}
-		name, err := p.NameWithContext(ctx)
+		name, err := proctable.Name(ctx, p)
 		if err != nil {
 			continue
 		}
@@ -62,7 +62,7 @@ func WorkingIn(ctx context.Context, dir string, owners []Owner) (string, error) 
 	}
 	parents := make(map[int]int, len(procs))
 	for _, p := range procs {
-		if ppid, err := p.PpidWithContext(ctx); err == nil {
+		if ppid, err := proctable.Parent(ctx, p); err == nil {
 			parents[int(p.Pid)] = int(ppid)
 		}
 	}

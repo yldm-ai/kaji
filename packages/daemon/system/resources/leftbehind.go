@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/shirou/gopsutil/v4/process"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/proctable"
 )
 
 // leftBehindGrace is how long a program has to stop after it was asked to.
@@ -23,22 +24,22 @@ func EndLeftBehind(ctx context.Context, dir, key string, values []string) ([]str
 	if err != nil {
 		return nil, err
 	}
-	procs, err := process.ProcessesWithContext(ctx)
+	procs, err := proctable.All(ctx)
 	if err != nil {
 		return nil, err
 	}
 	above := map[int32]bool{}
 	for pid := int32(os.Getpid()); pid > 1 && !above[pid]; {
 		above[pid] = true
-		p, err := process.NewProcessWithContext(ctx, pid)
-		if err != nil {
-			break
-		}
-		if pid, err = p.PpidWithContext(ctx); err != nil {
+		if pid, err = proctable.Parent(ctx, &process.Process{Pid: pid}); err != nil {
 			break
 		}
 	}
-	var found []*process.Process
+	type left struct {
+		*process.Process
+		started time.Time
+	}
+	var found []left
 	var names []string
 	for _, p := range procs {
 		cwd, err := p.CwdWithContext(ctx)
@@ -55,20 +56,20 @@ func EndLeftBehind(ctx context.Context, dir, key string, values []string) ([]str
 		}) {
 			continue
 		}
-		name, _ := p.NameWithContext(ctx)
+		name, _ := proctable.Name(ctx, p)
+		started, err := proctable.Started(ctx, p)
+		if err != nil {
+			continue
+		}
 		if err := p.TerminateWithContext(ctx); err != nil {
 			continue
 		}
-		found, names = append(found, p), append(names, name)
+		found, names = append(found, left{p, started}), append(names, name)
 	}
-	// IsRunning compares the start time too, so a process that got the number of one that ended is left alone.
-	running := func(p *process.Process) bool {
-		ok, err := p.IsRunningWithContext(ctx)
-		if err != nil || !ok {
-			return false
-		}
-		status, err := p.StatusWithContext(ctx)
-		return err != nil || !slices.Contains(status, process.Zombie)
+	// The start time is compared too, so a process that got the number of one that ended is left alone.
+	running := func(p left) bool {
+		started, err := proctable.Started(ctx, p.Process)
+		return err == nil && started.Equal(p.started) && !proctable.Ended(ctx, p.Process)
 	}
 	for end := time.Now().Add(leftBehindGrace); time.Now().Before(end) && slices.ContainsFunc(found, running); {
 		select {

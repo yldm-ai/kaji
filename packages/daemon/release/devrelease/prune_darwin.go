@@ -12,7 +12,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
-	"github.com/shirou/gopsutil/v4/process"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/proctable"
 )
 
 const darwinProcPIDPathInfoMaxSize = 4096
@@ -137,7 +137,7 @@ func runningExecutables(ctx context.Context, home string) ([]os.FileInfo, error)
 }
 
 func runningExecutablesFallback(ctx context.Context, home string) ([]os.FileInfo, error) {
-	procs, err := process.ProcessesWithContext(ctx)
+	procs, err := proctable.All(ctx)
 	if err != nil {
 		return nil, err
 	}

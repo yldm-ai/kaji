@@ -3,6 +3,7 @@
 package selfupdate
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/shirou/gopsutil/v4/process"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/proctable"
 	"github.com/yldm-ai/kaji/packages/daemon/workspace/scripts"
 	"golang.org/x/sys/unix"
 )
@@ -148,12 +150,8 @@ func Inherit() (h Handover, ok bool, err error) {
 
 // reapOthers waits for the children of the previous daemon, such as the workers of sessions and terminals. Whoever asks whether one still runs would find a zombie otherwise. The scripts are known, whose managers wait for them.
 func reapOthers(known map[int]bool) error {
-	self, err := process.NewProcess(int32(os.Getpid()))
+	children, err := proctable.Children(context.Background(), &process.Process{Pid: int32(os.Getpid())})
 	if err != nil {
-		return err
-	}
-	children, err := self.Children()
-	if err != nil && !errors.Is(err, process.ErrorNoChildren) {
 		return err
 	}
 	for _, c := range children {
