@@ -127,6 +127,8 @@ type cachedAssetMeta struct {
 
 type assetServer struct {
 	assets fs.FS
+	// fixed says that the build is part of the program. A folder may get another build at any time, so of its files only those with a hash in their names are remembered.
+	fixed bool
 
 	index   atomic.Pointer[cachedIndex]
 	metaMap atomic.Pointer[map[string]*cachedAssetMeta]
@@ -136,8 +138,11 @@ type assetServer struct {
 
 // Handler serves a web build. index.html carries the same-origin connection hint and is never cached; content-hashed assets are cached for a year; precompressed .br and .gz siblings are served to clients that accept them, and a file may be there as .gz only. Paths without an extension fall back to index.html so app links load the app. Static files need no daemon authentication: the API and WebSocket still do.
 func Handler(assets fs.FS) http.Handler {
+	info, err := fs.Stat(assets, "index.html")
 	srv := &assetServer{
 		assets: assets,
+		// Embedded files have no time.
+		fixed: err == nil && info.ModTime().IsZero(),
 	}
 	empty := make(map[string]*cachedAssetMeta)
 	srv.metaMap.Store(&empty)
@@ -345,6 +350,7 @@ func (s *assetServer) lookupMeta(name string) *cachedAssetMeta {
 		}
 	}
 	var meta *cachedAssetMeta
+	hashed := isHashedAsset(path.Base(name))
 	info, err := fs.Stat(s.assets, name)
 	gzOnly := false
 	if errors.Is(err, fs.ErrNotExist) {
@@ -355,7 +361,6 @@ func (s *assetServer) lookupMeta(name string) *cachedAssetMeta {
 	if err != nil || info.IsDir() {
 		meta = &cachedAssetMeta{exists: err == nil, isDir: err == nil && info.IsDir()}
 	} else {
-		hashed := isHashedAsset(path.Base(name))
 		ccVal := hdrNoCache
 		if hashed {
 			ccVal = hdrImmutable
@@ -377,6 +382,9 @@ func (s *assetServer) lookupMeta(name string) *cachedAssetMeta {
 			meta.hasGz = true
 			meta.gz = s.buildVariant(name+".gz", gzInfo, "gz", hashed)
 		}
+	}
+	if !s.fixed && !meta.isDir && !(meta.exists && hashed) {
+		return meta
 	}
 	s.mu.Lock()
 	cur := *s.metaMap.Load()
