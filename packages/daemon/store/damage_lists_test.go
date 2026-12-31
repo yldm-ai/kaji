@@ -308,3 +308,28 @@ func TestDamagedCloudNodeAndCredentialAreNotForgotten(t *testing.T) {
 		t.Errorf("the damaged record became %q, %v", raw, err)
 	}
 }
+
+// Somebody whose record is damaged keeps the desk, on every storey.
+func TestStudioRosterNamesTheDesksOfDamagedRecords(t *testing.T) {
+	st, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	for _, e := range []protocol.StudioEmployee{{ID: "a", Room: "design", Seat: 1}, {ID: "b", Room: "design", Level: 2, Upper: true, Seat: 3}, {ID: "c", Room: "design", Seat: 2}} {
+		if err := st.SaveStudioEmployee(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.db.Exec(`UPDATE studio_employees SET data = '{' WHERE id != 'c'`); err != nil {
+		t.Fatal(err)
+	}
+	staff, unreadable, err := st.StudioRoster()
+	if err != nil || len(staff) != 1 || staff[0].ID != "c" {
+		t.Fatalf("staff = %+v, %v", staff, err)
+	}
+	slices.SortFunc(unreadable, func(a, b protocol.StudioEmployee) int { return strings.Compare(a.ID, b.ID) })
+	if want := []protocol.StudioEmployee{{ID: "a", Room: "design", Seat: 1}, {ID: "b", Room: "design", Level: 2, Upper: true, Seat: 3}}; !slices.Equal(unreadable, want) {
+		t.Errorf("unreadable = %+v, want %+v", unreadable, want)
+	}
+}

@@ -220,6 +220,10 @@ func (s *Service) seatPracticeLeads(profile protocol.StudioProfile, staff []prot
 	if err != nil || len(leads) == 0 {
 		return staff, err
 	}
+	_, unreadable, err := s.deps.Store.StudioRoster()
+	if err != nil {
+		return staff, err
+	}
 	seats := practiceSeats(profile)
 	stages := map[string]int{}
 	for id, handle := range leads {
@@ -247,7 +251,7 @@ func (s *Service) seatPracticeLeads(profile protocol.StudioProfile, staff []prot
 		}
 		// Practice leads never share a target seat, so only a real employee can hold the one this lead moves to.
 		taken := false
-		for _, o := range staff {
+		for _, o := range slices.Concat(staff, unreadable) {
 			_, other := stages[o.ID]
 			taken = taken || !other && o.Room == room && o.Level == level && o.Seat == 0
 		}
