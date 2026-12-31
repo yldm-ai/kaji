@@ -323,7 +323,7 @@ func FindConnectedHost(hosts []ConnectedHost, ref string) (ConnectedHost, error)
 	}
 	switch {
 	case ref == "" || len(named) == 0:
-		return ConnectedHost{}, fmt.Errorf("connected host %q not found", ref)
+		return ConnectedHost{}, fmt.Errorf("connected host %q %w", ref, ErrHostNotFound)
 	case len(named) == 1:
 		return named[0], nil
 	}
