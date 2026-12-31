@@ -95,12 +95,15 @@ func (c *Client) StartDictationStream(ctx context.Context, opts DictationStreamO
 	c.dictations[ds.id] = ds
 	c.mu.Unlock()
 
-	err := c.Call(ctx, protocol.MsgDictationStartReq, protocol.DictationStartRequest{
+	_, err := c.startOnDaemon(ctx, protocol.MsgDictationStartReq, protocol.DictationStartRequest{
 		DictationID: ds.id,
 		Format:      format,
 		Language:    opts.Language,
 		Site:        opts.Site,
-	}, nil)
+	}, nil, func(protocol.SessionMessage) {
+		// The daemon would keep the stream, and for a call its connection to the recognizer, for as long as this client stays connected.
+		ds.Cancel()
+	})
 	if err != nil {
 		c.dropDictation(ds.id)
 		return nil, err
