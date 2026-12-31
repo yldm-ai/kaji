@@ -233,6 +233,16 @@ func TestSaveChatFile(t *testing.T) {
 	if err := os.Chtimes(filepath.Join(dir, first.Path), old, old); err != nil {
 		t.Fatal(err)
 	}
+	// A file system takes 255 bytes for a name, and Linux counts the bytes also where the letters need several.
+	for _, letter := range []string{"报", "𠮷"} {
+		long, err := saveChatFile(t.TempDir(), "", chatapp.File{Name: strings.Repeat(letter, 90) + ".xlsx"}, []byte("words"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if saved := filepath.Base(long.Path); len(saved) > 255 || !strings.HasSuffix(saved, letter+".xlsx") {
+			t.Errorf("saved as %q with %d bytes", saved, len(saved))
+		}
+	}
 	if _, err := saveChatFile(dir, "", chatapp.File{Name: strings.Repeat("long", 60) + ".txt"}, []byte("words")); err != nil {
 		t.Fatal(err)
 	}

@@ -34,8 +34,10 @@ const (
 	// chatInboxAge is how long a file from a chat is kept.
 	chatInboxAge = 30 * 24 * time.Hour
 	// chatFiles is how many files one message brings or one answer sends.
-	chatFiles         = 10
+	chatFiles = 10
+	// chatFileNameLimit is how many letters of a name are kept, and chatFileNameBytes how many bytes: file systems take 255, with the time in front and the extension.
 	chatFileNameLimit = 80
+	chatFileNameBytes = 200
 )
 
 // chatFilesPrompt tells a session that answers in a chat service how files come and go.
@@ -188,8 +190,8 @@ func chatFileName(name string, data []byte) (string, string) {
 	stem := strings.TrimSuffix(name, ext)
 	if len(stem) > chatFileNameLimit {
 		count := 0
-		for idx := range stem {
-			if count == chatFileNameLimit {
+		for idx, r := range stem {
+			if count == chatFileNameLimit || idx+utf8.RuneLen(r) > chatFileNameBytes {
 				stem = stem[:idx]
 				break
 			}
