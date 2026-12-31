@@ -113,6 +113,7 @@ func TestKajiMobileLiveActivitySettings(t *testing.T)     { phone.MobileLiveActi
 func TestKajiMobilePairingAnswers(t *testing.T)           { phone.MobilePairingAnswers(t) }
 func TestKajiMobileHostsTab(t *testing.T)                 { phone.MobileHostsTab(t) }
 func TestKajiMobileAppIconMenu(t *testing.T)              { phone.MobileAppIconMenu(t) }
+func TestKajiMobileSpokenTask(t *testing.T)               { phone.MobileSpokenTask(t) }
 func TestKajiMobileTwoColumns(t *testing.T)               { phone.MobileTwoColumns(t) }
 func TestKajiMobileGoalCheck(t *testing.T)                { phone.MobileGoalCheck(t) }
 func TestKajiMobileChangesMessages(t *testing.T)          { phone.MobileChangesMessages(t) }

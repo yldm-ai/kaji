@@ -3941,6 +3941,41 @@ liveWhileRunning:
   description: "In the title of the Android notification that asks to allow a command, after the time: its buttons do nothing once Kaji is closed. Keep it as short as this."
 liveNone:
   message: "No sessions running"
+intentStart:
+  message: "Start a task"
+  description: "An action in Siri and the Shortcuts app that opens Kaji with the user's words as a draft"
+intentStartDetail:
+  message: "Opens Kaji with your words in a new conversation. You send it yourself."
+intentStartText:
+  message: "What should be done?"
+  description: "Siri asks for the task"
+intentStartPhrase:
+  message: "Start a task in {app}"
+  description: "What the user says to Siri; app is the app's name and has to be in it"
+intentWaiting:
+  message: "What is waiting for me"
+  description: "An action in Siri and the Shortcuts app that says which conversations wait for the user"
+intentWaitingDetail:
+  message: "Says which conversations need you, on every computer."
+intentWaitingPhrase:
+  message: "What is waiting for me in {app}"
+  description: "What the user says to Siri; app is the app's name and has to be in it"
+spokenWaiting:
+  message: "{count, plural, one {One conversation is waiting for you.} other {# conversations are waiting for you.}}"
+  description: "Siri says it; the conversations follow"
+spokenConversation:
+  message: "{title}: {state}"
+  description: "One conversation that waits; state is such as Waiting for approval"
+spokenNothing:
+  message: "Nothing is waiting for you."
+spokenSilent:
+  message: "No answer from {computers}."
+  description: "computers is one or more names"
+spokenNoComputer:
+  message: "No computer is connected to Kaji yet."
+spokenNotOpen:
+  message: "Open Kaji once, then ask again."
+  description: "iOS closed the app, so it cannot reach the computers"
 settingsSessionTools:
   message: Session tools
 settingsKajiTools:

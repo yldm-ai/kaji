@@ -17,8 +17,9 @@ var client = shell.Client{
 }
 
 func main() {
-	// A press on the widget or the Live Activity can start the app without its window, so this is set before Run.
+	// A press on the widget or the Live Activity, or a question to Siri, can start the app without its window, so this is set before Run.
 	widget.OnAction(state.HandleLivePress)
 	core.OnBackgroundRefresh(state.RefreshInBackground)
+	widget.OnIntent(state.AnswerIntent)
 	nsgo.Run(func(cx *core.Scope) core.Node { return shell.RootWithOptions(cx, client, state.BootOptions{}) })
 }

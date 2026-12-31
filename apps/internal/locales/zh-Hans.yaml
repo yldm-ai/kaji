@@ -3819,6 +3819,32 @@ liveWhileRunning:
   message: "Kaji 运行时有效"
 liveNone:
   message: "没有运行中的会话"
+intentStart:
+  message: "开始一个任务"
+intentStartDetail:
+  message: "用你的话在 Kaji 中打开一个新对话，由你自己发送。"
+intentStartText:
+  message: "要做什么？"
+intentStartPhrase:
+  message: "用{app}开始一个任务"
+intentWaiting:
+  message: "查看等待我处理的内容"
+intentWaitingDetail:
+  message: "说出每台电脑上需要你处理的对话。"
+intentWaitingPhrase:
+  message: "{app}里有什么在等我"
+spokenWaiting:
+  message: "有 {count} 个对话在等你。"
+spokenConversation:
+  message: "{title}：{state}"
+spokenNothing:
+  message: "没有等你处理的内容。"
+spokenSilent:
+  message: "{computers} 没有响应。"
+spokenNoComputer:
+  message: "Kaji 还没有连接任何电脑。"
+spokenNotOpen:
+  message: "请先打开一次 Kaji，然后再问一次。"
 settingsSessionTools:
   message: 会话工具
 settingsKajiTools:
