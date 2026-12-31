@@ -624,7 +624,7 @@ func (e *Engine) cronStart(workflowID, cwd string) {
 			return
 		}
 	}
-	if _, err := e.RunFor(protocol.AutomationByWorkflow, workflowID, cwd, nil); err != nil {
+	if _, err := e.RunTriggered(workflowID, cwd, nil); err != nil {
 		now := time.Now().UTC()
 		e.record(protocol.WorkflowRun{ID: "wfrun-" + uuid.NewString()[:8], WorkflowID: wf.ID, Name: wf.Name, Status: "failed", Cwd: cwd, Steps: []protocol.WorkflowStepRun{}, Error: err.Error(), StartedAt: now, FinishedAt: &now, Unseen: true})
 	}
@@ -665,15 +665,36 @@ func (e *Engine) Run(workflowID, cwd string, vars map[string]string) (protocol.W
 	return e.RunFor("", workflowID, cwd, vars)
 }
 
-// RunFor is Run for the automation that starts it, see protocol.LabelAutomation; empty for the user.
+// RunFor is Run for the automation that starts it, see protocol.LabelAutomation; empty for the user. It refuses vars that the workflow does not know.
 func (e *Engine) RunFor(automation, workflowID, cwd string, vars map[string]string) (protocol.WorkflowRun, error) {
-	wf, ok, err := e.store.GetWorkflow(workflowID)
+	wf, err := e.workflow(workflowID)
 	if err != nil {
 		return protocol.WorkflowRun{}, err
 	}
-	if !ok {
-		return protocol.WorkflowRun{}, fmt.Errorf("workflow %q not found", workflowID)
+	if err := checkInputNames(wf, vars); err != nil {
+		return protocol.WorkflowRun{}, err
 	}
+	return e.start(automation, wf, cwd, vars)
+}
+
+// RunTriggered is Run for a trigger of the workflow. Its vars describe the event, of which a workflow reads what it needs.
+func (e *Engine) RunTriggered(workflowID, cwd string, vars map[string]string) (protocol.WorkflowRun, error) {
+	wf, err := e.workflow(workflowID)
+	if err != nil {
+		return protocol.WorkflowRun{}, err
+	}
+	return e.start(protocol.AutomationByWorkflow, wf, cwd, vars)
+}
+
+func (e *Engine) workflow(id string) (protocol.WorkflowSpec, error) {
+	wf, ok, err := e.store.GetWorkflow(id)
+	if err == nil && !ok {
+		err = fmt.Errorf("workflow %q not found", id)
+	}
+	return wf, err
+}
+
+func (e *Engine) start(automation string, wf protocol.WorkflowSpec, cwd string, vars map[string]string) (protocol.WorkflowRun, error) {
 	if cwd == "" {
 		cwd = wf.Cwd
 	}

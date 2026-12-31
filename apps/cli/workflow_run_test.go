@@ -31,6 +31,25 @@ func TestCLIWorkflowRunsInItsOwnFolder(t *testing.T) {
 	}
 }
 
+// A mistyped --input fails the command instead of starting a run without the value.
+func TestCLIWorkflowRunRefusesUnknownInputs(t *testing.T) {
+	d := startCLIDaemon(t)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	writeTestFile(t, dir, "ship.yaml", "id: ship\ninputs:\n  version: {default: \"1\"}\nstates:\n  only: {command: \"echo ${{ inputs.version }}\"}\n")
+	if out, err := runCLI(t, "--host", d.Addr(), "workflow", "apply", "ship.yaml"); err != nil {
+		t.Fatal(out, err)
+	}
+	cliFails(t, d.Addr(), `unknown input "verison": workflow "ship" takes version`, "workflow", "run", "ship", "--input", "verison=2")
+	if runs := cliJSON[[]protocol.WorkflowRun](t, d.Addr(), "workflow", "runs", "ship"); len(runs) != 0 {
+		t.Errorf("a run started all the same: %+v", runs)
+	}
+	run := cliJSON[protocol.WorkflowRun](t, d.Addr(), "workflow", "run", "ship", "--input", "version=2")
+	if run.Variables["version"] != "2" {
+		t.Errorf("run gets %v", run.Variables)
+	}
+}
+
 func sameDir(a, b string) bool {
 	x, errA := filepath.EvalSymlinks(a)
 	y, errB := filepath.EvalSymlinks(b)

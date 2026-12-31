@@ -384,7 +384,7 @@ func resolveTransition(states map[string]protocol.WorkflowStep, current, outcome
 	}
 }
 
-// resolveInputs applies declared defaults and validates required, typed, and enumerated inputs. Undeclared variables pass through unchanged.
+// resolveInputs applies declared defaults and validates required, typed, and enumerated inputs. Undeclared variables pass through unchanged; checkInputNames refuses those that nothing reads.
 func resolveInputs(wf protocol.WorkflowSpec, vars map[string]string) error {
 	n := len(wf.Inputs)
 	if n == 0 {
@@ -1411,7 +1411,7 @@ func (e *Engine) DispatchHook(event, cwd string, payload map[string]string) []pr
 		if dir == "" {
 			dir = cwd
 		}
-		run, err := e.RunFor(protocol.AutomationByWorkflow, wf.ID, dir, vars)
+		run, err := e.RunTriggered(wf.ID, dir, vars)
 		if err == nil {
 			started = append(started, run)
 		}
