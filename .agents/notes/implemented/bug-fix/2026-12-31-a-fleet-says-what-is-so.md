@@ -17,6 +17,7 @@ Three linked daemons were operated as a user does it, and several answers about 
 
 - **A request to the control center takes up its role first** (`takeUpRole`), which so far only its tick did. Watching and the exchange between hosts are left out: they come many times and work without it.
 - **The name that the control computer gives a computer counts, and else the first one stays.** The user renames computers in the list of the control computer, so that is where a second name comes from on purpose. Two other daemons that call a computer differently would otherwise take turns. An address is no name in the fleet, neither when it is told nor when it was stored by an earlier version. Renaming wakes the exchange.
+- **A computer goes by its name in the fleet in its own lists too** (`Daemon.ownName`): `kaji control`, `kaji cluster load`, `kaji tasks` and the webhook of the control center. The control computer stood there under the name of its system, while every other list, and the computer itself in its pairing links, had the name of the fleet. The name of the system stays where there is no fleet.
 - **`kaji host add` and `update` wait up to five seconds for the link** and print its state, with the reason when it is away. The computer is saved in every case, because one that is asleep can be added too.
 - **`offlineReason` words the four usual causes**: nothing listens there, nothing answers, the name is unknown, the other side ended the connection and says why. Everything else stays as the library says it.
 - **The caller of queued work hears again when the state of a computer changes, or after a minute**, and not when only a number did.
@@ -30,9 +31,10 @@ Three linked daemons were operated as a user does it, and several answers about 
 
 ## Consequences
 
+- `kaji cluster drain` and its siblings take the name that the list shows, so the name of the system no longer names the control computer there once the fleet has another.
 - A rename on a computer that is not the control computer stays in the list of that one, as before.
 - A command that adds a computer which is asleep takes five seconds longer.
 
 ## Verification
 
-`TestTheControlCenterFollowsTheFleetAtOnce`, `TestARenamedComputerSaysItsNewName`, `TestWaitingWorkDoesNotRepeatItself`, `TestAnAwayHostSaysWhyInPlainWords`, `TestAClosedHostSaysSoBeforeItsTaint`, `TestASavedHostIsFoundByItsLabel` and `TestAnAddedHostSaysWhetherItAnswers`. By hand, two fleets of three daemons each on one computer, with names in Japanese and German and one host whose load a file gave.
+`TestTheControlCenterFollowsTheFleetAtOnce`, `TestARenamedComputerSaysItsNewName`, `TestTheControlComputerListsItsNameInTheFleet`, `TestWaitingWorkDoesNotRepeatItself`, `TestAnAwayHostSaysWhyInPlainWords`, `TestAClosedHostSaysSoBeforeItsTaint`, `TestASavedHostIsFoundByItsLabel` and `TestAnAddedHostSaysWhetherItAnswers`. By hand, two fleets of three daemons each on one computer, with names in Japanese and German and one host whose load a file gave.

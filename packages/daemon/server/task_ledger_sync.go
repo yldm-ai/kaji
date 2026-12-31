@@ -236,7 +236,7 @@ func (l *taskLedger) hostList() []protocol.TaskHost {
 	l.syncMu.Lock()
 	defer l.syncMu.Unlock()
 	out := make([]protocol.TaskHost, 1, len(l.hosts)+1)
-	out[0] = protocol.TaskHost{ServerID: l.serverID, Name: l.name, Online: true, SyncedAt: &now}
+	out[0] = protocol.TaskHost{ServerID: l.serverID, Name: l.d.ownName(), Online: true, SyncedAt: &now}
 	for _, h := range l.hosts {
 		out = append(out, h.TaskHost)
 	}

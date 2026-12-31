@@ -179,6 +179,35 @@ func TestAComputerSaysItsNameInTheFleet(t *testing.T) {
 	}
 }
 
+// The control computer goes by its name in the fleet in its own lists too, also when it became the control computer before it had one.
+func TestTheControlComputerListsItsNameInTheFleet(t *testing.T) {
+	d := startFleet(t, 2)
+	center := d[1]
+	if _, err := center.cl.ControlPromote(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	d[0].add(t, "mac-studio", center)
+	wantMesh(t, d...)
+	waitFor(t, 20*time.Second, "the name in the fleet", func() bool { return center.fleetName() == "mac-studio" })
+	control, err := center.cl.ControlStatus(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(control.Hosts, func(h protocol.ControlHost) bool { return h.ServerID == center.ServerID() }); i < 0 || control.Hosts[i].Name != "mac-studio" {
+		t.Errorf("kaji control status lists %+v", control.Hosts)
+	}
+	load, err := center.cl.PlacementStatus(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(load.Hosts, func(h protocol.PlacementHost) bool { return h.ServerID == center.ServerID() }); i < 0 || load.Hosts[i].Name != "mac-studio" {
+		t.Errorf("kaji cluster load lists %+v", load.Hosts)
+	}
+	if hosts := center.tasks.hostList(); hosts[0].Name != "mac-studio" {
+		t.Errorf("kaji tasks lists %+v", hosts)
+	}
+}
+
 // A name that the user changes on the control computer is the one the computer goes by, and an address that stands in for a missing name is none.
 func TestARenamedComputerSaysItsNewName(t *testing.T) {
 	d := startFleet(t, 2)

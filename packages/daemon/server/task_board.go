@@ -159,7 +159,7 @@ func (l *taskLedger) create(req protocol.TaskCreateRequest) (protocol.TaskRecord
 	now := time.Now().UTC()
 	r := protocol.TaskRecord{
 		ID: "tk-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:16], Key: req.Key, Title: req.Title, Prompt: protocol.TaskSummary(req.Body),
-		ServerID: l.serverID, HostName: l.name, Provider: req.Provider, Model: req.Model, CreatedAt: now, UpdatedAt: now,
+		ServerID: l.serverID, HostName: l.d.ownName(), Provider: req.Provider, Model: req.Model, CreatedAt: now, UpdatedAt: now,
 	}
 	r.SetStatus(protocol.TaskPlanned, protocol.TaskEventCreated, by(req.By), now)
 	r.PutOnBoard(now)
