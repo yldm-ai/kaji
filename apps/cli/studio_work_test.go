@@ -135,7 +135,11 @@ func TestUnknownSubcommandFails(t *testing.T) {
 	if err := runCLIError("127.0.0.1:1", "studio", "contrl"); err == nil || !strings.Contains(err.Error(), `did you mean "control"`) {
 		t.Fatalf("a typo gets no suggestion: %v", err)
 	}
-	for _, args := range [][]string{{"studio", "nosuch"}, {"ui", "windws"}, {"project", "nosuch"}} {
+	// A group that does something by itself did that instead, as if the subcommand had run.
+	if err := runCLIError("127.0.0.1:1", "daemon", "devices", "revok", "dev-1"); err == nil || !strings.Contains(err.Error(), `did you mean "revoke"`) {
+		t.Fatalf("a typo in a group that runs by itself gets no suggestion: %v", err)
+	}
+	for _, args := range [][]string{{"studio", "nosuch"}, {"ui", "windws"}, {"project", "nosuch"}, {"daemon", "invitations", "nosuch"}, {"usage", "nosuch"}} {
 		if err := runCLIError("127.0.0.1:1", args...); err == nil || !strings.Contains(err.Error(), "unknown command") {
 			t.Fatalf("kaji %v: %v", args, err)
 		}
