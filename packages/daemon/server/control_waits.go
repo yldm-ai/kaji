@@ -22,6 +22,22 @@ type toldWait struct {
 	Needs []protocol.ControlNeed `json:"needs,omitempty"`
 }
 
+// has reports whether n was told as a part of w.
+func (w toldWait) has(n protocol.ControlNeed) bool {
+	return slices.ContainsFunc(w.Needs, func(o protocol.ControlNeed) bool {
+		same := o.SessionNeed
+		// A time that was read from the disk equals the one it was written from only by Equal.
+		same.Since = n.Since
+		return o.RequestID == n.RequestID && same == n.SessionNeed && o.Since.Equal(n.Since)
+	})
+}
+
+// toldStop reports whether the webhook was told already that the session of ev stopped for all that ev says it needs.
+func (h *controlHost) toldStop(ev protocol.HookEvent) bool {
+	w, ok := h.told[ev.Session.ID]
+	return ok && w.State == protocol.HookStateNeedsInput && len(ev.Needs) > 0 && !slices.ContainsFunc(ev.Needs, func(n protocol.ControlNeed) bool { return !w.has(n) })
+}
+
 // noteWaitLocked remembers that ev, which is being sent, tells of a session of h that waits.
 func (c *controlCenter) noteWaitLocked(h *controlHost, ev protocol.HookEvent) {
 	switch {
@@ -39,10 +55,13 @@ func (c *controlCenter) noteWaitLocked(h *controlHost, ev protocol.HookEvent) {
 	if ev.NeedsInputSince != nil && ev.NeedsInputSince.Before(w.Since) {
 		w.Since = *ev.NeedsInputSince
 	}
-	w.State = ev.State
+	// session.stuck repeats a wait, and does not change what is known of it.
+	if !ok || ev.Type != protocol.HookSessionStuck {
+		w.State = ev.State
+	}
 	w.Needs = slices.Clone(w.Needs)
 	for _, n := range ev.Needs {
-		if !slices.ContainsFunc(w.Needs, func(o protocol.ControlNeed) bool { return o.RequestID == n.RequestID && o.SessionNeed == n.SessionNeed }) {
+		if !w.has(n) {
 			w.Needs = append(w.Needs, protocol.ControlNeed{SessionNeed: n.SessionNeed, RequestID: n.RequestID})
 		}
 	}

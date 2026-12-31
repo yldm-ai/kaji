@@ -714,11 +714,8 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 		return
 	case protocol.HookSessionState:
 		last, known := h.sessions[ev.Session.ID]
-		// A progress event can report a need while the session is still working.
-		// That question does not replace the needs_input notification: consumers
-		// use the state transition to know that the session is now blocked. Only
-		// suppress a repeated question when the session was already needs_input.
-		asked = last.State == protocol.HookStateNeedsInput && ev.NeedsInputSince != nil && sameTime(last.WaitingSince(), ev.NeedsInputSince) && !newNeed(last.Progress, ev.Progress)
+		// A need that was told while the session worked on is told again when it stops, since only then does it wait for that. Once is enough: news of a pull request starts turns that end with the same need.
+		asked = h.toldStop(ev)
 		if ev.State == protocol.HookStateArchived {
 			archived = known
 			if known {

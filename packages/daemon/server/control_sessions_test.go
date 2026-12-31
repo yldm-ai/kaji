@@ -89,6 +89,57 @@ func TestControlCenterAsksForAReportedNeedOnce(t *testing.T) {
 	}
 }
 
+// News of a pull request wakes a session that waits, and is no answer to what it asked.
+func TestControlCenterDoesNotRepeatAQuestionAfterATurnThatDidNotAnswerIt(t *testing.T) {
+	b := newFilterBench(t, "[session.question]")
+	since := time.Now().UTC().Truncate(time.Second)
+	key := protocol.SessionNeed{Kind: protocol.NeedCredentials, Text: "a key", Since: since}
+	state := func(state string, needs ...protocol.SessionNeed) {
+		s := protocol.ControlSession{Progress: &protocol.SessionProgress{Needs: needs}}
+		ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &protocol.HookSession{ID: "a"}, State: state, Progress: s.Progress}
+		if state == protocol.HookStateNeedsInput {
+			ev.NeedsInputSince, ev.Needs = &since, s.AllNeeds()
+		}
+		b.host(ev)
+	}
+	state(protocol.HookStateRunning)
+	state(protocol.HookStateNeedsInput, key)
+	b.want("the first stop", "session.question a")
+	for range 2 {
+		state(protocol.HookStateRunning, key)
+		state(protocol.HookStateNeedsInput, key)
+		b.want("a stop with the same need")
+	}
+
+	// session.stuck while it works tells nothing new about the stop either.
+	state(protocol.HookStateRunning, key)
+	b.check(since.Add(11 * time.Minute))
+	b.want("after 10 minutes", "session.stuck a")
+	state(protocol.HookStateNeedsInput, key)
+	b.want("a stop after it was stuck")
+
+	// The same instant in another form, as a restart of a daemon gives it.
+	state(protocol.HookStateRunning, key)
+	key.Since = since.In(time.FixedZone("", 3600))
+	state(protocol.HookStateNeedsInput, key)
+	b.want("a stop with the same need read again")
+	key.Since = since
+
+	state(protocol.HookStateRunning, key)
+	host := protocol.SessionNeed{Kind: protocol.NeedInput, Text: "a host", Since: since.Add(time.Minute)}
+	state(protocol.HookStateNeedsInput, key, host)
+	if ev := b.want("a stop with another need", "session.question a")[0]; len(ev.Needs) != 2 {
+		t.Errorf("needs = %+v", ev.Needs)
+	}
+
+	// An answer ends the wait, so the same words are a new question.
+	state(protocol.HookStateRunning)
+	b.want("the answer", "session.resolved a")
+	key.Since = since.Add(2 * time.Minute)
+	state(protocol.HookStateNeedsInput, key)
+	b.want("the need again after an answer", "session.question a")
+}
+
 // What a session reports and what its host sees of it come out of one query and in the digest, for sessions of the center and of a host alike.
 func TestControlSessions(t *testing.T) {
 	isolateGit(t)
