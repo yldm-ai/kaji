@@ -3858,7 +3858,9 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 			bar := core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, AlignItems: core.AlignCenter, Background: glass, Padding: core.All(10), CornerRadius: 16}
 			top := []core.Node{
 				small("studio-wing-back", lucide.ArrowLeft, func() string { return locales.StudioNativeBoard(cx) }, leaveWing),
-				theme.Textf(func() string { return fmt.Sprintf("2F · %s   %d", locales.StudioSwarmOffice(cx), len(m.Tasks)) }, 15, ui.Semibold, gold),
+				theme.Textf(func() string {
+					return fmt.Sprintf("%dF · %s   %d", m.Level+1, locales.StudioSwarmOffice(cx), len(m.Tasks))
+				}, 15, ui.Semibold, gold),
 			}
 			for j, pods := range all {
 				count, running := 0, 0
