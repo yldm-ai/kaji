@@ -8,9 +8,9 @@ import (
 	"net/url"
 )
 
-// The app of a Feishu or Lark connector needs these permissions and this event. The last two permissions are for files.
+// The app of a Feishu or Lark connector needs these permissions and this event. im:message:readonly and im:resource are for files, and the last permission is for the reaction that shows that the bot works.
 var (
-	FeishuAppScopes = []string{"im:message.p2p_msg:readonly", "im:message.group_at_msg:readonly", "im:message:send_as_bot", "im:message:readonly", "im:resource"}
+	FeishuAppScopes = []string{"im:message.p2p_msg:readonly", "im:message.group_at_msg:readonly", "im:message:send_as_bot", "im:message:readonly", "im:resource", "im:message.reactions:write_only"}
 	FeishuAppEvents = []string{"im.message.receive_v1"}
 )
 

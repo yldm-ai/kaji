@@ -488,3 +488,22 @@ func feishuAgain(err error) (bool, time.Duration) {
 
 // Typing does nothing: Feishu has no sign for it.
 func (f *feishu) Typing(context.Context, Address) error { return errNoTyping }
+
+// feishuWorking is the reaction that shows a hand on a keyboard.
+const feishuWorking = "Typing"
+
+// Mark sets a reaction, for which an app needs its own permission. Without it nothing shows.
+func (f *feishu) Mark(ctx context.Context, to Address) (func(context.Context), error) {
+	resp, err := f.im.MessageReaction.Create(ctx, larkim.NewCreateMessageReactionReqBuilder().MessageId(to.Message).Body(
+		larkim.NewCreateMessageReactionReqBodyBuilder().ReactionType(larkim.NewEmojiBuilder().EmojiType(feishuWorking).Build()).Build()).Build())
+	if err != nil {
+		return nil, err
+	}
+	if !resp.Success() || resp.Data == nil {
+		return nil, resp.CodeError
+	}
+	id := larkcore.StringValue(resp.Data.ReactionId)
+	return func(ctx context.Context) {
+		_, _ = f.im.MessageReaction.Delete(ctx, larkim.NewDeleteMessageReactionReqBuilder().MessageId(to.Message).ReactionId(id).Build())
+	}, nil
+}

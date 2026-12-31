@@ -18,6 +18,7 @@ import (
 var errOpsUnavailable = errors.New("daemon operations unavailable")
 
 type listWorkspacesInput struct {
+	Limit           int    `json:"limit,omitempty" jsonschema:"Max rows (default 30, at most 200)"`
 	IncludeArchived bool   `json:"include_archived,omitempty" jsonschema:"Include archived workspaces"`
 	ServerID        string `json:"server_id,omitempty" jsonschema:"Optional connected host serverId (from list_hosts); omit for this daemon"`
 }
@@ -178,16 +179,13 @@ func (s *Server) registerWorkspaceTools(c *catalog) {
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "list_workspaces",
-		Description: "List workspaces managed by the Kaji daemon with their directories and isolation",
+		Description: "List the workspaces of this daemon or of one connected host with their directories, isolation and branch, the last changed first. more counts those that are not shown. For what sessions do, use list_sessions.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in listWorkspacesInput) (*sdkmcp.CallToolResult, any, error) {
-		if res, ok, err := s.remote.forward(ctx, in.ServerID, protocol.MsgFetchWorkspacesReq, map[string]any{"includeArchived": in.IncludeArchived}); ok {
-			return res, nil, err
-		}
-		list, err := s.st.ListWorkspaces(in.IncludeArchived)
+		list, err := s.listWorkspaces(ctx, in)
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonTextResult(list), nil, nil
+		return rowsResult(list), nil, nil
 	})
 
 	addTool(c, g, &sdkmcp.Tool{

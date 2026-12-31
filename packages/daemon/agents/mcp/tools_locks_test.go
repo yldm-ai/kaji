@@ -63,9 +63,9 @@ func TestLockTools(t *testing.T) {
 	if res.Acquired || res.Position != 1 {
 		t.Fatalf("wait: %+v", res)
 	}
-	var list []sessionSummary
+	var list sessionList
 	call(t, a, "list_sessions", nil, &list)
-	if i := slices.IndexFunc(list, func(s sessionSummary) bool { return s.SessionID == ids[1] }); i < 0 || list[i].AwaitingLock != "app" {
+	if i := slices.IndexFunc(list.Sessions, func(s sessionRow) bool { return s.SessionID == ids[1] }); i < 0 || list.Sessions[i].AwaitingLock != "app" {
 		t.Fatalf("list_sessions does not show the wait: %+v", list)
 	}
 	var released protocol.SessionLockReleaseResult

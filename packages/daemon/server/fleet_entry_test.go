@@ -304,6 +304,15 @@ func TestEveryComputerOpensACloudNode(t *testing.T) {
 		if err := phone.RouteCall(ctx, node.ServerID(), protocol.MsgProjectListReq, nil, &projects); err != nil {
 			t.Errorf("after an exchange by the %s: %v", name, err)
 		}
+		// The tools of a session see and reach the node as well.
+		tools := mcpRemoteHosts{d: a.Daemon}
+		hosts, err = tools.AllHosts(ctx)
+		if i := slices.IndexFunc(hosts, func(h protocol.ConnectedHost) bool { return h.ServerID == node.ServerID() }); err != nil || i < 0 || hosts[i].Status != "online" {
+			t.Errorf("after an exchange by the %s, the tools list %+v, %v", name, hosts, err)
+		}
+		if err := tools.Call(ctx, node.ServerID(), protocol.MsgProjectListReq, nil, &projects); err != nil {
+			t.Errorf("after an exchange by the %s, the tools do not reach the node: %v", name, err)
+		}
 	}
 	if !slices.Contains(a.knownHosts(), node.ServerID()) {
 		t.Error("work of a worker may not go to the node")

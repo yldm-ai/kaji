@@ -4,6 +4,7 @@ package bots
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -115,6 +116,79 @@ func TestApproveInTheChat(t *testing.T) {
 	}
 	if got := decisions(t, f); len(got) != 2 || got[0] != "Person 7 (7) allowed this once in Telegram: make release" || got[1] != "Person 7 (7) refused this in Telegram: rm -r build" {
 		t.Errorf("notes in the conversation = %q", got)
+	}
+}
+
+// TestWhoIsAnsweredMayDecide asks during the turn whether the person it answers could approve its requests.
+func TestWhoIsAnsweredMayDecide(t *testing.T) {
+	tg := newFakeTelegram(t)
+	var f *groupFixture
+	during := func() {}
+	f, b := deciderBot(t, tg, func(_ context.Context, ask providers.TurnRequest) string {
+		during()
+		a, ok := f.sessions.Get(ask.SessionID)
+		if !ok {
+			return "no session"
+		}
+		return fmt.Sprint("decides: ", f.svc.AskerDecides(a))
+	})
+	change := func(set func(r *protocol.BotAccessRule)) {
+		t.Helper()
+		rules, err := f.svc.ListAccessRules(b.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(rules, func(r protocol.BotAccessRule) bool { return r.Principal == "7" })
+		set(&rules[i])
+		if _, err := f.svc.AddAccessRule(rules[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	change(func(r *protocol.BotAccessRule) { r.Reach = protocol.BotReachAll })
+	forwarded := map[string]any{"forward_origin": map[string]any{"type": "hidden_user", "date": 1, "sender_user_name": "Somebody"}}
+	for _, c := range []struct {
+		name       string
+		from, chat int64
+		more       map[string]any
+		want       string
+	}{
+		{"who may decide", 7, 7, nil, "true"},
+		{"who may only ask", 8, 8, nil, "false"},
+		{"in a group", 7, -5, nil, "false"},
+		{"words of somebody else", 7, 7, forwarded, "false"},
+		{"who may decide, again", 7, 7, nil, "true"},
+	} {
+		text := "what runs?"
+		if c.chat < 0 {
+			text = "@helper_bot " + text
+		}
+		tg.writeWith(c.from, c.chat, text, c.more)
+		if m := tg.answer(t); !strings.Contains(m["text"]+m["rich_message"], "decides: "+c.want) {
+			t.Errorf("%s: %v, want %s", c.name, m, c.want)
+		}
+	}
+	// Who may approve but is kept to their own chat does not get the lists of the whole host.
+	for _, c := range []struct {
+		name string
+		set  func(r *protocol.BotAccessRule)
+		want string
+	}{
+		{"kept to their chat", func(r *protocol.BotAccessRule) { r.Reach = protocol.BotReachChat }, "false"},
+		{"everywhere again", func(r *protocol.BotAccessRule) { r.Reach = protocol.BotReachAll }, "true"},
+		{"without the right to approve", func(r *protocol.BotAccessRule) { r.MayDecide = false }, "false"},
+	} {
+		change(c.set)
+		tg.write(7, 7, "and now?")
+		if m := tg.answer(t); !strings.Contains(m["text"]+m["rich_message"], "decides: "+c.want) {
+			t.Errorf("%s: %v, want %s", c.name, m, c.want)
+		}
+	}
+	// The owner keeps them to their chat while the turn runs, which began when they still reached everything.
+	change(func(r *protocol.BotAccessRule) { r.MayDecide = true })
+	during = func() { change(func(r *protocol.BotAccessRule) { r.Reach = protocol.BotReachChat }) }
+	tg.write(7, 7, "and in the middle?")
+	if m := tg.answer(t); !strings.Contains(m["text"]+m["rich_message"], "decides: false") {
+		t.Errorf("kept to their chat during the turn: %v", m)
 	}
 }
 

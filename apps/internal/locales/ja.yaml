@@ -7265,7 +7265,7 @@ botsChatNoBot:
 botsChatNoBotFix:
   message: "ボットを有効にする"
 botsFeishuNeeds:
-  message: "開発者コンソールでアプリに必要なもの：ボット、公開済みのバージョン、権限 im:message.p2p_msg:readonly・im:message.group_at_msg:readonly・im:message:send_as_bot、長時間接続で受け取るイベント im.message.receive_v1。ファイルには im:message:readonly と im:resource も必要です。"
+  message: "開発者コンソールでアプリに必要なもの：ボット、公開済みのバージョン、権限 im:message.p2p_msg:readonly・im:message.group_at_msg:readonly・im:message:send_as_bot、長時間接続で受け取るイベント im.message.receive_v1。ファイルには im:message:readonly と im:resource、作業中の表示には im:message.reactions:write_only も必要です。"
 botsScan:
   message: "QR コードで接続"
 botsScanHint:

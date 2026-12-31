@@ -37,7 +37,7 @@ func registerMoveTools(c *catalog, s *Server) {
 		if mode == "" {
 			mode = protocol.SessionMoveModeMove
 		}
-		host, err := resolveMoveHost(s.remote.get(), in.Host)
+		host, err := resolveMoveHost(ctx, s.remote.get(), in.Host)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -55,7 +55,7 @@ func registerMoveTools(c *catalog, s *Server) {
 }
 
 // resolveMoveHost finds a connected host by serverId, id or (case-insensitive) name.
-func resolveMoveHost(h RemoteHosts, ref string) (protocol.ConnectedHost, error) {
+func resolveMoveHost(ctx context.Context, h RemoteHosts, ref string) (protocol.ConnectedHost, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return protocol.ConnectedHost{}, errors.New("host is required; call list_hosts to see the connected hosts")
@@ -66,7 +66,7 @@ func resolveMoveHost(h RemoteHosts, ref string) (protocol.ConnectedHost, error) 
 	if h.IsLocal(ref) {
 		return protocol.ConnectedHost{}, errors.New("you already run on this host; choose another one from list_hosts")
 	}
-	hosts, err := h.ListHosts()
+	hosts, err := h.AllHosts(ctx)
 	if err != nil {
 		return protocol.ConnectedHost{}, err
 	}

@@ -21,6 +21,8 @@ import (
 	"github.com/coder/websocket"
 	"github.com/go-json-experiment/json/jsontext"
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/mcp"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/nettunnel"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/placement"
@@ -161,12 +163,31 @@ func (d *Daemon) startConnectedHosts() {
 type mcpRemoteHosts struct{ d *Daemon }
 
 func (m mcpRemoteHosts) ListHosts() ([]protocol.ConnectedHost, error) { return m.d.listHosts() }
-func (m mcpRemoteHosts) IsLocal(serverID string) bool                 { return m.d.conn.links.IsLocal(serverID) }
+func (m mcpRemoteHosts) AllHosts(ctx context.Context) ([]protocol.ConnectedHost, error) {
+	list, err := m.d.fleetHosts()
+	if err != nil || mcp.CallerIsLimited(ctx) {
+		list, err = m.d.listHosts()
+	}
+	// A session gets to see no credentials.
+	return hostsFor(0, list), err
+}
+func (m mcpRemoteHosts) IsLocal(serverID string) bool { return m.d.conn.links.IsLocal(serverID) }
 func (m mcpRemoteHosts) Call(ctx context.Context, serverID, msgType string, req, out any) error {
 	if h, ok := m.d.conn.links.Resolve(serverID); ok {
 		m.d.openReposOf(ctx, h.ID, msgType, req)
 	}
-	return m.d.conn.links.Call(ctx, serverID, msgType, req, out)
+	if mcp.CallerIsLimited(ctx) {
+		return m.d.conn.links.Call(ctx, serverID, msgType, req, out)
+	}
+	h, err := m.d.entryHost(serverID)
+	if err != nil {
+		return err
+	}
+	return m.d.onTheWay(ctx, h, false, func(ctx context.Context, cli *client.Client) error {
+		return cli.Call(ctx, msgType, req, out)
+	}, func(ctx context.Context, cli *client.Client) error {
+		return cli.RouteCall(ctx, h.ServerID, msgType, req, out)
+	})
 }
 func (m mcpRemoteHosts) ImportProject(ctx context.Context, serverID, remoteURL string) (string, error) {
 	res, err := m.d.importProjectOn(ctx, serverID, remoteURL)

@@ -34,6 +34,9 @@ const (
 	senderNameLimit  = 5 * time.Second
 	typingEvery      = 4 * time.Second
 	typingLongest    = 30 * time.Minute
+	// markLimit and unmarkLimit are short, because the end of the daemon waits for them.
+	markLimit        = 5 * time.Second
+	unmarkLimit      = 3 * time.Second
 	refusedPerChat   = 5
 	outsideNameLimit = 64
 	// refusedNotice gathers the news about people who were not answered, because strangers can write as fast as they like.
@@ -75,6 +78,8 @@ type chatRun struct {
 	typing map[string]context.CancelFunc
 	// asked is who wrote each message that is not answered yet. After a restart nobody is known.
 	asked map[string]chatapp.Person
+	// alone are the messages of asked that their sender wrote, not only passed on, in a conversation with the bot alone.
+	alone map[string]bool
 	// flooded are the chats that were told that they write too much, until a message goes through again.
 	flooded map[string]bool
 }
@@ -161,7 +166,7 @@ func (s *Service) syncChats() {
 		if app == nil {
 			app = s.newChatApp(c.Kind, logins[id])
 		}
-		run := &chatRun{app: app, login: logins[id], ctx: ctx, cancel: cancel, typing: map[string]context.CancelFunc{}, asked: map[string]chatapp.Person{}, flooded: map[string]bool{}}
+		run := &chatRun{app: app, login: logins[id], ctx: ctx, cancel: cancel, typing: map[string]context.CancelFunc{}, asked: map[string]chatapp.Person{}, alone: map[string]bool{}, flooded: map[string]bool{}}
 		s.chats.runs[id] = run
 		s.chats.done.Go(func() { s.listen(run, id) })
 	}
@@ -382,7 +387,7 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 			say(said)
 			return
 		}
-		name := firstNonEmpty(outsideName(m.From.Name), m.From.Username, m.From.ID)
+		name := firstNonEmpty(s.ruleName(conn, m.From), outsideName(m.From.Name), m.From.Username, m.From.ID)
 		where := ""
 		if place := outsideName(m.Place); place != "" {
 			where = " in " + place
@@ -390,6 +395,9 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 		service := connectorService(conn.Kind)
 		s.chats.mu.Lock()
 		run.asked[ref] = who
+		if m.Place == "" && !m.Relayed {
+			run.alone[ref] = true
+		}
 		s.chats.mu.Unlock()
 		s.showTyping(run, ref, m.Address)
 		done := func() {
@@ -702,6 +710,7 @@ func (s *Service) stopChat(run *chatRun, conversation string) bool {
 		}
 	}
 	maps.DeleteFunc(run.asked, func(ref string, _ chatapp.Person) bool { return strings.HasPrefix(ref, asked) })
+	maps.DeleteFunc(run.alone, func(ref string, _ bool) bool { return strings.HasPrefix(ref, asked) })
 	return stopped
 }
 
@@ -788,7 +797,24 @@ func (s *Service) askedBy(run *chatRun, ref string) (chatapp.Person, bool) {
 	defer s.chats.mu.Unlock()
 	who, ok := run.asked[ref]
 	delete(run.asked, ref)
+	delete(run.alone, ref)
 	return who, ok
+}
+
+// ruleName is the name that the owner gave a person in Who Can Ask, or empty. It goes first, because the service may give no name and everybody chooses their own there.
+func (s *Service) ruleName(conn protocol.BotConnector, who chatapp.Person) string {
+	rules, err := s.ListAccessRules(conn.BotID)
+	if err != nil {
+		return ""
+	}
+	for _, r := range rules {
+		if r.Source == conn.Kind && r.NamesPerson() && r.DisplayName != strings.TrimSpace(r.Principal) && ruleNames(r, who) {
+			if n := outsideName(r.DisplayName); n != "" {
+				return n
+			}
+		}
+	}
+	return ""
 }
 
 // mayStillAsk reports whether an answer may go to a person who could ask when the work began.
@@ -825,6 +851,17 @@ func (s *Service) showTyping(run *chatRun, ref string, to chatapp.Address) {
 	s.chats.mu.Unlock()
 	s.chats.done.Go(func() {
 		defer cancel()
+		// A fast answer does not cut the call off, whose sign would then stay for good.
+		during, set := context.WithTimeout(context.WithoutCancel(ctx), markLimit)
+		undo, ok := chatapp.Mark(during, run.app, to)
+		set()
+		if ok {
+			<-ctx.Done()
+			after, done := context.WithTimeout(context.Background(), unmarkLimit)
+			defer done()
+			undo(after)
+			return
+		}
 		tick := time.NewTicker(typingEvery)
 		defer tick.Stop()
 		for {

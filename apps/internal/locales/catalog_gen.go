@@ -14861,7 +14861,7 @@ Chat ID, to answer in one chat only
 Allow
 This app has no bot yet. Switch it on and publish a version.
 Switch on the bot
-In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection. For files it also needs im:message:readonly and im:resource.
+In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection. For files it also needs im:message:readonly and im:resource, and im:message.reactions:write_only to show that it is working.
 Connect with a QR code
 Open the page
 The app was declined in Feishu.
@@ -19797,7 +19797,7 @@ Discord Developer Portal の Bot トークン
 許可
 このアプリにはまだボットがありません。有効にしてバージョンを公開してください。
 ボットを有効にする
-開発者コンソールでアプリに必要なもの：ボット、公開済みのバージョン、権限 im:message.p2p_msg:readonly・im:message.group_at_msg:readonly・im:message:send_as_bot、長時間接続で受け取るイベント im.message.receive_v1。ファイルには im:message:readonly と im:resource も必要です。
+開発者コンソールでアプリに必要なもの：ボット、公開済みのバージョン、権限 im:message.p2p_msg:readonly・im:message.group_at_msg:readonly・im:message:send_as_bot、長時間接続で受け取るイベント im.message.receive_v1。ファイルには im:message:readonly と im:resource、作業中の表示には im:message.reactions:write_only も必要です。
 QR コードで接続
 ページを開く
 Feishu でアプリが拒否されました。
@@ -24733,7 +24733,7 @@ Discord Developer Portal 中的机器人令牌
 允许
 这个应用还没有机器人。请启用机器人并发布版本。
 启用机器人
-在开发者后台，应用需要：启用机器人，发布版本，开通权限 im:message.p2p_msg:readonly、im:message.group_at_msg:readonly、im:message:send_as_bot，并用长连接订阅事件 im.message.receive_v1。收发文件还需要 im:message:readonly 和 im:resource。
+在开发者后台，应用需要：启用机器人，发布版本，开通权限 im:message.p2p_msg:readonly、im:message.group_at_msg:readonly、im:message:send_as_bot，并用长连接订阅事件 im.message.receive_v1。收发文件还需要 im:message:readonly 和 im:resource，显示正在处理还需要 im:message.reactions:write_only。
 扫码连接
 打开页面
 飞书中拒绝了创建应用。
@@ -84036,7 +84036,7 @@ func BotsChatNoBotFix(cx *core.Scope) string { return textFor(cx, textBotsChatNo
 // BotsChatNoBotFix is the package's BotsChatNoBotFix in the language of msgs.
 func (msgs Messages) BotsChatNoBotFix() string { return msgs.text(textBotsChatNoBotFix) }
 
-// BotsFeishuNeeds says "In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection. For files it also needs im:message:readonly and im:resource."
+// BotsFeishuNeeds says "In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection. For files it also needs im:message:readonly and im:resource, and im:message.reactions:write_only to show that it is working."
 // in the language the app shows under cx.
 func BotsFeishuNeeds(cx *core.Scope) string { return textFor(cx, textBotsFeishuNeeds) }
 

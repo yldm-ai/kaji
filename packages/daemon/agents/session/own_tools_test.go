@@ -8,6 +8,38 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// TestABotListsWithoutAskingWhoMayApprove has the turn answer a person who may approve its requests.
+func TestABotListsWithoutAskingWhoMayApprove(t *testing.T) {
+	r := newRuleTest(t, protocol.SessionModeDefault)
+	policy, decides := true, true
+	r.mgr.SetRuntimeTools(RuntimeTools{
+		MCPURL:          "http://127.0.0.1:6767" + KajiMCPPath,
+		ApprovesLowRisk: func() bool { return policy },
+		AskerDecides:    func(snap protocol.SessionSnapshot) bool { return decides && snap.ID == r.id },
+	})
+	for tool, want := range map[string]bool{
+		"mcp__kaji__list_hosts":           false,
+		"mcp__kaji__list_sessions":        false,
+		"mcp__kaji__list_workspaces":      false,
+		"mcp__kaji__list_labels":          false,
+		"mcp__kaji__get_session_activity": true,
+		"mcp__kaji__read_session":         true,
+		"mcp__kaji__capture_terminal":     true,
+		"mcp__kaji__list_terminals":       true,
+		"mcp__kaji__create_session":       true,
+		"mcp__kaji__list_tomorrow":        true,
+		"mcp__other__list_sessions":       true,
+		"list_sessions":                   true,
+		"Read":                            true,
+	} {
+		r.wantAsked(tool+":", want)
+	}
+	decides = false
+	r.wantAsked("mcp__kaji__list_sessions:", true)
+	decides, policy = true, false
+	r.wantAsked("mcp__kaji__list_sessions:", true)
+}
+
 func TestReportsAndPaintingAskNobody(t *testing.T) {
 	for _, mode := range []string{protocol.SessionModeDefault, protocol.SessionModeAuto} {
 		t.Run(mode, func(t *testing.T) {

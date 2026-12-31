@@ -666,7 +666,7 @@ func (r *swarmRound) pinned(ref string) (*swarmHost, error) {
 			return h, nil
 		}
 	}
-	return nil, fmt.Errorf("connected host %q not found; call list_hosts to see the connected hosts", ref)
+	return nil, fmt.Errorf("a swarm works only here and on the hosts that this daemon connects to itself, and %q is none of them", ref)
 }
 
 func (r *swarmRound) isNamed(h *swarmHost, ref string) bool {

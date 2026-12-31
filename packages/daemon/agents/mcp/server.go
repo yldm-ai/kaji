@@ -372,7 +372,7 @@ func addTool[In any](c *catalog, group string, t *sdkmcp.Tool, h sdkmcp.ToolHand
 			if err := authorizeAndCheckReadDirTyped(c, ctx, name, need, permKnown, needsCwd, &in, spec); err != nil {
 				return nil, nil, err
 			}
-			return inner(ctx, req, in)
+			return inner(context.WithValue(ctx, limitedCallerKey{}, true), req, in)
 		}
 	}
 	if c.caller != "" {

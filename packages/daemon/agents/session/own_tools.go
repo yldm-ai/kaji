@@ -22,6 +22,24 @@ func (m *Manager) needsNoQuestion(snap protocol.SessionSnapshot, req protocol.Se
 	return own && slices.Contains(toolsWithoutQuestion, tool) && m.ownServer(snap)
 }
 
+// listsWithoutQuestion are the tools of the daemon's own MCP server that a bot uses without a question when the person it answers could approve them. They only list what there is: none returns the contents of a file or a conversation, a secret, a setting or a terminal. A tool that is added later asks until it is added here.
+var listsWithoutQuestion = []string{"list_hosts", "list_labels", "list_sessions", "list_workspaces"}
+
+// ListsWithoutQuestion reports whether the daemon's tool of that name is one of listsWithoutQuestion.
+func ListsWithoutQuestion(tool string) bool { return slices.Contains(listsWithoutQuestion, tool) }
+
+// askerMayList reports whether req only lists something and the person whom the turn answers may approve requests, so that they would only approve their own question. auto_approve: off keeps these questions too.
+func (m *Manager) askerMayList(snap protocol.SessionSnapshot, req protocol.SessionPermissionRequest) bool {
+	tool, own := strings.CutPrefix(req.ToolName, "mcp__"+KajiMCPServerName+"__")
+	if !own || !ListsWithoutQuestion(tool) {
+		return false
+	}
+	m.orch.mu.RLock()
+	tools := m.orch.tools
+	m.orch.mu.RUnlock()
+	return tools.ApprovesLowRisk != nil && tools.ApprovesLowRisk() && tools.AskerDecides != nil && tools.AskerDecides(snap) && m.ownServer(snap)
+}
+
 // ownServer reports whether the session's server with the name of the daemon's is the daemon's.
 func (m *Manager) ownServer(snap protocol.SessionSnapshot) bool {
 	m.orch.mu.RLock()

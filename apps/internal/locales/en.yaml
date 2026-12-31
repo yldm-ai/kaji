@@ -7502,7 +7502,7 @@ botsChatNoBot:
 botsChatNoBotFix:
   message: "Switch on the bot"
 botsFeishuNeeds:
-  message: "In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection. For files it also needs im:message:readonly and im:resource."
+  message: "In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection. For files it also needs im:message:readonly and im:resource, and im:message.reactions:write_only to show that it is working."
 botsScan:
   message: "Connect with a QR code"
 botsScanHint:

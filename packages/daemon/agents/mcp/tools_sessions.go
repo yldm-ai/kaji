@@ -21,8 +21,10 @@ import (
 
 type listSessionsInput struct {
 	WorkspaceID     string `json:"workspace_id,omitempty" jsonschema:"Optional workspace ID filter"`
+	Status          string `json:"status,omitempty" jsonschema:"Only sessions that are running (at work, also while they wait for an approval), waiting (for an approval, an answer or a usage limit), idle or error"`
+	Limit           int    `json:"limit,omitempty" jsonschema:"Max rows (default 30, at most 200)"`
 	IncludeArchived bool   `json:"include_archived,omitempty" jsonschema:"Include archived sessions"`
-	ServerID        string `json:"server_id,omitempty" jsonschema:"Optional connected host serverId (from list_hosts); omit for this daemon"`
+	ServerID        string `json:"server_id,omitempty" jsonschema:"all for every host, or a connected host's serverId (from list_hosts); omit for this daemon"`
 }
 
 type createSessionInput struct {
@@ -273,17 +275,13 @@ func (s *Server) registerSessionTools(c *catalog) {
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "list_sessions",
-		Description: "List sessions managed by the Kaji daemon",
+		Description: "List the sessions of this daemon, of one connected host, or with server_id \"all\" of every host in one call. For what runs now use status \"running\". Rows are short: those that wait for somebody first (waitsFor), then those that work, then the newest. more counts the matching sessions that are not shown, and unreachable names the hosts that did not answer. get_session_status has everything about one session of this daemon.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in listSessionsInput) (*sdkmcp.CallToolResult, any, error) {
-		if res, ok, err := s.remote.forward(ctx, in.ServerID, protocol.MsgFetchSessionsReq, map[string]any{"workspaceId": in.WorkspaceID, "includeArchived": in.IncludeArchived}); ok {
-			return res, nil, err
+		list, err := s.listSessions(ctx, in)
+		if err != nil {
+			return nil, nil, err
 		}
-		list := am.List(in.WorkspaceID, in.IncludeArchived)
-		out := make([]sessionSummary, 0, len(list))
-		for _, a := range list {
-			out = append(out, s.summarizeAwaiting(a))
-		}
-		return jsonTextResult(out), nil, nil
+		return rowsResult(list), nil, nil
 	})
 
 	createDesc := "Create a session, a managed conversation with a coding agent, with an initial prompt. The other tools take the sessionId it returns. Returns without waiting for completion. Requires a profile (see list_profiles) or a provider (and usually a model); call list_providers and list_models first if unsure."
