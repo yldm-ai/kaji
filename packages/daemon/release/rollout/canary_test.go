@@ -31,6 +31,10 @@ type testFleet struct {
 	install []Result
 	broken  []string // agents that the canary breaks
 	noAgent bool
+
+	// cloud is what the control computer says about its accounts, stuck those whose machines stay booting, and lateFailure those whose machines start and fail then.
+	cloud              protocol.CloudStatus
+	stuck, lateFailure []string
 }
 
 func (f *testFleet) Status(context.Context) (protocol.ControlStatus, error) {
@@ -48,9 +52,21 @@ func (f *testFleet) Status(context.Context) (protocol.ControlStatus, error) {
 }
 
 func (f *testFleet) Cloud(context.Context) (protocol.CloudStatus, error) {
-	st := protocol.CloudStatus{Nodes: slices.Clone(f.nodes)}
+	st := protocol.CloudStatus{Nodes: slices.Clone(f.nodes), Providers: f.cloud.Providers, Pool: f.cloud.Pool}
 	// It is ready at the next look.
 	for i := range f.nodes {
+		switch n := &f.nodes[i]; {
+		case slices.Contains(f.stuck, n.Spec.AccountRef()):
+			n.Phase, n.Detail = protocol.CloudNodeBooting, "Waiting for the machine to start"
+			continue
+		case slices.Contains(f.lateFailure, n.Spec.AccountRef()):
+			if n.Phase == protocol.CloudNodeInstalling {
+				n.Phase, n.Error = protocol.CloudNodeFailed, "no agent provider works"
+			} else {
+				n.Phase = protocol.CloudNodeInstalling
+			}
+			continue
+		}
 		if f.nodes[i].Phase = protocol.CloudNodeReady; f.failedNode {
 			f.nodes[i].Phase, f.nodes[i].Error = protocol.CloudNodeFailed, "no capacity"
 		}
@@ -58,12 +74,12 @@ func (f *testFleet) Cloud(context.Context) (protocol.CloudStatus, error) {
 	return st, nil
 }
 
-func (f *testFleet) Create(_ context.Context, name string) (protocol.CloudNode, error) {
-	f.calls = append(f.calls, "create "+name)
+func (f *testFleet) Create(_ context.Context, name, account string) (protocol.CloudNode, error) {
+	f.calls = append(f.calls, strings.TrimSpace("create "+name+" "+account))
 	if f.notCovered {
 		return protocol.CloudNode{}, errors.New("the pool is off")
 	}
-	n := protocol.CloudNode{ID: "n1", HostID: "cloud-n1", Phase: protocol.CloudNodeCreating, Spec: protocol.CloudNodeSpec{Name: name, InstanceType: "e2-standard-4", Zone: "z"}}
+	n := protocol.CloudNode{ID: "n1", HostID: "cloud-n1", Phase: protocol.CloudNodeCreating, Spec: protocol.CloudNodeSpec{Provider: account, Name: name, InstanceType: "e2-standard-4", Zone: "z"}}
 	f.nodes, f.runs = append(f.nodes, n), "0.2.0.170"
 	return n, nil
 }
@@ -404,5 +420,49 @@ func TestAPublishedCanaryIsPromotedOnceItPassed(t *testing.T) {
 		if (err == nil) != (c.why == "") || err != nil && !strings.Contains(err.Error(), c.why) || told != c.event || (len(ch.promoted) == 1) != (c.why == "") {
 			t.Errorf("%s: %v, told %q, promoted %v", c.version, err, told, ch.promoted)
 		}
+	}
+}
+
+// TestCanaryGoesToTheNextCloud: a machine that does not start says nothing about the canary, and another cloud may have one that does.
+func TestCanaryGoesToTheNextCloud(t *testing.T) {
+	account := func(id string, configured bool) protocol.CloudProvider {
+		return protocol.CloudProvider{ID: id, Configured: configured}
+	}
+	cloud := protocol.CloudStatus{
+		Providers: []protocol.CloudProvider{account("aws", true), account("gcp", true), account("azure", false)},
+		Pool: protocol.CloudPoolStatus{Accounts: []string{"aws", "azure", "gcp"}, Tiers: []protocol.CloudTier{
+			{Tier: protocol.TaskTierLight, Account: "azure"}, {Tier: protocol.TaskTierStandard, Account: "aws"}, {Tier: protocol.TaskTierStandard, Account: "azure"}, {Tier: protocol.TaskTierStandard, Account: "gcp"},
+		}},
+	}
+	const node = "canary-0-2-0-171"
+	for name, c := range map[string]struct {
+		fleet  testFleet
+		calls  []string
+		passed bool
+		want   string
+		within time.Duration
+	}{
+		"Google Cloud first": {testFleet{}, []string{"create " + node + " gcp", "destroy n1"}, true, "", 5 * time.Minute},
+		"then the next":      {testFleet{stuck: []string{"gcp"}}, []string{"create " + node + " gcp", "destroy n1", "create " + node + " aws", "destroy n1"}, true, "", 25 * time.Minute},
+		"none":               {testFleet{stuck: []string{"gcp", "aws"}}, []string{"create " + node + " gcp", "destroy n1", "create " + node + " aws", "destroy n1"}, false, "aws: the machine did not start within 20m0s: booting: Waiting for the machine to start", 45 * time.Minute},
+		"it started":         {testFleet{lateFailure: []string{"gcp"}}, []string{"create " + node + " gcp", "destroy n1"}, false, "gcp: the node is failed: no agent provider works", 5 * time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := &c.fleet
+				f.cloud = cloud
+				began := time.Now()
+				a := Accept(t.Context(), f, Build{Version: "0.2.0.171"}, func(Acceptance) {})
+				if !slices.Equal(f.calls, c.calls) {
+					t.Fatalf("calls = %q, want %q", f.calls, c.calls)
+				}
+				if a.Accepts("0.2.0.171") != c.passed || !c.passed && !strings.Contains(a.Failure(), c.want) {
+					t.Fatalf("failure = %q", a.Failure())
+				}
+				if took := time.Since(began); took > c.within {
+					t.Fatalf("it took %s", took)
+				}
+			})
+		})
 	}
 }

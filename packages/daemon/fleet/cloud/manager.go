@@ -43,8 +43,15 @@ const (
 	pollInterval   = 5 * time.Second
 	requestTimeout = 5 * time.Minute
 	// leaveTimeout bounds the removal of what was made in a zone without machines; Azure takes minutes to delete a resource group.
-	leaveTimeout   = 15 * time.Minute
-	bootTimeout    = 15 * time.Minute
+	leaveTimeout = 15 * time.Minute
+	// bootTimeout counts from the request for the machine, also across restarts of the daemon. A healthy one at Google Cloud needs about a minute.
+	bootTimeout = 8 * time.Minute
+	// answerTimeout is how long a machine with an address may give no answer over SSH.
+	answerTimeout = 4 * time.Minute
+	// lookTimeout ends one SSH connection to a machine that starts, so that one that hangs is not waited for until bootTimeout. It is longer than readyScript takes.
+	lookTimeout = 90 * time.Second
+	// bootGrace is what a machine gets at least when the daemon was off meanwhile.
+	bootGrace      = 2 * time.Minute
 	setupTimeout   = 20 * time.Minute
 	tokenTimeout   = 5 * time.Minute
 	installTimeout = 10 * time.Minute
@@ -996,12 +1003,20 @@ func (m *Manager) bringUp(n *node) error {
 	}
 	if m.record(n).Node.Phase == protocol.CloudNodeBooting {
 		if err := m.boot(ctx, n, p); err != nil {
-			if !errors.As(err, new(noCapacityError)) || m.record(n).Zones == "" {
+			rec := m.record(n)
+			full := errors.As(err, new(noCapacityError))
+			// One that was stopped holds work, and a second one that does not start is no accident of its zone.
+			bad := errors.As(err, new(notStartedError)) && !rec.Prepared && !rec.ZoneLeft
+			if rec.Zones == "" || !full && !bad || ctx.Err() != nil {
 				return failedStep("start the machine", err)
 			}
+			if bad {
+				m.o.Logger.Warn("cloud machine did not start, so another zone is tried", "node", id, "zone", rec.Node.Spec.Zone, "error", err)
+				m.detail(n, "Removing a machine that did not start: "+err.Error())
+			}
 			// Azure says only while the machine is made that the zone has none, and keeps the network that was made for it in that zone.
-			if err := m.leaveZone(ctx, n, p); err != nil {
-				return failedStep(stepCreate, err)
+			if left := m.leaveZone(ctx, n, p, bad); left != nil {
+				return failedStep(stepCreate, fmt.Errorf("%w; %w", err, left))
 			}
 			return m.bringUp(n)
 		}
@@ -1202,7 +1217,7 @@ func (m *Manager) create(ctx context.Context, n *node, p Provider) error {
 			return errors.Join(err, saved)
 		}
 		if rec.Zones != "" && errors.As(err, new(noCapacityError)) {
-			if err := m.nextZone(n); err != nil {
+			if err := m.nextZone(n, false); err != nil {
 				return err
 			}
 			return m.create(ctx, n, p)
@@ -1216,31 +1231,36 @@ func (m *Manager) create(ctx context.Context, n *node, p Provider) error {
 	})
 }
 
-// nextZone has the machine requested in the next zone of the region. It is saved before the request, so that the machine is looked for and destroyed in the right zone.
-func (m *Manager) nextZone(n *node) error {
+// nextZone has the machine requested in the next zone of the region, because this one is full or, with bad, because its machine did not start. It is saved before the request, so that the machine is looked for and destroyed in the right zone.
+func (m *Manager) nextZone(n *node, bad bool) error {
 	return m.change(n, func(rec *store.CloudNodeRecord) {
-		full := cmp.Or(rec.Node.Spec.Zone, rec.Node.Spec.Region)
+		left, why := cmp.Or(rec.Node.Spec.Zone, rec.Node.Spec.Region), " has no machine left"
+		if bad {
+			rec.ZoneLeft, why = true, " gave a machine that did not start"
+		}
 		rec.Node.Spec.Zone, rec.Zones, _ = strings.Cut(rec.Zones, " ")
-		rec.Node.Phase, rec.Node.Detail = protocol.CloudNodeCreating, full+" has no machine left, so zone "+rec.Node.Spec.Zone+" is tried"
-		m.o.Logger.Info("cloud zone has no machine left", "node", rec.Node.ID, "full", full, "next", rec.Node.Spec.Zone)
+		rec.Node.Phase, rec.Node.Detail = protocol.CloudNodeCreating, left+why+", so zone "+rec.Node.Spec.Zone+" is tried"
+		// The next machine was not listed yet and has another address.
+		rec.Seen, rec.Node.Address = false, ""
+		m.o.Logger.Info("cloud node goes to another zone", "node", rec.Node.ID, "left", left, "didNotStart", bad, "next", rec.Node.Spec.Zone)
 	})
 }
 
-// leaveZone removes what the provider made for a node in a zone without machines, and turns to the next one.
-func (m *Manager) leaveZone(ctx context.Context, n *node, p Provider) error {
+// leaveZone removes what the provider made for a node in a zone that is full or, with bad, gave a machine that did not start, and turns to the next one.
+func (m *Manager) leaveZone(ctx context.Context, n *node, p Provider, bad bool) error {
 	ctx, cancel := context.WithTimeout(ctx, leaveTimeout)
 	defer cancel()
 	req := m.request(m.record(n))
 	if err := p.Destroy(ctx, req); err != nil {
-		return fmt.Errorf("clear up in a zone without machines: %w", err)
+		return fmt.Errorf("clear up before another zone is tried: %w", err)
 	}
 	for {
 		machine, err := p.Find(ctx, req)
 		if err == nil && machine == nil {
-			return m.nextZone(n)
+			return m.nextZone(n, bad)
 		}
 		if sleep(ctx, m.o.PollInterval) != nil {
-			return cmp.Or(err, errors.New("what was made in a zone without machines is still being removed"))
+			return cmp.Or(err, errors.New("what was made in the zone before is still being removed"))
 		}
 	}
 }
@@ -1268,17 +1288,32 @@ fi
 if [ "$(size)" -lt "$least" ]; then echo "the root file system has $(size) bytes on a disk of $want GB" >&2; exit 1; fi
 df -B1 --output=size,avail / | tail -n 1`
 
-func (m *Manager) boot(ctx context.Context, n *node, p Provider) error {
-	ctx, cancel := context.WithTimeout(ctx, bootTimeout)
+// look runs a script on a machine that starts. A connection that hangs ends after limit, and its error says nothing about the machine.
+func (m *Manager) look(ctx context.Context, target sshtunnel.Target, script string, limit time.Duration) (out string, hung bool, err error) {
+	look, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
+	out, err = m.o.Run(look, target, script)
+	return out, err != nil && look.Err() != nil, err
+}
+
+func (m *Manager) boot(ctx context.Context, n *node, p Provider) error {
 	rec := m.record(n)
+	began, limit := time.Now(), bootTimeout
+	// A restart of the daemon must not give a machine that hangs its whole time again.
+	if !rec.Prepared && !rec.RequestedAt.IsZero() {
+		began = rec.RequestedAt
+		limit = max(bootTimeout-time.Since(began), bootGrace)
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
 	var last error
 	late := func() error {
 		if last == nil {
 			last = errors.New("it has no public address")
 		}
-		return fmt.Errorf("the machine was not ready after %s: %w", bootTimeout, last)
+		return notStartedError{fmt.Errorf("the machine was not ready after %s: %w", time.Since(began).Round(time.Second), last)}
 	}
+	stopped := func(machine *Machine) bool { return machine != nil && machine.Stopped && !rec.Prepared }
 	address := ""
 	for address == "" {
 		machine, err := p.Find(ctx, m.request(rec))
@@ -1295,6 +1330,8 @@ func (m *Manager) boot(ctx context.Context, n *node, p Provider) error {
 			return noCapacityError{errors.New(machine.Failure)}
 		case machine.Failure != "":
 			return errors.New(machine.Failure)
+		case stopped(machine):
+			return notStartedError{errors.New("the machine stopped while it started")}
 		default:
 			address, last = machine.Address, nil
 			if err := m.change(n, func(rec *store.CloudNodeRecord) { rec.Seen = true }); err != nil {
@@ -1319,21 +1356,35 @@ func (m *Manager) boot(ctx context.Context, n *node, p Provider) error {
 		return err
 	}
 	last = errors.New("it does not answer over SSH")
+	answered, asked := false, time.Now()
 	for {
-		_, err := m.o.Run(ctx, target, readyScript)
+		wait := lookTimeout
+		if !answered {
+			wait = min(wait, answerTimeout-time.Since(asked))
+		}
+		_, hung, err := m.look(ctx, target, readyScript, wait)
 		if err == nil {
 			break
 		}
 		var script *sshtunnel.ScriptError
 		switch {
 		case errors.As(err, &script) && script.ExitCode == stillStarting:
+			answered = true
 			doing, _, _ := strings.Cut(script.Output, "\n")
 			last = errors.New(strings.TrimSpace(doing))
 		case script != nil:
 			return fmt.Errorf("the machine did not start properly: %w", err)
 		// While it boots, a machine refuses connections, and then logins until cloud-init has written the keys.
-		case ctx.Err() == nil:
+		case !hung && ctx.Err() == nil:
 			last = err
+		}
+		if script == nil && ctx.Err() == nil {
+			if machine, err := p.Find(ctx, m.request(rec)); err == nil && stopped(machine) {
+				return notStartedError{fmt.Errorf("the machine stopped while it started: %w", last)}
+			}
+			if !answered && time.Since(asked)+m.o.PollInterval >= answerTimeout {
+				return late()
+			}
 		}
 		if sleep(ctx, m.o.PollInterval) != nil {
 			return late()
@@ -1341,7 +1392,7 @@ func (m *Manager) boot(ctx context.Context, n *node, p Provider) error {
 	}
 	// One that was stopped holds work, which a small disk is no reason to keep from it.
 	for !rec.Prepared {
-		out, err := m.o.Run(ctx, target, fmt.Sprintf("want=%d\n", rec.Node.Spec.DiskGB)+diskScript)
+		out, hung, err := m.look(ctx, target, fmt.Sprintf("want=%d\n", rec.Node.Spec.DiskGB)+diskScript, lookTimeout)
 		if err == nil {
 			m.o.Logger.Info("cloud node disk", "node", rec.Node.ID, "orderedGB", rec.Node.Spec.DiskGB, "sizeAndFreeBytes", strings.Join(strings.Fields(out), " "))
 			break
@@ -1349,7 +1400,7 @@ func (m *Manager) boot(ctx context.Context, n *node, p Provider) error {
 		if errors.As(err, new(*sshtunnel.ScriptError)) {
 			return fmt.Errorf("the machine does not use its whole disk: %w", err)
 		}
-		if ctx.Err() == nil {
+		if !hung && ctx.Err() == nil {
 			last = err
 		}
 		if sleep(ctx, m.o.PollInterval) != nil {

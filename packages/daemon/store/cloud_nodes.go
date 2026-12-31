@@ -28,7 +28,9 @@ type CloudNodeRecord struct {
 	// RequestedAt is when the machine was last requested; Seen is whether the provider listed it since.
 	RequestedAt time.Time `json:"requestedAt,omitzero"`
 	Seen        bool      `json:"seen,omitempty"`
-	SetupDone   bool      `json:"setupDone,omitempty"`
+	// ZoneLeft is set once a machine that did not start was given up for one in another zone, which happens once.
+	ZoneLeft  bool `json:"zoneLeft,omitempty"`
+	SetupDone bool `json:"setupDone,omitempty"`
 	// Prepared is set once the node was ready, so that a machine that was only stopped gets its keys and projects once.
 	Prepared bool `json:"prepared,omitempty"`
 	// Provision is the image layer whose tools have to be installed, because the machine starts from plain Ubuntu.

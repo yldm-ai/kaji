@@ -198,9 +198,10 @@ func (f canaryFleet) Cloud(ctx context.Context) (st protocol.CloudStatus, err er
 const canaryIdleMinutes = 60
 
 // Create never accepts a price: only a person does that, by enabling the pool.
-func (f canaryFleet) Create(ctx context.Context, name string) (n protocol.CloudNode, err error) {
+func (f canaryFleet) Create(ctx context.Context, name, account string) (n protocol.CloudNode, err error) {
+	provider, account, _ := strings.Cut(account, "/")
 	err = f.control(ctx, cloudTimeout, func(ctx context.Context, cl *client.Client) error {
-		q, err := cl.CloudQuote(ctx, protocol.CloudQuoteRequest{Spec: protocol.CloudNodeSpec{Name: name, Exclusive: true, IdleMinutes: canaryIdleMinutes}})
+		q, err := cl.CloudQuote(ctx, protocol.CloudQuoteRequest{Spec: protocol.CloudNodeSpec{Provider: provider, Account: account, Name: name, Exclusive: true, IdleMinutes: canaryIdleMinutes}})
 		if err != nil {
 			return err
 		}

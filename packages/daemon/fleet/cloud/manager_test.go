@@ -57,6 +57,8 @@ type world struct {
 
 	// fullLater are zones that take a request and say only then that they have no machine.
 	fullLater []string
+	// stopsIn are zones whose machines stop as soon as they were made.
+	stopsIn []string
 	// refuses are the accounts that create no machine.
 	refuses []string
 	// refusedTypes are the machine types that no account may have.
@@ -191,7 +193,7 @@ func (p fakeProvider) Find(_ context.Context, r Request) (*Machine, error) {
 	if slices.Contains(p.w.fullLater, r.Spec.Zone) {
 		return &Machine{Failure: r.Spec.Zone + " is full", Full: true}, nil
 	}
-	return &Machine{Address: testAddress, Failure: p.w.failure, Stopped: p.w.stopped[r.NodeID]}, nil
+	return &Machine{Address: testAddress, Failure: p.w.failure, Stopped: p.w.stopped[r.NodeID] || slices.Contains(p.w.stopsIn, r.Spec.Zone)}, nil
 }
 
 func (p fakeProvider) Stop(_ context.Context, r Request) error {
@@ -1219,7 +1221,7 @@ func TestSlowStartSaysWhy(t *testing.T) {
 		run  func(ctx context.Context, try int) (string, error)
 		want string
 	}{
-		"no login": {func(ctx context.Context, _ int) (string, error) { return hangs(ctx) }, "it does not answer over SSH"},
+		"no login": {func(ctx context.Context, _ int) (string, error) { return hangs(ctx) }, "the machine was not ready after 4m0s: it does not answer over SSH"},
 		"cloud-init": {func(ctx context.Context, try int) (string, error) {
 			switch try {
 			case 1:
@@ -1228,7 +1230,7 @@ func TestSlowStartSaysWhy(t *testing.T) {
 				return "", &sshtunnel.ScriptError{ExitCode: stillStarting, Output: "cloud-init still runs: Get:1 noble InRelease\nsome warning"}
 			}
 			return hangs(ctx)
-		}, "cloud-init still runs: Get:1 noble InRelease"},
+		}, "the machine was not ready after 8m0s: cloud-init still runs: Get:1 noble InRelease"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			bubble(t, func(t *testing.T, w *world, m *Manager) {
@@ -1242,12 +1244,99 @@ func TestSlowStartSaysWhy(t *testing.T) {
 				}
 				order(t, m, protocol.CloudNodeSpec{}, "")
 				pass(bootTimeout + time.Minute)
-				if got := w.last.Error; !strings.HasSuffix(got, "the machine was not ready after 15m0s: "+tc.want) {
+				if got := w.last.Error; !strings.HasSuffix(got, tc.want) {
 					t.Fatalf("error = %q, want the cause %q", got, tc.want)
 				}
 			})
 		})
 	}
+}
+
+// TestMachineThatDoesNotStartIsTriedInAnotherZone: once, and only while the node holds nothing.
+func TestMachineThatDoesNotStartIsTriedInAnotherZone(t *testing.T) {
+	refused := errors.New("connection refused")
+	for name, c := range map[string]struct {
+		bad     []string // zones whose machines do not start
+		stops   bool     // they stop instead of giving no answer
+		zone    string
+		asked   string
+		within  time.Duration
+		failure string
+	}{
+		"no answer": {bad: []string{"a"}, asked: "a b", within: 5 * time.Minute},
+		"stopped":   {bad: []string{"a"}, stops: true, asked: "a b", within: time.Minute},
+		"twice":     {bad: []string{"a", "b"}, asked: "a b", within: 9 * time.Minute, failure: "connection refused"},
+		"chosen":    {bad: []string{"a"}, zone: "a", asked: "a", within: 5 * time.Minute, failure: "connection refused"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bubble(t, func(t *testing.T, w *world, m *Manager) {
+				w.zones = "a b c"
+				if c.stops {
+					w.stopsIn = c.bad
+				}
+				w.onRun = func(context.Context, string) (string, error) {
+					defer w.lock()()
+					if slices.Contains(c.bad, w.asked[len(w.asked)-1]) {
+						return "", refused
+					}
+					return "", nil
+				}
+				order(t, m, protocol.CloudNodeSpec{Zone: c.zone}, "")
+				pass(c.within)
+				if got := strings.Join(w.asked, " "); got != c.asked {
+					t.Fatalf("asked in %s, want %s", got, c.asked)
+				}
+				if c.failure == "" {
+					if n := onlyNode(t, m, protocol.CloudNodeReady); n.Spec.Zone != "b" || w.destroys != 1 {
+						t.Fatalf("the node is in %s after %d removals", n.Spec.Zone, w.destroys)
+					}
+					return
+				}
+				pass(5 * time.Minute)
+				if n := onlyNode(t, m, protocol.CloudNodeFailed); !strings.Contains(n.Error, c.failure) || len(w.machines) != 0 {
+					t.Fatalf("error = %q, machines %v", n.Error, w.machines)
+				}
+			})
+		})
+	}
+}
+
+// TestBootLimitCountsAcrossRestarts: a daemon that is updated while a machine hangs does not wait for it all over again.
+func TestBootLimitCountsAcrossRestarts(t *testing.T) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		w.onRun = func(context.Context, string) (string, error) {
+			return "", &sshtunnel.ScriptError{ExitCode: stillStarting, Output: "cloud-init still runs: "}
+		}
+		order(t, m, protocol.CloudNodeSpec{}, "")
+		pass(5 * time.Minute)
+		onlyNode(t, m, protocol.CloudNodeBooting)
+		m.Close()
+		again := w.manager(t, m.o.Dir)
+		defer again.Close()
+		pass(2 * time.Minute)
+		onlyNode(t, again, protocol.CloudNodeBooting)
+		pass(3 * time.Minute)
+		if n := onlyNode(t, again, protocol.CloudNodeFailed); !strings.Contains(n.Error, "not ready after 8m0s") {
+			t.Fatalf("error = %q", n.Error)
+		}
+	})
+}
+
+// TestHungConnectionIsReplaced: the first connection never ends, as when the machine's network starts over, and the next one works.
+func TestHungConnectionIsReplaced(t *testing.T) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		tries := 0
+		w.onRun = func(ctx context.Context, _ string) (string, error) {
+			if tries++; tries == 1 {
+				<-ctx.Done()
+				return "", ctx.Err()
+			}
+			return "", nil
+		}
+		order(t, m, protocol.CloudNodeSpec{}, "")
+		pass(2 * time.Minute)
+		onlyNode(t, m, protocol.CloudNodeReady)
+	})
 }
 
 // The script tells a cloud-init that goes on from one that failed.

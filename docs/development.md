@@ -55,7 +55,7 @@ A version of Kaji is in one of exactly two channels:
 
 Every new version starts as a canary. It becomes the release only when a cloud computer that was made for it passes all of these checks:
 
-1. **cloud host**: the control computer makes a new cloud computer, within the budget of the pool.
+1. **cloud host**: the control computer makes a new cloud computer, within the budget of the pool. One that does not start within minutes is replaced by one in another zone, and then by one of the next account of the pool, Google Cloud first.
 2. **install**: it downloads the canary from GitHub, checks its SHA-256, and its daemon runs that version.
 3. **hosts online**: the new computer is online, and so is every other host that was before, except a cloud computer that the pool destroyed meanwhile because it had no work.
 4. **providers**: at least one agent is ready, and every one that was ready before the canary.
