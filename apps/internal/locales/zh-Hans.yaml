@@ -3164,7 +3164,7 @@ arenaMerged:
 arenaAdopted:
   message: "已采用“{title}”"
 arenaNeedsGit:
-  message: "这个文件夹不是 Git 仓库。竞技场要给每个会话一个独立的工作树。"
+  message: "这个文件夹不是 Git 仓库。竞技场要给每个会话一个独立的 worktree。"
 arenaFolderGone:
   message: "“{title}”的文件夹已经不在了，请先恢复这个工作区。"
 arenaUncommitted:
