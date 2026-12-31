@@ -372,3 +372,51 @@ exit 1
 		t.Fatalf("expected *RateLimitError, got %T: %v", err, err)
 	}
 }
+
+// A failed check that could not be read must not make the commit look as if it had passed.
+func TestRESTFallbackDoesNotPassACommitWhoseChecksCannotBeRead(t *testing.T) {
+	t.Setenv("GH_TOKEN", "")
+	before := forgeGitHubTokenPool
+	SetGitHubTokenPool(nil)
+	t.Cleanup(func() { SetGitHubTokenPool(before) })
+
+	page := func(from, to int, conclusion string) string {
+		runs := make([]string, 0, to-from)
+		for i := from; i < to; i++ {
+			runs = append(runs, fmt.Sprintf(`{"id":%d,"name":"job %d","status":"completed","conclusion":%q}`, i, i, conclusion))
+		}
+		return `{"check_runs":[` + strings.Join(runs, ",") + `]}`
+	}
+	script := func(pull, checks string) string {
+		return `
+case "$*" in
+  *graphql*) printf 'HTTP/2.0 200 OK\r\nX-Ratelimit-Remaining: 0\r\n\r\n{"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}\n' ;;
+  *--include*) printf 'HTTP/2.0 200 OK\r\n\r\n` + pull + `\n' ;;
+  *check-runs*) ` + checks + ` ;;
+  */status*) echo '{"statuses":[{"id":1,"context":"lint","state":"success"}]}' ;;
+  *) echo '[]' ;;
+esac
+`
+	}
+	const open = `{"number":7,"state":"open","merge_commit_sha":"tried","head":{"ref":"f","sha":"abc"},"base":{"ref":"main"}}`
+	read := func() (string, string, error) {
+		snap, err := NewService().ReadGitHubChangeRequest(t.Context(), "https://github.com/acme/shop/pull/7")
+		return snap.ChecksState, snap.MergeCommit, err
+	}
+
+	fakeGHScript(t, script(open, `echo 'gh: Bad Gateway (HTTP 502)' >&2; exit 1`))
+	if state, _, err := read(); err == nil {
+		t.Errorf("checks that could not be read are %q, want an error", state)
+	}
+
+	fakeGHScript(t, script(open, `case "$*" in *page=1) echo '`+page(0, 100, "success")+`' ;; *) echo '`+page(100, 101, "failure")+`' ;; esac`))
+	if state, merge, err := read(); err != nil || state != "failed" || merge != "" {
+		t.Errorf("an open pull request with a failure on the second page: checks %q, merge commit %q, %v", state, merge, err)
+	}
+
+	merged := strings.Replace(open, `"state":"open"`, `"state":"closed","merged":true`, 1)
+	fakeGHScript(t, script(merged, `echo '{"check_runs":[]}'`))
+	if state, merge, err := read(); err != nil || state != "passed" || merge != "tried" {
+		t.Errorf("a merged pull request: checks %q, merge commit %q, %v", state, merge, err)
+	}
+}

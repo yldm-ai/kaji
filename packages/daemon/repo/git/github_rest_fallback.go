@@ -226,67 +226,64 @@ type ghRESTReviewComment struct {
 	User                *ghRESTUser `json:"user"`
 }
 
+// ghRESTChecks reads the checks of a commit. A part that cannot be read is an error, because without it a failed check would look like one that is not there, and the commit as if it had passed.
 func ghRESTChecks(ctx context.Context, cwd, host, repoPath, sha string) ([]protocol.CICheck, []protocol.ChangeRequestCheck, error) {
 	if sha == "" {
 		return nil, nil, nil
 	}
 	var ci []protocol.CICheck
 	var watch []protocol.ChangeRequestCheck
+	add := func(c protocol.CICheck, id string) {
+		ci = append(ci, c)
+		watch = append(watch, protocol.ChangeRequestCheck{ID: id, Name: c.Name, URL: httpURL(c.URL), State: ciCheckWatchState(c)})
+	}
+	commit := repoPath + "/commits/" + url.PathEscape(sha)
+	const perPage = 100
 
-	if out, err := runGitHubREST(ctx, cwd, host, repoPath+"/commits/"+url.PathEscape(sha)+"/check-runs?per_page=100"); err == nil {
+	for page := 1; ; page++ {
+		out, err := runGitHubREST(ctx, cwd, host, fmt.Sprintf("%s/check-runs?per_page=%d&page=%d", commit, perPage, page))
+		if err != nil {
+			return nil, nil, err
+		}
 		var runs ghRESTCheckRunsResp
-		if json.Unmarshal(out, &runs) == nil {
-			for _, r := range runs.CheckRuns {
-				u := cmp.Or(r.DetailsURL, r.HTMLURL)
-				c := protocol.CICheck{
-					Name:       r.Name,
-					Status:     strings.ToLower(r.Status),
-					Conclusion: strings.ToLower(r.Conclusion),
-					URL:        u,
-				}
-				ci = append(ci, c)
-				id := cmp.Or(r.NodeID, "check-"+strconv.FormatInt(r.ID, 10))
-				watch = append(watch, protocol.ChangeRequestCheck{
-					ID:    id,
-					Name:  r.Name,
-					URL:   httpURL(u),
-					State: ciCheckWatchState(c),
-				})
-			}
+		if err := json.Unmarshal(out, &runs); err != nil {
+			return nil, nil, err
 		}
-	} else if isForgeRateLimit(err) {
-		return nil, nil, err
+		for _, r := range runs.CheckRuns {
+			add(protocol.CICheck{
+				Name:       r.Name,
+				Status:     strings.ToLower(r.Status),
+				Conclusion: strings.ToLower(r.Conclusion),
+				URL:        cmp.Or(r.DetailsURL, r.HTMLURL),
+			}, cmp.Or(r.NodeID, "check-"+strconv.FormatInt(r.ID, 10)))
+		}
+		if len(runs.CheckRuns) < perPage {
+			break
+		}
 	}
 
-	if out, err := runGitHubREST(ctx, cwd, host, repoPath+"/commits/"+url.PathEscape(sha)+"/status?per_page=100"); err == nil {
-		var st ghRESTCombinedStatus
-		if json.Unmarshal(out, &st) == nil {
-			for _, s := range st.Statuses {
-				c := protocol.CICheck{Name: s.Context, Status: "completed", URL: s.TargetURL}
-				switch strings.ToLower(s.State) {
-				case "success":
-					c.Conclusion = "success"
-				case "failure", "error":
-					c.Conclusion = "failure"
-				case "pending":
-					c.Status = "in_progress"
-				default:
-					c.Status = "queued"
-				}
-				ci = append(ci, c)
-				id := cmp.Or(s.NodeID, "status-"+strconv.FormatInt(s.ID, 10))
-				watch = append(watch, protocol.ChangeRequestCheck{
-					ID:    id,
-					Name:  s.Context,
-					URL:   httpURL(s.TargetURL),
-					State: ciCheckWatchState(c),
-				})
-			}
-		}
-	} else if isForgeRateLimit(err) {
+	out, err := runGitHubREST(ctx, cwd, host, fmt.Sprintf("%s/status?per_page=%d", commit, perPage))
+	if err != nil {
 		return nil, nil, err
 	}
-
+	var st ghRESTCombinedStatus
+	if err := json.Unmarshal(out, &st); err != nil {
+		return nil, nil, err
+	}
+	for _, s := range st.Statuses {
+		c := protocol.CICheck{Name: s.Context, Status: "completed", URL: s.TargetURL}
+		switch strings.ToLower(s.State) {
+		case "success":
+			c.Conclusion = "success"
+		case "failure", "error":
+			c.Conclusion = "failure"
+		case "pending":
+			c.Status = "in_progress"
+		default:
+			c.Status = "queued"
+		}
+		add(c, cmp.Or(s.NodeID, "status-"+strconv.FormatInt(s.ID, 10)))
+	}
 	return ci, watch, nil
 }
 
@@ -348,20 +345,21 @@ func (s *Service) readGitHubChangeRequestREST(ctx context.Context, host, owner, 
 			Mergeable:        pr.Mergeable,
 			MergeStateStatus: strings.ToUpper(pr.MergeableState),
 			Title:            pr.Title,
-			MergeCommit:      pr.MergeCommitSHA,
 		},
 		Activity: []protocol.ChangeRequestActivity{},
 	}
 
-	if _, watchChecks, err := ghRESTChecks(ctx, "", host, repoPath, pr.Head.SHA); err == nil {
-		snap.Checks = watchChecks
-		if snap.Checks == nil {
-			snap.Checks = []protocol.ChangeRequestCheck{}
-		}
-		snap.ChecksState = rollupChecksState(watchChecks)
-	} else if isForgeRateLimit(err) {
-		return protocol.ChangeRequestSnapshot{}, asRateLimitError(host, err)
+	if pr.normalizedState() == "merged" {
+		// Until then GitHub gives the commit of a merge that it only tried.
+		snap.MergeCommit = pr.MergeCommitSHA
 	}
+
+	_, checks, err := ghRESTChecks(ctx, "", host, repoPath, pr.Head.SHA)
+	if err != nil {
+		return protocol.ChangeRequestSnapshot{}, err
+	}
+	snap.Checks = append(snap.Checks, checks...)
+	snap.ChecksState = rollupChecksState(checks)
 
 	if out, err := runGitHubREST(ctx, "", host, repoPath+"/issues/"+n+"/comments?per_page=100"); err == nil {
 		var comments []ghRESTIssueComment
@@ -536,9 +534,7 @@ func (s *Service) prChecksREST(ctx context.Context, cwd string, number int) (*pr
 		return nil, fmt.Errorf("pull request #%d not found", number)
 	}
 	pr := raw.toPullRequestInfo()
-	if ci, _, err := ghRESTChecks(ctx, cwd, host, repoPath, pr.HeadSHA); err == nil {
-		pr.Checks = ci
-	} else if isForgeRateLimit(err) {
+	if pr.Checks, _, err = ghRESTChecks(ctx, cwd, host, repoPath, pr.HeadSHA); err != nil {
 		return nil, err
 	}
 	if revOut, err := runGitHubREST(ctx, cwd, host, repoPath+"/pulls/"+n+"/reviews?per_page=100"); err == nil {
