@@ -3,6 +3,7 @@
 package profiles
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -66,4 +67,57 @@ func TestProjectSkillsStayInTheRepository(t *testing.T) {
 			t.Errorf("a folder of skills that is a link, inside %v: found %v", inside, got)
 		}
 	}
+}
+
+// Tools that install a skill once for several agents keep it in one folder and link the folders of the others to it.
+func TestLinkedSkillFoldersAreFound(t *testing.T) {
+	home, dir := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	write := func(path, content string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := func(target, path string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, path); err != nil {
+			t.Skip("no symlinks here:", err)
+		}
+	}
+	const skill = "---\nname: tables\ndescription: first\n---\nbody"
+	elsewhere := filepath.Join(t.TempDir(), "charts")
+	write(filepath.Join(home, ".agents", "skills", "tables", "SKILL.md"), skill)
+	write(filepath.Join(elsewhere, "SKILL.md"), "---\nname: charts\ndescription: first\n---\nbody")
+	link(filepath.Join("..", "..", ".agents", "skills", "tables"), filepath.Join(home, ".claude", "skills", "tables"))
+	link(elsewhere, filepath.Join(home, ".claude", "skills", "charts"))
+	link(filepath.Join(home, "gone"), filepath.Join(home, ".claude", "skills", "broken"))
+	link(elsewhere, filepath.Join(dir, ".agents", "skills", "outside"))
+	write(filepath.Join(dir, "shared", "SKILL.md"), "---\nname: ours\n---\nbody")
+	link(filepath.Join("..", "..", "shared"), filepath.Join(dir, ".agents", "skills", "ours"))
+
+	m := new(Manager)
+	want := func(expected map[string]string) {
+		t.Helper()
+		got := map[string]string{}
+		for _, s := range m.DiscoverSkills(dir) {
+			if s.Source != "builtin" {
+				got[s.ID] = s.Description + ": " + strings.Join(s.Agents, " ")
+			}
+		}
+		if !maps.Equal(got, expected) {
+			t.Errorf("found %v\nwant %v", got, expected)
+		}
+	}
+	ours := "body: codex gemini opencode copilot pi omp kaji"
+	want(map[string]string{"workspace:ours": ours, "user:tables": "first: codex gemini opencode copilot pi omp kaji claude", "user:charts": "first: claude opencode kaji"})
+	// A change behind a link is noticed.
+	write(filepath.Join(elsewhere, "SKILL.md"), "---\nname: charts\ndescription: another\n---\nbody")
+	want(map[string]string{"workspace:ours": ours, "user:tables": "first: codex gemini opencode copilot pi omp kaji claude", "user:charts": "another: claude opencode kaji"})
 }
