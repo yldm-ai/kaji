@@ -18,6 +18,13 @@ import (
 
 const storageKey = "github_token_pool"
 
+// GitHub keeps separate hourly rate-limit buckets for GraphQL and REST (core).
+const (
+	ResourceAny     = ""
+	ResourceGraphQL = "graphql"
+	ResourceREST    = "core"
+)
+
 type Store interface {
 	Get(string) (string, bool, error)
 	Set(string, string) error
@@ -34,8 +41,35 @@ type Token struct {
 
 type storedToken struct {
 	Token
-	Value string `json:"value"`
+	Value               string     `json:"value"`
+	GraphQLLimitedUntil *time.Time `json:"graphqlLimitedUntil,omitempty"`
+	RESTLimitedUntil    *time.Time `json:"restLimitedUntil,omitempty"`
 }
+
+func (t storedToken) fresh(now time.Time) bool {
+	return t.LimitedUntil == nil || !now.Before(*t.LimitedUntil)
+}
+
+func (t storedToken) limitedFor(resource string, now time.Time) bool {
+	switch resource {
+	case ResourceGraphQL:
+		if t.GraphQLLimitedUntil != nil {
+			return now.Before(*t.GraphQLLimitedUntil)
+		}
+		if t.RESTLimitedUntil != nil {
+			return false
+		}
+	case ResourceREST:
+		if t.RESTLimitedUntil != nil {
+			return now.Before(*t.RESTLimitedUntil)
+		}
+		if t.GraphQLLimitedUntil != nil {
+			return false
+		}
+	}
+	return t.LimitedUntil != nil && now.Before(*t.LimitedUntil)
+}
+
 type file struct {
 	Tokens []storedToken `json:"tokens"`
 	Next   uint64        `json:"next"`
@@ -144,9 +178,11 @@ func (p *Pool) Remove(id string) (bool, error) {
 	return false, nil
 }
 
-func (p *Pool) Token(ctx context.Context) string { return p.current().Value }
+func (p *Pool) Token(ctx context.Context) string { return p.currentFor(ResourceREST).Value }
 
-func (p *Pool) current() storedToken {
+func (p *Pool) current() storedToken { return p.currentFor(ResourceAny) }
+
+func (p *Pool) currentFor(resource string) storedToken {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.loadLocked() != nil {
@@ -154,16 +190,25 @@ func (p *Pool) current() storedToken {
 	}
 	now := p.now()
 	for i := range p.data.Tokens {
-		t := &p.data.Tokens[i]
-		if t.LimitedUntil == nil || !now.Before(*t.LimitedUntil) {
-			return *t
+		if p.data.Tokens[i].fresh(now) {
+			return p.data.Tokens[i]
+		}
+	}
+	if resource == ResourceGraphQL || resource == ResourceREST {
+		for i := range p.data.Tokens {
+			if !p.data.Tokens[i].limitedFor(resource, now) {
+				return p.data.Tokens[i]
+			}
 		}
 	}
 	return storedToken{}
 }
 
 // Spare reports whether another token has requests left when those of the one in use end.
-func (p *Pool) Spare() bool {
+func (p *Pool) Spare() bool { return p.SpareFor(ResourceAny) }
+
+// SpareFor reports whether another token has quota left for resource when the one in use ends.
+func (p *Pool) SpareFor(resource string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.loadLocked() != nil {
@@ -171,16 +216,55 @@ func (p *Pool) Spare() bool {
 	}
 	now, free := p.now(), 0
 	for _, t := range p.data.Tokens {
-		if t.LimitedUntil == nil || !now.Before(*t.LimitedUntil) {
+		if !t.limitedFor(resource, now) {
 			free++
 		}
 	}
 	return free > 1
 }
 
+// LimitedFor reports whether the pool is non-empty and every token is currently rate-limited for
+// resource, returning the earliest time a token becomes available again.
+func (p *Pool) LimitedFor(resource string) (time.Time, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.loadLocked() != nil || len(p.data.Tokens) == 0 {
+		return time.Time{}, false
+	}
+	now := p.now()
+	var earliest time.Time
+	for _, t := range p.data.Tokens {
+		if !t.limitedFor(resource, now) {
+			return time.Time{}, false
+		}
+		var until *time.Time
+		switch resource {
+		case ResourceGraphQL:
+			until = t.GraphQLLimitedUntil
+		case ResourceREST:
+			until = t.RESTLimitedUntil
+		}
+		if until == nil {
+			until = t.LimitedUntil
+		}
+		if until != nil && (earliest.IsZero() || until.Before(earliest)) {
+			earliest = *until
+		}
+	}
+	if earliest.IsZero() {
+		earliest = now.Add(time.Minute)
+	}
+	return earliest, true
+}
+
 // Use returns the selected token as its ID, for Report, and as Env does.
 func (p *Pool) Use(ctx context.Context) (id string, env []string) {
-	t := p.current()
+	return p.UseFor(ctx, ResourceAny)
+}
+
+// UseFor returns the selected token for resource (ResourceGraphQL, ResourceREST, or ResourceAny).
+func (p *Pool) UseFor(ctx context.Context, resource string) (id string, env []string) {
+	t := p.currentFor(resource)
 	return t.ID, tokenEnv(t.Value)
 }
 
@@ -197,31 +281,54 @@ func tokenEnv(v string) []string {
 	return []string{"GH_TOKEN=" + v, "GITHUB_TOKEN=" + v}
 }
 
-var headerRE = regexp.MustCompile(`(?im)^x-ratelimit-(remaining|reset):\s*([0-9]+)\s*$`)
+var (
+	headerRE         = regexp.MustCompile(`(?im)^x-ratelimit-(remaining|reset):\s*([0-9]+)\s*$`)
+	resourceHeaderRE = regexp.MustCompile(`(?im)^x-ratelimit-resource:\s*([a-z0-9_-]+)\s*$`)
+	// limitedRE matches what GitHub and gh say when a token is out of requests. A bare 403 is mostly a missing permission, and either number can be part of an issue or a path.
+	limitedRE     = regexp.MustCompile(`(?i)rate[ _]limit|\bHTTP(/[0-9.]+)? 429\b`)
+	forbiddenRE   = regexp.MustCompile(`(?i)\bHTTP(/[0-9.]+)? 403\b`)
+	graphQLHintRE = regexp.MustCompile(`(?i)\bgraphql\b`)
+)
 
-// limitedRE matches what GitHub and gh say when a token is out of requests. A bare 403 is mostly a missing permission, and either number can be part of an issue or a path.
-var limitedRE = regexp.MustCompile(`(?i)rate[ _]limit|\bHTTP(/[0-9.]+)? 429\b`)
+func detectResource(hint, text string) string {
+	if m := resourceHeaderRE.FindStringSubmatch(text); m != nil {
+		switch strings.ToLower(m[1]) {
+		case ResourceGraphQL:
+			return ResourceGraphQL
+		case ResourceREST:
+			return ResourceREST
+		}
+	}
+	if hint == ResourceGraphQL || hint == ResourceREST {
+		return hint
+	}
+	if graphQLHintRE.MatchString(text) {
+		return ResourceGraphQL
+	}
+	return ResourceAny
+}
+
+func maxTimePtr(cur *time.Time, next time.Time) *time.Time {
+	if cur == nil || next.After(*cur) {
+		t := next
+		return &t
+	}
+	return cur
+}
 
 // Report records response headers of a command with token id and rotates after an exhausted/limited
 // response. It intentionally accepts only command output, never token text.
-func (p *Pool) Report(_ context.Context, id, output string, err error) bool {
-	if !limitedRE.MatchString(output + "\n" + fmt.Sprint(err)) {
-		return false
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.loadLocked() != nil || len(p.data.Tokens) < 2 {
-		return false
-	}
-	// Commands run at the same time, so another one may have put the next token first already.
-	used := slices.IndexFunc(p.data.Tokens, func(t storedToken) bool { return t.ID == id })
-	if used < 0 {
-		return true
-	}
-	now := p.now()
+func (p *Pool) Report(ctx context.Context, id, output string, err error) bool {
+	return p.ReportFor(ctx, ResourceAny, id, output, err)
+}
+
+// ReportFor records rate-limit status for a specific GitHub resource bucket (ResourceGraphQL,
+// ResourceREST, or ResourceAny) and rotates the limited token to the back of the pool.
+func (p *Pool) ReportFor(_ context.Context, resource, id, output string, err error) bool {
+	combined := output + "\n" + fmt.Sprint(err)
 	var remaining *int
 	var reset *time.Time
-	for _, m := range headerRE.FindAllStringSubmatch(output, -1) {
+	for _, m := range headerRE.FindAllStringSubmatch(combined, -1) {
 		n, _ := strconv.Atoi(m[2])
 		if strings.EqualFold(m[1], "remaining") {
 			remaining = &n
@@ -230,6 +337,20 @@ func (p *Pool) Report(_ context.Context, id, output string, err error) bool {
 			reset = &tm
 		}
 	}
+	if !limitedRE.MatchString(combined) && !(remaining != nil && *remaining == 0 && forbiddenRE.MatchString(combined)) {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.loadLocked() != nil || len(p.data.Tokens) == 0 {
+		return false
+	}
+	// Commands run at the same time, so another one may have put the next token first already.
+	used := slices.IndexFunc(p.data.Tokens, func(t storedToken) bool { return t.ID == id })
+	if used < 0 {
+		return true
+	}
+	now := p.now()
 	t := p.data.Tokens[used]
 	if remaining != nil {
 		t.Remaining = remaining
@@ -241,8 +362,15 @@ func (p *Pool) Report(_ context.Context, id, output string, err error) bool {
 	if reset != nil && reset.After(until) {
 		until = *reset
 	}
-	if t.LimitedUntil == nil || until.After(*t.LimitedUntil) {
-		t.LimitedUntil = &until
+	t.LimitedUntil = maxTimePtr(t.LimitedUntil, until)
+	switch detectResource(resource, combined) {
+	case ResourceGraphQL:
+		t.GraphQLLimitedUntil = maxTimePtr(t.GraphQLLimitedUntil, until)
+	case ResourceREST:
+		t.RESTLimitedUntil = maxTimePtr(t.RESTLimitedUntil, until)
+	default:
+		t.GraphQLLimitedUntil = maxTimePtr(t.GraphQLLimitedUntil, until)
+		t.RESTLimitedUntil = maxTimePtr(t.RESTLimitedUntil, until)
 	}
 	p.data.Tokens = append(slices.Delete(p.data.Tokens, used, used+1), t)
 	_ = p.saveLocked()

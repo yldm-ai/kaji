@@ -5,10 +5,13 @@ package repowatch
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -302,5 +305,88 @@ func TestUselessDeliveries(t *testing.T) {
 	d.Sync([]string{app}, protocol.PullRequestEventsConfig{})
 	if used, err := d.Deliver("pull_request", githubtest.Delivery("opened", pr(8, "open"))); used || err != nil {
 		t.Errorf("without a webhook: used %v, %v", used, err)
+	}
+}
+
+type graphqlLimitTransport struct {
+	base    http.RoundTripper
+	limited atomic.Bool
+	graphql atomic.Int32
+	restPR  atomic.Int32
+}
+
+func (g *graphqlLimitTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/graphql") {
+		g.graphql.Add(1)
+		if g.limited.Load() {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header: http.Header{
+					"Content-Type":          {"application/json"},
+					"X-Ratelimit-Resource":  {"graphql"},
+					"X-Ratelimit-Remaining": {"0"},
+					"X-Ratelimit-Reset":     {"4102444800"},
+				},
+				Body: io.NopCloser(strings.NewReader(`{"errors":[{"type":"RATE_LIMITED","message":"API rate limit already exceeded for user ID 1."}]}`)),
+			}, nil
+		}
+	}
+	if req.Method == http.MethodGet && strings.Contains(req.URL.Path, "/pulls/") {
+		g.restPR.Add(1)
+	}
+	return g.base.RoundTrip(req)
+}
+
+func TestPushConflictsFallBackToRESTWhenGraphQLIsRateLimited(t *testing.T) {
+	gh := githubtest.New(t)
+	gh.SetPull(pr(2, "open"))
+
+	tr := &graphqlLimitTransport{base: http.DefaultTransport}
+	api := gh.APIURL()
+	cl, err := github.NewClient(
+		github.WithTransport(tr),
+		github.WithAuthToken(githubtest.Token),
+		github.WithURLs(&api, nil),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	d := &delivered{t: t, gh: gh, file: filepath.Join(t.TempDir(), "state.json")}
+	d.Watcher = New(Deps{
+		File:    d.file,
+		Client:  func(context.Context) (*github.Client, error) { return cl, nil },
+		Refused: func() {},
+		Owners:  func() []Owner { return nil },
+		Emit: func(ev Event) {
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			d.last = ev
+			d.events = append(d.events, fmt.Sprintf("%s#%d", strings.TrimPrefix(ev.Type, "pr."), ev.PullRequest.Number))
+		},
+		Redact:   redactTest,
+		Logf:     t.Logf,
+		Interval: 20 * time.Millisecond,
+		Settle:   10 * time.Millisecond,
+	})
+	t.Cleanup(d.Close)
+	d.Start()
+	d.Sync([]string{app}, hooked)
+	d.Listening(true)
+	d.want("initial state")
+
+	// GraphQL hits RATE_LIMITED; REST pull endpoint remains healthy.
+	tr.limited.Store(true)
+	clash := pr(2, "open")
+	clash.Conflict = true
+	gh.SetPull(clash)
+	d.push()
+	d.want("conflict detected via REST fallback", "conflict#2")
+
+	if tr.graphql.Load() == 0 {
+		t.Error("expected GraphQL to be attempted first")
+	}
+	if tr.restPR.Load() == 0 {
+		t.Error("expected REST pull endpoint to be used as fallback")
 	}
 }

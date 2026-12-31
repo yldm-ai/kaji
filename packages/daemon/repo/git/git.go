@@ -1754,6 +1754,13 @@ func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) (*protocol.Pul
 		if strings.Contains(strings.ToLower(err.Error()), "no pull requests found") {
 			return nil, nil
 		}
+		if isForgeRateLimit(err) {
+			if pr, restErr := s.lookupGitHubPRREST(ctx, cwd); restErr == nil {
+				return pr, nil
+			} else if !errors.Is(restErr, errNoGitHubRemote) {
+				return nil, restErr
+			}
+		}
 		return nil, err
 	}
 	var raw struct {
@@ -1871,6 +1878,13 @@ func (s *Service) ListGitHubIssues(ctx context.Context, cwd, state string, limit
 		"--json", "number,title,body,state,url,author,labels,updatedAt",
 	)
 	if err != nil {
+		if isForgeRateLimit(err) {
+			if issues, restErr := s.listGitHubIssuesREST(ctx, cwd, state, limit); restErr == nil {
+				return issues, nil
+			} else if !errors.Is(restErr, errNoGitHubRemote) {
+				return nil, restErr
+			}
+		}
 		return nil, err
 	}
 	var raw []struct {

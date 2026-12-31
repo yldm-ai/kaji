@@ -982,6 +982,13 @@ func (s *Service) PRTimeline(ctx context.Context, cwd string, number int) ([]pro
 	}
 	out, err := runGH(ctx, cwd, "pr", "view", strconv.Itoa(number), "--json", "reviews,comments")
 	if err != nil {
+		if isForgeRateLimit(err) {
+			if items, restErr := s.prTimelineREST(ctx, cwd, number); restErr == nil {
+				return items, nil
+			} else if !errors.Is(restErr, errNoGitHubRemote) {
+				return nil, restErr
+			}
+		}
 		return nil, err
 	}
 	return parsePRTimeline(out)

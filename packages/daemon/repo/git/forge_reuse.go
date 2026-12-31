@@ -4,6 +4,7 @@ package git
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,8 +69,20 @@ func isForgeRateLimit(err error) bool {
 	if err == nil {
 		return false
 	}
+	var rl *RateLimitError
+	if errors.As(err, &rl) {
+		return true
+	}
 	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "rate limit") || strings.Contains(msg, "http 429") || strings.Contains(msg, "secondary rate")
+	return strings.Contains(msg, "rate limit") ||
+		strings.Contains(msg, "rate-limited") ||
+		strings.Contains(msg, "rate_limited") ||
+		strings.Contains(msg, "secondary rate") ||
+		strings.Contains(msg, "http 429") ||
+		strings.Contains(msg, "http/2 429") ||
+		strings.Contains(msg, "http/2.0 429") ||
+		strings.Contains(msg, "http/1.1 429") ||
+		strings.Contains(msg, "too many requests")
 }
 
 // headMoved is when HEAD of the checkout at cwd last moved, zero when its log does not say.
