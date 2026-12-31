@@ -299,6 +299,34 @@ func TestCostOfATurnThatOutlivesItsDaemon(t *testing.T) {
 	}
 }
 
+// A provider whose counter starts again with each process has told nothing of the turn yet when the daemon is replaced, so the saved value is that of the turns before.
+func TestARestartedCounterReachesTheBudgetAfterAReattach(t *testing.T) {
+	b := newDayBudgetTest(t, 100)
+	snap, err := b.store.SaveSession(protocol.SessionSnapshot{ID: "se-1", WorkspaceID: "ws-1", Cwd: t.TempDir(), Provider: b.prov.ID(), Status: protocol.SessionStatusRunning, ActiveTurnID: "turn-1", TurnStartedAt: new(time.Now().Add(-time.Minute)), CostBeforeTurn: new(10.0), Usage: &protocol.SessionUsage{InputTokens: 10, TotalCostUSD: 10}, Labels: map[string]string{protocol.LabelAutomation: protocol.AutomationByBot}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.store.AppendTimelineRow(snap.ID, snap.Epoch, protocol.TimelineItem{Type: protocol.TimelineUserMessage, TurnID: "turn-1", Text: "long work"}); err != nil {
+		t.Fatal(err)
+	}
+	host := survivingTurn{turnID: "turn-1", end: make(chan struct{}), told: []protocol.SessionUsage{{InputTokens: 10, TotalCostUSD: 0.5}, {InputTokens: 10, TotalCostUSD: 0.8}}}
+	host.res.Usage = &host.told[1]
+	reg := providers.NewRegistryWithSessions(protocol.DaemonConfig{}, "", host)
+	reg.Register(&turnLimitProvider{})
+	next, err := NewManager(b.store, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next.day.now = b.clock.now
+	next.SetLimitConfig(func() protocol.DaemonConfig { return protocol.DaemonConfig{AutomationDailyMaxCostUSD: 100} })
+	next.ReattachSessions()
+	close(host.end)
+	waitSession(t, next, snap.ID, func(s protocol.SessionSnapshot) bool { return s.Status != protocol.SessionStatusRunning })
+	if s := next.AutomationSpend(); !near(s.SpentUSD, 0.8) {
+		t.Errorf("the day has $%.2f of the $0.80 that the turn cost", s.SpentUSD)
+	}
+}
+
 func TestASessionKnowsWhatItCostBeforeItsTurn(t *testing.T) {
 	b := newDayBudgetTest(t, 100)
 	id := b.session(t, "", "cost:1.5")
