@@ -299,10 +299,10 @@ func phoneGitRecovery(cx *core.Scope, app *state.AppState) core.Node {
 		stopCard{TestID: "git-recovery-card", Icon: lucide.CircleAlert, Tint: phone.ColorsOf(cx).Danger, Title: func() string { f := failure(); return workspace.GitRecoveryTitle(cx, &f) }, Body: core.Group{
 			core.Show{When: func() bool { return details() != "" }, Then: func(cx *core.Scope) core.Node { return phone.MonoBox(cx, "git-recovery-details", details) }},
 			core.Show{When: func() bool { return failure().Operable }, Then: func(cx *core.Scope) core.Node {
-				return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{phone.Halves(cx,
+				return phone.Halves(cx,
 					phone.Button{TestID: "git-recovery-abort", Text: func() string { return locales.GitOperationAbort(cx) }, Busy: func() bool { return rec.Operating() == protocol.CheckoutOperationAbort }, Disabled: func() bool { return rec.Busy() || !phone.Online(app) }, OnPress: func() { aborting.Set(core.Untracked(cx, rec.Active)) }},
 					phone.Button{TestID: "git-recovery-continue", Text: func() string { return locales.GitOperationContinue(cx) }, Busy: func() bool { return rec.Operating() == protocol.CheckoutOperationContinue }, Disabled: func() bool { return !rec.CanContinue() || !phone.Online(app) }, OnPress: func() { rec.Operate(core.Untracked(cx, failure), protocol.CheckoutOperationContinue) }},
-				)}}
+				)
 			}},
 			phone.Field{TestID: "git-recovery-instruction", Value: rec.Instruction, OnChange: rec.SetInstruction, Placeholder: func() string { return locales.GitRecoveryInstruction(cx) }, Multiline: true},
 			phone.Picker(cx, "git-recovery-target", lucide.Bot, target, core.Style{}, func() { picking.Set(true) }),

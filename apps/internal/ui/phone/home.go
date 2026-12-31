@@ -23,7 +23,7 @@ func Halves(cx *core.Scope, children ...core.Node) core.Node {
 			return core.Style{FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}
 		}, Children: []core.Node{c}}
 	}
-	return core.View{Style: core.Style{Direction: core.Row, Gap: 8, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: kids}
+	return core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: kids}
 }
 
 // Switch is on or off, in the size the compact layout draws on every platform.

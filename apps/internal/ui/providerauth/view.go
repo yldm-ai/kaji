@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
+	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -1066,12 +1067,17 @@ func AccountsListView(cx *core.Scope, p AccountsListProps) core.Node {
 		},
 	}
 
+	inset := core.Points(4)
+	if motion.Look.Use(cx) != nil {
+		// The other sections of a settings page on the phone have their titles there.
+		inset = phoneInset
+	}
 	var sectionChildren []core.Node
 	if !p.ShowHeader {
 		sectionChildren = append(sectionChildren, core.Text{
 			Role:        core.RoleHeader,
 			ContentFunc: func() string { return locales.ProviderAuthSectionTitle(cx) },
-			Style:       typeSection.Merge(core.Style{Padding: core.Symmetric(0, 4)}),
+			Style:       typeSection.Merge(core.Style{Margin: core.Symmetric(0, inset)}),
 			StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 		})
 	}
@@ -1079,7 +1085,7 @@ func AccountsListView(cx *core.Scope, p AccountsListProps) core.Node {
 		card,
 		core.Text{
 			ContentFunc: func() string { return locales.ProviderAuthSectionFooter(cx) },
-			Style:       typeMeta.Merge(core.Style{Padding: core.Symmetric(0, 4)}),
+			Style:       typeMeta.Merge(core.Style{Margin: core.Symmetric(0, inset)}),
 			StyleFunc:   func() core.Style { return core.Style{Color: colors.Faint()} },
 		},
 	)

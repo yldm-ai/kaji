@@ -130,7 +130,7 @@ func HomeConfigPicker(cx *core.Scope, app *state.AppState, face func(icon func()
 					out = append(out, motion.Submenu{TestID: "home-model", Text: locales.BoardModel(cx), Icon: lucide.Sparkles, Back: locales.ShellBack(cx), Children: models})
 				}
 				if len(modes) > 0 {
-					out = append(out, motion.Submenu{TestID: "home-mode", Text: locales.ComposerMode(cx), Back: locales.ShellBack(cx), Children: modes})
+					out = append(out, motion.Submenu{TestID: "home-mode", Text: locales.ComposerMode(cx), Icon: lucide.ShieldCheck, Back: locales.ShellBack(cx), Children: modes})
 				}
 				return out
 			}),
