@@ -144,6 +144,9 @@ jobs:
           go work use ./apps
           (cd apps && go mod edit -droprequire github.com/nsgo-dev/nsgo-voice -droprequire github.com/oneo-dev/nsgo-office)
           go test -count=1 -v ./apps/internal/system/appupdate
+      # The tests of the clients run only on main. A heading that does not exist would pass here and then hold back every client of the release.
+      - name: Check the headings of the changelog
+        run: go test -count=1 ./apps/internal/changelog
 
   clients:
     name: Test
