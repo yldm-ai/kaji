@@ -2214,6 +2214,12 @@ autoCompactAt:
   message: "At {percent}%"
 diagnosticsTitle:
   message: System diagnostics
+diagnosticsPlatform:
+  message: "Platform"
+diagnosticsGoroutines:
+  message: "Goroutines"
+diagnosticsWorkspacesSessions:
+  message: "Workspaces / Sessions"
 diagnosticsCopy:
   message: Copy diagnostics JSON
 diagnosticsCopied:
@@ -7533,6 +7539,28 @@ botsChatTarget:
   message: "Chat ID, to answer in one chat only"
 botsChatHint:
   message: "Write to {name} in {service}, or mention it in a group"
+botsHintSlack:
+  message: "Mention @{handle} in a channel or send a DM"
+botsHintSlackIn:
+  message: "Mention @{handle} in {place} or DM @{handle}"
+botsHintGitHub:
+  message: "Mention @kaji {handle} on an issue or pull request"
+botsHintGitHubIn:
+  message: "Mention @kaji {handle} on an issue or PR in {place}"
+botsHintLinear:
+  message: "Mention @Kaji {handle} on an issue or add label bot:{handle}"
+botsHintLinearIn:
+  message: "Mention @Kaji on an issue of team {place} or add label bot:{handle}"
+botsHintGoogle:
+  message: "Nothing from Google reaches the bot by itself"
+botsHintWebhook:
+  message: "POST JSON to the webhook URL with X-Kaji-Signature-256"
+botsHintMcp:
+  message: "Its MCP tools are for this bot only"
+botsHintMcpNamed:
+  message: "The tools of the MCP server {name} are for this bot only"
+botsGroupYou:
+  message: "You"
 botsChatConnecting:
   message: "Connecting to {service}"
 botsConnectorRefused:

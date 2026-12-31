@@ -2156,6 +2156,12 @@ autoCompactAt:
   message: "{percent}% で圧縮"
 diagnosticsTitle:
   message: システム診断
+diagnosticsPlatform:
+  message: "プラットフォーム"
+diagnosticsGoroutines:
+  message: "goroutine 数"
+diagnosticsWorkspacesSessions:
+  message: "ワークスペース / セッション"
 diagnosticsCopy:
   message: 診断 JSON をコピー
 diagnosticsCopied:
@@ -7296,6 +7302,28 @@ botsChatTarget:
   message: "チャット ID（1 つのチャットだけで答える場合）"
 botsChatHint:
   message: "{service} で {name} にメッセージを送るか、グループでメンション"
+botsHintSlack:
+  message: "接続チャンネルで @{handle} をメンション、または DM"
+botsHintSlackIn:
+  message: "{place} で @{handle} をメンション、または @{handle} に DM"
+botsHintGitHub:
+  message: "Issue や Pull Request で @kaji {handle} をメンション"
+botsHintGitHubIn:
+  message: "{place} の Issue / PR で @kaji {handle} をメンション"
+botsHintLinear:
+  message: "Issue で @Kaji {handle} をメンション、またはラベル bot:{handle}"
+botsHintLinearIn:
+  message: "チーム {place} の Issue で @Kaji をメンション、またはラベル bot:{handle}"
+botsHintGoogle:
+  message: "Google の内容がボットに自動で届くことはありません"
+botsHintWebhook:
+  message: "X-Kaji-Signature-256 署名付きで Webhook URL に JSON を POST"
+botsHintMcp:
+  message: "MCP ツールをこのボットに接続済み"
+botsHintMcpNamed:
+  message: "MCP サーバー {name} を接続中"
+botsGroupYou:
+  message: "自分"
 botsChatConnecting:
   message: "{service} に接続中"
 botsConnectorRefused:

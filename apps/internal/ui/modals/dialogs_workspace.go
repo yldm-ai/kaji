@@ -890,7 +890,7 @@ func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	colors := ui.ColorsOf(cx)
 
-	diagRow := func(label string, val func() string) core.Node {
+	diagRow := func(label func(*core.Scope) string, val func() string) core.Node {
 		return core.View{
 			Style: core.Style{
 				Direction:      core.Row,
@@ -903,7 +903,7 @@ func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
 				return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 			},
 			Children: []core.Node{
-				theme.Text(label, 12, ui.Regular, colors.Muted),
+				theme.Textf(func() string { return label(cx) }, 12, ui.Regular, colors.Muted),
 				theme.Textf(val, 12, ui.Medium, colors.Text),
 			},
 		}
@@ -923,26 +923,26 @@ func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
 				Children: []core.Node{
 					core.View{
 						Children: []core.Node{
-							diagRow("Connection", app.ConnStatus.Get),
+							diagRow(locales.PhSettingsConnection, func() string { return formdata.ConnStatusText(cx, app) }),
 							core.Show{When: func() bool { return formdata.ConnReason(app) != "" }, Then: func(cx *core.Scope) core.Node {
 								return core.View{TestID: "diagnostics-reason", Style: core.Style{Padding: core.Symmetric(5, 4), Borders: core.Edges{Bottom: 1}}, StyleFunc: func() core.Style {
 									return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 								}, Children: []core.Node{theme.Textf(func() string { return formdata.ConnReason(app) }, 12, ui.Regular, colors.Danger)}}
 							}},
-							diagRow("Server ID", func() string {
+							diagRow(locales.DaemonServerId, func() string {
 								if id := app.ServerInfo.Get().ServerID; id != "" {
 									return id
 								}
 								return "—"
 							}),
-							diagRow("Platform", func() string { return runtime.GOOS + "/" + runtime.GOARCH + " · " + runtime.Version() }),
-							diagRow("Goroutines", func() string { return fmt.Sprintf("%d", runtime.NumGoroutine()) }),
-							diagRow("Providers", func() string {
+							diagRow(locales.DiagnosticsPlatform, func() string { return runtime.GOOS + "/" + runtime.GOARCH + " · " + runtime.Version() }),
+							diagRow(locales.DiagnosticsGoroutines, func() string { return fmt.Sprintf("%d", runtime.NumGoroutine()) }),
+							diagRow(locales.SettingsProviders, func() string {
 								ready, all := formdata.ReadyProviders(app)
-								return fmt.Sprintf("%d ready / %d total", ready, all)
+								return fmt.Sprintf("%d / %d", ready, all)
 							}),
-							diagRow("Workspaces / Sessions", func() string {
-								return fmt.Sprintf("%d workspaces · %d sessions", len(app.Workspaces.Get()), len(app.Sessions.Get()))
+							diagRow(locales.DiagnosticsWorkspacesSessions, func() string {
+								return fmt.Sprintf("%d / %d", len(app.Workspaces.Get()), len(app.Sessions.Get()))
 							}),
 						},
 					},
