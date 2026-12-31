@@ -486,7 +486,7 @@ func (p overviewParts) decide(r overviewRow) {
 
 func (p overviewParts) openSession(r overviewRow) {
 	if r.host != "" {
-		p.app.OpenRemoteAttention(r.host, r.workspace)
+		p.app.OpenPetSession(state.PetSession{HostID: r.host, WorkspaceID: r.workspace, SessionID: r.id, Kind: state.AttentionWorking}, func() {})
 	} else {
 		p.app.OpenSession(r.id)
 	}

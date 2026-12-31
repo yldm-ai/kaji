@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/uitest/fakehost"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -190,5 +191,40 @@ func TestOverviewKeepsTheTimeOfALongTitle(t *testing.T) {
 	}
 	if short, long := width(0), width(1); short != long {
 		t.Errorf("the time is %v wide beside a long title and %v beside a short one", long, short)
+	}
+}
+
+// TestOverviewOpensTheChosenSessionOfAnotherHost presses one of two sessions that work in the same workspace of another computer.
+func TestOverviewOpensTheChosenSessionOfAnotherHost(t *testing.T) {
+	began := time.Now().Add(-time.Minute)
+	space := protocol.Workspace{ID: "w", ProjectID: "kaji", Title: "Login"}
+	session := func(id string, sequence int64) protocol.SessionSnapshot {
+		return protocol.SessionSnapshot{ID: id, WorkspaceID: "w", Title: "Session " + id, Sequence: sequence, Status: protocol.SessionStatusRunning, TurnStartedAt: &began, UpdatedAt: began.Add(time.Duration(sequence) * time.Second)}
+	}
+	sessions := []protocol.SessionSnapshot{session("one", 1), session("two", 2)}
+	for _, want := range []string{"one", "two"} {
+		t.Run(want, func(t *testing.T) {
+			r := fakehost.Start(t, nil, func(cx *core.Scope, s *state.AppState) core.Node {
+				s.UseWorkbench()
+				return core.View{Style: core.Style{Width: core.Pt(310), Height: core.Pt(800)}, Children: []core.Node{dragdrop.Area{Children: []core.Node{View{App: s}}}}}
+			}, fakehost.RealTime())
+			r.Host.Always(protocol.MsgDirectoryChangesReq, protocol.DirectoryChangesResponse{Mode: protocol.DirectoryModeSnapshot, Projects: []protocol.Project{{ID: "kaji", Name: "kaji", Path: "/kaji"}}, Workspaces: []protocol.Workspace{space}, Sessions: sessions})
+			r.Host.Always(protocol.MsgFetchWorkspacesReq, []protocol.Workspace{space})
+			r.Post(func() {
+				// Both lead to the one host of the test.
+				hosts := r.State.Hosts.GetUntracked()
+				build := hosts[slices.IndexFunc(hosts, func(h state.HostEntry) bool { return h.ID == r.State.ActiveHostID.GetUntracked() })]
+				build.ID, build.Name = "build", "Build server"
+				r.State.Hosts.Set(append(slices.Clone(hosts), build))
+				r.State.RemoteSessions.Set(map[string]state.RemoteHost{"build": {ID: "build", Name: "Build server", ServerID: "build", Workspaces: []protocol.Workspace{space}, Sessions: sessions}})
+			})
+			r.WaitFor("id:overview-running-"+want, 5*time.Second)
+			r.Press("id:overview-running-" + want)
+			r.WaitUntil(10*time.Second, func() bool { return r.State.SelectedSessionID.GetUntracked() != "" })
+			r.Settle()
+			if got := r.State.SelectedSessionID.GetUntracked(); got != want {
+				t.Errorf("the row of session %q opened %q", want, got)
+			}
+		})
 	}
 }
