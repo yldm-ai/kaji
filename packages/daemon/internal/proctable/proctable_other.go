@@ -16,12 +16,17 @@ func All(ctx context.Context) ([]*process.Process, error) { return process.Proce
 // Parent returns the process ID of the parent of p.
 func Parent(ctx context.Context, p *process.Process) (int32, error) { return p.PpidWithContext(ctx) }
 
+// fresh is p without what gopsutil remembers of it. A process that ended keeps its name and start time there, and one that got its number would pass for it.
+func fresh(p *process.Process) *process.Process { return &process.Process{Pid: p.Pid} }
+
 // Name returns the name of the program of p.
-func Name(ctx context.Context, p *process.Process) (string, error) { return p.NameWithContext(ctx) }
+func Name(ctx context.Context, p *process.Process) (string, error) {
+	return fresh(p).NameWithContext(ctx)
+}
 
 // Started returns when p started.
 func Started(ctx context.Context, p *process.Process) (time.Time, error) {
-	ms, err := p.CreateTimeWithContext(ctx)
+	ms, err := fresh(p).CreateTimeWithContext(ctx)
 	if err != nil {
 		return time.Time{}, err
 	}

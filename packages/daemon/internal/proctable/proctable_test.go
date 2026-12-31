@@ -68,8 +68,12 @@ func TestAZombieHasEnded(t *testing.T) {
 			t.Fatal("a zombie does not count as ended")
 		}
 	}
+	_, _ = Started(t.Context(), p)
 	_ = cmd.Wait()
 	if _, err := Name(context.Background(), p); err == nil {
 		t.Fatal("a process that is gone still has a name")
+	}
+	if _, err := Started(t.Context(), p); err == nil {
+		t.Fatal("a process that is gone still has a start time")
 	}
 }
