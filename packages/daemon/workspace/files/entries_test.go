@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -155,5 +156,41 @@ func TestSearchReadsAProjectOfManySmallFolders(t *testing.T) {
 	}
 	if capped || found != folders {
 		t.Fatalf("the walk found %d of %d files, stopped early: %v", found, folders, capped)
+	}
+}
+
+func TestDuplicateCopiesAFolderThatNobodyMayWriteTo(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no such folders")
+	}
+	root := t.TempDir()
+	locked := filepath.Join(root, "module", "locked")
+	writeFile(t, filepath.Join(locked, "file.go"), "package locked\n")
+	for _, dir := range []string{locked, filepath.Dir(locked)} {
+		if err := os.Chmod(dir, 0o555); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The clean-up of the test must be able to remove them.
+	defer func() {
+		_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+			if err == nil && d.IsDir() {
+				return os.Chmod(path, 0o755)
+			}
+			return nil
+		})
+	}()
+	made, err := NewService().Duplicate(root, "module")
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied := filepath.Join(root, made, "locked")
+	if b, err := os.ReadFile(filepath.Join(copied, "file.go")); err != nil || string(b) != "package locked\n" {
+		t.Fatalf("the copy has %q, %v", b, err)
+	}
+	for _, dir := range []string{copied, filepath.Dir(copied)} {
+		if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o555 {
+			t.Fatalf("%s: %v, %v; want the mode of the original", dir, info.Mode(), err)
+		}
 	}
 }

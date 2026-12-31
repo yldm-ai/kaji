@@ -428,7 +428,8 @@ func copyEntry(src, dst string) (bool, error) {
 		}
 		return true, nil
 	case info.IsDir():
-		if err := os.Mkdir(dst, info.Mode().Perm()); err != nil {
+		// The owner may write to the copy until it is filled, and to remove it when that fails, also where the original does not allow it.
+		if err := os.Mkdir(dst, info.Mode().Perm()|0o700); err != nil {
 			return false, err
 		}
 		entries, err := os.ReadDir(src)
@@ -437,6 +438,11 @@ func copyEntry(src, dst string) (bool, error) {
 		}
 		for _, e := range entries {
 			if _, err := copyEntry(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())); err != nil {
+				return true, err
+			}
+		}
+		if info.Mode().Perm()&0o700 != 0o700 {
+			if err := os.Chmod(dst, info.Mode().Perm()); err != nil {
 				return true, err
 			}
 		}
