@@ -9,7 +9,14 @@ import (
 // computerPage covers the app with the interface that the computer hands out, while the user wants it. What the app itself opened stays under it.
 func computerPage(app *state.AppState) core.Node {
 	from := app.ComputerUI
-	return core.Show{When: func() bool { return from.Source() != "" }, Then: func(cx *core.Scope) core.Node {
+	// A web view takes its store only when it is made, and the pages of all computers have the same address, so each computer gets a web view of its own.
+	computers := func() []string {
+		if of := from.ShownOf(); of != "" {
+			return []string{of}
+		}
+		return nil
+	}
+	return core.Each(computers, func(of string) string { return of }, func(cx *core.Scope, computer func() string, _ func() int) core.Node {
 		page := core.WebView{
 			TestID:                          "computer-page",
 			SourceFunc:                      func() core.WebSource { return core.WebSrc(from.Source()) },
@@ -20,10 +27,8 @@ func computerPage(app *state.AppState) core.Node {
 			OnMessage:                       from.PageMessage,
 			OnError:                         from.PageFailed,
 			OnOpenWindow:                    func(w core.WebWindowRequest) { cx.OpenURL(w.URL, nil) },
+			DataStore:                       "computer-interface-" + core.Untracked(cx, computer),
 			Style:                           phone.Fill,
-		}
-		if cx.Env().HasIsolatedWebDataStore() {
-			page.DataStore = "computer-interface"
 		}
 		return core.View{
 			TestID:                      "computer-interface-page",
@@ -38,5 +43,5 @@ func computerPage(app *state.AppState) core.Node {
 			},
 			Children: []core.Node{page},
 		}
-	}}
+	})
 }

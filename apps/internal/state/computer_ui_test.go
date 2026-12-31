@@ -15,6 +15,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/release/phoneui"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -118,7 +119,7 @@ func TestPhoneShowsTheInterfaceOfItsComputer(t *testing.T) {
 	// The user leaves it from the page.
 	app.Post(func() { from.PageMessage(pageReady); from.PageMessage(pageLeaves) })
 	app.Settle()
-	if from.source.GetUntracked() != "" || from.on.GetUntracked() {
+	if from.source.GetUntracked() != "" || core.Untracked(phone.Scope, from.On) {
 		t.Error("the page stays after the user left it")
 	}
 	app.Post(func() { from.SetOn(true) })
@@ -137,4 +138,77 @@ func TestPhoneShowsTheInterfaceOfItsComputer(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.WaitUntil(20*time.Second, func() bool { return from.source.GetUntracked() == "" })
+}
+
+// TestEachComputerHasItsOwnChoice turns the interface of one computer on and opens another one, which hands out its own and is not asked for it.
+func TestEachComputerHasItsOwnChoice(t *testing.T) {
+	phone, app := startBrowserPhone(t)
+	from := phone.ComputerUI
+	open := func(name string) (HostEntry, protocol.PhoneUI) {
+		t.Helper()
+		home := t.TempDir()
+		d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { d.Close() })
+		ui := publishPage(t, home, name)
+		host := pairBrowserPhone(t, phone, app, d, protocol.PresetOperator, name)
+		app.WaitUntil(20*time.Second, func() bool { return from.offered.GetUntracked() == ui.Revision })
+		return host, ui
+	}
+	on := func() bool { return core.Untracked(phone.Scope, from.On) }
+
+	studio, _ := open("Studio")
+	app.Post(func() { from.SetOn(true) })
+	app.WaitUntil(20*time.Second, func() bool { return from.source.GetUntracked() != "" })
+	first := from.shownOf.GetUntracked()
+
+	colleague, theirs := open("Colleague")
+	app.Settle()
+	if on() || from.source.GetUntracked() != "" || from.pulling != "" {
+		t.Fatalf("the second computer shows %q, downloads %q, without being asked for it", from.source.GetUntracked(), from.pulling)
+	}
+	if _, kept := from.store.Load(colleague.ID + "/" + phone.ServerInfo.GetUntracked().ServerID); kept {
+		t.Error("the interface of the second computer was downloaded")
+	}
+	app.Post(func() { from.SetOn(true) })
+	app.WaitUntil(20*time.Second, func() bool { return from.shown.Revision == theirs.Revision })
+	if second := from.shownOf.GetUntracked(); second == first || second == "" {
+		t.Errorf("the pages of both computers are kept as %q", second)
+	}
+	app.Post(func() { from.SetOn(false) })
+	app.Settle()
+
+	// The choice for the first is still there.
+	go phone.ConnectHost(studio)
+	app.WaitUntil(20*time.Second, func() bool {
+		return from.shownOf.GetUntracked() == first && phone.ConnStatus.GetUntracked() == "connected"
+	})
+	if !on() {
+		t.Error("the choice for the first computer is gone")
+	}
+
+	// The entry leads to another computer now.
+	app.Post(func() {
+		info := phone.ServerInfo.GetUntracked()
+		info.ServerID = "another"
+		phone.ServerInfo.Set(info)
+	})
+	app.Settle()
+	if _, chosen := from.chosen.GetUntracked()[studio.ID]; chosen || on() || from.source.GetUntracked() != "" {
+		t.Error("another computer at the address of the first has its choice")
+	}
+}
+
+func TestNoComputerInterfaceWhereWebViewsShareTheirStore(t *testing.T) {
+	var phone *AppState
+	nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		phone = NewAppState(cx, BootOptions{SkipFirstRun: true})
+		return core.View{}
+	}, nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, HasWebView: true}), nsgotest.Storage(map[string]string{}))
+	phone.ComputerUI.offered.Set("1")
+	if core.Untracked(phone.Scope, phone.ComputerUI.Offered) {
+		t.Error("the switch shows although one computer's page could read what another's stored")
+	}
 }
