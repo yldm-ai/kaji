@@ -35,4 +35,7 @@ func TestBarsFillAsFarAsTheyAre(t *testing.T) {
 			t.Errorf("%s is filled to %.2f, want half", id, got)
 		}
 	}
+	if got := app.Find("id:usage-total-cursor").Props.Label; got != "Cursor" {
+		t.Errorf("the bar of a provider is called %q", got)
+	}
 }

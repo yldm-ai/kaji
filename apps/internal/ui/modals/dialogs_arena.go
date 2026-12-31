@@ -464,9 +464,10 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 													theme.Textf(func() string { return item().Label }, 12.5, ui.Medium, colors.Text),
 													motion.Select[choice]{
 														TestID: "arena-model-" + s.ID, Style: core.Style{Width: core.Pt(254), MaxWidth: core.Pct(100)}, OptionsFunc: choices, Searchable: true,
-														Value:    func() choice { return choice{item().Provider, item().Model} },
-														OnChange: func(v choice) { setChoice(s.ID, v) },
-														Disabled: func() bool { return len(availableProviders()) == 0 },
+														LabelFunc: func() string { return item().Label + ", " + locales.ComposerModel(cx) },
+														Value:     func() choice { return choice{item().Provider, item().Model} },
+														OnChange:  func(v choice) { setChoice(s.ID, v) },
+														Disabled:  func() bool { return len(availableProviders()) == 0 },
 													},
 													core.Show{
 														When: func() bool { _, ok := app.ArenaStanding(item().Provider, item().Model); return ok },
