@@ -239,7 +239,7 @@ func (sh *structHasher) writeStringMap(m map[string]string, omitempty bool) {
 var (
 	projectTypedFast   = reflect.TypeOf(protocol.Project{}).NumField() == 19
 	workspaceTypedFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 46
-	sessionTypedFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 63 &&
+	sessionTypedFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 64 &&
 		reflect.TypeOf(protocol.SessionProgress{}).NumField() == 11 &&
 		reflect.TypeOf(protocol.SessionRecheck{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.SessionNeed{}).NumField() == 4 &&
@@ -709,6 +709,12 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 	} else {
 		sh.writeByte(1)
 		sh.writeUint64(uint64(*a.TurnStallMinutes))
+	}
+	if a.CostBeforeTurn == nil {
+		sh.writeByte(0)
+	} else {
+		sh.writeByte(1)
+		sh.writeFloat64(*a.CostBeforeTurn)
 	}
 	return sh.sum()
 }

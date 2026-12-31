@@ -80,7 +80,7 @@ func (m *Manager) settleCutTurn(a *protocol.SessionSnapshot) {
 	turnID, startedAt := a.ActiveTurnID, a.TurnStartedAt
 	a.Status = protocol.SessionStatusIdle
 	a.ActiveTurnID = ""
-	a.TurnStartedAt = nil
+	a.TurnStartedAt, a.CostBeforeTurn = nil, nil
 	a.PendingPermissions = nil
 	a.PendingQuestions = nil
 	reported := a.Labels[resumeOnStartupLabel] == "true" || a.Labels["kaji.bot_role"] == "studio"

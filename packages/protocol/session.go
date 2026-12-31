@@ -419,6 +419,8 @@ type SessionSnapshot struct {
 	UpdatedAt          time.Time                  `json:"updatedAt"`
 	// TurnStartedAt is when the active turn started, on the clock of the session's host; nil between turns and from daemons that do not say.
 	TurnStartedAt *time.Time `json:"turnStartedAt,omitempty"`
+	// CostBeforeTurn is where the provider's cost counter, which goes on over turns, stood when the active turn started. It keeps the cost of the turn right when the daemon is replaced meanwhile; nil between turns and from daemons that do not say.
+	CostBeforeTurn *float64 `json:"costBeforeTurn,omitempty"`
 	// Activity is what the running turn does at the moment; empty between turns, while it does nothing more specific than ActivityWorking, and from daemons that do not say. SessionActivity reads it together with the rest of the snapshot.
 	Activity ActivityKind `json:"activity,omitempty"`
 	// QuietSince is when the running turn gave its last sign of life, on the clock of the session's host, once that is QuietAfter ago; nil while it works, waits for the user or for background work, between turns and from daemons that do not say.
