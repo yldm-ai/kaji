@@ -292,7 +292,7 @@ func (s *AppState) presenceSplitSession() string {
 
 // --- Split composer ---
 
-// SendSplitPrompt sends the split composer's draft and attachments to the split session; the daemon queues it while the session runs. A send that fails puts the message back into the split composer.
+// SendSplitPrompt sends the split composer's draft and attachments to the split session; the daemon queues it while the session runs. It waits in the outbox as one of the main composer does, and a send that is refused puts the message back into the split composer.
 func (s *AppState) SendSplitPrompt(text string) { s.sendSplitPrompt(text, sendForeground) }
 
 // SteerSplitPrompt steers the split session's running turn with the split composer's draft, or sends it when the session is idle.
@@ -311,7 +311,7 @@ func (s *AppState) sendSplitPrompt(text string, how sendMode) {
 	if text == "" && len(s.SplitAttachments.GetUntracked()) == 0 && !s.Chat.holds(s.Chat.SessionDraftKey(sessionID)) || sessionID == "" || s.SplitPane.GetUntracked() != PaneSessionChat {
 		return
 	}
-	if s.Client() == nil {
+	if s.Client() == nil && strings.HasPrefix(text, "/") {
 		s.NotifyError(locales.DaemonNotConnected(s.Scope))
 		return
 	}
@@ -343,23 +343,29 @@ func (s *AppState) sendSplitPrompt(text string, how sendMode) {
 	}
 	host, messageID := s.ActiveHostID.GetUntracked(), newClientMessageID()
 	send := func(attachments []protocol.SessionAttachment) {
-		if !s.hostAnswers(host) {
-			s.Outbox.Enqueue(host, OutboxEntry{ID: messageID, SessionID: sessionID, Text: text, Attachments: attachments})
+		e := OutboxEntry{ID: messageID, SessionID: sessionID, Text: text, Attachments: attachments}
+		// Behind the messages that still wait, so the session gets them in the order they were written.
+		cl := s.Client()
+		steers := how == sendSteer
+		if !s.hostAnswers(host) && !(steers && s.steerCanWait(host)) || !steers && s.Outbox.waitingFor(host, sessionID) {
+			s.Outbox.Enqueue(host, e)
 			return
 		}
 		fail := func(err error) {
 			s.Scope.Post(func() {
+				if outboxRetryable(err) {
+					s.Outbox.Enqueue(host, e)
+					return
+				}
 				s.NotifyError(err.Error())
 				s.Chat.RestoreDraft(key, text, attachments)
 			})
 		}
-		go func() {
-			if how == sendSteer {
-				s.steerPrompt(sessionID, text, messageID, fail)
-				return
-			}
-			s.sendSessionMessage(sessionID, text, attachments, messageID, fail)
-		}()
+		if steers {
+			go s.steerPrompt(sessionID, text, messageID, fail)
+			return
+		}
+		go s.sendWritten(cl, host, e, fail)
 	}
 	if held {
 		s.Chat.hold(key, text, attachments, send)

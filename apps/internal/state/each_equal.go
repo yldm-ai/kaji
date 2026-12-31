@@ -1248,6 +1248,7 @@ func EqualOutboxEntry(a, b OutboxEntry) bool {
 		a.SessionID != b.SessionID ||
 		a.WorkspaceID != b.WorkspaceID ||
 		a.Text != b.Text ||
+		a.Background != b.Background ||
 		!slices.Equal(a.Attachments, b.Attachments) ||
 		!slices.Equal(a.Files, b.Files) ||
 		!EqualTime(a.CreatedAt, b.CreatedAt) {

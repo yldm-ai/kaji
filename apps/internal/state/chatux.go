@@ -633,12 +633,13 @@ func (s *AppState) preparePrompt(text string, restoreText bool, how sendMode, re
 			if sessionID == "" {
 				cfg := config
 				e.BotID = botID
-				e.WorkspaceID, e.Config = wsID, &cfg
+				e.WorkspaceID, e.Config, e.Background = wsID, &cfg, how == sendBackground
 			}
 			return e
 		}
 		// The outbox also takes what became ready while another host shows, and what is sent while the connection is down: there the message shows as waiting, and stays if the app quits before the host is back.
-		if !s.hostAnswers(host) {
+		steers := how == sendSteer && sessionID != ""
+		if !s.hostAnswers(host) && !(steers && s.steerCanWait(host)) {
 			if sessionID == "" && wsID == "" {
 				s.NotifyError(locales.DaemonNotConnected(s.Scope))
 				return
@@ -647,7 +648,7 @@ func (s *AppState) preparePrompt(text string, restoreText bool, how sendMode, re
 			return
 		}
 		// A message to a session that still has messages waiting goes out behind them, so the session gets them in the order they were written.
-		if sessionID != "" && how != sendSteer && s.Outbox.waitingFor(host, sessionID) {
+		if sessionID != "" && !steers && s.Outbox.waitingFor(host, sessionID) {
 			s.Outbox.Enqueue(host, outboxEntry())
 			return
 		}
@@ -675,47 +676,26 @@ func (s *AppState) preparePrompt(text string, restoreText bool, how sendMode, re
 				}
 			})
 		}
+		if steers {
+			go s.steerPrompt(sessionID, text, messageID, fail)
+			return
+		}
+		cl := s.Client()
+		if sessionID != "" {
+			go s.sendWritten(cl, host, outboxEntry(), fail)
+			return
+		}
 		go func() {
-			if sessionID == "" {
-				createReq := protocol.CreateSessionRequest{
-					BotID:          botID,
-					WorkspaceID:    wsID,
-					Config:         config,
-					Prompt:         text,
-					Attachments:    attachments,
-					IdempotencyKey: messageID,
-				}
-				var ag protocol.SessionSnapshot
-				err := s.callAcrossReconnect(30*time.Second, func(ctx context.Context, cl *client.Client) error {
-					var err error
-					ag, err = createSession(ctx, cl, createReq)
-					return err
-				})
-				if err != nil {
-					fail(err)
-					return
-				}
-				s.Scope.Post(func() {
-					if s.ActiveHostID.GetUntracked() != host {
-						return
-					}
-					s.Chat.remember(provider, model, mode, thinking, s.workspaceAgent(wsID))
-					s.upsertSession(ag)
-					// The new session opens where its draft was. A conversation opened meanwhile stays.
-					open := s.SelectedSessionID.GetUntracked()
-					if how == sendBackground || s.SelectedWorkspaceID.GetUntracked() != wsID || open != "" && open != ag.ID {
-						s.notifyBackgroundStart(ag)
-						return
-					}
-					s.SelectSession(ag.ID)
-				})
+			ag, err := sendOutboxEntry(cl, outboxEntry(), s.Outbox.sendLimit)
+			if err != nil {
+				fail(err)
 				return
 			}
-			if how == sendSteer {
-				s.steerPrompt(sessionID, text, messageID, fail)
-				return
-			}
-			s.sendSessionMessage(sessionID, text, attachments, messageID, fail)
+			s.Scope.Post(func() {
+				if s.ActiveHostID.GetUntracked() == host {
+					s.showStarted(ag, wsID, config, how == sendBackground)
+				}
+			})
 		}()
 	}
 }
@@ -724,6 +704,36 @@ func (s *AppState) preparePrompt(text string, restoreText bool, how sendMode, re
 func (s *AppState) hostAnswers(host string) bool {
 	cl := s.Client()
 	return cl != nil && cl.Connected() && s.ActiveHostID.GetUntracked() == host
+}
+
+// steerCanWait reports whether steerPrompt can wait for host to come back after its connection dropped. The outbox knows no steer: from there the text would go out behind the turn that it is meant to change.
+func (s *AppState) steerCanWait(host string) bool {
+	return s.Client() != nil && s.ActiveHostID.GetUntracked() == host
+}
+
+// sendWritten sends e, a message written in the composer of a session of host, over cl. A connection that drops leaves it to the outbox at once instead of waiting for the next one: there the composer shows it, and it outlives the app. fail gets the error of a send that did not arrive. It runs off the UI thread.
+func (s *AppState) sendWritten(cl *client.Client, host string, e OutboxEntry, fail func(error)) {
+	ag, err := sendOutboxEntry(cl, e, s.Outbox.sendLimit)
+	if err != nil {
+		fail(err)
+		return
+	}
+	s.Scope.Post(func() {
+		if s.ActiveHostID.GetUntracked() == host {
+			s.upsertSession(ag)
+		}
+	})
+}
+
+// showStarted opens the session ag, which the first message of a draft in workspace wsID started, where that draft was. A conversation opened meanwhile stays, as it does for a start in the background, and a notice offers the new one.
+func (s *AppState) showStarted(ag protocol.SessionSnapshot, wsID string, config protocol.SessionConfig, background bool) {
+	s.Chat.remember(config.Provider, config.Model, config.Mode, config.ThinkingOption, s.workspaceAgent(wsID))
+	s.upsertSession(ag)
+	if open := s.SelectedSessionID.GetUntracked(); background || s.SelectedWorkspaceID.GetUntracked() != wsID || open != "" && open != ag.ID {
+		s.notifyBackgroundStart(ag)
+		return
+	}
+	s.SelectSession(ag.ID)
 }
 
 // sendSessionMessage sends text with attachments to sessionID, which queues it while it runs; fail gets the error of a send that did not arrive. It runs off the UI thread.

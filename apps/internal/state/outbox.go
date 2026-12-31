@@ -41,7 +41,9 @@ type OutboxEntry struct {
 	Text        string                       `json:"text,omitempty"`
 	Attachments []protocol.SessionAttachment `json:"attachments,omitempty"`
 	Files       []OutboxFile                 `json:"files,omitempty"`
-	CreatedAt   time.Time                    `json:"createdAt"`
+	// Background keeps the new session in the background, where the user started it.
+	Background bool      `json:"background,omitempty"`
+	CreatedAt  time.Time `json:"createdAt"`
 }
 
 // OutboxState keeps messages written while their host is disconnected, per host, across restarts, and sends them in order once the host connects.
@@ -81,6 +83,17 @@ func (o *OutboxState) Entries() []OutboxEntry {
 
 // EntriesOf returns host hostID's waiting messages, oldest first (tracked).
 func (o *OutboxState) EntriesOf(hostID string) []OutboxEntry { return o.store.Get()[hostID] }
+
+// ForSession returns the waiting messages to a session of the active host, oldest first (tracked).
+func (o *OutboxState) ForSession(sessionID string) []OutboxEntry {
+	var out []OutboxEntry
+	for _, e := range o.Entries() {
+		if sessionID != "" && e.SessionID == sessionID {
+			out = append(out, e)
+		}
+	}
+	return out
+}
 
 // ForComposer returns the waiting messages of the composer on screen: the selected session's, else the selected workspace's new sessions (tracked).
 func (o *OutboxState) ForComposer() []OutboxEntry {
@@ -384,17 +397,22 @@ func outboxRetryable(err error) bool {
 	return err != nil && (errors.Is(err, client.ErrConnectionLost) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errNotConnected))
 }
 
-// sent removes a delivered message and shows its session; a new session opens when its new-session draft is still on screen.
+// sent removes a delivered message and shows its session, a new one as showStarted does.
 func (o *OutboxState) sent(host string, e OutboxEntry, ag protocol.SessionSnapshot) {
 	o.remove(host, e.ID)
 	removeOutboxFiles(e.Files)
 	if o.app.ActiveHostID.GetUntracked() != host {
 		return
 	}
-	o.app.upsertSession(ag)
-	if e.SessionID == "" && o.app.SelectedSessionID.GetUntracked() == "" && o.app.SelectedWorkspaceID.GetUntracked() == e.WorkspaceID {
-		o.app.SelectSession(ag.ID)
+	if e.SessionID != "" {
+		o.app.upsertSession(ag)
+		return
 	}
+	var config protocol.SessionConfig
+	if e.Config != nil {
+		config = *e.Config
+	}
+	o.app.showStarted(ag, e.WorkspaceID, config, e.Background)
 }
 
 // failed takes out a message the daemon refused and puts it back into its composer.

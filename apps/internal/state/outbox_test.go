@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // TestAppWordsItsOwnFailures has a waiting message whose workspace is gone and an app that is too large to send to a device, in Japanese.
@@ -47,5 +49,80 @@ func TestAMessageShowsAsWaitingAsSoonAsTheConnectionIsLost(t *testing.T) {
 	app.Settle()
 	if got := s.Outbox.Entries(); len(got) != 2 || got[1].Text != "Go on" || got[1].SessionID != "session-a" {
 		t.Fatalf("the message of a session waits as %+v", got)
+	}
+}
+
+// TestAMessageWaitsInSightAsSoonAsTheConnectionDrops cuts the connection before the daemon answers a message, and sends the next one without any. Both wait in the outbox, where the composer shows them and they outlive the app, and go out once and in their order when the daemon is back.
+func TestAMessageWaitsInSightAsSoonAsTheConnectionDrops(t *testing.T) {
+	for name, send := range map[string]func(*AppState, string){
+		"main composer": func(s *AppState, text string) { s.dispatchPrompt(text, nil, true, sendForeground) },
+		"split composer": func(s *AppState, text string) {
+			s.SplitSessionID.Set("se-1")
+			s.SplitPane.Set(PaneSessionChat)
+			s.SendSplitPrompt(text)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, d, q := newPromptTestState(t)
+			send(s, "one")
+			var first protocol.SendSessionMessageRequest
+			d.next(t, &first)
+			_ = d.Close(websocket.StatusNormalClosure, "")
+			q.drainUntil(t, "the first message in the outbox", func() bool { return len(s.Outbox.ForSession("se-1")) == 1 })
+			s.mu.Lock()
+			s.client = nil
+			s.mu.Unlock()
+			send(s, "two")
+			if got := s.Outbox.ForSession("se-1"); len(got) != 2 || got[0].ID != first.ClientMessageID || got[1].Text != "two" {
+				t.Fatalf("waiting %+v after %+v", got, first)
+			}
+			if len(s.Outbox.ForSession("se-2")) != 0 {
+				t.Error("the messages wait in another chat too")
+			}
+
+			d = connectPromptDaemon(t, s, protocol.ServerFeatures{})
+			s.Outbox.Flush("local")
+			q.drainUntil(t, "a request", func() bool { return len(d.requests) > 0 })
+			for _, want := range []string{"one", "two"} {
+				var again protocol.SendSessionMessageRequest
+				sm := d.next(t, &again)
+				if again.Text != want || want == "one" && again.ClientMessageID != first.ClientMessageID {
+					t.Fatalf("sent %+v, want %q", again, want)
+				}
+				d.answer(sm, protocol.SessionSnapshot{ID: "se-1", WorkspaceID: "ws-1"}, "")
+			}
+			q.drainUntil(t, "an empty outbox", func() bool { return len(s.Outbox.ForSession("se-1")) == 0 })
+			d.sentNothing(t)
+		})
+	}
+}
+
+// TestANewSessionWaitsInSightAsSoonAsTheConnectionDrops cuts the connection before the daemon answers the first message of a new session. The session opens once the daemon is back, unless it was started in the background.
+func TestANewSessionWaitsInSightAsSoonAsTheConnectionDrops(t *testing.T) {
+	for name, how := range map[string]sendMode{"opened": sendForeground, "in the background": sendBackground} {
+		t.Run(name, func(t *testing.T) {
+			s, d, q := newPromptTestState(t)
+			s.SelectedWorkspaceID.Set("ws-1")
+			s.SelectedSessionID.Set("")
+			s.dispatchPrompt("build it", nil, true, how)
+			var first protocol.CreateSessionRequest
+			d.next(t, &first)
+			_ = d.Close(websocket.StatusNormalClosure, "")
+			q.drainUntil(t, "the message in the outbox", func() bool { return len(s.Outbox.ForComposer()) == 1 })
+
+			d = connectPromptDaemon(t, s, protocol.ServerFeatures{})
+			s.Outbox.Flush("local")
+			q.drainUntil(t, "a request", func() bool { return len(d.requests) > 0 })
+			var again protocol.CreateSessionRequest
+			sm := d.next(t, &again)
+			if again.IdempotencyKey != first.IdempotencyKey || again.Prompt != "build it" {
+				t.Fatalf("sent %+v after %+v", again, first)
+			}
+			d.answer(sm, protocol.SessionSnapshot{ID: "se-new", WorkspaceID: "ws-1"}, "")
+			q.drainUntil(t, "an empty outbox", func() bool { return len(s.Outbox.ForComposer()) == 0 })
+			if opened := s.SelectedSessionID.GetUntracked() == "se-new"; opened != (how == sendForeground) {
+				t.Errorf("the new session is open: %v", opened)
+			}
+		})
 	}
 }
