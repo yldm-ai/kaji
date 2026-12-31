@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/cloudflare/ahocorasick"
@@ -1150,9 +1151,72 @@ func stripRulesInPlace(b []byte) []byte {
 	return b[:w]
 }
 
-// stripDelim1InPlace strips `<ch>([^<ch>]+)<ch>` (or also excluding '\n' when noNewline is true)
-// using SIMD IndexByte skipping.
-func stripDelim1InPlace(b []byte, ch byte, noNewline bool) []byte {
+// heldCode stands for the characters of a code span that mean something outside of one. These bytes occur in no UTF-8 text.
+const heldCode = "\xf8\xf9\xfa\xfb\xfc"
+
+const codeMarks = "*_~<>"
+
+// stripCodeInPlace strips `<tick>([^<tick>]+)<tick>`. It puts heldCode in place of the codeMarks in the code, which the later passes would take for markdown, and reports whether releaseCode has to put them back.
+func stripCodeInPlace(b []byte) (_ []byte, held bool) {
+	w := 0
+	n := len(b)
+	for i := 0; i < n; {
+		off := bytes.IndexByte(b[i:], '`')
+		if off < 0 {
+			w += copy(b[w:], b[i:])
+			break
+		}
+		w += copy(b[w:], b[i:i+off])
+		pos := i + off
+		closeOff := bytes.IndexByte(b[pos+1:], '`')
+		if closeOff <= 0 {
+			b[w] = '`'
+			w++
+			i = pos + 1
+			continue
+		}
+		code := b[w : w+closeOff]
+		copy(code, b[pos+1:])
+		for k, c := range code {
+			if mark := strings.IndexByte(codeMarks, c); mark >= 0 {
+				code[k] = heldCode[mark]
+				held = true
+			}
+		}
+		w += closeOff
+		i = pos + 1 + closeOff + 1
+	}
+	return b[:w], held
+}
+
+// releaseCode undoes the replacement of stripCodeInPlace.
+func releaseCode(b []byte) {
+	for i, c := range b {
+		if c >= heldCode[0] {
+			if mark := strings.IndexByte(heldCode, c); mark >= 0 {
+				b[i] = codeMarks[mark]
+			}
+		}
+	}
+}
+
+// emphasizes reports whether the run of the mark ch at b[open:text] begins emphasis of b[text:end], which the run at b[end:after] ends. As in CommonMark there is no space inside next to the marks, and underscores within a word are part of a name such as read_file_tool.
+func emphasizes(b []byte, ch byte, open, text, end, after int) bool {
+	if isASCIISpace(b[text]) || isASCIISpace(b[end-1]) {
+		return false
+	}
+	if ch != '_' {
+		return true
+	}
+	before, _ := utf8.DecodeLastRune(b[:open])
+	next, _ := utf8.DecodeRune(b[after:])
+	return !isWordRune(before) && !isWordRune(next)
+}
+
+func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// stripEmphasisInPlace strips `<ch>([^<ch>\n]+)<ch>` where it emphasizes, using SIMD IndexByte skipping.
+func stripEmphasisInPlace(b []byte, ch byte) []byte {
 	w := 0
 	n := len(b)
 	for i := 0; i < n; {
@@ -1165,21 +1229,21 @@ func stripDelim1InPlace(b []byte, ch byte, noNewline bool) []byte {
 			break
 		}
 		pos := i + off
+		// What stands before the mark is read now: the text moves over it.
+		closeOff := bytes.IndexByte(b[pos+1:], ch)
+		end := pos + 1 + closeOff
+		strip := closeOff > 0 && bytes.IndexByte(b[pos+1:end], '\n') < 0 && emphasizes(b, ch, pos, pos+1, end, end+1)
 		if off > 0 {
 			if w != i {
 				copy(b[w:], b[i:pos])
 			}
 			w += off
 		}
-		closeOff := bytes.IndexByte(b[pos+1:], ch)
-		if closeOff > 0 {
-			end := pos + 1 + closeOff
-			if !noNewline || bytes.IndexByte(b[pos+1:end], '\n') < 0 {
-				copy(b[w:], b[pos+1:end])
-				w += closeOff
-				i = end + 1
-				continue
-			}
+		if strip {
+			copy(b[w:], b[pos+1:end])
+			w += closeOff
+			i = end + 1
+			continue
 		}
 		b[w] = ch
 		w++
@@ -1193,7 +1257,7 @@ var (
 	mdFenceTildes = []byte("~~~")
 )
 
-// stripDelim2InPlace strips `<ch><ch>([^<ch>]+)<ch><ch>` using SIMD IndexByte skipping,
+// stripDelim2InPlace strips `<ch><ch>([^<ch>]+)<ch><ch>` where it emphasizes, using SIMD IndexByte skipping,
 // and reports whether any unmatched ch byte remains in the output.
 func stripDelim2InPlace(b []byte, ch byte) ([]byte, bool) {
 	w := 0
@@ -1209,23 +1273,23 @@ func stripDelim2InPlace(b []byte, ch byte) ([]byte, bool) {
 			break
 		}
 		pos := i + off
+		strip, closeOff := false, 0
+		if pos+1 < n && b[pos+1] == ch {
+			closeOff = bytes.IndexByte(b[pos+2:], ch)
+			j := pos + 2 + closeOff
+			strip = closeOff > 0 && j+1 < n && b[j+1] == ch && emphasizes(b, ch, pos, pos+2, j, j+2)
+		}
 		if off > 0 {
 			if w != i {
 				copy(b[w:], b[i:pos])
 			}
 			w += off
 		}
-		if pos+1 < n && b[pos+1] == ch {
-			closeOff := bytes.IndexByte(b[pos+2:], ch)
-			if closeOff > 0 {
-				j := pos + 2 + closeOff
-				if j+1 < n && b[j+1] == ch {
-					copy(b[w:], b[pos+2:j])
-					w += closeOff
-					i = j + 2
-					continue
-				}
-			}
+		if strip {
+			copy(b[w:], b[pos+2:pos+2+closeOff])
+			w += closeOff
+			i = pos + 2 + closeOff + 2
+			continue
 		}
 		b[w] = ch
 		w++
@@ -1532,8 +1596,9 @@ func PlainMarkdown(text string) string {
 	if flags&(mdFlagHash|mdFlagGT|mdFlagLineList|mdFlagLineRule|mdFlagBracket) != 0 {
 		b = stripLineBlocksInPlace(b, flags)
 	}
+	held := false
 	if flags&mdFlagTick != 0 {
-		b = stripDelim1InPlace(b, '`', false)
+		b, held = stripCodeInPlace(b)
 	}
 	hasStar := flags&mdFlagStar != 0
 	if hasStar {
@@ -1544,16 +1609,19 @@ func PlainMarkdown(text string) string {
 		b, hasUnder = stripDelim2InPlace(b, '_')
 	}
 	if hasStar {
-		b = stripDelim1InPlace(b, '*', true)
+		b = stripEmphasisInPlace(b, '*')
 	}
 	if hasUnder {
-		b = stripDelim1InPlace(b, '_', true)
+		b = stripEmphasisInPlace(b, '_')
 	}
 	if flags&mdFlagTilde != 0 {
 		b, _ = stripDelim2InPlace(b, '~')
 	}
 	if flags&(mdFlagLT|mdFlagGT) == (mdFlagLT | mdFlagGT) {
 		b = stripAutolinksInPlace(b)
+	}
+	if held {
+		releaseCode(b)
 	}
 	var out string
 	if ascii {
