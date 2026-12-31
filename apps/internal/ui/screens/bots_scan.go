@@ -71,7 +71,10 @@ func ChatScan(app *state.AppState, kind, target *core.Signal[string], login Chat
 		return core.Show{
 			When: open.Get,
 			Then: func(cx *core.Scope) core.Node {
-				return core.View{TestID: "bot-scan", Style: core.Style{Width: core.Pct(100), AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(8, 0)}, Children: []core.Node{
+				ref := &core.Ref{}
+				// The button is often at the bottom edge, and the code is of no use when only half of it shows.
+				cx.Post(func() { ref.Reveal(core.RevealOptions{}) })
+				return core.View{Ref: ref, TestID: "bot-scan", Style: core.Style{Width: core.Pct(100), AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(8, 0)}, Children: []core.Node{
 					core.View{
 						Style: core.Style{Padding: core.All(12), CornerRadius: 12, Background: core.RGB(0xffffff)},
 						Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(scanSide), Height: core.Pt(scanSide), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{core.Show{
