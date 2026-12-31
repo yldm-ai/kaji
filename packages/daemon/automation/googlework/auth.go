@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -365,7 +366,14 @@ func (a *Account) HTTP(ctx context.Context, store Store) (*http.Client, error) {
 	cfg := a.Client.config(a.Access)
 	token, err := cfg.TokenSource(ctx, &a.Token).Token()
 	if err != nil {
-		return nil, ErrConsent
+		var refused *oauth2.RetrieveError
+		switch {
+		case a.Token.RefreshToken == "", errors.As(err, &refused) && refused.Response.StatusCode < http.StatusInternalServerError && refused.Response.StatusCode != http.StatusTooManyRequests:
+			return nil, ErrConsent
+		case refused != nil:
+			return nil, fmt.Errorf("Google could not renew the sign-in: %s", refused.Response.Status)
+		}
+		return nil, err
 	}
 	if token.AccessToken != a.Token.AccessToken || token.RefreshToken != a.Token.RefreshToken {
 		a.Token = *token

@@ -5,6 +5,7 @@ package googlework
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -150,5 +151,43 @@ func TestConsentRefreshAndForget(t *testing.T) {
 	}
 	if empty, err := Load(store); err != nil || empty.Email != "" {
 		t.Fatal("connection survived removal")
+	}
+}
+
+type transportFunc func(*http.Request) (*http.Response, error)
+
+func (f transportFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+// Only an answer of Google that ends the authorization asks the user to sign in again.
+func TestRefreshSaysWhyItFailed(t *testing.T) {
+	offline := errors.New("no route to host")
+	answer := func(status int, body string) transportFunc {
+		return func(req *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: status, Status: http.StatusText(status), Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+		}
+	}
+	for name, tc := range map[string]struct {
+		transport transportFunc
+		consent   bool
+	}{
+		"offline":     {func(*http.Request) (*http.Response, error) { return nil, offline }, false},
+		"google down": {answer(http.StatusServiceUnavailable, `{}`), false},
+		"too often":   {answer(http.StatusTooManyRequests, `{}`), false},
+		"revoked":     {answer(http.StatusBadRequest, `{"error":"invalid_grant"}`), true},
+	} {
+		ctx := context.WithValue(t.Context(), oauth2.HTTPClient, &http.Client{Transport: tc.transport})
+		a := Account{Client: Client{"desktop.apps.googleusercontent.com", "example"}, Email: "team@example.org", Token: oauth2.Token{AccessToken: "short", RefreshToken: "local-test", Expiry: time.Now().Add(-time.Hour)}}
+		if _, err := a.HTTP(ctx, make(memStore)); err == nil || errors.Is(err, ErrConsent) != tc.consent {
+			t.Errorf("%s: %v", name, err)
+		}
+		if name == "offline" {
+			if _, err := a.HTTP(ctx, make(memStore)); !errors.Is(err, offline) {
+				t.Errorf("offline: %v does not say why", err)
+			}
+		}
+	}
+	a := Account{Token: oauth2.Token{AccessToken: "short", Expiry: time.Now().Add(-time.Hour)}}
+	if _, err := a.HTTP(t.Context(), make(memStore)); !errors.Is(err, ErrConsent) {
+		t.Errorf("without a refresh token: %v", err)
 	}
 }
