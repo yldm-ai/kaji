@@ -4,6 +4,7 @@ package cmdutil
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -44,6 +45,50 @@ func FindProvider(ctx context.Context, cl *client.Client, id string) (protocol.P
 	}
 	return protocol.ProviderSnapshotEntry{}, fmt.Errorf("unknown provider %q (see kaji provider ls%s)", id, OnArg())
 }
+
+// StartAgent is the agent of work that names none: in a workspace that of its project, and without a workspace that of the folder dir of the daemon's host, by the rule of protocol.AgentForDir.
+func StartAgent(ctx context.Context, cl *client.Client, workspaceID, dir string) (protocol.ProjectAgent, error) {
+	projects, err := cl.ListProjects(ctx)
+	if err != nil {
+		return protocol.ProjectAgent{}, err
+	}
+	projectID := ""
+	if workspaceID != "" {
+		ws, err := FindWorkspace(ctx, cl, workspaceID)
+		if err != nil {
+			return protocol.ProjectAgent{}, err
+		}
+		projectID, dir = ws.ProjectID, ws.Cwd
+	}
+	var own protocol.ProjectAgent
+	if projectID != "" {
+		// Two workspaces of different projects can share a folder, so the folder does not tell.
+		if i := slices.IndexFunc(projects, func(p protocol.Project) bool { return p.ID == projectID }); i >= 0 {
+			own = projects[i].Agent
+		}
+	} else {
+		workspaces, err := cl.ListWorkspaces(ctx, false)
+		if err != nil {
+			return protocol.ProjectAgent{}, err
+		}
+		own = protocol.ProjectAgentForDir(projects, workspaces, dir)
+	}
+	if own.Provider != "" {
+		return own, nil
+	}
+	// Who may start sessions need not be allowed to read the configuration, so it is asked for only here.
+	cfg, err := cl.GetDaemonConfig(ctx)
+	if err != nil {
+		return protocol.ProjectAgent{}, fmt.Errorf("read the default agent of the host, which --provider makes unnecessary: %w", err)
+	}
+	if cfg.DefaultProvider == "" {
+		return protocol.ProjectAgent{}, ErrNoProvider
+	}
+	return protocol.ProjectAgent{Provider: cfg.DefaultProvider, Model: cfg.DefaultModel}, nil
+}
+
+// ErrNoProvider refuses work for which neither the command nor its project nor the host names an agent.
+var ErrNoProvider = errors.New("no provider given: pass --provider or a --profile that names one")
 
 // CheckProviderReady rejects a provider that is switched off, not installed or not set up, on which every turn fails.
 func CheckProviderReady(p protocol.ProviderSnapshotEntry) error {

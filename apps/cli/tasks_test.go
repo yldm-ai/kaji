@@ -115,7 +115,7 @@ func TestCLITaskBoard(t *testing.T) {
 	cliFails(t, addr, "say what to change", "tasks", "edit", task.ID)
 	cliFails(t, addr, "no task", "run", "--task", "tk-nosuch", "hello")
 
-	if out, err := runCLI(t, "--host", addr, "run", "--task", "HELLO", "--cwd", t.TempDir(), "hello"); err != nil {
+	if out, err := runCLI(t, "--host", addr, "run", "--task", "HELLO", "--provider", "demo", "--cwd", t.TempDir(), "hello"); err != nil {
 		t.Fatalf("%s%v", out, err)
 	}
 	review := func() protocol.TaskColumn {

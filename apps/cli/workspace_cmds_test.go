@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -63,6 +64,19 @@ func startCLIDaemonWith(t *testing.T, opts server.Options) cliDaemon {
 	}
 	t.Cleanup(func() { _ = cl.Close() })
 	return cliDaemon{Daemon: d, cl: cl, ctx: ctx}
+}
+
+// startsWith makes the agent the host's default one.
+func (d cliDaemon) startsWith(t *testing.T, provider, model string) {
+	t.Helper()
+	cfg, err := d.cl.GetDaemonConfig(d.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.DefaultProvider, cfg.DefaultModel = provider, model
+	if _, err := d.cl.SetDaemonConfig(d.ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (d cliDaemon) workspace(t *testing.T, dir string) protocol.Workspace {
@@ -1127,8 +1141,83 @@ func TestCLIQuiet(t *testing.T) {
 	withStdin(t, "a long secret value\n", func() { quiet("TOKEN", "secret", "set", "TOKEN") })
 }
 
+// Work that names no agent gets the same one from every command: that of the project, whose workspace may be elsewhere, or else that of the host.
+func TestCLIDefaultAgent(t *testing.T) {
+	d, dir, other := startCLIDaemon(t), t.TempDir(), t.TempDir()
+	addr := d.Addr()
+	project := cliJSON[[]protocol.Project](t, addr, "project", "create", dir)[0]
+	runCLICapture(t, addr, "project", "update", project.ID, "--agent", "demo/kaji-careful")
+	ws, err := d.cl.CreateWorkspace(d.ctx, protocol.CreateWorkspaceRequest{ProjectID: project.ID, Cwd: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.startsWith(t, "demo", "kaji-fast")
+	for at, want := range map[string]string{dir: "demo/kaji-careful", ws.Workspace.Cwd: "demo/kaji-careful", other: "demo/kaji-fast"} {
+		sc := cliJSON[protocol.Schedule](t, addr, "schedule", "create", "tick", "--every", "1d", "--cwd", at)
+		if got := sc.Provider + "/" + sc.Model; got != want {
+			t.Errorf("a schedule in %s runs %s, want %s", at, got, want)
+		}
+		run := cliJSON[struct{ SessionID string }](t, addr, "run", "--cwd", at, "hello")
+		s, err := d.cl.GetSession(d.ctx, run.SessionID)
+		if got := s.Provider + "/" + s.Model; err != nil || got != want {
+			t.Errorf("a run in %s has %s, want %s (%v)", at, got, want, err)
+		}
+	}
+	d.startsWith(t, "nosuch", "")
+	cliFails(t, addr, "nosuch", "run", "--cwd", other, "hello")
+	cliFails(t, addr, "nosuch", "schedule", "create", "tick", "--every", "1d", "--cwd", other)
+	d.startsWith(t, "", "")
+	cliFails(t, addr, "no provider given", "run", "--cwd", other, "hello")
+	cliFails(t, addr, "no provider given", "schedule", "create", "tick", "--every", "1d", "--cwd", other)
+}
+
+// Two projects can have a workspace in the same folder. A run in one of them has the agent of its own project, also when --cwd lets it work elsewhere.
+func TestCLIDefaultAgentOfAWorkspace(t *testing.T) {
+	d, shared := startCLIDaemon(t), t.TempDir()
+	addr := d.Addr()
+	d.startsWith(t, "demo", "")
+	for _, model := range []string{"kaji-careful", "kaji-fast"} {
+		project := cliJSON[[]protocol.Project](t, addr, "project", "create", t.TempDir())[0]
+		runCLICapture(t, addr, "project", "update", project.ID, "--agent", "demo/"+model)
+		ws, err := d.cl.CreateWorkspace(d.ctx, protocol.CreateWorkspaceRequest{ProjectID: project.ID, Cwd: shared})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{{"--workspace", ws.Workspace.ID}, {"--workspace", ws.Workspace.ID, "--cwd", t.TempDir()}} {
+			run := cliJSON[struct{ SessionID string }](t, addr, append(append([]string{"run"}, args...), "hello")...)
+			if s, err := d.cl.GetSession(d.ctx, run.SessionID); err != nil || s.Model != model {
+				t.Errorf("run %v has model %q, want %q (%v)", args, s.Model, model, err)
+			}
+		}
+	}
+}
+
+// Who may run sessions but not read the configuration starts the agent of a project, and is told to name one elsewhere.
+func TestCLIDefaultAgentWithoutTheConfiguration(t *testing.T) {
+	d, dir := startCLIDaemon(t), t.TempDir()
+	project := cliJSON[[]protocol.Project](t, d.Addr(), "project", "create", dir)[0]
+	runCLICapture(t, d.Addr(), "project", "update", project.ID, "--agent", "demo/kaji-careful")
+	inv, err := d.CreateInvitation(protocol.CreateInvitationRequest{Permissions: []protocol.DaemonPermission{protocol.PermHubExecute}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	device := client.New(client.Options{URL: d.WSURL(), AuthToken: inv.Offer.AuthToken, ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	if err := device.Connect(d.ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = device.Close() })
+	if got, err := cmdutil.StartAgent(d.ctx, device, "", dir); err != nil || got.Model != "kaji-careful" {
+		t.Errorf("in the project it starts %+v, %v", got, err)
+	}
+	if got, err := cmdutil.StartAgent(d.ctx, device, "", t.TempDir()); err == nil || !strings.Contains(err.Error(), "--provider") {
+		t.Errorf("elsewhere it starts %+v, %v", got, err)
+	}
+}
+
 func TestCLIProjectAgent(t *testing.T) {
-	addr, dir, other := startCLIDaemon(t).Addr(), t.TempDir(), t.TempDir()
+	d, dir, other := startCLIDaemon(t), t.TempDir(), t.TempDir()
+	addr := d.Addr()
+	d.startsWith(t, "demo", "")
 	p := cliJSON[[]protocol.Project](t, addr, "project", "create", dir)[0]
 	model := func(args ...string) string {
 		t.Helper()

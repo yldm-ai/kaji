@@ -4,8 +4,6 @@ package server
 
 import (
 	"context"
-	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -59,7 +57,7 @@ func (d *Daemon) moveDefaultAgentBot(list []protocol.ProviderSnapshotEntry) {
 	}
 }
 
-// agentForDir is the agent of work that starts in a folder and names none: that of the project whose workspace the folder is, or else of the innermost project around it, and without one the host's default.
+// agentForDir is the agent of work that starts in a folder and names none (see protocol.AgentForDir).
 func (d *Daemon) agentForDir(dir string) protocol.ProjectAgent {
 	projects, err := d.store.ListProjects()
 	if err != nil {
@@ -69,22 +67,5 @@ func (d *Daemon) agentForDir(dir string) protocol.ProjectAgent {
 	if err != nil {
 		d.log.Warn("read the workspaces for the agent of a workflow step", "error", err)
 	}
-	var found protocol.Project
-	if i := slices.IndexFunc(workspaces, func(w protocol.Workspace) bool { return w.Cwd == dir && w.ProjectID != "" }); i >= 0 {
-		id := workspaces[i].ProjectID
-		if j := slices.IndexFunc(projects, func(p protocol.Project) bool { return p.ID == id }); j >= 0 {
-			found = projects[j]
-		}
-	} else {
-		for _, p := range projects {
-			if rel, err := filepath.Rel(p.Path, dir); err == nil && filepath.IsLocal(rel) && len(p.Path) > len(found.Path) {
-				found = p
-			}
-		}
-	}
-	if found.Agent.Provider != "" {
-		return found.Agent
-	}
-	cfg := d.cfgMgr.Config()
-	return protocol.ProjectAgent{Provider: cfg.DefaultProvider, Model: cfg.DefaultModel}
+	return protocol.AgentForDir(d.cfgMgr.Config(), projects, workspaces, dir)
 }
