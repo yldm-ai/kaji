@@ -44,6 +44,12 @@ func (s Switch) Render(cx *core.Scope) core.Node {
 	}
 	return base.Switch{Ref: s.Ref, TestID: s.TestID, LabelFunc: s.Label, Checked: s.Checked, Disabled: s.Disabled, OnChange: s.OnChange,
 		Style: core.Style{Padding: core.Symmetric(8, 4), Margin: core.Symmetric(-8, -4)},
+		StyleFunc: func() core.Style {
+			if s.Disabled != nil && s.Disabled() {
+				return core.Style{Opacity: core.Alpha(.4)}
+			}
+			return core.Style{}
+		},
 		TrackStyleFunc: func() core.Style {
 			return track(colors, s.Checked()).Merge(core.Style{Transition: move})
 		},
