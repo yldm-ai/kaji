@@ -60,11 +60,22 @@ type fleetWSStats struct {
 	rank         int // 0=needsInput, 1=running/initializing, 2=other active session, 3=none
 }
 
-func fleetSessionNeedsInputPtr(a *protocol.SessionSnapshot) bool {
-	if len(a.PendingPermissions) > 0 || len(a.PendingQuestions) > 0 {
-		return true
+// add counts a, which is not archived, under the state that the control digest gives it, so one that asks in the middle of its turn counts once, as waiting.
+func (st *fleetWSStats) add(a *protocol.SessionSnapshot) {
+	st.total++
+	switch protocol.SessionHookState(*a) {
+	case protocol.HookStateNeedsInput:
+		st.attention++
+		st.rank = 0
+	case protocol.HookStateRunning:
+		st.running++
+		st.rank = min(st.rank, 1)
+	default:
+		st.rank = min(st.rank, 2)
 	}
-	return a.AttentionRequired && protocol.AttentionKind(a.AttentionReason) == protocol.AttentionPermission
+	if a.LastSequence > 0 && a.Status == protocol.SessionStatusIdle {
+		st.hasCompleted = true
+	}
 }
 
 func fillFleetSessionStats(out map[string]fleetWSStats, sessions []protocol.SessionSnapshot) {
@@ -93,24 +104,7 @@ func fillFleetSessionStats(out map[string]fleetWSStats, sessions []protocol.Sess
 			lastStat = st
 			hasLast = true
 		}
-		lastStat.total++
-		if fleetSessionNeedsInputPtr(a) {
-			lastStat.attention++
-			lastStat.rank = 0
-		}
-		if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
-			lastStat.running++
-			if lastStat.rank > 1 {
-				lastStat.rank = 1
-			}
-		} else {
-			if a.LastSequence > 0 && a.Status == protocol.SessionStatusIdle {
-				lastStat.hasCompleted = true
-			}
-			if lastStat.rank > 2 {
-				lastStat.rank = 2
-			}
-		}
+		lastStat.add(a)
 	}
 	flush()
 }
@@ -219,24 +213,7 @@ func fillFleetHostSessionStats(out map[string]fleetWSStats, hostID string, sessi
 		if !ok {
 			st.rank = 3
 		}
-		st.total++
-		if fleetSessionNeedsInputPtr(a) {
-			st.attention++
-			st.rank = 0
-		}
-		if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
-			st.running++
-			if st.rank > 1 {
-				st.rank = 1
-			}
-		} else {
-			if a.LastSequence > 0 && a.Status == protocol.SessionStatusIdle {
-				st.hasCompleted = true
-			}
-			if st.rank > 2 {
-				st.rank = 2
-			}
-		}
+		st.add(a)
 		out[key] = st
 	}
 }

@@ -4,6 +4,7 @@ package screens
 
 import (
 	"testing"
+	"time"
 
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -77,8 +78,8 @@ func TestFleetShowsClusterWideWorkspacesAndKPIs(t *testing.T) {
 	}
 
 	// KPIs sum active + online remote hosts and exclude offline hosts.
-	if !r.Exists("id:fleet-kpi-running >> text:3") {
-		t.Error("expected running KPI to count 3 sessions across active + online remote hosts (excluding offline)")
+	if !r.Exists("id:fleet-kpi-running >> text:2") {
+		t.Error("expected running KPI to count 2 sessions across active + online remote hosts, without the one that waits for an answer and the offline host")
 	}
 	if !r.Exists("id:fleet-kpi-attention >> text:1") {
 		t.Error("expected attention KPI to count 1 waiting remote session (excluding offline)")
@@ -103,5 +104,30 @@ func TestFleetShowsClusterWideWorkspacesAndKPIs(t *testing.T) {
 	}
 	if !r.Exists("id:kanban-card-ws-local-run") {
 		t.Error("expected local Kanban card in board view")
+	}
+}
+
+// TestFleetCountsLikeTheControlDigest puts each session under the one state that the digest gives it.
+func TestFleetCountsLikeTheControlDigest(t *testing.T) {
+	sessions := []protocol.SessionSnapshot{
+		{ID: "run", Status: protocol.SessionStatusRunning, LastSequence: 3},
+		{ID: "start", Status: protocol.SessionStatusInitializing},
+		{ID: "asks", Status: protocol.SessionStatusRunning, LastSequence: 3, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p"}}},
+		{ID: "needs", Status: protocol.SessionStatusIdle, LastSequence: 3, Progress: &protocol.SessionProgress{Needs: []protocol.SessionNeed{{Kind: "approval", Text: "May I merge?", Since: time.Now()}}}},
+		{ID: "unread", Status: protocol.SessionStatusIdle, LastSequence: 3, AttentionRequired: true, AttentionReason: protocol.AttentionFinished},
+		{ID: "failed", Status: protocol.SessionStatusError, LastSequence: 3, LastError: "exit status 1"},
+		{ID: "gone", Status: protocol.SessionStatusRunning, Archived: true},
+	}
+	digest := map[string]int{}
+	for i := range sessions {
+		sessions[i].WorkspaceID = "w"
+		digest[protocol.SessionHookState(sessions[i])]++
+	}
+	for host, key := range map[string]string{"": "w", "build": state.RemoteHostKey("build", "w")} {
+		got := map[string]fleetWSStats{}
+		fillFleetHostSessionStats(got, host, sessions)
+		if st := got[key]; st.running != digest[protocol.HookStateRunning] || st.attention != digest[protocol.HookStateNeedsInput] || st.running != 2 || st.attention != 2 || st.total != 6 || st.rank != 0 || !st.hasCompleted {
+			t.Errorf("host %q counts %+v, the digest %v", host, st, digest)
+		}
 	}
 }
