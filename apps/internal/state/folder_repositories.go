@@ -115,7 +115,7 @@ func (s *AppState) StartRepository() {
 		s.Scope.Post(func() {
 			s.StartingRepository.Set("")
 			if err != nil {
-				s.NotifyError(err.Error())
+				s.NotifyError(s.UserError(err))
 				return
 			}
 			if cur := s.SelectedWorkspace(); s.Client() != cl || cur == nil || cur.ID != w.ID {

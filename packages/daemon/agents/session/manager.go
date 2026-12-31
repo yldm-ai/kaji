@@ -606,7 +606,7 @@ func (m *Manager) getRegistry() *providers.Registry {
 func (m *Manager) Create(req protocol.CreateSessionRequest) (protocol.SessionSnapshot, error) {
 	if req.Cwd != "" && req.ResumeFrom == nil {
 		if info, err := os.Stat(req.Cwd); err != nil {
-			return protocol.SessionSnapshot{}, fmt.Errorf("directory %q does not exist", req.Cwd)
+			return protocol.SessionSnapshot{}, &protocol.CheckoutError{Code: protocol.CheckoutErrFolderGone, Message: fmt.Sprintf("directory %q does not exist", req.Cwd)}
 		} else if !info.IsDir() {
 			return protocol.SessionSnapshot{}, fmt.Errorf("%q is not a directory", req.Cwd)
 		}

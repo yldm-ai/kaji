@@ -61,7 +61,14 @@ func rpcError(resp protocol.SessionMessage) error {
 		return &protocol.SharedPageError{Code: resp.Code, Message: resp.Error}
 	}
 	if protocol.IsProviderErrorCode(resp.Code) {
+		var pe protocol.ProviderError
+		if len(resp.Data) > 0 && jsonUnmarshal(resp.Data, &pe) == nil && pe.Code != "" {
+			return &pe
+		}
 		return &protocol.ProviderError{Code: resp.Code, Message: resp.Error}
+	}
+	if protocol.IsTailnetErrorCode(resp.Code) {
+		return &protocol.TailnetError{Code: resp.Code, Message: resp.Error}
 	}
 	if protocol.IsDeployErrorCode(resp.Code) {
 		return deployError(&protocol.DeployError{Code: resp.Code, Message: resp.Error})

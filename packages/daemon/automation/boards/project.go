@@ -339,9 +339,10 @@ func (d *Dispatcher) syncProject(ctx context.Context, boardID string) (protocol.
 		return cur, errors.Join(err, syncErr)
 	}
 	next := *cur.Project
-	next.Error = ""
+	next.Error, next.Cause = "", nil
 	if syncErr != nil {
 		next.Error = syncErr.Error()
+		next.Cause = protocol.AsCheckoutError(syncErr)
 	} else {
 		next.Title, next.URL = read.Title, read.URL
 	}

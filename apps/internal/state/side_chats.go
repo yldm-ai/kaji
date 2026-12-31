@@ -149,7 +149,7 @@ func (s *AppState) startSideChat(parentID, prompt string, attachments []protocol
 	host := s.ActiveHostID.GetUntracked()
 	key := s.Chat.SessionDraftKey(parentID)
 	restore := func(err error) {
-		s.NotifyError(err.Error())
+		s.NotifyError(s.UserError(err))
 		if failed != nil && failed() {
 			return
 		}

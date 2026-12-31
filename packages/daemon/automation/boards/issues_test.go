@@ -405,17 +405,17 @@ func TestABoardThatStopsFollowing(t *testing.T) {
 	}
 	ops.repo.readErr = nil
 	b = followNow(t, d, protocol.BoardIssuesSetRequest{BoardID: b.ID, Write: true})
-	ops.repo.readErr = errors.New("no login")
+	ops.repo.readErr = fmt.Errorf("read the issues: %w", &protocol.CheckoutError{Code: protocol.CheckoutErrForgeSignedOut, Message: "no login", Forge: "github"})
 	if _, err := d.SyncIssues(t.Context(), b.ID); err == nil {
 		t.Fatal("a failed sync reported success")
 	}
-	if got, _, _ := d.Cards(b.ID); got.Issues == nil || got.Issues.Error != "no login" {
+	if got, _, _ := d.Cards(b.ID); got.Issues == nil || got.Issues.Error != "read the issues: no login" || got.Issues.Cause == nil || got.Issues.Cause.Code != protocol.CheckoutErrForgeSignedOut || got.Issues.Cause.Forge != "github" || !got.Issues.Cause.Wrapped {
 		t.Fatalf("the board says %+v", got.Issues)
 	}
 	ops.repo.readErr = nil
 	syncIssuesNow(t, d, b.ID)
 	// An edit of the board leaves the issues alone.
-	if saved, _ := d.UpsertBoard(protocol.Board{ID: b.ID, Name: "Next"}); saved.Issues == nil || saved.Issues.Error != "" {
+	if saved, _ := d.UpsertBoard(protocol.Board{ID: b.ID, Name: "Next"}); saved.Issues == nil || saved.Issues.Error != "" || saved.Issues.Cause != nil {
 		t.Fatalf("after an edit: %+v", saved.Issues)
 	}
 	accept(t, d, cardOfIssue(t, d, b.ID, 1).ID)

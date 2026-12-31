@@ -583,7 +583,7 @@ func (g *phoneGit) requestSheet(cx *core.Scope) core.Node {
 			app.Scope.Post(func() {
 				busy.Set(false)
 				if err != nil {
-					app.NotifyError(err.Error())
+					app.NotifyError(app.UserError(err))
 					return
 				}
 				done()
@@ -705,7 +705,7 @@ func (g *phoneGit) list() {
 		g.app.Scope.Post(func() {
 			g.loading.Set(false)
 			if err != nil {
-				g.app.NotifyError(err.Error())
+				g.app.NotifyError(g.app.UserError(err))
 				return
 			}
 			if g.app.InCheckout(*ws) {

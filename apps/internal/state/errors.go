@@ -3,6 +3,7 @@ package state
 import (
 	"cmp"
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -16,12 +17,80 @@ const daemonPermissionDeniedPrefix = "permission denied: "
 // UserError turns a daemon RPC error into plain language suitable for UI notices and toasts.
 // Daemon authorization errors (such as "permission denied: set_daemon_config_request requires daemon.manage")
 // are translated so raw RPC names and permission identifiers never appear in the interface,
-// and so is a request that got no answer.
+// and so are a request that got no answer and a refusal whose code the daemon sent.
 func (s *AppState) UserError(err error) string {
 	if err == nil {
 		return ""
 	}
+	if text := RefusalText(locales.For(s.Scope), err); text != "" {
+		return text
+	}
 	return s.friendlyErrorText(err.Error())
+}
+
+// RefusalText says a refusal that the daemon sent with a code in the user's language. It is empty for a code that this app does not know or that only its caller can word, for an error that tells more than the refusal, such as what was done before it, and for an older daemon, which sends none: then the daemon's own English text is shown.
+func RefusalText(m locales.Messages, err error) string {
+	if refused := protocol.AsCheckoutError(err); refused != nil {
+		return checkoutRefusal(m, refused)
+	}
+	if refused := protocol.AsProviderError(err); refused != nil && !refused.Wrapped {
+		switch refused.Code {
+		case protocol.ProviderErrNoModel:
+			return m.ProviderNoModel()
+		case protocol.ProviderErrNoAnswer:
+			return m.ProviderNoAnswer(refused.Detail)
+		case protocol.ProviderErrTimeout:
+			return m.ProviderTimeout()
+		}
+	}
+	if refused, ok := errors.AsType[*protocol.TailnetError](err); ok {
+		switch refused.Code {
+		case protocol.TailnetErrDemo:
+			return m.TailnetDemo()
+		case protocol.TailnetErrElsewhere:
+			return m.TailnetElsewhere()
+		}
+	}
+	return ""
+}
+
+func checkoutRefusal(m locales.Messages, refused *protocol.CheckoutError) string {
+	forge := protocol.LookupForgeDefinition(refused.Forge)
+	needsCLI := refused.Code == protocol.CheckoutErrForgeUnknownHost || refused.Code == protocol.CheckoutErrForgeCLIMissing || refused.Code == protocol.CheckoutErrForgeSignedOut
+	if refused.Wrapped || needsCLI && forge.CLI == "" {
+		return ""
+	}
+	switch refused.Code {
+	case protocol.CheckoutErrNotGitRepo:
+		return m.CheckoutNotGitRepo()
+	case protocol.CheckoutErrFolderGone:
+		return m.CheckoutFolderGone()
+	case protocol.CheckoutErrNoForge:
+		return m.CheckoutNoForge()
+	case protocol.CheckoutErrForgeUnknownHost:
+		return m.CheckoutForgeUnknownHost(forge.CLI)
+	case protocol.CheckoutErrForgeCLIMissing:
+		return m.CheckoutForgeCliMissing(forge.CLI)
+	case protocol.CheckoutErrForgeSignedOut:
+		return m.CheckoutForgeSignedOut(forge.CLI, forge.SignInCommandFor(refused.Host))
+	case protocol.CheckoutErrForgeRateLimited:
+		if refused.RetryAt != nil {
+			return m.CheckoutForgeRateLimited(forge.DisplayName, refused.RetryAt.Local().Format("15:04"))
+		}
+	case protocol.CheckoutErrNothingToCommit:
+		return m.CheckoutNothingToCommit()
+	case protocol.CheckoutErrNoRemote:
+		return m.ShipBlockNoRemote()
+	}
+	return ""
+}
+
+// SyncFailure is why a board's last sync failed: cause in the user's language when it is a refusal that the app knows, else text as the daemon has it.
+func SyncFailure(cx *core.Scope, cause *protocol.CheckoutError, text string) string {
+	if cause == nil {
+		return text
+	}
+	return cmp.Or(checkoutRefusal(locales.For(cx), cause), text)
 }
 
 // friendlyErrorText translates raw daemon permission strings while leaving ordinary errors

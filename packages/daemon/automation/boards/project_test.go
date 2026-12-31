@@ -372,7 +372,7 @@ func TestACardAddedWithoutAStatusIsNotAddedAgain(t *testing.T) {
 
 func TestProjectErrorsShowOnTheBoard(t *testing.T) {
 	d, ops, b := newProjectBoard(t)
-	ops.project.err = errors.New("gh is signed out")
+	ops.project.err = &protocol.CheckoutError{Code: protocol.CheckoutErrForgeSignedOut, Message: "gh is signed out", Forge: "github"}
 	if _, err := d.SyncProject(context.Background(), b.ID); err == nil {
 		t.Error("a sync that failed reports nothing")
 	}
@@ -384,8 +384,8 @@ func TestProjectErrorsShowOnTheBoard(t *testing.T) {
 		}
 		return cur
 	}
-	if got := stored().Project.Error; got != "gh is signed out" {
-		t.Errorf("the board says %q", got)
+	if got := stored().Project; got.Error != "gh is signed out" || got.Cause == nil || got.Cause.Code != protocol.CheckoutErrForgeSignedOut {
+		t.Errorf("the board says %+v", got)
 	}
 	// A project that cannot be read is not followed, and the one before stays.
 	if _, err := d.SetProject(context.Background(), protocol.BoardProjectSetRequest{BoardID: b.ID, Project: "acme/8"}); err == nil || stored().Project.Number != 7 {
@@ -393,8 +393,8 @@ func TestProjectErrorsShowOnTheBoard(t *testing.T) {
 	}
 	ops.project.err = nil
 	syncNow(t, d, b.ID)
-	if got := stored().Project.Error; got != "" {
-		t.Errorf("the board still says %q", got)
+	if got := stored().Project; got.Error != "" || got.Cause != nil {
+		t.Errorf("the board still says %+v", got)
 	}
 	for want, statuses := range map[string]map[protocol.WorkspaceBoardStatus]string{
 		`no status "Later"`:    {protocol.BoardTodo: "Later"},

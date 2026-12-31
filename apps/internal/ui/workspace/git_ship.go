@@ -90,7 +90,7 @@ func (s *shipOps) call(op func(ctx context.Context, cl *client.Client, ws protoc
 		s.app.Scope.Post(func() {
 			s.busy.Set(false)
 			if err != nil {
-				s.app.NotifyError(err.Error())
+				s.app.NotifyError(s.app.UserError(err))
 			}
 		})
 	}()

@@ -39,7 +39,7 @@ func (s *AppState) StartWorkspaceFromPR(pr protocol.PullRequestInfo) {
 			return
 		}
 		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			s.Scope.Post(func() { s.NotifyError(s.UserError(err)) })
 			return
 		}
 		// The daemon broadcasts the new workspace; a full RefreshAll here would race a quick trust and restore the untrusted flag from its older ListWorkspaces snapshot.

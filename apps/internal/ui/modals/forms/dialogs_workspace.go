@@ -318,7 +318,7 @@ func ImportProviderSession(app *state.AppState, s protocol.ProviderSessionSummar
 		app.Scope.Post(func() {
 			done()
 			if err != nil {
-				app.NotifyError(err.Error())
+				app.NotifyError(app.UserError(err))
 				return
 			}
 			app.ImportSessionOpen.Set(false)

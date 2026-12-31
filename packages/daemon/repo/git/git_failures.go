@@ -36,7 +36,7 @@ var (
 	behindRemoteRe = regexp.MustCompile(`(?i)non-fast-forward|fetch first|tip of your current branch is behind|remote ref updated since checkout`)
 )
 
-// commitFailure classifies a failed `git commit`: unmerged paths become MERGE_CONFLICT with the paused operation, a failure a commit hook caused becomes COMMIT_HOOK_FAILED with the output tail, and anything else keeps what git said.
+// commitFailure classifies a failed `git commit`: unmerged paths become MERGE_CONFLICT with the paused operation, a failure a commit hook caused becomes COMMIT_HOOK_FAILED with the output tail, one without changes NOTHING_TO_COMMIT, and anything else keeps what git said.
 func (s *Service) commitFailure(ctx context.Context, cwd string, err error) error {
 	var ge *gitCmdError
 	if !errors.As(err, &ge) {
@@ -47,6 +47,9 @@ func (s *Service) commitFailure(ctx context.Context, cwd string, err error) erro
 	}
 	if ce := classifyCommitOutput(ge.output(), s.hasCommitHook(ctx, cwd)); ce != nil {
 		return ce
+	}
+	if strings.Contains(ge.output(), "nothing to commit") {
+		return NewCheckoutError(protocol.CheckoutErrNothingToCommit, err.Error())
 	}
 	return err
 }

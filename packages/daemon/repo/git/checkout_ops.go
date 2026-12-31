@@ -44,8 +44,7 @@ func ToCheckoutError(err error) *protocol.CheckoutError {
 	if err == nil {
 		return nil
 	}
-	var ce *protocol.CheckoutError
-	if errors.As(err, &ce) {
+	if ce := protocol.AsCheckoutError(err); ce != nil {
 		return ce
 	}
 	return &protocol.CheckoutError{Code: protocol.CheckoutErrUnknown, Message: err.Error()}
@@ -787,7 +786,7 @@ func runGH(ctx context.Context, cwd string, args ...string) ([]byte, error) {
 		if msg == "" || errors.Is(err, gitbin.ErrLongAnswer) {
 			msg = err.Error()
 		}
-		return stdout, fmt.Errorf("gh %s: %s", args[0], msg)
+		return stdout, forgeCLIFailure(ctx, cwd, "gh", args[0], msg)
 	}
 	return stdout, nil
 }

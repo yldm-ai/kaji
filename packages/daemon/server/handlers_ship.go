@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/prompts"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/git"
 	"github.com/yldm-ai/kaji/packages/daemon/repo/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -158,7 +159,7 @@ func (d *Daemon) shipPolicy(ws protocol.Workspace) (protocol.ShipPolicy, error) 
 func (d *Daemon) shipTarget(ctx context.Context, ws protocol.Workspace, policy protocol.ShipPolicy) (protocol.ShipTarget, error) {
 	st := d.git.LocalStatus(ctx, ws.Cwd, ws.BaseBranch)
 	if !st.IsGitRepo {
-		return protocol.ShipTarget{}, errors.New("the workspace is not a git repository")
+		return protocol.ShipTarget{}, git.NewCheckoutError(protocol.CheckoutErrNotGitRepo, "the workspace is not a git repository")
 	}
 	t := protocol.ShipTarget{Mode: policy.Mode, Prompt: policy.Prompt, Branch: st.Branch, Base: st.BaseBranch, Remote: d.git.BranchRemote(ctx, ws.Cwd, st.BaseBranch)}
 	if policy.Mode == protocol.ShipBranchPR {

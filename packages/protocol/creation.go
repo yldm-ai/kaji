@@ -63,8 +63,10 @@ type CreationSnapshot struct {
 	Workspace      *Workspace       `json:"workspace,omitempty"`
 	Session        *SessionSnapshot `json:"session,omitempty"`
 	Error          string           `json:"error,omitempty"`
-	FailedStage    CreationStage    `json:"failedStage,omitempty"`
-	OutcomeUnknown bool             `json:"outcomeUnknown,omitempty"`
+	// Cause is Error as a typed refusal when it is one that a client can say in the user's language.
+	Cause          *CheckoutError `json:"cause,omitempty"`
+	FailedStage    CreationStage  `json:"failedStage,omitempty"`
+	OutcomeUnknown bool           `json:"outcomeUnknown,omitempty"`
 }
 
 // PlacementUpdate is one step of finding a host for new work.

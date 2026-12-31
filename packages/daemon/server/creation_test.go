@@ -438,3 +438,46 @@ func TestWorkspaceNeedsItsDirectoryAndForAWorktreeARepository(t *testing.T) {
 		t.Fatalf("a session in a removed directory: %v", err)
 	}
 }
+
+// The app sends a key when it starts work, and words what the daemon refuses by its code.
+func TestAKeyedCreationSaysWithACodeWhyItWasRefused(t *testing.T) {
+	cl, _ := arenaDaemon(t)
+	ctx := t.Context()
+	plain := t.TempDir()
+	missing := filepath.Join(plain, "nosuch")
+	for name, c := range map[string]struct {
+		create func() error
+		code   protocol.CheckoutErrorCode
+		text   string
+	}{
+		"a worktree in a plain folder": {func() error {
+			_, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: plain, CreateWorktree: true, BranchName: "feat/zz", IdempotencyKey: "plain"})
+			return err
+		}, protocol.CheckoutErrNotGitRepo, "is not a Git repository, which a worktree needs"},
+		"a workspace in a folder that is gone": {func() error {
+			_, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: missing, IdempotencyKey: "gone"})
+			return err
+		}, protocol.CheckoutErrFolderGone, "does not exist"},
+		"a session in a folder that is gone": {func() error {
+			_, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{Cwd: missing, Config: protocol.SessionConfig{Provider: "demo"}, IdempotencyKey: "gone"})
+			return err
+		}, protocol.CheckoutErrFolderGone, "does not exist"},
+	} {
+		err := c.create()
+		if refused, _ := errors.AsType[*protocol.CheckoutError](err); refused == nil || refused.Code != c.code || !strings.Contains(refused.Message, c.text) {
+			t.Errorf("%s: %T %v, want %s", name, err, err, c.code)
+		}
+	}
+	// Whoever follows the creation reads the same, until a retry with the key succeeds.
+	snap, err := cl.SubscribeCreation(ctx, protocol.CreationKindWorkspace, "gone", false)
+	if err != nil || snap == nil || snap.Cause == nil || snap.Cause.Code != protocol.CheckoutErrFolderGone || snap.Cause.Message != snap.Error {
+		t.Fatalf("the refused creation is %+v, %v", snap, err)
+	}
+	if err := os.Mkdir(missing, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: missing, IdempotencyKey: "gone"})
+	if err != nil || resp.Creation == nil || resp.Creation.Cause != nil {
+		t.Fatalf("the retry is %+v, %v", resp.Creation, err)
+	}
+}

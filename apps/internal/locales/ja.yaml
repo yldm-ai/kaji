@@ -61,7 +61,7 @@ sidebarToggle:
 explorerToggle:
   message: エクスプローラー切替
 gitMissingHere:
-  message: "このコンピューターには Git がインストールされていません。"
+  message: "このコンピュータには Git がインストールされていません。"
 gitMissingOn:
   message: "{computer} には Git がインストールされていません。"
 gitInstall:
@@ -82,6 +82,32 @@ requestNoAnswer:
   message: "コンピュータから時間内に応答がありませんでした。"
 hostBusy:
   message: "コンピュータは起動していますが、Kaji が時間内に応答しません。CPU が不足している可能性があります。"
+checkoutNotGitRepo:
+  message: "このフォルダは Git リポジトリではありません。"
+checkoutFolderGone:
+  message: "このフォルダは存在しません。"
+checkoutNoForge:
+  message: "このリポジトリには、GitHub や GitLab など対応サービスのリモートがありません。"
+checkoutForgeUnknownHost:
+  message: "このリポジトリのリモートは、どれも {cli} がサインインしているホストにありません。"
+checkoutForgeCliMissing:
+  message: "このホストに {cli} がインストールされていません。"
+checkoutForgeSignedOut:
+  message: "このホストの {cli} はサインインしていません。{command} を実行してください。"
+checkoutForgeRateLimited:
+  message: "{forge} へのリクエストが上限に達しました。{time} に再開できます。"
+checkoutNothingToCommit:
+  message: "コミットする変更がありません。"
+providerNoModel:
+  message: "これを生成できるモデルがありません。プロバイダー設定で準備してください。"
+providerNoAnswer:
+  message: "どのモデルも生成できませんでした: {reason}"
+providerTimeout:
+  message: "モデルの生成に時間がかかりすぎました。"
+tailnetDemo:
+  message: "デモは Tailscale ネットワークに参加しません。"
+tailnetElsewhere:
+  message: "Tailscale はホスト側のコンピュータで設定します。"
 requestConnectionLost:
   message: "コンピュータが応答する前に接続が切れました。"
 hostPairedFromLink:
@@ -1047,15 +1073,15 @@ settingsCrashReports:
 settingsCrashReportsDetail:
   message: "アプリのバージョン、システム、Kaji で問題が起きた箇所を Sentry に送信します。コード、プロンプト、ターミナルの出力、ファイルパス、プロジェクト名、ホスト名は含まれません。"
 tailnetSignIn:
-  message: Tailscale にログイン
+  message: Tailscale にサインイン
 tailnetSignOut:
-  message: ログアウト
+  message: サインアウト
 tailnetConnecting:
   message: Tailscale に接続中…
 tailnetApprove:
   message: Tailscale 管理画面でこのデバイスを承認してください
 tailnetLoginNeeded:
-  message: 先にパソコンと同じ Tailscale ネットワークにログインしてください。
+  message: 先にコンピュータと同じ Tailscale ネットワークにサインインしてください。
 tailnetCustom:
   message: Headscale を使用
 tailnetStandard:
@@ -1065,7 +1091,7 @@ tailnetControl:
 tailnetBrowser:
   message: ブラウザで続行
 tailnetWaiting:
-  message: ログインすると Tailscale 経由でスマートフォンを接続できます。
+  message: サインインすると Tailscale 経由でスマートフォンを接続できます。
 tailnetOffline:
   message: Tailscale はオフラインです
 tailnetHost:
@@ -3442,7 +3468,7 @@ terminalConnectionLost:
 gitIssuesTitle:
   message: Issue
 gitIssuesEmpty:
-  message: Issue が読み込まれていません（リポジトリのホストにログイン済みの gh、glab、tea のいずれかが必要です）
+  message: Issue が読み込まれていません（リポジトリのホストにサインイン済みの gh、glab、tea のいずれかが必要です）
 gitIssueStartWorktree:
   message: Worktree 作成
 gitIssueInProgress:

@@ -25,7 +25,7 @@ func (s *AppState) RunInTerminal(command string) {
 			switch {
 			case s.Client() != cl:
 			case err != nil:
-				s.NotifyError(err.Error())
+				s.NotifyError(s.UserError(err))
 			default:
 				if s.SelectedWorkspaceID.GetUntracked() == ws.ID {
 					s.OpenPane(PaneTerminal)

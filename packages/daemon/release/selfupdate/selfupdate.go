@@ -35,7 +35,11 @@ const (
 )
 
 // BusyError says what keeps a daemon from being replaced.
-type BusyError struct{ Reasons []string }
+type BusyError struct {
+	Reasons []string
+	// Work counts what the daemon runs, nil when it is not the daemon's work that is in the way.
+	Work *protocol.DaemonBusy
+}
 
 func (e *BusyError) Error() string { return "busy: " + strings.Join(e.Reasons, ", ") }
 
@@ -77,10 +81,10 @@ func LoadRecord(home string) Record {
 
 func (r *Record) save(home string) error { return devrelease.WriteJSON(recordPath(home), r) }
 
-func (r *Record) finish(state, reason string) {
+func (r *Record) finish(state, reason string, work *protocol.DaemonBusy) {
 	if r.Rollout != nil {
 		now := time.Now().UTC()
-		r.Rollout.State, r.Rollout.Error, r.Rollout.FinishedAt = state, reason, &now
+		r.Rollout.State, r.Rollout.Error, r.Rollout.Busy, r.Rollout.FinishedAt = state, reason, work, &now
 	}
 }
 
@@ -88,7 +92,7 @@ func (r *Record) finish(state, reason string) {
 func (r *Record) goBack(home string, cause error) (string, error) {
 	t := r.Trial
 	r.Trial = nil
-	r.finish(protocol.RolloutFailed, cause.Error())
+	r.finish(protocol.RolloutFailed, cause.Error(), nil)
 	return t.Previous, errors.Join(devrelease.SaveDaemonSelection(home, t.Selection), r.save(home))
 }
 
@@ -160,7 +164,7 @@ func (r *Replacer) Begin(ctx context.Context) error {
 	defer r.mu.Unlock()
 	r.record = LoadRecord(r.Home)
 	if ro := r.record.Rollout; ro != nil && ro.State == protocol.RolloutRunning {
-		r.record.finish(protocol.RolloutDone, "")
+		r.record.finish(protocol.RolloutDone, "", nil)
 	}
 	if t := r.record.Trial; t != nil {
 		time.AfterFunc(time.Until(t.Until), func() {
@@ -220,14 +224,15 @@ func (r *Replacer) roll(ctx context.Context, action string, target devrelease.Da
 	r.mu.Unlock()
 	err := r.replace(ctx, action, target)
 	state := protocol.RolloutFailed
+	var work *protocol.DaemonBusy
 	var busy *BusyError
 	if errors.As(err, &busy) && action != protocol.DaemonRollBack {
 		// The updater or the rollout tries again.
-		state = protocol.RolloutWaiting
+		state, work = protocol.RolloutWaiting, busy.Work
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.record.finish(state, err.Error())
+	r.record.finish(state, err.Error(), work)
 	return errors.Join(err, r.record.save(r.Home))
 }
 
@@ -250,7 +255,10 @@ func (r *Replacer) replace(ctx context.Context, action string, target devrelease
 		return err
 	}
 	if resp := r.Daemon.Drain(settleWait); !resp.Ready {
-		return &BusyError{Reasons: resp.Busy.Reasons}
+		work := resp.Busy
+		// The record is kept on the disk, where the titles of sessions have no business.
+		work.Work, work.Reasons = nil, nil
+		return &BusyError{Reasons: resp.Busy.Reasons, Work: &work}
 	}
 	// The daemon is closed, so from here on this process either becomes another one or ends.
 	r.mu.Lock()

@@ -69,6 +69,19 @@ func (e *TimeoutError) Error() string {
 	return fmt.Sprintf("structured generation timed out after %s", e.Timeout)
 }
 
+// As gives the refusal that a client can say in the user's language.
+func (e *TimeoutError) As(target any) bool {
+	return asProviderError(target, protocol.ProviderError{Code: protocol.ProviderErrTimeout, Message: e.Error()})
+}
+
+func asProviderError(target any, refusal protocol.ProviderError) bool {
+	pe, ok := target.(**protocol.ProviderError)
+	if ok {
+		*pe = &refusal
+	}
+	return ok
+}
+
 // Attempt records what happened to one candidate during a fallback run.
 type Attempt struct {
 	Provider  string `json:"provider"`
@@ -86,6 +99,20 @@ func (e *FallbackError) Error() string {
 	if len(e.Attempts) == 0 {
 		return "structured generation failed: no model is available for metadata generation"
 	}
+	return "structured generation failed for all providers: " + e.attempts()
+}
+
+// As gives the refusal that a client can say in the user's language.
+func (e *FallbackError) As(target any) bool {
+	refusal := protocol.ProviderError{Code: protocol.ProviderErrNoAnswer, Message: e.Error(), Detail: e.attempts()}
+	if len(e.Attempts) == 0 {
+		refusal.Code = protocol.ProviderErrNoModel
+	}
+	return asProviderError(target, refusal)
+}
+
+// attempts says what became of each candidate.
+func (e *FallbackError) attempts() string {
 	parts := make([]string, 0, len(e.Attempts))
 	for _, a := range e.Attempts {
 		name := a.Provider
@@ -104,7 +131,7 @@ func (e *FallbackError) Error() string {
 		}
 		parts = append(parts, name+": "+state)
 	}
-	return "structured generation failed for all providers: " + strings.Join(parts, "; ")
+	return strings.Join(parts, "; ")
 }
 
 // IsGenerationFailure reports whether err came from the model side (invalid replies, every candidate failing, or the deadline), as opposed to a local error such as an unreadable diff.

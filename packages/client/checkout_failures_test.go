@@ -61,3 +61,32 @@ func TestCommitHookFailureCrossesRPC(t *testing.T) {
 		t.Fatalf("typed error lost its details: %+v", ce)
 	}
 }
+
+// TestRefusalsKeepTheirCodeOverTheWire checks that a client can tell by the code what a daemon refused, and still has its English words.
+func TestRefusalsKeepTheirCodeOverTheWire(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", StudioPractice: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+
+	_, err = cl.Tailnet(ctx, protocol.TailnetRequest{})
+	if refused, _ := errors.AsType[*protocol.TailnetError](err); refused == nil || refused.Code != protocol.TailnetErrDemo || refused.Message != "a demo daemon does not join a Tailscale network" {
+		t.Errorf("the tailnet of a demo: %T %v", err, err)
+	}
+	_, err = cl.GenerateCommitMessage(ctx, t.TempDir())
+	if refused, _ := errors.AsType[*protocol.CheckoutError](err); refused == nil || refused.Code != protocol.CheckoutErrNotGitRepo {
+		t.Errorf("a commit message without a repository: %T %v", err, err)
+	}
+	_, err = cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: filepath.Join(t.TempDir(), "gone")})
+	if refused, _ := errors.AsType[*protocol.CheckoutError](err); refused == nil || refused.Code != protocol.CheckoutErrFolderGone {
+		t.Errorf("a project of a folder that is gone: %T %v", err, err)
+	}
+}

@@ -1844,15 +1844,16 @@ func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data
 		var de *protocol.DeployError
 		var pe *protocol.SharedPageError
 		var ae *protocol.ProviderError
+		var te *protocol.TailnetError
 		switch {
 		case errors.As(err, &pe):
 			code = pe.Code
 			errData = pe
 		case errors.As(err, &ae):
 			code = ae.Code
-			errData = ae
+			errData = protocol.AsProviderError(err)
 		case errors.As(err, &ce):
-			errData = ce
+			errData = protocol.AsCheckoutError(err)
 		case errors.As(err, &ke):
 			code = ke.Code
 			errData = ke
@@ -1862,6 +1863,9 @@ func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data
 		case errors.As(err, &de):
 			code = de.Code
 			errData = de
+		case errors.As(err, &te):
+			code = te.Code
+			errData = te
 		}
 		d.logger().Warn("rpc failed", "response", respType, "err", err)
 		envBytes, _ := marshalSessionReply(protocol.MsgRPCError, reqID, err.Error(), code, errData != nil, errData)
@@ -3398,9 +3402,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var status protocol.TailnetStatus
 		err := unmarshalWireJSON(sm.Data, &req)
 		if !client.meta.onThisComputer() {
-			err = fmt.Errorf("manage Tailscale from the host computer")
+			err = &protocol.TailnetError{Code: protocol.TailnetErrElsewhere, Message: "manage Tailscale from the host computer"}
 		} else if d.conn.tailnet == nil {
-			err = fmt.Errorf("a demo daemon does not join a Tailscale network")
+			err = &protocol.TailnetError{Code: protocol.TailnetErrDemo, Message: "a demo daemon does not join a Tailscale network"}
 		}
 		if err == nil {
 			status, err = d.conn.tailnet.Manage(ctx, req)
@@ -3457,7 +3461,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 func requireDirectory(path string) error {
 	info, err := os.Stat(path)
 	if err != nil {
-		return fmt.Errorf("directory %q does not exist", path)
+		return git.NewCheckoutError(protocol.CheckoutErrFolderGone, fmt.Sprintf("directory %q does not exist", path))
 	}
 	if !info.IsDir() {
 		return fmt.Errorf("%q is not a directory", path)
@@ -3467,7 +3471,7 @@ func requireDirectory(path string) error {
 
 // notARepository refuses a worktree of dir, which git knows nothing about.
 func notARepository(dir string) error {
-	return fmt.Errorf("%s is not a Git repository, which a worktree needs", dir)
+	return git.NewCheckoutError(protocol.CheckoutErrNotGitRepo, dir+" is not a Git repository, which a worktree needs")
 }
 
 // tidyProjectRemotes brings the remote addresses that an earlier version saved into the form that createProject saves.

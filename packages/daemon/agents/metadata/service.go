@@ -502,7 +502,7 @@ func (s *Service) GenerateCommitMessage(ctx context.Context, cwd string, current
 		return "", err
 	}
 	if len(diff.Files) == 0 {
-		return "", fmt.Errorf("no changes to describe in %s", cwd)
+		return "", git.NewCheckoutError(protocol.CheckoutErrNothingToCommit, "no changes to describe in "+cwd)
 	}
 	prompt := CommitMessagePrompt(diff, s.config().Instructions, s.projectInstructions(ctx, cwd))
 	out, err := GenerateWithFallback(ctx, s.providers(), cwd, prompt, commitMessageSchema, validateCommitMessage, s.candidates(ctx, current), s.timeout)

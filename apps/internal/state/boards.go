@@ -417,7 +417,7 @@ func (b *BoardsState) ask(timeout time.Duration, op func(ctx context.Context, cl
 		err := op(ctx, cl)
 		b.app.Scope.Post(func() {
 			if err != nil {
-				b.app.NotifyError(err.Error())
+				b.app.NotifyError(b.app.UserError(err))
 			}
 			done(err == nil)
 		})

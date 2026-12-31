@@ -94,7 +94,7 @@ func (p *PullsState) Open(t PullTarget) {
 			}
 			p.Opening.Set("")
 			if err != nil {
-				p.app.NotifyError(err.Error())
+				p.app.NotifyError(p.app.UserError(err))
 				return
 			}
 			it := newPullRequest(t.source, *pr)

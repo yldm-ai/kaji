@@ -137,7 +137,7 @@ func (s *StudioState) LinkProject(path string, done func(string)) {
 				return
 			}
 			if err != nil {
-				s.app.NotifyError(err.Error())
+				s.app.NotifyError(s.app.UserError(err))
 				return
 			}
 			s.app.upsertProject(p)

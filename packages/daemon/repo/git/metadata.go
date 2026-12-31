@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/daemon/internal/gitbin"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // DiffStat summarizes one changed file for metadata generation prompts.
@@ -33,7 +34,7 @@ const maxUntrackedPatchBytes = 1 << 20
 // PendingCommitDiff describes what a commit in cwd would contain: the staged changes when anything is staged, otherwise every uncommitted change including untracked files.
 func (s *Service) PendingCommitDiff(ctx context.Context, cwd string) (MetadataDiff, error) {
 	if !s.IsGitRepo(ctx, cwd) {
-		return MetadataDiff{}, fmt.Errorf("%s is not a git repository", cwd)
+		return MetadataDiff{}, NewCheckoutError(protocol.CheckoutErrNotGitRepo, cwd+" is not a git repository")
 	}
 	staged, err := diffStats(ctx, cwd, "--cached")
 	if err != nil {
@@ -74,7 +75,7 @@ func (s *Service) PendingCommitDiff(ctx context.Context, cwd string) (MetadataDi
 // BranchDiff describes the changes on HEAD since it diverged from baseRef, the default branch when baseRef is empty.
 func (s *Service) BranchDiff(ctx context.Context, cwd, baseRef string) (MetadataDiff, error) {
 	if !s.IsGitRepo(ctx, cwd) {
-		return MetadataDiff{}, fmt.Errorf("%s is not a git repository", cwd)
+		return MetadataDiff{}, NewCheckoutError(protocol.CheckoutErrNotGitRepo, cwd+" is not a git repository")
 	}
 	if baseRef == "" {
 		baseRef = s.DefaultBranch(ctx, cwd)

@@ -13,6 +13,17 @@ import (
 
 // DaemonBusySummary names the active host's work that a daemon restart would cut short ("2 running sessions, 1 schedule run"), or "" when there is none. A daemon without the busy report counts its running sessions.
 func DaemonBusySummary(cx *core.Scope, app *state.AppState) string {
+	if !app.ServerInfo.Get().Features.UpdateGate {
+		if n := len(app.RunningSessionTitles()); n > 0 {
+			return locales.DaemonBusyTurns(cx, n)
+		}
+		return ""
+	}
+	return DaemonBusyText(cx, app.Lifecycle.Updates.Busy.Get())
+}
+
+// DaemonBusyText names the work that b counts, "" when there is none.
+func DaemonBusyText(cx *core.Scope, b protocol.DaemonBusy) string {
 	var buf [8]string
 	parts := buf[:0]
 	add := func(n int, label func(*core.Scope, int) string) {
@@ -20,19 +31,14 @@ func DaemonBusySummary(cx *core.Scope, app *state.AppState) string {
 			parts = append(parts, label(cx, n))
 		}
 	}
-	if app.ServerInfo.Get().Features.UpdateGate {
-		b := app.Lifecycle.Updates.Busy.Get()
-		add(b.RunningTurns, locales.DaemonBusyTurns)
-		add(b.RunningSchedules, locales.DaemonBusySchedules)
-		add(b.RunningWorkflows, locales.DaemonBusyWorkflows)
-		add(b.ActiveMoves, locales.DaemonBusyMoves)
-		add(b.KilnJobs, locales.DaemonBusyKilnJobs)
-		add(b.OAuthFlows, locales.DaemonBusyOAuthFlows)
-		add(b.GitCommands, locales.DaemonBusyGitCommands)
-		add(b.Deploys, locales.DaemonBusyDeploys)
-	} else {
-		add(len(app.RunningSessionTitles()), locales.DaemonBusyTurns)
-	}
+	add(b.RunningTurns, locales.DaemonBusyTurns)
+	add(b.RunningSchedules, locales.DaemonBusySchedules)
+	add(b.RunningWorkflows, locales.DaemonBusyWorkflows)
+	add(b.ActiveMoves, locales.DaemonBusyMoves)
+	add(b.KilnJobs, locales.DaemonBusyKilnJobs)
+	add(b.OAuthFlows, locales.DaemonBusyOAuthFlows)
+	add(b.GitCommands, locales.DaemonBusyGitCommands)
+	add(b.Deploys, locales.DaemonBusyDeploys)
 	return strings.Join(parts, locales.DaemonBusySeparator(cx))
 }
 

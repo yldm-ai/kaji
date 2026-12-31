@@ -21,7 +21,9 @@ case "$in" in
 *addProjectV2DraftIssue*)
 	touch "$DIR/added"
 	echo '{"data":{"addProjectV2DraftIssue":{"projectItem":{"id":"IT_3"}}}}' ;;
-*updateProjectV2ItemFieldValue*) echo '{"data":{"updateProjectV2ItemFieldValue":{"projectV2Item":{"id":"IT"}}}}' ;;
+*updateProjectV2ItemFieldValue*)
+	[ -e "$DIR/nologin" ] && { echo "HTTP 401: Bad credentials (https://api.github.com/graphql)" >&2; exit 1; }
+	echo '{"data":{"updateProjectV2ItemFieldValue":{"projectV2Item":{"id":"IT"}}}}' ;;
 *projectV2\(number*)
 	more=
 	[ -e "$DIR/added" ] && more=',{"id":"IT_3","fieldValueByName":{"name":"Next up","updatedAt":"2026-12-01T10:00:00Z"},"content":{"__typename":"DraftIssue","title":"Refuel","body":""}}'
@@ -108,10 +110,19 @@ func TestBoardProjectCLI(t *testing.T) {
 		t.Errorf("card in the project: %+v", in.Item)
 	}
 	c.refused("the card is in the project already", "board", "project", "add", added[0].ID)
+	c.run(&added, on("add", "Polish")...)
+	noLogin := filepath.Join(dir, "nologin")
+	if err := os.WriteFile(noLogin, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.refused("the card is in the project, but without a status: gh api", "board", "project", "add", added[0].ID)
+	if err := os.Remove(noLogin); err != nil {
+		t.Fatal(err)
+	}
 
 	b = protocol.Board{}
 	c.run(&b, on("project", "off")...)
-	if b.Project != nil || len(cards()) != 3 {
+	if b.Project != nil || len(cards()) != 4 {
 		t.Errorf("after the end: %+v, %d cards", b.Project, len(cards()))
 	}
 }

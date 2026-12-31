@@ -82,7 +82,7 @@ func runGHTimeout(ctx context.Context, cwd string, timeout time.Duration, args .
 		if msg == "" || errors.Is(err, gitbin.ErrLongAnswer) {
 			msg = err.Error()
 		}
-		return stdout, fmt.Errorf("gh %s: %s", strings.Join(args[:min(2, len(args))], " "), msg)
+		return stdout, forgeCLIFailure(ctx, cwd, "gh", strings.Join(args[:min(2, len(args))], " "), msg)
 	}
 	return stdout, nil
 }
@@ -1200,6 +1200,15 @@ type RateLimitError struct {
 
 func (e *RateLimitError) Error() string {
 	return fmt.Sprintf("change request polling for %s is rate-limited until %s", e.Host, e.ResetAt.UTC().Format(time.RFC3339))
+}
+
+// As gives the refusal that a client can say in the user's language. Every limit here is one of GitHub.
+func (e *RateLimitError) As(target any) bool {
+	ce, ok := target.(**protocol.CheckoutError)
+	if ok {
+		*ce = &protocol.CheckoutError{Code: protocol.CheckoutErrForgeRateLimited, Message: e.Error(), Forge: "github", RetryAt: &e.ResetAt}
+	}
+	return ok
 }
 
 // ParseCLIHTTPResponse splits `gh api --include` output into the final status code, headers and body, skipping interim responses such as 100 Continue; status is 0 when the output does not start with a response head.

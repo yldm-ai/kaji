@@ -78,7 +78,7 @@ type CreatePRInput struct {
 }
 
 // ErrNoForge is returned when cwd has no origin remote on a recognized forge.
-var ErrNoForge = errors.New("no supported forge (GitHub, GitLab, Gitea, Forgejo, Codeberg) found for this repository's origin remote")
+var ErrNoForge error = NewCheckoutError(protocol.CheckoutErrNoForge, "no supported forge (GitHub, GitLab, Gitea, Forgejo, Codeberg) found for this repository's origin remote")
 
 // forgeCLI runs a forge CLI (gh, glab, tea) and returns stdout. Tests replace it to feed recorded CLI output.
 var forgeCLI = runForgeCLI
@@ -210,7 +210,7 @@ func withGitHubTokensFor(ctx context.Context, resource string, run func(env []st
 	return err
 }
 
-var errNoGitHubCLI = errors.New("gh CLI not found on PATH")
+var errNoGitHubCLI = forgeCLIMissing("gh")
 
 // runGitHubCLI runs gh in cwd and returns what it printed.
 func runGitHubCLI(ctx context.Context, cwd string, args ...string) (stdout []byte, stderr string, err error) {
@@ -280,7 +280,7 @@ func runForgeCommand(ctx context.Context, cmd *exec.Cmd) error {
 func runForgeCLIInput(ctx context.Context, cwd, bin string, stdin []byte, args ...string) (string, error) {
 	path, err := exec.LookPath(bin)
 	if err != nil {
-		return "", fmt.Errorf("%s CLI not found on PATH", bin)
+		return "", forgeCLIMissing(bin)
 	}
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
@@ -309,7 +309,7 @@ func runForgeCLIInput(ctx context.Context, cwd, bin string, stdin []byte, args .
 		if msg == "" || errors.Is(runErr, gitbin.ErrLongAnswer) {
 			msg = runErr.Error()
 		}
-		return msg, fmt.Errorf("%s %s: %s", bin, redactForgeArgs(args), msg)
+		return msg, forgeCLIFailure(ctx, cwd, bin, redactForgeArgs(args), msg)
 	}
 	if bin == "gh" {
 		err = withGitHubTokensFor(ctx, ghCommandResource(args), run)

@@ -19,7 +19,9 @@ case "$*" in
 	in=$(cat); echo "PATCH 3 $in" >> calls
 	sed 's/"state":"open"/"state":"closed"/' 3.json > new && mv new 3.json && cat 3.json ;;
 "api --method POST repos/acme/rocket/issues --input -")
-	in=$(cat); echo "POST $in" >> calls
+	in=$(cat)
+	[ -e nologin ] && { echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4; }
+	echo "POST $in" >> calls
 	echo '{"number":9,"title":"Refuel","body":"","html_url":"https://github.com/acme/rocket/issues/9","state":"open","updated_at":"2026-12-03T10:00:00Z","author_association":"OWNER"}' > 9.json; cat 9.json ;;
 "api repos/acme/rocket/issues/3") cat 3.json ;;
 "api repos/acme/rocket/issues?"*)
@@ -105,6 +107,15 @@ func TestBoardIssuesCLI(t *testing.T) {
 	}
 	if calls() != "" {
 		t.Fatalf("written without being asked:\n%s", calls())
+	}
+	// Whoever tries again after a failure is told that the issue may be there already.
+	if err := os.WriteFile(noLogin, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.refused("gh auth login", "board", "issues", "open", added[0].ID)
+	c.refused("an earlier attempt may have opened the issue, and looking for it failed: gh api", "board", "issues", "open", added[0].ID)
+	if err := os.Remove(noLogin); err != nil {
+		t.Fatal(err)
 	}
 	var opened protocol.BoardCard
 	c.run(&opened, "board", "issues", "open", added[0].ID)
