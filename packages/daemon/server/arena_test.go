@@ -190,6 +190,9 @@ func TestArenaRerunAfterAFailingCheckoutHook(t *testing.T) {
 
 func TestArenaAdoptMergesWhatIsCheckedOut(t *testing.T) {
 	cl, repo := arenaDaemon(t)
+	// The daemon merges as the user of the computer, which may have no name in Git.
+	lifecycleGit(t, repo, "config", "user.name", "Kaji Test")
+	lifecycleGit(t, repo, "config", "user.email", "test@kaji.dev")
 	lanes := launchArena(t, cl, arenaRequest(repo, "demo", "demo", "demo"))
 	idle, moved, renamed := lanes[0], lanes[1], lanes[2]
 	refused := func(id, want string) {

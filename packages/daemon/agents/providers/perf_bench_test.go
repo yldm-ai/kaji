@@ -355,7 +355,7 @@ func TestACPSessionNotificationParity(t *testing.T) {
 func TestRegistrySnapshotsCacheInvalidatesOnBinaryChange(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+systemPath(t))
 
 	reg := NewRegistry(protocol.DaemonConfig{})
 	defer reg.Close()

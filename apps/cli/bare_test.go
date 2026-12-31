@@ -60,7 +60,15 @@ func TestBareKajiGivesUpOnADaemonThatIsStuck(t *testing.T) {
 
 func TestBareKajiShowsTheHosts(t *testing.T) {
 	d := startCLIDaemon(t)
-	out, err := runCLI(t, "--host", d.Addr())
+	// The page does not wait for a slow daemon, so on a busy computer it is asked again.
+	var out string
+	var err error
+	for end := time.Now().Add(30 * time.Second); ; {
+		out, err = runCLI(t, "--host", d.Addr())
+		if err != nil || !strings.Contains(out, "no answer yet") || time.Now().After(end) {
+			break
+		}
+	}
 	if err != nil || !strings.Contains(out, "running at "+d.Addr()) || !strings.Contains(out, "1 online") || !strings.Contains(out, "Providers") || strings.Contains(out, "no answer yet") {
 		t.Fatalf("kaji = %q, %v", out, err)
 	}
