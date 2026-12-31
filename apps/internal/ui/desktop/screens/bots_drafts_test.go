@@ -4,6 +4,7 @@ package screens
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -21,7 +22,7 @@ func startBotPages(t *testing.T, opts ...nsgotest.Option) (r *fakehost.App, note
 	notes = &atomic.Value{}
 	notes.Store("Ship on Fridays")
 	r = fakehost.Start(t, func(h *fakehost.Host) {
-		h.Always(protocol.MsgBotListReq, map[string]any{"bots": []protocol.Bot{{ID: "luna", Name: "Luna", Provider: "codex"}, {ID: "otto", Name: "Otto", Provider: "codex"}}})
+		h.Always(protocol.MsgBotListReq, map[string]any{"bots": []protocol.Bot{{ID: "luna", Name: "Luna", Handle: "luna", Provider: "codex"}, {ID: "otto", Name: "Otto", Handle: "otto", Provider: "codex"}}})
 		h.Always(protocol.MsgBotGroupListReq, map[string]any{"groups": []protocol.BotGroup{{ID: "docs", Name: "Docs", MemberBotIDs: []string{"luna"}}, {ID: "ops", Name: "Ops", MemberBotIDs: []string{"otto"}}}})
 		h.Answer(protocol.MsgBotGroupMemoryGetReq, func(raw json.RawMessage) (any, string) {
 			var req struct {
@@ -61,6 +62,36 @@ func openGroup(t *testing.T, r *fakehost.App, id string, tab state.BotGroupTab) 
 		return snap != nil && snap.GroupID == id
 	})
 	r.Settle()
+}
+
+// TestQuickGroupChangesAddUp changes a group again before the host has answered the change before, which carries the whole group.
+func TestQuickGroupChangesAddUp(t *testing.T) {
+	answer := make(chan struct{})
+	r, _ := startBotPages(t)
+	r.Host.Answer(protocol.MsgBotGroupUpsertReq, func(raw json.RawMessage) (any, string) {
+		<-answer
+		var g protocol.BotGroup
+		if err := json.Unmarshal(raw, &g); err != nil {
+			return nil, err.Error()
+		}
+		return g, ""
+	})
+	openGroup(t, r, "docs", state.BotGroupTabSettings)
+	r.WaitFor("id:bot-group-toggle-member-otto", 3*time.Second)
+	r.Press("id:bot-group-toggle-member-otto")
+	r.Press("id:bot-group-readonly-switch")
+	r.Settle()
+	close(answer)
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgBotGroupUpsertReq)) == 2 })
+	docs := func() protocol.BotGroup {
+		groups := r.State.Bots.Groups.GetUntracked()
+		return groups[slices.IndexFunc(groups, func(g protocol.BotGroup) bool { return g.ID == "docs" })]
+	}
+	r.WaitUntil(5*time.Second, func() bool { return docs().ReadOnly })
+	r.Settle()
+	if g := docs(); len(g.MemberBotIDs) != 2 || !g.ReadOnly {
+		t.Errorf("the group has the members %q, read-only %v", g.MemberBotIDs, g.ReadOnly)
+	}
 }
 
 // TestGroupMemoryStaysWithItsGroup opens a group without shared memory after one that has some.

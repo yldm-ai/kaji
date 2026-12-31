@@ -71,8 +71,9 @@ type BotsState struct {
 	GroupMemory   *core.Signal[*protocol.BotGroupMemorySnapshot]
 
 	NewBotOpen           *core.Signal[bool]
-	NewBotTab            *core.Signal[string] // "scratch" | "templates" | "import"
-	newBotGroup          string               // the group a bot of the New Bot dialog joins (OpenNewGroupBot)
+	NewBotTab            *core.Signal[string]   // "scratch" | "templates" | "import"
+	newBotGroup          string                 // the group a bot of the New Bot dialog joins (OpenNewGroupBot)
+	groupEdits           map[string]*groupEdits // the edits under way, by group (UpdateGroup)
 	NewBotGroupOpen      *core.Signal[bool]
 	ImportPlan           *core.Signal[*protocol.BotImportPlan]
 	RotatedWebhookSecret *core.Signal[string]
@@ -815,15 +816,11 @@ func (b *BotsState) showNewBot(bot protocol.Bot, groupID string, from UserPlace)
 	}
 	b.ApplyBotChanged(protocol.BotChangedEvent{BotID: bot.ID, Bot: &bot})
 	b.NewBotOpen.Set(false)
-	groups := b.Groups.GetUntracked()
-	i := slices.IndexFunc(groups, func(g protocol.BotGroup) bool { return g.ID == groupID })
-	if i < 0 {
+	if !slices.ContainsFunc(b.Groups.GetUntracked(), func(g protocol.BotGroup) bool { return g.ID == groupID }) {
 		b.app.Arrive(from, bot.Name, func() { b.SelectBot(bot.ID) }, nil)
 		return
 	}
-	g := groups[i]
-	g.MemberBotIDs = append(slices.Clone(g.MemberBotIDs), bot.ID)
-	b.UpdateGroup(g)
+	b.UpdateGroup(groupID, func(g *protocol.BotGroup) { g.MemberBotIDs = append(g.MemberBotIDs, bot.ID) })
 }
 
 // SelectBot navigates to a bot's workspace screen and loads its items, suggestions, memory, access rules, connectors, and home timeline.
@@ -1870,22 +1867,54 @@ func (b *BotsState) DismissSuggestion(suggestionID string) {
 	}()
 }
 
-// UpdateGroup updates an existing bot group's settings/members in place without resetting UI state.
-func (b *BotsState) UpdateGroup(g protocol.BotGroup) {
+// groupEdits are the edits of one group that wait for the one on its way to the host of client.
+type groupEdits struct {
+	client  *client.Client
+	waiting []func(*protocol.BotGroup)
+}
+
+// UpdateGroup edits the settings or members of a group in place without resetting UI state. The host takes a whole group, so edits go to it one at a time, each on what the one before left: two quick ones would undo each other. An edit may run later, when another group shows.
+func (b *BotsState) UpdateGroup(groupID string, edit func(*protocol.BotGroup)) {
 	cl := b.app.askedClient()
 	if cl == nil {
 		return
 	}
+	if q := b.groupEdits[groupID]; q != nil && q.client == cl {
+		q.waiting = append(q.waiting, edit)
+		return
+	}
+	if b.groupEdits == nil {
+		b.groupEdits = map[string]*groupEdits{}
+	}
+	b.groupEdits[groupID] = &groupEdits{client: cl, waiting: []func(*protocol.BotGroup){edit}}
+	b.sendGroupEdit(groupID)
+}
+
+// sendGroupEdit sends the next edit of a group, and the one after it once the host has answered.
+func (b *BotsState) sendGroupEdit(groupID string) {
+	q, groups := b.groupEdits[groupID], b.Groups.GetUntracked()
+	i := slices.IndexFunc(groups, func(g protocol.BotGroup) bool { return g.ID == groupID })
+	if i < 0 || len(q.waiting) == 0 || b.app.Client() != q.client {
+		delete(b.groupEdits, groupID)
+		return
+	}
+	g := groups[i]
+	g.MemberBotIDs = slices.Clone(g.MemberBotIDs)
+	q.waiting[0](&g)
+	q.waiting = q.waiting[1:]
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		saved, err := cl.UpsertBotGroup(ctx, g)
+		saved, err := q.client.UpsertBotGroup(ctx, g)
 		b.app.Scope.Post(func() {
 			if err != nil {
 				b.app.NotifyError(err.Error())
-				return
+			} else if b.app.Client() == q.client {
+				b.ApplyGroupChanged(protocol.BotGroupChangedEvent{GroupID: saved.ID, Group: &saved})
 			}
-			b.ApplyGroupChanged(protocol.BotGroupChangedEvent{GroupID: saved.ID, Group: &saved})
+			if b.groupEdits[groupID] == q {
+				b.sendGroupEdit(groupID)
+			}
 		})
 	}()
 }

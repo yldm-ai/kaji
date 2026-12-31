@@ -138,14 +138,9 @@ func NewBotGroupPage(cx *core.Scope, app *state.AppState, id string) BotGroupPag
 	}
 
 	updateGroup := func(mutate func(*protocol.BotGroup)) {
-		g := app.Bots.SelectedGroup()
-		if g == nil {
-			return
+		if g := app.Bots.SelectedGroup(); g != nil {
+			app.Bots.UpdateGroup(g.ID, mutate)
 		}
-		cp := *g
-		cp.MemberBotIDs = append([]string(nil), g.MemberBotIDs...)
-		mutate(&cp)
-		app.Bots.UpdateGroup(cp)
 	}
 
 	toggleGroupMember := func(botID string) {
@@ -471,10 +466,8 @@ func BotGroupProfileSection(cx *core.Scope, app *state.AppState, editName, editD
 							if name == "" {
 								return
 							}
-							updateGroup(func(cp *protocol.BotGroup) {
-								cp.Name = name
-								cp.Description = strings.TrimSpace(editDesc.GetUntracked())
-							})
+							desc := strings.TrimSpace(editDesc.GetUntracked())
+							updateGroup(func(cp *protocol.BotGroup) { cp.Name, cp.Description = name, desc })
 						},
 					},
 				},
