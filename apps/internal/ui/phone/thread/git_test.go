@@ -3,6 +3,8 @@
 package thread
 
 import (
+	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -176,4 +179,18 @@ func TestPhoneReviewWrittenWhileOneIsSentStays(t *testing.T) {
 	s.WaitForGone("text:Another page", 3*time.Second)
 	open()
 	s.reads(t, "back on the page", "pr-review-body", "Please add a test. And a note.")
+}
+
+// TestPhoneClosesAGitFailure closes what an earlier step failed with, which stood over the next step until that was run.
+func TestPhoneClosesAGitFailure(t *testing.T) {
+	s, _ := startLive(t, nil, func(cx *core.Scope, app *state.AppState) core.Node { return newPhoneShip(cx, app).failure(cx, 3) })
+	app := s.state
+	app.Scope.Post(func() {
+		app.Ship.Run(state.ShipCommit, 5*time.Second, func(context.Context, *client.Client, protocol.Workspace, func(state.ShipStage)) (state.ShipResult, error) {
+			return state.ShipResult{}, errors.New("the hook failed")
+		})
+	})
+	s.WaitFor("id:ship-error >> text:/the hook failed/", 5*time.Second)
+	s.Press("id:ship-error-close")
+	s.WaitForGone("id:ship-error", 3*time.Second)
 }

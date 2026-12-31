@@ -220,8 +220,23 @@ func settingsFormRow(cx *core.Scope, app *state.AppState, r motion.FormRow) core
 		c.Style.Width = core.Pct(100)
 		row.Below = append(row.Below, c)
 	case core.Show:
-		// What a row can do under a condition takes the place of its value.
+		// What a row can do under a condition takes the place of its value, and several controls go under the text there too.
+		several := func(built core.Node) (core.View, bool) {
+			v, ok := built.(core.View)
+			return v, ok && r.OnPress == nil && len(v.Children) > 1 && !settingsFitsBeside(v)
+		}
+		if r.OnPress == nil {
+			row.Under, _ = core.WrapRegion(c, func(_ *core.Scope, built core.Node) core.Node {
+				if v, ok := several(built); ok {
+					return settingsControls(v)
+				}
+				return nil
+			})
+		}
 		row.End, _ = core.WrapRegion(c, func(cx *core.Scope, built core.Node) core.Node {
+			if _, ok := several(built); ok {
+				return nil
+			}
 			if b, ok := built.(motion.Action); ok {
 				if text := settingsBound(b.Text, b.TextFunc); text != nil {
 					return settingsTextAction(cx, b, text)
@@ -266,8 +281,7 @@ func settingsFormRow(cx *core.Scope, app *state.AppState, r motion.FormRow) core
 			if r.Value != nil {
 				row.Value, detail = nil, settingsJoined(r.Value, detail)
 			}
-			c.Style.Wrap, c.Style.JustifyContent, c.Style.AlignItems = core.Wrap, core.JustifyStart, core.AlignCenter
-			row.Below = append(row.Below, c)
+			row.Below = append(row.Below, settingsControls(c))
 		} else {
 			row.End = c
 		}
@@ -312,6 +326,30 @@ func settingsIconAndSwitch(v core.View) bool {
 	_, icon := v.Children[0].(motion.IconButton)
 	_, on := v.Children[1].(motion.Switch)
 	return icon && on
+}
+
+// settingsFitsBeside reports what is narrow enough for the end of a row: an icon with a switch or another icon.
+func settingsFitsBeside(v core.View) bool {
+	if settingsIconAndSwitch(v) {
+		return true
+	}
+	for _, child := range v.Children {
+		if _, icon := child.(motion.IconButton); !icon {
+			return false
+		}
+	}
+	return len(v.Children) == 2
+}
+
+// settingsControls are the controls of a row under its text. A field takes the width that what stands beside it leaves.
+func settingsControls(v core.View) core.View {
+	v.Style.AlignItems = core.AlignCenter
+	if _, field := v.Children[0].(motion.Input); field {
+		v.Style.Width, v.StyleFunc = core.Pct(100), nil
+		return v
+	}
+	v.Style.Wrap, v.Style.JustifyContent = core.Wrap, core.JustifyStart
+	return v
 }
 
 // settingsJoined is a row's value and its second line as one.

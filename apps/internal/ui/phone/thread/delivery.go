@@ -93,12 +93,16 @@ func (s *phoneShip) failure(cx *core.Scope, lines int) core.Node {
 	colors := phone.ColorsOf(cx)
 	return core.Show{When: s.failed, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "ship-error", Style: core.Style{Gap: 2}, Children: []core.Node{
-			phone.Label(func() string {
-				if err := s.app.Ship.Current().Err; err != nil {
-					return workspace.DescribeErr(cx, err)
-				}
-				return ""
-			}, phone.TypeBody, colors.Danger, lines),
+			core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
+				core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{phone.Label(func() string {
+					if err := s.app.Ship.Current().Err; err != nil {
+						return workspace.DescribeErr(cx, err)
+					}
+					return ""
+				}, phone.TypeBody, colors.Danger, lines)}},
+				// It stays until the next step, which may be another day.
+				core.View{Style: core.Style{Margin: core.Edges{Top: -11, Right: -11, Bottom: -11}}, Children: []core.Node{phone.IconButton{TestID: "ship-error-close", Icon: lucide.X, Size: 18, Tint: colors.Muted, Label: func() string { return locales.ActionClose(cx) }, OnPress: s.app.Ship.Dismiss}}},
+			}},
 			core.Show{When: func() bool { return s.app.Ship.Current().Output != "" }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Direction: core.Row, Margin: core.Symmetric(0, -8)}, Children: []core.Node{phone.TextAction(cx, "ship-show-output", func() string { return locales.ShipShowOutput(cx) }, func() { s.output.Set(true) })}}
 			}},
