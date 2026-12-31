@@ -274,3 +274,37 @@ func TestDamagedChatEmployeeAndReportLeaveTheOthers(t *testing.T) {
 		}
 	}
 }
+
+// The machine of a cloud node may cost money and a credential may still work, so neither is only left out.
+func TestDamagedCloudNodeAndCredentialAreNotForgotten(t *testing.T) {
+	st, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	for _, id := range []string{"bad", "good"} {
+		if err := errors.Join(st.SaveCloudNode(CloudNodeRecord{Node: protocol.CloudNode{ID: id}, Image: "ami"}), st.SaveNodeCredential(protocol.NodeCredential{ID: id, Node: "n"})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.db.Exec(`UPDATE cloud_nodes SET data = '{' WHERE id = 'bad'; UPDATE node_credentials SET data = '{' WHERE id = 'bad'`); err != nil {
+		t.Fatal(err)
+	}
+	st.cache.clearAll()
+	for range 2 {
+		nodes, err := st.ListCloudNodes()
+		if err != nil || len(nodes) != 2 || !nodes[0].Damaged || nodes[0].Node.ID != "bad" || nodes[1].Damaged || nodes[1].Image != "ami" {
+			t.Fatalf("nodes = %+v, %v", nodes, err)
+		}
+		if err := st.SaveCloudNode(nodes[0]); err == nil {
+			t.Error("what stands in for a damaged record was saved over it")
+		}
+		if list, err := st.ListNodeCredentials(); err == nil || !strings.Contains(err.Error(), "bad of a credential") || len(list) != 1 || list[0].ID != "good" {
+			t.Errorf("credentials = %+v, %v", list, err)
+		}
+	}
+	var raw string
+	if err := st.db.QueryRow(`SELECT data FROM cloud_nodes WHERE id = 'bad'`).Scan(&raw); err != nil || raw != "{" {
+		t.Errorf("the damaged record became %q, %v", raw, err)
+	}
+}

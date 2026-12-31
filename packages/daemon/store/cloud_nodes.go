@@ -4,6 +4,7 @@ package store
 
 import (
 	"database/sql"
+	"fmt"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -66,6 +67,8 @@ type CloudNodeRecord struct {
 	Salvaged string `json:"salvaged,omitempty"`
 	// CheckedAt is the last answer about the node's activity.
 	CheckedAt time.Time `json:"checkedAt,omitzero"`
+	// Damaged is set for what stands in for a record that does not parse. Only Node.ID is known then, and it is not saved.
+	Damaged bool `json:"-"`
 }
 
 func (s *Store) migrateCloudNodes() error {
@@ -77,6 +80,9 @@ func (s *Store) migrateCloudNodes() error {
 
 // SaveCloudNode inserts or replaces one node.
 func (s *Store) SaveCloudNode(rec CloudNodeRecord) error {
+	if rec.Damaged {
+		return fmt.Errorf("the record of the cloud node %s is damaged and stays as it is", rec.Node.ID)
+	}
 	pb, b, err := encodePooledJSON(&rec)
 	if err != nil {
 		return err
@@ -114,7 +120,7 @@ func (s *Store) DeleteCloudNode(id string) error {
 	return err
 }
 
-// ListCloudNodes returns every node, oldest first.
+// ListCloudNodes returns every node, oldest first. One whose record does not parse is listed too, with Damaged set: its machine may exist and cost money.
 func (s *Store) ListCloudNodes() ([]CloudNodeRecord, error) {
 	var cacheGen uint64
 	if s.cache != nil {
@@ -131,7 +137,7 @@ func (s *Store) ListCloudNodes() ([]CloudNodeRecord, error) {
 	if s.stmts != nil && s.stmts.listCloudNodes != nil {
 		rows, err = s.stmts.listCloudNodes.Query()
 	} else {
-		rows, err = s.roDB().Query(`SELECT data FROM cloud_nodes ORDER BY rowid`)
+		rows, err = s.roDB().Query(`SELECT id, data FROM cloud_nodes ORDER BY rowid`)
 	}
 	if err != nil {
 		return nil, err
@@ -139,13 +145,14 @@ func (s *Store) ListCloudNodes() ([]CloudNodeRecord, error) {
 	defer rows.Close()
 	var out []CloudNodeRecord
 	for rows.Next() {
-		var data string
-		if err := rows.Scan(&data); err != nil {
+		var id, data string
+		if err := rows.Scan(&id, &data); err != nil {
 			return nil, err
 		}
 		var rec CloudNodeRecord
 		if err := unmarshalStoreJSONString(data, &rec); err != nil {
-			return nil, err
+			s.tellUnreadable("cloud_nodes", id, err)
+			rec = CloudNodeRecord{Damaged: true, Node: protocol.CloudNode{ID: id}}
 		}
 		out = append(out, rec)
 	}

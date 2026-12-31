@@ -262,6 +262,10 @@ func (m *Manager) Start() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, rec := range recs {
+		if rec.Damaged {
+			m.keepDamaged(rec.Node.ID)
+			continue
+		}
 		// The prices in the configuration may have changed while the daemon was off.
 		if err := m.o.Store.SetCloudRate(rec.Node.ID, rec.Node.Spec.AccountRef(), now, rate(m.o.Pool(), rec)); err != nil {
 			m.o.Logger.Error("save what a cloud node costs", "node", rec.Node.ID, "error", err)
@@ -273,7 +277,16 @@ func (m *Manager) Start() error {
 		m.o.Logger.Warn("read cloud spend", "error", err)
 	} else {
 		for _, s := range spans {
-			if !s.End.IsZero() || m.nodes[s.NodeID] != nil {
+			if !s.End.IsZero() {
+				continue
+			}
+			if n := m.nodes[s.NodeID]; n != nil {
+				if n.rec.Damaged {
+					// What it costs is still known, so it counts in the budget of its account.
+					n.rec.RequestedAt = s.Start
+					n.rec.Node.Spec.Provider, n.rec.Node.Spec.Account, _ = protocol.SplitCloudAccount(s.Account)
+					n.rec.Node.Price = protocol.CloudPrice{Known: true, Hourly: s.HourlyUSD, Currency: usd}
+				}
 				continue
 			}
 			if err := m.o.Store.SetCloudRate(s.NodeID, s.Account, now, 0); err != nil {
@@ -321,6 +334,17 @@ func (m *Manager) launch(rec store.CloudNodeRecord) {
 	n.step, n.stop = context.WithCancel(m.ctx)
 	m.nodes[rec.Node.ID] = n
 	m.wg.Go(func() { m.drive(n) })
+}
+
+// keepDamaged lists a node whose record cannot be read. Its machine may exist and cost money, but nothing says where it is, so it is neither watched nor destroyed until the user forgets it. It needs m.mu.
+func (m *Manager) keepDamaged(id string) {
+	m.o.Logger.Error("the record of a cloud node is damaged; its machine is not watched", "node", id)
+	n := &node{rec: store.CloudNodeRecord{Damaged: true, Node: protocol.CloudNode{
+		ID: id, Spec: protocol.CloudNodeSpec{Name: id}, HostID: hostID(id), Phase: protocol.CloudNodeDestroying,
+		Error: "the record of this node is damaged and cannot be read, so Kaji can neither use nor destroy it; delete the machine " + (Request{NodeID: id}).resourceName() + " at the provider, then run `kaji cloud destroy " + id + " --forget`",
+	}}}
+	n.step, n.stop = context.WithCancel(m.ctx)
+	m.nodes[id] = n
 }
 
 func (m *Manager) dir(id string) string { return filepath.Join(m.o.Dir, id) }
@@ -417,13 +441,13 @@ func (m *Manager) Status() (protocol.CloudStatus, error) {
 	return out, nil
 }
 
-// machines returns the nodes of an account that may have a machine.
+// machines returns the nodes of an account that may have a machine, and those whose account is unknown because their record is damaged.
 func (m *Manager) machines(ref string) []store.CloudNodeRecord {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []store.CloudNodeRecord
 	for _, n := range m.nodes {
-		if n.rec.Node.Spec.AccountRef() == ref && n.rec.Node.Phase != protocol.CloudNodeFailed {
+		if (n.rec.Node.Spec.AccountRef() == ref || n.rec.Damaged && n.rec.Node.Spec.Provider == "") && n.rec.Node.Phase != protocol.CloudNodeFailed {
 			out = append(out, n.rec)
 		}
 	}
@@ -452,6 +476,10 @@ func (m *Manager) Login(ctx context.Context, req protocol.CloudLoginRequest) err
 		return err
 	}
 	for _, rec := range m.machines(e.Ref()) {
+		if rec.Damaged {
+			// Nothing says where to look for its machine.
+			continue
+		}
 		machine, err := p.Find(ctx, Request{NodeID: rec.Node.ID, Spec: rec.Node.Spec})
 		if err != nil {
 			return fmt.Errorf("looking up node %s with these credentials: %w", rec.Node.ID, err)
@@ -767,6 +795,9 @@ func (m *Manager) Destroy(ctx context.Context, req protocol.CloudDestroyRequest)
 		return err
 	}
 	rec := m.record(n)
+	if rec.Damaged && !req.Forget {
+		return errors.New(rec.Node.Error)
+	}
 	switch rec.Node.Phase {
 	case protocol.CloudNodeFailed:
 		return m.drop(n)
