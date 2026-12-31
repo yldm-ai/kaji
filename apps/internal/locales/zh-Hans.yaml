@@ -1488,6 +1488,8 @@ pushTestBody:
   message: "推送通知工作正常。"
 pushDeviceRegistered:
   message: 推送设备已注册
+pushWebhookTwice:
+  message: "此地址已在接收通知。"
 pushDevicesEmpty:
   message: 暂未注册推送设备。
 pluginsSettingsTitle:
@@ -3297,6 +3299,8 @@ mcpHeaders:
   message: "请求头，每行一个"
 mcpNameHint:
   message: "仅限字母、数字、- 和 _，kaji 已被占用"
+mcpNameTaken:
+  message: "已有名为 {name} 的服务器。请编辑该服务器，或换一个名称。"
 mcpTargetHint:
   message: "请输入命令，或以 http://、https:// 开头的 URL"
 mcpValuesHint:

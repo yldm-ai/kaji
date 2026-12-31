@@ -34,7 +34,7 @@ type report struct {
 	Scene json.RawMessage
 }
 
-var ErrMissing = errors.New("Kiln not found")
+var ErrMissing = errors.New("Kiln is not installed on this computer")
 var ErrInput = errors.New("unsupported model")
 
 func Binary() string {
@@ -173,11 +173,14 @@ func Build(ctx context.Context, bin, root string, j Job, progress func(string)) 
 	switch j.Template {
 	case "arcade", "character", "scene":
 	case "":
-		if !filepath.IsAbs(j.Source) || buildCommand(j.Source) == "" {
+		if !filepath.IsAbs(j.Source) {
 			return res, ErrInput
 		}
+		if buildCommand(j.Source) == "" {
+			return res, fmt.Errorf("%w: %s is neither a model nor a source of Kiln, such as robot.scene.yaml", ErrInput, filepath.Base(j.Source))
+		}
 	default:
-		return res, ErrInput
+		return res, fmt.Errorf("%w: there is no template %q, only arcade, character and scene", ErrInput, j.Template)
 	}
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return res, err

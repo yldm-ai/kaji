@@ -54,6 +54,16 @@ func NewSpeechCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
+			if save != "" {
+				// The voice of the computer itself would speak aloud first and then have nothing to save.
+				status, err := cl.SpeechStatus(ctx)
+				if err != nil {
+					return err
+				}
+				if status.TTSProvider == "macos-say" || status.TTSProvider == "espeak" {
+					return fmt.Errorf("%s speaks aloud on the daemon's host and gives no audio to save; --save needs a speech service", status.TTSProvider)
+				}
+			}
 			res, err := cl.SpeechSynthesize(ctx, protocol.SpeechSynthesizeRequest{Text: strings.Join(args, " "), Voice: voice})
 			if err != nil {
 				return err

@@ -734,6 +734,7 @@ func TestCLIPushWebhook(t *testing.T) {
 	}
 	cliFails(t, addr, "http", "push", "add", "pager")
 	cliFails(t, addr, "exists already", "push", "add", hook.URL, "--device-token", dev.Token)
+	cliFails(t, addr, "as Pager; it would get each of them twice", "push", "add", hook.URL)
 	cliFails(t, addr, "push device not found: phone", "push", "rm", "phone")
 	runCLICapture(t, addr, "push", "rm", "pager")
 	if list, err := d.cl.ListPushDevices(d.ctx); err != nil || len(list) != 0 {

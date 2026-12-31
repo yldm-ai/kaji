@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -28,6 +29,9 @@ func TestRejectInvalidJobs(t *testing.T) {
 		_, err := Build(t.Context(), "kiln", dir, job, func(string) { t.Fatal("ran invalid job") })
 		if !errors.Is(err, ErrInput) {
 			t.Fatal(err)
+		}
+		if job.Template != "" && !strings.Contains(err.Error(), "only arcade, character and scene") {
+			t.Errorf("an unknown template: %v", err)
 		}
 	}
 	if _, err := output(dir, "../escape.glb"); !errors.Is(err, ErrInput) {

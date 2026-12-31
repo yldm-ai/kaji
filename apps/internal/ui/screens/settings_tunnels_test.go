@@ -73,3 +73,46 @@ func TestTunnelsSayThatNothingIsConnected(t *testing.T) {
 		t.Error("nothing says why nothing happens")
 	}
 }
+
+// TestAWebhookNeedsOnlyItsAddress saves a webhook without a token, which did nothing, and refuses a second one for the address and what is no address. The list shows no token.
+func TestAWebhookNeedsOnlyItsAddress(t *testing.T) {
+	const address = "https://hooks.example.com/notify"
+	var kept []protocol.PushDevice
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Answer(protocol.MsgPushListReq, func(json.RawMessage) (any, string) { return kept, "" })
+		h.Answer(protocol.MsgPushRegisterReq, func(raw json.RawMessage) (any, string) {
+			var d protocol.PushDevice
+			if err := json.Unmarshal(raw, &d); err != nil {
+				return nil, err.Error()
+			}
+			kept = append(kept, d)
+			return d, ""
+		})
+	}, settingsTunnelsAndHub)
+	r.WaitFor("id:push-save", 5*time.Second)
+	if r.Enabled("id:push-save") {
+		t.Error("an empty form can be saved")
+	}
+	save := func(address string) {
+		t.Helper()
+		r.Clear("id:push-webhook-input")
+		r.Type("id:push-webhook-input", address)
+		r.Press("id:push-save")
+	}
+	save("hooks.example.com")
+	r.WaitFor("text:"+locales.PhNotifyPushBad(r.State.Scope), 5*time.Second)
+	save(address)
+	r.WaitFor(`text:/^hooks\.example\.com$/`, 5*time.Second)
+	sent := r.Host.Got(protocol.MsgPushRegisterReq)
+	if len(sent) != 1 || kept[0].EndpointURL != address || kept[0].Platform != "webhook" || kept[0].Token == "" {
+		t.Fatalf("the host was asked for %+v", kept)
+	}
+	if r.Exists("text:" + kept[0].Token) {
+		t.Error("the list shows a whole token")
+	}
+	save(address)
+	r.WaitFor("text:"+locales.PushWebhookTwice(r.State.Scope), 5*time.Second)
+	if n := len(r.Host.Got(protocol.MsgPushRegisterReq)); n != 1 {
+		t.Errorf("the address was registered %d times", n)
+	}
+}

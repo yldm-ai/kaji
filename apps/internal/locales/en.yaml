@@ -1531,6 +1531,8 @@ pushTestBody:
   message: "Push notifications are working."
 pushDeviceRegistered:
   message: Push device registered
+pushWebhookTwice:
+  message: "This address already gets the notifications."
 pushDevicesEmpty:
   message: No push devices registered yet.
 pluginsSettingsTitle:
@@ -3375,6 +3377,8 @@ mcpHeaders:
   message: "Headers, one per line"
 mcpNameHint:
   message: "Letters, digits, - and _ only; the name kaji is taken"
+mcpNameTaken:
+  message: "There is a server called {name} already. Edit that one, or choose another name."
 mcpTargetHint:
   message: "Enter a command, or a URL that starts with http:// or https://"
 mcpValuesHint:

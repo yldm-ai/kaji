@@ -53,3 +53,28 @@ func TestCLIInstallsSkillsFromARepository(t *testing.T) {
 		t.Fatalf("remove:\n%s", out)
 	}
 }
+
+// Each of these used to do something else than it said, or to say something that is not so.
+func TestCLIRefusesSkillsItDoesNotHave(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	d := startCLIDaemon(t)
+	runCLICapture(t, d.Addr(), "skill", "install", "kaji", "--yes")
+	installed := filepath.Join(home, ".claude", "skills", "kaji", "SKILL.md")
+	if _, err := os.Stat(installed); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCLIError(d.Addr(), "skill", "install", "kaij", "--yes"); err == nil || !strings.Contains(err.Error(), "no skill called kaij") {
+		t.Errorf("installing a misspelt skill: %v", err)
+	}
+	if _, err := os.Stat(installed); err != nil {
+		t.Errorf("a misspelt name deleted the installed skill: %v", err)
+	}
+	if err := runCLIError(d.Addr(), "skill", "off", "diff-review"); err == nil || !strings.Contains(err.Error(), "part of Kaji") {
+		t.Errorf("switching off what is built in: %v", err)
+	}
+	if err := runCLIError(d.Addr(), "skill", "off", "kaij"); err == nil || !strings.Contains(err.Error(), "there is no skill") {
+		t.Errorf("switching off a misspelt skill: %v", err)
+	}
+}

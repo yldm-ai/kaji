@@ -3,6 +3,7 @@
 package toolcmd
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -163,6 +164,9 @@ func saveModel(ctx context.Context, cl *client.Client, model, file string) error
 	data, err := cl.KilnReadModel(ctx, model)
 	if err != nil {
 		return err
+	}
+	if !bytes.HasPrefix(data, []byte("glTF")) {
+		return fmt.Errorf("%s is not a GLB model", model)
 	}
 	return os.WriteFile(file, data, 0o644)
 }

@@ -3,6 +3,7 @@
 package plugins
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -265,11 +266,16 @@ func (m *Manager) Invoke(pluginID, method string, params map[string]any) (map[st
 		switch {
 		case !ok:
 			return nil, fmt.Errorf("plugin %q not found", pluginID)
+		case p.Status == protocol.PluginStatusDisabled && p.Enabled:
+			return nil, errors.New("plugins are disabled on this computer; kaji plugin global on starts them")
 		case p.Status == protocol.PluginStatusDisabled:
 			return nil, fmt.Errorf("plugin %q is disabled", pluginID)
 		case p.Status != "":
 			// Its process, which would answer the method, is not running.
-			return nil, fmt.Errorf("plugin %q is not running: %s", pluginID, strings.TrimSpace(p.Status+" "+p.StatusError))
+			if p.StatusError != "" {
+				return nil, fmt.Errorf("plugin %q is not running (%s): %s", pluginID, p.Status, p.StatusError)
+			}
+			return nil, fmt.Errorf("plugin %q is not running (%s)", pluginID, p.Status)
 		}
 		return nil, fmt.Errorf("plugin %q: unknown method %q", pluginID, method)
 	}

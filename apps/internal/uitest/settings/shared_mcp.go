@@ -69,9 +69,16 @@ func SharedMcpServers(t *testing.T) {
 	app.Press("id:settings-mcp-tools-docs")
 	app.WaitForGone("id:settings-mcp-tool-list-docs", 3*time.Second)
 
+	// A new server does not take the place of one that has the name.
 	app.Press("id:settings-mcp-add")
-	app.Type("id:settings-mcp-name", "notes")
+	app.Type("id:settings-mcp-name", "docs")
 	app.Type("id:settings-mcp-target", "notes-mcp --stdio")
+	app.Press("id:settings-mcp-save")
+	app.WaitUntil(3*time.Second, func() bool {
+		return strings.Contains(app.Find("id:settings-mcp-problem").Text, "a server called docs already")
+	})
+	app.Clear("id:settings-mcp-name")
+	app.Type("id:settings-mcp-name", "notes")
 	app.Press("id:settings-mcp-save")
 	app.WaitFor("id:settings-mcp-row-notes >> text:/not found/", 15*time.Second)
 	app.Settle()

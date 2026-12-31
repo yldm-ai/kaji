@@ -301,6 +301,9 @@ func (m *Manager) statusWithGlobal(p protocol.PluginManifest, global bool) (stri
 
 // loadManifest reads kaji-plugin.yaml / plugin.yaml, then paseo-plugin.json / manifest.json / package.json from dir.
 func loadManifest(abs string) (protocol.PluginManifest, error) {
+	if info, err := os.Stat(abs); err != nil || !info.IsDir() {
+		return protocol.PluginManifest{}, fmt.Errorf("plugin directory %q does not exist", abs)
+	}
 	var manifest protocol.PluginManifest
 	for _, candidate := range []string{"kaji-plugin.yaml", "plugin.yaml"} {
 		if b, err := os.ReadFile(filepath.Join(abs, candidate)); err == nil {
@@ -724,6 +727,9 @@ func (m *Manager) ExecuteCommand(ctx context.Context, commandName, args, cwd str
 					execErr = fmt.Errorf("%w: %s", execErr, said)
 				}
 				return res, execErr
+			}
+			if res.Prompt == "" {
+				return res, fmt.Errorf("plugin %q gives its command /%s neither a template nor an exec script, so it does nothing", p.ID, want)
 			}
 			return res, nil
 		}

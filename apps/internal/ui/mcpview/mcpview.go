@@ -362,7 +362,10 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 							find.reset()
 						}
 					}
-					return form(cx, opts.TestID, *d, func() { editing.Set(nil) }, func(list []protocol.SharedMcpServer, keep func(refused []protocol.SharedMcpServer)) {
+					taken := func(name string) bool {
+						return slices.ContainsFunc(listed.GetUntracked(), func(s protocol.SharedMcpServer) bool { return s.Name == name })
+					}
+					return form(cx, opts.TestID, *d, taken, func() { editing.Set(nil) }, func(list []protocol.SharedMcpServer, keep func(refused []protocol.SharedMcpServer)) {
 						app.SaveMcpServers(list, func(done, refused []protocol.SharedMcpServer) {
 							if place != sent {
 								return
@@ -436,8 +439,8 @@ type draft struct {
 	setup *state.McpSetup
 }
 
-// form adds a server or changes one, whose name then stays: the command or URL on one line, its variables or headers below. For a server of the directory it also says who published it and asks for the values it needs, and add saves it. The servers of a pasted mcpServers object fill the form, or are saved together when there are several; save hands the ones the host refused to keep, which leaves them in the form.
-func form(cx *core.Scope, testID string, d draft, cancel func(), save func(list []protocol.SharedMcpServer, keep func(refused []protocol.SharedMcpServer)), add func(protocol.SharedMcpServer, state.McpDraft, map[string]string) error) core.Node {
+// form adds a server or changes one, whose name then stays: the command or URL on one line, its variables or headers below. For a server of the directory it also says who published it and asks for the values it needs, and add saves it. The servers of a pasted mcpServers object fill the form, or are saved together when there are several; save hands the ones the host refused to keep, which leaves them in the form. A new server never takes the place of the one that has its name, which taken tells.
+func form(cx *core.Scope, testID string, d draft, taken func(name string) bool, cancel func(), save func(list []protocol.SharedMcpServer, keep func(refused []protocol.SharedMcpServer)), add func(protocol.SharedMcpServer, state.McpDraft, map[string]string) error) core.Node {
 	colors := ui.ColorsOf(cx)
 	srv, setup := d.srv, d.setup
 	adding := setup != nil || srv.Name == ""
@@ -516,6 +519,10 @@ func form(cx *core.Scope, testID string, d draft, cancel func(), save func(list 
 					problem.Set(n + ": " + locales.McpNameHint(cx))
 					return
 				}
+				if taken(n) {
+					problem.Set(locales.McpNameTaken(cx, n))
+					return
+				}
 				next := srv
 				next.Name, next.Config = n, servers[n]
 				list = append(list, next)
@@ -527,6 +534,10 @@ func form(cx *core.Scope, testID string, d draft, cancel func(), save func(list 
 		n := name.GetUntracked()
 		if !protocol.ValidMcpServerName(n) {
 			problem.Set(locales.McpNameHint(cx))
+			return
+		}
+		if adding && taken(n) {
+			problem.Set(locales.McpNameTaken(cx, n))
 			return
 		}
 		text := state.McpDraft{Target: target.GetUntracked(), Values: values.GetUntracked()}

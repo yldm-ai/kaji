@@ -49,6 +49,8 @@ func switchSkillCommands() []*cobra.Command {
 						switch {
 						case i >= 0:
 							name = list[i].Folder()
+						case slices.ContainsFunc(list, func(sk protocol.AgentSkill) bool { return strings.EqualFold(sk.Name, name) }):
+							return fmt.Errorf("%s is a part of Kaji and of no folder, so it cannot be switched on or off", name)
 						case !on || !slices.Contains(cfg.DisabledSkills, name):
 							return fmt.Errorf("there is no skill %q here; kaji skill ls lists them", name)
 						}

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -353,6 +354,10 @@ func (m *Manager) InvokeContext(ctx context.Context, pluginID, method string, pa
 	}
 	out, err := proc.call(ctx, map[string]any{"type": "invoke", "method": method, "input": params})
 	if err != nil {
+		// The error of a plugin that lacks the method is whatever its language says about a missing function. A plugin may also answer methods it does not announce, so its own words stay.
+		if known := proc.contributions().Methods; len(known) > 0 && !slices.Contains(known, method) {
+			return nil, fmt.Errorf("plugin %q names no method %q, only %s: %w", pluginID, method, strings.Join(known, ", "), err)
+		}
 		return nil, err
 	}
 	var obj map[string]any

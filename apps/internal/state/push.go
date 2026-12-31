@@ -68,6 +68,15 @@ func (p *PushState) RegisterWebhook(token, name, address string, done func(error
 		}
 		return
 	}
+	address = strings.TrimSpace(address)
+	for _, d := range s.PushDevices.GetUntracked() {
+		if d.EndpointURL == address && d.Token != token {
+			if done != nil {
+				s.Scope.Post(func() { done(errors.New(locales.PushWebhookTwice(s.Scope))) })
+			}
+			return
+		}
+	}
 	var prefs protocol.NotificationPreferences
 	s.Scope.Untrack(func() { prefs = s.NotificationPreferences() })
 	prefs.Enabled = true
@@ -75,7 +84,7 @@ func (p *PushState) RegisterWebhook(token, name, address string, done func(error
 		Token:       token,
 		Platform:    pushPlatformWebhook,
 		DeviceName:  strings.TrimSpace(name),
-		EndpointURL: strings.TrimSpace(address),
+		EndpointURL: address,
 		Preferences: &prefs,
 	}, done)
 }
