@@ -149,6 +149,13 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 			purposeVal.Set("")
 		})
 	}
+	// A plan is about the folder and the reply it was made from, so a change of either asks for a new one.
+	setImport := func(value *core.Signal[string]) func(string) {
+		return func(v string) {
+			value.Set(v)
+			app.Bots.ImportPlan.Set(nil)
+		}
+	}
 	scanImport := func() { app.Bots.ScanImport(importDir.GetUntracked(), importReply.GetUntracked()) }
 	applyImport := func() {
 		// Read the plan at press time: a re-scan replaces it while this preview stays mounted.
@@ -425,7 +432,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 															motion.Input{
 																TestID:          "bot-import-dir",
 																Value:           importDir.Get,
-																OnChange:        importDir.Set,
+																OnChange:        setImport(importDir),
 																PlaceholderFunc: func() string { return locales.BotsFieldFolder(cx) },
 																LabelFunc:       func() string { return locales.BotsFieldFolder(cx) },
 															},
@@ -451,7 +458,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 									motion.Input{
 										TestID:          "bot-import-reply",
 										Value:           importReply.Get,
-										OnChange:        importReply.Set,
+										OnChange:        setImport(importReply),
 										Multiline:       true,
 										PlaceholderFunc: func() string { return locales.BotsImportReplyPlaceholder(cx) },
 										Style:           core.Style{MinHeight: core.Pt(64)},

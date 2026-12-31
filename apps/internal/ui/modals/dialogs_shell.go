@@ -407,7 +407,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 			motion.Action{
 				TextFunc: func() string { return locales.ActionCancel(cx) },
 				Variant:  ui.ButtonSecondary,
-				OnPress:  func() { sh.AddProjectOpen.Set(false) },
+				OnPress:  func() { setOpen(false) },
 			},
 			motion.Action{
 				TestID:   "add-project-submit",
