@@ -8,6 +8,7 @@ import (
 	"net"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -139,5 +140,39 @@ func TestTheNextComputersWordCountsAfterTheSwitch(t *testing.T) {
 	// srv-3 and nine of its links; the entry is saved and not listed.
 	if header, list, all := onlineCounts(s); header != 10 || list != 10 || all != 12 {
 		t.Fatalf("%d online in the header, %d of %d in the list, want 10 and 10 of 12", header, list, all)
+	}
+}
+
+// The computer that the app left has the usual time to come back when the next one loses its link to it, in the header and in the list alike.
+func TestTheComputerLeftBehindDropsFromBothCountsAtOnce(t *testing.T) {
+	app, s := startFleetOf19(t)
+	links := func(status string) []protocol.ConnectedHost {
+		list := fleetLinks("host-", "srv-3", "online")
+		list[slices.IndexFunc(list, func(h protocol.ConnectedHost) bool { return h.ServerID == "srv-entry" })].Status = status
+		return list
+	}
+	app.Post(func() {
+		s.noteAnswered("srv-entry", "srv-entry")
+		s.swapHostLists("srv-3")
+		s.ActiveHostID.Set("srv-3")
+		s.dialed.Set(HostEntry{ID: "srv-3"})
+		s.entries.host = HostEntry{ID: "srv-3"}
+		s.ServerInfo.Set(protocol.ServerInfoPayload{ServerID: "srv-3"})
+		s.ConnStatus.Set("connected")
+		s.HubHosts.Set(links("online"))
+	})
+	app.Settle()
+	app.FastForward(regainGrace + 2*remoteSessionsTick)
+	for _, step := range []struct {
+		status string
+		wait   time.Duration
+		want   int
+	}{{"online", 0, 19}, {"offline", 0, 19}, {"offline", regainGrace + 2*remoteSessionsTick, 18}} {
+		app.Post(func() { s.HubHosts.Set(links(step.status)) })
+		app.Settle()
+		app.FastForward(step.wait)
+		if header, list, all := onlineCounts(s); header != step.want || list != step.want || all != 19 {
+			t.Errorf("link %s for %s: %d online in the header, %d of %d in the list, want %d of 19 in both", step.status, step.wait, header, list, all, step.want)
+		}
 	}
 }
