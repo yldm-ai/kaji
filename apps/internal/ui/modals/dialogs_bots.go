@@ -656,6 +656,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 									},
 									motion.Select[string]{
 										TestID:      "new-bot-group-routing",
+										LabelFunc:   func() string { return locales.BotsGroupRoutingLabel(cx) },
 										Value:       routingVal.Get,
 										OptionsFunc: routings,
 										OnChange:    routingVal.Set,
@@ -675,6 +676,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 											},
 											motion.Select[string]{
 												TestID:      "new-bot-group-lead",
+												LabelFunc:   func() string { return locales.BotsGroupLeadLabel(cx) },
 												Value:       leadVal.Get,
 												OptionsFunc: leadOptions,
 												OnChange:    leadVal.Set,

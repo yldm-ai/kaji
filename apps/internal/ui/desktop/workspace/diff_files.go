@@ -21,8 +21,9 @@ const diffScopeTurnPrefix = "turn:"
 // diffScopeSelect picks what the Review pane compares, remembered per workspace: the branch against its base with uncommitted edits (the default), the latest session turn or one earlier turn, the uncommitted changes, the index, or the branch's commits (t3code's DiffPanel scope picker).
 func diffScopeSelect(cx *core.Scope, app *state.AppState, refresh func()) core.Node {
 	return motion.Select[string]{
-		TestID: "diff-mode-select",
-		Style:  core.Style{Width: core.Pt(176), Height: core.Pt(28), FontSize: 12},
+		TestID:    "diff-mode-select",
+		LabelFunc: func() string { return locales.PhThreadScope(cx) },
+		Style:     core.Style{Width: core.Pt(176), Height: core.Pt(28), FontSize: 12},
 		Value: func() string {
 			if mode := app.DiffMode.Get(); mode != protocol.DiffModeTurn {
 				return string(mode)

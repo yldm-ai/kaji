@@ -40,11 +40,12 @@ func daemonPlacementSection(cx *core.Scope, app *state.AppState) core.Node {
 					options = append(options, ui.Option[int]{Value: v, LabelFunc: func() string { return format(v) }})
 				}
 				return motion.Select[int]{
-					TestID:   "settings-placement-" + id,
-					Value:    value,
-					Disabled: func() bool { return caps().Disabled },
-					OnChange: func(v int) { edit(func(c *protocol.PlacementConfig) { *field(c) = v }) },
-					Options:  options,
+					TestID:    "settings-placement-" + id,
+					LabelFunc: func() string { return title(cx) },
+					Value:     value,
+					Disabled:  func() bool { return caps().Disabled },
+					OnChange:  func(v int) { edit(func(c *protocol.PlacementConfig) { *field(c) = v }) },
+					Options:   options,
 				}
 			}),
 		})
