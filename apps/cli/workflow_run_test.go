@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -28,6 +29,22 @@ func TestCLIWorkflowRunsInItsOwnFolder(t *testing.T) {
 	}
 	if out, err := runCLI(t, "--host", d.Addr(), "workflow", "ls"); err != nil || strings.Count(out, "steps=1") != 2 {
 		t.Errorf("the states of a workflow are not counted:\n%s%v", out, err)
+	}
+}
+
+// The list shows when a run started by the clock of the computer, as the other lists do.
+func TestCLIWorkflowRunsShowLocalTimes(t *testing.T) {
+	local := time.Local
+	t.Cleanup(func() { time.Local = local })
+	time.Local = time.FixedZone("there", 9*60*60)
+	d := startCLIDaemon(t)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	writeTestFile(t, dir, "ship.yaml", "id: ship\nstates:\n  only: {command: \"true\"}\n")
+	runCLICapture(t, d.Addr(), "workflow", "apply", "ship.yaml")
+	run := cliJSON[protocol.WorkflowRun](t, d.Addr(), "workflow", "run", "ship")
+	if out, want := runCLICapture(t, d.Addr(), "workflow", "runs", "-o", "table"), run.StartedAt.In(time.Local).Format(time.DateTime); !strings.Contains(out, want) {
+		t.Errorf("runs = %q, want a run at %s", out, want)
 	}
 }
 

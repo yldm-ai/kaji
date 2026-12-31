@@ -276,7 +276,7 @@ func NewCheckoutCmd() *cobra.Command {
 				}
 				cmdutil.PrintOutput(tl, func() {
 					for _, it := range tl.Items {
-						fmt.Printf("%s  %-8s %-18s %s\n", it.CreatedAt.Format(time.RFC3339), it.Kind, it.Author+" "+it.State, cmdutil.FirstLine(it.Body))
+						fmt.Printf("%s  %-8s %-18s %s\n", it.CreatedAt.Local().Format(time.DateTime), it.Kind, it.Author+" "+it.State, cmdutil.FirstLine(it.Body))
 					}
 				})
 				return nil

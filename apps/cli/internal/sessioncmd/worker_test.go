@@ -20,7 +20,7 @@ func TestInspectDescribesTheWorker(t *testing.T) {
 	w := protocol.AgentWorker{PID: 7, Version: "0.1.1.4", Build: "0.1.1.4+a.b", Outdated: true, State: protocol.WorkerRunning, StartedAt: &started, TurnID: "turn-1", TurnStartedAt: &turn, DaemonPID: 9, DaemonVersion: "0.1.1.5"}
 	got := text(&w)
 	for key, want := range map[string]string{
-		"Worker": "running for 1m30s", "Worker turn": "turn-1", "Worker process": "PID 7, started 2026-01-02T02:04:05Z",
+		"Worker": "running for 1m30s", "Worker turn": "turn-1", "Worker process": "PID 7, started " + started.Local().Format(time.DateTime),
 		"Worker build": "0.1.1.4+a.b (the next turn starts a worker of the daemon's build)", "Worker daemon": "0.1.1.5, PID 9",
 	} {
 		if got[key] != want {
