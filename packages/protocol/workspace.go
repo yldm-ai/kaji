@@ -153,6 +153,14 @@ func (w *Workspace) OwnsWorktree() bool {
 	return w.Kind == WorkspaceKindWorktree || len(w.RepositoryWorktrees) > 0
 }
 
+// CurrentBranch is the branch that is checked out in w. The one it was made with is only the answer until the checkout was read, or while no branch is checked out: a checkout outside a worktree goes from branch to branch, and a folder can become a repository later.
+func (w Workspace) CurrentBranch() string {
+	if st := w.CheckoutStatus; st != nil && st.Branch != "" && st.Branch != "(detached)" {
+		return st.Branch
+	}
+	return w.Branch
+}
+
 // CheckoutStatus summarizes git state and forge PR status for a directory.
 type CheckoutStatus struct {
 	Cwd           string           `json:"cwd"`

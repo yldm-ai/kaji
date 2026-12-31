@@ -849,14 +849,11 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 		if !sh.SidebarShowBranch.Get() {
 			return ""
 		}
-		switch ws := item(); {
-		case ws.Branch != "" && ws.Branch != title():
-			return ws.Branch
-		case ws.Kind == protocol.WorkspaceKindWorktree:
-			return locales.WorkspaceKindWorktree(cx)
-		default:
-			return locales.WorkspaceKindDirectory(cx)
+		w := item()
+		if w.CurrentBranch() == title() {
+			w.Branch, w.CheckoutStatus = "", nil
 		}
+		return sidebar.BranchOrKind(cx, w)
 	}
 	unread := func() bool {
 		return kind() == state.AttentionReady && !item().Archived && !sh.IsCompleted(id)

@@ -94,6 +94,19 @@ func TestMadeProjectIsReadyForATask(t *testing.T) {
 		t.Fatalf("after the new folder: %s with project %q", nav, picked(st))
 	}
 
+	// A folder is shown among the projects, where its settings are, and not the first project of the list.
+	folder := filepath.Join(t.TempDir(), "zebra")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	openAddProject(app, st, state.AddProjectFolder)
+	app.Type("id:add-project-path", folder)
+	app.Press("id:add-project-submit")
+	app.WaitForGone("id:add-project-submit", 20*time.Second)
+	if nav, name := st.ActiveNav.GetUntracked(), st.ProjectName(st.SelectedProjID.GetUntracked()); nav != state.NavProjects || name != "zebra" {
+		t.Fatalf("after the folder: %s with project %q", nav, name)
+	}
+
 	// The next clone goes where the last one went.
 	openAddProject(app, st, state.AddProjectClone)
 	if got := app.Find("id:add-project-clone-dir").Text; got != parent {

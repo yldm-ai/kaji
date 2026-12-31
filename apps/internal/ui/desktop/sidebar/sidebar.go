@@ -912,7 +912,7 @@ func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 	sh := app.Shell
 	showOwner := func() bool { return !app.Workbench() && app.MultiHost() }
 	showBranch := func() bool {
-		return sh.SidebarShowBranch.Get() && (!app.Workbench() || item().Branch == "" || item().Branch != title())
+		return sh.SidebarShowBranch.Get() && (!app.Workbench() || item().CurrentBranch() == "" || item().CurrentBranch() != title())
 	}
 	doing := core.NewMemo(cx, func() string { return rowActivityFromSummary(cx, summary(), kind()) })
 	// What a workspace waits for is long, and cut it could lose a digit of its count, so it has the line without the branch.
@@ -939,14 +939,9 @@ func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 						When: func() bool { return showBranch() && !waits.Get() },
 						Then: func(cx *core.Scope) core.Node {
 							return core.Text{
-								TestID: "ws-branch-" + item().ID,
-								ContentFunc: func() string {
-									if w := item(); w.Branch != "" {
-										return w.Branch
-									}
-									return string(item().Kind)
-								},
-								MaxLines: 1,
+								TestID:      "ws-branch-" + item().ID,
+								ContentFunc: func() string { return sidebar.BranchOrKind(cx, item()) },
+								MaxLines:    1,
 								// The branch gives way to the activity.
 								Style:     core.Style{FontSize: 11, FlexShrink: core.Shrink(1000)},
 								StyleFunc: theme.Colored(quiet),

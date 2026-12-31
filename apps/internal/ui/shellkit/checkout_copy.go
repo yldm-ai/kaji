@@ -13,13 +13,7 @@ import (
 
 // CheckoutCopyItems are the items of a workspace's menu that copy the name of its branch and the number of its change request, each while there is one (tracked). testID names an item by its action. closeThen closes the menu before an item runs.
 func CheckoutCopyItems(cx *core.Scope, app *state.AppState, ws func() protocol.Workspace, testID func(action string) string, closeThen func(func()) func()) core.Node {
-	branch := func() string {
-		w := ws()
-		if st := w.CheckoutStatus; st != nil && st.Branch != "" {
-			return st.Branch
-		}
-		return w.Branch
-	}
+	branch := func() string { return ws().CurrentBranch() }
 	// The name says which kind of change request it is, the number alone is what a message or a command line takes.
 	request := func() (name, number string) {
 		st := ws().CheckoutStatus

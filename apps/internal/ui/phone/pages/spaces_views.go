@@ -14,6 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone"
 	prefsui "github.com/yldm-ai/kaji/apps/internal/ui/phone/preferences"
 	"github.com/yldm-ai/kaji/apps/internal/ui/screens"
+	"github.com/yldm-ai/kaji/apps/internal/ui/sidebar"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -113,7 +114,7 @@ func settingsBoardWorkspace(cx *core.Scope, app *state.AppState, item func() pro
 		core.Show{When: func() bool { return item().Comment != "" }, Then: func(*core.Scope) core.Node {
 			return phone.Label(func() string { return item().Comment }, phone.TypeBody, colors.Muted, 2)
 		}},
-		phone.Label(func() string { return cmp.Or(item().Branch, string(item().Kind)) }, phone.TypeMono.Merge(core.Style{LineHeight: 18}), colors.Faint, 1),
+		phone.Label(func() string { return sidebar.BranchOrKind(cx, item()) }, phone.TypeMono.Merge(core.Style{LineHeight: 18}), colors.Faint, 1),
 	)}
 	if prev != "" {
 		kids = append(kids, phone.IconButton{TestID: "kanban-back-" + id, Icon: lucide.ChevronLeft, Label: func() string { return locales.BoardCardMoveLeft(cx) }, OnPress: func() { app.SetWorkspaceBoardStatus(id, prev) }})

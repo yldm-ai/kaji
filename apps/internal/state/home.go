@@ -720,6 +720,7 @@ type HomeState struct {
 
 	dispatches *core.Persisted[dispatchBook]
 	running    *core.Signal[map[string]bool]
+	waits      *core.Signal[map[string]string] // by the key of a dispatch, what the choice of a host for it waits for
 	// quick is the task whose answer the quick task panel shows; QuickShown is whether that panel is on screen.
 	quick          *core.Signal[QuickAnswer]
 	QuickShown     *core.Signal[bool]
@@ -794,6 +795,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		app:            s,
 		dispatches:     core.NewPersisted(cx, "kaji.home.dispatch", dispatchBook{}, core.PersistOptions{}),
 		running:        core.NewSignalFunc(cx, map[string]bool{}, nil),
+		waits:          core.NewSignalFunc(cx, map[string]string{}, nil),
 		quick:          core.NewSignal(cx, QuickAnswer{}),
 		QuickShown:     core.NewSignal(cx, false),
 		answered:       core.NewSignal(cx, false),

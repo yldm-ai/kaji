@@ -96,7 +96,7 @@ func detailsContent(cx *core.Scope, app *state.AppState, item func() protocol.Wo
 			}
 			return ""
 		}),
-		line("ws-card-branch", theme.Icon(lucide.GitBranch, 13, colors.Muted), func() string { return item().Branch }),
+		line("ws-card-branch", theme.Icon(lucide.GitBranch, 13, colors.Muted), func() string { return item().CurrentBranch() }),
 		line("ws-card-unmerged", theme.Icon(lucide.GitMerge, 13, colors.Muted), func() string { return sidebar.UnmergedText(cx, item()) }),
 		core.Show{When: func() bool { return said() != "" }, Then: func(*core.Scope) core.Node {
 			return core.View{

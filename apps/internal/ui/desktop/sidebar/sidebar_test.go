@@ -709,6 +709,27 @@ func TestDesktopCheckoutIdentity(t *testing.T) {
 	}
 }
 
+// A workspace is opened once and its checkout goes on to other branches, also from none at all: its row names the one that is there now.
+func TestRowNamesTheBranchThatIsCheckedOut(t *testing.T) {
+	spaces := []protocol.Workspace{
+		{ID: "switched", Title: "Switched", Cwd: "/repo", Kind: protocol.WorkspaceKindLocalCheckout, Branch: "main", CheckoutStatus: &protocol.CheckoutStatus{IsGitRepo: true, Branch: "feat/pay"}},
+		{ID: "made", Title: "Made a repository", Cwd: "/made", Kind: protocol.WorkspaceKindDirectory, CheckoutStatus: &protocol.CheckoutStatus{IsGitRepo: true, Branch: "trunk"}},
+		{ID: "rebase", Title: "In a rebase", Cwd: "/rebase", Kind: protocol.WorkspaceKindLocalCheckout, Branch: "develop", CheckoutStatus: &protocol.CheckoutStatus{IsGitRepo: true, Branch: "(detached)"}},
+		{ID: "plain", Title: "Plain", Cwd: "/plain", Kind: protocol.WorkspaceKindDirectory},
+	}
+	app, s, open := startManyWorkspaces(t, spaces, nil, false)
+	app.Post(func() {
+		s.Shell.SidebarShowBranch.Set(true)
+		open.Set(true)
+	})
+	app.Settle()
+	for id, want := range map[string]string{"switched": "feat/pay", "made": "trunk", "rebase": "develop", "plain": "Directory"} {
+		if got := app.Find("id:ws-branch-" + id).Text; got != want {
+			t.Errorf("the row of %s names %q, want %q", id, got, want)
+		}
+	}
+}
+
 // While the pointer rests on the list its conversations stay where they are, but they say what is true now, and one that is archived leaves instead of staying as a row that does nothing. The rows under a project do the same as the ones at the top.
 func TestConversationsHoldStillAndStayTrue(t *testing.T) {
 	t.Run("top", func(t *testing.T) { conversationsHoldStill(t, "sidebar-quick-") })

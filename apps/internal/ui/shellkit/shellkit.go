@@ -330,7 +330,7 @@ func NewSuggestionPicks(cx *core.Scope, app *state.AppState, onAdded func()) Sug
 		Add: func() {
 			paths := core.Untracked(cx, selectedPaths)
 			busy.Set(true)
-			sh.AddProjects(paths, func(failed map[string]string) {
+			sh.AddProjects(paths, func(_ []protocol.Project, failed map[string]string) {
 				busy.Set(false)
 				if len(failed) > 0 {
 					msgs := make([]string, 0, len(failed))
