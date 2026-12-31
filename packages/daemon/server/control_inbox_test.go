@@ -15,6 +15,11 @@ func TestControlInboxIsTheSameEverywhere(t *testing.T) {
 	b := newFilterBench(t, "[host.offline]")
 	since := time.Now().Add(-time.Minute)
 	b.state("asks", protocol.HookStateNeedsInput, &since)
+	b.c.mu.Lock()
+	asked := b.h.sessions["asks"]
+	asked.Requests = []protocol.ControlNeed{{RequestID: "q", SessionNeed: protocol.SessionNeed{Kind: protocol.NeedInput, Since: since}}}
+	b.h.sessions["asks"] = asked
+	b.c.mu.Unlock()
 	b.state("fails", protocol.HookStateFailed, nil)
 	b.state("stopped", protocol.HookStateWaitingInput, nil)
 	b.state("works", protocol.HookStateRunning, nil)
@@ -43,5 +48,25 @@ func TestControlInboxIsTheSameEverywhere(t *testing.T) {
 	b.c.mu.Unlock()
 	if digest = b.c.digest(t.Context()); len(digest.NeedsInput) != 0 || digest.Inbox.NeedsInput != 0 {
 		t.Errorf("offline: %d need input, inbox %+v", len(digest.NeedsInput), digest.Inbox)
+	}
+}
+
+func TestControlDigestOmitsNeedsInputWithoutSomethingToAnswer(t *testing.T) {
+	b := newFilterBench(t, "[host.offline]")
+	since := time.Now().Add(-time.Minute)
+	b.state("ghost", protocol.HookStateNeedsInput, &since)
+
+	if got := b.c.digest(t.Context()).NeedsInput; len(got) != 0 {
+		t.Fatalf("digest has stale needs-input session: %+v", got)
+	}
+
+	needSince := time.Now().Add(-time.Minute).UTC()
+	b.c.mu.Lock()
+	s := b.h.sessions["ghost"]
+	s.Progress = &protocol.SessionProgress{Needs: []protocol.SessionNeed{{Kind: protocol.NeedInput, Text: "reply", Since: needSince}}}
+	b.h.sessions["ghost"] = s
+	b.c.mu.Unlock()
+	if got := b.c.digest(t.Context()).NeedsInput; len(got) != 1 || len(got[0].Needs) != 1 || got[0].Needs[0].Text != "reply" {
+		t.Fatalf("digest lost a plain reply need: %+v", got)
 	}
 }

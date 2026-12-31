@@ -272,22 +272,29 @@ func TestControlCenterShowsHowLongSessionsWait(t *testing.T) {
 	old, fresh := time.Now().Add(-12*time.Minute), time.Now().Add(-2*time.Minute)
 	b.state("fresh", protocol.HookStateNeedsInput, &fresh)
 	b.state("old", protocol.HookStateNeedsInput, &old)
+	b.c.mu.Lock()
+	for _, id := range []string{"fresh", "old"} {
+		s := b.h.sessions[id]
+		s.Requests = []protocol.ControlNeed{{RequestID: "q-" + id, SessionNeed: protocol.SessionNeed{Kind: protocol.NeedInput, Since: *s.NeedsInputSince}}}
+		b.h.sessions[id] = s
+	}
+	b.c.mu.Unlock()
 	b.state("done", protocol.HookStateDone, nil)
-	// A host of an earlier version does not say since when; what the center heard first stays.
+	// A host of an earlier version does not say since when and has no answerable need.
 	b.host(protocol.HookEvent{ID: "x", Type: protocol.HookSessionState, Time: fresh.Add(time.Minute), Session: &protocol.HookSession{ID: "older-host"}, State: protocol.HookStateNeedsInput})
 	b.c.mu.Lock()
 	b.h.setSessions([]protocol.ControlSession{b.h.sessions["fresh"], b.h.sessions["old"], b.h.sessions["done"], {HookSession: protocol.HookSession{ID: "older-host"}, State: protocol.HookStateNeedsInput}})
 	b.c.mu.Unlock()
 
 	list := b.c.digest(t.Context()).NeedsInput
-	if len(list) != 3 || list[0].Session.ID != "old" || list[1].Session.ID != "fresh" || list[2].Session.ID != "older-host" {
+	if len(list) != 2 || list[0].Session.ID != "old" || list[1].Session.ID != "fresh" {
 		t.Fatalf("waiting = %+v", list)
 	}
-	if w := list[0]; !w.Stuck || w.AgeSeconds < 12*60 || w.AgeSeconds > 13*60 || list[1].Stuck || !list[2].Since.Equal(fresh.Add(time.Minute)) {
+	if w := list[0]; !w.Stuck || w.AgeSeconds < 12*60 || w.AgeSeconds > 13*60 || list[1].Stuck {
 		t.Errorf("waiting = %+v", list)
 	}
 	st := b.c.status(t.Context())
-	if len(st.NeedsInput) != 3 || !slices.ContainsFunc(st.Hosts[1].Sessions, func(s protocol.ControlSession) bool { return s.ID == "done" && s.State == protocol.HookStateDone }) {
+	if len(st.NeedsInput) != 2 || !slices.ContainsFunc(st.Hosts[1].Sessions, func(s protocol.ControlSession) bool { return s.ID == "done" && s.State == protocol.HookStateDone }) {
 		t.Errorf("status = %+v", st)
 	}
 }
@@ -316,6 +323,11 @@ func TestControlCenterLeavesOutADigestWithoutNews(t *testing.T) {
 	b.set("digest_unchanged", false)
 	since := time.Now()
 	b.state("a", protocol.HookStateNeedsInput, &since)
+	b.c.mu.Lock()
+	s := b.h.sessions["a"]
+	s.Requests = []protocol.ControlNeed{{RequestID: "q-a", SessionNeed: protocol.SessionNeed{Kind: protocol.NeedInput, Since: since}}}
+	b.h.sessions["a"] = s
+	b.c.mu.Unlock()
 	hour("a session waits", digest)
 	hour("it still waits", digest)
 }
