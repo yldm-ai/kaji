@@ -9,6 +9,12 @@ func (d *Daemon) handleProfilesRPC(client *wsClient, sm protocol.SessionMessage)
 	switch sm.Type {
 	case protocol.MsgProfileListReq:
 		list, err := d.profiles.ListProfiles()
+		if !client.permissions().has(protocol.PermDaemonManage) {
+			// The servers of a profile hold credentials as the shared ones do, and only who may save a profile has a use for them.
+			for i := range list {
+				list[i].McpServers = mcpServersWithoutValues(list[i].McpServers)
+			}
+		}
 		d.sendSessionReply(client, protocol.MsgProfileListResp, sm.RequestID, list, err)
 		return true
 

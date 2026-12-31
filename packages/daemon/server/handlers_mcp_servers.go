@@ -194,6 +194,17 @@ func withoutMcpValues(c protocol.McpServerConfig) protocol.McpServerConfig {
 	return c
 }
 
+func mcpServersWithoutValues(servers map[string]protocol.McpServerConfig) map[string]protocol.McpServerConfig {
+	if len(servers) == 0 {
+		return nil
+	}
+	out := make(map[string]protocol.McpServerConfig, len(servers))
+	for name, c := range servers {
+		out[name] = withoutMcpValues(c)
+	}
+	return out
+}
+
 func (d *Daemon) savedMcpServer(scope protocol.SecretScope, scopeID, name string) (protocol.SharedMcpServer, error) {
 	list, err := d.store.ListMcpServers(scope, scopeID)
 	if err != nil {
