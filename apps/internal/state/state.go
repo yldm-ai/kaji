@@ -3253,28 +3253,25 @@ func (s *AppState) SteerActiveSession(text string) {
 	}
 	waits := core.Untracked(s.Scope, func() bool { return s.SelectedSessionRunning() && !s.SelectedSessionSteers() })
 	draft, cl := s.Chat.SessionDraftKey(agID), s.Client()
-	go func() {
-		ag, err := sendOutboxEntry(cl, e, s.Outbox.sendLimit)
-		s.Scope.Post(func() {
-			switch {
-			case outboxRetryable(err):
-				s.Outbox.Enqueue(host, e)
-				return
-			case err != nil:
-				s.NotifyError(err.Error())
-				s.Chat.RestoreDraft(draft, "/steer "+text, nil)
-				return
-			}
-			if s.ActiveHostID.GetUntracked() == host {
-				s.upsertSession(ag)
-			}
-			if waits {
-				s.NotifyInfo(locales.ComposerSteerWaits(s.Scope))
-				return
-			}
-			s.NotifyInfo(locales.SessionSteered(s.Scope))
-		})
-	}()
+	go s.sendInSight(cl, host, e, func(ag protocol.SessionSnapshot, err error) {
+		switch {
+		case outboxRetryable(err):
+			s.Outbox.Enqueue(host, e)
+			return
+		case err != nil:
+			s.NotifyError(err.Error())
+			s.Chat.RestoreDraft(draft, "/steer "+text, nil)
+			return
+		}
+		if s.ActiveHostID.GetUntracked() == host {
+			s.upsertSession(ag)
+		}
+		if waits {
+			s.NotifyInfo(locales.ComposerSteerWaits(s.Scope))
+			return
+		}
+		s.NotifyInfo(locales.SessionSteered(s.Scope))
+	})
 }
 
 // Limits for requests that have git change a checkout. They are longer than the daemon's own, so its answer arrives.

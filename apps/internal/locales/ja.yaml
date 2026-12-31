@@ -6195,6 +6195,8 @@ outboxAttachmentCount:
   message: "{count} ファイル"
 outboxSendFailed:
   message: "送信待ちのメッセージを送信できませんでした: {error}"
+outboxAlreadySent:
+  message: メッセージはすでに送信されていました
 outboxTargetGone:
   message: 'このメッセージの宛先のチャットまたはワークスペースはもうありません。'
 shareTitle:

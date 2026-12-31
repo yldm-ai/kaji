@@ -6377,6 +6377,8 @@ outboxAttachmentCount:
   message: "{count, plural, one {# file} other {# files}}"
 outboxSendFailed:
   message: "A waiting message was not sent: {error}"
+outboxAlreadySent:
+  message: The message had already been sent
 outboxTargetGone:
   message: 'The chat or workspace this message was for is gone.'
 shareTitle:

@@ -6195,6 +6195,8 @@ outboxAttachmentCount:
   message: "{count} 个文件"
 outboxSendFailed:
   message: "一条等待中的消息未能发送：{error}"
+outboxAlreadySent:
+  message: 这条消息已经发送出去了
 outboxTargetGone:
   message: '这条消息要发往的对话或工作区已经不存在了。'
 shareTitle:
