@@ -957,6 +957,8 @@ schedulesRunNow:
   message: Run now
 schedulesDelete:
   message: Delete
+automationsDeleteDetail:
+  message: The history of its runs is deleted too.
 sessionsEmpty:
   message: No sessions yet
 sessionsImport:

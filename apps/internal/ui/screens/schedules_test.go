@@ -1,3 +1,5 @@
+//go:build !js
+
 package screens
 
 import (
@@ -87,4 +89,18 @@ func TestTheRunsOfAScheduleAreInItsCard(t *testing.T) {
 	r.WaitFor("id:schedule-card-s0 >> text:the disk is full", 5*time.Second)
 	r.Press("id:schedule-card-s1 >> text:Sessions")
 	r.WaitForGone("id:schedule-runs-s0", 5*time.Second)
+}
+
+func TestAScheduleIsDeletedAfterAsking(t *testing.T) {
+	r := fakehost.Start(t, func(*fakehost.Host) {}, func(cx *core.Scope, s *state.AppState) core.Node {
+		return scheduleCard(cx, s, func() protocol.Schedule { return protocol.Schedule{ID: "morning", Name: "Morning"} }, func(protocol.Schedule) {})
+	})
+	r.WaitUntil(5*time.Second, func() bool { return r.State.ConnStatus.GetUntracked() == "connected" })
+	r.Press("label:Delete")
+	r.WaitFor("id:schedule-delete-dialog", 3*time.Second)
+	if n := len(r.Host.Got(protocol.MsgScheduleDeleteReq)); n != 0 {
+		t.Fatalf("asked %d times to delete before the user said so", n)
+	}
+	r.Press("id:schedule-delete-confirm")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgScheduleDeleteReq)) == 1 })
 }

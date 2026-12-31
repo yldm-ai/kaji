@@ -17,6 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -179,8 +180,6 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		}()
 	}
 
-	// starting is the workflow whose run the host is asked for. A second press of its button is no wish for a second run.
-	starting := core.NewSignal(cx, "")
 	scroll, content, history := &core.Ref{}, &core.Ref{}, &core.Ref{}
 	// showRuns brings the runs into view, which a list of workflows pushes off the screen, so that the run just started is seen there with its gate.
 	showRuns := func() {
@@ -190,11 +189,36 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			}
 		})
 	}
-	runWorkflow := func(wfID string) {
+
+	// asking is the press whose answer is on its way, and last the one answered last: the second tap of a double tap neither starts another run nor answers a gate that is answered.
+	asking := core.NewSignal(cx, "")
+	var last struct {
+		key      string
+		answered time.Time
+	}
+	once := func(key string, call func(context.Context, *client.Client) error) {
 		cl := app.AskedClient()
-		if cl == nil || starting.GetUntracked() == wfID {
+		if cl == nil || asking.GetUntracked() == key || last.key == key && time.Since(last.answered) < time.Second {
 			return
 		}
+		asking.Set(key)
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			err := call(ctx, cl)
+			app.Scope.Post(func() {
+				if asking.GetUntracked() == key {
+					asking.Set("")
+				}
+				last.key, last.answered = key, time.Now()
+				if err != nil {
+					app.NotifyError(err.Error())
+				}
+			})
+		}()
+	}
+
+	runWorkflow := func(wfID string) {
 		// A workflow runs in its own folder, as its trigger does it, whatever workspace is selected. The steps of the builder work nowhere else.
 		cwd := ""
 		if i := slices.IndexFunc(app.Workflows.GetUntracked(), func(w protocol.WorkflowSpec) bool { return w.ID == wfID }); i >= 0 {
@@ -203,40 +227,29 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		if ws := app.SelectedWorkspace(); ws != nil && cwd == "" {
 			cwd = ws.Cwd
 		}
-		starting.Set(wfID)
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
+		once("run:"+wfID, func(ctx context.Context, cl *client.Client) error {
 			run, err := cl.RunWorkflow(ctx, wfID, cwd, nil)
+			if err != nil {
+				return err
+			}
 			app.Scope.Post(func() {
-				if starting.GetUntracked() == wfID {
-					starting.Set("")
-				}
-				if err != nil {
-					app.NotifyError(err.Error())
-					return
-				}
 				// The daemon's push events may already have delivered a newer state of the run (e.g. waiting at its gate); the reply only adds a run the list lacks.
 				if !slices.ContainsFunc(app.WorkflowRuns.GetUntracked(), func(r protocol.WorkflowRun) bool { return r.ID == run.ID }) {
 					app.UpsertWorkflowRun(run)
 				}
 				showRuns()
 			})
-		}()
+			return nil
+		})
 	}
 
-	resolveGate := func(runID, choice, note string) {
-		cl := app.AskedClient()
-		if cl == nil {
+	resolveGate := func(run protocol.WorkflowRun, choice, note string) {
+		if run.PendingGate == nil {
 			return
 		}
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			if err := cl.ResolveWorkflowGateWithNote(ctx, runID, choice, strings.TrimSpace(note), ""); err != nil {
-				app.Scope.Post(func() { app.NotifyError(err.Error()) })
-			}
-		}()
+		once("gate:"+run.ID+":"+run.PendingGate.StepID, func(ctx context.Context, cl *client.Client) error {
+			return cl.ResolveWorkflowGateWithNote(ctx, run.ID, choice, strings.TrimSpace(note), "")
+		})
 	}
 
 	compact := compactMemo(cx)
@@ -386,6 +399,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 													return core.Each(app.Workflows.Get, func(w protocol.WorkflowSpec) string { return w.ID },
 														func(cx *core.Scope, item func() protocol.WorkflowSpec, _ func() int) core.Node {
 															wf := item()
+															deleting := core.NewSignal(cx, false)
 															return motion.FormRow{
 																TitleFunc: func() string { return item().Name },
 																DetailFunc: func() string {
@@ -428,7 +442,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																			Icon:     lucide.Play,
 																			Variant:  ui.ButtonPrimary,
 																			Size:     ui.SizeSmall,
-																			Busy:     func() bool { return starting.Get() == wf.ID },
+																			Busy:     func() bool { return asking.Get() == "run:"+wf.ID },
 																			OnPress:  func() { runWorkflow(wf.ID) },
 																		},
 																		motion.IconButton{
@@ -446,22 +460,23 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																			Icon:      lucide.Trash,
 																			Size:      26,
 																			LabelFunc: func() string { return locales.ActionDelete(cx) },
-																			OnPress: func() {
-																				cl := app.AskedClient()
-																				if cl == nil {
-																					return
-																				}
-																				id := item().ID
-																				go func() {
-																					ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-																					defer cancel()
-																					if err := cl.DeleteWorkflow(ctx, id); err != nil {
-																						app.Scope.Post(func() { app.NotifyError(err.Error()) })
-																					}
-																					app.RefreshWorkflows()
-																				}()
-																			},
+																			OnPress:   func() { deleting.Set(true) },
 																		},
+																		automationDeleteDialog(cx, "workflow-delete", deleting, func() string { return item().Name }, func() {
+																			cl := app.AskedClient()
+																			if cl == nil {
+																				return
+																			}
+																			id := item().ID
+																			go func() {
+																				ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+																				defer cancel()
+																				if err := cl.DeleteWorkflow(ctx, id); err != nil {
+																					app.Scope.Post(func() { app.NotifyError(err.Error()) })
+																				}
+																				app.RefreshWorkflows()
+																			}()
+																		}),
 																	},
 																}},
 															}
@@ -500,7 +515,8 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																},
 																Children: []core.Node{
 																	core.View{
-																		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
+																		// On a phone the status and Cancel go below the name instead of past the edge.
+																		Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 																		Children: []core.Node{
 																			theme.Textf(func() string {
 																				r := item()
@@ -602,7 +618,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																										Text:    choice.Label,
 																										Variant: variant,
 																										Size:    ui.SizeSmall,
-																										OnPress: func() { resolveGate(item().ID, choice.ID, gateNote.GetUntracked()) },
+																										OnPress: func() { resolveGate(item(), choice.ID, gateNote.GetUntracked()) },
 																									}
 																								}),
 																							core.View{

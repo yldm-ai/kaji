@@ -227,6 +227,7 @@ func AcceptAutomations(t *testing.T) {
 	app.WaitForGone("id:sched-name", 5*time.Second)
 	keepsOne("Digest v2")
 	app.Press(digest + " >> label:Delete")
+	app.Press("id:schedule-delete-confirm")
 	app.WaitForGone(digest, 5*time.Second)
 
 	// ---- Heartbeat target: an existing session must be chosen ----
@@ -273,10 +274,19 @@ func AcceptAutomations(t *testing.T) {
 	app.Press(card + " >> text:Sessions")
 	app.WaitFor(card+" >> text:/^Completed$/", 5*time.Second)
 	app.Press(card + " >> label:Delete")
+	app.WaitFor("id:schedule-delete-dialog", 3*time.Second)
+	app.Press("text:Cancel")
+	app.WaitForGone("id:schedule-delete-dialog", 3*time.Second)
+	if len(acceptSchedules(t, cl)) != 2 {
+		t.Fatal("a schedule went without the user's word")
+	}
+	app.Press(card + " >> label:Delete")
+	app.Press("id:schedule-delete-confirm")
 	app.WaitForGone(card, 5*time.Second)
 	acceptWaitDaemon(t, "schedule deleted", func() bool { return len(acceptSchedules(t, cl)) == 1 })
 	app.WaitForGone("id:screen-schedules >> text:/^Completed$/", 3*time.Second)
 	app.Press("id:schedule-card-" + hb.ID + " >> label:Delete")
+	app.Press("id:schedule-delete-confirm")
 	app.WaitFor("text:No schedules yet", 5*time.Second)
 
 	// ---- Workflows ----
@@ -386,6 +396,11 @@ func AcceptAutomations(t *testing.T) {
 	// Delete removes a workflow.
 	n := len(acceptWorkflows(t, cl))
 	app.Press("id:screen-workflows >> label:Delete >> nth=0")
+	app.WaitFor("id:workflow-delete-dialog", 3*time.Second)
+	if len(acceptWorkflows(t, cl)) != n {
+		t.Fatal("a workflow went without the user's word")
+	}
+	app.Press("id:workflow-delete-confirm")
 	acceptWaitDaemon(t, "workflow deleted", func() bool { return len(acceptWorkflows(t, cl)) == n-1 })
 	app.Settle()
 	app.Screenshot("accept-automations-12-workflows-list")

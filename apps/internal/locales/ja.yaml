@@ -916,6 +916,8 @@ schedulesRunNow:
   message: 今すぐ実行
 schedulesDelete:
   message: 削除
+automationsDeleteDetail:
+  message: 実行履歴も削除されます。
 sessionsEmpty:
   message: セッションがありません
 sessionsImport:

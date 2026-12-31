@@ -1138,6 +1138,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Schedule, onEdit func(protocol.Schedule)) core.Node {
 	colors := ui.ColorsOf(cx)
 	compact := compactMemo(cx)
+	deleting := core.NewSignal(cx, false)
 	wrapped := func() core.Style {
 		if compact.Get() {
 			return core.Style{Wrap: core.Wrap}
@@ -1323,8 +1324,9 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 								Icon:      lucide.Trash,
 								Size:      28,
 								LabelFunc: func() string { return locales.SchedulesDelete(cx) },
-								OnPress:   func() { app.DeleteSchedule(item().ID) },
+								OnPress:   func() { deleting.Set(true) },
 							},
+							automationDeleteDialog(cx, "schedule-delete", deleting, func() string { return item().Name }, func() { app.DeleteSchedule(item().ID) }),
 						},
 					},
 				},
@@ -1356,6 +1358,22 @@ func scheduleHistory(cx *core.Scope, app *state.AppState, id string) core.Node {
 				}
 			}),
 	}}
+}
+
+// automationDeleteDialog asks before the schedule or workflow name goes together with what its runs left.
+func automationDeleteDialog(cx *core.Scope, id string, open *core.Signal[bool], name func() string, remove func()) core.Node {
+	return motion.AlertDialog{
+		TestID: id + "-dialog", Open: open.Get, OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
+		TitleFunc:       func() string { return locales.BotsDeleteTitle(cx, name()) },
+		DescriptionFunc: func() string { return locales.AutomationsDeleteDetail(cx) },
+		Actions: []ui.AlertAction{
+			{TextFunc: func() string { return locales.ActionCancel(cx) }, Role: core.AlertCancel, Variant: ui.ButtonGhost, OnPress: func() { open.Set(false) }},
+			{TestID: id + "-confirm", TextFunc: func() string { return locales.ActionDelete(cx) }, Role: core.AlertDestructive, OnPress: func() {
+				open.Set(false)
+				remove()
+			}},
+		},
+	}
 }
 
 // scheduleRunBadge labels a run's outcome: a silent run that finished without asking for the user is quiet, and one that alerted (through schedule_notify or a failed pre-run check) says so.
