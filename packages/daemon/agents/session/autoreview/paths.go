@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/secretfile"
 	"golang.org/x/text/cases"
 )
 
@@ -54,19 +55,6 @@ func isCredentialPathResolved(p, real string) bool {
 	return false
 }
 
-func hasFoldSuffix(s, suffix string) bool {
-	return len(s) >= len(suffix) && strings.EqualFold(s[len(s)-len(suffix):], suffix)
-}
-
-func isCredentialExt(s string) bool {
-	return hasFoldSuffix(s, ".pem") ||
-		hasFoldSuffix(s, ".p12") ||
-		hasFoldSuffix(s, ".pfx") ||
-		hasFoldSuffix(s, ".key") ||
-		hasFoldSuffix(s, ".keychain") ||
-		hasFoldSuffix(s, ".keychain-db")
-}
-
 // matchesCredentialPath checks the same credential, key and secret path rules as Cindy's
 // sensitive-credential-paths.ts in a single zero-allocation scan over slash-separated segments.
 func matchesCredentialPath(cand string) bool {
@@ -78,8 +66,8 @@ func matchesCredentialPath(cand string) bool {
 		s = filepath.ToSlash(cand)
 	}
 	s = folded(s)
-	// Rule 10: \.(?:pem|p12|pfx|key|keychain|keychain-db)$ (case-insensitive)
-	if isCredentialExt(s) {
+	// Rules 1, 3, 6, 9 and 10 are about the name of the file alone.
+	if secretfile.Named(s[strings.LastIndexByte(s, '/')+1:]) {
 		return true
 	}
 	// Rule 11: ^/proc/[^/]+/environ$ (exact case-sensitive)
@@ -117,18 +105,6 @@ func matchesCredentialPath(cand string) bool {
 					return true
 				}
 				if last {
-					// Rule 1: (?:^|/)\.env(?:\.[^/]+)?$
-					if strings.EqualFold(seg, ".env") || (len(seg) > 5 && strings.EqualFold(seg[:5], ".env.")) {
-						return true
-					}
-					// Rule 3: (?:^|/)\.(?:netrc|npmrc|pgpass|pypirc|git-credentials)$
-					if strings.EqualFold(seg, ".netrc") ||
-						strings.EqualFold(seg, ".npmrc") ||
-						strings.EqualFold(seg, ".pgpass") ||
-						strings.EqualFold(seg, ".pypirc") ||
-						strings.EqualFold(seg, ".git-credentials") {
-						return true
-					}
 					// Rule 7: (?:^|/)(?:\.claude|\.codex)/\.credentials\.json$
 					if strings.EqualFold(seg, ".credentials.json") && (strings.EqualFold(prev, ".claude") || strings.EqualFold(prev, ".codex")) {
 						return true
@@ -136,10 +112,6 @@ func matchesCredentialPath(cand string) bool {
 				}
 			case 'c', 'C':
 				if last {
-					// Rule 6: (?:^|/)credentials\.json$
-					if strings.EqualFold(seg, "credentials.json") {
-						return true
-					}
 					// Rule 4: /\.cargo/credentials(?:\.toml)?$
 					if prevHadSlash && strings.EqualFold(prev, ".cargo") && (strings.EqualFold(seg, "credentials") || strings.EqualFold(seg, "credentials.toml")) {
 						return true
@@ -147,22 +119,8 @@ func matchesCredentialPath(cand string) bool {
 				}
 			case 'a', 'A':
 				if last {
-					// Rule 6: (?:^|/)application_default_credentials\.json$
-					if strings.EqualFold(seg, "application_default_credentials.json") {
-						return true
-					}
 					// Rule 7: (?:^|/)(?:\.claude|\.codex)/auth\.json$
 					if strings.EqualFold(seg, "auth.json") && (strings.EqualFold(prev, ".claude") || strings.EqualFold(prev, ".codex")) {
-						return true
-					}
-				}
-			case 'i', 'I':
-				if last {
-					// Rule 9: (?:^|/)id_(?:rsa|ed25519|ecdsa|dsa)$
-					if strings.EqualFold(seg, "id_rsa") ||
-						strings.EqualFold(seg, "id_ed25519") ||
-						strings.EqualFold(seg, "id_ecdsa") ||
-						strings.EqualFold(seg, "id_dsa") {
 						return true
 					}
 				}

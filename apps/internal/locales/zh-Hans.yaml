@@ -4473,6 +4473,12 @@ shipAmendUnfinished:
   message: 有未完成的操作
 shipCommitFileToggle:
   message: "包含 {path}"
+shipSecretsTitle:
+  message: 这些文件像是机密文件
+shipSecretsLeaveOut:
+  message: 不包含
+shipSecretsInclude:
+  message: 一并提交
 gitRestack:
   message: 重整提交
 gitRestackSent:

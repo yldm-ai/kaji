@@ -4473,6 +4473,12 @@ shipAmendUnfinished:
   message: 未完了の操作があります
 shipCommitFileToggle:
   message: "{path} を含める"
+shipSecretsTitle:
+  message: 機密情報を含むファイルのようです
+shipSecretsLeaveOut:
+  message: 除外する
+shipSecretsInclude:
+  message: これらもコミット
 gitRestack:
   message: コミットを整理
 gitRestackSent:

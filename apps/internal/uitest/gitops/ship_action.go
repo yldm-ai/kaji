@@ -46,6 +46,8 @@ esac
 
 // ShipPrimaryAction covers the Ship primary action of the PR pane: on a feature branch with changes it commits, pushes and opens a PR in one press, showing its progress and then the PR in place; on the default branch it asks in a layer anchored on the button and runs only on Enter; ▾ → Commit… commits the chosen files and leaves the rest, and pushes them when the user chose that.
 func ShipPrimaryAction(t *testing.T) {
+	// A global ignore file may name .env.
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	created := fakeShipGitHubCLI(t)
 	app, d := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
@@ -290,5 +292,31 @@ func ShipPrimaryAction(t *testing.T) {
 	app.WaitFor("id:ship-commit-dialog >> text:Already on origin/feat/later", 5*time.Second)
 	if app.Enabled("id:ship-commit-amend") {
 		t.Fatal("a pushed commit can be amended")
+	}
+	app.Key("escape")
+	app.WaitForGone("id:ship-commit-dialog", 3*time.Second)
+	fixture.RunGitT(t, cwd, "checkout", "-q", "--", "later.txt")
+
+	// 7. One press commits every change, so it asks first about a new file that looks like a secret, and leaves it out unless told otherwise.
+	for name, body := range map[string]string{"greet.go": "package main\n\nfunc hello() string { return \"hi\" }\n", ".env": "API_TOKEN=example\n"} {
+		if err := os.WriteFile(filepath.Join(cwd, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	head := fixture.ShipGitOutput(t, cwd, "rev-parse", "HEAD")
+	fixture.ShowDocument(app, "diff")
+	fixture.ShowDocument(app, "git")
+	app.WaitFor("id:ship-primary >> text:Commit", 15*time.Second)
+	app.Press("id:ship-primary")
+	app.WaitFor("id:ship-secrets-dialog >> text:.env", 10*time.Second)
+	if got := fixture.ShipGitOutput(t, cwd, "rev-parse", "HEAD") + fixture.ShipGitOutput(t, cwd, "diff", "--cached", "--name-only"); got != head {
+		t.Fatalf("before the answer: %q", got)
+	}
+	app.Settle()
+	app.Screenshot("ship/after-secrets-dialog")
+	app.Key("enter")
+	app.WaitUntil(20*time.Second, func() bool { return fixture.ShipGitOutput(t, cwd, "rev-parse", "HEAD") != head })
+	if got := fixture.ShipGitOutput(t, cwd, "show", "--name-only", "--format=", "HEAD") + " " + fixture.ShipGitOutput(t, cwd, "status", "--porcelain"); got != "greet.go ?? .env" {
+		t.Fatalf("after leaving it out: %q", got)
 	}
 }

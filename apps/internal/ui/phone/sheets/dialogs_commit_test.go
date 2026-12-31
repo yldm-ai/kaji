@@ -21,7 +21,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// startCommit mounts the commit dialog in its form for idiom, on a host with two workspaces, each with a changed file. The host refuses every commit, knows the last one, which is pushed in b, writes a commit message once written has a value, and says in index which files are staged.
+// startCommit mounts the commit dialog in its form for idiom, on a host with three workspaces, each with changed files, of which notes.md in the workspace s looks like a secret. The host refuses every commit, knows the last one, which is pushed in b, writes a commit message once written has a value, and says in index which files are staged.
 func startCommit(t *testing.T, idiom core.Idiom) (app *nsgotest.App, st *state.AppState, writing chan struct{}, written chan string, index func() []string) {
 	t.Helper()
 	var mu sync.Mutex
@@ -68,8 +68,19 @@ func startCommit(t *testing.T, idiom core.Idiom) (app *nsgotest.App, st *state.A
 			case protocol.MsgCheckoutDiffReq:
 				answer(req, protocol.CheckoutDiffResponse{Files: []protocol.CheckoutDiffFile{{Path: "main.go", Additions: 1}, {Path: "notes.md", Additions: 1}}})
 			case protocol.MsgCheckoutStageReq, protocol.MsgCheckoutUnstageReq:
-				var in struct{ Paths []string }
+				var in protocol.CheckoutStageRequest
 				_ = json.Unmarshal(req.Data, &in)
+				if in.Cwd == "/s" && (len(in.Paths) == 0 || slices.Contains(in.Paths, "notes.md")) {
+					switch in.SecretFiles {
+					case protocol.SecretFilesRefuse:
+						why := protocol.CheckoutError{Code: protocol.CheckoutErrSecretFiles, Message: "notes.md looks like a secret", SecretFiles: []string{"notes.md"}}
+						data, _ := json.Marshal(why)
+						send(protocol.EnvelopeSession, protocol.SessionMessage{Type: protocol.MsgRPCError, RequestID: req.RequestID, Error: why.Message, Data: data})
+						continue
+					case protocol.SecretFilesLeaveOut:
+						in.Paths = []string{"main.go"}
+					}
+				}
 				if req.Type == protocol.MsgCheckoutStageReq && len(in.Paths) == 0 {
 					in.Paths = []string{"main.go", "notes.md"}
 				}
@@ -114,7 +125,7 @@ func startCommit(t *testing.T, idiom core.Idiom) (app *nsgotest.App, st *state.A
 		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{dialogs(idiom)(cx, st)}}
 	}, nsgotest.Size(1100, 860), nsgotest.Environment(core.Environment{Idiom: idiom, Locale: "en"}))
 	app.WaitUntil(10*time.Second, func() bool { return st.ConnStatus.GetUntracked() == "connected" })
-	st.Workspaces.Set([]protocol.Workspace{{ID: "a", Title: "A", Cwd: "/a"}, {ID: "b", Title: "B", Cwd: "/b"}})
+	st.Workspaces.Set([]protocol.Workspace{{ID: "a", Title: "A", Cwd: "/a"}, {ID: "b", Title: "B", Cwd: "/b"}, {ID: "s", Title: "S", Cwd: "/s"}})
 	st.SelectedWorkspaceID.Set("a")
 	app.Settle()
 	return app, st, writing, written, index
@@ -284,5 +295,100 @@ func TestCommitWindowAmends(t *testing.T) {
 	app.Settle()
 	if app.Exists(box) {
 		t.Error("the phone offers to amend")
+	}
+}
+
+// TestCommitAsksAboutSecrets commits every change with a file among them that looks like a secret. Nothing is staged before the answer, leaving it out is what Return does, and a message is written without it.
+func TestCommitAsksAboutSecrets(t *testing.T) {
+	for form, idiom := range map[string]core.Idiom{"desktop": core.IdiomDesktop, "phone": core.IdiomPhone} {
+		t.Run(form, func(t *testing.T) {
+			app, st, writing, written, index := startCommit(t, idiom)
+			st.SelectedWorkspaceID.Set("s")
+			app.Settle()
+			submit := func() {
+				t.Helper()
+				st.Ship.CommitOpen.Set(true)
+				app.WaitFor("id:ship-commit-file-notes.md", 5*time.Second)
+				app.Clear(commitMsg)
+				app.Type(commitMsg, "feat: all of it")
+				app.Press(commitSubmit)
+				app.WaitFor("id:ship-secrets-dialog >> text:notes.md", 5*time.Second)
+				app.WaitForGone(commitSubmit, 3*time.Second)
+			}
+			submit()
+			if got := index(); len(got) != 0 || st.Ship.Current().Phase != state.ShipIdle {
+				t.Fatalf("before the answer %q is staged, run %+v", got, st.Ship.Current())
+			}
+			app.Press("id:ship-secrets-cancel")
+			app.WaitForGone("id:ship-secrets-dialog", 3*time.Second)
+
+			submit()
+			app.Key("enter")
+			app.WaitUntil(5*time.Second, func() bool { return st.Ship.Current().Phase == state.ShipFailed })
+			if got := index(); !slices.Equal(got, []string{"main.go"}) {
+				t.Fatalf("Return commits %q", got)
+			}
+			app.WaitForGone("id:ship-secrets-dialog", 3*time.Second)
+
+			submit()
+			app.Press("id:ship-secrets-include")
+			app.WaitUntil(5*time.Second, func() bool { return len(index()) == 2 })
+			app.WaitUntil(5*time.Second, func() bool { return st.Ship.Current().Phase == state.ShipFailed })
+
+			st.Ship.CommitOpen.Set(true)
+			app.WaitFor("id:ship-commit-file-notes.md", 5*time.Second)
+			app.Press("id:ship-commit-generate")
+			app.WaitUntil(5*time.Second, func() bool { return len(writing) == 1 })
+			written <- "feat: only the code"
+			app.WaitFor(commitSubmit+" >> text:1 file", 5*time.Second)
+			if got := index(); !slices.Equal(got, []string{"main.go"}) {
+				t.Fatalf("the message is written from %q", got)
+			}
+
+			// Leaving out another file does not choose the secret by hand.
+			st.Ship.CommitOpen.Set(false)
+			app.WaitForGone(commitSubmit, 3*time.Second)
+			st.Ship.CommitOpen.Set(true)
+			app.WaitFor("id:ship-commit-file-main.go", 5*time.Second)
+			app.WaitUntil(5*time.Second, func() bool { return app.Exists(commitSubmit + " >> text:2 files") })
+			app.Press("id:ship-commit-file-main.go")
+			app.Clear(commitMsg)
+			app.Type(commitMsg, "feat: the notes")
+			app.Press(commitSubmit)
+			app.WaitFor("id:ship-secrets-dialog >> text:notes.md", 5*time.Second)
+			if got := index(); slices.Contains(got, "notes.md") {
+				t.Fatalf("before the answer %q is staged", got)
+			}
+			app.Press("id:ship-secrets-cancel")
+			app.WaitForGone("id:ship-secrets-dialog", 3*time.Second)
+
+			// The user can have the model read it, by ticking it again.
+			st.Ship.CommitOpen.Set(true)
+			app.WaitFor("id:ship-commit-file-notes.md", 5*time.Second)
+			app.Press("id:ship-commit-file-notes.md")
+			app.Press("id:ship-commit-file-notes.md")
+			app.Press("id:ship-commit-generate")
+			app.WaitUntil(5*time.Second, func() bool { return slices.Contains(index(), "notes.md") })
+			<-writing
+			written <- "feat: with the notes"
+			app.WaitUntil(5*time.Second, func() bool { return app.Find(commitMsg).Text == "feat: with the notes" })
+			if idiom != core.IdiomDesktop {
+				return
+			}
+
+			// The last commit is not amended with it before the answer either.
+			st.Ship.CommitOpen.Set(false)
+			app.WaitForGone(commitSubmit, 3*time.Second)
+			st.Ship.CommitOpen.Set(true)
+			app.WaitFor("id:ship-commit-amend", 5*time.Second)
+			app.Press("id:ship-commit-amend")
+			app.Press(commitSubmit)
+			app.WaitFor("id:ship-secrets-dialog >> text:notes.md", 5*time.Second)
+			app.Press("id:ship-secrets-include")
+			app.WaitUntil(5*time.Second, func() bool {
+				run := st.Ship.Current()
+				return run.Phase == state.ShipFailed && strings.HasPrefix(run.Err.Error(), "amend abc: ")
+			})
+		})
 	}
 }

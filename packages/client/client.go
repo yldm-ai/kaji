@@ -2169,6 +2169,11 @@ func (c *Client) StageFiles(ctx context.Context, cwd string, paths []string) err
 	return c.Call(ctx, protocol.MsgCheckoutStageReq, map[string]any{"cwd": cwd, "paths": paths}, nil)
 }
 
+// StageAsking stages paths, or every change of the checkout when there are none, and does with untracked files among them that look like secrets what how says. A daemon without ServerFeatures.SecretFiles stages them.
+func (c *Client) StageAsking(ctx context.Context, cwd string, paths []string, how protocol.SecretFiles) error {
+	return c.Call(ctx, protocol.MsgCheckoutStageReq, protocol.CheckoutStageRequest{Cwd: cwd, Paths: paths, SecretFiles: how}, nil)
+}
+
 func (c *Client) UnstageFiles(ctx context.Context, cwd string, paths []string) error {
 	return c.Call(ctx, protocol.MsgCheckoutUnstageReq, map[string]any{"cwd": cwd, "paths": paths}, nil)
 }

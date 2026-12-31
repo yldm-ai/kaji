@@ -400,12 +400,15 @@ func newCheckoutDiscardCmd(cwd *string) *cobra.Command {
 
 func newCheckoutCommitCmd(cwd *string) *cobra.Command {
 	var message string
-	var all, generate, amend bool
+	var all, generate, amend, withSecrets, withoutSecrets bool
 	cmd := &cobra.Command{
 		Use:   "commit",
 		Short: "Commit the staged changes",
-		Long:  "Commit the staged changes. --amend writes the last commit anew with them instead, and only its message when nothing is staged. That is refused for a commit that the upstream branch, another branch of a remote or the base branch has already, and while a merge, rebase or cherry-pick is unfinished.",
+		Long:  "Commit the staged changes, or every change with --all. --all is refused while untracked files look like secrets, such as .env or a private key, until --include-secrets or --exclude-secrets says what happens to them. --amend writes the last commit anew with the changes instead, and only its message when nothing is staged. That is refused for a commit that the upstream branch, another branch of a remote or the base branch has already, and while a merge, rebase or cherry-pick is unfinished.",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if (withSecrets || withoutSecrets) && !all {
+				return errors.New("--include-secrets and --exclude-secrets are about the files that --all stages")
+			}
 			if amend {
 				if generate {
 					return errors.New("--generate describes only the staged changes, not the whole commit: with --amend pass --message, or neither to keep the message")
@@ -414,7 +417,12 @@ func newCheckoutCommitCmd(cwd *string) *cobra.Command {
 					return errors.New("the message is empty: leave out --message to keep the one the commit has")
 				}
 				return withCheckoutClient(cwd, 5*time.Minute, func(ctx context.Context, cl *client.Client) error {
-					return amendCommit(ctx, cl, *cwd, message, all)
+					return amendCommit(ctx, cl, *cwd, message, func() error {
+						if !all {
+							return nil
+						}
+						return stageAll(ctx, cl, *cwd, withSecrets, withoutSecrets)
+					})
 				})
 			}
 			if generate == (strings.TrimSpace(message) != "") {
@@ -422,7 +430,7 @@ func newCheckoutCommitCmd(cwd *string) *cobra.Command {
 			}
 			return withCheckoutClient(cwd, 5*time.Minute, func(ctx context.Context, cl *client.Client) error {
 				if all {
-					if err := cl.StageFiles(ctx, *cwd, nil); err != nil {
+					if err := stageAll(ctx, cl, *cwd, withSecrets, withoutSecrets); err != nil {
 						return err
 					}
 				}
@@ -454,11 +462,14 @@ func newCheckoutCommitCmd(cwd *string) *cobra.Command {
 	cmd.Flags().BoolVar(&generate, "generate", false, "Write the message from the staged changes with the metadata generation model")
 	cmd.Flags().BoolVarP(&all, "all", "a", false, "Stage every change first, untracked files too")
 	cmd.Flags().BoolVar(&amend, "amend", false, "Write the last commit anew with the staged changes, keeping its message without --message")
+	cmd.Flags().BoolVar(&withSecrets, "include-secrets", false, "With --all, commit untracked files that look like secrets too")
+	cmd.Flags().BoolVar(&withoutSecrets, "exclude-secrets", false, "With --all, leave out untracked files that look like secrets")
+	cmd.MarkFlagsMutuallyExclusive("include-secrets", "exclude-secrets")
 	return cmd
 }
 
-// amendCommit writes the last commit anew with the staged changes, or with every change. What refuses it is asked first, so that nothing is staged then.
-func amendCommit(ctx context.Context, cl *client.Client, cwd, message string, all bool) error {
+// amendCommit writes the last commit anew with what is staged after stage. What refuses it is asked first, so that nothing is staged then.
+func amendCommit(ctx context.Context, cl *client.Client, cwd, message string, stage func() error) error {
 	if !cl.ServerInfo().Features.AmendCommit {
 		return errors.New("this daemon is too old to amend a commit; update it first")
 	}
@@ -469,10 +480,8 @@ func amendCommit(ctx context.Context, cl *client.Client, cwd, message string, al
 	if last.Refused != nil {
 		return last.Refused
 	}
-	if all {
-		if err := cl.StageFiles(ctx, cwd, nil); err != nil {
-			return err
-		}
+	if err := stage(); err != nil {
+		return err
 	}
 	if message == "" {
 		st, err := cl.CheckoutStatus(ctx, cwd, "")
@@ -498,6 +507,26 @@ func printCommitted(ctx context.Context, cl *client.Client, cwd, done string) {
 		return
 	}
 	cmdutil.PrintOutputIDs(commits[0], []string{commits[0].Hash}, func() { fmt.Printf("%s %s %s\n", done, commits[0].ShortHash, commits[0].Subject) })
+}
+
+// stageAll stages every change for a commit. Files that look like secrets stop it until include or exclude says what happens to them.
+func stageAll(ctx context.Context, cl *client.Client, cwd string, include, exclude bool) error {
+	how := protocol.SecretFilesRefuse
+	switch {
+	case include:
+		how = protocol.SecretFilesInclude
+	case exclude:
+		if !cl.ServerInfo().Features.SecretFiles {
+			return errors.New("this daemon is too old to leave out files that look like secrets; stage the files you want with `kaji checkout stage` instead")
+		}
+		how = protocol.SecretFilesLeaveOut
+	}
+	err := cl.StageAsking(ctx, cwd, nil, how)
+	var ce *protocol.CheckoutError
+	if errors.As(err, &ce) && ce.Code == protocol.CheckoutErrSecretFiles {
+		return fmt.Errorf("nothing committed, because these untracked files look like secrets: %s\npass --exclude-secrets to leave them out, or --include-secrets to commit them too", strings.Join(ce.SecretFiles, ", "))
+	}
+	return err
 }
 
 func newCheckoutPushCmd(cwd *string) *cobra.Command {

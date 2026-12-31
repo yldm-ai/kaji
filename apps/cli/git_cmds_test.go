@@ -1054,6 +1054,41 @@ func TestCheckoutCommitAmend(t *testing.T) {
 	c.refused("already. Make a new commit instead", at("--amend", "-m", "x")...)
 }
 
+// TestCheckoutCommitAsksAboutSecrets refuses to commit every change while an untracked file looks like a secret, and names both ways to go on.
+func TestCheckoutCommitAsksAboutSecrets(t *testing.T) {
+	// A global ignore file may name .env.
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	c := startGitCLI(t)
+	repo, _ := newGitRepo(t)
+	at := func(args ...string) []string {
+		return append([]string{"checkout", "--cwd", repo, "commit", "-m", "Add a note"}, args...)
+	}
+	head := testGit(t, repo, "rev-parse", "HEAD")
+	writeRepoFile(t, repo, "note.txt", "one\n")
+	writeRepoFile(t, repo, ".env", "TOKEN=abc\n")
+	c.refused("look like secrets: .env\npass --exclude-secrets to leave them out, or --include-secrets to commit them too", at("--all")...)
+	c.refused("are about the files that --all stages", at("--include-secrets")...)
+	if got := testGit(t, repo, "rev-parse", "HEAD") + testGit(t, repo, "diff", "--cached", "--name-only"); got != head {
+		t.Fatalf("refused, but %q", got)
+	}
+	runCLICapture(t, c.addr, at("--all", "--exclude-secrets")...)
+	if got := testGit(t, repo, "show", "--name-only", "--format=", "HEAD") + " " + testGit(t, repo, "status", "--porcelain"); got != "note.txt ?? .env" {
+		t.Fatalf("leaving it out: %q", got)
+	}
+	runCLICapture(t, c.addr, at("--all", "--include-secrets")...)
+	if got := testGit(t, repo, "show", "--name-only", "--format=", "HEAD"); got != ".env" {
+		t.Fatalf("including it: %q", got)
+	}
+	testGit(t, repo, "switch", "-q", "-c", "feature")
+	writeRepoFile(t, repo, "more.txt", "one\n")
+	runCLICapture(t, c.addr, at("--all")...)
+	writeRepoFile(t, repo, "server.p12", "key\n")
+	c.refused("look like secrets: server.p12", at("--amend", "--all")...)
+	if got := testGit(t, repo, "status", "--porcelain"); got != "?? server.p12" {
+		t.Fatalf("refused, but %q", got)
+	}
+}
+
 // The directories of this computer mean nothing to a daemon on another one, so a relative path is refused before anything is sent.
 func TestRelativePathForARemoteDaemon(t *testing.T) {
 	for _, args := range [][]string{

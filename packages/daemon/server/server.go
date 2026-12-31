@@ -1790,6 +1790,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			CheckoutOperation:        true,
 			TranslateReplies:         true,
 			SuggestReplies:           true,
+			SecretFiles:              true,
 			SwarmStatus:              true,
 			SwarmEnd:                 true,
 			SwarmMessages:            true,
@@ -2864,12 +2865,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgCheckoutSwitchResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgCheckoutStageReq:
-		var req struct {
-			Cwd   string   `json:"cwd"`
-			Paths []string `json:"paths"`
-		}
+		var req protocol.CheckoutStageRequest
 		_ = unmarshalWireJSON(sm.Data, &req)
-		err := d.git.Stage(ctx, req.Cwd, req.Paths)
+		err := d.git.StageAsking(ctx, req.Cwd, req.Paths, req.SecretFiles)
 		d.checkoutChanged(req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutStageResp, sm.RequestID, rawJSONOKTrue, err)
 
