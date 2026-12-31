@@ -593,3 +593,30 @@ func TestAStoppedBotWakesNobodyWithItsTool(t *testing.T) {
 	}
 	receive(t, f.settled, "end of the turn")
 }
+
+// What a bot said before its turn failed is shown as that: the group hears of the failure, and no other bot takes it for an answer.
+func TestGroupTurnThatFailsHalfwayIsNoAnswer(t *testing.T) {
+	f := newGroupFixture(t, func(_ context.Context, prompt string) string {
+		if strings.Contains(prompt, "first-question") {
+			return "I look at it and then @bob can deploy"
+		}
+		return "deployed"
+	})
+	g, _ := f.group(t, "Ann", "Bob")
+	f.svc.unsubSessions()
+	f.send(t, g.ID, "@ann first-question")
+	end := receive(t, f.settled, "turn end")
+	end.Failed, end.Session.LastError = true, "the connection broke"
+	f.svc.handleGroupTurnSettled(end)
+	if m := receive(t, f.messages, "what it said"); !strings.HasPrefix(m.Content, "I look at it") {
+		t.Fatalf("the group got %+v", m)
+	}
+	if m := receive(t, f.messages, "the failure"); !m.IsError || !strings.Contains(m.Content, "(@ann)") || !strings.HasSuffix(m.Content, "the connection broke") {
+		t.Fatalf("the group got %+v", m)
+	}
+	f.svc.groupMu.Lock()
+	defer f.svc.groupMu.Unlock()
+	if len(f.svc.groupTurns) != 0 {
+		t.Fatalf("another bot was woken: %v", f.svc.groupTurns)
+	}
+}

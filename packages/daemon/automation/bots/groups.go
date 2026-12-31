@@ -1559,11 +1559,7 @@ func (s *Service) finalizeGroupTurn(ev session.TurnSettled, tr groupTurnTracker,
 
 	if replyText == "" {
 		if ev.Failed {
-			errDetail := strings.TrimSpace(ev.Session.LastError)
-			if errDetail == "" {
-				errDetail = "turn failed without output"
-			}
-			s.appendGroupSystemNotice(g.ID, fmt.Sprintf("%s (@%s) failed to reply: %s", mb.Name, mb.Handle, errDetail), true)
+			s.appendGroupSystemNotice(g.ID, fmt.Sprintf("%s (@%s) failed to reply: %s", mb.Name, mb.Handle, cmp.Or(strings.TrimSpace(ev.Session.LastError), "turn failed without output")), true)
 			return
 		}
 		s.noteSilentGroupTurn(ev, tr, mb)
@@ -1611,6 +1607,12 @@ func (s *Service) finalizeGroupTurn(ev session.TurnSettled, tr groupTurnTracker,
 
 	// Check again if the user stopped the group while we were persisting.
 	if s.currentGroupRunGen(tr.groupID) != tr.runGen {
+		return
+	}
+
+	if ev.Failed {
+		// What it said until then is no answer that another bot could go on with.
+		s.appendGroupSystemNotice(g.ID, fmt.Sprintf("%s (@%s) failed before the reply was complete: %s", mb.Name, mb.Handle, cmp.Or(strings.TrimSpace(ev.Session.LastError), "the turn failed")), true)
 		return
 	}
 
