@@ -517,6 +517,18 @@ func (d *Daemon) handleBotsRPC(ctx context.Context, client *wsClient, sm protoco
 		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
 			out, err = d.bots.UpsertConnector(req)
 		}
+	case protocol.MsgBotAppScanStartReq:
+		respType = protocol.MsgBotAppScanStartResp
+		var req protocol.BotConnector
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.StartConnectorScan(ctx, req)
+		}
+	case protocol.MsgBotAppScanFinishReq:
+		respType = protocol.MsgBotAppScanFinishResp
+		var req protocol.BotConnectorScanFinishRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.FinishConnectorScan(ctx, req)
+		}
 	case protocol.MsgBotConnectorRotateKeyReq:
 		respType = protocol.MsgBotConnectorRotateKeyResp
 		var req struct {

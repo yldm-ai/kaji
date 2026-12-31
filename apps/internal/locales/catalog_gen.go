@@ -791,6 +791,7 @@ var Parameters = map[string][]string{
 	"BotsConnectorRefused":              {"name"},
 	"BotsChatTokenRefused":              {"service"},
 	"BotsChatAppRefused":                {"service"},
+	"BotsScanHint":                      {"minutes"},
 	"BotsPluginHint":                    {"name"},
 	"BotsPluginGone":                    {"name"},
 	"BotsPluginOff":                     {"name"},
@@ -1692,6 +1693,7 @@ type Translation struct {
 	BotsConnectorRefused              func(name string) string
 	BotsChatTokenRefused              func(service string) string
 	BotsChatAppRefused                func(service string) string
+	BotsScanHint                      func(minutes string) string
 	BotsPluginHint                    func(name string) string
 	BotsPluginGone                    func(name string) string
 	BotsPluginOff                     func(name string) string
@@ -4983,7 +4985,18 @@ const (
 	textBotsDiscordToken
 	textBotsChatTarget
 	textBotsConnectorAllow
+	textBotsChatNoBot
+	textBotsChatNoBotFix
 	textBotsFeishuNeeds
+	textBotsScan
+	textBotsScanOpen
+	textBotsScanDenied
+	textBotsScanExpired
+	textBotsScanLark
+	textBotsScanByHand
+	textBotsLarkConsole
+	textBotsLarkSwitchOn
+	textBotsLarkApproval
 	textBotsDingtalkNeeds
 	textBotsPluginPick
 	textBotsPluginNone
@@ -9910,7 +9923,18 @@ var keyOfText = [numTexts]string{
 	"botsDiscordToken",
 	"botsChatTarget",
 	"botsConnectorAllow",
+	"botsChatNoBot",
+	"botsChatNoBotFix",
 	"botsFeishuNeeds",
+	"botsScan",
+	"botsScanOpen",
+	"botsScanDenied",
+	"botsScanExpired",
+	"botsScanLark",
+	"botsScanByHand",
+	"botsLarkConsole",
+	"botsLarkSwitchOn",
+	"botsLarkApproval",
 	"botsDingtalkNeeds",
 	"botsPluginPick",
 	"botsPluginNone",
@@ -14835,7 +14859,18 @@ Token from @BotFather
 Bot token from the Discord Developer Portal
 Chat ID, to answer in one chat only
 Allow
+This app has no bot yet. Switch it on and publish a version.
+Switch on the bot
 In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection. For files it also needs im:message:readonly and im:resource.
+Connect with a QR code
+Open the page
+The app was declined in Feishu.
+The QR code has expired. Get a new one.
+Used a Lark account? The app exists there already: copy its App ID and secret from the developer console.
+Enter them by hand
+Open the developer console
+Switch on the bot and its permissions
+If your organization approves apps, the bot appears after the approval.
 In its developer console the app needs a robot in Stream mode, and a published version.
 Choose a plugin
 No installed plugin connects a chat service.
@@ -19760,7 +19795,18 @@ Markdown メモ...
 Discord Developer Portal の Bot トークン
 チャット ID（1 つのチャットだけで答える場合）
 許可
+このアプリにはまだボットがありません。有効にしてバージョンを公開してください。
+ボットを有効にする
 開発者コンソールでアプリに必要なもの：ボット、公開済みのバージョン、権限 im:message.p2p_msg:readonly・im:message.group_at_msg:readonly・im:message:send_as_bot、長時間接続で受け取るイベント im.message.receive_v1。ファイルには im:message:readonly と im:resource も必要です。
+QR コードで接続
+ページを開く
+Feishu でアプリが拒否されました。
+QR コードの有効期限が切れました。もう一度取得してください。
+Lark のアカウントを使いましたか？アプリはすでに作成されています。開発者コンソールから App ID とシークレットをコピーしてください。
+手動で入力
+開発者コンソールを開く
+ボットと必要な権限を有効にする
+組織でアプリの承認が必要な場合、ボットは承認後に表示されます。
 開発者コンソールでアプリに必要なもの：Stream モードのロボットと公開済みのバージョン。
 プラグインを選択
 チャットサービスに接続するプラグインはインストールされていません。
@@ -24685,7 +24731,18 @@ Markdown 笔记内容...
 Discord Developer Portal 中的机器人令牌
 聊天 ID（只在一个聊天中回答时填写）
 允许
+这个应用还没有机器人。请启用机器人并发布版本。
+启用机器人
 在开发者后台，应用需要：启用机器人，发布版本，开通权限 im:message.p2p_msg:readonly、im:message.group_at_msg:readonly、im:message:send_as_bot，并用长连接订阅事件 im.message.receive_v1。收发文件还需要 im:message:readonly 和 im:resource。
+扫码连接
+打开页面
+飞书中拒绝了创建应用。
+二维码已过期，请重新获取。
+用的是 Lark 账号？应用已经建好了：请从开发者后台复制它的 App ID 和密钥。
+手动填写
+打开开发者后台
+启用机器人和所需权限
+如果贵组织需要审批应用，机器人会在审批通过后出现。
 在开发者后台，应用需要：Stream 模式的机器人，并发布版本。
 选择插件
 没有已安装的插件连接聊天服务。
@@ -27290,6 +27347,7 @@ func init() {
 		i18n.MessageSpec{Key: "botsConnectorRefused", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatTokenRefused", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatAppRefused", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsScanHint", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsPluginHint", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsPluginGone", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsPluginOff", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -29449,6 +29507,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BotsChatAppRefused != nil {
 		s.BotsChatAppRefused = t.BotsChatAppRefused
+	}
+	if t.BotsScanHint != nil {
+		s.BotsScanHint = t.BotsScanHint
 	}
 	if t.BotsPluginHint != nil {
 		s.BotsPluginHint = t.BotsPluginHint
@@ -83961,12 +84022,134 @@ func (msgs Messages) BotsChatAppRefused(service string) string {
 	}
 }
 
+// BotsChatNoBot says "This app has no bot yet. Switch it on and publish a version."
+// in the language the app shows under cx.
+func BotsChatNoBot(cx *core.Scope) string { return textFor(cx, textBotsChatNoBot) }
+
+// BotsChatNoBot is the package's BotsChatNoBot in the language of msgs.
+func (msgs Messages) BotsChatNoBot() string { return msgs.text(textBotsChatNoBot) }
+
+// BotsChatNoBotFix says "Switch on the bot"
+// in the language the app shows under cx.
+func BotsChatNoBotFix(cx *core.Scope) string { return textFor(cx, textBotsChatNoBotFix) }
+
+// BotsChatNoBotFix is the package's BotsChatNoBotFix in the language of msgs.
+func (msgs Messages) BotsChatNoBotFix() string { return msgs.text(textBotsChatNoBotFix) }
+
 // BotsFeishuNeeds says "In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection. For files it also needs im:message:readonly and im:resource."
 // in the language the app shows under cx.
 func BotsFeishuNeeds(cx *core.Scope) string { return textFor(cx, textBotsFeishuNeeds) }
 
 // BotsFeishuNeeds is the package's BotsFeishuNeeds in the language of msgs.
 func (msgs Messages) BotsFeishuNeeds() string { return msgs.text(textBotsFeishuNeeds) }
+
+// BotsScan says "Connect with a QR code"
+// in the language the app shows under cx.
+func BotsScan(cx *core.Scope) string { return textFor(cx, textBotsScan) }
+
+// BotsScan is the package's BotsScan in the language of msgs.
+func (msgs Messages) BotsScan() string { return msgs.text(textBotsScan) }
+
+// BotsScanHint says "Scan it with Feishu and confirm there. The code works for {minutes} minutes."
+// in the language the app shows under cx.
+func BotsScanHint(cx *core.Scope, minutes string) string { return For(cx).BotsScanHint(minutes) }
+
+// BotsScanHint is the package's BotsScanHint in the language of msgs.
+func (msgs Messages) BotsScanHint(minutes string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsScanHint(minutes))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsScanHint", minutes); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsScanHint; f != nil {
+					return f(minutes)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsScanHint", minutes); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsScanHint; f != nil {
+					return f(minutes)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Scan it with Feishu and confirm there. The code works for " + msgs.arg(minutes) + " minutes."
+		case "ja":
+			return "Feishu で読み取り、そこで確認してください。コードは " + minutes + " 分間有効です。"
+		case "zh-Hans":
+			return "用飞书扫码，并在那里确认。二维码 " + minutes + " 分钟内有效。"
+		}
+	}
+}
+
+// BotsScanOpen says "Open the page"
+// in the language the app shows under cx.
+func BotsScanOpen(cx *core.Scope) string { return textFor(cx, textBotsScanOpen) }
+
+// BotsScanOpen is the package's BotsScanOpen in the language of msgs.
+func (msgs Messages) BotsScanOpen() string { return msgs.text(textBotsScanOpen) }
+
+// BotsScanDenied says "The app was declined in Feishu."
+// in the language the app shows under cx.
+func BotsScanDenied(cx *core.Scope) string { return textFor(cx, textBotsScanDenied) }
+
+// BotsScanDenied is the package's BotsScanDenied in the language of msgs.
+func (msgs Messages) BotsScanDenied() string { return msgs.text(textBotsScanDenied) }
+
+// BotsScanExpired says "The QR code has expired. Get a new one."
+// in the language the app shows under cx.
+func BotsScanExpired(cx *core.Scope) string { return textFor(cx, textBotsScanExpired) }
+
+// BotsScanExpired is the package's BotsScanExpired in the language of msgs.
+func (msgs Messages) BotsScanExpired() string { return msgs.text(textBotsScanExpired) }
+
+// BotsScanLark says "Used a Lark account? The app exists there already: copy its App ID and secret from the developer console."
+// in the language the app shows under cx.
+func BotsScanLark(cx *core.Scope) string { return textFor(cx, textBotsScanLark) }
+
+// BotsScanLark is the package's BotsScanLark in the language of msgs.
+func (msgs Messages) BotsScanLark() string { return msgs.text(textBotsScanLark) }
+
+// BotsScanByHand says "Enter them by hand"
+// in the language the app shows under cx.
+func BotsScanByHand(cx *core.Scope) string { return textFor(cx, textBotsScanByHand) }
+
+// BotsScanByHand is the package's BotsScanByHand in the language of msgs.
+func (msgs Messages) BotsScanByHand() string { return msgs.text(textBotsScanByHand) }
+
+// BotsLarkConsole says "Open the developer console"
+// in the language the app shows under cx.
+func BotsLarkConsole(cx *core.Scope) string { return textFor(cx, textBotsLarkConsole) }
+
+// BotsLarkConsole is the package's BotsLarkConsole in the language of msgs.
+func (msgs Messages) BotsLarkConsole() string { return msgs.text(textBotsLarkConsole) }
+
+// BotsLarkSwitchOn says "Switch on the bot and its permissions"
+// in the language the app shows under cx.
+func BotsLarkSwitchOn(cx *core.Scope) string { return textFor(cx, textBotsLarkSwitchOn) }
+
+// BotsLarkSwitchOn is the package's BotsLarkSwitchOn in the language of msgs.
+func (msgs Messages) BotsLarkSwitchOn() string { return msgs.text(textBotsLarkSwitchOn) }
+
+// BotsLarkApproval says "If your organization approves apps, the bot appears after the approval."
+// in the language the app shows under cx.
+func BotsLarkApproval(cx *core.Scope) string { return textFor(cx, textBotsLarkApproval) }
+
+// BotsLarkApproval is the package's BotsLarkApproval in the language of msgs.
+func (msgs Messages) BotsLarkApproval() string { return msgs.text(textBotsLarkApproval) }
 
 // BotsDingtalkNeeds says "In its developer console the app needs a robot in Stream mode, and a published version."
 // in the language the app shows under cx.

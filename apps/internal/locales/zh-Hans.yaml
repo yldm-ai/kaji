@@ -7260,8 +7260,32 @@ botsChatTokenRefused:
   message: "{service} 拒绝了此令牌。"
 botsChatAppRefused:
   message: "{service} 拒绝了 App ID 或密钥。"
+botsChatNoBot:
+  message: "这个应用还没有机器人。请启用机器人并发布版本。"
+botsChatNoBotFix:
+  message: "启用机器人"
 botsFeishuNeeds:
   message: "在开发者后台，应用需要：启用机器人，发布版本，开通权限 im:message.p2p_msg:readonly、im:message.group_at_msg:readonly、im:message:send_as_bot，并用长连接订阅事件 im.message.receive_v1。收发文件还需要 im:message:readonly 和 im:resource。"
+botsScan:
+  message: "扫码连接"
+botsScanHint:
+  message: "用飞书扫码，并在那里确认。二维码 {minutes} 分钟内有效。"
+botsScanOpen:
+  message: "打开页面"
+botsScanDenied:
+  message: "飞书中拒绝了创建应用。"
+botsScanExpired:
+  message: "二维码已过期，请重新获取。"
+botsScanLark:
+  message: "用的是 Lark 账号？应用已经建好了：请从开发者后台复制它的 App ID 和密钥。"
+botsScanByHand:
+  message: "手动填写"
+botsLarkConsole:
+  message: "打开开发者后台"
+botsLarkSwitchOn:
+  message: "启用机器人和所需权限"
+botsLarkApproval:
+  message: "如果贵组织需要审批应用，机器人会在审批通过后出现。"
 botsDingtalkNeeds:
   message: "在开发者后台，应用需要：Stream 模式的机器人，并发布版本。"
 botsPluginPick:

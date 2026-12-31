@@ -22,10 +22,13 @@ import (
 	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
 	larkevent "github.com/larksuite/oapi-sdk-go/v3/event"
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
+	"github.com/larksuite/oapi-sdk-go/v3/scene/registration"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
 	"github.com/tidwall/gjson"
 	"github.com/yuin/goldmark/ast"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 var chatappJSONOpts = jsonv1.DefaultOptionsV1()
@@ -42,6 +45,7 @@ const (
 const (
 	feishuBadApp     = 10003
 	feishuBadSecret  = 10014
+	feishuNoBot      = 11205
 	feishuTooMany    = 99991400
 	feishuChatBusy   = 230020
 	feishuGone       = 230011
@@ -79,6 +83,43 @@ func newFeishu(appID, secret, server, home, links string) App {
 		id: appID, secret: secret, server: server, config: config, im: larkim.New(config),
 		page: links + "/client/bot/open?appId=" + url.QueryEscape(appID),
 	}
+}
+
+// FeishuApp is an app that Feishu or Lark made for a bot.
+type FeishuApp struct {
+	ID, Secret string
+	// Lark tells the accounts of Lark from those of Feishu. None comes for now: see https://github.com/larksuite/cli/issues/2873.
+	Lark bool
+}
+
+var (
+	// ErrAppDenied means that the user, or the company of the account, refused to make the app.
+	ErrAppDenied = errors.New("the app was refused in Feishu or Lark")
+	// ErrAppExpired means that nobody confirmed the app in time.
+	ErrAppExpired = errors.New("nobody confirmed the app in time")
+)
+
+// RegisterFeishu makes an app for a bot called name, with everything the bot needs already switched on, and waits until the user confirmed it on the page that shown gets. One page serves the accounts of Feishu and of Lark. It waits no longer than ten minutes, because the SDK reads expire_in while the service sends expires_in, which is an hour. server replaces the address of both, for tests.
+func RegisterFeishu(ctx context.Context, name, server string, shown func(page string, valid time.Duration)) (FeishuApp, error) {
+	made, err := registration.RegisterApp(ctx, &registration.Options{
+		Source: "kaji", Domain: server, LarkDomain: server, CreateOnly: true,
+		AppPreset: &registration.AppPreset{Name: name},
+		Addons: &registration.AppAddons{
+			Scopes: registration.AppAddonsScopes{Tenant: protocol.FeishuAppScopes},
+			Events: registration.AppAddonsEvents{Items: registration.AppAddonsEventItems{Tenant: protocol.FeishuAppEvents}},
+		},
+		OnQRCode: func(info *registration.QRCodeInfo) { shown(info.URL, time.Duration(info.ExpireIn)*time.Second) },
+	})
+	if err != nil {
+		if _, ok := errors.AsType[*registration.AccessDeniedError](err); ok {
+			return FeishuApp{}, ErrAppDenied
+		}
+		if _, ok := errors.AsType[*registration.ExpiredError](err); ok || ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+			return FeishuApp{}, ErrAppExpired
+		}
+		return FeishuApp{}, err
+	}
+	return FeishuApp{ID: made.ClientID, Secret: made.ClientSecret, Lark: made.UserInfo != nil && made.UserInfo.TenantBrand == "lark"}, nil
 }
 
 // quietLark drops what the library logs, which holds the messages of the chats.
@@ -159,7 +200,9 @@ func (f *feishu) account(ctx context.Context) (feishuAccount, error) {
 }
 
 func feishuRefusal(err error) error {
-	if refused, ok := errors.AsType[larkcore.CodeError](err); ok && !feishuLater(refused.Code) {
+	if refused, ok := errors.AsType[larkcore.CodeError](err); ok && refused.Code == feishuNoBot {
+		return fmt.Errorf("%w: %w", ErrNoBot, err)
+	} else if ok && !feishuLater(refused.Code) {
 		return fmt.Errorf("%w: %w", ErrToken, err)
 	}
 	return nil
@@ -251,6 +294,21 @@ func feishuText(kind, content string) string {
 		return out.String()
 	}
 	return ""
+}
+
+// SenderName needs the permission to read messages again, which files need too. In a group Feishu wants a further one, without which this fails.
+func (f *feishu) SenderName(ctx context.Context, message string) (string, error) {
+	resp, err := f.im.Message.Get(ctx, larkim.NewGetMessageReqBuilder().MessageId(message).UserIdType(larkim.UserIdTypeOpenId).WithSenderName(true).Build())
+	if err != nil {
+		return "", err
+	}
+	if !resp.Success() {
+		return "", resp.CodeError
+	}
+	if resp.Data == nil || len(resp.Data.Items) == 0 || resp.Data.Items[0].Sender == nil {
+		return "", nil
+	}
+	return larkcore.StringValue(resp.Data.Items[0].Sender.SenderName), nil
 }
 
 // files are the files of a message by what its content names.

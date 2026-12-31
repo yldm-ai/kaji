@@ -31,6 +31,7 @@ const (
 	// chatRetryUnknown keeps a bot that is always turned away far from the number of logins a day after which Discord withdraws its token.
 	chatRetryUnknown = 15 * time.Minute
 	chatSendLimit    = 5 * time.Minute
+	senderNameLimit  = 5 * time.Second
 	typingEvery      = 4 * time.Second
 	typingLongest    = 30 * time.Minute
 	refusedPerChat   = 5
@@ -41,8 +42,10 @@ const (
 
 // chats receives and answers what people write to the bots in chat services.
 type chats struct {
-	mu   sync.Mutex
-	runs map[string]*chatRun
+	// retry is the first wait before a connector that was turned away tries again.
+	retry time.Duration
+	mu    sync.Mutex
+	runs  map[string]*chatRun
 	// problems says per connector why it receives nothing.
 	problems map[string]string
 	// refused are per connector the last people it did not answer, newest first.
@@ -175,9 +178,10 @@ func (s *Service) closeChats() {
 }
 
 func (s *Service) listen(run *chatRun, connID string) {
-	ctx := run.ctx
+	ctx, refused := run.ctx, s.chats.retry
 	for {
 		err := run.app.Listen(ctx, func(a chatapp.Account) {
+			refused = s.chats.retry
 			s.setChatProblem(run, connID, "")
 			s.nameChatAccount(run, connID, a)
 		}, func(m chatapp.Message) { s.receiveChat(run, connID, m) })
@@ -187,14 +191,17 @@ func (s *Service) listen(run *chatRun, connID string) {
 		problem, wait := "", chatRetryUnknown
 		switch {
 		case errors.Is(err, chatapp.ErrToken):
-			problem = protocol.BotConnectorProblemToken
+			problem, wait = protocol.BotConnectorProblemToken, refused
+			refused = min(2*refused, chatRetryUnknown)
+		case errors.Is(err, chatapp.ErrNoBot):
+			problem, wait = protocol.BotConnectorProblemNoBot, s.chats.retry
 		case errors.Is(err, chatapp.ErrTaken):
-			problem, wait = protocol.BotConnectorProblemTaken, chatRetry
+			problem, wait = protocol.BotConnectorProblemTaken, s.chats.retry
 		}
 		s.setChatProblem(run, connID, problem)
 		slog.Warn("bots: a chat connector receives no messages", "connector", connID, "error", err)
-		if errors.Is(err, chatapp.ErrToken) {
-			// Only another token helps, and saving one starts over.
+		if errors.Is(err, chatapp.ErrToken) && !run.login.kind.NeedsApp() {
+			// Only another token helps, and saving one starts over. An app may be refused only until its owner has switched it on or published it.
 			return
 		}
 		select {
@@ -302,6 +309,9 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 		return
 	}
 	if !allowed {
+		if who.Name == "" {
+			who.Name = s.refusedName(run, connID, who.ID, m.Message)
+		}
 		s.noteRefused(connID, who)
 		return
 	}
@@ -468,6 +478,21 @@ func (s *Service) chatCallerAllowed(conn protocol.BotConnector, from chatapp.Per
 		everybody := strings.TrimSpace(r.Principal) == "*" && conn.ChannelOrRepo != "" && conn.Kind != protocol.BotConnectorPlugin
 		return everybody || ruleNames(r, from)
 	}), nil
+}
+
+// refusedName is the name of a person who was not answered. The service is asked only at their first message, because strangers can write as fast as they like.
+func (s *Service) refusedName(run *chatRun, connID, id, message string) string {
+	s.chats.mu.Lock()
+	list := s.chats.refused[connID]
+	i := slices.IndexFunc(list, func(c protocol.BotConnectorCaller) bool { return c.ID == id })
+	if i >= 0 {
+		defer s.chats.mu.Unlock()
+		return list[i].Name
+	}
+	s.chats.mu.Unlock()
+	ctx, cancel := context.WithTimeout(run.ctx, senderNameLimit)
+	defer cancel()
+	return outsideName(chatapp.SenderName(ctx, run.app, message))
 }
 
 // ruleNames reports whether a rule names the person by ID or user name.

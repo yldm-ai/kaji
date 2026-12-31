@@ -7497,8 +7497,32 @@ botsChatTokenRefused:
   message: "{service} refused the token."
 botsChatAppRefused:
   message: "{service} refused the App ID or the secret."
+botsChatNoBot:
+  message: "This app has no bot yet. Switch it on and publish a version."
+botsChatNoBotFix:
+  message: "Switch on the bot"
 botsFeishuNeeds:
   message: "In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection. For files it also needs im:message:readonly and im:resource."
+botsScan:
+  message: "Connect with a QR code"
+botsScanHint:
+  message: "Scan it with Feishu and confirm there. The code works for {minutes} minutes."
+botsScanOpen:
+  message: "Open the page"
+botsScanDenied:
+  message: "The app was declined in Feishu."
+botsScanExpired:
+  message: "The QR code has expired. Get a new one."
+botsScanLark:
+  message: "Used a Lark account? The app exists there already: copy its App ID and secret from the developer console."
+botsScanByHand:
+  message: "Enter them by hand"
+botsLarkConsole:
+  message: "Open the developer console"
+botsLarkSwitchOn:
+  message: "Switch on the bot and its permissions"
+botsLarkApproval:
+  message: "If your organization approves apps, the bot appears after the approval."
 botsDingtalkNeeds:
   message: "In its developer console the app needs a robot in Stream mode, and a published version."
 botsPluginPick:

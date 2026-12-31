@@ -20,6 +20,8 @@ const (
 var (
 	// ErrToken reports that the service refused the bot's token or the secret of its app.
 	ErrToken = errors.New("the token was refused")
+	// ErrNoBot reports that the app has no bot.
+	ErrNoBot = errors.New("the app has no bot")
 	// ErrTaken reports that another program receives this bot's messages.
 	ErrTaken = errors.New("another program already receives the messages of this bot")
 )
@@ -74,6 +76,21 @@ type App interface {
 // answerer is a service that shows formatting only in messages of another kind. Its Send leaves text as it is, which is what a request for approval needs: nobody may approve something that the service drew differently.
 type answerer interface {
 	SendAnswer(ctx context.Context, to Address, text string) error
+}
+
+// senderNamer is a service whose messages carry only the ID of who wrote them.
+type senderNamer interface {
+	SenderName(ctx context.Context, message string) (string, error)
+}
+
+// SenderName asks who wrote a message, and is empty when the service does not say.
+func SenderName(ctx context.Context, app App, message string) string {
+	if a, ok := app.(senderNamer); ok {
+		if name, err := a.SenderName(ctx, message); err == nil {
+			return name
+		}
+	}
+	return ""
 }
 
 // SendAnswer writes what an agent answered, with its formatting as far as the service shows it.

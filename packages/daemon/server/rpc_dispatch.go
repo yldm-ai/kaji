@@ -418,6 +418,8 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgBotAccessOwnerOnlyReq,
 		protocol.MsgBotConnectorListReq,
 		protocol.MsgBotConnectorUpsertReq,
+		protocol.MsgBotAppScanStartReq,
+		protocol.MsgBotAppScanFinishReq,
 		protocol.MsgBotConnectorRotateKeyReq,
 		protocol.MsgBotConnectorDeleteReq,
 		protocol.MsgBotChatListReq,
