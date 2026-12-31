@@ -172,15 +172,6 @@ func (p *ProviderAuthState) ApplyChanged(ev protocol.ProviderAuthChangedEvent) {
 	p.upsertStatus(ev.Status)
 }
 
-// leaveHost forgets the accounts of the computer the app leaves. An answer from the browser stays, as it also waits here while the app starts and has no computer yet.
-func (p *ProviderAuthState) leaveHost() {
-	p.Providers.Set(defaultProviderAuthStatuses())
-	p.Loading.Set(false)
-	p.BusyProvider.Set("")
-	p.PendingProvider.Set("")
-	p.Errors.Set(map[string]string{})
-}
-
 func (p *ProviderAuthState) changesNow() map[string]int { return maps.Clone(p.changes) }
 
 // adopt takes over list, which the daemon was asked for when the changes stood at before. A provider that changed since keeps its status.
@@ -239,6 +230,32 @@ func (p *ProviderAuthState) Refresh() {
 	}()
 }
 
+// leaveHost drops what the page shows of the computer the app leaves. An answer from the browser waits on when there was none yet.
+func (p *ProviderAuthState) leaveHost() {
+	p.Providers.Set(defaultProviderAuthStatuses())
+	p.Loading.Set(false)
+	p.BusyProvider.Set("")
+	p.PendingProvider.Set("")
+	p.Errors.Set(map[string]string{})
+	if p.app.ActiveHostID.GetUntracked() != "" {
+		p.pendingCallback, p.callbackSent = nil, false
+	}
+}
+
+// left reports whether the app shows another computer than host by now, whose page is not the one to change. What went wrong on host is told, and done runs.
+func (p *ProviderAuthState) left(host string, err error, done func(error)) bool {
+	if p.app.ActiveHostID.GetUntracked() == host {
+		return false
+	}
+	if err != nil {
+		p.app.NotifyError(err.Error())
+	}
+	if done != nil {
+		done(err)
+	}
+	return true
+}
+
 // StartOAuth starts a sign-in on the daemon. It opens the system browser, except for GitHub, where the page first shows the code to enter there.
 func (p *ProviderAuthState) StartOAuth(provider, clientID string, done func(error)) {
 	id := strings.TrimSpace(strings.ToLower(provider))
@@ -254,7 +271,7 @@ func (p *ProviderAuthState) StartOAuth(provider, clientID string, done func(erro
 	p.BusyProvider.Set(id)
 	p.setError(id, "")
 	p.starts[id]++
-	start := p.starts[id]
+	start, host := p.starts[id], p.app.ActiveHostID.GetUntracked()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
@@ -271,6 +288,9 @@ func (p *ProviderAuthState) StartOAuth(provider, clientID string, done func(erro
 			tooOld = true
 		}
 		p.app.Scope.Post(func() {
+			if p.left(host, err, done) {
+				return
+			}
 			if p.BusyProvider.GetUntracked() == id {
 				p.BusyProvider.Set("")
 			}
@@ -351,6 +371,7 @@ func (p *ProviderAuthState) CompleteOAuthCallback(link OAuthCallbackLink) {
 		p.BusyProvider.Set(target)
 		p.setError(target, "")
 	}
+	host := p.app.ActiveHostID.GetUntracked()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
@@ -362,6 +383,9 @@ func (p *ProviderAuthState) CompleteOAuthCallback(link OAuthCallbackLink) {
 			ErrorDescription: link.ErrorDescription,
 		})
 		p.app.Scope.Post(func() {
+			if p.left(host, err, nil) {
+				return
+			}
 			p.BusyProvider.Set("")
 			if errors.Is(err, client.ErrConnectionLost) {
 				// A phone that comes back from the browser finds its connection dead. Refresh, which every new connection runs, sends the answer again.
@@ -410,11 +434,15 @@ func (p *ProviderAuthState) SaveToken(provider, token string, done func(error)) 
 	}
 	p.BusyProvider.Set(id)
 	p.setError(id, "")
+	host := p.app.ActiveHostID.GetUntracked()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
 		st, err := cl.ProviderAuthSaveToken(ctx, id, token)
 		p.app.Scope.Post(func() {
+			if p.left(host, err, done) {
+				return
+			}
 			if p.BusyProvider.GetUntracked() == id {
 				p.BusyProvider.Set("")
 			}
@@ -446,11 +474,15 @@ func (p *ProviderAuthState) Disconnect(provider string, done func(error)) {
 	}
 	p.BusyProvider.Set(id)
 	p.setError(id, "")
+	host := p.app.ActiveHostID.GetUntracked()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		err := cl.ProviderAuthDisconnect(ctx, id)
 		p.app.Scope.Post(func() {
+			if p.left(host, err, done) {
+				return
+			}
 			if p.BusyProvider.GetUntracked() == id {
 				p.BusyProvider.Set("")
 			}

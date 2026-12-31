@@ -159,6 +159,32 @@ func TestPhoneOAuthConnectAndCollapsedFallback(t *testing.T) {
 	}
 }
 
+// TestARefusedTokenStaysInItsField saves a token that the service does not take, and presses Return without a connection.
+func TestARefusedTokenStaysInItsField(t *testing.T) {
+	var offline *core.Signal[bool]
+	saved := 0
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		phoneTheme(cx, false)
+		offline = core.NewSignal(cx, true)
+		return ConnectView(cx, ConnectProps{Provider: protocol.ProviderAuthCloudflare, Offline: offline.Get, OnConnect: func(string) {}, OnSaveToken: func(string) { saved++ }, TestID: "sign-in"})
+	}, nsgotest.Environment(phoneEnv()), nsgotest.Size(390, 1200))
+	const field, token = "id:sign-in-token-input", "cf-token"
+	app.Press("id:sign-in-advanced-toggle")
+	app.WaitFor(field, 2*time.Second)
+	app.Type(field, token)
+	app.Submit(field)
+	if got := app.Find(field).Text; saved != 0 || got != token {
+		t.Errorf("without a connection the token was saved %d times and the field reads %q", saved, got)
+	}
+	app.Post(func() { offline.Set(false) })
+	app.Settle()
+	app.Submit(field)
+	app.Settle()
+	if got := app.Find(field).Text; saved != 1 || got != token {
+		t.Errorf("the token was saved %d times and the field reads %q before the service has taken it", saved, got)
+	}
+}
+
 var gitHubCode = &protocol.GitHubDeviceCode{UserCode: "KAJI-1234", VerificationURL: "https://github.com/login/device"}
 
 // TestGitHubShowsItsCode has the code of a sign-in on the page before the browser opens, also while an account is connected.
