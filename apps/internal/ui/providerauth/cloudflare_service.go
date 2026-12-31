@@ -599,34 +599,41 @@ func cloudflareAgentActionsCard(cx *core.Scope, p CloudflareServiceProps, getOve
 func fallbackCloudflareActions() []protocol.CloudflareAgentAction {
 	return []protocol.CloudflareAgentAction{
 		{
-			ID:          "status",
-			Tool:        "cloudflare_status",
-			Title:       "Account overview",
-			Description: "Summarize domains, Workers, R2 buckets, and D1 databases.",
-			Prompt:      "Check my Cloudflare account status and summarize my domains, Workers, R2 buckets, and D1 databases.",
+			ID:     "status",
+			Tool:   "cloudflare_status",
+			Prompt: "Check my Cloudflare account status and summarize my domains, Workers, R2 buckets, and D1 databases.",
 		},
 		{
-			ID:          "dns",
-			Tool:        "cloudflare_dns_records",
-			Title:       "Check DNS records",
-			Description: "Inspect DNS records, SSL routing, and custom domains.",
-			Prompt:      "Inspect the DNS records for my Cloudflare domains and flag any issues.",
+			ID:     "dns",
+			Tool:   "cloudflare_dns_records",
+			Prompt: "Inspect the DNS records for my Cloudflare domains and flag any issues.",
 		},
 		{
-			ID:          "purge",
-			Tool:        "cloudflare_purge_cache",
-			Title:       "Purge site cache",
-			Description: "Clear cached pages or specific URLs after a deploy.",
-			Prompt:      "Purge the Cloudflare cache for my site and confirm once it completes.",
+			ID:     "purge",
+			Tool:   "cloudflare_purge_cache",
+			Prompt: "Purge the Cloudflare cache for my site and confirm once it completes.",
 		},
 		{
-			ID:          "d1",
-			Tool:        "cloudflare_d1_query",
-			Title:       "Query D1 & Workers",
-			Description: "Inspect D1 database tables and deployed Workers.",
-			Prompt:      "Check my Cloudflare D1 databases and Workers, and summarize their current state.",
+			ID:     "d1",
+			Tool:   "cloudflare_d1_query",
+			Prompt: "Check my Cloudflare D1 databases and Workers, and summarize their current state.",
 		},
 	}
+}
+
+// cloudflareActionWords are the title and the description of an action in the language of the app. The host words its actions in English, so an action that this app does not know is shown as the host words it.
+func cloudflareActionWords(cx *core.Scope, act protocol.CloudflareAgentAction) (title, description string) {
+	switch act.ID {
+	case "status":
+		return locales.CloudflareActionStatus(cx), locales.CloudflareActionStatusHint(cx)
+	case "dns":
+		return locales.CloudflareActionDns(cx), locales.CloudflareActionDnsHint(cx)
+	case "purge":
+		return locales.CloudflareActionPurge(cx), locales.CloudflareActionPurgeHint(cx)
+	case "d1":
+		return locales.CloudflareActionD1(cx), locales.CloudflareActionD1Hint(cx)
+	}
+	return act.Title, act.Description
 }
 
 func actionIconFor(id string) func() *core.SVG {
@@ -644,10 +651,11 @@ func actionIconFor(id string) func() *core.SVG {
 
 func cloudflareActionRow(cx *core.Scope, testID string, act protocol.CloudflareAgentAction, onAsk func(string)) core.Node {
 	colors := ui.ColorsOf(cx)
+	title := func() string { t, _ := cloudflareActionWords(cx, act); return t }
 	return base.Button{
-		TestID:   testID,
-		Label:    act.Title,
-		Disabled: func() bool { return onAsk == nil },
+		TestID:    testID,
+		LabelFunc: title,
+		Disabled:  func() bool { return onAsk == nil },
 		OnPress: func(core.PressEvent) {
 			if onAsk != nil {
 				onAsk(act.Prompt)
@@ -678,16 +686,16 @@ func cloudflareActionRow(cx *core.Scope, testID string, act protocol.CloudflareA
 				Style: growStyle.Merge(core.Style{Gap: 2}),
 				Children: []core.Node{
 					core.Text{
-						Content:   act.Title,
-						MaxLines:  1,
-						Style:     core.Style{FontSize: 15, LineHeight: 20, FontWeight: ui.Semibold},
-						StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
+						ContentFunc: title,
+						MaxLines:    1,
+						Style:       core.Style{FontSize: 15, LineHeight: 20, FontWeight: ui.Semibold},
+						StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 					},
 					core.Text{
-						Content:   act.Description,
-						MaxLines:  2,
-						Style:     typeMeta,
-						StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+						ContentFunc: func() string { _, d := cloudflareActionWords(cx, act); return d },
+						MaxLines:    2,
+						Style:       typeMeta,
+						StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 					},
 				},
 			},

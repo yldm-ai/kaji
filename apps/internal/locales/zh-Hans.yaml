@@ -1226,6 +1226,8 @@ localRestoreBackend:
   message: 回退后端
 localBuilding:
   message: 正在构建并验证…
+localUpdateRolledBack:
+  message: '新的后端没有启动成功，已恢复运行 {version}。'
 localRestart:
   message: 重启并使用
 localRestore:
@@ -6069,6 +6071,8 @@ outboxAttachmentCount:
   message: "{count} 个文件"
 outboxSendFailed:
   message: "一条等待中的消息未能发送：{error}"
+outboxTargetGone:
+  message: '这条消息要发往的对话或工作区已经不存在了。'
 shareTitle:
   message: 分享到 Kaji
 shareHost:
@@ -7825,6 +7829,8 @@ remoteDesktopClose:
   message: "关闭远程桌面"
 remoteDesktopDisplay:
   message: "显示器 {n}"
+remoteDesktopDisplays:
+  message: '显示器'
 remoteDesktopModeDrag:
   message: "拖拽模式：拖动时按住鼠标"
 remoteDesktopModeScroll:
@@ -7915,6 +7921,8 @@ remoteDeviceInstallTitle:
   message: "选择可调试 APK"
 remoteDeviceInstalled:
   message: "已安装 {file}"
+remoteDeviceApkTooLarge:
+  message: '这个 APK 超过 {limit}。请在电脑上用“kaji simulator install”安装。'
 remoteDeviceLogcat:
   message: "Logcat"
 remoteDeviceLogcatPackage:
@@ -11471,6 +11479,22 @@ cloudflareServiceAgentsSubtitle:
   message: "轻点任意操作，即可使用已连接的 Cloudflare 账号让智能体协助处理。"
 cloudflareServiceAskAgent:
   message: "让智能体处理"
+cloudflareActionStatus:
+  message: '账号概览'
+cloudflareActionStatusHint:
+  message: '汇总域名、Workers、R2 存储桶和 D1 数据库。'
+cloudflareActionDns:
+  message: '检查 DNS 记录'
+cloudflareActionDnsHint:
+  message: '检查 DNS 记录、SSL 和自定义域名。'
+cloudflareActionPurge:
+  message: '清除网站缓存'
+cloudflareActionPurgeHint:
+  message: '部署后清除缓存的页面或指定的网址。'
+cloudflareActionD1:
+  message: '查询 D1 和 Workers'
+cloudflareActionD1Hint:
+  message: '查看 D1 数据库的表和已部署的 Workers。'
 cloudflareServiceZonesSection:
   message: "域名与 DNS"
 cloudflareServiceZonesEmpty:

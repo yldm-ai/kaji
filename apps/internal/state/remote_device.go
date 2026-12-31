@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"os"
 	"slices"
@@ -103,7 +102,7 @@ func (r *RemoteDesktopState) InstallDeviceAPK(file core.File) {
 			}
 			if len(data) > maxDeviceUploadAPKBytes {
 				r.app.Scope.Post(func() {
-					r.app.NotifyError(fmt.Sprintf("APK exceeds %d MB upload limit; install from the host with kaji simulator install", maxDeviceUploadAPKBytes>>20))
+					r.app.NotifyError(locales.RemoteDeviceApkTooLarge(r.app.Scope, formatMegabytes(maxDeviceUploadAPKBytes)))
 				})
 				return
 			}

@@ -68,7 +68,7 @@ func remoteDisplays(cx *core.Scope, rd *state.RemoteDesktopState) core.Node {
 					}
 				},
 				Else: func(cx *core.Scope) core.Node {
-					return motion.Select[string]{TestID: "remote-desktop-display", OptionsFunc: options, Value: shown, OnChange: show}
+					return motion.Select[string]{TestID: "remote-desktop-display", LabelFunc: func() string { return locales.RemoteDesktopDisplays(cx) }, OptionsFunc: options, Value: shown, OnChange: show}
 				},
 			}
 		},

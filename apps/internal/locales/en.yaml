@@ -1268,6 +1268,8 @@ localRestoreBackend:
   message: Roll back backend
 localBuilding:
   message: Building and verifying…
+localUpdateRolledBack:
+  message: 'The new backend did not start. {version} is running again.'
 localRestart:
   message: Restart and use
 localRestore:
@@ -6251,6 +6253,8 @@ outboxAttachmentCount:
   message: "{count, plural, one {# file} other {# files}}"
 outboxSendFailed:
   message: "A waiting message was not sent: {error}"
+outboxTargetGone:
+  message: 'The chat or workspace this message was for is gone.'
 shareTitle:
   message: Share to Kaji
 shareHost:
@@ -8069,6 +8073,8 @@ remoteDesktopClose:
   message: "Close remote desktop"
 remoteDesktopDisplay:
   message: "Display {n}"
+remoteDesktopDisplays:
+  message: 'Display'
 remoteDesktopModeDrag:
   message: "Drag mode: dragging holds the mouse button"
 remoteDesktopModeScroll:
@@ -8161,6 +8167,8 @@ remoteDeviceInstallTitle:
   message: "Choose a debuggable APK"
 remoteDeviceInstalled:
   message: "Installed {file}"
+remoteDeviceApkTooLarge:
+  message: 'This APK is larger than {limit}. Install it on the computer with "kaji simulator install".'
 remoteDeviceLogcat:
   message: "Logcat"
 remoteDeviceLogcatPackage:
@@ -11768,6 +11776,22 @@ cloudflareServiceAgentsSubtitle:
   message: "Tap any action to start an agent task using your connected Cloudflare account."
 cloudflareServiceAskAgent:
   message: "Ask agent"
+cloudflareActionStatus:
+  message: 'Account overview'
+cloudflareActionStatusHint:
+  message: 'Summarize domains, Workers, R2 buckets, and D1 databases.'
+cloudflareActionDns:
+  message: 'Check DNS records'
+cloudflareActionDnsHint:
+  message: 'Inspect DNS records, SSL routing, and custom domains.'
+cloudflareActionPurge:
+  message: 'Purge site cache'
+cloudflareActionPurgeHint:
+  message: 'Clear cached pages or specific URLs after a deploy.'
+cloudflareActionD1:
+  message: 'Query D1 & Workers'
+cloudflareActionD1Hint:
+  message: 'Inspect D1 database tables and deployed Workers.'
 cloudflareServiceZonesSection:
   message: "Domains & DNS"
 cloudflareServiceZonesEmpty:

@@ -20,6 +20,9 @@ import (
 // errNotConnected reports a request made while no daemon is connected; it never reached a daemon.
 var errNotConnected = errors.New("Not connected to daemon")
 
+// errOutboxTargetGone reports a waiting message whose session or workspace the host no longer has.
+var errOutboxTargetGone = errors.New("the session or workspace this message was for is gone")
+
 // OutboxFile is a file waiting in the outbox: a copy in the app's data directory, uploaded into the target workspace when its message is sent.
 type OutboxFile struct {
 	Name string `json:"name"`
@@ -349,7 +352,7 @@ func createSession(ctx context.Context, cl *client.Client, req protocol.CreateSe
 // uploadOutboxFiles uploads waiting files into cwd's attachment folder, as the composer's attachments are.
 func uploadOutboxFiles(cl *client.Client, cwd string, files []OutboxFile) ([]protocol.SessionAttachment, error) {
 	if cwd == "" {
-		return nil, errors.New("the session or workspace this message was for is gone")
+		return nil, errOutboxTargetGone
 	}
 	out := make([]protocol.SessionAttachment, 0, len(files))
 	for _, f := range files {
@@ -400,7 +403,11 @@ func (o *OutboxState) failed(host string, e OutboxEntry, err error) {
 		return
 	}
 	removeOutboxFiles(e.Files)
-	o.app.NotifyError(locales.OutboxSendFailed(o.app.Scope, err.Error()))
+	reason := err.Error()
+	if errors.Is(err, errOutboxTargetGone) {
+		reason = locales.OutboxTargetGone(o.app.Scope)
+	}
+	o.app.NotifyError(locales.OutboxSendFailed(o.app.Scope, reason))
 	key := hostDraftKey(host, "session:"+e.SessionID)
 	if e.SessionID == "" {
 		key = hostDraftKey(host, "new:"+e.WorkspaceID)
