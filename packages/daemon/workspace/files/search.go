@@ -51,6 +51,7 @@ type walkedEntry struct {
 	name      string
 	isDir     bool
 	isRegular bool
+	ignored   bool // by Git, in a folder that is not
 }
 
 type cachedWalkEntry struct {
@@ -114,7 +115,9 @@ type walkFileStamp struct {
 }
 
 type cachedWorkspaceWalk struct {
-	entries      []cachedWalkEntry
+	entries []cachedWalkEntry
+	// ignored are the files that Git ignores one by one, such as .env. Of a folder it ignores there is nothing.
+	ignored      []cachedWalkEntry
 	regularFiles []cachedRegularFile
 	capped       bool
 	dirStamps    []walkDirStamp
@@ -344,6 +347,7 @@ func (s *Service) cachedWorkspaceEntries(ctx context.Context, absRoot string) (*
 	}
 	entries := make([]cachedWalkEntry, 0, total)
 	regularFiles := make([]cachedRegularFile, 0, total)
+	var ignoredFiles []cachedWalkEntry
 	for _, b := range buckets {
 		for _, item := range b {
 			lower := asciiLowerString(item.rel)
@@ -358,7 +362,7 @@ func (s *Service) cachedWorkspaceEntries(ctx context.Context, absRoot string) (*
 					baseStart = i + 1
 				}
 			}
-			entries = append(entries, cachedWalkEntry{
+			entry := cachedWalkEntry{
 				rel:       item.rel,
 				absPath:   item.absPath,
 				lowerRel:  lower,
@@ -369,7 +373,12 @@ func (s *Service) cachedWorkspaceEntries(ctx context.Context, absRoot string) (*
 				baseMask:  stringCharMask(lower[baseStart:]),
 				isDir:     item.isDir,
 				isRegular: item.isRegular,
-			})
+			}
+			if item.ignored {
+				ignoredFiles = append(ignoredFiles, entry)
+				continue
+			}
+			entries = append(entries, entry)
 			if !item.isDir && item.isRegular {
 				regularFiles = append(regularFiles, cachedRegularFile{
 					rel:     item.rel,
@@ -381,6 +390,7 @@ func (s *Service) cachedWorkspaceEntries(ctx context.Context, absRoot string) (*
 	fileStamps = append(fileStamps, ignoreStamps...)
 	walk := &cachedWorkspaceWalk{
 		entries:      entries,
+		ignored:      ignoredFiles,
 		regularFiles: regularFiles,
 		capped:       capped,
 		dirStamps:    dirStamps,
@@ -531,7 +541,7 @@ func statRankedRange(ranked []rankedEntry, out []protocol.FileEntry, from, to in
 }
 
 // collectWorkspaceEntriesStamped walks absRoot in parallel across top-level directories while preserving exact
-// lexicographical WalkDir order across the returned buckets, skipping IsSkippedDir and ignored, and
+// lexicographical WalkDir order across the returned buckets, skipping IsSkippedDir and ignored folders, marking ignored files, and
 // collecting directory and .gitignore stat stamps for immediate cache invalidation.
 func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string, ignored map[string]bool) ([][]walkedEntry, []walkDirStamp, []walkFileStamp, bool, error) {
 	if err := ctx.Err(); err != nil {
@@ -572,6 +582,12 @@ func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string, ignored
 			return ignored[rel]
 		}
 		return ignored[composed(rel)]
+	}
+	keepIgnored := func(dst *[]walkedEntry, dir, rel string, d os.DirEntry) {
+		// node_modules and the like can be a link, which is no folder here.
+		if name := d.Name(); !d.IsDir() && !IsSkippedDir(name) {
+			*dst = append(*dst, walkedEntry{rel: rel, absPath: joinChildPath(dir, name), name: name, isRegular: d.Type().IsRegular(), ignored: true})
+		}
 	}
 	// Every entry is counted by itself: a share set aside for each folder would use up the limit in a project of many small ones.
 	visit := func() bool {
@@ -621,6 +637,7 @@ func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string, ignored
 				}
 				rel := relPrefix + name
 				if isIgnoredPath(rel) {
+					keepIgnored(&childBuckets[i], absDir, rel, d)
 					continue
 				}
 				if isDir {
@@ -675,6 +692,7 @@ func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string, ignored
 			}
 			rel := relPrefix + name
 			if isIgnoredPath(rel) {
+				keepIgnored(dst, absDir, rel, d)
 				continue
 			}
 			if isDir {
@@ -710,6 +728,7 @@ func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string, ignored
 			continue
 		}
 		if isIgnoredPath(name) {
+			keepIgnored(&buckets[i], absRoot, name, d)
 			continue
 		}
 		if isDir {

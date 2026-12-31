@@ -8,9 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestDeleteRefusesRootAndMissingEntry(t *testing.T) {
@@ -215,5 +218,48 @@ func TestSuggestionsHaveTheFileNamedLikeTheQuery(t *testing.T) {
 	}
 	if got := NewService().SuggestDirectories(link, "http_server", 50); len(got) != 1 || got[0].Path != "web/http_server.go" {
 		t.Errorf("suggestions in a project opened by a link = %+v", got)
+	}
+}
+
+// Somebody who asks for .env by its name means the file that Git ignores. What lies in an ignored folder stays out, and so does most of what a build leaves beside its sources.
+func TestSuggestionsHaveFilesThatGitIgnores(t *testing.T) {
+	root := commitFiles(t, ".env.example", "web/app.go", "main.env/readme.md", "src/main.go", "src/domain.go")
+	writeFile(t, filepath.Join(root, ".gitignore"), ".env\nnode_modules\ngenerated/\n*.o\n")
+	for _, name := range []string{".env", "web/.env", "generated/.env", "node_modules/pkg/.env"} {
+		writeFile(t, filepath.Join(root, name), "KEY=1\n")
+	}
+	for i := range 200 {
+		writeFile(t, filepath.Join(root, "src", fmt.Sprintf("main%03d.o", i)), "")
+	}
+	svc := NewService()
+	find := func(query string) []string {
+		var paths []string
+		for _, one := range svc.SuggestDirectories(root, query, 50) {
+			paths = append(paths, one.Path)
+		}
+		return paths
+	}
+	if got, want := find(".env"), []string{".env.example", "main.env", ".env", "web/.env", "main.env/readme.md"}; !slices.Equal(got, want) {
+		t.Errorf("suggestions for .env = %q, want %q", got, want)
+	}
+	got := find("main")
+	if len(got) != 4+maxIgnoredSuggestions || !slices.Equal(got[:4], []string{"main.env", "src/main.go", "src/domain.go", "src/main000.o"}) || got[len(got)-1] != "main.env/readme.md" {
+		t.Errorf("suggestions for main = %q", got)
+	}
+	// The search and what goes through the contents of files leave them out as before.
+	if found, err := svc.Search(root, ".env", 50); err != nil || slices.ContainsFunc(found, func(e protocol.FileEntry) bool { return e.Name == ".env" }) {
+		t.Errorf("the search finds %+v, %v", found, err)
+	}
+	if found, err := svc.ContentSearch(t.Context(), root, protocol.FileContentSearchRequest{Query: "KEY=1"}); err != nil || len(found.Matches) != 0 {
+		t.Errorf("the search in files finds %+v, %v", found.Matches, err)
+	}
+	// One that is made later is there at once, and one that Git no longer ignores is there once.
+	writeFile(t, filepath.Join(root, "src", ".env"), "KEY=1\n")
+	if got := find("src/.env"); !slices.Equal(got, []string{"src/.env"}) {
+		t.Errorf("suggestions for a new file = %q", got)
+	}
+	writeFile(t, filepath.Join(root, ".gitignore"), "node_modules\ngenerated/\n*.o\n")
+	if got := find("web/.env"); !slices.Equal(got, []string{"web/.env"}) {
+		t.Errorf("suggestions for a file that is not ignored any more = %q", got)
 	}
 }
