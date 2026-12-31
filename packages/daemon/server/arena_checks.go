@@ -46,7 +46,7 @@ type arenaCheckRun struct {
 }
 
 func startArenaChecks(d *Daemon) *arenaChecks {
-	c := &arenaChecks{d: d, slots: make(chan struct{}, maxArenaCheckRuns), last: map[string]protocol.SessionStatus{}, runs: map[string]arenaCheckRun{}}
+	c := &arenaChecks{d: d, slots: make(chan struct{}, maxArenaCheckRuns), last: d.sessionStatuses(), runs: map[string]arenaCheckRun{}}
 	// A check that the end of the daemon cut short starts over.
 	if list, err := d.store.ListWorkspaces(false); err == nil {
 		for _, ws := range list {
