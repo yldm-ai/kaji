@@ -118,6 +118,26 @@ func TestALimitIsThatOfTheTokenInUse(t *testing.T) {
 	}
 }
 
+func TestSpareIsAnotherTokenWithRequestsLeft(t *testing.T) {
+	p := New(&memoryStore{values: map[string]string{}})
+	for i, v := range []string{"ghp_dummy_first_secret", "ghp_dummy_second_secret"} {
+		if p.Spare() {
+			t.Errorf("a spare token among %d", i)
+		}
+		if _, err := p.Add("", v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !p.Spare() {
+		t.Error("the second token is no spare one")
+	}
+	id, _ := p.Use(t.Context())
+	p.Report(t.Context(), id, "HTTP 403: API rate limit exceeded for user ID 1.", nil)
+	if p.Spare() {
+		t.Error("a token without requests is a spare one")
+	}
+}
+
 // failingStore cannot be read for a while, as a store whose key is not unlocked yet.
 type failingStore struct {
 	memoryStore

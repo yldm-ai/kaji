@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/repo/githubtokens"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // gh pr create and gh pr merge run git, whose ssh waits for a network that is gone long after gh itself was stopped.
@@ -138,5 +139,36 @@ exit 1
 	SetGitHubTokenPool(pool)
 	if _, err := NewService().ListGitHubPRs(t.Context(), t.TempDir(), "open", 0); err == nil || !strings.Contains(err.Error(), "no access to acme/rocket") {
 		t.Errorf("the error is %v", err)
+	}
+}
+
+// The first token answers with the last of its requests, so the watch goes on with the second one instead of waiting for new requests of the first.
+func TestAWatchDoesNotWaitWhileAnotherTokenHasRequests(t *testing.T) {
+	t.Setenv("GH_TOKEN", "")
+	fakeGHScript(t, `case "$GH_TOKEN" in
+second_dummy) left=4000 ;;
+first_dummy) left=0; [ -e "$0.used" ] && { echo 'gh: API rate limit exceeded for user ID 1. (HTTP 403)' >&2; exit 1; }; touch "$0.used" ;;
+esac
+printf 'HTTP/2.0 200 OK\r\nX-Ratelimit-Remaining: %s\r\nX-Ratelimit-Reset: 4102444800\r\n\r\n' "$left"
+echo '{"data":{"repository":{"pullRequest":{"number":7,"title":"'"$GH_TOKEN"'","state":"OPEN","headRefOid":"abc"}}}}'
+`)
+	before := forgeGitHubTokenPool
+	t.Cleanup(func() { SetGitHubTokenPool(before) })
+	pool := githubtokens.New(memorySecrets{})
+	read := func() (protocol.ChangeRequestSnapshot, error) {
+		return NewService().ReadGitHubChangeRequest(t.Context(), "https://github.com/acme/shop/pull/7")
+	}
+	add := func(token string) {
+		if _, err := pool.Add("", token); err != nil {
+			t.Fatal(err)
+		}
+	}
+	SetGitHubTokenPool(pool)
+	add("first_dummy")
+	add("second_dummy")
+	for _, want := range []string{"first_dummy", "second_dummy"} {
+		if snap, err := read(); err != nil || snap.Title != want {
+			t.Fatalf("read with %q, %v; want %q and no pause", snap.Title, err, want)
+		}
 	}
 }

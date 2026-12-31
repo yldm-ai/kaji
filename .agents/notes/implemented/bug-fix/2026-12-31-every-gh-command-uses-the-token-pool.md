@@ -23,8 +23,8 @@ The pool also took the limit for that of the token it had put first, whichever t
 ## Consequences
 
 - A token of the pool needs access to the repositories the user works with. One without it hides a pull request that the sign-in of the host would see.
-- After a request that used the last one of a token's quota, a watched pull request still pauses GitHub for up to 15 minutes (`ReadGitHubChangeRequest`), although another token may have requests left.
+- After a request that used the last one of a token's quota, a watched pull request pauses GitHub for up to 15 minutes (`ReadGitHubChangeRequest`) only when no other token has requests left (`Pool.Spare`). GitHub refuses the next request with the used-up token, which puts the other one first. The tokens are for github.com alone, so another host is always paused.
 
 ## Verification
 
-`TestEveryGitHubCommandGoesOnWithTheNextToken` and `TestAUsedUpPoolLeavesTheAnswerOfTheHost` in `packages/daemon/repo/git` run a script in place of `gh`. `TestALimitIsThatOfTheTokenInUse` in `packages/daemon/repo/githubtokens` covers commands that run at the same time.
+`TestEveryGitHubCommandGoesOnWithTheNextToken` and `TestAUsedUpPoolLeavesTheAnswerOfTheHost` in `packages/daemon/repo/git` run a script in place of `gh`. `TestALimitIsThatOfTheTokenInUse` in `packages/daemon/repo/githubtokens` covers commands that run at the same time. `TestAWatchDoesNotWaitWhileAnotherTokenHasRequests` in `packages/daemon/repo/git` reads a watched pull request with the last request of the first token.

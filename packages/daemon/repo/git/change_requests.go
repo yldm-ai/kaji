@@ -1299,7 +1299,7 @@ func (s *Service) ReadGitHubChangeRequest(ctx context.Context, canonical string)
 		if status >= 400 {
 			return nil, fmt.Errorf("GitHub responded %d for %s", status, canonical)
 		}
-		if resetAt, ok := RetryAfter(headers, now, false); ok {
+		if resetAt, ok := RetryAfter(headers, now, false); ok && !spareGitHubToken(host) {
 			spent = &RateLimitError{Host: host, ResetAt: resetAt}
 		}
 		return []byte(body), nil
@@ -1339,6 +1339,11 @@ func (s *Service) ReadGitHubChangeRequest(ctx context.Context, canonical string)
 			return snap, nil
 		}
 	}
+}
+
+// spareGitHubToken reports whether requests to host go on with another token of the pool when the one in use has none left. gh takes the tokens of the pool for github.com alone.
+func spareGitHubToken(host string) bool {
+	return host == "github.com" && forgeGitHubTokenPool != nil && forgeGitHubTokenPool.Spare()
 }
 
 // ParseGitHubChangeRequestSnapshot converts the snapshot GraphQL response into a ChangeRequestSnapshot.
