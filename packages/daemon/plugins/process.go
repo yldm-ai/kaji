@@ -609,7 +609,7 @@ func (p *pluginProcess) tryDispatchFastJSON(trimmed []byte) (handled bool) {
 		p.mgr.subscriptionEvent(p.pluginID, strings.Clone(subID), ev)
 		return true
 	case "subscription.closed":
-		p.mgr.subscriptionClosed(strings.Clone(subID), strings.Clone(errMsg))
+		p.mgr.subscriptionClosed(p.pluginID, strings.Clone(subID), strings.Clone(errMsg))
 		return true
 	case "fatal":
 		ownedErr := strings.Clone(errMsg)
@@ -709,7 +709,7 @@ func (p *pluginProcess) handle(msg processMessage) {
 	case "subscription.event":
 		p.mgr.subscriptionEvent(p.pluginID, msg.SubscriptionID, msg.Event)
 	case "subscription.closed":
-		p.mgr.subscriptionClosed(msg.SubscriptionID, msg.Error)
+		p.mgr.subscriptionClosed(p.pluginID, msg.SubscriptionID, msg.Error)
 	case "notification.send":
 		var in NotificationInput
 		if err := jsonv2.Unmarshal(msg.Notification, &in, pluginJSONUnmarshalOpts); err != nil {

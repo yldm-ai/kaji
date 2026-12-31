@@ -770,3 +770,23 @@ func TestATunnelThatDidNotOpenIsForgotten(t *testing.T) {
 		t.Errorf("%d tunnels are still waited for", len(proc.tunnels))
 	}
 }
+
+// Plugins number their subscriptions as Kaji tells them to, and one that names the subscription of another one has no say in it.
+func TestAPluginClosesOnlyItsOwnSubscriptions(t *testing.T) {
+	mgr, host := newTestManager(t)
+	mgr.subs["sub-1"] = subscription{pluginID: "owner", owner: "client-1"}
+	other := &pluginProcess{pluginID: "other", mgr: mgr, logs: &logRing{}}
+	own := &pluginProcess{pluginID: "owner", mgr: mgr, logs: &logRing{}}
+	const line = `{"type":"subscription.closed","subscriptionId":"sub-1"}`
+	other.handle(processMessage{Type: "subscription.closed", SubscriptionID: "sub-1"})
+	if !other.tryDispatchFastJSON([]byte(line)) {
+		t.Fatal("the message is not a fast one any more")
+	}
+	if len(host.closed) != 0 || len(mgr.subs) != 1 {
+		t.Fatalf("another plugin closed the subscription: %+v", host.closed)
+	}
+	own.tryDispatchFastJSON([]byte(line))
+	if len(host.closed) != 1 || len(mgr.subs) != 0 {
+		t.Fatalf("the plugin could not close its subscription: %+v", host.closed)
+	}
+}

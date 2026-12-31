@@ -391,11 +391,13 @@ func (m *Manager) installDirectory(dir, idOverride string, inst *protocol.Plugin
 	manifest.Enabled = enabled
 	manifest.Status, manifest.StatusError = "", ""
 	// Reinstalling an existing id replaces its running process.
+	replaced, _ := m.get(manifest.ID)
 	m.stopPlugin(manifest.ID)
 	if err := m.store.SavePlugin(manifest); err != nil {
 		return protocol.PluginManifest{}, err
 	}
 	m.invalidatePluginCache()
+	m.dropReplacedCheckout(replaced, manifest)
 	m.logRing(manifest.ID).add("kaji", "installed ("+manifest.Source+")")
 	if m.active(manifest) {
 		_ = m.startPlugin(manifest)
@@ -403,6 +405,25 @@ func (m *Manager) installDirectory(dir, idOverride string, inst *protocol.Plugin
 	m.contributionsChanged()
 	manifest.Status, manifest.StatusError = m.status(manifest)
 	return manifest, nil
+}
+
+// dropReplacedCheckout deletes the checkout of a plugin that is now installed from a folder outside it.
+func (m *Manager) dropReplacedCheckout(old, now protocol.PluginManifest) {
+	if old.Installation == nil || old.Installation.Root == "" || !m.ownsPath(old.Installation.Root) {
+		return
+	}
+	root, err := filepath.EvalSymlinks(old.Installation.Root)
+	if err != nil {
+		return
+	}
+	dir, err := filepath.EvalSymlinks(now.Path)
+	if err != nil {
+		return
+	}
+	if rel, err := filepath.Rel(root, dir); err == nil && filepath.IsLocal(rel) {
+		return
+	}
+	_ = os.RemoveAll(old.Installation.Root)
 }
 
 func validPluginID(id string) bool {
