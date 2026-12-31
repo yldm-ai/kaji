@@ -141,7 +141,7 @@ func addPluginRuntimeCommands(cmd *cobra.Command) {
 		},
 	}
 	installCmd.Flags().StringVar(&installID, "id", "", "Runtime plugin ID (defaults to the manifest id)")
-	installCmd.Flags().StringVar(&installRef, "ref", "", "Git branch, tag, or commit (npm: version or tag)")
+	cmdutil.BranchVar(installCmd.Flags(), &installRef, "ref", "Git branch, tag, or commit (npm: version or tag)")
 
 	var logLimit int
 	logsCmd := &cobra.Command{
@@ -253,7 +253,7 @@ func addPluginRuntimeCommands(cmd *cobra.Command) {
 	updateCmd.Flags().BoolVar(&updAll, "all", false, "Review every managed plugin")
 	updateCmd.Flags().BoolVar(&updCheck, "check", false, "Show available updates without installing")
 	updateCmd.Flags().BoolVar(&updYes, "yes", false, "Apply displayed updates without asking")
-	updateCmd.Flags().StringVar(&updRef, "ref", "", "Apply a Git branch, tag, or commit without asking")
+	cmdutil.BranchVar(updateCmd.Flags(), &updRef, "ref", "Apply a Git branch, tag, or commit without asking")
 	updateCmd.Flags().StringVar(&updVersion, "version", "", "Apply an npm version, tag, or range without asking")
 
 	reloadCmd := &cobra.Command{

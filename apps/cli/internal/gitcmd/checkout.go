@@ -78,7 +78,7 @@ func NewCheckoutCmd() *cobra.Command {
 			})
 		},
 	}
-	mergeCmd.Flags().StringVar(&base, "base", "", baseFlagHelp)
+	cmdutil.BranchVar(mergeCmd.Flags(), &base, "base", baseFlagHelp)
 	mergeCmd.Flags().BoolVar(&squash, "squash", false, "Squash the branch into one commit on the base")
 	mergeCmd.Flags().BoolVar(&requireClean, "require-clean", false, "Refuse to merge while this checkout has uncommitted changes or untracked files")
 
@@ -98,7 +98,7 @@ func NewCheckoutCmd() *cobra.Command {
 			})
 		},
 	}
-	mergeFromBaseCmd.Flags().StringVar(&fromBase, "base", "", baseFlagHelp)
+	cmdutil.BranchVar(mergeFromBaseCmd.Flags(), &fromBase, "base", baseFlagHelp)
 	mergeFromBaseCmd.Flags().BoolVar(&allowDirty, "allow-dirty", false, "Merge even with uncommitted changes")
 
 	renameCmd := &cobra.Command{
@@ -147,7 +147,7 @@ func NewCheckoutCmd() *cobra.Command {
 		},
 	}
 	diffCmd.Flags().StringVar(&mode, "mode", string(protocol.DiffModeWorkingTree), "Compare mode")
-	diffCmd.Flags().StringVar(&diffBase, "base", "", "Base branch for branch_base and all (default: the workspace's base branch, else the repository's default branch)")
+	cmdutil.BranchVar(diffCmd.Flags(), &diffBase, "base", "Base branch for branch_base and all (default: the workspace's base branch, else the repository's default branch)")
 	diffCmd.Flags().BoolVarP(&ignoreWS, "ignore-whitespace", "w", false, "Ignore whitespace-only changes")
 	diffCmd.Flags().StringVar(&diffFrom, "from", "", "Start checkpoint of a turn diff")
 	diffCmd.Flags().StringVar(&diffTo, "to", "", "End checkpoint of a turn diff (the working tree when empty)")

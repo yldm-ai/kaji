@@ -937,6 +937,9 @@ func TestOriginOfACheckout(t *testing.T) {
 			t.Errorf("%s: %q, %v", repo, url, err)
 		}
 	}
+	if url, err := OriginOf(t.Context(), "--branch"); err == nil {
+		t.Errorf("an option was taken for the repository %q", url)
+	}
 }
 
 func TestPruneKeepsTheNewestBuilds(t *testing.T) {

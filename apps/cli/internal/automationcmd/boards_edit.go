@@ -28,7 +28,7 @@ func bindBoardSettings(f *pflag.FlagSet, b *protocol.Board) {
 	f.StringVar(&b.Model, "model", "", "Model for the board's cards")
 	f.StringVar(&b.ModeID, "mode", "", "Session mode for the board's cards")
 	f.StringVar(&b.ThinkingOptionID, "thinking", "", "Thinking level for the board's cards")
-	f.StringVar(&b.BaseBranch, "base-branch", "", "Branch card worktrees start from (empty: the project's default branch)")
+	cmdutil.BranchVar(f, &b.BaseBranch, "base-branch", "Branch card worktrees start from (empty: the project's default branch)")
 	f.BoolVar(&b.ArchiveOnAccept, "archive-on-accept", false, "Archive a card's workspace when the card is accepted")
 }
 

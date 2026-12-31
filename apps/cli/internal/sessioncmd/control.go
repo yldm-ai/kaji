@@ -333,9 +333,9 @@ func newControlRegisterCmd() *cobra.Command {
 	f.StringVar(&isolation, "new-workspace", "", "Workspace to create: local or worktree")
 	f.StringVar(&worktreeMode, "worktree-mode", "", "How the worktree is made, as for kaji run")
 	f.StringVar(&slug, "worktree-slug", "", "Directory name of the worktree")
-	f.StringVar(&newBranch, "new-branch", "", "Name of the worktree's new branch")
-	f.StringVar(&base, "base", "", "Branch the new branch starts from")
-	f.StringVar(&ref, "branch", "", "Existing branch to check out in the worktree")
+	cmdutil.BranchVar(f, &newBranch, "new-branch", "Name of the worktree's new branch")
+	cmdutil.BranchVar(f, &base, "base", "Branch the new branch starts from")
+	cmdutil.BranchVar(f, &ref, "branch", "Existing branch to check out in the worktree")
 	f.IntVar(&prNumber, "pr-number", 0, "Pull request to check out in the worktree")
 	return cmd
 }

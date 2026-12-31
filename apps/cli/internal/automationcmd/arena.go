@@ -152,7 +152,7 @@ func newArenaLaunchCmd() *cobra.Command {
 	f.StringArrayVar(&agents, "agent", nil, "An agent to enter as provider[/model][,mode=…][,thinking=…][,label=…] (repeatable, at least two)")
 	refVar(f, &req.BaseWorkspaceID, "workspace", "Workspace whose repository and base branch to use")
 	refVar(f, &req.Cwd, "cwd", "Repository to work in")
-	f.StringVar(&req.BaseBranch, "base", "", "Branch the worktrees start from (default: the workspace's base branch or the repository's default branch)")
+	cmdutil.BranchVar(f, &req.BaseBranch, "base", "Branch the worktrees start from (default: the workspace's base branch or the repository's default branch)")
 	f.StringVar(&req.Check, "check", "", "Command that judges each entry's work, such as the project's tests; it runs in the entry's folder each time its session finishes a turn")
 	f.StringVar(&req.Title, "title", "", "Title of the workspaces (default: the base workspace's or the directory's name)")
 	refVar(f, &req.IdempotencyKey, "idempotency-key", "Make the launch safe to retry: rerunning the same command with the same key keeps the sessions already started")

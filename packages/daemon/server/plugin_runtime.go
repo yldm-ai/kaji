@@ -256,6 +256,10 @@ func (d *Daemon) createWorktreeWithPlugins(ctx context.Context, repoRoot, branch
 	if branch == "" {
 		branch = d.git.AutoBranchName("workspace")
 	}
+	// Before a plugin sees them, which may hand them to git itself.
+	if err := d.git.CheckNewWorktree(ctx, branch, baseBranch); err != nil {
+		return "", "", err
+	}
 	if targetDir == "" {
 		targetDir = d.git.WorktreeDir(repoRoot, branch)
 	}

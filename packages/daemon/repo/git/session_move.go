@@ -393,6 +393,9 @@ var ErrMoveMissingBase = errors.New("the destination lacks commits the moved wor
 
 // PrepareMoveBranch brings the moved commits into repoRoot and points a branch at the source HEAD, returning the branch a new worktree checks out. The source branch is created, or moved forward when it is an ancestor of the source HEAD; a branch some checkout has, or a detached source, continues on fallback instead. bundle is "" when every commit is on origin.
 func (s *Service) PrepareMoveBranch(ctx context.Context, repoRoot string, g protocol.SessionMoveGit, bundle, fallback string) (string, error) {
+	if strings.HasPrefix(g.Branch, "-") {
+		return "", fmt.Errorf("invalid branch name %q", g.Branch)
+	}
 	remote, err := s.fetchMoveCommits(ctx, repoRoot, g, bundle)
 	if err != nil {
 		return "", err

@@ -64,7 +64,7 @@ func NewMetadataCmd() *cobra.Command {
 		},
 	}
 	prCmd.Flags().StringVar(&cwd, "cwd", "", "Repository path")
-	prCmd.Flags().StringVar(&base, "base", "", "Base branch (default: the repository's default branch)")
+	cmdutil.BranchVar(prCmd.Flags(), &base, "base", "Base branch (default: the repository's default branch)")
 
 	cmd.AddCommand(commitCmd, prCmd)
 	return cmd
