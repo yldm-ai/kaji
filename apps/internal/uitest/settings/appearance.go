@@ -162,6 +162,9 @@ func VoiceDictationVisualAcceptance(t *testing.T) {
 	app.LongPress("id:composer-mic")
 	app.WaitFor("id:realtime-voice-overlay", 3*time.Second)
 	app.WaitFor("id:voice-volume-meter", 3*time.Second)
+	if app.Exists("id:realtime-voice-overlay >> text:Listening…") {
+		t.Error("the overlay says that it listens before the microphone is on")
+	}
 	app.Press("id:voice-overlay-mute")
 	app.Settle()
 	app.Screenshot("voice-overlay")
@@ -180,6 +183,11 @@ func VoiceDictationVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:local-model-row-whisper-base-en", 5*time.Second)
 	app.WaitFor("id:local-model-download-whisper-base-en", 3*time.Second)
 	app.Press("id:settings-voice-session-switch")
+	app.Settle()
+	// The next start of the app reads it from here.
+	if kept, _ := app.Storage().GetItem("kaji.voiceSession"); !strings.Contains(kept, "true") {
+		t.Errorf("the voice assistant is stored as %q", kept)
+	}
 	if state.LocalVoiceSupported {
 		app.Press("id:settings-dictation-engine")
 		app.Press("id:dictation-x-asr")

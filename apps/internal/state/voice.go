@@ -34,7 +34,7 @@ const dictationChunkSamples = 1600
 // SpeechState holds client-side streaming dictation, voice-mode routing, and the local model list.
 type SpeechState struct {
 	Phase       *core.Signal[string]
-	UseSession  *core.Signal[bool]
+	UseSession  *core.Persisted[bool]
 	LocalModels *core.Signal[[]protocol.LocalSpeechModel]
 	LocalStatus *core.Signal[string]
 	startLocal  func()
@@ -51,7 +51,7 @@ func newSpeechState(cx *core.Scope) *SpeechState {
 	return &SpeechState{
 		Phase:       core.NewSignal(cx, VoicePhaseIdle),
 		LocalStatus: core.NewSignal(cx, ""),
-		UseSession:  core.NewSignal(cx, false),
+		UseSession:  core.NewPersisted(cx, "kaji.voiceSession", false, core.PersistOptions{}),
 		LocalModels: core.NewSignalFunc(cx, []protocol.LocalSpeechModel(nil), nil),
 	}
 }
