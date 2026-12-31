@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -145,9 +146,34 @@ func liveDiffCurrent(app *state.AppState, k LiveDiffKey) bool {
 	return t != nil && t.FromRef == k.fromRef && t.ToRef == k.toRef
 }
 
-// DiffWithheld reports a file without lines to show: a binary one, one left out until asked for, or one too large even for its patch.
+// DiffWithheld reports a file without lines to show: a binary one, one left out until asked for, one too large even for its patch, one that is empty, or one of which only the mode changed.
 func DiffWithheld(f protocol.CheckoutDiffFile) bool {
-	return f.Binary || f.Deferred || (f.TooLarge && f.Patch == "")
+	return f.Binary || f.Deferred || (f.TooLarge && f.Patch == "") || diffFileEmpty(f) || diffModeChange(f) != ""
+}
+
+// diffFileEmpty reports an empty file that came or went.
+func diffFileEmpty(f protocol.CheckoutDiffFile) bool {
+	came := f.Status == "added" || f.Status == "untracked" || f.Status == "deleted"
+	return came && f.Additions+f.Deletions == 0 && f.OldContent == "" && f.NewContent == "" && !f.TooLarge && !strings.Contains(f.Patch, "\n@@ ")
+}
+
+// diffModeChange is git's old and new mode of a file whose text is the same, such as "100644 → 100755" for one that can be run now, or "".
+func diffModeChange(f protocol.CheckoutDiffFile) string {
+	if f.Additions+f.Deletions != 0 || f.OldContent != f.NewContent {
+		return ""
+	}
+	var modes []string
+	for line := range strings.Lines(f.Patch) {
+		for _, side := range []string{"old mode ", "new mode "} {
+			if mode, ok := strings.CutPrefix(line, side); ok {
+				modes = append(modes, strings.TrimSpace(mode))
+			}
+		}
+		if strings.HasPrefix(line, "@@ ") {
+			return ""
+		}
+	}
+	return strings.Join(modes, " → ")
 }
 
 // DiffWithheldReason says why a withheld file has no lines (tracked).
@@ -159,6 +185,10 @@ func DiffWithheldReason(cx *core.Scope, f protocol.CheckoutDiffFile) string {
 		return locales.DiffGeneratedDeferred(cx)
 	case f.Deferred:
 		return locales.DiffTooManyDeferred(cx)
+	case diffFileEmpty(f):
+		return locales.DiffEmptyFile(cx)
+	case diffModeChange(f) != "":
+		return locales.DiffModeChanged(cx, diffModeChange(f))
 	}
 	return locales.DiffTooLargeFile(cx)
 }

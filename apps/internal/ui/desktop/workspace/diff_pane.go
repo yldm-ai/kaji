@@ -2,9 +2,11 @@ package workspace
 
 import (
 	"context"
+	"path"
 	"slices"
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/base"
 	basediff "github.com/nsgo-dev/nsgo/base/diff"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -41,6 +43,8 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 		cx.Untrack(func() { selectedLines.Set(nil) })
 	})
 
+	// discarding is the file whose changes wait for an answer, with no path while none does.
+	discarding := core.NewSignal(cx, protocol.CheckoutDiffFile{})
 	generatedLoads := workspace.NewGeneratedLoads(cx)
 	nav := &workspace.DiffNav{Stack: &core.Ref{}, Hunks: map[*workspace.DiffFileHunks]bool{}}
 	stackHooks := workspace.DiffStackHooks{
@@ -49,6 +53,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 		Top:      &core.Ref{},
 		Load:     func(f protocol.CheckoutDiffFile) { generatedLoads.Load(app, f) },
 		Loading:  func(f protocol.CheckoutDiffFile) bool { return generatedLoads.IsLoading(app, f) },
+		Discard:  func(f protocol.CheckoutDiffFile) { discarding.Set(f) },
 	}
 	workspace.RequestDiffRanking(cx, app, stackHooks.Scrolled)
 
@@ -404,6 +409,49 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 							return under
 						},
 						Children: []core.Node{reviewCommentColumn(cx, app, comments, revealFile.Set)},
+					},
+				},
+			},
+
+			// Neither git nor Kaji keeps what was never committed or stashed, so throwing it away asks first.
+			motion.AlertDialog{
+				TestID:    "diff-discard-confirm",
+				Open:      func() bool { return discarding.Get().Path != "" },
+				TitleFunc: func() string { return locales.DiffDiscardAsk(cx, path.Base(discarding.Get().Path)) },
+				DescriptionFunc: func() string {
+					warning := locales.ConfirmDeleteDesc(cx)
+					if discarding.Get().Status == "untracked" {
+						warning = locales.DiffDiscardNewFile(cx)
+					}
+					return discarding.Get().Path + "\n" + warning
+				},
+				OnOpenChange: func(open bool, _ base.Reason) {
+					if !open {
+						discarding.Set(protocol.CheckoutDiffFile{})
+					}
+				},
+				Actions: []ui.AlertAction{
+					{
+						TextFunc: func() string { return locales.ActionCancel(cx) },
+						Role:     core.AlertCancel,
+						Variant:  ui.ButtonGhost,
+						OnPress:  func() { discarding.Set(protocol.CheckoutDiffFile{}) },
+					},
+					{
+						TestID:   "diff-discard-confirm-run",
+						TextFunc: func() string { return locales.DiffDiscard(cx) },
+						Role:     core.AlertDestructive,
+						Variant:  ui.ButtonDanger,
+						OnPress: func() {
+							file := discarding.GetUntracked().Path
+							discarding.Set(protocol.CheckoutDiffFile{})
+							cl := app.AskedClient()
+							if cl == nil || file == "" {
+								return
+							}
+							at := app.CheckoutPath(file)
+							runGitOp(func(ctx context.Context, cwd string) error { return cl.DiscardFiles(ctx, cwd, []string{at}) }, "")
+						},
 					},
 				},
 			},

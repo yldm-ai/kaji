@@ -186,10 +186,27 @@ func AcceptDiffGit(t *testing.T) {
 	app.WaitUntil(5*time.Second, func() bool { return !strings.Contains(git("diff", "--cached", "--name-only"), "app.go") })
 	app.WaitFor("id:diff-file-stage-app.go", 5*time.Second)
 
-	// 6. Discard brings the deleted file back.
+	// 6. Discard asks first, does nothing when the answer is no, and brings the deleted file back.
 	app.Press("id:diff-file-discard-old.txt")
+	app.WaitFor("id:diff-discard-confirm >> text:Discard changes to old.txt?", 3*time.Second)
+	shot("05-diff-discard-asks")
+	app.Press("id:diff-discard-confirm >> text:Cancel")
+	app.WaitForGone("id:diff-discard-confirm", 3*time.Second)
+	if _, err := os.Stat(filepath.Join(repo, "old.txt")); err == nil {
+		t.Fatal("the file is back although the answer was no")
+	}
+	app.Press("id:diff-file-discard-old.txt")
+	app.Press("id:diff-discard-confirm-run")
 	app.WaitUntil(5*time.Second, func() bool { _, err := os.Stat(filepath.Join(repo, "old.txt")); return err == nil })
 	app.WaitForGone("id:diff-file-old.txt", 5*time.Second)
+	// An empty new file says that it is empty, and that nothing brings it back.
+	write("empty.txt", "")
+	app.WaitFor("id:diff-file-empty.txt >> text:Empty file", 10*time.Second)
+	app.Press("id:diff-file-discard-empty.txt")
+	app.WaitFor("id:diff-discard-confirm >> text:/never committed/", 3*time.Second)
+	app.Press("id:diff-discard-confirm-run")
+	app.WaitUntil(5*time.Second, func() bool { _, err := os.Stat(filepath.Join(repo, "empty.txt")); return os.IsNotExist(err) })
+	app.WaitForGone("id:diff-file-empty.txt", 5*time.Second)
 
 	// 7. Stage all and Unstage all.
 	app.Press("id:diff-stage-all")
@@ -382,4 +399,10 @@ func AcceptDiffGit(t *testing.T) {
 	if err != nil || a.Labels[protocol.LabelShip] != "" {
 		t.Fatalf("cancelled ship labelled the session: %+v %v", a.Labels, err)
 	}
+
+	// 17. Stash takes the changes away and says so on the delivery button; afterwards there is nothing to stash.
+	app.Press("id:git-stash")
+	app.WaitUntil(10*time.Second, func() bool { return git("status", "--porcelain") == "" && git("stash", "list") != "" })
+	app.WaitFor("id:ship-result >> text:Stashed", 5*time.Second)
+	app.WaitUntil(10*time.Second, func() bool { return app.Find("id:git-stash").Props.Disabled })
 }

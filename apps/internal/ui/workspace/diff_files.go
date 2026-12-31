@@ -1288,9 +1288,18 @@ func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string
 											},
 										},
 										core.Show{
-											When: func() bool { return app.DiffMode.Get() == protocol.DiffModeWorkingTree && !file().Staged },
+											When: func() bool {
+												return hooks.Discard != nil && app.DiffMode.Get() == protocol.DiffModeWorkingTree && !file().Staged
+											},
 											Then: func(cx *core.Scope) core.Node {
-												return gitButton("discard", lucide.Undo2, func() string { return locales.DiffDiscard(cx) }, (*client.Client).DiscardFiles)
+												return motion.IconButton{
+													TestID:     id("discard"),
+													TestIDFunc: idFunc("discard"),
+													Icon:       lucide.Undo2,
+													Size:       24,
+													LabelFunc:  func() string { return locales.DiffDiscard(cx) },
+													OnPress:    func() { hooks.Discard(file()) },
+												}
 											},
 										},
 										motion.Checkbox{

@@ -4461,6 +4461,14 @@ diffAllChanges:
   message: 分支全部更改
 diffIgnoreWhitespace:
   message: 隐藏空白更改
+diffDiscardAsk:
+  message: "放弃对 {name} 的修改？"
+diffDiscardNewFile:
+  message: "此文件从未提交过，将被删除且无法恢复。"
+diffEmptyFile:
+  message: 空文件
+diffModeChanged:
+  message: "仅文件模式有更改：{modes}"
 diffBinaryFile:
   message: 二进制文件不显示
 diffTooLargeFile:

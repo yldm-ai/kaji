@@ -227,25 +227,18 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						Children: []core.Node{
 							ops.Ship.Button(cx),
 							motion.Action{
+								TestID:   "git-stash",
 								TextFunc: func() string { return locales.ShipStash(cx) },
 								Icon:     lucide.Archive,
 								Variant:  ui.ButtonOutline,
 								Size:     ui.SizeSmall,
+								Disabled: func() bool {
+									st := ops.Status()
+									return app.Ship.Running() || st != nil && !st.Dirty
+								},
+								Busy: func() bool { r := app.Ship.Current(); return r.Phase == state.ShipRunning && r.Kind == state.ShipStash },
 								OnPress: func() {
-									cl := app.AskedClient()
-									ws := app.GitWorkspace()
-									if cl == nil || ws == nil {
-										return
-									}
-									go func() {
-										ctx, cancel := context.WithTimeout(context.Background(), state.GitChangeTimeout)
-										defer cancel()
-										if _, err := cl.Stash(ctx, ws.Cwd, "push", ""); err != nil {
-											app.Scope.Post(func() { app.NotifyError(err.Error()) })
-											return
-										}
-										refresh()
-									}()
+									workspace.RunShipStep(cx, app, workspace.ShipTargetNow(cx, app), state.ShipStep{Kind: state.ShipStash}, "")
 								},
 							},
 							motion.Action{
