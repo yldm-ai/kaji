@@ -43,11 +43,8 @@ func tools(cx *core.Scope, app *state.AppState) [][]tool {
 		tool{string(state.NavBotHub), lucide.Crown, locales.BotsSectionTitle},
 		tool{string(state.NavAutomations), lucide.Timer, locales.NavAutomations},
 		tool{state.ToolTerminalDock, lucide.SquareTerminal, locales.TerminalToolWindow},
+		tool{state.ToolFocusMode, lucide.Maximize, locales.ShellFocusMode},
 	)
-	// Kaji Desktop has no button for it, only the menu and its shortcut.
-	if !app.Workbench() {
-		places = append(places, tool{state.ToolFocusMode, lucide.Maximize, locales.ShellFocusMode})
-	}
 	return [][]tool{places, more, panes}
 }
 

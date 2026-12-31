@@ -11,14 +11,14 @@ In the details of Kaji's own agent the list of models was 25 points high, half a
 ## Decision
 
 - The Bots section of the sidebar and the Review and Terminal buttons of the title bar follow their switches. A hidden place that is open keeps its button until it is left, as in Kaji Studio, so that the user sees where they are and can close it.
-- Kaji Desktop does not list Focus mode, which has only a menu item and a shortcut there.
+- Focus mode is on the list in both apps. The title bar of Kaji Desktop got a button for it on the day of this decision, which had left it out for having only a menu item and a shortcut there.
 - The list of models and the output of the diagnostics keep their height in the dialog, which scrolls instead.
 - The scenarios for hidden tools run in both shells.
 
 ## Alternatives considered
 
 - Leaving out the switches of Kaji Desktop: a user who works without bots or terminals has the same reason to hide them in either app.
-- A button for Focus mode: the title bar has three toggles, and the same is one key away.
+- Taking the button for Focus mode out of the title bar again: it is in use, and whoever does without it can hide it now.
 
 ## Consequences
 
