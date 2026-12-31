@@ -35,6 +35,9 @@ func NewWorkflowCmd() *cobra.Command {
 				return err
 			}
 			cmdutil.PrintOutput(list, func() {
+				if len(list) == 0 {
+					fmt.Println("No workflows.")
+				}
 				for _, w := range list {
 					paused := ""
 					if w.Paused {
@@ -131,6 +134,9 @@ func NewWorkflowCmd() *cobra.Command {
 				return err
 			}
 			cmdutil.PrintOutput(runs, func() {
+				if len(runs) == 0 {
+					fmt.Println("No runs.")
+				}
 				for _, r := range runs {
 					fmt.Printf("%-14s %-10s %-20s %s\n", r.ID, r.Status, r.Name, r.StartedAt.Format(time.RFC3339))
 				}
