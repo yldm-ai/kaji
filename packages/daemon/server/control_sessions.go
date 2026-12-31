@@ -33,6 +33,9 @@ const (
 	controlFinishedFor = 24 * time.Hour
 )
 
+// unknownAsk stands for what a session waits for whose host does not say it.
+const unknownAsk = "It asked for a permission or an answer."
+
 // branchReads remembers what git said about directories, so that a report on hundreds of quiet sessions does not start git for each.
 type branchReads struct {
 	mu sync.Mutex
@@ -149,6 +152,10 @@ func (c *controlCenter) sessions(ctx context.Context, client *wsClient, req prot
 			}
 		}
 		for _, r := range s.reports {
+			if known, ok := s.host.sessions[r.SessionID]; ok && s.host.reportsProgress && known.State != r.State && len(r.Needs) == 1 && r.Needs[0].Text == unknownAsk {
+				// A leftover mark on an older host, see watching.
+				r.State, r.Needs = known.State, nil
+			}
 			// What a host says about itself does not count, as in sendLocked.
 			r.HostID, r.ServerID, r.HostName, r.HostOffline = s.identity.HostID, s.identity.ServerID, s.identity.HostName, s.identity.HostOffline
 			r.TaskKey = c.taskOfLocked(r.ServerID, r.SessionID)
@@ -247,7 +254,7 @@ func baseReport(s protocol.ControlSession) protocol.ControlSessionReport {
 		r.Needs = protocol.BriefNeeds(s.AllNeeds())
 	}
 	if len(r.Needs) == 0 && s.State == protocol.HookStateNeedsInput && s.NeedsInputSince != nil {
-		r.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedInput, Text: "It asked for a permission or an answer.", Since: *s.NeedsInputSince}}}
+		r.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedInput, Text: unknownAsk, Since: *s.NeedsInputSince}}}
 	}
 	for _, u := range urls {
 		if ref, ok := protocol.ParseChangeRequestURL(u); ok {
@@ -443,8 +450,8 @@ func observedPhase(snap protocol.SessionSnapshot) string {
 // askedNeeds are the open permission requests and questions of a session.
 func (d *Daemon) askedNeeds(snap protocol.SessionSnapshot) []protocol.ControlNeed {
 	var out []protocol.ControlNeed
-	add := func(id, kind string, since time.Time, routine bool, req *protocol.ControlRequest, text ...string) {
-		out = append(out, protocol.ControlNeed{RequestID: id, Request: req, SessionNeed: protocol.SessionNeed{Kind: kind, Routine: routine, Text: protocol.PreviewText(redactDiagnostic(d.sessionRedactor(snap).Redact(cmp.Or(text...)))), Since: since.UTC()}})
+	add := func(list, id, kind string, since time.Time, routine bool, req *protocol.ControlRequest, text ...string) {
+		out = append(out, protocol.ControlNeed{RequestID: id, List: list, Request: req, SessionNeed: protocol.SessionNeed{Kind: kind, Routine: routine, Text: protocol.PreviewText(redactDiagnostic(d.sessionRedactor(snap).Redact(cmp.Or(text...)))), Since: since.UTC()}})
 	}
 	for _, p := range snap.PendingPermissions {
 		tool := protocol.ToolLabel(p.ToolName)
@@ -461,7 +468,7 @@ func (d *Daemon) askedNeeds(snap protocol.SessionSnapshot) []protocol.ControlNee
 		if what != "" && tool != "" {
 			what = tool + ": " + what
 		}
-		add(p.ID, protocol.NeedApproval, p.CreatedAt, false, d.permissionAsked(snap, p), what, tool, "a permission")
+		add(protocol.ListPermit, p.ID, protocol.NeedApproval, p.CreatedAt, false, d.permissionAsked(snap, p), what, tool, "a permission")
 	}
 	for _, q := range snap.PendingQuestions {
 		kind, text := protocol.NeedInput, q.Title
@@ -478,7 +485,7 @@ func (d *Daemon) askedNeeds(snap protocol.SessionSnapshot) []protocol.ControlNee
 			kind, text = protocol.NeedApproval, cmp.Or(q.Title, "a plan")
 		}
 		_, routine := protocol.RoutineAnswers(q)
-		add(q.ID, kind, q.CreatedAt, routine, d.questionAsked(snap, q), text, "a question")
+		add(protocol.ListQuestion, q.ID, kind, q.CreatedAt, routine, d.questionAsked(snap, q), text, "a question")
 	}
 	return out
 }

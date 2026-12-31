@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/yldm-ai/kaji/packages/daemon/automation/eventhooks"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -154,4 +155,43 @@ func (h *controlHost) waitingSince(s protocol.ControlSession) (time.Time, bool) 
 		}
 	}
 	return time.Time{}, false
+}
+
+// standingFleetWait is standingWait for the webhook of the control center, which tells of the sessions of all hosts. What a host that is away waits for is known once it is back.
+func (d *Daemon) standingFleetWait(old protocol.HookEvent) (protocol.HookEvent, eventhooks.Standing) {
+	if !d.followsEvents.Load() {
+		return old, eventhooks.StandingUnknown
+	}
+	c := d.control
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	h := c.local
+	if old.ServerID != h.serverID {
+		if h = c.hostByServerID[old.ServerID]; h == nil {
+			for _, s := range c.saved {
+				if s.ServerID == old.ServerID {
+					// It is not followed yet since the start.
+					return old, eventhooks.StandingUnknown
+				}
+			}
+			return old, eventhooks.StandingOver
+		}
+		if !c.current(h) {
+			return old, eventhooks.StandingUnknown
+		}
+	}
+	s, ok := h.sessions[old.Session.ID]
+	since := s.AskedSince()
+	if w := h.told[s.ID]; ok && since == nil && s.State == protocol.HookStateWaitingInput && w.State == s.State {
+		since = &w.Since
+	}
+	if !ok || since == nil || c.answersLocked(h, c.config(), s, time.Now()) {
+		return old, eventhooks.StandingOver
+	}
+	next := stillWaits(old, s)
+	next.NeedsInputSince = since
+	if c.sender.Wants(protocol.HookSessionQuestion) {
+		next.Type, next.Stuck, next.PreviousState = protocol.HookSessionQuestion, nil, ""
+	}
+	return c.addressLocked(h, next, false), eventhooks.StandingOpen
 }

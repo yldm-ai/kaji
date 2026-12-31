@@ -51,35 +51,36 @@ func mostUrgent(n int, now time.Time, at func(int) *protocol.HookEvent) int {
 	return first
 }
 
-// expired returns which of n events are too old to be told by themselves (protocol.HookEvent.Stale) and are only counted. What a session still waits for is told however late, but once: a later event about the same wait that says as much, or its end, takes its place. The end is told late too, unless what it ends was not. at returns nil for an event to leave out, and whether one was told already.
-func expired(n int, now time.Time, at func(int) (ev *protocol.HookEvent, told bool)) map[int]bool {
-	var old []int
+// expired returns which of n events are too old to be told by themselves (protocol.HookEvent.Stale) and are only counted, and which of those tell where a wait stands: the last question of a session that nothing here ends, and the end of one that was told. A later event about the same wait that says as much takes the place of an earlier one. at returns nil for an event to leave out, and whether one was told already.
+func expired(n int, now time.Time, at func(int) (ev *protocol.HookEvent, told bool)) (old map[int]bool, standing []int) {
 	for i := range n {
 		if ev, told := at(i); ev != nil && !told && ev.Stale(now) {
-			old = append(old, i)
+			if old == nil {
+				old = map[int]bool{}
+			}
+			old[i] = true
 		}
 	}
 	if len(old) == 0 {
-		return nil
+		return nil, nil
 	}
 	waits := map[string][]int{}
 	for i := range n {
 		if ev, _ := at(i); ev != nil && ofWait(ev) {
-			waits[ev.Condition()] = append(waits[ev.Condition()], i)
+			waits[waitKey(ev)] = append(waits[waitKey(ev)], i)
 		}
 	}
-	out := make(map[int]bool, len(old))
-	for _, i := range old {
+	for i := range n {
+		if !old[i] {
+			continue
+		}
 		ev, _ := at(i)
+		ends := endsWait(ev)
 		if !ofWait(ev) {
-			// Without a session there is nothing to compare a question with.
-			if ev.Session != nil || ev.Type != protocol.HookSessionQuestion && ev.Type != protocol.HookSessionPermission {
-				out[i] = true
-			}
 			continue
 		}
 		heard, asked := false, false
-		over := slices.ContainsFunc(waits[ev.Condition()], func(j int) bool {
+		over := slices.ContainsFunc(waits[waitKey(ev)], func(j int) bool {
 			other, told := at(j)
 			if j == i {
 				return false
@@ -87,32 +88,62 @@ func expired(n int, now time.Time, at func(int) (ev *protocol.HookEvent, told bo
 			if other.Time.After(ev.Time) || other.Time.Equal(ev.Time) && j > i {
 				return covers(other, ev)
 			}
-			if other.Type != protocol.HookSessionResolved {
+			if !endsWait(other) {
 				heard, asked = heard || told, true
 			}
 			return false
 		})
-		if over || ev.Type == protocol.HookSessionResolved && asked && !heard {
-			out[i] = true
+		if !over && (!ends || heard || !asked) {
+			standing = append(standing, i)
 		}
 	}
-	return out
+	return old, standing
 }
 
-// ofWait reports whether ev is about a session that waits for an answer. One that makes no progress is reported as stuck too, but waits for nobody.
-func ofWait(ev *protocol.HookEvent) bool {
-	return ev.Session != nil && ev.Asks() && (ev.Type != protocol.HookSessionStuck || ev.Stuck == nil || ev.Stuck.Reason == protocol.StuckNoAnswer)
+// noteStanding names in b where the waits stand that expired found.
+func noteStanding(b *protocol.HookBacklog, standing []int, at func(int) *protocol.HookEvent) {
+	for _, i := range standing {
+		ev := at(i)
+		b.AddWait(ev, endsWait(ev))
+	}
+}
+
+func waitKey(ev *protocol.HookEvent) string { return ev.ServerID + " " + ev.Session.ID }
+
+// asksIn reports whether ev says that a session waits for an answer. One that makes no progress is reported as stuck too, but waits for nobody.
+func asksIn(ev *protocol.HookEvent) bool {
+	return ev.Session != nil && ev.Asks() && ev.Type != protocol.HookSessionResolved && (ev.Type != protocol.HookSessionStuck || ev.Stuck == nil || ev.Stuck.Reason == protocol.StuckNoAnswer)
+}
+
+// ofWait reports whether ev says that a session waits for an answer or no longer does.
+func ofWait(ev *protocol.HookEvent) bool { return asksIn(ev) || endsWait(ev) }
+
+// endsWait reports whether ev says that a session no longer waits. Only a control center sends session.resolved; the webhook of a single daemon tells it with the next state.
+func endsWait(ev *protocol.HookEvent) bool {
+	if ev.Session == nil {
+		return false
+	}
+	switch ev.Type {
+	case protocol.HookSessionResolved:
+		return true
+	case protocol.HookSessionState, protocol.HookSessionArchived:
+		return ev.PreviousState == protocol.HookStateNeedsInput && ev.State != protocol.HookStateNeedsInput
+	}
+	return false
 }
 
 // covers reports whether later, a later event about the same wait, makes ev superfluous: the end of the wait does, and so does what names all that the session needs.
 func covers(later, ev *protocol.HookEvent) bool {
+	if endsWait(later) {
+		return true
+	}
 	switch later.Type {
-	case protocol.HookSessionResolved, protocol.HookSessionQuestion, protocol.HookSessionStuck:
+	case protocol.HookSessionQuestion, protocol.HookSessionStuck:
 		return true
 	case protocol.HookSessionState:
-		return ev.Type == protocol.HookSessionState || ev.Type == protocol.HookSessionResolved
+		return ev.Type == protocol.HookSessionState || endsWait(ev)
 	}
-	return ev.Type == protocol.HookSessionResolved
+	return endsWait(ev)
 }
 
 // aged is ev with the ages of its needs as they are at now, as it may have waited since it was made. The end of a wait keeps how long that took.

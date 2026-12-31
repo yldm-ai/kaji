@@ -46,26 +46,43 @@ func TestControlInboxIsTheSameEverywhere(t *testing.T) {
 	}
 }
 
-// A session in needs_input without a request is a leftover on a host that says what its sessions ask. On an older host, which cannot say it, somebody has to answer.
+// A session in needs_input without a request is a leftover on a host that says what its sessions ask, and nothing in the digest counts it. On an older host, which cannot say it, somebody has to answer.
 func TestControlDigestLeavesOutAWaitWithNothingToAnswer(t *testing.T) {
-	b := newFilterBench(t, "[host.offline]")
+	b := newFilterBench(t, "[session.question]")
 	since := time.Now().Add(-time.Minute).UTC()
-	b.state("a", protocol.HookStateNeedsInput, &since)
-	waits := func(what string, reports bool, requests []protocol.ControlNeed, progress *protocol.SessionProgress, want int) {
-		t.Helper()
-		b.c.mu.Lock()
-		b.h.reportsProgress = reports
-		s := b.h.sessions["a"]
-		s.Requests, s.Progress = requests, progress
-		b.h.sessions["a"] = s
-		b.c.mu.Unlock()
-		if digest, status := b.c.digest(t.Context()).NeedsInput, b.c.status(t.Context()).NeedsInput; len(digest) != want || len(status) != want {
-			t.Errorf("%s: digest %+v, status %+v, want %d", what, digest, status, want)
-		}
-	}
 	need := protocol.SessionNeed{Kind: protocol.NeedInput, Text: "reply", Since: since}
-	waits("nothing to answer", true, nil, nil, 0)
-	waits("an open request", true, []protocol.ControlNeed{{RequestID: "q", SessionNeed: need}}, nil, 1)
-	waits("a reported need", true, nil, &protocol.SessionProgress{Needs: []protocol.SessionNeed{need}}, 1)
-	waits("a host too old to say what is asked", false, nil, nil, 1)
+	for _, c := range []struct {
+		what     string
+		reports  bool
+		requests []protocol.ControlNeed
+		progress *protocol.SessionProgress
+		want     int
+	}{
+		{"nothing to answer", true, nil, nil, 0},
+		{"an open request", true, []protocol.ControlNeed{{RequestID: "q", SessionNeed: need}}, nil, 1},
+		{"a reported need", true, nil, &protocol.SessionProgress{Needs: []protocol.SessionNeed{need}}, 1},
+		{"a host too old to say what is asked", false, nil, nil, 1},
+	} {
+		b.c.mu.Lock()
+		b.h.reportsProgress = c.reports
+		clear(b.h.sessions)
+		b.c.mu.Unlock()
+		s := protocol.ControlSession{HookSession: protocol.HookSession{ID: "a"}, State: protocol.HookStateNeedsInput, NeedsInputSince: &since, Requests: c.requests, Progress: c.progress}
+		b.host(protocol.HookEvent{Type: protocol.HookSessionState, Session: &s.HookSession, State: s.State, NeedsInputSince: &since, Needs: s.AllNeeds(), Progress: c.progress})
+		check := func(from string) {
+			t.Helper()
+			digest, status := b.c.digest(t.Context()), b.c.status(t.Context())
+			got := [4]int{len(digest.NeedsInput), len(status.NeedsInput), digest.Inbox.NeedsInput, 0}
+			for _, h := range digest.Hosts {
+				got[3] += h.Sessions[protocol.HookStateNeedsInput]
+			}
+			if want := [4]int{c.want, c.want, c.want, c.want}; got != want {
+				t.Errorf("%s, by %s: digest, status, inbox and hosts have %v, want %v", c.what, from, got, want)
+			}
+		}
+		check("an event")
+		// A new link brings the state itself.
+		b.c.watching(b.h, b.h.cli, protocol.ControlWatchResponse{Epoch: "one", Sequence: b.seq, Resumed: true, Sessions: []protocol.ControlSession{s}, Progress: c.reports})
+		check("a watch")
+	}
 }

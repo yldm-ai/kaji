@@ -11,7 +11,7 @@ import (
 // HookEventsBacklog stands for the events that were not delivered within StaleEventAge. It is sent with any choice of events and has no switch.
 const HookEventsBacklog = "events.backlog"
 
-// StaleEventAge is how old an event may be and still be delivered by itself. An older one is news to nobody and is only counted, whatever its severity. Only what a session still waits for is told however late (eventhooks.expired).
+// StaleEventAge is how old an event may be and still be delivered by itself. An older one is news to nobody and is only counted, whatever its severity. A question that is still open by then is told as a new event, or named in the summary (HookBacklog.Waiting).
 const StaleEventAge = 30 * time.Minute
 
 // HookBacklog counts the events that were left out because they were too old.
@@ -24,6 +24,69 @@ type HookBacklog struct {
 	To   time.Time `json:"to"`
 	// Severity is that of the most severe of them.
 	Severity string `json:"severity,omitempty"`
+	// Waiting are the sessions that still wait for somebody by all that the reader has, and Resolved those that no longer do although the receiver was told that they did. An event about a session that is newer than its At counts more.
+	Waiting  []BacklogWait `json:"waiting,omitempty"`
+	Resolved []BacklogWait `json:"resolved,omitempty"`
+}
+
+// BacklogWait is where a session stands whose own events were left out.
+type BacklogWait struct {
+	ServerID string `json:"serverId,omitempty"`
+	HostName string `json:"hostName,omitempty"`
+	Session  string `json:"sessionId"`
+	Title    string `json:"title,omitempty"`
+	// At is when the last of the events happened that say so.
+	At time.Time `json:"at"`
+	// Since is when the session asked, and Needs what for.
+	Since *time.Time    `json:"since,omitempty"`
+	Needs []SessionNeed `json:"needs,omitempty"`
+}
+
+func (w BacklogWait) of(o BacklogWait) bool {
+	return w.ServerID == o.ServerID && w.Session == o.Session
+}
+
+// AddWait notes that the session of ev waits, or with over that it does so no longer. What is known of it from a later time stays, and several requests of one wait add up.
+func (b *HookBacklog) AddWait(ev *HookEvent, over bool) {
+	w := BacklogWait{ServerID: ev.ServerID, HostName: ev.HostName, Session: ev.Session.ID, Title: ev.Session.Title, At: ev.Time, Since: ev.NeedsInputSince}
+	if !over {
+		for _, n := range ev.Needs {
+			w.Needs = append(w.Needs, n.SessionNeed)
+		}
+	}
+	b.addWait(w, over)
+}
+
+func (b *HookBacklog) addWait(w BacklogWait, over bool) {
+	same, other := &b.Waiting, &b.Resolved
+	if over {
+		same, other = other, same
+	}
+	if i := slices.IndexFunc(*other, w.of); i >= 0 {
+		if (*other)[i].At.After(w.At) {
+			return
+		}
+		*other = slices.Delete(slices.Clone(*other), i, i+1)
+	}
+	i := slices.IndexFunc(*same, w.of)
+	if i < 0 {
+		*same = append(*same, w)
+		return
+	}
+	old := (*same)[i]
+	if old.At.After(w.At) {
+		old, w = w, old
+	}
+	for _, n := range old.Needs {
+		if !slices.Contains(w.Needs, n) {
+			w.Needs = append(slices.Clone(w.Needs), n)
+		}
+	}
+	if w.Since == nil || old.Since != nil && old.Since.Before(*w.Since) {
+		w.Since = old.Since
+	}
+	*same = slices.Clone(*same)
+	(*same)[i] = w
 }
 
 // Add counts ev, or what ev counts when it is a backlog itself.
@@ -56,6 +119,12 @@ func (b *HookBacklog) Add(ev *HookEvent) {
 	for typ, n := range more.Types {
 		b.Types[typ] += n
 	}
+	for _, w := range more.Waiting {
+		b.addWait(w, false)
+	}
+	for _, w := range more.Resolved {
+		b.addWait(w, true)
+	}
 }
 
 func (b *HookBacklog) describe() string {
@@ -73,7 +142,36 @@ func (b *HookBacklog) describe() string {
 		what = "1 event"
 	}
 	const layout = "2006-01-02 15:04"
-	return fmt.Sprintf("%s from %s to %s UTC could not be delivered in time and are left out: %s. `kaji control status` shows how things are now.", what, b.From.UTC().Format(layout), b.To.UTC().Format(layout), strings.Join(types, ", "))
+	out := fmt.Sprintf("%s from %s to %s UTC could not be delivered in time and are left out: %s. `kaji control status` shows how things are now.", what, b.From.UTC().Format(layout), b.To.UTC().Format(layout), strings.Join(types, ", "))
+	for _, w := range b.Waiting {
+		out += " " + w.who() + " still waits"
+		if w.Since != nil {
+			out += " since " + w.Since.UTC().Format(layout) + " UTC"
+		}
+		for i, n := range w.Needs {
+			out += []string{": ", "; "}[min(i, 1)] + needWords(n.Kind) + ": " + n.Text
+		}
+		out = strings.TrimRight(out, ".") + "."
+	}
+	if n := len(b.Resolved); n > 0 {
+		who := make([]string, n)
+		for i, w := range b.Resolved {
+			who[i] = w.who()
+		}
+		out += " No longer waiting: " + strings.Join(who, ", ") + "."
+	}
+	return out
+}
+
+func (w BacklogWait) who() string {
+	out := w.Session
+	if w.Title != "" {
+		out = fmt.Sprintf("%q (%s)", oneLine(w.Title, 60), w.Session)
+	}
+	if w.HostName != "" {
+		out += " on " + w.HostName
+	}
+	return out
 }
 
 // Failure reports whether ev says that something failed.

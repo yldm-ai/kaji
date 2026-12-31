@@ -206,6 +206,8 @@ type Daemon struct {
 	resources *resources.Monitor
 	// eventHooks sends session and host events to the configured webhook (see event_hooks.go).
 	eventHooks *eventHooks
+	// followsEvents says that eventHooks and control are complete, so the queues of the last run can ask them about old questions.
+	followsEvents atomic.Bool
 	// control follows the connected hosts while this daemon is the control center (see control_center.go).
 	control       *controlCenter
 	hostEvents    *hostEvents

@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -36,7 +37,7 @@ var (
 	}
 )
 
-// Follower reads the file of a Receiver, or the events of a Feed, and hands each event on once, also over restarts: a second file, the cursor, has the last event that was handed on. Events older than protocol.StaleEventAge come as one summary, except what a session still waits for (expired), and the most severe come first (mostUrgent).
+// Follower reads the file of a Receiver, or the events of a Feed, and hands each event on once, also over restarts: a second file, the cursor, has the last event that was handed on. Events older than protocol.StaleEventAge come as one summary, which names the sessions that still wait, and the most severe come first (mostUrgent).
 type Follower struct {
 	// Await, if set, returns once the reader took what was handed on before, and whether it had to wait. An event is chosen only then, so that one which arrives meanwhile can still go first.
 	Await func() (waited bool, err error)
@@ -59,8 +60,6 @@ type Follower struct {
 	// waiting has the events that were read, from the first that is still to hand on, and saved the cursor before them.
 	waiting []waitingEvent
 	saved   followCursor
-	// oldLast says that the last event was important and older than protocol.StaleEventAge, so that a new one of less severity has its turn.
-	oldLast bool
 	// ahead has the IDs of the cursor file that were handed on before older events.
 	ahead map[string]bool
 }
@@ -272,7 +271,7 @@ func (f *Follower) readOn() (out []followedLine, err error) {
 	}
 }
 
-// Poll hands on what arrived since the last call and while it runs: the most severe first, and a summary of what is too old after all that is important. New events that are not important take turns with old questions. The age of an event counts when its turn comes, as emit can take long. The cursor moves on after each event that emit took; an error of emit ends the follower, whose next start repeats that event.
+// Poll hands on what arrived since the last call and while it runs: the most severe first, and a summary of what is too old after all that is important. The age of an event counts when its turn comes, as emit can take long. The cursor moves on after each event that emit took; an error of emit ends the follower, whose next start repeats that event.
 func (f *Follower) Poll(now time.Time, emit func(FollowedEvent) error) error {
 	began := time.Now()
 	for {
@@ -382,7 +381,7 @@ func (f *Follower) settle() {
 
 // choose returns what to hand on next and which of waiting that is, or none when the old ones have to wait for what the feed still reads.
 func (f *Follower) choose(now time.Time) (FollowedEvent, []int, error) {
-	tooOld := expired(len(f.waiting), now, func(i int) (*protocol.HookEvent, bool) {
+	tooOld, standing := expired(len(f.waiting), now, func(i int) (*protocol.HookEvent, bool) {
 		w := &f.waiting[i]
 		return &w.ev.Event, w.done && !w.counted
 	})
@@ -394,7 +393,7 @@ func (f *Follower) choose(now time.Time) (FollowedEvent, []int, error) {
 	next := mostUrgent(len(f.waiting), now, func(i int) *protocol.HookEvent {
 		w := &f.waiting[i]
 		switch {
-		case w.done, f.more && (stale(i) || w.ev.Event.Stale(now)):
+		case w.done, f.more && stale(i):
 			return nil
 		case stale(i):
 			old = append(old, i)
@@ -402,23 +401,6 @@ func (f *Follower) choose(now time.Time) (FollowedEvent, []int, error) {
 		}
 		return &w.ev.Event
 	})
-	isOld := func(ev *protocol.HookEvent) bool {
-		return ev.Important() && now.Sub(ev.Time) > protocol.StaleEventAge
-	}
-	if next >= 0 && f.oldLast && isOld(&f.waiting[next].ev.Event) {
-		// Old questions never expire. New events below them do, and would do so behind many of them.
-		if turn := mostUrgent(len(f.waiting), now, func(i int) *protocol.HookEvent {
-			w := &f.waiting[i]
-			if w.done || w.ev.Event.Important() || stale(i) {
-				return nil
-			}
-			return &w.ev.Event
-		}); turn >= 0 {
-			f.oldLast = false
-			return f.handOn(turn, now)
-		}
-	}
-	f.oldLast = next >= 0 && isOld(&f.waiting[next].ev.Event)
 	if next >= 0 && (len(old) == 0 || f.waiting[next].ev.Event.Important()) {
 		return f.handOn(next, now)
 	}
@@ -429,6 +411,9 @@ func (f *Follower) choose(now time.Time) (FollowedEvent, []int, error) {
 	for _, i := range old {
 		backlog.Add(&f.waiting[i].ev.Event)
 	}
+	// What an earlier summary counted, it named too.
+	standing = slices.DeleteFunc(standing, func(i int) bool { return f.waiting[i].done })
+	noteStanding(backlog, standing, func(i int) *protocol.HookEvent { return &f.waiting[i].ev.Event })
 	ev := protocol.HookEvent{ID: uuid.NewString(), Type: protocol.HookEventsBacklog, Time: now.UTC(), Backlog: backlog}
 	ev.Severity, ev.Summary = ev.Level(), ev.Describe()
 	body, err := jsonv2.Marshal(ev, eventJSONMarshalOpts)

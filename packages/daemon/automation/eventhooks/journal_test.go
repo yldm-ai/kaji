@@ -189,12 +189,12 @@ func TestFeedFollowerDrainsABacklog(t *testing.T) {
 	f, end = open()
 	until(f, 2)
 	end()
+	// The two old ones are the summary, and come no more after a restart.
 	f, end = open()
-	until(f, 3)
 	j.Add(journalEvent("last", 0))
-	until(f, 4)
+	until(f, 3)
 	end()
-	if s := strings.Join(got, " "); s != "new old1 old2 last" {
-		t.Errorf("got %s", s)
+	if got[0] != "new" || strings.HasPrefix(got[1], "old") || got[2] != "last" {
+		t.Errorf("got %q", got)
 	}
 }

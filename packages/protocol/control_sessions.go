@@ -130,9 +130,29 @@ type ControlNeed struct {
 	AgeSeconds int64 `json:"ageSeconds"`
 	// RequestID is the permission request or the question to answer. Without one the session told of the need itself, and a message to it is the answer.
 	RequestID string `json:"requestId,omitempty"`
+	// List is where the request waits on the host of the session: ListPermit or ListQuestion. An older Kaji leaves it out.
+	List string `json:"list,omitempty"`
 	// Request is all of what is asked for, and Commands are how to answer it. Only events have them.
 	Request  *ControlRequest  `json:"request,omitempty"`
 	Commands *ControlCommands `json:"commands,omitempty"`
+}
+
+const (
+	ListPermit   = "permit"   // kaji permit ls
+	ListQuestion = "question" // kaji question ls, which has what a session said it needs as well
+)
+
+// ListedIn says which list of the host has n.
+func (n ControlNeed) ListedIn() string {
+	switch {
+	case n.RequestID == "":
+		return ListQuestion
+	case n.List == "" && n.Kind == NeedApproval:
+		return ListPermit
+	case n.List == "":
+		return ListQuestion
+	}
+	return n.List
 }
 
 // ControlRequest is a permission request, a form of questions or a plan as the session made it, so that it can be decided without a look at the session. Known secrets are masked.
