@@ -199,6 +199,16 @@ func TestPasswordAndLocalCredentialAdmission(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("hook with local credential: status %d", resp.StatusCode)
 	}
+	req, _ = http.NewRequest(http.MethodPost, url, strings.NewReader(`{"event":"stop","provider":"`+strings.Repeat("x", 1<<20)+`"}`))
+	req.Header.Set("Authorization", "Bearer "+cred)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("a hook report of 1 MB: status %d, want 400", resp.StatusCode)
+	}
 
 	d.Close()
 	if config.ReadLocalCredential(home) != "" {

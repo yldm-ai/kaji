@@ -60,6 +60,13 @@ func (c *computerApps) forgetAll() {
 	clear(c.once)
 }
 
+// forgetSession drops what was allowed for a session that is gone.
+func (c *computerApps) forgetSession(sessionID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.once, sessionID)
+}
+
 func sameApp(id string) func(protocol.ComputerApp) bool {
 	return func(a protocol.ComputerApp) bool { return strings.EqualFold(a.ID, id) }
 }

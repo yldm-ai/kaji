@@ -277,9 +277,6 @@ func (rt *changeRequestRuntime) pollWorkspace(ctx context.Context, id string) er
 		// lastPR stays, so the next poll announces the pull request.
 		return err
 	}
-	rt.mu.Lock()
-	rt.lastPR[id] = fp
-	rt.mu.Unlock()
 	st.PullRequest = pr
 	// The forge read can take seconds: re-read the record so an archive, trust or rename made meanwhile is not overwritten by the stale copy.
 	ws, ok, err = rt.d.store.UpdateWorkspace(id, func(cur *protocol.Workspace) bool {
@@ -290,8 +287,12 @@ func (rt *changeRequestRuntime) pollWorkspace(ctx context.Context, id string) er
 		return true
 	})
 	if err != nil || !ok {
+		// As above: what was not saved has to be found again.
 		return err
 	}
+	rt.mu.Lock()
+	rt.lastPR[id] = fp
+	rt.mu.Unlock()
 	rt.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, ws)
 	rt.d.broadcastSessionEvent(protocol.MsgCheckoutStatusEvent, map[string]any{"cwd": ws.Cwd, "status": st})
 	rt.d.maybeAutoArchiveMergedPR(ws.Cwd, st)

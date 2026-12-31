@@ -20,6 +20,9 @@ type snoozeWaker struct {
 	timer *time.Timer
 }
 
+// snoozeRetry is how long workspaces stay snoozed when the store failed at their wake time.
+const snoozeRetry = time.Minute
+
 // setWorkspaceSnooze snoozes, re-snoozes or wakes a workspace as req says.
 func (d *Daemon) setWorkspaceSnooze(req protocol.WorkspaceSnoozeRequest) (protocol.Workspace, error) {
 	ws, err := d.requireActiveWorkspace(req.WorkspaceID)
@@ -43,18 +46,24 @@ func (d *Daemon) wakeWorkspace(workspaceID string) bool {
 	if workspaceID == "" {
 		return false
 	}
+	woken, err := d.endSnooze(workspaceID, func(time.Time) bool { return true })
+	return woken && err == nil
+}
+
+// endSnooze ends the workspace's snooze when ends says so of its wake time.
+func (d *Daemon) endSnooze(workspaceID string, ends func(until time.Time) bool) (bool, error) {
 	saved, ok, err := d.store.UpdateWorkspace(workspaceID, func(ws *protocol.Workspace) bool {
-		if ws.SnoozedUntil == nil {
+		if ws.SnoozedUntil == nil || !ends(*ws.SnoozedUntil) {
 			return false
 		}
 		ws.SnoozedUntil = nil
 		return true
 	})
 	if err != nil || !ok {
-		return false
+		return false, err
 	}
 	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-	return true
+	return true, nil
 }
 
 // workspaceSnoozed reports whether the workspace is snoozed right now.
@@ -83,6 +92,7 @@ func (d *Daemon) scheduleSnoozeWake() {
 	}
 	list, err := d.store.ListWorkspaces(false)
 	if err != nil {
+		w.timer = time.AfterFunc(snoozeRetry, d.scheduleSnoozeWake)
 		return
 	}
 	now := time.Now()
@@ -94,10 +104,15 @@ func (d *Daemon) scheduleSnoozeWake() {
 			continue
 		}
 		if !at.After(now) {
-			if d.wakeWorkspace(ws.ID) {
+			// The user may have snoozed it again since the list was read, and that request sets the timer once this is done.
+			woken, err := d.endSnooze(ws.ID, func(until time.Time) bool { return !until.After(now) })
+			if woken {
 				back = append(back, ws)
 			}
-			continue
+			if err == nil {
+				continue
+			}
+			at = new(now.Add(snoozeRetry))
 		}
 		if next.IsZero() || at.Before(next) {
 			next = *at
