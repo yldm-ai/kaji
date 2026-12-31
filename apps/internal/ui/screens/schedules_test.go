@@ -125,3 +125,20 @@ func TestADroppedDeliverySaysWhy(t *testing.T) {
 		r.WaitFor("text:"+want, 5*time.Second)
 	}
 }
+
+// A schedule says when it runs in the words of the choice it was made with, and with its cron expression when there is none.
+func TestAScheduleSaysItsCadenceInWords(t *testing.T) {
+	r := fakehost.Start(t, func(*fakehost.Host) {}, func(cx *core.Scope, s *state.AppState) core.Node {
+		var cards core.Group
+		for i, sc := range []protocol.Schedule{{Cron: "0 9 * * 1-5"}, {Cron: "0 9 * * *", Timezone: "Asia/Tokyo"}, {Cron: "5 4 * * *"}} {
+			sc.ID, sc.Name = fmt.Sprintf("s%d", i), "Check"
+			cards = append(cards, scheduleCard(cx, s, func() protocol.Schedule { return sc }, func(protocol.Schedule) {}))
+		}
+		return cards
+	})
+	for i, want := range []string{"Weekdays 9:00", "Daily 9:00 (Asia/Tokyo)", "5 4 * * *"} {
+		if sel := fmt.Sprintf("id:schedule-card-s%d >> text:%s", i, want); !r.Exists(sel) {
+			t.Errorf("no view matches %s", sel)
+		}
+	}
+}

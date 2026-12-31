@@ -1423,7 +1423,7 @@ func scheduleRunDetail(cx *core.Scope, r protocol.ScheduleRun) string {
 	return detail
 }
 
-// ScheduleCadenceLabel localizes interval and event-only cadences; cron cadences show the expression and its time zone.
+// ScheduleCadenceLabel says a schedule's cadence in the language of the app, with the words of the form for the cadences that it offers. Any other cron expression shows as it is, with its time zone.
 func ScheduleCadenceLabel(cx *core.Scope, sc protocol.Schedule) string {
 	if sc.EventOnly() {
 		return locales.SchedulesOnEvents(cx)
@@ -1433,6 +1433,14 @@ func ScheduleCadenceLabel(cx *core.Scope, sc protocol.Schedule) string {
 	}
 	if sc.EveryMs > 0 {
 		return locales.SchedulesEveryInterval(cx, protocol.FormatEveryDuration(sc.Every()))
+	}
+	for _, p := range cadencePresets {
+		if p.cron == sc.Cron {
+			if sc.Timezone != "" {
+				return p.label(cx) + " (" + sc.Timezone + ")"
+			}
+			return p.label(cx)
+		}
 	}
 	return sc.CadenceLabel()
 }
