@@ -22,6 +22,7 @@ func SwarmTalk(cx *core.Scope, app *state.AppState, sw func() protocol.SwarmInfo
 	colors := ui.ColorsOf(cx)
 	text := core.NewSignal(cx, "")
 	to := core.NewSignal(cx, protocol.SwarmAll)
+	sending := core.NewSignal(cx, false)
 	open := func() []protocol.SwarmTaskState {
 		var out []protocol.SwarmTaskState
 		for _, t := range SwarmTasks(sw()) {
@@ -42,11 +43,13 @@ func SwarmTalk(cx *core.Scope, app *state.AppState, sw func() protocol.SwarmInfo
 	}
 	send := func() {
 		sent := strings.TrimSpace(text.GetUntracked())
-		if sent == "" {
+		if sent == "" || sending.GetUntracked() {
 			return
 		}
-		app.TellSwarm(core.Untracked(cx, sw).ID, core.Untracked(cx, recipient), sent, func() {
-			if strings.TrimSpace(text.GetUntracked()) == sent {
+		sending.Set(true)
+		app.TellSwarm(core.Untracked(cx, sw).ID, core.Untracked(cx, recipient), sent, func(ok bool) {
+			sending.Set(false)
+			if ok && strings.TrimSpace(text.GetUntracked()) == sent {
 				text.Set("")
 			}
 		})
@@ -86,7 +89,7 @@ func SwarmTalk(cx *core.Scope, app *state.AppState, sw func() protocol.SwarmInfo
 					LabelFunc:       func() string { return locales.SwarmMessage(cx) },
 					Style:           core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 				},
-				motion.IconButton{TestID: "swarm-message-send", Icon: lucide.Send, Size: 28, LabelFunc: func() string { return locales.SessionSend(cx) }, Disabled: func() bool { return strings.TrimSpace(text.Get()) == "" }, OnPress: send},
+				motion.IconButton{TestID: "swarm-message-send", Icon: lucide.Send, Size: 28, LabelFunc: func() string { return locales.SessionSend(cx) }, Disabled: func() bool { return sending.Get() || strings.TrimSpace(text.Get()) == "" }, OnPress: send},
 			}}
 		}},
 	}

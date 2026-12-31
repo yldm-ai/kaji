@@ -48,7 +48,7 @@ func TestWhatIsPressedSaysThereIsNoConnection(t *testing.T) {
 		"delete a file":           func() { s.DeleteEntry("a.txt", false, nil, nil) },
 		"delete a schedule":       func() { s.DeleteSchedule("schedule") },
 		"end a swarm":             func() { s.EndSwarm("swarm") },
-		"tell a swarm":            func() { s.TellSwarm("swarm", "", "go on", func() {}) },
+		"tell a swarm":            func() { s.TellSwarm("swarm", "", "go on", func(bool) {}) },
 		"pause a bot":             func() { s.Bots.UpdateBot(protocol.BotUpdateRequest{BotID: "bot"}) },
 		"delete a bot":            func() { s.Bots.DeleteBot("bot", false) },
 		"stop a group":            func() { s.Bots.StopGroup("group") },
