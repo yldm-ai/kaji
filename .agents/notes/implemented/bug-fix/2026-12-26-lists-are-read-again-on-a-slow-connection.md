@@ -13,6 +13,9 @@ After it connects, the app reads the directory (projects and sessions), the work
 - **Only a missing answer is a reason to repeat.** The daemon would refuse a request again, for example one that a device may not make.
 - **`RefreshAllThen` runs its function after the first try.** A list that is pulled down must not show its spinner until the link gets better.
 - **The outbox goes on by itself after 5 seconds** when an answer did not come in time and the connection still holds, for the shown computer and those in the background. The message keeps its ID, so the daemon takes it once, and those after it wait for it.
+- **A message goes to the outbox as soon as its connection drops.** The composer that sent it used to wait up to 30 seconds for the next connection by itself. In that time the message was neither in the conversation nor among those that wait, and it was lost when the app quit. The second chat of a split did not use the outbox at all: it refused a message without a connection, and gave one whose answer was lost back under a new ID, so sending it again could deliver it twice. It now sends as the main composer does and lists what waits above it. A message meant for a running turn still waits up to 15 seconds, because it would no longer reach that turn from the outbox.
+- **A new session from the outbox opens as one that was sent at once does** (`showStarted`): where its draft was, and with a notice when the user started it in the background or has moved on.
+
 
 ## Alternatives considered
 
@@ -26,4 +29,4 @@ After it connects, the app reads the directory (projects and sessions), the work
 
 ## Verification
 
-`apps/internal/state/refresh_retry_test.go` loses requests and answers between the app and a daemon.
+`apps/internal/state/refresh_retry_test.go` loses requests and answers between the app and a daemon. `outbox_test.go` there cuts the connection before a message is answered, in both composers and for a new session.

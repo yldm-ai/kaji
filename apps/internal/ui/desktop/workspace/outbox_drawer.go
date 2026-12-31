@@ -10,11 +10,11 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 )
 
-// outboxDrawer lists the composer's messages waiting for their host to connect, oldest first, each with Cancel (Alma's outbox per computer). They go out in this order once the host is back.
-func outboxDrawer(cx *core.Scope, app *state.AppState) core.Node {
+// outboxDrawer lists entries, a composer's messages waiting for their host to connect, oldest first, each with Cancel (Alma's outbox per computer). They go out in this order once the host is back.
+func outboxDrawer(cx *core.Scope, app *state.AppState, entries func() []state.OutboxEntry) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{
-		When: func() bool { return len(app.Outbox.ForComposer()) > 0 },
+		When: func() bool { return len(entries()) > 0 },
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
 				TestID: "outbox-drawer",
@@ -35,7 +35,7 @@ func outboxDrawer(cx *core.Scope, app *state.AppState) core.Node {
 							theme.Textf(func() string { return locales.OutboxWaiting(cx) }, 12, ui.Medium, colors.Muted),
 						},
 					},
-					core.EachFunc(app.Outbox.ForComposer, func(e state.OutboxEntry) string { return e.ID }, state.EqualOutboxEntry,
+					core.EachFunc(entries, func(e state.OutboxEntry) string { return e.ID }, state.EqualOutboxEntry,
 						func(cx *core.Scope, item func() state.OutboxEntry, _ func() int) core.Node {
 							return core.View{
 								TestID: "outbox-entry",

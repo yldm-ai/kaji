@@ -175,7 +175,12 @@ func (s *AppState) resend(r MessageResend) {
 				fail(errors.New(locales.DaemonNotConnected(s.Scope)))
 				return
 			}
-			go s.sendSessionMessage(r.SessionID, r.Text, r.Attachments, messageID, fail)
+			cl := s.Client()
+			if cl == nil {
+				fail(errNotConnected)
+				return
+			}
+			go s.sendWritten(cl, host, OutboxEntry{ID: messageID, SessionID: r.SessionID, Text: r.Text, Attachments: r.Attachments}, fail)
 		})
 	}()
 }

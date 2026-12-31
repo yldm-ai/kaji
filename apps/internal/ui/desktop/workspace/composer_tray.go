@@ -137,7 +137,7 @@ func composerTray(cx *core.Scope, app *state.AppState, dock *core.Ref, timeline 
 					TestID: "composer-tray",
 					Style:  core.Style{Width: core.Pct(100), MaxWidth: app.Chat.MaxWidth(760), Gap: 6},
 					Children: []core.Node{
-						motion.Reveal{When: func() bool { return active(trayOutbox) }, Then: func(cx *core.Scope) core.Node { return outboxDrawer(cx, app) }},
+						motion.Reveal{When: func() bool { return active(trayOutbox) }, Then: func(cx *core.Scope) core.Node { return outboxDrawer(cx, app, app.Outbox.ForComposer) }},
 						motion.Reveal{When: func() bool { return active(trayQueue) }, Then: func(cx *core.Scope) core.Node { return sessionQueueDrawer(cx, app, sessionID) }},
 						motion.Reveal{When: func() bool { return active(trayLater) }, Then: func(cx *core.Scope) core.Node { return laterDrawer(cx, app, sessionID, later) }},
 						motion.Reveal{When: func() bool { return active(trayGoal) }, Then: func(cx *core.Scope) core.Node { return goalChip(cx, app, sessionID) }},

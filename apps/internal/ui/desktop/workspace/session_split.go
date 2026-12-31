@@ -166,6 +166,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 					Children: []core.Node{theme.Textf(func() string { return locales.SessionSplitEmpty(cx) }, 12.5, ui.Regular, colors.Muted)},
 				}
 			}, func() bool { return false }),
+			outboxDrawer(cx, app, func() []state.OutboxEntry { return app.Outbox.ForSession(sessionID()) }),
 			sessionQueueDrawer(cx, app, sessionID),
 			core.View{
 				Ref: dock,
