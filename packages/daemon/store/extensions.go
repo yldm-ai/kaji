@@ -369,7 +369,10 @@ func (s *Store) DeleteWorkflow(id string) error {
 	return nil
 }
 
-// SaveWorkflowRun saves a run. One that ended after its workflow was deleted leaves no record.
+// WorkflowRunLimit is how many runs of one workflow are kept, for the reasons of ScheduleRunLimit.
+const WorkflowRunLimit = 1000
+
+// SaveWorkflowRun saves a run and forgets the oldest ones of its workflow beyond WorkflowRunLimit, but never one that has not ended or a failure that nobody has seen. One that ended after its workflow was deleted leaves no record.
 func (s *Store) SaveWorkflowRun(run protocol.WorkflowRun) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -390,6 +393,13 @@ func (s *Store) SaveWorkflowRun(run protocol.WorkflowRun) error {
 		return err
 	}
 	if _, err := tx.Exec(deleteOrphanedWorkflowRuns, run.WorkflowID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`
+		DELETE FROM workflow_runs WHERE workflow_id = ?1
+			AND CASE WHEN json_valid(data) THEN json_extract(data, '$.status') NOT IN ('queued', 'running', 'waiting_gate') AND json_extract(data, '$.unseen') IS NOT 1 ELSE 1 END
+			AND started_at < (SELECT started_at FROM workflow_runs WHERE workflow_id = ?1 ORDER BY started_at DESC LIMIT 1 OFFSET ?2)
+	`, run.WorkflowID, WorkflowRunLimit-1); err != nil {
 		return err
 	}
 	return tx.Commit()
