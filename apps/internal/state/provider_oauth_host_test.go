@@ -11,7 +11,7 @@ func TestAccountsStayWithTheirComputer(t *testing.T) {
 	app, s, d := startSurfaceApp(t)
 	p := s.ProviderAuth
 	gitHub, linear := protocol.ProviderAuthGitHub, protocol.ProviderAuthLinear
-	d.reply(protocol.MsgProviderAuthSaveTokenReq, protocol.ProviderAuthStatus{Provider: gitHub, Name: "GitHub", Connected: true, Account: "@octo"})
+	d.reply(protocol.MsgProviderAuthSaveTokenReq, protocol.ProviderAuthSaveTokenResponse{Status: protocol.ProviderAuthStatus{Provider: gitHub, Name: "GitHub", Connected: true, Account: "@octo"}})
 	p.upsertStatus(protocol.ProviderAuthStatus{Provider: linear, Name: "Linear", Connected: true})
 	p.setError(protocol.ProviderAuthGoogle, "the code expired")
 	answerAfter(app, d, protocol.MsgProviderAuthSaveTokenReq, func() { p.SaveToken(gitHub, "token", nil) }, func() {
