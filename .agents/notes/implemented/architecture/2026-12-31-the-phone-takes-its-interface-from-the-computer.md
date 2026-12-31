@@ -19,6 +19,8 @@ The same source, `apps/companion`, also builds for the web, and that build is co
 - **A broken build cannot lock the user out.** The page says when its root is there, and until then the app's own interface stays in front and in use. A page that does not within 90 seconds, or whose process ends before that, gives way to the app's own interface, and that revision is not tried again until the app restarts.
 - **The user says when to load a new one.** Loading takes some seconds and the place the user is at, so a toast offers it. It also loads at the next start, and when the app returns after five minutes.
 - **It is off until the user turns it on** in the phone's settings, and the switch shows only when the computer hands out an interface. The page has the same switch to go back.
+- **Each computer is a choice of its own.** A page may use the phone's microphone and camera, which a paired computer otherwise cannot reach, so turning it on for one's own computer must not take the page of a colleague's. The choice is kept for the saved entry together with the server ID, and is forgotten when the entry leads to another computer.
+- **Each computer has a web view and a data store of its own.** All pages have the same loopback address, so in one store the page of one computer could read what another's kept, or leave a service worker there. Where web views cannot have separate stores, on Android and before iOS 17, the switch does not show.
 - **`PhoneUIContract` is what the page expects of the app around it.** A change that an installed app cannot serve raises it, and an older app then keeps what it has and says that it needs an update.
 
 App Review Guideline 2.5.2 forbids downloaded code that changes features, and the exception for code that WebKit runs, with 4.7 and section 3.3.1(B) of the developer agreement, holds as long as the page does not change the app's primary purpose, opens no store and leaves the system's security alone. The page is the same app from the user's own computer. Native parts, permissions, entitlements, widgets and the shell itself still need a build for the App Store.
@@ -32,6 +34,7 @@ This does not bring back the web app of [the releases](../simplification/2026-12
 - **Draw NSGo's operations from a program on the daemon**: the thinnest client, and native. The boundary is internal to NSGo, every touch would wait for the network, and without a connection there would be no app.
 - **The page straight from the daemon's port**, as `--web-ui-dir` serves the desktop's: no store and no proxy. It needs an address the web view can reach, which Tailscale, AnyTLS and SSH do not give, and the credential in the page.
 - **Enterprise or ad hoc distribution**: real native updates without review. Apple allows the first only for a company's own employees, the second only for registered devices, and each update is installed by hand.
+- **One switch for all computers**, as the first version had: less to turn on. It downloads and runs the page of every computer the user opens later.
 - **On for everybody**: nobody would have to look for the switch. Neither the memory nor the start on a real phone is measured yet.
 
 ## Consequences
@@ -46,6 +49,6 @@ This does not bring back the web app of [the releases](../simplification/2026-12
 
 ## Verification
 
-`packages/daemon/release/phoneui` covers publishing, downloads across a change and the watch. `apps/internal/system/computerui` covers damaged and hostile downloads, other programs, other origins and the credential. `TestPhoneShowsTheInterfaceOfItsComputer` pairs with a real daemon and goes through turning it on, an update, a page that breaks, leaving it and withdrawing it.
+`packages/daemon/release/phoneui` covers publishing, downloads across a change and the watch. `apps/internal/system/computerui` covers damaged and hostile downloads, other programs, other origins and the credential. `TestPhoneShowsTheInterfaceOfItsComputer` pairs with a real daemon and goes through turning it on, an update, a page that breaks, leaving it and withdrawing it. `TestEachComputerHasItsOwnChoice` and `TestEachComputerHasItsOwnWebView` do so with two daemons.
 
-In the iOS 27 simulator an installed app showed a changed title after `kaji daemon phone-ui publish` alone, with the same install and binary before and after. It also started from what it had with the daemon stopped, took text from a Pinyin keyboard in the page, and went back to its own interface through the page's switch. No real iPhone was tried.
+In the iOS 27 simulator an installed app showed a changed title after `kaji daemon phone-ui publish` alone, with the same install and binary before and after. It also started from what it had with the daemon stopped, took text from a Pinyin keyboard in the page, and went back to its own interface through the page's switch. With two daemons the second one's switch was off, and a page found in `localStorage` only what the same computer's page had put there. No real iPhone was tried.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"path/filepath"
 	"time"
 
@@ -33,8 +34,9 @@ const (
 
 // ComputerUIState has the phone show the user interface that its computer hands out (protocol.PhoneUI) in place of its own, so that it changes without a new version of the app. The app around the page keeps its own connection, for notifications, the widget, links and Siri. In the page itself it only knows that it runs in the app.
 type ComputerUIState struct {
-	app    *AppState
-	on     *core.Persisted[bool]
+	app *AppState
+	// chosen has the server ID of each computer whose interface the user turned on, by the ID of its entry. An entry whose address leads to another computer by now is not that choice.
+	chosen *core.Persisted[map[string]string]
 	store  *computerui.Store
 	server *computerui.Server
 
@@ -42,11 +44,13 @@ type ComputerUIState struct {
 	offered *core.Signal[string]
 	got     *core.Signal[int]
 	source  *core.Signal[string]
+	shownOf *core.Signal[string]
 	aside   *core.Signal[bool]
 	ready   *core.Signal[bool]
 
 	// The rest belongs to the UI goroutine.
 	host    string
+	from    string // the computer whose interface is wanted, empty for none
 	shown   protocol.PhoneUI
 	next    protocol.PhoneUI // is on the device and waits for a moment to load
 	broken  map[string]bool  // revisions that did not start
@@ -59,10 +63,11 @@ type ComputerUIState struct {
 func newComputerUIState(cx *core.Scope, s *AppState) *ComputerUIState {
 	c := &ComputerUIState{
 		app:     s,
-		on:      core.NewPersisted(cx, "kaji.computerInterface", false, core.PersistOptions{}),
+		chosen:  core.NewPersisted(cx, "kaji.computerInterfaces", map[string]string{}, core.PersistOptions{}),
 		offered: core.NewSignal(cx, ""),
 		got:     core.NewSignal(cx, 0),
 		source:  core.NewSignal(cx, ""),
+		shownOf: core.NewSignal(cx, ""),
 		aside:   core.NewSignal(cx, false),
 		ready:   core.NewSignal(cx, false),
 		broken:  map[string]bool{},
@@ -88,11 +93,18 @@ func (c *ComputerUIState) start(cx *core.Scope) {
 		}
 	})
 	cx.Effect(func() {
-		on, host := c.on.Get(), c.app.ActiveHostID.Get()
-		cx.Untrack(func() { c.follow(on, host) })
+		host, from := c.app.ActiveHostID.Get(), c.wanted()
+		server, chosen := c.chosen.Get()[host]
+		moved := chosen && c.connectedTo() != "" && c.connectedTo() != server
+		cx.Untrack(func() {
+			if moved {
+				c.choose(host, "")
+			}
+			c.follow(from, host)
+		})
 	})
 	cx.Effect(func() {
-		c.on.Get()
+		c.wanted()
 		if c.app.ConnStatus.Get() == "connected" && c.app.ServerInfo.Get().Features.PhoneUI {
 			cx.Untrack(c.ask)
 		}
@@ -103,15 +115,54 @@ func (c *ComputerUIState) start(cx *core.Scope) {
 	})
 }
 
-// Offered reports whether there is a choice: the computer hands out an interface, or this is the page of one (tracked).
-func (c *ComputerUIState) Offered() bool {
-	return insideApp() || c.store != nil && (c.on.Get() || c.offered.Get() != "")
+// connectedTo is the server ID of the computer the app is connected to, empty while it is not (tracked).
+func (c *ComputerUIState) connectedTo() string {
+	if c.app.ConnStatus.Get() != "connected" {
+		return ""
+	}
+	return c.app.ServerInfo.Get().ServerID
 }
 
-// On reports whether the user wants the interface of the computer (tracked).
-func (c *ComputerUIState) On() bool { return insideApp() || c.on.Get() }
+// possible reports whether the web view can keep what the page of one computer stores from the page of the next, which has the same address (tracked).
+func (c *ComputerUIState) possible() bool {
+	return c.store != nil && c.app.Scope.Env().HasIsolatedWebDataStore()
+}
 
-// SetOn turns it on or off. The page asks the app around it, which goes back to its own interface.
+// wanted is the computer whose interface the user turned on, if it is the one the app is at, and empty otherwise (tracked).
+func (c *ComputerUIState) wanted() string {
+	host, live := c.app.ActiveHostID.Get(), c.connectedTo()
+	server := c.chosen.Get()[host]
+	if server == "" || live != "" && live != server || !c.possible() {
+		return ""
+	}
+	return host + "/" + server
+}
+
+// choose keeps the choice for an entry, and forgets it when server is empty.
+func (c *ComputerUIState) choose(host, server string) {
+	chosen := maps.Clone(c.chosen.GetUntracked())
+	if server == "" {
+		delete(chosen, host)
+	} else {
+		if chosen == nil {
+			chosen = map[string]string{}
+		}
+		chosen[host] = server
+	}
+	if err := c.chosen.Set(chosen); err != nil {
+		c.app.NotifyError(err.Error())
+	}
+}
+
+// Offered reports whether there is a choice: the computer hands out an interface, or this is the page of one (tracked).
+func (c *ComputerUIState) Offered() bool {
+	return insideApp() || c.possible() && (c.wanted() != "" || c.offered.Get() != "")
+}
+
+// On reports whether the user wants the interface of this computer (tracked).
+func (c *ComputerUIState) On() bool { return insideApp() || c.wanted() != "" }
+
+// SetOn turns it on or off for the computer the app is at, and for no other. The page asks the app around it, which goes back to its own interface.
 func (c *ComputerUIState) SetOn(on bool) {
 	if insideApp() {
 		if !on {
@@ -120,9 +171,13 @@ func (c *ComputerUIState) SetOn(on bool) {
 		return
 	}
 	clear(c.broken)
-	if err := c.on.Set(on); err != nil {
-		c.app.NotifyError(err.Error())
+	server := ""
+	if on {
+		if server = core.Untracked(c.app.Scope, c.connectedTo); server == "" {
+			return
+		}
 	}
+	c.choose(c.app.ActiveHostID.GetUntracked(), server)
 }
 
 // Progress is how much of the download has arrived in percent, 0 while there is none (tracked).
@@ -130,6 +185,9 @@ func (c *ComputerUIState) Progress() int { return c.got.Get() }
 
 // Source is the address of the page, empty while the app shows its own interface (tracked).
 func (c *ComputerUIState) Source() string { return c.source.Get() }
+
+// ShownOf names the computer whose page Source is, for all that the web view keeps of it (tracked).
+func (c *ComputerUIState) ShownOf() string { return c.shownOf.Get() }
 
 // Visible reports whether the page is what the user sees (tracked). While it starts, the app's own interface stays in use.
 func (c *ComputerUIState) Visible() bool {
@@ -146,19 +204,20 @@ func (c *ComputerUIState) StepAside() {
 // Mounted tells the app around the page that the page works.
 func (c *ComputerUIState) Mounted() { postToApp(pageReady) }
 
-func (c *ComputerUIState) follow(on bool, host string) {
+// follow goes over to the entry host, and to the interface of the computer from.
+func (c *ComputerUIState) follow(from, host string) {
 	if host != c.host {
 		c.offered.Set("")
-		c.cancel()
-	}
-	c.host = host
-	if !on || host == "" {
-		c.cancel()
-		c.hide()
+	} else if from == c.from {
 		return
 	}
+	c.host, c.from = host, from
+	c.cancel()
 	c.hide()
-	if ui, ok := c.store.Load(host); ok {
+	if from == "" {
+		return
+	}
+	if ui, ok := c.store.Load(from); ok {
 		c.show(ui)
 	}
 }
@@ -171,6 +230,7 @@ func (c *ComputerUIState) cancel() {
 
 func (c *ComputerUIState) hide() {
 	c.source.Set("")
+	c.shownOf.Set("")
 	c.aside.Set(false)
 	c.shown, c.next = protocol.PhoneUI{}, protocol.PhoneUI{}
 	c.app.Toasts.Dismiss(computerUIToast)
@@ -198,6 +258,7 @@ func (c *ComputerUIState) load() {
 	c.ready.Set(false)
 	c.loads++
 	load := c.loads
+	c.shownOf.Set(computerui.Name(c.from))
 	c.source.Set(c.server.Show(c.shown))
 	time.AfterFunc(pageStart, func() {
 		c.app.Scope.Post(func() {
@@ -295,14 +356,16 @@ func (c *ComputerUIState) take(ui protocol.PhoneUI) {
 	c.offered.Set(ui.Revision)
 	if ui.Revision == "" {
 		c.cancel()
-		c.store.Drop(c.host)
+		if c.from != "" {
+			c.store.Drop(c.from)
+		}
 		c.hide()
 		return
 	}
-	if !c.on.GetUntracked() || ui.Revision == c.shown.Revision || ui.Revision == c.next.Revision || ui.Revision == c.pulling || c.broken[ui.Revision] {
+	if c.from == "" || ui.Revision == c.shown.Revision || ui.Revision == c.next.Revision || ui.Revision == c.pulling || c.broken[ui.Revision] {
 		return
 	}
-	cl, host := c.app.Client(), c.host
+	cl, from := c.app.Client(), c.from
 	if cl == nil {
 		return
 	}
@@ -314,7 +377,7 @@ func (c *ComputerUIState) take(ui protocol.PhoneUI) {
 		total += f.Size
 	}
 	go func() {
-		err := c.store.Keep(ctx, host, ui, func(ctx context.Context, f protocol.PhoneUIFile, w io.Writer) error {
+		err := c.store.Keep(ctx, from, ui, func(ctx context.Context, f protocol.PhoneUIFile, w io.Writer) error {
 			return cl.ReadPhoneUIFile(ctx, f, countWriter{w, func(n int) {
 				got += int64(n)
 				if now := int(got * 100 / max(total, 1)); now > told {

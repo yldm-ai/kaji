@@ -31,9 +31,14 @@ func NewStore(dir string) *Store { return &Store{dir: dir} }
 
 func (s *Store) file(sum string) string { return filepath.Join(s.dir, "files", sum) }
 
-func (s *Store) record(computer string) string {
+// Name is what the computer is called wherever something is kept for it alone: its record here, and the web view's own store.
+func Name(computer string) string {
 	sum := sha256.Sum256([]byte(computer))
-	return filepath.Join(s.dir, hex.EncodeToString(sum[:8])+".json")
+	return hex.EncodeToString(sum[:8])
+}
+
+func (s *Store) record(computer string) string {
+	return filepath.Join(s.dir, Name(computer)+".json")
 }
 
 // check refuses what a computer must not send: names that lead elsewhere, hashes that are none, and more than fits.
