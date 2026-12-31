@@ -823,7 +823,7 @@ states:
 func TestDeletedWorkflowEndsAnOldQueuedRun(t *testing.T) {
 	st := openStore(t)
 	eng, w := newTestEngine(t, st, nil)
-	wf, err := eng.Save(protocol.WorkflowSpec{Name: "often", YAMLSource: "steps:\n  - run: echo hi\n"})
+	wf, err := eng.Save(protocol.WorkflowSpec{Name: "often", YAMLSource: "steps:\n  - command: echo hi\n"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -668,6 +668,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.boards = d.newBoardDispatcher()
 	d.bots = d.newBotsService()
 	d.workflows.SetProjectBot(d.bots.ProjectSession)
+	d.workflows.SetDefaultAgent(d.agentForDir)
 	sched.SetRuntimeListener(func(snap protocol.ScheduleRuntimeSnapshot) {
 		d.broadcastSessionEvent(protocol.MsgScheduleRuntimeSnapshot, snap)
 		d.busyChanged()

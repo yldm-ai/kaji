@@ -4,6 +4,9 @@ package workflows
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -104,5 +107,124 @@ func TestStepCutShortByTheDaemonIsNotCanceled(t *testing.T) {
 	runs, err := st.ListWorkflowRuns(run.WorkflowID, 1)
 	if err != nil || len(runs) != 1 || runs[0].Status != "failed" || runs[0].Error != errRunInterrupted.Error() {
 		t.Fatalf("the run = %+v, %v", runs, err)
+	}
+}
+
+// A file is refused as it is saved, not hours later when its trigger runs it.
+func TestStepListIsCheckedWhenSaved(t *testing.T) {
+	eng, _ := newTestEngine(t, openStore(t), nil)
+	for src, want := range map[string]string{
+		"steps:\n  - {id: a, kind: rocket}\n":                                                             `kind "rocket" is not one of session, bot, shell`,
+		"steps:\n  - {id: a, kind: shell}\n":                                                              "a shell step needs a command",
+		"steps:\n  - id: a\n    kind: shell\n    comand: make\n":                                          `line 4: there is no field "comand"`,
+		"steps:\n  - {id: a, kind: session}\n":                                                            "a session step needs a prompt",
+		"steps:\n  - {id: a, command: x}\n  - {id: a, command: y}\n":                                      `two steps have the ID "a"`,
+		"steps:\n  - {id: a, command: x, when: \"1 == 2\"}\n":                                             "when works only in a workflow of states",
+		"steps:\n  - id: p\n    kind: parallel\n    branches: [{id: g, kind: gate}]\n":                    "a gate cannot stand inside",
+		"steps:\n  - id: c\n    kind: condition\n    condition: \"1\"\n    then: [{id: g, kind: moon}]\n": `kind "moon"`,
+		"steps:\n  - {id: d, kind: delay, duration: soon}\n":                                              `invalid duration "soon"`,
+		"cwd: app\nsteps:\n  - {id: a, command: x}\n":                                                     "has to be an absolute path",
+	} {
+		if _, err := eng.Save(protocol.WorkflowSpec{YAMLSource: src}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", src, err, want)
+		}
+	}
+}
+
+func TestWorkflowRunsInTheFolderItsFileNames(t *testing.T) {
+	eng, w := newTestEngine(t, openStore(t), nil)
+	own, caller := t.TempDir(), t.TempDir()
+	if err := os.Mkdir(filepath.Join(own, "web"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wf, err := eng.Save(protocol.WorkflowSpec{Cwd: caller, YAMLSource: "cwd: " + own + "\nsteps:\n  - {id: here, command: pwd -P}\n  - {id: web, command: 'pwd -P; echo $WHO', cwd: web, env: {WHO: \"${{ steps.here.exitCode }}\"}}\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := eng.Run(wf.ID, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, err := filepath.EvalSymlinks(own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := w.waitFor(t, run.ID, finished)
+	if wf.Cwd != own || got.Steps[0].Output != real || got.Steps[1].Output != filepath.Join(real, "web")+"\n0" {
+		t.Errorf("saved for %q, ran as %+v", wf.Cwd, got.Steps)
+	}
+	if wf, err = eng.Save(protocol.WorkflowSpec{Cwd: caller, YAMLSource: "steps:\n  - {id: a, command: pwd}\n"}); err != nil || wf.Cwd != caller {
+		t.Errorf("a file without a folder runs in %q, %v", wf.Cwd, err)
+	}
+}
+
+func TestStepGateTakesOnlyItsChoices(t *testing.T) {
+	eng, w := newTestEngine(t, openStore(t), nil)
+	waiting := func(r protocol.WorkflowRun) bool { return r.PendingGate != nil }
+	src := "id: release\nsteps:\n  - id: ok\n    kind: gate\n    prompt: Ship?\n    summary: All green\n    recommended: ship\n    choices: [{id: ship, label: Ship it}, {id: no, label: Reject}]\n  - {id: go, command: 'echo {{steps.ok.output}}'}\n"
+	run := startSource(t, eng, src)
+	gate := w.waitFor(t, run.ID, waiting).PendingGate
+	if len(gate.Options) != 2 || gate.Options[0].Label != "Ship it" || gate.Summary != "All green" || gate.Recommended != "ship" {
+		t.Errorf("the gate = %+v", gate)
+	}
+	if err := eng.ResolveGate(run.ID, "Rejct"); err == nil || !strings.Contains(err.Error(), "ship, no") {
+		t.Fatalf("a mistyped choice: %v", err)
+	}
+	if err := eng.ResolveGate(run.ID, "ship IT"); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.waitFor(t, run.ID, finished); got.Status != "completed" || got.Steps[1].Output != "ship" {
+		t.Errorf("shipped: %+v", got)
+	}
+	run = startSource(t, eng, src)
+	w.waitFor(t, run.ID, waiting)
+	if err := eng.ResolveGate(run.ID, "no"); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.waitFor(t, run.ID, finished); got.Status != "failed" || got.Steps[1].Status != "pending" {
+		t.Errorf("the choice labeled Reject let it go on: %+v", got)
+	}
+}
+
+func TestStepSaysThatItsTimeIsOver(t *testing.T) {
+	eng, w := newTestEngine(t, openStore(t), nil)
+	for _, src := range []string{
+		"steps:\n  - {id: slow, command: sleep 30, timeout_seconds: 1}\n",
+		"states:\n  slow: {command: sleep 30, timeout_seconds: 1}\n",
+	} {
+		run := startSource(t, eng, src)
+		if got := w.waitFor(t, run.ID, finished); got.Status != "failed" || got.Steps[0].Error != "step timed out" {
+			t.Errorf("%s: %+v", src, got)
+		}
+	}
+}
+
+func TestSessionStepWithoutProviderRunsTheAgentOfItsFolder(t *testing.T) {
+	eng, _ := newTestEngine(t, openStore(t), nil)
+	eng.SetDefaultAgent(func(cwd string) protocol.ProjectAgent {
+		return protocol.ProjectAgent{Provider: "codex", Model: cwd}
+	})
+	for _, c := range []struct {
+		step            protocol.WorkflowStep
+		provider, model string
+	}{
+		{protocol.WorkflowStep{}, "codex", "/app"},
+		{protocol.WorkflowStep{Model: "big"}, "codex", "big"},
+		{protocol.WorkflowStep{Provider: "claude"}, "claude", ""},
+	} {
+		if p, m := eng.agentFor(c.step, "/app"); p != c.provider || m != c.model {
+			t.Errorf("%+v runs %s/%s", c.step, p, m)
+		}
+	}
+}
+
+func TestSimpleConditionComparesNumbers(t *testing.T) {
+	for expr, want := range map[string]bool{
+		"0 > 0": false, "2 > 0": true, "3 < 2": false, "1 >= 1": true, "2 <= 1": false,
+		"0 == 0": true, "1 != 1": false, "a > b": true, "": false,
+	} {
+		if evalSimpleCondition(expr) != want {
+			t.Errorf("%q is %v", expr, !want)
+		}
 	}
 }
