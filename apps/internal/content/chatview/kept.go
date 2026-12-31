@@ -97,6 +97,7 @@ func sameRow(a, b *protocol.TimelineRow) bool {
 		x.Cancel == y.Cancel &&
 		x.Restack == y.Restack &&
 		x.Interrupted == y.Interrupted &&
+		x.SentFor == y.SentFor &&
 		x.Asked == y.Asked &&
 		sameSliceHeader(x.Attachments, y.Attachments) &&
 		sameSliceHeader(x.Todos, y.Todos) &&
