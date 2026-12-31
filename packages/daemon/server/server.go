@@ -60,6 +60,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/media/sharedpages"
 	"github.com/yldm-ai/kaji/packages/daemon/media/speech"
 	"github.com/yldm-ai/kaji/packages/daemon/plugins"
+	"github.com/yldm-ai/kaji/packages/daemon/release/phoneui"
 	"github.com/yldm-ai/kaji/packages/daemon/release/webapp"
 	"github.com/yldm-ai/kaji/packages/daemon/repo/git"
 	"github.com/yldm-ai/kaji/packages/daemon/repo/githost"
@@ -333,6 +334,8 @@ type Daemon struct {
 	fleet           fleetState
 	pages           *controlPagesServer
 	tailnetEntry    *tailnetEntry
+	phoneUI         *phoneui.Store
+	stopPhoneUI     func()
 	webApp          *webapp.App // nil when the daemon was given its web build
 	// accessMu serializes principal-bound admission with grant updates and revocation.
 	accessMu sync.Mutex
@@ -850,6 +853,7 @@ func Start(opts Options) (*Daemon, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", d.handleWS)
 	mux.HandleFunc(protocol.SealedPath, d.handleSealedWS)
+	d.phoneUI = phoneui.New(cfgMgr.HomeDir())
 	d.pages = newControlPagesServer(d)
 	d.tailnetEntry = &tailnetEntry{d: d, sealed: d.handleNoiseWS}
 	// Connected hosts wake it, and cloud nodes write to its record.
@@ -930,6 +934,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.pages.start()
 	d.tailnetEntry.start()
 	d.webAppChanged(cfgMgr.Config())
+	d.startPhoneUI()
 	d.startPluginRuntime()
 	d.schedules.ResumeRuns()
 	// Prompts the previous daemon held for its restart start now.
@@ -1030,6 +1035,9 @@ func (d *Daemon) Close() {
 	}
 	d.tailnetEntry.close()
 	d.topics.stop()
+	if d.stopPhoneUI != nil {
+		d.stopPhoneUI()
+	}
 	if d.webApp != nil {
 		d.webApp.Turn(false)
 	}
@@ -1680,6 +1688,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ChatApps:                 true,
 			PluginChats:              true,
 			Storage:                  true,
+			PhoneUI:                  true,
 			RunningScripts:           true,
 			ScriptOutput:             true,
 			SessionFiles:             true,

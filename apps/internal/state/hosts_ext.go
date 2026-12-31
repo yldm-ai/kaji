@@ -650,6 +650,15 @@ func (s *AppState) handleHostExtEventFrom(cl *client.Client, sm protocol.Session
 		s.Scope.Post(s.SharedPages.Refresh)
 	case protocol.MsgStudioProfileEvent:
 		s.StudioCompany.handleEvent(sm.Data)
+	case protocol.MsgPhoneUIChanged:
+		var ui protocol.PhoneUI
+		if unmarshalJSON(sm.Data, &ui) == nil {
+			s.Scope.Post(func() {
+				if sameClient() {
+					s.ComputerUI.take(ui)
+				}
+			})
+		}
 	case protocol.MsgKeepAwakeChanged:
 		s.handleKeepAwakeChanged(sm.Data)
 	case protocol.MsgDaemonBusyChanged:

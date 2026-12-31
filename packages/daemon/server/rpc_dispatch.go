@@ -895,6 +895,12 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgMirrorStopReq,
 		protocol.MsgMirrorListReq,
 	)
+	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handlePhoneUIRPC(c, sm)
+	},
+		protocol.MsgPhoneUIReq,
+		protocol.MsgPhoneUIReadReq,
+	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleKilnRPC(ctx, c, sm)
 	},

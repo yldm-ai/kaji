@@ -1,0 +1,140 @@
+//go:build !js && !ios && !android
+
+package state
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/release/phoneui"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay"
+)
+
+// publishPage has the computer hand out an interface whose page says text.
+func publishPage(t *testing.T, home, text string) protocol.PhoneUI {
+	t.Helper()
+	dir := t.TempDir()
+	for name, data := range map[string]string{"index.html": "<head></head>" + text, "nsgo.json": `{"version":"1","wasm":"app.wasm"}`, "app.wasm.gzip": strings.Repeat("app", protocol.PhoneUIChunkBytes/2)} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ui, err := phoneui.New(home).Publish(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ui
+}
+
+func TestPhoneShowsTheInterfaceOfItsComputer(t *testing.T) {
+	home := t.TempDir()
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	first := publishPage(t, home, "first")
+	phone, app := startBrowserPhone(t)
+	from := phone.ComputerUI
+	pairBrowserPhone(t, phone, app, d, protocol.PresetOperator, "Studio")
+	app.WaitUntil(20*time.Second, func() bool { return from.offered.GetUntracked() == first.Revision })
+	if src := from.source.GetUntracked(); src != "" {
+		t.Fatalf("it shows %s although nobody asked for it", src)
+	}
+
+	app.Post(func() { from.SetOn(true) })
+	app.WaitUntil(20*time.Second, func() bool { return from.source.GetUntracked() != "" })
+	jar, _ := cookiejar.New(nil)
+	page := &http.Client{Jar: jar, Timeout: 10 * time.Second}
+	reads := func() string {
+		t.Helper()
+		resp, err := page.Get(from.source.GetUntracked())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		return string(data)
+	}
+	if text := reads(); !strings.HasSuffix(text, "first") {
+		t.Errorf("the page is %q", text)
+	}
+
+	// The page itself has no credential, and the computer takes it for this phone.
+	src := from.source.GetUntracked()
+	cl := client.New(client.Options{ClientType: protocol.ClientBrowser, Dialer: func(ctx context.Context) (relay.Transport, error) {
+		conn, _, err := websocket.Dial(ctx, src[:strings.Index(src, "/?")]+"/ws", &websocket.DialOptions{HTTPClient: page})
+		return relay.RawTransport{Conn: conn}, err
+	}}, client.EventHandlers{})
+	if err := cl.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	if got, want := cl.ServerInfo().Access.PrincipalID, phone.ServerInfo.GetUntracked().Access.PrincipalID; got != want || got == "" {
+		t.Errorf("the page is %q to the computer, and the phone %q", got, want)
+	}
+	if core.Untracked(phone.Scope, from.Visible) {
+		t.Error("the page covers the app before it is ready")
+	}
+	app.Post(func() { from.PageMessage(pageReady) })
+	app.Settle()
+	if !core.Untracked(phone.Scope, from.Visible) {
+		t.Error("the page is ready and does not show")
+	}
+
+	// Another one arrives by itself and waits for the user.
+	second := publishPage(t, home, "second")
+	app.WaitUntil(20*time.Second, func() bool { return from.next.Revision == second.Revision })
+	if from.source.GetUntracked() != src {
+		t.Error("the page was replaced under the user")
+	}
+	app.Post(func() { from.show(from.next) })
+	app.Settle()
+	if text := reads(); !strings.HasSuffix(text, "second") {
+		t.Errorf("after the update the page is %q", text)
+	}
+
+	// One that fails to start gives way to the app's own, and does not come back until there is another.
+	app.Post(func() { from.PageFailed(core.ErrWebProcessGone) })
+	app.Settle()
+	if src := from.source.GetUntracked(); src != "" {
+		t.Errorf("a page that does not start stays: %s", src)
+	}
+	third := publishPage(t, home, "third")
+	app.WaitUntil(20*time.Second, func() bool { return from.shown.Revision == third.Revision })
+
+	// The user leaves it from the page.
+	app.Post(func() { from.PageMessage(pageReady); from.PageMessage(pageLeaves) })
+	app.Settle()
+	if from.source.GetUntracked() != "" || from.on.GetUntracked() {
+		t.Error("the page stays after the user left it")
+	}
+	app.Post(func() { from.SetOn(true) })
+	app.WaitUntil(20*time.Second, func() bool { return from.source.GetUntracked() != "" })
+	app.Post(func() { from.PageMessage(pageReady) })
+	app.Settle()
+	if !core.Untracked(phone.Scope, from.Visible) {
+		t.Error("the page does not come back")
+	}
+	app.Post(func() { from.StepAside() })
+	app.Settle()
+	if core.Untracked(phone.Scope, from.Visible) {
+		t.Error("the page covers what a notification opened")
+	}
+	if err := phoneui.New(home).Withdraw(); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitUntil(20*time.Second, func() bool { return from.source.GetUntracked() == "" })
+}

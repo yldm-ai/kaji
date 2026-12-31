@@ -11325,6 +11325,20 @@ callHasMicrophone:
   message: "语音通话正在使用麦克风"
 phoneDemoStart:
   message: "不连接电脑，先试一试"
+computerUiTitle:
+  message: "使用电脑提供的界面"
+computerUiWhat:
+  message: "随电脑上的 Kaji 更新，无需安装新版 App。"
+computerUiLoading:
+  message: "正在下载，{percent}%"
+computerUiNew:
+  message: "电脑上有新界面"
+computerUiLoad:
+  message: "加载"
+computerUiBroken:
+  message: "电脑提供的界面未能启动，已改用 App 自带的界面。"
+computerUiTooNew:
+  message: "电脑提供的界面需要更新版本的 App。"
 phoneStartBroken:
   message: "Kaji 多次在启动时退出"
 phoneStartSafeWhat:

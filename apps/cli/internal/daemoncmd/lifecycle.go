@@ -107,6 +107,7 @@ func NewDaemonLifecycleCmds(bundledCLI func(home string) (string, error)) []*cob
 		newDaemonPicturesCmd(),
 		newDaemonConfigCmd(),
 		newDaemonWebUICmd(),
+		newDaemonPhoneUICmd(),
 		newDaemonAwakeCmd(), newDaemonComputerAppsCmd(),
 		newDaemonBusyCmd(),
 		newDaemonServiceCmd(),

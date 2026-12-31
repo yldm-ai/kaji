@@ -119,6 +119,8 @@ var inboundPermissions = map[string]permissionRequirement{
 
 	// Profiles, skills, providers
 	protocol.MsgProfileListReq:              reqDaemonRead,
+	protocol.MsgPhoneUIReq:                  reqDaemonRead,
+	protocol.MsgPhoneUIReadReq:              reqDaemonRead,
 	protocol.MsgProfileSaveReq:              reqDaemonManage,
 	protocol.MsgProfileDeleteReq:            reqDaemonManage,
 	protocol.MsgSkillListReq:                reqDaemonRead,
@@ -764,6 +766,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgHubHostsChanged:               reqDaemonRead,
 	protocol.MsgCloudNodesChanged:             reqDaemonRead,
 	protocol.MsgKeepAwakeChanged:              reqDaemonRead,
+	protocol.MsgPhoneUIChanged:                reqDaemonRead,
 	protocol.MsgDaemonBusyChanged:             reqDaemonRead,
 	protocol.MsgHostPressureEvent:             reqDaemonRead,
 	protocol.MsgRemoteDesktopSessionsEvent:    reqDaemonRead,

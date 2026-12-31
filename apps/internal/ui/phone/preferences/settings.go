@@ -122,8 +122,23 @@ func SettingsList(cx *core.Scope, app *state.AppState, info func(*core.Scope, st
 	if len(accountsRows) > 0 {
 		cards = append(cards, phone.Card(cx, "", accountsRows...))
 	}
+	own = append(own, computerInterface(cx, app))
 	list := phone.Column("more-scroll", core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Top: 2}}, Children: append(cards, phone.Card(cx, "", own...))})
 	return core.View{TestID: "more-list", Style: phone.Fill, Children: []core.Node{phone.UnderBar(cx, list)}}
+}
+
+// computerInterface is the switch between the interface of the computer and the app's own, on both of them.
+func computerInterface(cx *core.Scope, app *state.AppState) core.Node {
+	from, flips := app.ComputerUI, &core.Ref{}
+	title := func() string { return locales.ComputerUiTitle(cx) }
+	return core.Show{When: from.Offered, Then: func(*core.Scope) core.Node {
+		return SettingsLine{TestID: "computer-interface", Icon: lucide.CloudDownload, Title: title, For: flips, Detail: func() string {
+			if p := from.Progress(); p > 0 {
+				return locales.ComputerUiLoading(cx, strconv.Itoa(p))
+			}
+			return locales.ComputerUiWhat(cx)
+		}, End: phone.Switch{Ref: flips, TestID: "computer-interface-on", Label: title, Checked: from.On, OnChange: from.SetOn}}
+	}}
 }
 
 // SettingsSectionShown reports whether the settings have the section id here (tracked): keyboard shortcuts are only for a window with a keyboard.

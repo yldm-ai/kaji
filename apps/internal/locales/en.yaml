@@ -11608,6 +11608,22 @@ callHasMicrophone:
   message: "The voice call is using the microphone"
 phoneDemoStart:
   message: "Try it without a computer"
+computerUiTitle:
+  message: "Interface from this computer"
+  description: "switch in the settings of the phone: it shows the user interface that the computer hands out in place of its own"
+computerUiWhat:
+  message: "Updates with Kaji on the computer, without a new version of the app."
+computerUiLoading:
+  message: "Downloading, {percent}%"
+computerUiNew:
+  message: "Your computer has a new interface"
+computerUiLoad:
+  message: "Load"
+  description: "button that loads the new interface"
+computerUiBroken:
+  message: "The interface of your computer did not start, so the app shows its own."
+computerUiTooNew:
+  message: "The interface of your computer needs a newer version of the app."
 phoneStartBroken:
   message: "Kaji keeps closing while it starts"
   description: "title of the page a phone shows instead of the app after two starts in a row that crashed"

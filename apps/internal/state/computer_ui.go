@@ -1,0 +1,390 @@
+package state
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"io"
+	"path/filepath"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
+	"github.com/yldm-ai/kaji/apps/internal/system/computerui"
+	"github.com/yldm-ai/kaji/apps/internal/system/errtrack"
+	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay"
+)
+
+const (
+	// pageReady is what the page posts once its root is there, and pageLeaves when the user wants the app's own interface back.
+	pageReady  = "kaji-ui:ready"
+	pageLeaves = "kaji-ui:leave"
+	// PageScript tells the page that it runs in the app (insideApp).
+	PageScript = "window.kajiApp={contract:1};"
+	// pageStart is how long the page may take to start. The slowest part is compiling it.
+	pageStart = 90 * time.Second
+	// pageAway is how long the app has to be out of sight for an update to load as it returns: whoever only copied a code elsewhere goes on where they were.
+	pageAway = 5 * time.Minute
+
+	computerUIToast = "computer-ui"
+)
+
+// ComputerUIState has the phone show the user interface that its computer hands out (protocol.PhoneUI) in place of its own, so that it changes without a new version of the app. The app around the page keeps its own connection, for notifications, the widget, links and Siri. In the page itself it only knows that it runs in the app.
+type ComputerUIState struct {
+	app    *AppState
+	on     *core.Persisted[bool]
+	store  *computerui.Store
+	server *computerui.Server
+
+	// offered is what the connected computer has, and got how much of it has arrived, in percent.
+	offered *core.Signal[string]
+	got     *core.Signal[int]
+	source  *core.Signal[string]
+	aside   *core.Signal[bool]
+	ready   *core.Signal[bool]
+
+	// The rest belongs to the UI goroutine.
+	host    string
+	shown   protocol.PhoneUI
+	next    protocol.PhoneUI // is on the device and waits for a moment to load
+	broken  map[string]bool  // revisions that did not start
+	loads   int
+	left    time.Time
+	stop    context.CancelFunc
+	pulling string
+}
+
+func newComputerUIState(cx *core.Scope, s *AppState) *ComputerUIState {
+	c := &ComputerUIState{
+		app:     s,
+		on:      core.NewPersisted(cx, "kaji.computerInterface", false, core.PersistOptions{}),
+		offered: core.NewSignal(cx, ""),
+		got:     core.NewSignal(cx, 0),
+		source:  core.NewSignal(cx, ""),
+		aside:   core.NewSignal(cx, false),
+		ready:   core.NewSignal(cx, false),
+		broken:  map[string]bool{},
+		stop:    func() {},
+	}
+	idiom := cx.Env().Idiom()
+	if insideApp() || idiom != core.IdiomPhone && idiom != core.IdiomTablet || !canServePages || cx.CacheDir() == "" {
+		return c
+	}
+	c.store = computerui.NewStore(filepath.Join(cx.CacheDir(), "computer-interface"))
+	return c
+}
+
+// start follows the computer the app is connected to.
+func (c *ComputerUIState) start(cx *core.Scope) {
+	if c.store == nil {
+		return
+	}
+	cx.Cleanup(func() {
+		c.stop()
+		if c.server != nil {
+			c.server.Close()
+		}
+	})
+	cx.Effect(func() {
+		on, host := c.on.Get(), c.app.ActiveHostID.Get()
+		cx.Untrack(func() { c.follow(on, host) })
+	})
+	cx.Effect(func() {
+		c.on.Get()
+		if c.app.ConnStatus.Get() == "connected" && c.app.ServerInfo.Get().Features.PhoneUI {
+			cx.Untrack(c.ask)
+		}
+	})
+	cx.Effect(func() {
+		background := cx.Env().Lifecycle() == core.LifecycleBackground
+		cx.Untrack(func() { c.sight(!background) })
+	})
+}
+
+// Offered reports whether there is a choice: the computer hands out an interface, or this is the page of one (tracked).
+func (c *ComputerUIState) Offered() bool {
+	return insideApp() || c.store != nil && (c.on.Get() || c.offered.Get() != "")
+}
+
+// On reports whether the user wants the interface of the computer (tracked).
+func (c *ComputerUIState) On() bool { return insideApp() || c.on.Get() }
+
+// SetOn turns it on or off. The page asks the app around it, which goes back to its own interface.
+func (c *ComputerUIState) SetOn(on bool) {
+	if insideApp() {
+		if !on {
+			postToApp(pageLeaves)
+		}
+		return
+	}
+	clear(c.broken)
+	if err := c.on.Set(on); err != nil {
+		c.app.NotifyError(err.Error())
+	}
+}
+
+// Progress is how much of the download has arrived in percent, 0 while there is none (tracked).
+func (c *ComputerUIState) Progress() int { return c.got.Get() }
+
+// Source is the address of the page, empty while the app shows its own interface (tracked).
+func (c *ComputerUIState) Source() string { return c.source.Get() }
+
+// Visible reports whether the page is what the user sees (tracked). While it starts, the app's own interface stays in use.
+func (c *ComputerUIState) Visible() bool {
+	return c.source.Get() != "" && c.ready.Get() && !c.aside.Get()
+}
+
+// StepAside shows the app's own interface until the app is opened the next time: a notification or a link leads to a place in it.
+func (c *ComputerUIState) StepAside() {
+	if c.source.GetUntracked() != "" {
+		c.aside.Set(true)
+	}
+}
+
+// Mounted tells the app around the page that the page works.
+func (c *ComputerUIState) Mounted() { postToApp(pageReady) }
+
+func (c *ComputerUIState) follow(on bool, host string) {
+	if host != c.host {
+		c.offered.Set("")
+		c.cancel()
+	}
+	c.host = host
+	if !on || host == "" {
+		c.cancel()
+		c.hide()
+		return
+	}
+	c.hide()
+	if ui, ok := c.store.Load(host); ok {
+		c.show(ui)
+	}
+}
+
+func (c *ComputerUIState) cancel() {
+	c.stop()
+	c.stop, c.pulling = func() {}, ""
+	c.got.Set(0)
+}
+
+func (c *ComputerUIState) hide() {
+	c.source.Set("")
+	c.aside.Set(false)
+	c.shown, c.next = protocol.PhoneUI{}, protocol.PhoneUI{}
+	c.app.Toasts.Dismiss(computerUIToast)
+}
+
+// show loads ui. A page that does not start in time, or whose process ends twice, gives way to the app's own interface.
+func (c *ComputerUIState) show(ui protocol.PhoneUI) {
+	if c.broken[ui.Revision] {
+		return
+	}
+	if c.server == nil {
+		server, err := computerui.NewServer(c.store, c.dial)
+		if err != nil {
+			errtrack.Failure("interface of the computer: no port", err)
+			return
+		}
+		c.server = server
+	}
+	c.shown, c.next = ui, protocol.PhoneUI{}
+	c.app.Toasts.Dismiss(computerUIToast)
+	c.load()
+}
+
+func (c *ComputerUIState) load() {
+	c.ready.Set(false)
+	c.loads++
+	load := c.loads
+	c.source.Set(c.server.Show(c.shown))
+	time.AfterFunc(pageStart, func() {
+		c.app.Scope.Post(func() {
+			// A suspended app does not start its page either.
+			if load == c.loads && !c.ready.GetUntracked() && c.left.IsZero() && c.source.GetUntracked() != "" {
+				c.fail(errors.New("it did not start"))
+			}
+		})
+	})
+}
+
+func (c *ComputerUIState) fail(err error) {
+	errtrack.Failure("interface of the computer", err)
+	c.broken[c.shown.Revision] = true
+	c.hide()
+	c.app.NotifyError(locales.ComputerUiBroken(c.app.Scope))
+}
+
+// PageMessage takes what the page posts.
+func (c *ComputerUIState) PageMessage(message string) {
+	switch message {
+	case pageReady:
+		c.ready.Set(true)
+	case pageLeaves:
+		c.SetOn(false)
+	}
+}
+
+// PageFailed takes an error of the web view, which loads the page again by itself when its process ended once.
+func (c *ComputerUIState) PageFailed(err error) {
+	if c.source.GetUntracked() == "" {
+		return
+	}
+	if errors.Is(err, core.ErrWebProcessGone) && c.ready.GetUntracked() {
+		c.ready.Set(false)
+		return
+	}
+	if !c.ready.GetUntracked() {
+		c.fail(err)
+	}
+}
+
+// sight follows the app out of sight and back.
+func (c *ComputerUIState) sight(seen bool) {
+	if !seen {
+		c.left = time.Now()
+		c.aside.Set(false)
+		return
+	}
+	left := c.left
+	c.left = time.Time{}
+	if left.IsZero() || c.server == nil {
+		return
+	}
+	if err := c.server.Listen(); err != nil {
+		c.fail(err)
+		return
+	}
+	switch {
+	case c.source.GetUntracked() == "":
+	case c.next.Revision != "" && time.Since(left) >= pageAway:
+		c.show(c.next)
+	case c.source.GetUntracked() != c.server.Show(c.shown) || !c.ready.GetUntracked():
+		// Another program took the port, or the app was left while the page started.
+		c.load()
+	}
+}
+
+// ask asks the computer what it hands out.
+func (c *ComputerUIState) ask() {
+	cl, host := c.app.Client(), c.host
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		ui, err := cl.PhoneUI(ctx)
+		if err != nil {
+			return
+		}
+		c.app.Scope.Post(func() {
+			if c.app.Client() == cl && c.host == host {
+				c.take(ui)
+			}
+		})
+	}()
+}
+
+// take is told what the connected computer hands out now, and gets it when the user wants it.
+func (c *ComputerUIState) take(ui protocol.PhoneUI) {
+	if c.store == nil {
+		return
+	}
+	c.offered.Set(ui.Revision)
+	if ui.Revision == "" {
+		c.cancel()
+		c.store.Drop(c.host)
+		c.hide()
+		return
+	}
+	if !c.on.GetUntracked() || ui.Revision == c.shown.Revision || ui.Revision == c.next.Revision || ui.Revision == c.pulling || c.broken[ui.Revision] {
+		return
+	}
+	cl, host := c.app.Client(), c.host
+	if cl == nil {
+		return
+	}
+	c.cancel()
+	ctx, stop := context.WithCancel(context.Background())
+	c.stop, c.pulling = stop, ui.Revision
+	total, got, told := int64(0), int64(0), 0
+	for _, f := range ui.Files {
+		total += f.Size
+	}
+	go func() {
+		err := c.store.Keep(ctx, host, ui, func(ctx context.Context, f protocol.PhoneUIFile, w io.Writer) error {
+			return cl.ReadPhoneUIFile(ctx, f, countWriter{w, func(n int) {
+				got += int64(n)
+				if now := int(got * 100 / max(total, 1)); now > told {
+					told = now
+					c.app.Scope.Post(func() {
+						if ctx.Err() == nil {
+							c.got.Set(now)
+						}
+					})
+				}
+			}})
+		})
+		c.app.Scope.Post(func() {
+			if ctx.Err() != nil {
+				return
+			}
+			c.cancel()
+			if err != nil {
+				errtrack.Failure("interface of the computer: download", err)
+				if errors.Is(err, computerui.ErrTooNew) {
+					c.app.NotifyError(locales.ComputerUiTooNew(c.app.Scope))
+				}
+				return
+			}
+			c.arrived(ui)
+		})
+	}()
+}
+
+// arrived shows ui at once where no page shows yet. Otherwise the user says when, as loading it takes the place they are at.
+func (c *ComputerUIState) arrived(ui protocol.PhoneUI) {
+	store, shown := c.store, c.shown
+	go store.Tidy(shown)
+	if c.source.GetUntracked() == "" {
+		c.show(ui)
+		return
+	}
+	c.next = ui
+	s := c.app.Scope
+	c.app.Toasts.Show(updateToast(locales.ComputerUiNew(s), locales.ComputerUiLoad(s), func() {
+		if c.next.Revision != "" {
+			c.show(c.next)
+		}
+	}))
+}
+
+func updateToast(title, action string, press func()) ui.ToastContent {
+	return ui.ToastContent{ID: computerUIToast, Title: title, Action: action, OnAction: press, Duration: -1}
+}
+
+func (c *ComputerUIState) dial(ctx context.Context) (relay.Transport, string, error) {
+	s := c.app
+	s.mu.Lock()
+	cl, host := s.client, s.clientHost
+	s.mu.Unlock()
+	if cl == nil {
+		return nil, "", errForwardOffline
+	}
+	to, err := cl.OpenTransport(ctx)
+	// A pairing that was just made has a credential by now that the connection did not start with.
+	return to, cmp.Or(host.Token, cl.AuthToken()), err
+}
+
+type countWriter struct {
+	io.Writer
+	wrote func(int)
+}
+
+func (w countWriter) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	w.wrote(n)
+	return n, err
+}
