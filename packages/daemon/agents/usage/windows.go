@@ -7,6 +7,8 @@ type WindowName struct {
 	ID         string
 	Label      string
 	ShortLabel string
+	// Scope is the scopeLabel of ReportedWindow.
+	Scope string
 }
 
 var durationUnits = [4]struct {
@@ -71,5 +73,5 @@ func ReportedWindow(durationSeconds int64, unknown WindowName, scopeID, scopeLab
 	if name.ShortLabel != "" {
 		short += " " + name.ShortLabel
 	}
-	return WindowName{ID: scopeID + ":" + name.ID, Label: scopeLabel + " · " + name.Label, ShortLabel: short}
+	return WindowName{ID: scopeID + ":" + name.ID, Label: scopeLabel + " · " + name.Label, ShortLabel: short, Scope: scopeLabel}
 }

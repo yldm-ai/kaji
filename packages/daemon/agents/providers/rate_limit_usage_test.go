@@ -69,7 +69,7 @@ func TestReadCodexRateLimitUsage(t *testing.T) {
 		"limitName": "Spark",
 		"primary":   map[string]any{"usedPercent": 5.0},
 	})
-	if len(scoped.Windows) != 1 || scoped.Windows[0].ID != "limit:gpt-5%20spark:unknown_primary" || scoped.Windows[0].Summary {
+	if len(scoped.Windows) != 1 || scoped.Windows[0].ID != "limit:gpt-5%20spark:unknown_primary" || scoped.Windows[0].Scope != "Spark" || scoped.Windows[0].Summary {
 		t.Fatalf("unexpected scoped window: %+v", scoped.Windows)
 	}
 	if _, ok := readCodexRateLimitUsage([]any{}); ok {

@@ -6653,6 +6653,42 @@ usageDurationHoursMinutes:
   message: "{hours}時間{minutes}分"
 usageDurationMinutes:
   message: "{minutes}分"
+usageWindowWeek:
+  message: "週間の上限"
+usageWindowDays:
+  message: "{count}日間の上限"
+usageWindowHours:
+  message: "{count}時間の上限"
+usageWindowMinutes:
+  message: "{count}分間の上限"
+usageShortWeek:
+  message: "週"
+usageShortDays:
+  message: "{count}日"
+usageShortHours:
+  message: "{count}時間"
+usageShortMinutes:
+  message: "{count}分"
+usageCurrentWindow:
+  message: "現在の上限"
+usagePrimaryLimit:
+  message: "主要な上限"
+usageSecondaryLimit:
+  message: "副次的な上限"
+usageIndividualLimit:
+  message: "個人の利用額の上限"
+usageCreditsBalance:
+  message: "クレジット残高"
+usageMonthlyCredits:
+  message: "月間クレジット"
+usageBillingPeriod:
+  message: "請求期間"
+usageDailySpend:
+  message: "今日の費用"
+usageWeeklySpend:
+  message: "今週の費用"
+usageMonthlySpend:
+  message: "今月の費用"
 usagePinWindow:
   message: "{window}をサイドバーに固定"
 usageUnpinWindow:

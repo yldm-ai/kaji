@@ -223,8 +223,6 @@ type PinnedUsageWindow struct {
 	Key           string
 	Provider      string
 	ProviderLabel string
-	Label         string
-	ShortLabel    string
 	Metric        protocol.UsageMetric
 	// Snapshot is what the window was read with, which says when that was and what went wrong since.
 	Snapshot protocol.UsageSnapshot
@@ -242,16 +240,10 @@ func (s *AppState) PinnedUsage() []PinnedUsageWindow {
 			if !IsUsageWindow(m) || !containsPin(pins, snap.Provider, m.ID) {
 				continue
 			}
-			short := m.ShortLabel
-			if short == "" {
-				short = m.Label
-			}
 			out = append(out, PinnedUsageWindow{
 				Key:           snap.Provider + "/" + m.ID,
 				Provider:      snap.Provider,
 				ProviderLabel: snap.Label,
-				Label:         snap.Label + " " + m.Label,
-				ShortLabel:    short,
 				Metric:        m,
 				Snapshot:      snap,
 			})

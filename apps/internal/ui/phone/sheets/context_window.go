@@ -99,7 +99,7 @@ func accountUsage(cx *core.Scope, app *state.AppState) core.Node {
 				}
 				return out
 			}, func(m protocol.UsageMetric) string { return m.ID }, func(cx *core.Scope, m func() protocol.UsageMetric, _ func() int) core.Node {
-				return usageMeter(cx, func() string { return m().Label }, func() float64 { return usageview.Share(m(), now.Get()) }, func() string { return usageview.ShareText(cx, m(), now.Get()) }, func() string {
+				return usageMeter(cx, func() string { return usageview.MetricLabel(cx, m()) }, func() float64 { return usageview.Share(m(), now.Get()) }, func() string { return usageview.ShareText(cx, m(), now.Get()) }, func() string {
 					pace := state.ComputeUsagePace(m(), snap().FetchedAt, now.Get())
 					return strings.Trim(usageview.ResetLabel(cx, m().ResetAt, now.Get())+" · "+usageview.PaceLabel(cx, pace, now.Get()), " ·")
 				})

@@ -45,7 +45,7 @@ func demoUsageSnapshots(now time.Time) []protocol.UsageSnapshot {
 			},
 		},
 		{
-			Provider: "demo", Label: "Demo (Local)", Status: "ok", Plan: "Local offline", UsedPercent: 46, ResetAt: iso(90 * time.Minute), FetchedAt: now,
+			Provider: "demo", Label: "Demo (Local)", Status: "ok", Plan: protocol.UsagePlanLocalHistory, UsedPercent: 46, ResetAt: iso(90 * time.Minute), FetchedAt: now,
 			Metrics: []protocol.UsageMetric{
 				{ID: "five_hour", Label: "5-hour window", ShortLabel: "5h", UsedPercent: 46, ResetAt: iso(90 * time.Minute), DurationSeconds: 5 * 3600},
 				{ID: "weekly", Label: "7-day window", ShortLabel: "wk", UsedPercent: 23, ResetAt: iso(3 * 24 * time.Hour), DurationSeconds: 7 * 86400},

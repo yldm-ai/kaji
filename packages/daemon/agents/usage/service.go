@@ -369,7 +369,7 @@ func (s *Service) collect(ctx context.Context, forceRefresh bool) []protocol.Usa
 			Provider:    "demo",
 			Label:       "Demo (Local)",
 			Status:      "ok",
-			Plan:        "Local offline",
+			Plan:        protocol.UsagePlanLocalHistory,
 			InputTokens: demoAgg.inTok,
 			OutputToken: demoAgg.outTok,
 			CostUSD:     demoAgg.cost,
@@ -759,6 +759,7 @@ func (s *Service) probeCursor(ctx context.Context, agg localAgg, force bool) rea
 		}
 		snap.CostUSD, snap.CostUnknown, snap.AccountCost = raw.PlanUsage.TotalSpend/100.0, false, true
 		snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
+			ID:          "billing_period",
 			Label:       "Billing period",
 			Used:        raw.PlanUsage.TotalSpend / 100.0,
 			Limit:       raw.PlanUsage.Limit / 100.0,
@@ -955,9 +956,9 @@ func (s *Service) probeOpenRouter(ctx context.Context, agg localAgg) reading {
 			snap.UsedPercent = clampPct(100 * body.Data.Usage / *body.Data.Limit)
 		}
 		snap.Metrics = []protocol.UsageMetric{
-			{Label: "Daily spend", Used: body.Data.UsageDaily, Unit: "usd"},
-			{Label: "Weekly spend", Used: body.Data.UsageWeekly, Unit: "usd"},
-			{Label: "Monthly spend", Used: body.Data.UsageMonthly, Unit: "usd"},
+			{ID: "daily_spend", Label: "Daily spend", Used: body.Data.UsageDaily, Unit: "usd"},
+			{ID: "weekly_spend", Label: "Weekly spend", Used: body.Data.UsageWeekly, Unit: "usd"},
+			{ID: "monthly_spend", Label: "Monthly spend", Used: body.Data.UsageMonthly, Unit: "usd"},
 		}
 	}
 	return snap
@@ -988,6 +989,7 @@ func (s *Service) probeGrok(ctx context.Context, agg localAgg) reading {
 		if raw.TotalCredits > 0 {
 			snap.UsedPercent = clampPct(100 * raw.UsedCredits / raw.TotalCredits)
 			snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
+				ID:          "monthly_credits",
 				Label:       "Monthly credits",
 				Used:        raw.UsedCredits,
 				Limit:       raw.TotalCredits,

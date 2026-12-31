@@ -25,7 +25,7 @@ func TestDurationWindowNames(t *testing.T) {
 	if got := ReportedWindow(0, unknown, "", ""); got != unknown {
 		t.Errorf("zero duration must use the neutral name, got %+v", got)
 	}
-	if got := ReportedWindow(18000, unknown, "limit:spark", "Spark"); got.ID != "limit:spark:five_hour" || got.ShortLabel != "Spark 5h" {
+	if got := ReportedWindow(18000, unknown, "limit:spark", "Spark"); got.ID != "limit:spark:five_hour" || got.ShortLabel != "Spark 5h" || got.Scope != "Spark" {
 		t.Errorf("unexpected scoped window: %+v", got)
 	}
 }

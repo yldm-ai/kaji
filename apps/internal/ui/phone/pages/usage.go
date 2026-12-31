@@ -249,7 +249,7 @@ func settingsQuota(cx *core.Scope, app *state.AppState, card func() state.UsageC
 			pinned := func() bool { return app.IsUsagePinned(provider, id) }
 			body := []core.Node{
 				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8}, Children: []core.Node{
-					phone.Label(func() string { return metric().Label }, phone.TypeBody.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 1),
+					phone.Label(func() string { return usageview.MetricLabel(cx, metric()) }, phone.TypeBody.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 1),
 					phone.Label(func() string { return usageview.ShareText(cx, metric(), now.Get()) }, phone.TypeBody.Merge(core.Style{FontWeight: ui.Semibold, FontVariant: core.FontTabularNums}), colors.Text, 1),
 				}},
 				core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{prefsui.SettingsMeter(cx, pct)}},
@@ -270,7 +270,7 @@ func settingsQuota(cx *core.Scope, app *state.AppState, card func() state.UsageC
 				return core.View{TestID: testID, Style: core.Style{Gap: 4, Padding: core.Symmetric(8, phone.Inset)}, StyleFunc: kept, Children: body}
 			}
 			// The mark chooses which windows the card on the settings page reads.
-			name := func() string { return item().Label + " " + metric().Label }
+			name := func() string { return item().Label + " " + usageview.MetricLabel(cx, metric()) }
 			return core.View{TestID: testID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Edges{Top: 8, Left: phone.Inset, Right: 4, Bottom: 8}}, Children: []core.Node{
 				core.View{Style: style, StyleFunc: kept, Children: body},
 				phone.IconButton{TestID: "usage-pin-" + provider + "-" + id, Icon: lucide.Pin, Size: 18, Tint: func() core.Color {

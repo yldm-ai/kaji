@@ -6653,6 +6653,42 @@ usageDurationHoursMinutes:
   message: "{hours}小时{minutes}分钟"
 usageDurationMinutes:
   message: "{minutes}分钟"
+usageWindowWeek:
+  message: "每周限额"
+usageWindowDays:
+  message: "{count} 天限额"
+usageWindowHours:
+  message: "{count} 小时限额"
+usageWindowMinutes:
+  message: "{count} 分钟限额"
+usageShortWeek:
+  message: "周"
+usageShortDays:
+  message: "{count} 天"
+usageShortHours:
+  message: "{count} 小时"
+usageShortMinutes:
+  message: "{count} 分"
+usageCurrentWindow:
+  message: "当前限额"
+usagePrimaryLimit:
+  message: "主要限额"
+usageSecondaryLimit:
+  message: "次要限额"
+usageIndividualLimit:
+  message: "个人消费限额"
+usageCreditsBalance:
+  message: "剩余积分"
+usageMonthlyCredits:
+  message: "每月积分"
+usageBillingPeriod:
+  message: "计费周期"
+usageDailySpend:
+  message: "今日费用"
+usageWeeklySpend:
+  message: "本周费用"
+usageMonthlySpend:
+  message: "本月费用"
 usagePinWindow:
   message: "将{window}固定到侧边栏"
 usageUnpinWindow:

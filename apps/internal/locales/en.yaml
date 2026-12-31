@@ -6858,6 +6858,42 @@ usageDurationHoursMinutes:
   message: "{hours}h {minutes}m"
 usageDurationMinutes:
   message: "{minutes}m"
+usageWindowWeek:
+  message: "Weekly window"
+usageWindowDays:
+  message: "{count}-day window"
+usageWindowHours:
+  message: "{count}-hour window"
+usageWindowMinutes:
+  message: "{count}-minute window"
+usageShortWeek:
+  message: "wk"
+usageShortDays:
+  message: "{count}d"
+usageShortHours:
+  message: "{count}h"
+usageShortMinutes:
+  message: "{count}m"
+usageCurrentWindow:
+  message: "Current window"
+usagePrimaryLimit:
+  message: "Primary limit"
+usageSecondaryLimit:
+  message: "Secondary limit"
+usageIndividualLimit:
+  message: "Individual spend limit"
+usageCreditsBalance:
+  message: "Credits balance"
+usageMonthlyCredits:
+  message: "Monthly credits"
+usageBillingPeriod:
+  message: "Billing period"
+usageDailySpend:
+  message: "Daily spend"
+usageWeeklySpend:
+  message: "Weekly spend"
+usageMonthlySpend:
+  message: "Monthly spend"
 usagePinWindow:
   message: "Pin {window} to the sidebar"
 usageUnpinWindow:

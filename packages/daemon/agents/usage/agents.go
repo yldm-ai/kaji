@@ -29,8 +29,8 @@ var claudeWindows = []struct {
 }{
 	{"five_hour", protocol.UsageMetric{ID: "five_hour", Label: "5-hour window", ShortLabel: "5h", DurationSeconds: 5 * 3600, Summary: true}},
 	{"seven_day", protocol.UsageMetric{ID: "weekly", Label: "7-day window", ShortLabel: "wk", DurationSeconds: 7 * 86400, Summary: true}},
-	{"seven_day_opus", protocol.UsageMetric{ID: "weekly_opus", Label: "7-day window · Opus", ShortLabel: "Opus wk", DurationSeconds: 7 * 86400, Model: "opus"}},
-	{"seven_day_sonnet", protocol.UsageMetric{ID: "weekly_sonnet", Label: "7-day window · Sonnet", ShortLabel: "Sonnet wk", DurationSeconds: 7 * 86400, Model: "sonnet"}},
+	{"seven_day_opus", protocol.UsageMetric{ID: "weekly_opus", Label: "7-day window · Opus", ShortLabel: "Opus wk", DurationSeconds: 7 * 86400, Model: "opus", Scope: "Opus"}},
+	{"seven_day_sonnet", protocol.UsageMetric{ID: "weekly_sonnet", Label: "7-day window · Sonnet", ShortLabel: "Sonnet wk", DurationSeconds: 7 * 86400, Model: "sonnet", Scope: "Sonnet"}},
 }
 
 type claudeWindowUsage struct {
