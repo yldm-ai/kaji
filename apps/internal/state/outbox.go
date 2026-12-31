@@ -42,8 +42,10 @@ type OutboxEntry struct {
 	Attachments []protocol.SessionAttachment `json:"attachments,omitempty"`
 	Files       []OutboxFile                 `json:"files,omitempty"`
 	// Background keeps the new session in the background, where the user started it.
-	Background bool      `json:"background,omitempty"`
-	CreatedAt  time.Time `json:"createdAt"`
+	Background bool `json:"background,omitempty"`
+	// Steer has the message join the turn that SessionID runs instead of waiting for its end.
+	Steer     bool      `json:"steer,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // OutboxState keeps messages written while their host is disconnected, per host, across restarts, and sends them in order once the host connects.
@@ -88,20 +90,32 @@ func (o *OutboxState) EntriesOf(hostID string) []OutboxEntry { return o.store.Ge
 func (o *OutboxState) ForSession(sessionID string) []OutboxEntry {
 	var out []OutboxEntry
 	for _, e := range o.Entries() {
-		if sessionID != "" && e.SessionID == sessionID {
+		if sessionID != "" && e.SessionID == sessionID && !o.arrived(e) {
 			out = append(out, e)
 		}
 	}
 	return out
 }
 
+// arrived reports whether the session of e already shows it, in its conversation or its queue, although the answer to its send was lost (tracked). It stays in the outbox until the daemon has confirmed it, but shows once.
+func (o *OutboxState) arrived(e OutboxEntry) bool {
+	if a := o.app.Session(e.SessionID); a != nil && slices.ContainsFunc(a.QueuedMessages, func(m protocol.QueuedMessage) bool { return m.ClientMessageID == e.ID }) {
+		return true
+	}
+	return slices.ContainsFunc(o.app.TimelineSignal(e.SessionID).Get(), func(row protocol.TimelineRow) bool {
+		return row.Item.ID == e.ID || row.Item.ID == "steer-"+e.ID
+	})
+}
+
 // ForComposer returns the waiting messages of the composer on screen: the selected session's, else the selected workspace's new sessions (tracked).
 func (o *OutboxState) ForComposer() []OutboxEntry {
-	sessionID := o.app.SelectedSessionID.Get()
+	if sessionID := o.app.SelectedSessionID.Get(); sessionID != "" {
+		return o.ForSession(sessionID)
+	}
 	wsID := o.app.SelectedWorkspaceID.Get()
 	var out []OutboxEntry
 	for _, e := range o.Entries() {
-		if sessionID != "" && e.SessionID == sessionID || sessionID == "" && e.SessionID == "" && e.WorkspaceID == wsID {
+		if e.SessionID == "" && e.WorkspaceID == wsID {
 			out = append(out, e)
 		}
 	}
@@ -113,10 +127,10 @@ func (o *OutboxState) hostEntries(hostID string) []OutboxEntry {
 	return core.Untracked(o.app.Scope, o.store.Get)[hostID]
 }
 
-// waitingFor reports whether hostID's outbox holds a message to sessionID.
-func (o *OutboxState) waitingFor(hostID, sessionID string) bool {
-	for _, e := range o.hostEntries(hostID) {
-		if e.SessionID == sessionID {
+// waitsBefore reports whether hostID's outbox holds a message that e goes out behind: any to its session, but only another steer when e is one, as those that wait for the end of the turn are none of its concern.
+func (o *OutboxState) waitsBefore(hostID string, e OutboxEntry) bool {
+	for _, cur := range o.hostEntries(hostID) {
+		if cur.SessionID == e.SessionID && (cur.Steer || !e.Steer) {
 			return true
 		}
 	}
@@ -320,8 +334,14 @@ func (o *OutboxState) drain(cl *client.Client, host string, sends []outboxSend) 
 	return true
 }
 
+// steerLimit is how long the daemon may take to answer a steer, which is of no use once the turn is over.
+const steerLimit = 15 * time.Second
+
 // sendOutboxEntry delivers one waiting message under its own ID.
 func sendOutboxEntry(cl *client.Client, e OutboxEntry, limit time.Duration) (protocol.SessionSnapshot, error) {
+	if e.Steer {
+		return sendSteerEntry(cl, e, min(limit, steerLimit))
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	if e.SessionID != "" {
@@ -343,6 +363,21 @@ func sendOutboxEntry(cl *client.Client, e OutboxEntry, limit time.Duration) (pro
 		req.Config = *e.Config
 	}
 	return createSession(ctx, cl, req)
+}
+
+// sendSteerEntry has e join the running turn; the daemon queues it when the provider cannot steer. A steer whose answer was lost goes out again under the same ID, but not to a daemon that would deliver it twice.
+func sendSteerEntry(cl *client.Client, e OutboxEntry, limit time.Duration) (protocol.SessionSnapshot, error) {
+	if !cl.Connected() {
+		return protocol.SessionSnapshot{}, errNotConnected
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	ag, err := cl.SteerSession(ctx, protocol.SteerSessionRequest{SessionID: e.SessionID, Text: e.Text, ClientMessageID: e.ID})
+	if outboxRetryable(err) && !cl.ServerInfo().Features.IdempotentSteer {
+		// Only the text of the error is kept, so nothing sends the steer again.
+		return ag, errors.New(err.Error())
+	}
+	return ag, err
 }
 
 // createSession creates a session with its first prompt. Daemons drop the attachments of a creation without text, so attachments alone follow as the session's first message. Repeating it under the same key creates and sends nothing twice.

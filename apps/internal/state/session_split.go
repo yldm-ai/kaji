@@ -343,11 +343,10 @@ func (s *AppState) sendSplitPrompt(text string, how sendMode) {
 	}
 	host, messageID := s.ActiveHostID.GetUntracked(), newClientMessageID()
 	send := func(attachments []protocol.SessionAttachment) {
-		e := OutboxEntry{ID: messageID, SessionID: sessionID, Text: text, Attachments: attachments}
+		e := OutboxEntry{ID: messageID, SessionID: sessionID, Text: text, Attachments: attachments, Steer: how == sendSteer}
 		// Behind the messages that still wait, so the session gets them in the order they were written.
 		cl := s.Client()
-		steers := how == sendSteer
-		if !s.hostAnswers(host) && !(steers && s.steerCanWait(host)) || !steers && s.Outbox.waitingFor(host, sessionID) {
+		if !s.hostAnswers(host) || s.Outbox.waitsBefore(host, e) {
 			s.Outbox.Enqueue(host, e)
 			return
 		}
@@ -360,10 +359,6 @@ func (s *AppState) sendSplitPrompt(text string, how sendMode) {
 				s.NotifyError(err.Error())
 				s.Chat.RestoreDraft(key, text, attachments)
 			})
-		}
-		if steers {
-			go s.steerPrompt(sessionID, text, messageID, fail)
-			return
 		}
 		go s.sendWritten(cl, host, e, fail)
 	}

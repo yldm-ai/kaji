@@ -2,7 +2,6 @@ package state
 
 import (
 	"cmp"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -17,7 +16,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
-	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -271,25 +269,6 @@ func (s *AppState) dispatchComposer(key, text string, attachments []protocol.Ses
 	default:
 		dispatch(how)
 	}
-}
-
-// steerPrompt steers sessionID's running turn; the daemon queues the text when the provider cannot steer. A steer cut off by a dropped connection is sent again under the same ID, but not to a daemon that would deliver it twice. It runs off the UI thread.
-func (s *AppState) steerPrompt(sessionID, text, messageID string, fail func(error)) {
-	var ag protocol.SessionSnapshot
-	err := s.callAcrossReconnect(15*time.Second, func(ctx context.Context, cl *client.Client) error {
-		var err error
-		ag, err = cl.SteerSession(ctx, protocol.SteerSessionRequest{SessionID: sessionID, Text: text, ClientMessageID: messageID})
-		if outboxRetryable(err) && !cl.ServerInfo().Features.IdempotentSteer {
-			// Only the text of the error is kept, so nothing sends the steer again.
-			return errors.New(err.Error())
-		}
-		return err
-	})
-	if err != nil {
-		fail(err)
-		return
-	}
-	s.Scope.Post(func() { s.upsertSession(ag) })
 }
 
 // notifyPlaced says which host a task was placed on, with an action that opens it there.
