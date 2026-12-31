@@ -41,6 +41,8 @@ const (
 	secretKeyPrefix = "provider_oauth:"
 	flowTTL         = 10 * time.Minute
 	refreshMargin   = 2 * time.Minute
+	// assumedLifetime is how long a refreshed token is taken to be good for when the provider does not say.
+	assumedLifetime = time.Hour
 	httpTimeout     = 30 * time.Second
 	maxProxyBody    = 8 << 20 // 8 MiB
 )
@@ -810,9 +812,11 @@ func (s *Service) Token(ctx context.Context, provider string) (string, error) {
 	if tok.TokenType != "" {
 		cred.TokenType = tok.TokenType
 	}
+	lifetime := assumedLifetime
 	if tok.ExpiresIn > 0 {
-		cred.ExpiresAt = s.opts.Now().Add(time.Duration(tok.ExpiresIn) * time.Second)
+		lifetime = time.Duration(tok.ExpiresIn) * time.Second
 	}
+	cred.ExpiresAt = s.opts.Now().Add(lifetime)
 	if err := s.saveLocked(cred); err != nil {
 		return "", err
 	}

@@ -1,8 +1,12 @@
 package githubauth
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -240,6 +244,42 @@ func TestExpiredTokenThatCannotBeRenewed(t *testing.T) {
 	}
 	if st, _ := s.Status(); st.Connected {
 		t.Fatal("still signed in")
+	}
+}
+
+// GitHub takes a refresh token once, so the answer counts also when the client that asked is gone by then.
+func TestARenewalOutlivesItsCaller(t *testing.T) {
+	asked, release := make(chan struct{}, 2), make(chan struct{})
+	var once sync.Once
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		answer := map[string]any{"error": "bad_refresh_token"}
+		once.Do(func() {
+			answer = map[string]any{"access_token": "new", "refresh_token": "r2", "token_type": "bearer", "expires_in": 28800}
+		})
+		asked <- struct{}{}
+		<-release
+		_ = json.NewEncoder(w).Encode(answer)
+	}))
+	t.Cleanup(gh.Close)
+	s := New(Options{Store: &memStore{m: map[string]string{}}, ClientID: func() string { return "app" }, WebURL: gh.URL})
+	if err := s.save(stored{Token: &oauth2.Token{AccessToken: "old", RefreshToken: "r", Expiry: time.Now().Add(-time.Hour)}, ClientID: "app"}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, leave := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = s.Token(ctx)
+	}()
+	<-asked
+	leave()
+	// Time for a request that ends with its caller to do so.
+	time.Sleep(100 * time.Millisecond)
+	close(release)
+	<-done
+	if token, err := s.Token(t.Context()); token != "new" || err != nil {
+		t.Fatalf("the next client gets %q, %v: GitHub took the refresh token, and its answer is lost", token, err)
 	}
 }
 
