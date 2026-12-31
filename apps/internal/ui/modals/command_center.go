@@ -522,7 +522,6 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			for _, p := range app.Profiles.GetUntracked() {
 				if p.ID == pid {
 					app.ApplyProfile(p)
-					app.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: app.SelectedSessionID.GetUntracked(), Model: p.Model, Mode: p.Mode})
 				}
 			}
 		case id == "composer:stash":
