@@ -25,6 +25,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// firstPDF is how long a document may take to show. The first PDF of a process waits until its engine is compiled: a few seconds, and far more on a busy computer.
+const firstPDF = time.Minute
+
 // clip is three seconds of moving colours with a tone.
 //
 //go:embed testdata/clip.mp4
@@ -176,7 +179,7 @@ func MediaFiles(t *testing.T) {
 		t.Helper()
 		app.WaitFor("id:explorer-file-"+name, 10*time.Second)
 		app.Press("id:explorer-file-" + name)
-		app.WaitFor(view, 10*time.Second)
+		app.WaitFor(view, firstPDF)
 		app.Settle()
 	}
 	// shoot takes a picture once the platform has drawn the file, which no view of the app tells.
@@ -327,7 +330,7 @@ func PDFPhone(t *testing.T) {
 	app.Press("id:contact-pane-editor")
 	app.WaitFor("id:explorer-entry-guide.pdf", 8*time.Second)
 	app.Press("id:explorer-entry-guide.pdf")
-	app.WaitFor("text:1 / 3", 10*time.Second)
+	app.WaitFor("text:1 / 3", firstPDF)
 	if app.Exists("id:document-zoom-in") {
 		t.Fatal("the phone layout has the controls of the desktop")
 	}
