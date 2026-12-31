@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -107,16 +108,32 @@ func (p *PushState) Refresh(done func(error)) {
 }
 
 // Test sends title and body to every push device and tells done how many took it.
-func (p *PushState) Test(title, body string, done func(sent int, err error)) {
-	sent := 0
+func (p *PushState) Test(title, body string, done func(res protocol.PushTestResult, err error)) {
+	var res protocol.PushTestResult
 	p.call(10*time.Second, func(ctx context.Context, cl *client.Client) (err error) {
-		sent, err = cl.TestPushNotification(ctx, title, body)
+		res, err = cl.TestPushNotification(ctx, title, body)
 		return err
 	}, func(err error) {
 		if done != nil {
-			done(sent, err)
+			done(res, err)
 		}
 	})
+}
+
+// Tell shows how a test went: how many devices took it, or which did not and why.
+func (p *PushState) Tell(res protocol.PushTestResult, err error) {
+	switch {
+	case err != nil:
+		p.app.NotifyError(err.Error())
+	case len(res.Failed) == 0:
+		p.app.NotifyInfo(locales.PushTestSent(p.app.Scope, res.Sent))
+	default:
+		lines := make([]string, len(res.Failed))
+		for i, f := range res.Failed {
+			lines[i] = f.Name + ": " + f.Reason
+		}
+		p.app.Toasts.Show(ui.ToastContent{Title: locales.PushTestFailed(p.app.Scope, len(res.Failed)), Description: strings.Join(lines, "\n"), Type: ui.ToastError})
+	}
 }
 
 // Unregister removes the device with token. The list is read again even after a failure, as the device may be gone already.

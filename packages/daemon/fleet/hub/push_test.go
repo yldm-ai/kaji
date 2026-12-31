@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -95,6 +96,68 @@ func TestPushForgetsATokenExpoNoLongerKnows(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A test push names each device that did not take it and why, and neither the token nor the address it has.
+func TestATestPushNamesWhoDidNotTakeIt(t *testing.T) {
+	const live, dead, busy = "ExponentPushToken[live]", "ExponentPushToken[dead]", "ExponentPushToken[busy]"
+	refuses := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) }))
+	defer refuses.Close()
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	answers := expoAnswers{
+		live: `{"data":{"status":"ok","id":"ticket"}}`,
+		dead: `{"data":{"status":"error","message":"\"ExponentPushToken[dead]\" is not a registered push notification recipient","details":{"error":"DeviceNotRegistered"}}}`,
+		busy: `{"data":{"status":"error","message":"too many messages to ExponentPushToken[busy]","details":{"error":"MessageRateExceeded"}}}`,
+	}
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	m := NewManager(st)
+	m.httpCli = &http.Client{Transport: expoOrNet{answers}}
+	for _, dev := range []protocol.PushDevice{
+		{Token: live, Platform: "ios", DeviceName: "Phone"},
+		{Token: dead, Platform: "ios", DeviceName: "Old phone"},
+		{Token: busy, Platform: "android"},
+		{Token: "hook-1", Platform: "webhook", DeviceName: "Pager", EndpointURL: refuses.URL + "/hunter2"},
+		{Token: "hook-2", Platform: "webhook", EndpointURL: gone.URL + "/hunter2"},
+		{Token: "plain", Platform: "web", DeviceName: "Browser"},
+	} {
+		if _, err := m.RegisterPushDevice(dev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := m.TestPush(t.Context(), "Test", "It works")
+	if err != nil || res.Sent != 1 {
+		t.Fatalf("sent %+v, %v", res, err)
+	}
+	got := map[string]string{}
+	for _, f := range res.Failed {
+		got[f.Name] = f.Reason
+		if strings.Contains(f.Name+f.Reason, "hunter2") || strings.Contains(f.Name+f.Reason, "PushToken[") {
+			t.Errorf("a secret of the device is told: %+v", f)
+		}
+	}
+	for name, want := range map[string]string{"Old phone": "no longer installed", "android": "too many messages", "Pager": "answered 403 Forbidden", strings.TrimPrefix(gone.URL, "http://"): "refused", "Browser": "no address"} {
+		if !strings.Contains(got[name], want) {
+			t.Errorf("%s: %q, want %q", name, got[name], want)
+		}
+	}
+	if len(got) != 5 {
+		t.Errorf("failed: %+v", res.Failed)
+	}
+}
+
+// expoOrNet answers for Expo and leaves every other address to the network.
+type expoOrNet struct{ expo expoAnswers }
+
+func (e expoOrNet) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Host == expoPushURL.Host {
+		return e.expo.RoundTrip(req)
+	}
+	return http.DefaultTransport.RoundTrip(req)
 }
 
 // TestADeviceRegisteredDuringAListIsKept registers devices while another caller reads the list for the first time.

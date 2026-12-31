@@ -748,6 +748,10 @@ func TestCLIPushWebhook(t *testing.T) {
 	cliFails(t, addr, "exists already", "push", "add", hook.URL, "--device-token", dev.Token)
 	cliFails(t, addr, "as Pager; it would get each of them twice", "push", "add", hook.URL)
 	cliFails(t, addr, "push device not found: phone", "push", "rm", "phone")
+	hook.Close()
+	if out, err := runCLI(t, "--host", addr, "push", "test"); err == nil || !strings.Contains(out, "Sent to 0 of 1 device(s)\nPager (webhook): ") || !strings.Contains(err.Error(), "1 device(s) did not take") {
+		t.Fatalf("push test to a pager that is gone = %q, %v", out, err)
+	}
 	runCLICapture(t, addr, "push", "rm", "pager")
 	if list, err := d.cl.ListPushDevices(d.ctx); err != nil || len(list) != 0 {
 		t.Fatalf("push devices after rm = %+v %v", list, err)

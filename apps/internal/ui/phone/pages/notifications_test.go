@@ -131,6 +131,16 @@ func TestNotifyFits(t *testing.T) {
 	}
 }
 
+// A test push that a device did not take names the device and the reason.
+func TestNotifyPushTellsWhichDeviceFailed(t *testing.T) {
+	app, s := startPhone(t, func(cx *core.Scope, s *state.AppState) core.Node {
+		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{PhoneNotificationsPage(cx, s), phone.Toasts(s)}}
+	})
+	s.Push.Tell(protocol.PushTestResult{Sent: 1, Failed: []protocol.PushFailure{{Name: "Pager", Platform: "webhook", Reason: "connection refused"}}}, nil)
+	app.WaitFor("text:1 device did not take the test push", 3*time.Second)
+	app.WaitFor("text:Pager: connection refused", 3*time.Second)
+}
+
 func TestNotifyPush(t *testing.T) {
 	app, s := startPhone(t, PhoneNotificationsPage)
 	app.ScrollIntoView("id:notify-push-add")

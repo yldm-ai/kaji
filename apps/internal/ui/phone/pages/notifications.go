@@ -224,13 +224,9 @@ func (p *notifyPage) push(cx *core.Scope) core.Node {
 			core.Show{When: func() bool { return len(devices()) > 0 }, Then: func(cx *core.Scope) core.Node {
 				return phone.ActionRow{TestID: "notify-push-test", Icon: lucide.Send, Text: func() string { return locales.PushSendTest(cx) }, Disabled: testing.Get, OnPress: func() {
 					testing.Set(true)
-					p.app.Push.Test(locales.PushTestTitle(cx), locales.PushTestBody(cx), func(sent int, err error) {
+					p.app.Push.Test(locales.PushTestTitle(cx), locales.PushTestBody(cx), func(res protocol.PushTestResult, err error) {
 						testing.Set(false)
-						if err != nil {
-							p.app.NotifyError(err.Error())
-							return
-						}
-						p.app.NotifyInfo(locales.PushTestSent(cx, sent))
+						p.app.Push.Tell(res, err)
 					})
 				}}
 			}},

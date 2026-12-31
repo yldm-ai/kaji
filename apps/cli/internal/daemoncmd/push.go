@@ -159,17 +159,34 @@ func newPushTestCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(time.Minute, func(ctx context.Context, cl *client.Client) error {
-				sent, err := cl.TestPushNotification(ctx, title, body)
+				res, err := cl.TestPushNotification(ctx, title, body)
 				if err != nil {
 					return err
 				}
-				list, err := cl.ListPushDevices(ctx)
-				if err != nil {
-					return err
+				devices := res.Sent + len(res.Failed)
+				if len(res.Failed) == 0 {
+					// An older daemon does not say which failed.
+					list, err := cl.ListPushDevices(ctx)
+					if err != nil {
+						return err
+					}
+					devices = max(devices, len(list))
 				}
-				cmdutil.PrintOutput(map[string]int{"sent": sent, "devices": len(list)}, func() { fmt.Printf("Sent to %d of %d device(s)\n", sent, len(list)) })
-				if sent < len(list) {
-					return fmt.Errorf("%d device(s) did not take the notification", len(list)-sent)
+				cmdutil.PrintOutput(struct {
+					protocol.PushTestResult
+					Devices int `json:"devices"`
+				}{res, devices}, func() {
+					fmt.Printf("Sent to %d of %d device(s)\n", res.Sent, devices)
+					for _, f := range res.Failed {
+						name := cmdutil.Visible(f.Name)
+						if f.Platform != "" && f.Platform != f.Name {
+							name += " (" + f.Platform + ")"
+						}
+						fmt.Printf("%s: %s\n", name, cmdutil.Visible(f.Reason))
+					}
+				})
+				if res.Sent < devices {
+					return fmt.Errorf("%d device(s) did not take the notification", devices-res.Sent)
 				}
 				return nil
 			})

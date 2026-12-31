@@ -100,8 +100,8 @@ func (d *Daemon) handlePushRPC(ctx context.Context, client *wsClient, sm protoco
 		if req.Body == "" {
 			req.Body = "Push notification delivery from Kaji daemon."
 		}
-		sent, err := d.hub.SendPushNotification(ctx, req.Title, req.Body, nil)
-		d.sendSessionReply(client, protocol.MsgPushTestResp, sm.RequestID, map[string]int{"sent": sent}, err)
+		res, err := d.hub.TestPush(ctx, req.Title, req.Body)
+		d.sendSessionReply(client, protocol.MsgPushTestResp, sm.RequestID, res, err)
 		return true
 	}
 	return false
