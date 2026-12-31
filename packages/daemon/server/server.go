@@ -3708,6 +3708,11 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 		return protocol.Workspace{}, err
 	}
 	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, savedWS)
+	// Clients show what changes in a workspace that nobody has opened yet, such as the lane of an arena or the task of a bot.
+	if d.watcher != nil {
+		d.watcher.Watch(savedWS.Cwd)
+	}
+	d.watchExtraDirs(savedWS)
 	d.plugins.Notify(plugins.HookWorkspaceCreateAfter, savedWS.Cwd, map[string]any{"workspace": hookWorkspace(savedWS)})
 	if req.InitialSession != nil || strings.TrimSpace(req.InitialPrompt) != "" {
 		cfg := protocol.SessionConfig{Provider: "demo"}
