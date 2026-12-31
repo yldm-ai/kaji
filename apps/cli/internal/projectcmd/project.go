@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -108,7 +107,7 @@ func NewProjectCmd() *cobra.Command {
 					if err != nil {
 						return err
 					}
-					name = filepath.Base(p.Path)
+					name = protocol.PathName(p.Path)
 				}
 				p, err := cl.RenameProject(ctx, args[0], name)
 				if err != nil {

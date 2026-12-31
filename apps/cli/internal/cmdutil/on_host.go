@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
 	"mvdan.cc/sh/v3/syntax"
 )
@@ -61,14 +62,6 @@ func (v *namedValue) Set(s string) error {
 	return nil
 }
 
-// IsWindowsPath reports whether p is an absolute path of a Windows computer, whatever this one runs.
-func IsWindowsPath(p string) bool {
-	if len(p) >= 2 && p[0] == '\\' && p[1] == '\\' {
-		return true
-	}
-	return len(p) >= 3 && ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) && p[1] == ':' && (p[2] == '\\' || p[2] == '/')
-}
-
 // WorkingDir is the directory a command sends to the daemon: explicit, or the current directory. A relative path starts here, not where the daemon runs, whether or not it exists. A path for a connected host or for the computer of a remote --host is sent as written, because that computer may run another system than this one, and has to be absolute, because this computer's directories mean nothing there.
 func WorkingDir(explicit string) (string, error) {
 	if FlagOn != "" {
@@ -102,7 +95,7 @@ func HomeOrWorkingDir(dir string) (string, error) {
 
 // absoluteSomewhere reports whether path is absolute on Unix or on Windows, whichever this computer runs.
 func absoluteSomewhere(path string) bool {
-	return strings.HasPrefix(path, "/") || IsWindowsPath(path)
+	return strings.HasPrefix(path, "/") || protocol.IsWindowsPath(path)
 }
 
 // TargetsRemoteHost reports whether --host or $KAJI_HOST names a daemon that another computer runs.
