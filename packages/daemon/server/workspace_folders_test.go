@@ -96,7 +96,6 @@ func TestFoldersAreWatchedWhileAWorkspaceHasThem(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		d.watcher.Watch(dir)
 		return res.Workspace
 	}
 	watched := func(dir string) bool {

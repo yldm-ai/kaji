@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/repo/git"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -206,6 +207,52 @@ func TestWatcherReadsAgainstTheBaseOfTheWorkspace(t *testing.T) {
 	w.SetBaseOf(func(string) string { return "develop" })
 	if st, err := w.read(repo); err != nil || st.BaseBranch != "develop" {
 		t.Fatalf("of a workspace on develop: %q, %v", st.BaseBranch, err)
+	}
+}
+
+// Nobody has opened a workspace that a command, a bot or an arena made, and its row must still say what changed in it.
+func TestChangesInANewWorkspaceAreReportedBeforeItIsOpened(t *testing.T) {
+	d := startTestDaemon(t, t.TempDir())
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	repo := t.TempDir()
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "start"}} {
+		if out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	reports := make(chan protocol.CheckoutStatus, 64)
+	cl := dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientID: "new-workspace"}, client.EventHandlers{
+		OnCheckoutStatus: func(_ string, status protocol.CheckoutStatus) {
+			select {
+			case reports <- status:
+			default:
+			}
+		},
+	})
+	if _, err := cl.SubscribeSessionEvents(ctx, []string{protocol.MsgCheckoutStatusEvent}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "lane", CreateWorktree: true, BranchName: "lane"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Workspace.Cwd == repo {
+		t.Fatalf("no worktree of its own: %+v", res.Workspace)
+	}
+	if err := os.WriteFile(filepath.Join(res.Workspace.Cwd, "note.txt"), []byte("note\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wait := time.After(20 * time.Second)
+	for {
+		select {
+		case status := <-reports:
+			if status.Dirty {
+				return
+			}
+		case <-wait:
+			t.Fatal("no client heard of the new file")
+		}
 	}
 }
 
