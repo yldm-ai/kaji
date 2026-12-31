@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -176,5 +177,20 @@ func TestMatchesEncodingCSV(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A long header above many short lines is a small file, whose table must not reserve a cell of every column for every line.
+func TestParseTakesMemoryForTheCellsThereAre(t *testing.T) {
+	text := strings.Repeat("h,", 1999) + "h\n" + strings.Repeat("1\n", 20000)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	table := Parse(text, false)
+	runtime.ReadMemStats(&after)
+	if table.Columns != 2000 || len(table.Rows) != 20000 {
+		t.Fatalf("%d columns, %d rows", table.Columns, len(table.Rows))
+	}
+	if mb := (after.TotalAlloc - before.TotalAlloc) >> 20; mb > 64 {
+		t.Fatalf("a file of %d kB took %d MB", len(text)>>10, mb)
 	}
 }
