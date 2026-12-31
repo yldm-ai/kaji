@@ -189,7 +189,7 @@ func (a azureCloud) Create(ctx context.Context, r Request) error {
 		return nil // an earlier attempt is still running
 	}
 	if err != nil && azureFull(err.Error()) {
-		return noCapacityError{err}
+		return noCapacityError{refused(err)}
 	}
 	return err
 }

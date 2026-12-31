@@ -3,10 +3,12 @@
 package daemoncmd
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -191,5 +193,30 @@ func TestPoolApproval(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("approval lacks %q:\n%s", want, got)
 		}
+	}
+}
+
+// TestCloudListHasALinePerNode: the reason of a node that failed may be a whole HTTP answer.
+func TestCloudListHasALinePerNode(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = w
+	printCloudStatus(protocol.CloudStatus{Nodes: []protocol.CloudNode{
+		{ID: "one", Phase: protocol.CloudNodeFailed, Error: "refused\n-----\n{\n  \"error\": 1\n}" + strings.Repeat(" x", 900)},
+		{ID: "two", Phase: protocol.CloudNodeReady, Missing: "The node is not signed in."},
+	}}, time.Now())
+	os.Stdout = old
+	w.Close()
+	raw, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(raw)
+	lines := strings.Split(strings.TrimSpace(out[strings.Index(out, "ID "):]), "\n")
+	if len(lines) != 3 || !strings.HasPrefix(lines[1], "one ") || len(lines[1]) > 500 || !strings.Contains(lines[1], `refused ----- { "error": 1 }`) || !strings.HasSuffix(strings.TrimSpace(lines[2]), "The node is not signed in.") {
+		t.Errorf("%q", lines)
 	}
 }

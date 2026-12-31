@@ -482,7 +482,7 @@ func (m *Manager) Login(ctx context.Context, req protocol.CloudLoginRequest) err
 		}
 		machine, err := p.Find(ctx, Request{NodeID: rec.Node.ID, Spec: rec.Node.Spec})
 		if err != nil {
-			return fmt.Errorf("looking up node %s with these credentials: %w", rec.Node.ID, err)
+			return fmt.Errorf("looking up node %s with these credentials: %w", rec.Node.ID, refused(err))
 		}
 		if machine == nil {
 			return fmt.Errorf("these credentials do not show the machine of node %s; use the account that it belongs to, or destroy the node first", rec.Node.ID)
@@ -636,7 +636,7 @@ func (m *Manager) quote(ctx context.Context, pool protocol.CloudPool, req protoc
 	}
 	offer, err := p.Offer(ctx, spec)
 	if err != nil {
-		return protocol.CloudQuote{}, fmt.Errorf("%s: %w", e.title(), err)
+		return protocol.CloudQuote{}, fmt.Errorf("%s: %w", e.title(), refused(err))
 	}
 	var chosen choice
 	if spec.BuildsImage {
@@ -1295,7 +1295,7 @@ func (m *Manager) create(ctx context.Context, n *node, p Provider) error {
 	var machine *Machine
 	if !rec.RequestedAt.IsZero() {
 		if machine, err = p.Find(ctx, req); err != nil {
-			return err
+			return refused(err)
 		}
 	}
 	if machine == nil {
@@ -1312,7 +1312,7 @@ func (m *Manager) create(ctx context.Context, n *node, p Provider) error {
 		if err := m.change(n, func(rec *store.CloudNodeRecord) { rec.RequestedAt = time.Now().UTC() }); err != nil {
 			return err
 		}
-		err = p.Create(ctx, req)
+		err = refused(p.Create(ctx, req))
 		// Again, because the client retries for minutes and its last try can be the one that arrived: the time for which a machine may be missing from the list counts from then. A node that is to be destroyed meanwhile needs it most.
 		saved := m.save(n, func(rec *store.CloudNodeRecord) error {
 			rec.RequestedAt = time.Now().UTC()
@@ -1358,7 +1358,7 @@ func (m *Manager) leaveZone(ctx context.Context, n *node, p Provider, bad string
 	defer cancel()
 	req := m.request(m.record(n))
 	if err := p.Destroy(ctx, req); err != nil {
-		return fmt.Errorf("clear up before another zone is tried: %w", err)
+		return fmt.Errorf("clear up before another zone is tried: %w", refused(err))
 	}
 	for {
 		machine, err := p.Find(ctx, req)
@@ -2013,11 +2013,11 @@ func (m *Manager) destroyOnce(rec store.CloudNodeRecord) (gone bool, err error) 
 	ctx, cancel := context.WithTimeout(m.ctx, requestTimeout)
 	defer cancel()
 	if err := p.Destroy(ctx, m.request(rec)); err != nil {
-		return false, err
+		return false, refused(err)
 	}
 	machine, err := p.Find(ctx, m.request(rec))
 	if err != nil || machine != nil {
-		return false, err
+		return false, refused(err)
 	}
 	return rec.Seen || time.Since(rec.RequestedAt) > listedAfter, nil
 }
