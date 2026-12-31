@@ -122,31 +122,56 @@ func (m *Manager) StartAll() {
 	}
 }
 
+// pluginStart is the start of a plugin process. cancel ends it, and done is closed once its process is either listed in procs or gone.
+type pluginStart struct {
+	gen    int
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
 func (m *Manager) startPlugin(p protocol.PluginManifest) error {
 	if p.Server == nil || len(p.Server.Command) == 0 || strings.TrimSpace(p.Path) == "" {
 		return nil
 	}
 	m.mu.Lock()
-	if cur := m.procs[p.ID]; (cur != nil && cur.alive()) || m.starting[p.ID] {
-		m.mu.Unlock()
-		return nil
-	}
-	m.starting[p.ID] = true
-	m.chats.reopen(p.ID)
 	gen := m.stopGen[p.ID]
+	for {
+		cur, begun := m.procs[p.ID], m.starting[p.ID]
+		if m.closed || m.stopGen[p.ID] != gen || (cur != nil && cur.alive()) || (begun != nil && begun.gen == gen) {
+			m.mu.Unlock()
+			return nil
+		}
+		if begun == nil {
+			break
+		}
+		// That start was stopped, so this one takes its place once its process is gone.
+		m.mu.Unlock()
+		<-begun.done
+		m.mu.Lock()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	start := &pluginStart{gen: gen, cancel: cancel, done: make(chan struct{})}
+	m.starting[p.ID] = start
+	m.chats.reopen(p.ID)
 	m.mu.Unlock()
 	logs := m.logRing(p.ID)
-	proc, err := startPluginProcess(m, p, logs)
+	proc, err := startPluginProcess(ctx, m, p, logs)
 	m.mu.Lock()
-	delete(m.starting, p.ID)
 	if m.stopGen[p.ID] != gen {
 		// The plugin was stopped, disabled or removed while starting: discard this process.
 		m.mu.Unlock()
 		if proc != nil {
 			proc.stop()
 		}
+		m.mu.Lock()
+		delete(m.starting, p.ID)
+		m.mu.Unlock()
+		close(start.done)
 		return nil
 	}
+	delete(m.starting, p.ID)
+	close(start.done)
 	if err != nil {
 		m.procs[p.ID] = failedProcess(p.ID, err)
 		m.mu.Unlock()
@@ -172,9 +197,14 @@ func (m *Manager) stopPlugin(id string) {
 	proc := m.procs[id]
 	delete(m.procs, id)
 	m.stopGen[id]++
+	start := m.starting[id]
 	m.mu.Unlock()
 	if proc != nil && proc.cmd != nil {
 		proc.stop()
+	}
+	if start != nil {
+		start.cancel()
+		<-start.done
 	}
 	m.releasePlugin(id)
 }
@@ -223,12 +253,18 @@ func (m *Manager) stopInstalled() {
 	}
 }
 
-// Close stops every plugin process.
+// Close stops every plugin process, also one that is starting, and starts none any more.
 func (m *Manager) Close() {
 	m.mu.Lock()
-	ids := make([]string, 0, len(m.procs))
+	m.closed = true
+	ids := make([]string, 0, len(m.procs)+len(m.starting))
 	for id := range m.procs {
 		ids = append(ids, id)
+	}
+	for id := range m.starting {
+		if m.procs[id] == nil {
+			ids = append(ids, id)
+		}
 	}
 	m.mu.Unlock()
 	for _, id := range ids {
