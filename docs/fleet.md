@@ -103,7 +103,7 @@ kaji host credentials disable                              # revokes everything,
 
 ## Who approved or stopped something
 
-Each daemon keeps the last 10,000 decisions about its sessions and its access: who allowed or refused a permission, answered a question or a plan, stopped, archived or deleted a session, ended background work, a swarm or a terminal, and who invited, paired, changed or revoked a device. An entry names the paired device with its app and address, the session whose agent did it with a tool of Kaji, or the person who answered in a chat service. It outlives the session and the device.
+Each daemon keeps the last 10,000 decisions about its sessions and its access: who allowed or refused a permission, answered or declined a question or a plan, stopped, archived or deleted a session, ended background work, a swarm or a terminal, and who invited, paired, changed or revoked a device. An entry names the paired device with its app and address, the session whose agent did it with a tool of Kaji, or the person who answered in a chat service. It outlives the session and the device.
 
 ```bash
 kaji-cli daemon access-log                       # the newest 50
