@@ -144,6 +144,26 @@ func TestKeepOnlyMeLeavesTheNextBotsRules(t *testing.T) {
 	}
 }
 
+// A page of the bot that was being read meanwhile still has the people who may no longer ask.
+func TestKeepOnlyMeOutlivesAnOlderRead(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	b := s.Bots
+	d.reply(protocol.MsgBotAccessOwnerOnlyReq, map[string]any{})
+	d.reply(protocol.MsgBotAccessListReq, map[string]any{"rules": []protocol.BotAccessRule{{ID: "rule", BotID: "one"}}})
+	b.SelectBot("one")
+	app.WaitUntil(5*time.Second, func() bool { return len(b.AccessRules.GetUntracked()) == 1 })
+
+	// The people are read before the connectors.
+	answerAfter(app, d, protocol.MsgBotConnectorListReq, func() { b.LoadBotDetails("one") }, func() {
+		d.reply(protocol.MsgBotAccessListReq, map[string]any{"rules": []protocol.BotAccessRule{}})
+		b.KeepOnlyMe("one")
+		app.WaitUntil(5*time.Second, func() bool { return len(b.AccessRules.GetUntracked()) == 0 })
+	})
+	if rules := b.AccessRules.GetUntracked(); len(rules) != 0 {
+		t.Fatalf("the older read brought back %+v", rules)
+	}
+}
+
 func TestDeletedWorkItemLeavesTheGroupsList(t *testing.T) {
 	app, s, d := startSurfaceApp(t)
 	b := s.Bots
