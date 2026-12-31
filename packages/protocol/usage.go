@@ -22,6 +22,8 @@ type UsageMetric struct {
 	DurationSeconds int64 `json:"durationSeconds,omitempty"`
 	// Model names the model family a window counts alone ("opus"), empty for a window that holds for every model.
 	Model string `json:"model,omitempty"`
+	// Scope is what the provider calls the model or feature that a window counts alone ("Opus"). Label has it too: a client that names the window in the user's language puts Scope before its own words.
+	Scope string `json:"scope,omitempty"`
 	// Summary marks windows shown in the sidebar usage summary until the user pins windows of their own.
 	Summary bool `json:"summary,omitempty"`
 	// CostUnknown says of a recorded cost that nobody knows what some of it cost, which Used leaves out.

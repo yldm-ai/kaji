@@ -255,7 +255,7 @@ func windowRow(cx *core.Scope, app *state.AppState, now *core.Signal[time.Time],
 	pinned := func() bool { return app.IsUsagePinned(provider(), metric().ID) }
 
 	header := []core.Node{
-		core.Text{ContentFunc: func() string { return metric().Label }, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexGrow: 1}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
+		core.Text{ContentFunc: func() string { return MetricLabel(cx, metric()) }, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexGrow: 1}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 		theme.Textf(func() string { return ShareText(cx, metric(), now.Get()) }, 12.5, ui.Semibold, colors.Text),
 	}
 	if pinnable {
@@ -293,7 +293,7 @@ func windowRow(cx *core.Scope, app *state.AppState, now *core.Signal[time.Time],
 	return motion.Button{
 		TestID: "usage-window-" + provider() + "-" + metric().ID,
 		LabelFunc: func() string {
-			name := providerLabel() + " " + metric().Label
+			name := providerLabel() + " " + MetricLabel(cx, metric())
 			if pinned() {
 				return locales.UsageUnpinWindow(cx, name)
 			}
@@ -374,9 +374,11 @@ func MetricValue(cx *core.Scope, m protocol.UsageMetric) string {
 	case "Recorded cost":
 		name = locales.UsageRecordedSpend(cx)
 	default:
-		own = false
+		name, own = MetricLabel(cx, m), false
 	}
 	switch {
+	case m.ID == "credits":
+		return name + ": " + i18n.FormatNumber(i18n.Language(cx), m.Used)
 	case m.CostUnknown:
 		return name + ": " + HistoryCost(cx, protocol.UsageTotal{CostUSD: m.Used, CostUnknown: true})
 	case own && m.Unit != "usd":
@@ -472,8 +474,6 @@ func equalPinnedWindow(a, b state.PinnedUsageWindow) bool {
 	return a.Key == b.Key &&
 		a.Provider == b.Provider &&
 		a.ProviderLabel == b.ProviderLabel &&
-		a.Label == b.Label &&
-		a.ShortLabel == b.ShortLabel &&
 		a.Metric == b.Metric &&
 		state.EqualUsageSnapshot(a.Snapshot, b.Snapshot)
 }
@@ -508,7 +508,9 @@ func SidebarSummary(cx *core.Scope, app *state.AppState, open func()) core.Node 
 			for _, g := range gs {
 				for _, w := range g.windows {
 					b.WriteString(", ")
-					b.WriteString(w.Label)
+					b.WriteString(w.ProviderLabel)
+					b.WriteByte(' ')
+					b.WriteString(MetricLabel(cx, w.Metric))
 					b.WriteByte(' ')
 					b.WriteString(ShareText(cx, w.Metric, n))
 				}
@@ -627,7 +629,7 @@ func pinnedWindowChip(cx *core.Scope, colors ui.Colors, now *core.Signal[time.Ti
 		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(72), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			core.Text{
-				ContentFunc: func() string { return w().ShortLabel },
+				ContentFunc: func() string { return shortMetricLabel(cx, w().Metric) },
 				MaxLines:    1,
 				Style:       core.Style{FontSize: 11, FlexShrink: core.NoShrink},
 				StyleFunc:   theme.Colored(colors.Muted),

@@ -120,7 +120,7 @@ func TestUsageCollectorsRealHTTPParsing(t *testing.T) {
 		if s.Provider == "codex" && (len(s.Metrics) < 2 || s.Metrics[0].ID != "five_hour" || s.Metrics[0].DurationSeconds != 18000 || s.Metrics[1].ID != "unknown_secondary") {
 			t.Errorf("codex windows must be named by their reported length: %+v", s.Metrics)
 		}
-		if s.Provider == "claude" && (len(s.Metrics) != 3 || s.Metrics[0].ID != "five_hour" || s.Metrics[1].ID != "weekly" || s.Metrics[2].ID != "weekly_opus" || s.Metrics[2].UsedPercent != 61) {
+		if s.Provider == "claude" && (len(s.Metrics) != 3 || s.Metrics[0].ID != "five_hour" || s.Metrics[1].ID != "weekly" || s.Metrics[2].ID != "weekly_opus" || s.Metrics[2].UsedPercent != 61 || s.Metrics[2].Scope != "Opus") {
 			t.Errorf("claude windows must carry merge ids: %+v", s.Metrics)
 		}
 		if s.Status != "ok" {

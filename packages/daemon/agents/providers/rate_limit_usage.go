@@ -160,6 +160,7 @@ func readCodexRateLimitUsage(snapshot any) (usage.Observation, bool) {
 			UsedPercent:     used,
 			ResetAt:         epochSecondsToISO(resets),
 			DurationSeconds: durationSeconds,
+			Scope:           name.Scope,
 			Summary:         defaultBucket,
 		})
 	}

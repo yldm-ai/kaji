@@ -42,7 +42,7 @@ func TestParseAntigravityUsage(t *testing.T) {
 	if len(windows) != 3 {
 		t.Fatalf("want 3 windows, got %+v", windows)
 	}
-	if w := windows[0]; w.Label != "Gemini · 5h" || w.ShortLabel != "Gemini 5h" || w.UsedPercent != 25 || w.DurationSeconds != 18000 || w.ResetAt == "" || w.Summary {
+	if w := windows[0]; w.Label != "Gemini · 5h" || w.Scope != "Gemini" || w.ShortLabel != "Gemini 5h" || w.UsedPercent != 25 || w.DurationSeconds != 18000 || w.ResetAt == "" || w.Summary {
 		t.Fatalf("unexpected 5h window: %+v", w)
 	}
 	if w := windows[1]; w.Label != "Gemini · Weekly" || !w.Summary || w.ResetAt != "" || w.UsedPercent < 59.9 || w.UsedPercent > 60.1 {

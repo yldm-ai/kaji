@@ -357,6 +357,10 @@ func buildAntigravityMetrics(groups []antigravityGroup, copySlices bool) ([]prot
 	for i := range groups {
 		g := &groups[i]
 		groupLabel := trimModelsSuffix(g.Name)
+		scope := groupLabel
+		if copySlices {
+			scope = strings.Clone(groupLabel)
+		}
 		for j := range g.Buckets {
 			b := &g.Buckets[j]
 			if !b.Disabled && !b.RemainingFraction.set {
@@ -406,6 +410,10 @@ func buildAntigravityMetrics(groups []antigravityGroup, copySlices bool) ([]prot
 			}
 			if sp.s0 < 0 {
 				m.ShortLabel = period
+			}
+			// A disabled window keeps the label, which says so.
+			if m.DurationSeconds > 0 && !b.Disabled {
+				m.Scope = scope
 			}
 			if !b.Disabled {
 				m.UsedPercent = (1 - b.RemainingFraction.val) * 100
