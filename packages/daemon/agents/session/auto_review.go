@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/agents/session/autoreview"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/session/prwatch"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -84,7 +85,7 @@ func (m *Manager) noteAutoReviewUnavailable(la *liveSession, sink *managerSink) 
 	}
 }
 
-// recentUserIntent returns the text of the session's last user messages, oldest first: the authorization the reviewer judges actions against. Messages from other sessions are not user-authored and are left out.
+// recentUserIntent returns the text of the session's last user messages, oldest first: the authorization the reviewer judges actions against. Messages from other sessions are not user-authored and are left out, and so are the digests of watched pull requests, which quote what anybody wrote there.
 func (m *Manager) recentUserIntent(sessionID string) []string {
 	rows, err := m.store.ListTimelinePrompts(sessionID)
 	if err != nil {
@@ -92,7 +93,7 @@ func (m *Manager) recentUserIntent(sessionID string) []string {
 	}
 	var out []string
 	for i := len(rows) - 1; i >= 0 && len(out) < 3; i-- {
-		if text := strings.TrimSpace(rows[i].Item.Text); text != "" {
+		if text := strings.TrimSpace(rows[i].Item.Text); text != "" && !prwatch.IsDigest(text) {
 			out = append(out, text)
 		}
 	}
