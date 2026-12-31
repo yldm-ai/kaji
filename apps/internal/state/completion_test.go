@@ -236,3 +236,14 @@ func TestDoneMarksWaitForAnOlderHost(t *testing.T) {
 		t.Fatalf("done: %v, this device holds %v", s.Shell.IsCompleted("a"), s.Shell.completions.GetUntracked())
 	}
 }
+
+// The connection of these tests outlives the tries of the app to reach its own host, which come about once a second.
+func TestTheConnectionOfATestStays(t *testing.T) {
+	s, _, q := newDoneTest(t, protocol.PermWorkspaceWrite)
+	for end := time.Now().Add(1500 * time.Millisecond); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		q.drain()
+		if s.Client() == nil {
+			t.Fatal("a new try of the app dropped the connection of the test")
+		}
+	}
+}

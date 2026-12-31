@@ -154,8 +154,17 @@ func connectPromptDaemon(t *testing.T, s *AppState, features protocol.ServerFeat
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cl.Close() })
+	// NewAppState also dials an address that refuses. Each new try would drop this client, and so would the first one when it comes only now, unless the app finds itself connected to the host already.
+	var host HostEntry
+	if s.Hosts != nil {
+		// A phone without a paired computer has none, and dials none.
+		if hosts := s.Hosts.GetUntracked(); len(hosts) > 0 {
+			host = hosts[0]
+		}
+	}
 	s.mu.Lock()
-	s.client, s.clientHostID = cl, "local"
+	s.reconnectSeq++
+	s.client, s.clientHostID, s.clientHost = cl, "local", host
 	s.mu.Unlock()
 	return d
 }
