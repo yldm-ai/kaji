@@ -64,6 +64,7 @@ type WorkspaceCleanupState struct {
 	KeptBranches     *core.Signal[[]protocol.WorkspaceCleanupRunRow]
 	KeptBranchesOpen *core.Signal[bool]
 	BranchPicks      *core.Signal[[]string]
+	visit            int // counts the hosts the app has left; answers about one of them are dropped
 }
 
 func newWorkspaceCleanupState(cx *core.Scope, app *AppState) *WorkspaceCleanupState {
@@ -91,6 +92,25 @@ func cleanupSizeWithSpace(space map[string]protocol.WorkspaceSpaceUsage, cand *p
 		return u.TotalBytes, u.ReclaimableBytes, true
 	}
 	return cand.SizeBytes, cand.ReclaimableBytes, cand.SizeKnown
+}
+
+// leaveHost forgets the worktrees, sizes and branches of the host the app leaves, and what is still asked of it. What was picked there must not be deleted on the next one.
+func (c *WorkspaceCleanupState) leaveHost() {
+	c.visit++
+	c.app.Scope.Batch(func() {
+		c.Preview.Set(nil)
+		c.Loading.Set(false)
+		c.Err.Set("")
+		c.Report.Set(nil)
+		c.Space.Set(nil)
+		c.Scan.Set(CleanupScan{})
+		c.Selected.Set(nil)
+		c.Running.Set(false)
+		c.Outcomes.Set(nil)
+		c.KeptBranches.Set(nil)
+		c.KeptBranchesOpen.Set(false)
+		c.BranchPicks.Set(nil)
+	})
 }
 
 // CleanupSize returns a candidate's size, preferring a measurement newer than the preview's; ok is false when it was never measured.
@@ -288,12 +308,16 @@ func (c *WorkspaceCleanupState) Load() {
 		return
 	}
 	c.Loading.Set(true)
+	visit := c.visit
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		preview, err := cl.PreviewWorkspaceCleanup(ctx, "")
 		report, repErr := cl.WorkspaceCleanupReport(ctx)
 		c.app.Scope.Post(func() {
+			if c.visit != visit {
+				return
+			}
 			c.Loading.Set(false)
 			if err != nil {
 				c.Err.Set(err.Error())
@@ -329,16 +353,23 @@ func (c *WorkspaceCleanupState) ScanSpace() {
 		return
 	}
 	c.Scan.Set(CleanupScan{Running: true})
+	visit := c.visit
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
 		res, err := cl.ScanWorkspaceSpace(ctx, protocol.WorkspaceSpaceScanRequest{}, func(p protocol.WorkspaceSpaceProgress) {
 			c.app.Scope.Post(func() {
+				if c.visit != visit {
+					return
+				}
 				c.Scan.Set(CleanupScan{Running: true, Done: p.Done, Total: p.Total})
 				c.setSpace(p.Usage)
 			})
 		})
 		c.app.Scope.Post(func() {
+			if c.visit != visit {
+				return
+			}
 			c.Scan.Set(CleanupScan{})
 			if err != nil {
 				c.app.NotifyError(err.Error())
@@ -422,14 +453,20 @@ func (c *WorkspaceCleanupState) run(req protocol.WorkspaceCleanupRunRequest) {
 		return
 	}
 	c.Running.Set(true)
+	visit := c.visit
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), cleanupRunTimeout)
 		defer cancel()
 		res, err := cl.RunWorkspaceCleanup(ctx, req)
 		c.app.Scope.Post(func() {
-			c.Running.Set(false)
+			if c.visit == visit {
+				c.Running.Set(false)
+			}
 			if err != nil {
 				c.app.NotifyError(err.Error())
+				return
+			}
+			if c.visit != visit {
 				return
 			}
 			c.applyRun(res, req.WorkspaceIDs)
@@ -493,6 +530,7 @@ func (c *WorkspaceCleanupState) ForceDeletePickedBranches() {
 			refs = append(refs, protocol.WorkspaceCleanupBranchRef{WorkspaceID: row.WorkspaceID, Branch: row.BranchKept})
 		}
 	}
+	visit := c.visit
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
@@ -500,6 +538,9 @@ func (c *WorkspaceCleanupState) ForceDeletePickedBranches() {
 		c.app.Scope.Post(func() {
 			if err != nil {
 				c.app.NotifyError(err.Error())
+				return
+			}
+			if c.visit != visit {
 				return
 			}
 			deleted := map[string]bool{}
