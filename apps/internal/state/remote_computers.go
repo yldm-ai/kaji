@@ -125,14 +125,25 @@ func (c *RemoteComputersState) reach(h HostEntry) (online, finding bool) {
 	return false, links == nil
 }
 
-// List is every computer the app knows and what is known of its screen (tracked).
+// List is every computer the app knows, each once, and what is known of its screen (tracked). One that is saved twice, by its pairing and by its address, shows the way the app is connected by, or else one that answers.
 func (c *RemoteComputersState) List() []RemoteComputer {
 	app := c.rd.app
 	active, answers := app.ActiveHostID.Get(), c.answers.Get()
 	var out []RemoteComputer
+	at := map[string]int{}
+	add := func(item RemoteComputer) {
+		i, again := at[item.Key]
+		switch {
+		case !again:
+			at[item.Key] = len(out)
+			out = append(out, item)
+		case item.Current || !out[i].Current && out[i].State == RemoteComputerOffline && item.State != RemoteComputerOffline:
+			out[i] = item
+		}
+	}
 	for _, h := range app.Computers() {
 		if h.ID == active {
-			out = append(out, c.current(h))
+			add(c.current(h))
 			continue
 		}
 		key := c.key(h)
@@ -145,7 +156,7 @@ func (c *RemoteComputersState) List() []RemoteComputer {
 		case answered:
 			item.State, item.Simulators = remoteComputerState(answer.status), onlySimulators(answer.status)
 		}
-		out = append(out, item)
+		add(item)
 	}
 	// Those with nothing to show would hide the others in a fleet of servers.
 	slices.SortStableFunc(out, func(a, b RemoteComputer) int {
