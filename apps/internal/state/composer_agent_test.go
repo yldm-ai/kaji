@@ -61,3 +61,27 @@ func TestTheBotsAgentTakesNoProfileOfTheWorkspaceBefore(t *testing.T) {
 		t.Errorf("it would start with profile %q of the workspace before", got)
 	}
 }
+
+// A workspace without a session starts with the agent of the host, not with the one of the session that was looked at before.
+func TestAWorkspaceWithoutASessionTakesNoAgentOfTheOneBefore(t *testing.T) {
+	app, s, _ := startArchiveApp(t, "a", "b")
+	app.Post(func() {
+		ready := func(id string) protocol.ProviderSnapshotEntry {
+			return protocol.ProviderSnapshotEntry{Provider: id, Enabled: true, Status: protocol.ProviderStatusReady}
+		}
+		s.Bots.Bots.Set(nil)
+		s.Chat.Preferences.Set(ComposerPreferences{Provider: "claude"})
+		s.Providers.Set([]protocol.ProviderSnapshotEntry{ready("demo"), ready("claude")})
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "tour", WorkspaceID: "a", Provider: "demo"}})
+		s.SelectWorkspace("a")
+	})
+	app.Settle()
+	if got := s.ComposerProvider.GetUntracked(); got != "demo" {
+		t.Fatalf("the session of the demo runs %q", got)
+	}
+	app.Post(func() { s.SelectWorkspace("b") })
+	app.Settle()
+	if got := s.ComposerProvider.GetUntracked(); got != "claude" {
+		t.Fatalf("the next session runs %q, want the agent of the host", got)
+	}
+}

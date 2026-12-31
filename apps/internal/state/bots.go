@@ -1118,6 +1118,7 @@ func (b *BotsState) Refresh() {
 				if tErr == nil {
 					b.Templates.Set(tpls)
 				}
+				b.app.followStartAgent()
 			})
 			if id := b.SelectedBotID.GetUntracked(); id != "" {
 				b.LoadBotDetails(id)
@@ -1205,6 +1206,7 @@ func (b *BotsState) ApplyBotChanged(ev protocol.BotChangedEvent) {
 	list := withBotChanged(b.Bots.GetUntracked(), ev)
 	if ev.Deleted {
 		b.Bots.Set(list)
+		b.app.followStartAgent()
 		if b.SelectedBotID.GetUntracked() == ev.BotID {
 			b.SelectedBotID.Set("")
 		}
@@ -1216,6 +1218,7 @@ func (b *BotsState) ApplyBotChanged(ev protocol.BotChangedEvent) {
 		b.LoadChats()
 	}
 	b.Bots.Set(list)
+	b.app.followStartAgent()
 }
 
 // ApplyItemChanged handles real-time bot.item.changed broadcast events.
@@ -1446,6 +1449,7 @@ func (b *BotsState) SetPrimaryBot(botID string) {
 				list[i].IsPrimary = (primaryID != "" && list[i].ID == primaryID)
 			}
 			b.Bots.Set(list)
+			b.app.followStartAgent()
 		})
 	}()
 }

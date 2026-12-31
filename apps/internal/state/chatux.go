@@ -60,6 +60,7 @@ type ChatUXState struct {
 	// Preferences are the create-session preferences.
 	Preferences      *core.Signal[ComposerPreferences]
 	confirmed        ComposerPreferences
+	heard            bool // The host has said its preferences.
 	pending          []protocol.SessionPreferenceChange
 	preferenceClient *client.Client
 	// Stash holds composer content set aside with composer.stash, newest first (see composer_power.go).
@@ -782,7 +783,7 @@ func (s *AppState) ArchiveSession(sessionID string) {
 		if next != "" {
 			s.SelectSession(next)
 		} else {
-			s.SelectedSessionID.Set("")
+			s.StartNewSessionDraft()
 		}
 	}
 	host := s.ActiveHostID.GetUntracked()
@@ -924,14 +925,7 @@ func (s *AppState) knownProfile(id string) string {
 // StartNewSessionDraft opens the selected workspace's new-session draft with the agent of its project or of the bot that gets it, else with the create-session preferences.
 func (s *AppState) StartNewSessionDraft() {
 	s.SelectedSessionID.Set("")
-	s.SelectedProfileID.Set("")
-	if s.draftWithItsAgent() {
-		return
-	}
-	if id := cmp.Or(s.Chat.Preferences.GetUntracked().Provider, s.DefaultNewSessionProvider()); id != "" {
-		s.ComposerProvider.Set(id)
-		s.Chat.applyProviderPreference(id)
-	}
+	s.setUpDraft()
 }
 
 // NewSessionProvider is the provider a new session starts with: the create-session preference while the host offers it ready, else the host's first ready provider other than the demo, else the demo. Before the host has listed its providers the preference stands.

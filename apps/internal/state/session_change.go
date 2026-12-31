@@ -101,6 +101,7 @@ func (s *AppState) switchModeByName(text, name string) {
 		s.changeSession(protocol.UpdateSessionRequest{SessionID: id, Mode: mode}, said)
 		return
 	}
+	s.draftChosen = true
 	said(protocol.SessionSnapshot{})
 }
 
