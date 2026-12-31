@@ -528,41 +528,54 @@ func (s *Service) Rename(root, oldRel, newRel string) error {
 	return err
 }
 
-// suggestEntries finds up to limit entries of the workspace at root with q in their path, those whose name begins with q first, then those with q elsewhere in their name.
+// maxIgnoredSuggestions is how many files that Git ignores are among the suggestions at most, so that what a build leaves beside its sources does not take the places of others.
+const maxIgnoredSuggestions = 10
+
+// suggestEntries finds up to limit entries of the workspace at root with q in their path, those whose name begins with q first, then those with q elsewhere in their name. Files that Git ignores one by one, such as .env, come after the others that match as well: Search leaves them out, but here somebody asks for a file by its name.
 func (s *Service) suggestEntries(root, q string, limit int) []protocol.DirectorySuggestion {
 	absRoot, err := resolveSafe(root, ".")
 	if err != nil {
 		return nil
 	}
-	var byRank [3][]protocol.DirectorySuggestion
+	var byRank, ignored [3][]protocol.DirectorySuggestion
 	for i, dir := range append([]string{absRoot}, s.searchDirs(root)...) {
 		walk, err := s.cachedWorkspaceEntries(context.Background(), dir)
 		if err != nil {
 			continue
 		}
-		for _, e := range walk.entries {
-			at := strings.LastIndex(e.lowerRel, q)
-			if at < 0 {
-				continue
-			}
-			rank := 2
-			if name := e.lowerRel[e.baseStart:]; strings.HasPrefix(name, q) {
-				rank = 0
-			} else if at >= e.baseStart {
-				rank = 1
-			}
-			if len(byRank[rank]) == limit {
-				continue
-			}
-			p := e.rel
-			if i > 0 {
-				p = filepath.ToSlash(e.absPath)
-			}
-			byRank[rank] = append(byRank[rank], protocol.DirectorySuggestion{Path: p, Name: e.name, IsDir: e.isDir})
-		}
+		rankSuggestions(&byRank, walk.entries, q, limit, i > 0)
+		rankSuggestions(&ignored, walk.ignored, q, maxIgnoredSuggestions, i > 0)
 	}
-	out := slices.Concat(byRank[:]...)
+	named := slices.Concat(ignored[0], ignored[1])
+	named = named[:min(maxIgnoredSuggestions, len(named))]
+	below := ignored[2][:min(maxIgnoredSuggestions-len(named), len(ignored[2]))]
+	out := slices.Concat(byRank[0], byRank[1], named, byRank[2], below)
 	return out[:min(limit, len(out))]
+}
+
+// rankSuggestions adds the entries with q in their path to byRank, up to limit for each rank: those whose name begins with q, those with q elsewhere in their name, and the rest. Entries of a further folder have their full path.
+func rankSuggestions(byRank *[3][]protocol.DirectorySuggestion, entries []cachedWalkEntry, q string, limit int, further bool) {
+	for i := range entries {
+		e := &entries[i]
+		at := strings.LastIndex(e.lowerRel, q)
+		if at < 0 {
+			continue
+		}
+		rank := 2
+		if name := e.lowerRel[e.baseStart:]; strings.HasPrefix(name, q) {
+			rank = 0
+		} else if at >= e.baseStart {
+			rank = 1
+		}
+		if len(byRank[rank]) == limit {
+			continue
+		}
+		p := e.rel
+		if further {
+			p = filepath.ToSlash(e.absPath)
+		}
+		byRank[rank] = append(byRank[rank], protocol.DirectorySuggestion{Path: p, Name: e.name, IsDir: e.isDir})
+	}
 }
 
 // SuggestDirectories searches either cwd (relative workspace entries) or user home (absolute project paths).
