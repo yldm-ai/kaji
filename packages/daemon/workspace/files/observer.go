@@ -39,7 +39,7 @@ type observedFile struct {
 	root        string
 	rel         string
 	listeners   map[uint64]func(protocol.FileVersion)
-	fingerprint string
+	fingerprint string // of the version that the listeners know, "" until the first read
 	watchedDir  string
 	timer       *time.Timer
 	pollStop    chan struct{}
@@ -79,7 +79,6 @@ func (o *Observer) Subscribe(root, rel string, listener func(protocol.FileVersio
 	if err != nil {
 		return protocol.FileVersion{}, nil, err
 	}
-	initial := o.svc.Version(root, rel)
 
 	o.mu.Lock()
 	if o.closed {
@@ -87,26 +86,34 @@ func (o *Observer) Subscribe(root, rel string, listener func(protocol.FileVersio
 		return protocol.FileVersion{}, nil, errors.New("file observer closed")
 	}
 	obs := o.observed[target]
-	stale := false
 	if obs == nil {
 		obs = &observedFile{
-			target:      target,
-			root:        root,
-			rel:         rel,
-			listeners:   make(map[uint64]func(protocol.FileVersion)),
-			fingerprint: versionFingerprint(initial),
+			target:    target,
+			root:      root,
+			rel:       rel,
+			listeners: make(map[uint64]func(protocol.FileVersion)),
 		}
 		o.observed[target] = obs
 		o.startWatchingLocked(obs)
-	} else {
-		// Existing listeners are tracked by obs.fingerprint; overwriting it with this newer read would swallow a change they have not been told about yet, so let a restat deliver it to everyone instead.
-		stale = versionFingerprint(initial) != obs.fingerprint
 	}
 	o.nextID++
 	id := o.nextID
 	obs.listeners[id] = listener
 	o.mu.Unlock()
+
+	// Read under the watch: what changed between a read before it and its start would reach nobody.
+	initial := o.svc.Version(root, rel)
+	fp := versionFingerprint(initial)
+	o.mu.Lock()
+	if obs.fingerprint == "" {
+		obs.fingerprint = fp
+	}
+	// Existing listeners are tracked by obs.fingerprint; overwriting it with this newer read would swallow a change they have not been told about yet, so let a restat deliver it to everyone instead.
+	stale := fp != obs.fingerprint
+	o.mu.Unlock()
 	if stale {
+		// The listener may have been told of a version newer than the read above, which must not be returned after it.
+		initial = o.svc.Version(root, rel)
 		o.scheduleRestat(obs)
 	}
 
