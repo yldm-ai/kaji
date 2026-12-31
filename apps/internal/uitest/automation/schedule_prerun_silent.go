@@ -91,6 +91,7 @@ func SchedulePreRunSilentVisual(t *testing.T) {
 	// Editing loads the check and the switch state back into the form.
 	app.Press(card + " >> id:schedule-edit-" + sc.ID)
 	app.WaitFor("id:sched-pre-run-timeout", 3*time.Second)
-	app.WaitFor(`text:"1m"`, 3*time.Second)
+	// The lists beside the form write "1m" too, for a session that is a minute old at most.
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:sched-pre-run-timeout").Text == "1m" })
 	app.WaitFor(`text:"[ -f .ci-red ] || exit 2"`, 3*time.Second)
 }
