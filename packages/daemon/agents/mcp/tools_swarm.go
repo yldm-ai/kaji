@@ -331,6 +331,9 @@ func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swa
 	}
 	_, queued, _, _ := s.sessions.SwarmState(sw.ID)
 	res.Queued = len(queued)
+	if len(r.out) == 0 && res.Queued == 0 {
+		return swarmResult{}, errors.New("the swarm was ended before a worker started")
+	}
 	if started == 0 && res.Queued == 0 {
 		return swarmResult{}, fmt.Errorf("no worker could be started: %s", r.out[0].Error)
 	}
