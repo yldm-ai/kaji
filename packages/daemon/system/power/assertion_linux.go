@@ -74,8 +74,8 @@ func inhibitDenied(err error) bool {
 	return errors.As(err, &e) && (e.Name == "org.freedesktop.DBus.Error.AccessDenied" || e.Name == "org.freedesktop.DBus.Error.InteractiveAuthorizationRequired")
 }
 
-// displayAssertionTimeout bounds the wait for a desktop that does not answer.
-const displayAssertionTimeout = 5 * time.Second
+// displayAssertionTimeout bounds the wait for a desktop that does not answer. Tests shorten it.
+var displayAssertionTimeout = 5 * time.Second
 
 // displayAssertion is an inhibitor of the desktop's screen saver, which the desktop drops when the connection that asked for it closes.
 type displayAssertion struct {
@@ -92,6 +92,9 @@ func acquireDisplayAssertion(lost func(error)) (Assertion, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), displayAssertionTimeout)
 	defer cancel()
+	// Auth and Hello take no context, and the Holder is locked meanwhile.
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
 	if err = conn.Auth(nil); err == nil {
 		err = conn.Hello()
 	}

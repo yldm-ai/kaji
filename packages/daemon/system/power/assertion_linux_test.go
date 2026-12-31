@@ -5,6 +5,7 @@ package power
 import (
 	"bufio"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -156,5 +157,32 @@ func TestDisplayAssertionInhibitsTheScreenSaver(t *testing.T) {
 		case <-deadline:
 			t.Fatal("the released assertion is still on the bus")
 		}
+	}
+}
+
+// A session bus can take connections and answer none of them, as one that was stopped does. The remote desktop waits for the assertion.
+func TestADesktopThatAnswersNothingIsGivenUp(t *testing.T) {
+	usual := displayAssertionTimeout
+	displayAssertionTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { displayAssertionTimeout = usual })
+	socket := filepath.Join(t.TempDir(), "bus")
+	silent, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+socket)
+	ended := make(chan error, 1)
+	go func() {
+		_, err := acquireDisplayAssertion(func(error) {})
+		ended <- err
+	}()
+	select {
+	case err := <-ended:
+		if err == nil {
+			t.Fatal("a desktop that said nothing was taken for one that stays on")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("it still waits for the desktop")
 	}
 }
