@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
 )
 
 func TestFirstRollbackVerifiesOriginal(t *testing.T) {
@@ -68,5 +70,21 @@ func TestDaemonTargetSelection(t *testing.T) {
 	sel, err := m.LoadDaemonSelection()
 	if err != nil || sel.Current.ID != "" || sel.Current.Binary != "" {
 		t.Fatalf("empty selection = %+v %v", sel, err)
+	}
+}
+
+func TestADeferredBuildNamesNoFlagInTheApp(t *testing.T) {
+	m, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	busy := func(context.Context) error {
+		return devrelease.DeferredError{Reason: "host CPU pressure is severe", Wait: "wait for load to drop"}
+	}
+	m.Backpressure, m.daemon.Backpressure = busy, busy
+	for name, build := range map[string]func(context.Context, Target) (Target, error){"app": m.Build, "daemon": m.BuildDaemon} {
+		if _, err := build(t.Context(), Target{}); err == nil || err.Error() != "local build deferred: host CPU pressure is severe; wait for load to drop" {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

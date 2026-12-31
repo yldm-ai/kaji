@@ -4,6 +4,7 @@ package devrelease
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -89,7 +90,7 @@ func TestStorePackDefersUnlessForced(t *testing.T) {
 	store := Store{
 		Root: filepath.Join(t.TempDir(), "daemon-builds"),
 		Backpressure: func(context.Context) error {
-			return DeferredError{Reason: "host CPU pressure is severe (load 40.0 on 10 cores)"}
+			return DeferredError{Reason: "host CPU pressure is severe (load 40.0 on 10 cores)", Wait: "wait for load to drop"}
 		},
 	}
 	if _, err := store.PackDaemon(t.Context(), t.TempDir(), "HEAD"); !IsDeferred(err) || !strings.Contains(err.Error(), "CPU pressure is severe") {
@@ -103,5 +104,18 @@ func TestStorePackDefersUnlessForced(t *testing.T) {
 	store.Force = true
 	if _, err := store.PackDaemon(t.Context(), t.TempDir(), "HEAD"); err == nil || IsDeferred(err) {
 		t.Fatalf("PackDaemon with Force=true error = %v, want non-deferred git error", err)
+	}
+}
+
+// TestADeferredBuildSaysHowToGoOn holds the flag to the message of the CLI. The app shows Plain, as it has no flag to rerun with.
+func TestADeferredBuildSaysHowToGoOn(t *testing.T) {
+	load := 45.0
+	err := assessLocalBuildBackpressure(t.TempDir(), nil, func() resources.HostState { return resources.HostState{Cores: 10, Load1: &load} })
+	var deferred DeferredError
+	if !errors.As(err, &deferred) || !strings.HasSuffix(err.Error(), "; wait for load to drop or rerun with --force") {
+		t.Fatalf("a deferred build says %q", err)
+	}
+	if got := deferred.Plain(); strings.Contains(got, "--force") || !strings.HasSuffix(got, "; wait for load to drop") {
+		t.Fatalf("a deferred build of the app says %q", got)
 	}
 }

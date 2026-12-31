@@ -20,10 +20,18 @@ import (
 // DeferredError reports that a non-urgent local build was paused/deferred by host backpressure with a plain reason.
 type DeferredError struct {
 	Reason string
+	// Wait is what the user can wait for instead of building now.
+	Wait string
 }
 
+// Error is worded for the commands of the CLI, which all take --force. Plain is for the rest.
 func (e DeferredError) Error() string {
-	return "local build deferred: " + e.Reason
+	return e.Plain() + " or rerun with --force"
+}
+
+// Plain is the error without a word about --force, for the app, which has no such flag.
+func (e DeferredError) Plain() string {
+	return "local build deferred: " + e.Reason + "; " + e.Wait
 }
 
 // IsDeferred reports whether err indicates a build was deferred by host backpressure.
@@ -158,16 +166,16 @@ func assessLocalBuildBackpressure(home string, simCheck func() (string, bool), h
 		} else if len(active.Commit) >= 8 {
 			desc = fmt.Sprintf("rollout build for %s is running", active.Commit[:8])
 		}
-		return DeferredError{Reason: fmt.Sprintf("%s (pid %d); wait for it to finish or rerun with --force", desc, active.PID)}
+		return DeferredError{Reason: fmt.Sprintf("%s (pid %d)", desc, active.PID), Wait: "wait for it to finish"}
 	}
 	if simCheck != nil {
 		if reason, running := simCheck(); running {
-			return DeferredError{Reason: fmt.Sprintf("%s; wait for it to finish or rerun with --force", reason)}
+			return DeferredError{Reason: reason, Wait: "wait for it to finish"}
 		}
 	}
 	if hostCheck != nil {
 		if p := resources.AssessPressure(hostCheck(), resources.DefaultThresholds()); p.Severe() {
-			return DeferredError{Reason: fmt.Sprintf("%s; wait for load to drop or rerun with --force", p.Reason)}
+			return DeferredError{Reason: p.Reason, Wait: "wait for load to drop"}
 		}
 	}
 	return nil
