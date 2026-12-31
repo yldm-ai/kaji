@@ -58,7 +58,7 @@ func (s *AppState) DragCopy(name func() string, read func(context.Context) ([]by
 	}}, core.IOSViewProps{LoadDragFile: func(ctx context.Context, path string) error {
 		err := writeDragged(ctx, path, read)
 		if err != nil && ctx.Err() == nil {
-			s.Scope.Post(func() { s.NotifyError(locales.ExplorerShareFailed(s.Scope, filepath.Base(path), err.Error())) })
+			s.Scope.Post(func() { s.NotifyError(locales.ExplorerShareFailed(s.Scope, filepath.Base(path), s.UserError(err))) })
 		}
 		return err
 	}}

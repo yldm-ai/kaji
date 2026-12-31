@@ -247,22 +247,22 @@ func homeBranchPicker(cx *core.Scope, app *state.AppState) core.Node {
 					Children: []core.Node{HomeChip(cx, "home-branch-face", lucide.GitBranch, func() string { return companydata.NonEmptyStr(h.BaseBranch(), locales.HomeBranchDefault(cx)) })}},
 				motion.Dialog{TestID: "home-branch-picker", Open: open.Get, OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 					TitleFunc: func() string { return locales.GitBaseBranch(cx) + " · " + p.name },
-					Children:  []core.Node{core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node { return branchChoices(cx, h, p.base, choose) }}},
+					Children:  []core.Node{core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node { return branchChoices(cx, app, p.base, choose) }}},
 				},
 			}
 		})
 	}}
 }
 
-func branchChoices(cx *core.Scope, h *state.HomeState, defaultBranch string, choose func(string)) core.Node {
-	colors := ui.ColorsOf(cx)
+func branchChoices(cx *core.Scope, app *state.AppState, defaultBranch string, choose func(string)) core.Node {
+	h, colors := app.Home, ui.ColorsOf(cx)
 	branches := core.NewSignalFunc(cx, []string(nil), nil)
 	loading := core.NewSignal(cx, true)
 	query := core.NewSignal(cx, "")
 	failure := core.NewSignal(cx, "")
 	h.LoadBranches(cx, func(list []string, err error) {
 		if err != nil {
-			failure.Set(err.Error())
+			failure.Set(app.UserError(err))
 		} else {
 			branches.Set(list)
 		}

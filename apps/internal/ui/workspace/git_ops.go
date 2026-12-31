@@ -459,7 +459,7 @@ func (g *GitOps) OpenCheckDetails(check protocol.CICheck) {
 			}
 			g.CheckLoading.Set(false)
 			if err != nil {
-				g.CheckErr.Set(err.Error())
+				g.CheckErr.Set(g.app.UserError(err))
 				return
 			}
 			g.CheckDetails.Set(&details)
@@ -498,7 +498,7 @@ func (g *GitOps) ToggleTimeline() {
 			}
 			g.timelineLoading.Set(false)
 			if err != nil {
-				g.timelineErr.Set(err.Error())
+				g.timelineErr.Set(g.app.UserError(err))
 				return
 			}
 			g.timeline.Set(tl.Items)

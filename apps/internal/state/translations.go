@@ -222,7 +222,7 @@ func (t *TranslationsState) ask(sessionID, itemID, source string, automatic bool
 				t.drop(key)
 				if !errors.Is(err, context.Canceled) && !(automatic && err.Error() == t.failure) {
 					t.failure = err.Error()
-					t.app.NotifyError(failed(t.app.Scope, err.Error()))
+					t.app.NotifyError(failed(t.app.Scope, t.app.UserError(err)))
 				}
 			case strings.TrimSpace(text) == strings.TrimSpace(source):
 				t.drop(key)
@@ -262,7 +262,7 @@ func (t *TranslationsState) TranslatePassage(sessionID, source string) {
 			switch {
 			case err != nil:
 				t.passage.Set(nil)
-				t.app.NotifyError(locales.TranslatePassageFailed(t.app.Scope, err.Error()))
+				t.app.NotifyError(locales.TranslatePassageFailed(t.app.Scope, t.app.UserError(err)))
 			case strings.TrimSpace(text) == source:
 				t.passage.Set(nil)
 				t.app.NotifyInfo(locales.TranslatePassageNothing(t.app.Scope))

@@ -117,7 +117,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 					return
 				}
 				if err != nil {
-					why := err.Error()
+					why := app.UserError(err)
 					if errors.Is(err, context.DeadlineExceeded) {
 						why = locales.HostAnswerTimeout(cx)
 					}

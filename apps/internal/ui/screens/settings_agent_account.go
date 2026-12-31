@@ -14,7 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// refusedText is err in the user's words when the account of the provider id was refused, else as it came.
+// refusedText is err in the user's words when the account of the provider id was refused, else as app.UserError has it.
 func refusedText(cx *core.Scope, app *state.AppState, id string, err error) string {
 	if refused, ok := errors.AsType[*protocol.ProviderError](err); ok {
 		switch refused.Code {
@@ -24,7 +24,7 @@ func refusedText(cx *core.Scope, app *state.AppState, id string, err error) stri
 			return locales.AgentAccountFolderFailed(cx)
 		}
 	}
-	return err.Error()
+	return app.UserError(err)
 }
 
 // catalogRefusal is why the models of p could not be read, "" when they were.

@@ -64,7 +64,7 @@ func (r *ScheduleResultsState) Load() {
 			}
 			if err != nil {
 				view := r.View.GetUntracked()
-				view.Loaded, view.Error = true, err.Error()
+				view.Loaded, view.Error = true, r.app.UserError(err)
 				r.View.Set(view)
 				return
 			}

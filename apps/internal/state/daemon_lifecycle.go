@@ -757,7 +757,7 @@ func (s *AppState) proxyOutcome(res protocol.ProxyTestResponse, err error) Proxy
 	out := ProxyOutcome{Proxy: res.Proxy}
 	switch {
 	case err != nil:
-		out.Text = err.Error()
+		out.Text = s.UserError(err)
 	case res.Error != "":
 		out.Text = res.Error
 	case res.ExitAddress == "":

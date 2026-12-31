@@ -778,21 +778,24 @@ func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, remov
 	needs := slices.Clone(sh.untrackedNeedsOrder())
 	go func() {
 		var archived []protocol.Workspace
-		var failures []string
+		var kept []protocol.Workspace
+		var refused []error
 		for _, w := range targets {
 			ctx, cancel := context.WithTimeout(context.Background(), archiveTimeout)
 			ws, err := cl.ArchiveWorkspace(ctx, w.ID, false, force)
 			cancel()
 			if err != nil {
-				failures = append(failures, w.Title+": "+err.Error())
+				kept, refused = append(kept, w), append(refused, err)
 				continue
 			}
 			archived = append(archived, ws)
 		}
 		app.Scope.Post(func() {
-			if len(failures) > 0 {
-				app.NotifyError(strings.Join(failures, "\n"))
+			failures := make([]string, len(kept))
+			for i, w := range kept {
+				failures[i] = w.Title + ": " + app.UserError(refused[i])
 			}
+			app.NotifyError(strings.Join(failures, "\n"))
 			if len(archived) == 0 {
 				return
 			}
@@ -1078,12 +1081,12 @@ func (sh *ShellUIState) AddProjects(paths []string, done func(failed map[string]
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		failed := map[string]string{}
+		refused := map[string]error{}
 		var added []protocol.Project
 		for _, p := range paths {
 			proj, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: p})
 			if err != nil {
-				failed[p] = err.Error()
+				refused[p] = err
 				continue
 			}
 			added = append(added, proj)
@@ -1092,6 +1095,10 @@ func (sh *ShellUIState) AddProjects(paths []string, done func(failed map[string]
 			if app.Client() != cl {
 				disconnected()
 				return
+			}
+			failed := make(map[string]string, len(refused))
+			for p, err := range refused {
+				failed[p] = app.UserError(err)
 			}
 			for _, p := range added {
 				app.upsertProject(p)

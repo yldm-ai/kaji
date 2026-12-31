@@ -213,7 +213,7 @@ const removalNoticeDuration = 20 * time.Second
 
 // showWorktreeRemovalFailure says why the worktree of the archived workspace w of host is still on disk, and offers to try again and, on the device that has it, to show it.
 func (s *AppState) showWorktreeRemovalFailure(host string, w protocol.Workspace, failure protocol.WorktreeRemovalError) {
-	reason := removalReason(failure.Message)
+	reason := removalReason(s.friendlyErrorText(failure.Message))
 	if failure.Partial {
 		reason = locales.WorktreeRemovalPartial(s.Scope) + "\n" + reason
 	}

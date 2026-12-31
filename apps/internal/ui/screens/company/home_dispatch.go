@@ -23,11 +23,11 @@ func DispatchStatus(cx *core.Scope, h *state.HomeState, r state.HomeDispatch) st
 	case h.Running(r.Key):
 		return step
 	case r.Error != "":
-		return step + " · " + r.Error
+		return step + " · " + h.Reason(r.Error)
 	case len(r.Failures) > 0:
 		reasons := []string{fmt.Sprintf("%d/%d", r.Count-len(r.Failures), r.Count)}
 		for _, f := range r.Failures {
-			reasons = append(reasons, f.Label+" · "+f.Error)
+			reasons = append(reasons, f.Label+" · "+h.Reason(f.Error))
 		}
 		return strings.Join(reasons, "\n")
 	}

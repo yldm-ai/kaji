@@ -53,7 +53,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 		if err == nil {
 			return ""
 		}
-		return err.Error()
+		return app.UserError(err)
 	}
 	show := func(l lists) {
 		clientsUnread.Set(why(l.clientsErr))

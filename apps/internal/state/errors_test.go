@@ -3,13 +3,18 @@
 package state
 
 import (
+	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/nsgo-dev/nsgo-terminal/pkg/workspace"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -94,12 +99,13 @@ func TestUserErrorTranslatesDaemonPermissionDenials(t *testing.T) {
 	}
 	// A request without an answer is told in words; what a daemon waited for itself is its answer and stays.
 	for raw, want := range map[string]string{
-		"context deadline exceeded":                     "The computer did not answer in time.",
-		"the computer stopped answering":                "The computer did not answer in time.",
-		"connection closed while awaiting RPC response": "The connection was lost before the computer answered.",
-		"not connected":                                 "Not connected to a daemon",
-		"Not connected to daemon":                       "Not connected to a daemon",
-		"git fetch: context deadline exceeded":          "git fetch: context deadline exceeded",
+		"context deadline exceeded":                                    "The computer did not answer in time.",
+		"the computer stopped answering":                               "The computer did not answer in time.",
+		"connection closed while awaiting RPC response":                "The connection was lost before the computer answered.",
+		"connection closed while awaiting RPC response: not connected": "The connection was lost before the computer answered.",
+		"not connected":                        "Not connected to a daemon",
+		"Not connected to daemon":              "Not connected to a daemon",
+		"git fetch: context deadline exceeded": "git fetch: context deadline exceeded",
 	} {
 		if got := userErr(raw); got != want {
 			t.Errorf("UserError(%q) = %q, want %q", raw, got, want)
@@ -157,5 +163,83 @@ func TestSignInRefusalIsPlain(t *testing.T) {
 	got := s.ProviderAuth.Errors.GetUntracked()[protocol.ProviderAuthGitHub]
 	if want := core.Untracked(s.Scope, func() string { return s.friendlyErrorText(raw) }); got != want || strings.Contains(got, "daemon.manage") {
 		t.Errorf("the refusal reads %q, want %q", got, want)
+	}
+}
+
+// TestALostConnectionIsToldInTheUsersLanguage asks for things over a connection that has just ended, or on a computer that is not connected.
+func TestALostConnectionIsToldInTheUsersLanguage(t *testing.T) {
+	app, s, _ := startSurfaceApp(t)
+	app.SetEnvironment(core.Environment{Locale: "ja", Idiom: core.IdiomDesktop})
+	app.Settle()
+	words := locales.In("ja")
+	why, lost := words.DaemonNotConnected(), words.RequestConnectionLost()
+	if got := core.Untracked(s.Scope, func() string { return locales.DaemonNotConnected(s.Scope) }); got != why {
+		t.Fatalf("the app speaks another language: %q", got)
+	}
+	ended := s.Client()
+	_ = ended.Close()
+	projects := make(chan map[string]string, 1)
+	updates := make(chan ProviderUpdates, 1)
+	for _, tc := range []struct {
+		name string
+		do   func()
+		want string
+	}{
+		{"stop a session elsewhere", func() {
+			s.RemoteSessions.Set(map[string]RemoteHost{"studio": {ID: "studio", ServerID: "studio", Status: RemoteOnline, Sessions: []protocol.SessionSnapshot{{ID: "far"}}}})
+			s.abortSession("far")
+		}, words.SessionStopFailed(why)},
+		{"archive", func() { s.Shell.ArchiveWorkspacesNow([]protocol.Workspace{{ID: "a", Title: "Shop"}}, false, false) }, "Shop: " + lost},
+		{"delete a worktree", func() {
+			s.retryWorktreeRemoval(s.ActiveHostID.GetUntracked(), protocol.Workspace{ID: "b", Title: "Docs"}, false)
+		}, lost},
+		{"save tool servers", func() {
+			s.SaveMcpServers([]protocol.SharedMcpServer{{Name: "wiki"}, {Name: "mail"}}, func(_, _ []protocol.SharedMcpServer) {})
+		}, "mail: " + lost},
+		{"give a prompt back", func() { s.notifyRestorablePrompt(errNotConnected, "session:session-a", "go on", nil) }, why},
+		{"attach a file", func() {
+			s.trackUpload("session:session-a", "a.txt", "text/plain", CardFile{Name: "a.txt", Data: []byte("a")}, func() (func([]byte) error, error) {
+				return func([]byte) error { return errNotConnected }, nil
+			}, func(string, []byte) {})
+		}, words.ComposerAttachmentFailed("a.txt", why)},
+		{"drag a file out", func() {
+			_, ios := s.DragCopy(func() string { return "b.txt" }, func(context.Context) ([]byte, error) { return nil, errNotConnected })
+			go func() { _ = ios.LoadDragFile(context.Background(), filepath.Join(t.TempDir(), "b.txt")) }()
+		}, words.ExplorerShareFailed("b.txt", why)},
+		{"create a workspace", func() {
+			s.mu.Lock()
+			s.client = nil
+			s.mu.Unlock()
+			s.CreateWorkspaceInBackground(protocol.CreateWorkspaceRequest{Cwd: "/a"}, nil)
+		}, why},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app.Post(s.Toasts.DismissAll)
+			app.Advance(time.Second)
+			app.Settle()
+			app.Post(tc.do)
+			app.WaitFor("text:"+tc.want, 10*time.Second)
+		})
+	}
+
+	app.Post(func() {
+		s.mu.Lock()
+		s.client = ended
+		s.mu.Unlock()
+		s.Shell.AddProjects([]string{"/shop"}, func(failed map[string]string) { projects <- failed })
+		s.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: "codex", Label: "Codex", Enabled: true, UpdateAvailable: true}})
+		s.UpdateAllProviders(func(string) {}, func(out ProviderUpdates) { updates <- out })
+	})
+	app.WaitUntil(10*time.Second, func() bool { return len(projects) == 1 && len(updates) == 1 })
+	if got := (<-projects)["/shop"]; got != lost {
+		t.Errorf("a folder was not added: %q", got)
+	}
+	if got := (<-updates).Failed; len(got) != 1 || got[0] != lost {
+		t.Errorf("an agent was not updated: %q", got)
+	}
+
+	desk := &TerminalDesk{app: s, key: deskKey{host: "gone"}}
+	if _, err := desk.open(context.Background(), workspace.OpenRequest{}); err == nil || err.Error() != why {
+		t.Errorf("a terminal was not opened: %v", err)
 	}
 }

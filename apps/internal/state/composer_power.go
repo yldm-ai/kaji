@@ -336,7 +336,7 @@ func (s *AppState) openStarted(ag protocol.SessionSnapshot) func() {
 
 // notifyRestorablePrompt reports a background start that failed, with an action that puts its prompt back into the composer it came from.
 func (s *AppState) notifyRestorablePrompt(err error, key, text string, atts []protocol.SessionAttachment) {
-	t := ui.ToastContent{Type: ui.ToastError, Title: err.Error()}
+	t := ui.ToastContent{Type: ui.ToastError, Title: s.UserError(err)}
 	if text != "" || len(atts) > 0 {
 		t.Action = locales.ComposerRestorePrompt(s.Scope)
 		t.OnAction = func() { s.Chat.RestoreDraft(key, text, atts) }
