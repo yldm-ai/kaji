@@ -1886,7 +1886,10 @@ func newModeCmd() *cobra.Command {
 				return err
 			}
 			if list {
-				p, _ := providerEntry(ctx, cl, a.Provider)
+				p, err := cmdutil.FindProvider(ctx, cl, a.Provider)
+				if err != nil {
+					return err
+				}
 				modes := p.Modes
 				cmdutil.PrintOutput(modes, func() {
 					rows := make([][]string, len(modes))

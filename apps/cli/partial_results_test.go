@@ -184,3 +184,18 @@ func TestReviewWaitEndsWhenTheRunIsGone(t *testing.T) {
 		t.Errorf("noticed only after %s", took)
 	}
 }
+
+// The list of modes used to be empty, with success, when the daemon did not answer for the providers or no longer had the session's.
+func TestModeListSaysWhyThereIsNone(t *testing.T) {
+	session := protocol.SessionSnapshot{ID: "se-1", Provider: "claude"}
+	addr := startScriptedDaemon(t, "", map[string]any{
+		protocol.MsgFetchSessionReq:  session,
+		protocol.MsgProvidersListReq: failOn("", "", func(string) any { return nil }),
+	})
+	cliFails(t, addr, "it is locked", "session", "mode", "se-1", "--list")
+	addr = startScriptedDaemon(t, "", map[string]any{
+		protocol.MsgFetchSessionReq:  session,
+		protocol.MsgProvidersListReq: []protocol.ProviderSnapshotEntry{{Provider: "codex"}},
+	})
+	cliFails(t, addr, `unknown provider "claude"`, "session", "mode", "se-1", "--list")
+}
