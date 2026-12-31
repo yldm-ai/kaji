@@ -58,22 +58,29 @@ func fileRevision(info os.FileInfo, data []byte) string {
 	return string(b)
 }
 
-// readRevision computes the revision of an open regular file, hashing its content when it is small enough to edit.
-func readRevision(file realpath.File, info os.FileInfo) (string, []byte, error) {
-	if info.Size() > MaxEditableFileBytes {
-		return fileRevision(info, nil), nil, nil
-	}
-	data, err := file.ReadFile()
-	if err != nil {
-		return "", nil, err
-	}
-	// The file may have changed between Stat and ReadFile; hash what was read and size it consistently.
-	if int64(len(data)) != info.Size() {
-		if fresh, serr := file.Stat(); serr == nil {
-			info = fresh
+// maxRevisionReads bounds how often a file is read again that changes while it is read.
+const maxRevisionReads = 3
+
+// readRevision computes the revision of an open regular file, hashing its content when it is small enough to edit. The file may change after info was taken, so it returns the information that the revision is made of.
+func readRevision(file realpath.File, info os.FileInfo) (os.FileInfo, string, []byte, error) {
+	var data []byte
+	for range maxRevisionReads {
+		if info.Size() > MaxEditableFileBytes {
+			return info, fileRevision(info, nil), nil, nil
+		}
+		var err error
+		if data, err = file.ReadFile(); err != nil {
+			return nil, "", nil, err
+		}
+		before := info
+		if info, err = file.Stat(); err != nil {
+			return nil, "", nil, err
+		}
+		if int64(len(data)) == info.Size() && info.Size() == before.Size() && info.ModTime().Equal(before.ModTime()) {
+			break
 		}
 	}
-	return fileRevision(info, data), data, nil
+	return info, fileRevision(info, data), data, nil
 }
 
 // classifyFile returns the file kind and MIME type from its extension and leading bytes.
@@ -163,15 +170,21 @@ func (r Reader) Version(root, rel string) protocol.FileVersion {
 		out.Error = "requested path is not a file"
 		return out
 	}
-	rev, data, err := readRevision(file, info)
+	readVersion(&out, file, rel, info)
+	return out
+}
+
+// readVersion fills out with the version of the open regular file rel, of which info was taken before.
+func readVersion(out *protocol.FileVersion, file realpath.File, rel string, info os.FileInfo) {
+	info, rev, data, err := readRevision(file, info)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			out.Status = protocol.FileVersionMissing
-			return out
+			return
 		}
 		out.Status = protocol.FileVersionError
 		out.Error = err.Error()
-		return out
+		return
 	}
 	if data == nil {
 		data = readSample(file)
@@ -181,7 +194,6 @@ func (r Reader) Version(root, rel string) protocol.FileVersion {
 	out.ModifiedAt = formatModTime(info.ModTime())
 	out.Revision = rev
 	out.Kind, out.MimeType = classifyFile(rel, data)
-	return out
 }
 
 func readSample(file realpath.File) []byte {
