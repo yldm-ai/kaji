@@ -1337,6 +1337,9 @@ func TestToolsThatHangAreGivenUp(t *testing.T) {
 		"refused": {"a", func(context.Context, func(string)) error {
 			return &sshtunnel.ScriptError{ExitCode: 1, Output: "provision: no checksum"}
 		}, "a", time.Minute, "no checksum"},
+		"download stalled": {"a", func(context.Context, func(string)) error {
+			return &sshtunnel.ScriptError{ExitCode: machineFault, Output: "curl: (28) Operation too slow"}
+		}, "a b", time.Minute, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			bubble(t, func(t *testing.T, w *world, m *Manager) {

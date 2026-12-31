@@ -16,8 +16,27 @@ adb_version=37.0.3
 adb_sha256=214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1
 
 fail() { echo "provision: $*" >&2; exit 1; }
+# What ends with this status failed because of the machine, its network or its mirror, and may work on another one. The daemon knows it as machineFault.
+machine_fault=75
+# blame_machine STATUS notes that in a file, since many commands run in subshells whose status is lost, and returns STATUS.
+blame_machine() { [ -z "${work:-}" ] || : >"$work/machine-fault"; return "$1"; }
 # A download that crawls is started again, and each try ends before the daemon takes the silence for a machine that hangs (toolsSilence).
-get() { curl -fsSL --retry 5 --retry-all-errors --retry-max-time 300 --connect-timeout 20 --max-time 240 --speed-limit 50000 --speed-time 30 "$@"; }
+get() {
+  local code=0
+  curl -fsSL --retry 5 --retry-all-errors --retry-max-time 300 --connect-timeout 20 --max-time 240 --speed-limit 50000 --speed-time 30 "$@" || code=$?
+  case $code in
+    0) ;;
+    # No name, no connection, a part of the file, too slow, a broken TLS handshake, no answer, a lost connection, a broken HTTP/2 stream. An answer such as 404 is the same everywhere.
+    6 | 7 | 18 | 28 | 35 | 52 | 55 | 56 | 92) blame_machine "$code" ;;
+    *) return "$code" ;;
+  esac
+}
+# limited SECONDS COMMAND... ends a command that hangs.
+limited() {
+  local code=0
+  timeout "$@" || code=$?
+  if [ "$code" = 124 ]; then blame_machine "$code"; else return "$code"; fi
+}
 
 # The version in the address that a GitHub "latest release" link leads to; the API would limit how often it can be asked.
 github_latest() {
@@ -88,7 +107,7 @@ want() {
   echo "$version"
 }
 
-apt() { DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=240 -o Acquire::Retries=5 "$@"; }
+apt() { DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=240 -o Acquire::Retries=5 "$@" || blame_machine $?; }
 
 # download URL FILE ALGORITHM CHECKSUM
 download() {
@@ -111,7 +130,7 @@ install_tool() {
   case "$1" in
     everyapi)
       get -o everyapi.sh https://dl.everyapi.ai/install.sh
-      timeout 240 bash everyapi.sh --version "v$version" --prefix /usr/local --force
+      limited 240 bash everyapi.sh --version "v$version" --prefix /usr/local --force
       ;;
     claude)
       npm_package "@anthropic-ai/claude-code-linux-$node_arch" "$version" claude.tgz
@@ -167,13 +186,13 @@ install_tool() {
       download "https://nodejs.org/dist/v$version/node-v$version-linux-$node_arch.tar.xz" node.txz sha256 "$(awk -v file="node-v$version-linux-$node_arch.tar.xz" '$2 == file { print $1 }' node.sums)"
       tar -xJf node.txz -C /usr/local --strip-components=1 --no-same-owner --exclude='*/CHANGELOG.md' --exclude='*/LICENSE' --exclude='*/README.md'
       ;;
-    pnpm) timeout 240 npm install --global --no-fund --no-audit --no-update-notifier "pnpm@$version" ;;
+    pnpm) limited 240 npm install --global --no-fund --no-audit --no-update-notifier "pnpm@$version" ;;
     rustup)
       download "https://static.rust-lang.org/rustup/archive/$version/$cpu-unknown-linux-gnu/rustup-init" rustup-init sha256 "$(get "https://static.rust-lang.org/rustup/archive/$version/$cpu-unknown-linux-gnu/rustup-init.sha256" | awk '{ print $1 }')"
       chmod +x rustup-init
-      as_seed timeout 240 ./rustup-init -y --no-modify-path --profile minimal --default-toolchain none
+      as_seed limited 240 ./rustup-init -y --no-modify-path --profile minimal --default-toolchain none
       ;;
-    rust) as_seed timeout 280 "$KAJI_SEED/.cargo/bin/rustup" toolchain install "$version" --profile minimal --component clippy,rustfmt && as_seed "$KAJI_SEED/.cargo/bin/rustup" default "$version" ;;
+    rust) as_seed limited 280 "$KAJI_SEED/.cargo/bin/rustup" toolchain install "$version" --profile minimal --component clippy,rustfmt && as_seed "$KAJI_SEED/.cargo/bin/rustup" default "$version" ;;
     uv)
       download "https://github.com/astral-sh/uv/releases/download/$version/uv-$cpu-unknown-linux-gnu.tar.gz" uv.tgz sha256 "$(get "https://github.com/astral-sh/uv/releases/download/$version/uv-$cpu-unknown-linux-gnu.tar.gz.sha256" | awk '{ print $1 }')"
       tar -xzf uv.tgz --strip-components=1
@@ -189,7 +208,7 @@ install_tool() {
       # Its storage folder stays out: the daemon that starts it says where the data goes.
       tar -xJf tinydroid.txz --no-same-owner --exclude='*/storage'
       # The first start writes its version into the image, which only root may do once it is installed. This one ends at once.
-      timeout 120 tinydroid-linux-x86_64/tinydroid --sys tinydroid-linux-x86_64/image --data "$PWD/home/tinydroid" --script 'wait 1' </dev/null || fail "tinydroid $version does not start"
+      limited 120 tinydroid-linux-x86_64/tinydroid --sys tinydroid-linux-x86_64/image --data "$PWD/home/tinydroid" --script 'wait 1' </dev/null || fail "tinydroid $version does not start"
       put_folder tinydroid "$version" tinydroid-linux-x86_64
       ;;
   esac
@@ -321,7 +340,7 @@ main() {
       if [ "$command" = versions ]; then versions "$@"; exit; fi
       [ -z "${KAJI_VERSIONS:-}" ] || KAJI_VERSIONS=$(realpath "$KAJI_VERSIONS")
       work=$(mktemp -d)
-      trap 'rm -rf "$work"' EXIT
+      trap 'code=$?; if [ "$code" != 0 ] && [ -e "$work/machine-fault" ]; then code=$machine_fault; fi; rm -rf "$work"; exit "$code"' EXIT
       cd "$work"
       mkdir home
       install_layers "$@"
