@@ -5,6 +5,7 @@ package session
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -215,6 +216,9 @@ func TestUsageLimitContinuesAtResetWithActivityRow(t *testing.T) {
 			users++
 		case protocol.TimelineUsageResumed:
 			resumed++
+			if r.Item.ByUser {
+				t.Error("the row says that the user continued the turn")
+			}
 		}
 	}
 	if users != 1 || resumed != 1 {
@@ -241,6 +245,15 @@ func TestUsageLimitResendsZeroOutputTurn(t *testing.T) {
 	waitSession(t, mgr, snap.ID, func(s protocol.SessionSnapshot) bool { return s.Status == protocol.SessionStatusIdle })
 	if got := p.received(); len(got) != 2 || got[1] != "Write the migration" {
 		t.Fatalf("prompts = %q, want the original prompt resent", got)
+	}
+	rows, _, err := st.FetchTimelineTail(snap.ID, 100, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(rows, func(r protocol.TimelineRow) bool {
+		return r.Item.Type == protocol.TimelineUsageResumed && r.Item.ByUser
+	}) {
+		t.Fatal("no row says that the user continued the turn")
 	}
 }
 

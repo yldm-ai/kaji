@@ -63,7 +63,7 @@ func UsageLimitAutoResumeBanner(t *testing.T) {
 
 	// The demo account is still limited, so the continuation fails again and waits for the same reset, but it shows as an activity row and not as a user message.
 	app.Press("id:usage-limit-resume-now")
-	app.WaitFor("id:usage-limit-resumed-row", 5*time.Second)
+	app.WaitFor("id:usage-limit-resumed-row >> text:Resumed after the usage limit", 5*time.Second)
 	app.WaitFor("id:usage-limit-cancel", 5*time.Second)
 	app.Settle()
 	app.Screenshot("usage-limit/04-resumed-row")

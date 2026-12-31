@@ -44,6 +44,7 @@ func TestRowsFitANarrowConversation(t *testing.T) {
 		"runs elsewhere":   {Type: protocol.TimelineNotification, Severity: "warning", Text: long, RemoteStop: &protocol.RemoteStop{HostName: "the-computer-in-the-warehouse-with-a-long-name", SessionID: "se-1", Title: long, State: protocol.RemoteStopWaiting}},
 		"backup model":     {Type: protocol.TimelineModelBackup, Text: long, Handover: &protocol.ModelHandover{FromModel: "a-model-with-a-rather-long-name", ToModel: "another-model-with-a-long-name", Error: long}},
 		"limit is over":    {Type: protocol.TimelineUsageResumed, Text: long},
+		"resumed by hand":  {Type: protocol.TimelineUsageResumed, Text: long, ByUser: true},
 		"went on":          {Type: protocol.TimelineUserMessage, Text: long, GoOn: true},
 		"other agent":      {Type: protocol.TimelineProviderSwitch, FromProvider: "claude", ToProvider: "codex", Text: long},
 		"compaction":       {Type: protocol.TimelineCompaction, Text: long, Compaction: &protocol.CompactionDetail{Trigger: protocol.CompactionManual, Instructions: long, BeforeTokens: 190000, AfterTokens: 20000, DurationMs: 65000}},

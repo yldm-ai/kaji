@@ -6717,6 +6717,8 @@ usageLimitDetails:
   message: Details
 usageLimitResumed:
   message: Usage restored, continued automatically
+usageLimitResumedByUser:
+  message: "Resumed after the usage limit"
 wentOn:
   message: Went on after an interruption
 goalStatusActive:

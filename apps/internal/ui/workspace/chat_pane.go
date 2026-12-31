@@ -485,7 +485,7 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 		return pluginTimelineCard(cx, itemFn)
 
 	case protocol.TimelineUsageResumed:
-		return usageLimitResumedRow(cx)
+		return usageLimitResumedRow(cx, func() protocol.TimelineItem { return itemFn().Item })
 
 	case protocol.TimelineCompaction:
 		return compactionCard(cx, app, sessionID, itemFn)

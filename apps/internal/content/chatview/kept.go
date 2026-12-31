@@ -60,6 +60,7 @@ func sameRow(a, b *protocol.TimelineRow) bool {
 	return x.Type == y.Type &&
 		x.Streaming == y.Streaming &&
 		x.GoOn == y.GoOn &&
+		x.ByUser == y.ByUser &&
 		x.Text == y.Text &&
 		x.ToolStatus == y.ToolStatus &&
 		x.Detail == y.Detail &&
