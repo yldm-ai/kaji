@@ -78,7 +78,7 @@ func PrintOutput(v any, human func()) {
 func PrintOutputIDs(v any, ids []string, human func()) {
 	if FlagQuiet && !StructuredOutput() {
 		for _, id := range ids {
-			fmt.Println(id)
+			PrintText(id + "\n")
 		}
 		return
 	}
@@ -102,10 +102,32 @@ func StoppedAt(what string, err error, left int) error {
 	return fmt.Errorf("%s: %w", what, err)
 }
 
-// outputErr is why the last result could not be written as data.
+// outputErr is why the last result could not be written.
 var outputErr error
 
-// OutputError returns why a result could not be written as data, once.
+// PrintText prints a text that the user asked for, such as a file or a conversation, and notes when it does not arrive.
+func PrintText(text string) {
+	_, err := io.WriteString(os.Stdout, text)
+	noteWritten(err)
+}
+
+// noteWritten keeps why a result is not whole where it went, as on a full disk. The command would otherwise end as if a script could use it.
+func noteWritten(err error) {
+	if err != nil {
+		outputErr = fmt.Errorf("write the result: %w", err)
+	}
+}
+
+// notedWriter notes what does not arrive in the writer behind it.
+type notedWriter struct{ io.Writer }
+
+func (w notedWriter) Write(b []byte) (int, error) {
+	n, err := w.Writer.Write(b)
+	noteWritten(err)
+	return n, err
+}
+
+// OutputError returns why a result could not be written, once.
 func OutputError() error {
 	err := outputErr
 	outputErr = nil
@@ -153,28 +175,29 @@ func writeOutput(w io.Writer, v any, human func()) {
 			if pe.buf.Cap() <= 1<<20 {
 				jsonBufPool.Put(pe)
 			}
-			outputErr = fmt.Errorf("write the result: %w", err)
+			noteWritten(err)
 			return
 		}
-		_, _ = w.Write(b)
+		_, err = w.Write(b)
+		noteWritten(err)
 		if pe.buf.Cap() <= 1<<20 {
 			jsonBufPool.Put(pe)
 		}
 		return
 	case FormatYAML:
 		b, err := ToYAML(v)
-		if err != nil {
-			outputErr = fmt.Errorf("write the result: %w", err)
-			return
+		if err == nil {
+			_, err = w.Write(b)
 		}
-		_, _ = w.Write(b)
+		noteWritten(err)
 		return
 	}
 	if FlagQuiet {
 		ids := quietIDs(v)
 		if rv := reflect.ValueOf(v); len(ids) > 0 || (rv.Kind() == reflect.Slice && rv.Len() == 0) {
 			for _, id := range ids {
-				fmt.Fprintln(w, id)
+				_, err := fmt.Fprintln(w, id)
+				noteWritten(err)
 			}
 			return
 		}
@@ -851,7 +874,7 @@ func quietIDs(v any) []string {
 
 // PrintTable writes aligned columns, honoring --no-headers.
 func PrintTable(headers []string, rows [][]string) {
-	writeTable(os.Stdout, headers, rows)
+	writeTable(notedWriter{os.Stdout}, headers, rows)
 }
 
 var (
