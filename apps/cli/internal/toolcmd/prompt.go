@@ -3,6 +3,7 @@
 package toolcmd
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -355,7 +356,12 @@ func editInEditor(name string, p protocol.SavedPrompt) ([]byte, error) {
 	c := exec.Command(argv[0], append(argv[1:], path)...)
 	c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := c.Run(); err != nil {
-		return nil, fmt.Errorf("editor %s: %w", argv[0], err)
+		err = fmt.Errorf("editor %s: %w", argv[0], err)
+		// An editor can crash, or be left with an error, after the text was saved.
+		if edited, rerr := os.ReadFile(path); rerr == nil && len(edited) > 0 && !bytes.Equal(edited, content) {
+			return nil, keepEdited(name, edited, err)
+		}
+		return nil, err
 	}
 	return os.ReadFile(path)
 }
