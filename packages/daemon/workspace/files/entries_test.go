@@ -194,3 +194,26 @@ func TestDuplicateCopiesAFolderThatNobodyMayWriteTo(t *testing.T) {
 		}
 	}
 }
+
+// The command center shows the best of the files it gets, so the one named like the query must be among them, however many others lie below a folder of that name.
+func TestSuggestionsHaveTheFileNamedLikeTheQuery(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "project")
+	for i := range 60 {
+		writeFile(t, filepath.Join(root, "api", "server", fmt.Sprintf("part%02d.go", i)), "package server\n")
+	}
+	writeFile(t, filepath.Join(root, "web", "http_server.go"), "package web\n")
+	writeFile(t, filepath.Join(root, "web", "server.go"), "package web\n")
+	got := NewService().SuggestDirectories(root, "server", 50)
+	if len(got) != 50 || got[0].Path != "api/server" || got[1].Path != "web/server.go" || got[2].Path != "web/http_server.go" || got[3].Path != "api/server/part00.go" {
+		t.Errorf("%d suggestions, first %+v; want the names first", len(got), got[:min(4, len(got))])
+	}
+
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(root, link); err != nil {
+		t.Skip(err)
+	}
+	if got := NewService().SuggestDirectories(link, "http_server", 50); len(got) != 1 || got[0].Path != "web/http_server.go" {
+		t.Errorf("suggestions in a project opened by a link = %+v", got)
+	}
+}

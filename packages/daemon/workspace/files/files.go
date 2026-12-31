@@ -4,6 +4,7 @@ package files
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -527,6 +528,43 @@ func (s *Service) Rename(root, oldRel, newRel string) error {
 	return err
 }
 
+// suggestEntries finds up to limit entries of the workspace at root with q in their path, those whose name begins with q first, then those with q elsewhere in their name.
+func (s *Service) suggestEntries(root, q string, limit int) []protocol.DirectorySuggestion {
+	absRoot, err := resolveSafe(root, ".")
+	if err != nil {
+		return nil
+	}
+	var byRank [3][]protocol.DirectorySuggestion
+	for i, dir := range append([]string{absRoot}, s.searchDirs(root)...) {
+		walk, err := s.cachedWorkspaceEntries(context.Background(), dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range walk.entries {
+			at := strings.LastIndex(e.lowerRel, q)
+			if at < 0 {
+				continue
+			}
+			rank := 2
+			if name := e.lowerRel[e.baseStart:]; strings.HasPrefix(name, q) {
+				rank = 0
+			} else if at >= e.baseStart {
+				rank = 1
+			}
+			if len(byRank[rank]) == limit {
+				continue
+			}
+			p := e.rel
+			if i > 0 {
+				p = filepath.ToSlash(e.absPath)
+			}
+			byRank[rank] = append(byRank[rank], protocol.DirectorySuggestion{Path: p, Name: e.name, IsDir: e.isDir})
+		}
+	}
+	out := slices.Concat(byRank[:]...)
+	return out[:min(limit, len(out))]
+}
+
 // SuggestDirectories searches either cwd (relative workspace entries) or user home (absolute project paths).
 func (s *Service) SuggestDirectories(cwd, query string, limit int) []protocol.DirectorySuggestion {
 	if limit <= 0 {
@@ -537,41 +575,7 @@ func (s *Service) SuggestDirectories(cwd, query string, limit int) []protocol.Di
 	var out []protocol.DirectorySuggestion
 
 	if cwd != "" {
-		absRoot, err := filepath.Abs(cwd)
-		if err != nil {
-			return nil
-		}
-		visit := func(path string, d os.DirEntry, err error) error {
-			if err != nil || path == absRoot {
-				return nil
-			}
-			name := d.Name()
-			if d.IsDir() && (name == ".git" || name == "node_modules" || name == ".nsgo" || name == "dist") {
-				return filepath.SkipDir
-			}
-			relSlash := filepath.ToSlash(path)
-			if rel, ok := relativeInside(absRoot, path); ok {
-				relSlash = filepath.ToSlash(rel)
-			}
-			if q == "" || strings.Contains(strings.ToLower(relSlash), q) {
-				out = append(out, protocol.DirectorySuggestion{
-					Path:  relSlash,
-					Name:  name,
-					IsDir: d.IsDir(),
-				})
-				if len(out) >= limit {
-					return filepath.SkipAll
-				}
-			}
-			return nil
-		}
-		_ = filepath.WalkDir(absRoot, visit)
-		for _, dir := range s.searchDirs(cwd) {
-			if len(out) < limit {
-				_ = filepath.WalkDir(dir, visit)
-			}
-		}
-		return out
+		return s.suggestEntries(cwd, asciiLowerString(strings.TrimSpace(query)), limit)
 	}
 
 	// Host project directory discovery under home/Workspace or home.
