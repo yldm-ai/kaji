@@ -113,6 +113,44 @@ func TestCreationServiceLeavesACutCreationToTheNextDaemon(t *testing.T) {
 	}
 }
 
+// A daemon that did not wait for the cleanup closes its store while the creation still ends, so whether its workspace is registered cannot be looked up any more. That is no unknown outcome, which would be final.
+func TestCreationServiceDecidesNothingAfterTheStoreClosed(t *testing.T) {
+	svc, st := newTestCreationService(t)
+	svc.grace = 0
+	f := newFakeCreation()
+	in := f.input("cut", "req")
+	again, exists := in.provision, in.workspaceExists
+	started, end := make(chan struct{}), make(chan struct{})
+	in.provision = func(context.Context, string) (protocol.Workspace, error) {
+		close(started)
+		<-end
+		return protocol.Workspace{}, creationRejectedError{errors.New("creating the worktree was stopped before it finished")}
+	}
+	in.workspaceExists = func(string) bool { return true }
+	done := make(chan protocol.CreationSnapshot, 1)
+	go func() {
+		snap, _ := svc.create(context.Background(), in, nil)
+		done <- snap
+	}()
+	<-started
+	svc.close()
+	close(end)
+	if snap := <-done; snap.Phase != protocol.CreationFailed {
+		t.Errorf("the stopped creation ended as %+v", snap)
+	}
+	identity := creationIdentity(in.kind, in.key)
+	if rec, _, err := st.GetCreationReceipt(identity); err != nil || rec.Snapshot.Phase.Terminal() || rec.InFlight != protocol.CreationStageWorkspace {
+		t.Fatalf("receipt %+v, %v", rec, err)
+	}
+
+	in.provision, in.workspaceExists = again, exists
+	next := newCreationService(st, svc.journals, slog.Default())
+	next.recoverCut(in.workspaceExists, func(context.Context, *os.File) error { return nil })
+	if snap, err := next.create(context.Background(), in, nil); err != nil || snap.Phase != protocol.CreationCompleted {
+		t.Fatalf("the next daemon: %+v, %v", snap, err)
+	}
+}
+
 // The daemon is gone before it has cleaned up. The next one does that and runs the request again, but only when it is certain what the creation made.
 func TestCutOffWorkspaceCreationGoesOnInTheNextDaemon(t *testing.T) {
 	if runtime.GOOS == "windows" {

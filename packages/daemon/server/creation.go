@@ -313,6 +313,12 @@ func (c *creationService) run(ctx context.Context, identity string, rec *store.C
 	switch stage {
 	case protocol.CreationStageWorkspace:
 		unknown = !errors.As(err, &rejected) || (rec.Snapshot.WorkspaceID != "" && in.workspaceExists(rec.Snapshot.WorkspaceID))
+		if unknown && c.journals != "" && c.stopped.Err() != nil {
+			// A daemon that stops closes its store meanwhile, and what it cannot look up counts as registered. An unknown outcome is final, so the receipt stays as it is, and the next daemon decides with the journal.
+			snap := rec.Snapshot
+			snap.Phase, snap.Error, snap.FailedStage, snap.OutcomeUnknown = protocol.CreationFailed, err.Error(), stage, true
+			return snap
+		}
 	case protocol.CreationStageSession:
 		// An ID conflict means the existing session belongs to someone else, so nothing of ours was left behind.
 		unknown = !errors.Is(err, session.ErrSessionIDConflict) && rec.Snapshot.SessionID != "" && in.sessionExists(rec.Snapshot.SessionID)
