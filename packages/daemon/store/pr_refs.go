@@ -67,12 +67,12 @@ func (s *Store) ListSessionPRRefs(sessionID string) ([]protocol.SessionPRRef, er
 		if s.stmts != nil && s.stmts.listSessionPRRefsBySess != nil {
 			rows, err = s.stmts.listSessionPRRefsBySess.Query(sessionID)
 		} else {
-			rows, err = s.roDB().Query(`SELECT data FROM session_pr_refs WHERE session_id = ? ORDER BY rowid ASC`, sessionID)
+			rows, err = s.roDB().Query(`SELECT session_id, url, data FROM session_pr_refs WHERE session_id = ? ORDER BY rowid ASC`, sessionID)
 		}
 		if err != nil {
 			return nil, err
 		}
-		out, err := scanSessionPRRefsRows(rows)
+		out, _, err := s.scanSessionPRRefsRows(rows)
 		if err == nil && s.cache != nil {
 			s.cache.setSessionPRRefs(sessionID, cacheGen, out)
 		}
@@ -85,12 +85,13 @@ func (s *Store) ListSessionPRRefs(sessionID string) ([]protocol.SessionPRRef, er
 	if s.stmts != nil && s.stmts.listSessionPRRefsAll != nil {
 		rows, err = s.stmts.listSessionPRRefsAll.Query()
 	} else {
-		rows, err = s.roDB().Query(`SELECT data FROM session_pr_refs ORDER BY rowid ASC`)
+		rows, err = s.roDB().Query(`SELECT session_id, url, data FROM session_pr_refs ORDER BY rowid ASC`)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return scanSessionPRRefsRows(rows)
+	out, _, err := s.scanSessionPRRefsRows(rows)
+	return out, err
 }
 
 // ListSessionPRRefsByURL returns every session's link to one change request.
@@ -102,30 +103,43 @@ func (s *Store) ListSessionPRRefsByURL(url string) ([]protocol.SessionPRRef, err
 	if s.stmts != nil && s.stmts.listSessionPRRefsByURL != nil {
 		rows, err = s.stmts.listSessionPRRefsByURL.Query(url)
 	} else {
-		rows, err = s.roDB().Query(`SELECT data FROM session_pr_refs WHERE url = ? ORDER BY rowid ASC`, url)
+		rows, err = s.roDB().Query(`SELECT session_id, url, data FROM session_pr_refs WHERE url = ? ORDER BY rowid ASC`, url)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return scanSessionPRRefsRows(rows)
+	out, _, err := s.scanSessionPRRefsRows(rows)
+	return out, err
 }
 
-func scanSessionPRRefsRows(rows *sql.Rows) ([]protocol.SessionPRRef, error) {
+// UnreadableSessionPRRefs returns the addresses of the change requests linked to sessionID whose records do not parse. ListSessionPRRefs leaves these out.
+func (s *Store) UnreadableSessionPRRefs(sessionID string) ([]string, error) {
+	rows, err := s.roDB().Query(`SELECT session_id, url, data FROM session_pr_refs WHERE session_id = ? ORDER BY rowid ASC`, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	_, unreadable, err := s.scanSessionPRRefsRows(rows)
+	return unreadable, err
+}
+
+// scanSessionPRRefsRows reads links and sets aside the addresses of those whose record does not parse.
+func (s *Store) scanSessionPRRefsRows(rows *sql.Rows) (out []protocol.SessionPRRef, unreadable []string, err error) {
 	defer rows.Close()
-	var out []protocol.SessionPRRef
-	var raw []byte
-	scanArgs := []any{&raw}
+	var sessionID, url, raw sql.RawBytes
+	scanArgs := []any{&sessionID, &url, &raw}
 	for rows.Next() {
 		if err := rows.Scan(scanArgs...); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		var ref protocol.SessionPRRef
 		if err := unmarshalStoreJSON(raw, &ref); err != nil {
-			return nil, err
+			s.tellUnreadable("session_pr_refs", string(sessionID)+" "+string(url), err)
+			unreadable = append(unreadable, string(url))
+			continue
 		}
 		out = append(out, ref)
 	}
-	return out, rows.Err()
+	return out, unreadable, rows.Err()
 }
 
 // DeleteSessionPRRefs drops every change request link of a session.

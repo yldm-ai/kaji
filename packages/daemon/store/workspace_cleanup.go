@@ -51,21 +51,23 @@ func (s *Store) SaveWorkspaceCleanupRun(run protocol.WorkspaceCleanupRun) error 
 
 // ListWorkspaceCleanupRuns returns the kept cleanup run receipts, newest first.
 func (s *Store) ListWorkspaceCleanupRuns() ([]protocol.WorkspaceCleanupRun, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM workspace_cleanup_runs ORDER BY started_at DESC LIMIT ?`, WorkspaceCleanupRunLimit)
+	rows, err := s.roDB().Query(`SELECT id, data FROM workspace_cleanup_runs ORDER BY started_at DESC LIMIT ?`, WorkspaceCleanupRunLimit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []protocol.WorkspaceCleanupRun
+	var id string
 	var raw []byte
-	scanArgs := []any{&raw}
+	scanArgs := []any{&id, &raw}
 	for rows.Next() {
 		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		var run protocol.WorkspaceCleanupRun
 		if err := unmarshalStoreJSON(raw, &run); err != nil {
-			return nil, err
+			s.tellUnreadable("workspace_cleanup_runs", id, err)
+			continue
 		}
 		out = append(out, run)
 	}

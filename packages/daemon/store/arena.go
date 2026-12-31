@@ -54,13 +54,13 @@ func (s *Store) ArenaResults(projectID string) ([]protocol.ArenaResult, error) {
 		if s.stmts != nil && s.stmts.arenaResultsAll != nil {
 			rows, err = s.stmts.arenaResultsAll.Query(maxArenaResults)
 		} else {
-			rows, err = s.roDB().Query(`SELECT data FROM arena_results ORDER BY decided_at DESC LIMIT ?`, maxArenaResults)
+			rows, err = s.roDB().Query(`SELECT group_id, data FROM arena_results ORDER BY decided_at DESC LIMIT ?`, maxArenaResults)
 		}
 	} else {
 		if s.stmts != nil && s.stmts.arenaResultsByProject != nil {
 			rows, err = s.stmts.arenaResultsByProject.Query(projectID, maxArenaResults)
 		} else {
-			rows, err = s.roDB().Query(`SELECT data FROM arena_results WHERE project_id = ? ORDER BY decided_at DESC LIMIT ?`, projectID, maxArenaResults)
+			rows, err = s.roDB().Query(`SELECT group_id, data FROM arena_results WHERE project_id = ? ORDER BY decided_at DESC LIMIT ?`, projectID, maxArenaResults)
 		}
 	}
 	if err != nil {
@@ -68,15 +68,17 @@ func (s *Store) ArenaResults(projectID string) ([]protocol.ArenaResult, error) {
 	}
 	defer rows.Close()
 	var out []protocol.ArenaResult
+	var id string
 	var raw []byte
-	scanArgs := []any{&raw}
+	scanArgs := []any{&id, &raw}
 	for rows.Next() {
 		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		var r protocol.ArenaResult
 		if err := unmarshalStoreJSON(raw, &r); err != nil {
-			return nil, err
+			s.tellUnreadable("arena_results", id, err)
+			continue
 		}
 		out = append(out, r)
 	}

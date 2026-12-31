@@ -76,22 +76,24 @@ func (s *Store) PromptUses(name string, scope protocol.PromptScope, repository s
 	if s.stmts != nil && s.stmts.listPromptUses != nil {
 		rows, err = s.stmts.listPromptUses.Query(name, string(scope), repository)
 	} else {
-		rows, err = s.roDB().Query(`SELECT data FROM prompt_uses WHERE prompt = ?1 AND (?2 = '' OR scope = '' OR (scope = ?2 AND repository = ?3)) ORDER BY at DESC, rowid DESC`, name, string(scope), repository)
+		rows, err = s.roDB().Query(`SELECT id, data FROM prompt_uses WHERE prompt = ?1 AND (?2 = '' OR scope = '' OR (scope = ?2 AND repository = ?3)) ORDER BY at DESC, rowid DESC`, name, string(scope), repository)
 	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []protocol.PromptUse{}
+	var id string
 	var raw []byte
-	scanArgs := []any{&raw}
+	scanArgs := []any{&id, &raw}
 	for rows.Next() {
 		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		var u protocol.PromptUse
 		if err := unmarshalStoreJSON(raw, &u); err != nil {
-			return nil, err
+			s.tellUnreadable("prompt_uses", id, err)
+			continue
 		}
 		out = append(out, u)
 	}

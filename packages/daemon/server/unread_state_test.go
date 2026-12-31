@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -106,5 +107,69 @@ func TestRemovingAProjectEndsTheSignInOfAServerThatCannotBeRead(t *testing.T) {
 	}
 	if _, kept, err := d.secrets.GetInternal(mcpGrantKey(srv)); kept || err != nil {
 		t.Errorf("the sign-in stays: %v, %v", kept, err)
+	}
+}
+
+// One damaged server leaves the others in the list. What a project says of a server of the daemon still counts when its settings are damaged: the daemon's runs in its place neither turned off nor replaced.
+func TestADamagedMcpServerLeavesTheOthers(t *testing.T) {
+	home := t.TempDir()
+	d, cl, ctx := startAt(t, home)
+	ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, srv := range []protocol.SharedMcpServer{{Name: "docs"}, {Name: "bad"}, {Name: "search"}, {Name: "search", Scope: protocol.SecretScopeProject, ScopeID: ws.Workspace.ProjectID, Disabled: true}} {
+		if srv.Scope == "" {
+			srv.Scope = protocol.SecretScopeDaemon
+		}
+		srv.Config = protocol.McpServerConfig{Command: "serve"}
+		if _, err := cl.SaveMcpServer(ctx, srv); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.Close()
+	execIn(t, home, `UPDATE mcp_servers SET config = '{"ty' WHERE name = 'bad'`)
+	execIn(t, home, `UPDATE mcp_servers SET config = '{"ty' WHERE name = 'search' AND scope = 'project'`)
+	d, cl, ctx = startAt(t, home)
+	list, err := cl.ListMcpServers(ctx, protocol.SecretScopeDaemon, "")
+	if err != nil || len(list) != 2 || list[0].Name != "docs" || list[1].Name != "search" {
+		t.Errorf("list = %+v, %v", list, err)
+	}
+	if got := d.sharedMcpServers(ws.Workspace.ID, ""); len(got) != 1 || got["docs"].Command != "serve" {
+		t.Errorf("a session gets %+v", got)
+	}
+	if _, err := d.savedMcpServer(protocol.SecretScopeDaemon, "", "bad"); err == nil || !strings.Contains(err.Error(), "damaged") {
+		t.Errorf("the damaged server: %v", err)
+	}
+	if ok, err := cl.DeleteMcpServer(ctx, protocol.SecretScopeDaemon, "", "bad"); err != nil || !ok {
+		t.Errorf("remove the damaged server: %v, %v", ok, err)
+	}
+}
+
+// A pull request whose link is damaged may be open, so the session that opened it is not over, and a mention does not replace what the link said.
+func TestADamagedPullRequestLinkKeepsTheSession(t *testing.T) {
+	home := t.TempDir()
+	d := startMockDaemon(t, home, "127.0.0.1:0")
+	const pull = "https://github.com/acme/app/pull/"
+	a, whole := finishedIn(t, d, t.TempDir()), finishedIn(t, d, t.TempDir())
+	linkPR(t, d, a.ID, pull+"6", "merged", "")
+	linkPR(t, d, a.ID, pull+"7", "open", "")
+	linkPR(t, d, whole.ID, pull+"8", "merged", "")
+	d.Close()
+	execIn(t, home, `UPDATE session_pr_refs SET data = '{"se' WHERE url = ?`, pull+"7")
+	d = startMockDaemon(t, home, "127.0.0.1:0")
+	if refs, err := d.store.ListSessionPRRefs(""); err != nil || len(refs) != 2 {
+		t.Errorf("links = %+v, %v", refs, err)
+	}
+	if got := d.workMerged(a); got != nil {
+		t.Errorf("the work counts as merged: %+v", got)
+	}
+	if got := d.workMerged(whole); len(got) != 1 {
+		t.Errorf("the work of the other session: %+v", got)
+	}
+	ref, _ := protocol.ParseChangeRequestURL(pull + "7")
+	d.cr.linkChangeRequests(a.ID, []session.ChangeRequestMention{{Ref: ref}})
+	if bad, err := d.store.UnreadableSessionPRRefs(a.ID); err != nil || len(bad) != 1 {
+		t.Errorf("a mention replaced the damaged link: %q, %v", bad, err)
 	}
 }

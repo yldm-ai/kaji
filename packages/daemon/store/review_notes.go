@@ -108,7 +108,7 @@ func (s *Store) ListReviewNotes(workspaceID string) ([]protocol.ReviewNote, erro
 	if s.stmts != nil && s.stmts.listReviewNotes != nil {
 		rows, err = s.stmts.listReviewNotes.Query(workspaceID)
 	} else {
-		rows, err = s.roDB().Query(`SELECT data FROM review_notes WHERE workspace_id = ? ORDER BY created_at ASC, rowid ASC`, workspaceID)
+		rows, err = s.roDB().Query(`SELECT id, data FROM review_notes WHERE workspace_id = ? ORDER BY created_at ASC, rowid ASC`, workspaceID)
 	}
 	if err != nil {
 		return nil, err
@@ -117,15 +117,16 @@ func (s *Store) ListReviewNotes(workspaceID string) ([]protocol.ReviewNote, erro
 	bp := getStoreJSONDecScratch()
 	defer putStoreJSONDecScratch(bp)
 	var out []protocol.ReviewNote
-	var raw string
-	scanArgs := []any{&raw}
+	var id, raw string
+	scanArgs := []any{&id, &raw}
 	for rows.Next() {
 		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		out = append(out, protocol.ReviewNote{})
 		if err := unmarshalStoreJSONStringWith(bp, raw, &out[len(out)-1]); err != nil {
-			return nil, err
+			out = out[:len(out)-1]
+			s.tellUnreadable("review_notes", id, err)
 		}
 	}
 	if err := rows.Err(); err != nil {

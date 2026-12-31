@@ -269,6 +269,12 @@ func (d *Daemon) workMerged(a protocol.SessionSnapshot) []protocol.SessionPRRef 
 			return nil
 		}
 	}
+	if len(merged) > 0 {
+		// One whose link is damaged may still be open.
+		if unreadable, err := d.store.UnreadableSessionPRRefs(a.ID); err != nil || len(unreadable) > 0 {
+			return nil
+		}
+	}
 	return merged
 }
 

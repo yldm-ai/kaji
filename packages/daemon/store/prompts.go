@@ -69,7 +69,14 @@ func (s *Store) SaveSavedPrompt(p protocol.SavedPrompt) (protocol.SavedPrompt, e
 	return p, err
 }
 
-// ListSavedPrompts returns the daemon-scope prompts sorted by name.
+// HasSavedPrompt reports whether there is a daemon-scope prompt named name, also one whose record does not parse.
+func (s *Store) HasSavedPrompt(name string) (bool, error) {
+	var has bool
+	err := s.roDB().QueryRow(`SELECT EXISTS(SELECT 1 FROM saved_prompts WHERE name = ?)`, name).Scan(&has)
+	return has, err
+}
+
+// ListSavedPrompts returns the daemon-scope prompts sorted by name, without those whose record does not parse.
 func (s *Store) ListSavedPrompts() ([]protocol.SavedPrompt, error) {
 	var gen uint64
 	if s.cache != nil {
@@ -86,7 +93,7 @@ func (s *Store) ListSavedPrompts() ([]protocol.SavedPrompt, error) {
 	if s.stmts != nil && s.stmts.listSavedPrompts != nil {
 		rows, err = s.stmts.listSavedPrompts.Query()
 	} else {
-		rows, err = s.roDB().Query(`SELECT data FROM saved_prompts ORDER BY name ASC`)
+		rows, err = s.roDB().Query(`SELECT name, data FROM saved_prompts ORDER BY name ASC`)
 	}
 	if err != nil {
 		return nil, err
@@ -95,15 +102,16 @@ func (s *Store) ListSavedPrompts() ([]protocol.SavedPrompt, error) {
 	bp := getStoreJSONDecScratch()
 	defer putStoreJSONDecScratch(bp)
 	var out []protocol.SavedPrompt
-	var raw string
-	scanArgs := []any{&raw}
+	var name, raw string
+	scanArgs := []any{&name, &raw}
 	for rows.Next() {
 		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		out = append(out, protocol.SavedPrompt{})
 		if err := unmarshalStoreJSONStringWith(bp, raw, &out[len(out)-1]); err != nil {
-			return nil, err
+			out = out[:len(out)-1]
+			s.tellUnreadable("saved_prompts", name, err)
 		}
 	}
 	if err := rows.Err(); err != nil {
