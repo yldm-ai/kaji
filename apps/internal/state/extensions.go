@@ -402,7 +402,7 @@ func (s *AppState) refreshTunnelsAndHub() {
 	if cl == nil {
 		return
 	}
-	skillsCwd := s.selectedWorkspaceCwdUntracked()
+	skillsCwd := s.askSkills()
 	hostPushes, linkPushes := s.hubHostPushes, s.entryLinkPushes
 	s.hubRefreshes++
 	refresh := s.hubRefreshes
@@ -455,7 +455,35 @@ func (s *AppState) refreshTunnelsAndHub() {
 					s.SelectedProfileID.Set("")
 				}
 			}
-			if skillsErr == nil {
+			if skillsErr == nil && s.skillsCwd == skillsCwd {
+				s.Skills.Set(skills)
+			}
+		})
+	}()
+}
+
+// askSkills returns the directory of the selected workspace, whose skills are to be read. Those of the project before are no longer offered, and answers about it are dropped from now on.
+func (s *AppState) askSkills() string {
+	if cwd := s.selectedWorkspaceCwdUntracked(); cwd != s.skillsCwd {
+		s.skillsCwd = cwd
+		s.Skills.Set(slices.DeleteFunc(slices.Clone(s.Skills.GetUntracked()), func(sk protocol.AgentSkill) bool { return sk.Source == "workspace" }))
+	}
+	return s.skillsCwd
+}
+
+// loadSkills reads the skills of the host and of the selected workspace's project.
+func (s *AppState) loadSkills() {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	cwd := s.askSkills()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		skills, err := cl.ListSkills(ctx, cwd)
+		s.Scope.Post(func() {
+			if err == nil && s.Client() == cl && s.skillsCwd == cwd {
 				s.Skills.Set(skills)
 			}
 		})

@@ -383,25 +383,30 @@ func (s *AppState) RefreshComposerCommands() {
 	if cl == nil {
 		return
 	}
-	provider := s.ComposerProvider.GetUntracked()
-	cwd := ""
-	if ws := s.SelectedWorkspace(); ws != nil {
-		cwd = ws.Cwd
-	}
+	of := s.askCommands()
 	s.loadSubagents(cl)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
-		cmds, err := cl.ListCommandsFor(ctx, provider, cwd)
+		cmds, err := cl.ListCommandsFor(ctx, of.provider, of.cwd)
 		if err != nil {
 			return
 		}
 		s.Scope.Post(func() {
-			if s.ComposerProvider.GetUntracked() == provider {
+			if s.Client() == cl && s.commandsOf == of && s.ComposerProvider.GetUntracked() == of.provider {
 				s.Commands.Set(cmds)
 			}
 		})
 	}()
+}
+
+// commandSource says which provider and directory slash commands are read for.
+type commandSource struct{ provider, cwd string }
+
+// askCommands returns what the composer needs the slash commands of, and has answers about anything else dropped from now on.
+func (s *AppState) askCommands() commandSource {
+	s.commandsOf = commandSource{s.ComposerProvider.GetUntracked(), s.selectedWorkspaceCwdUntracked()}
+	return s.commandsOf
 }
 
 // loadSubagents reads the subagents of the composer's provider in the selected workspace. A daemon from before subagents were listed answers with an error, which leaves none.

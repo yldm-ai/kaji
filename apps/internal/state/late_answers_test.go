@@ -223,3 +223,52 @@ func TestSideChatCreationStaysOnTheRequestingHost(t *testing.T) {
 		})
 	}
 }
+
+// What the composer offers after "/" and "$" is of the workspace on screen, also when the answers about the one before come last.
+func TestCompletionsAreOfTheOpenWorkspace(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	offer := func(ws string) {
+		d.reply(protocol.MsgListCommandsReq, []protocol.SlashCommand{{Name: "ship-" + ws, Source: "provider"}})
+		d.reply(protocol.MsgSkillListReq, []protocol.AgentSkill{{ID: "user:pdf", Name: "pdf", Source: "user"}, {ID: "workspace:" + ws, Name: ws, Source: "workspace"}})
+	}
+	shown := func() (names []string) {
+		for _, c := range s.Commands.GetUntracked() {
+			names = append(names, c.Name)
+		}
+		for _, sk := range s.SkillsInUse() {
+			names = append(names, sk.Name)
+		}
+		return names
+	}
+	shows := func(want ...string) func() bool {
+		return func() bool { return slices.Equal(shown(), want) }
+	}
+	offer("a")
+	s.SelectWorkspace("a")
+	app.WaitUntil(5*time.Second, shows("ship-a", "pdf", "a"))
+
+	kinds := []string{protocol.MsgListCommandsReq, protocol.MsgSkillListReq}
+	commands, skills := d.times(kinds[0]), d.times(kinds[1])
+	release := d.hold(kinds...)
+	offer("b")
+	s.SelectWorkspace("b")
+	app.WaitUntil(5*time.Second, func() bool { return d.times(kinds[0]) > commands && d.times(kinds[1]) > skills })
+	app.Settle()
+	if got := shown(); slices.Contains(got, "a") {
+		t.Errorf("b offers %q while its own skills are read", got)
+	}
+	// What is asked from here on is answered at once, before the answers about b.
+	d.mu.Lock()
+	for _, k := range kinds {
+		delete(d.held, k)
+	}
+	d.mu.Unlock()
+	offer("a")
+	s.SelectWorkspace("a")
+	app.WaitUntil(5*time.Second, shows("ship-a", "pdf", "a"))
+	release()
+	settleAnswers(app)
+	if !shows("ship-a", "pdf", "a")() {
+		t.Errorf("a offers %q after the late answers about b", shown())
+	}
+}

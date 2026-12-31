@@ -317,6 +317,7 @@ type AppState struct {
 	Sessions         *core.Signal[[]protocol.SessionSnapshot]
 	Providers        *core.Signal[[]protocol.ProviderSnapshotEntry]
 	Commands         *core.Signal[[]protocol.SlashCommand]
+	commandsOf       commandSource // what Commands were last asked for
 	Schedules        *core.Signal[[]protocol.Schedule]
 	Plugins          *core.Signal[[]protocol.PluginManifest]
 	ProviderSessions *core.Signal[[]protocol.ProviderSessionSummary]
@@ -509,7 +510,9 @@ type AppState struct {
 	Profiles *core.Signal[[]protocol.SessionProfile]
 	// SelectedProfileID is the session profile the next session started from the composer gets, on the active host; "" for none.
 	SelectedProfileID *core.Signal[string]
-	Skills            *core.Signal[[]protocol.AgentSkill]
+	// Skills are those of the active host and of the project in skillsCwd, the directory they were last asked for.
+	Skills    *core.Signal[[]protocol.AgentSkill]
+	skillsCwd string
 	// Subagents are those a message to the composer's provider can call in the selected workspace, and subagentsOf says which provider and directory they were read for.
 	Subagents      *core.Signal[[]protocol.SubagentDefinition]
 	subagentsOf    protocol.SubagentDefinitionsRequest
@@ -2156,8 +2159,7 @@ func (s *AppState) refreshAll(done func()) {
 		done()
 		return
 	}
-	cmdProvider := s.ComposerProvider.GetUntracked()
-	cmdCwd := s.selectedWorkspaceCwdUntracked()
+	cmdsOf := s.askCommands()
 	at := s.beginRefresh()
 	plugSince := s.pluginPushes
 	providersSince, providerReads := s.providerPushes, s.providerReads
@@ -2180,7 +2182,7 @@ func (s *AppState) refreshAll(done func()) {
 		defer cancel()
 		labels, lblErr := cl.ListLabels(ctx)
 		provs, provErr := cl.ListProviders(ctx)
-		cmds, cmdErr := cl.ListCommandsFor(ctx, cmdProvider, cmdCwd)
+		cmds, cmdErr := cl.ListCommandsFor(ctx, cmdsOf.provider, cmdsOf.cwd)
 		scheds, schedErr := cl.ListSchedules(ctx)
 		plugs, plugErr := cl.ListPlugins(ctx)
 		cfg, cfgErr := cl.GetDaemonConfig(ctx)
@@ -2227,7 +2229,7 @@ func (s *AppState) refreshAll(done func()) {
 				if provErr == nil && len(provs) > 0 && providersSince == s.providerPushes {
 					s.setProviders(provs, providerReads)
 				}
-				if cmdErr == nil {
+				if cmdErr == nil && s.commandsOf == cmdsOf {
 					s.Commands.Set(cmds)
 				}
 				if schedErr == nil && s.scheduleWrites.land(at.number) {
@@ -2612,6 +2614,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 	s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 	s.RefreshWorkspaceEnv(ws.ID)
 	s.RefreshComposerCommands()
+	s.loadSkills()
 	s.Prompts.Refresh()
 	s.RefreshWorkspaceLifecycle(ws.ID)
 }
