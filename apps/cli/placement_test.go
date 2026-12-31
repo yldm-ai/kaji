@@ -320,7 +320,7 @@ func TestCLIRunGoesOnAfterADaemonRestart(t *testing.T) {
 			restarted <- next
 		}
 	}()
-	res := cliJSON[struct{ SessionID string }](t, addr, "run", "--on", "auto", "--no-wait", "--cwd", repo, "--provider", "demo", "Say hello")
+	res := cliJSON[struct{ SessionID string }](t, addr, "run", "--on", "auto", "--cwd", repo, "--provider", "demo", "Say hello")
 	next := <-restarted
 	if next == nil {
 		t.Fatal("the daemon did not start again")
@@ -332,6 +332,64 @@ func TestCLIRunGoesOnAfterADaemonRestart(t *testing.T) {
 	list := cliJSON[[]protocol.SessionSnapshot](t, addr, "ls")
 	if len(list) != 1 || list[0].ID != res.SessionID {
 		t.Errorf("sessions %+v, want only %s", list, res.SessionID)
+	}
+}
+
+// With --no-wait a run that has to wait for a host is left to the daemon, and the command says which task it is.
+func TestCLINoWaitLeavesAQueuedRun(t *testing.T) {
+	var free atomic.Bool
+	busy, idle := machineAt(95), machineAt(5)
+	d := startLoadedCLIDaemon(t, func() protocol.MachineStatus {
+		if free.Load() {
+			return idle()
+		}
+		return busy()
+	})
+	repo, _ := newShipRepo(t)
+	res := cliJSON[struct{ SessionID, TaskID, Status string }](t, d.Addr(), "run", "--on", "auto", "--no-wait", "--cwd", repo, "--provider", "demo", "Say hello")
+	if res.Status != "queued" || res.SessionID != "" || res.TaskID == "" {
+		t.Fatalf("run --no-wait without a free host = %+v", res)
+	}
+	if task := cliJSON[protocol.TaskRecord](t, d.Addr(), "tasks", "show", res.TaskID); task.Status != protocol.TaskQueued || task.Prompt != "Say hello" {
+		t.Fatalf("task of the queued run = %+v", task)
+	}
+	free.Store(true)
+	waitUntil(t, "the queued run to start by itself", func() bool {
+		task, err := d.cl.GetTask(d.ctx, res.TaskID)
+		return err == nil && task.SessionID != ""
+	})
+}
+
+// The daemon keeps an environment in memory only, so work that has one would be lost with the daemon: the command stays with it although it was told not to wait, and says why.
+func TestCLINoWaitStaysWithAnEnvironment(t *testing.T) {
+	var free atomic.Bool
+	busy, idle := machineAt(95), machineAt(5)
+	d := startLoadedCLIDaemon(t, func() protocol.MachineStatus {
+		if free.Load() {
+			return idle()
+		}
+		return busy()
+	})
+	repo, _ := newShipRepo(t)
+	said, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr := os.Stderr
+	os.Stderr = said
+	defer func() { os.Stderr = stderr; _ = said.Close() }()
+	read := func() string { b, _ := os.ReadFile(said.Name()); return string(b) }
+	go func() {
+		defer free.Store(true)
+		for end := time.Now().Add(20 * time.Second); !strings.Contains(read(), "--env") && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		}
+	}()
+	res := cliJSON[struct{ SessionID, TaskID, Status string }](t, d.Addr(), "run", "--on", "auto", "--no-wait", "--env", "GREETING=hello", "--cwd", repo, "--provider", "demo", "Say hello")
+	if !free.Load() || res.SessionID == "" || res.TaskID != "" {
+		t.Errorf("run --no-wait --env without a free host = %+v", res)
+	}
+	if out := read(); strings.Count(out, "The daemon never writes --env to disk") != 1 {
+		t.Errorf("the command said %q", out)
 	}
 }
 

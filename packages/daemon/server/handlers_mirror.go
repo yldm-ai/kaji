@@ -515,8 +515,8 @@ func (d *Daemon) handleLinkEvent(hostID string, sm protocol.SessionMessage) {
 	if sm.Type == protocol.MsgPlacementUpdate {
 		var up protocol.PlacementUpdate
 		if json.Unmarshal(sm.Data, &up) == nil {
-			if say, ok := d.conn.placeNews.Load(up.IdempotencyKey); ok {
-				say.(func(string, ...any))("%s", up.Message)
+			if news, ok := d.conn.placeNews.Load(up.IdempotencyKey); ok {
+				news.(*placementNews).pass(protocol.PlacementUpdate{Message: up.Message, Starting: up.Starting})
 			}
 		}
 		return

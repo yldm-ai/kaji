@@ -209,7 +209,7 @@ func (d *Daemon) knownHosts() (ids []string) {
 
 func (d *Daemon) askToPlace(ctx context.Context, c *wsClient, h protocol.ConnectedHost, ask protocol.PlacementPlaceRequest, job *placeJob) (resp protocol.CreateWorkspaceResponse, err error) {
 	key := ask.Workspace.IdempotencyKey
-	d.conn.placeNews.Store(key, job.say)
+	d.conn.placeNews.Store(key, job.news)
 	defer d.conn.placeNews.Delete(key)
 	var res protocol.PlacementPlaceResponse
 	actx, cancel := context.WithTimeout(ctx, askTimeout)
@@ -331,7 +331,7 @@ func (d *Daemon) placeForKeyed(ctx context.Context, c *wsClient, ask protocol.Pl
 		} else if tier != nil {
 			d.tiers.RecordObserved(tier)
 		}
-		job := &placeJob{want: ask.Want, movable: true, tier: tier, askedBy: append(slices.Clone(ask.Hosts), ask.ServerID, d.cfgMgr.ServerID()), pushed: func() bool { return ask.Pushed }, key: receiptKey, say: d.placementNews(d.tellPlacement(c, true, req.IdempotencyKey))}
+		job := &placeJob{want: ask.Want, movable: true, tier: tier, askedBy: append(slices.Clone(ask.Hosts), ask.ServerID, d.cfgMgr.ServerID()), pushed: func() bool { return ask.Pushed }, key: receiptKey, news: d.placementNews(d.tellPlacement(c, true, req.IdempotencyKey))}
 		if s := req.InitialSession; s != nil {
 			job.task = s.Labels[protocol.LabelTaskID]
 		}

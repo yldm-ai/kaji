@@ -14,6 +14,7 @@ Two decisions met there. [Dispatched work outlives its daemon](2026-12-26-dispat
 - **The queue is stored** in the table `placement_queue` until the work has started or failed. The next daemon takes it up under the same key, so the [receipts](2026-12-26-dispatched-work-outlives-its-daemon.md) still keep it from starting twice. What fails because the daemon stops is not recorded as a failure.
 - **The daemon that was asked has the queue**, also when [the control computer](../architecture/2026-12-27-one-control-computer.md) chooses the host. The control computer only answers `placement.place.request`, which the asking daemon repeats after a lost link or a restart of either, and its news about the wait goes over the link to whoever waits there. After its own start a daemon waits up to two minutes for the link to the control computer before it goes on, because it would start the work itself without one.
 - **`kaji run --on auto` sends the whole run**, session and prompt, with the request for the workspace. It is therefore a `queued` task before a host is looked for.
+- **`kaji run --on auto --no-wait` leaves work that has to wait.** `placement.update` carries the task of work that the daemon owns, and `starting` once a host is found. The command returns with the status `queued` and the task at the first news of a wait: a clone, a cloud node or hosts without room. Work that finds a host at once is still answered with its session, which scripts read, because that takes no longer than any other run in a new worktree. Work with an environment comes without a task there, because the next daemon could not go on with it, so the command stays and says why.
 - **The wait for room begins again when a cloud node comes up** during it. The limit for a busy host is 5 minutes and a node takes longer than that to come up, so a node that was still busy with its own setup made the work fail as soon as it no longer counted as on its way.
 - **An environment travels with the work, but not to the disk.** `SessionConfig.Env` is kept in memory only. Work that has one survives its client and not its daemon, and is then recorded as failed. It no longer ties the work to this host, as `kaji run --env` never did.
 
@@ -22,6 +23,8 @@ Two decisions met there. [Dispatched work outlives its daemon](2026-12-26-dispat
 - **Keep the request as the queue and record the task only**: the smallest change. The task would be visible, and would still fail whenever a caller with a time limit leaves.
 - **Keep the queue in memory**: no table. Releases replace the daemon several times a day, and work without a client would vanish with it, which is the same bug again.
 - **Tie the work to its client unless `--no-wait` is given**: Ctrl+C would still withdraw it. A caller that runs into its time limit cannot be told from one that changed its mind, and losing work is worse than starting it.
+- **Let `--no-wait` always answer with the task**: one answer for every case. Every script that reads `sessionId` from it would break, also where a host is free.
+- **Let `--no-wait` give up after a few seconds**: it needs nothing from the daemon, and whether a script gets a session or a task would depend on how loaded the computer is.
 
 ## Consequences
 
@@ -33,4 +36,4 @@ Two decisions met there. [Dispatched work outlives its daemon](2026-12-26-dispat
 
 ## Verification
 
-`TestQueuedWorkStartsOnANewNodeWithoutItsClient` in `packages/daemon/server` rebuilds the case of that day with a pool that makes a node. `TestQueuedWorkSurvivesARestartWithoutItsClient` replaces the daemon after the client left, and `TestCLIQueuedRunIsATask` in `apps/cli` reads the task of a waiting `kaji run`.
+`TestQueuedWorkStartsOnANewNodeWithoutItsClient` in `packages/daemon/server` rebuilds the case of that day with a pool that makes a node. `TestQueuedWorkSurvivesARestartWithoutItsClient` replaces the daemon after the client left, `TestCLIQueuedRunIsATask` in `apps/cli` reads the task of a waiting `kaji run`, and `TestCLINoWaitLeavesAQueuedRun` finds the work that `--no-wait` left. `TestCLINoWaitStaysWithAnEnvironment` sees the command wait with `--env`.
