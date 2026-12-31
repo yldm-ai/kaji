@@ -329,7 +329,8 @@ func TestAttachJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(runCLICapture(t, d.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "hello")), &run); err != nil || run.SessionID == "" {
 		t.Fatalf("run: %+v %v", run, err)
 	}
-	// attach follows until the connection ends.
+	// attach follows until the daemon is gone and none comes after it.
+	noNextDaemon(t)
 	time.AfterFunc(2*time.Second, func() { d.Close() })
 	out, _ := runCLI(t, "--host", d.Addr(), "--json", "attach", run.SessionID)
 	lines := strings.Split(strings.TrimSpace(out), "\n")

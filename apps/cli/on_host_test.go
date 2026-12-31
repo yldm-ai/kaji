@@ -206,6 +206,7 @@ func TestCLIOnConnectedHostFromSession(t *testing.T) {
 }
 
 func TestCLIFollowsSessionOnConnectedHost(t *testing.T) {
+	noNextDaemon(t)
 	d, remote := startCLIDaemon(t), startCLIDaemon(t)
 	linkHost(t, d, remote, buildServer)
 	session := cliJSON[sessioncmd.RunResult](t, remote.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "say hello").SessionID

@@ -963,6 +963,19 @@ func (t *timelineWriter) writeHistory(rows []protocol.TimelineRow) {
 	}
 }
 
+// catchUp writes what rows have that was not written yet. The command had no connection for a while and heard of nothing in that time.
+func (t *timelineWriter) catchUp(rows []protocol.TimelineRow) {
+	for i := range rows {
+		row := &rows[i]
+		delta := ""
+		// The session may still be writing the last text, so it is left open for what follows.
+		if isText := row.Item.Type == protocol.TimelineAssistantMessage || row.Item.Type == protocol.TimelineReasoning; isText && t.getStored(row.Sequence) < len(row.Item.Text) {
+			delta = row.Item.Text[t.getStored(row.Sequence):]
+		}
+		t.handleRow(row, delta)
+	}
+}
+
 func (t *timelineWriter) handle(ev protocol.SessionStreamEvent) {
 	switch ev.Type {
 	case protocol.StreamTimeline:
@@ -1024,6 +1037,7 @@ func (t *timelineWriter) handleRow(row *protocol.TimelineRow, delta string) {
 			t.markStreamed(row.Sequence)
 			t.openStreamed = true
 		}
+		t.setStored(row.Sequence, len(item.Text))
 		if t.jsonLines {
 			t.emitItemJSONText(item, delta)
 			return
@@ -1054,6 +1068,7 @@ func (t *timelineWriter) handleRow(row *protocol.TimelineRow, delta string) {
 		t.setPrinted(row.Sequence, dig, 8)
 		if isText {
 			t.markStreamed(row.Sequence)
+			t.setStored(row.Sequence, len(item.Text))
 		}
 		if rendered != nil {
 			t.emitRendered(item, rendered)
@@ -1070,6 +1085,7 @@ func (t *timelineWriter) handleRow(row *protocol.TimelineRow, delta string) {
 	t.setPrinted(row.Sequence, dig, 8)
 	if isText {
 		t.markStreamed(row.Sequence)
+		t.setStored(row.Sequence, len(item.Text))
 	}
 	t.emitRendered(item, rendered)
 }
