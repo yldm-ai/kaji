@@ -37,6 +37,8 @@ type Engine struct {
 	// unreadRuns is for tellUnreadRuns.
 	unreadRuns sync.Once
 
+	// saveMu orders the changes of the saved workflows, each with the trigger that follows from it. It is taken before mu.
+	saveMu          sync.Mutex
 	mu              sync.Mutex
 	active          map[string]context.CancelFunc
 	gates           map[string]*pendingGate
@@ -278,6 +280,8 @@ func (e *Engine) ReloadCronTriggers() {
 	if e.store == nil || e.cron == nil {
 		return
 	}
+	e.saveMu.Lock()
+	defer e.saveMu.Unlock()
 	e.mu.Lock()
 	for wfID, entryID := range e.cronJobs {
 		e.cron.Remove(entryID)
@@ -323,6 +327,7 @@ func (e *Engine) ReloadCronTriggers() {
 	e.mu.Unlock()
 }
 
+// syncWorkflowTriggers replaces what starts wf. The caller holds saveMu since before it saved wf.
 func (e *Engine) syncWorkflowTriggers(wf protocol.WorkflowSpec) {
 	e.mu.Lock()
 	if e.cron != nil {
@@ -479,6 +484,8 @@ func (e *Engine) Save(wf protocol.WorkflowSpec) (protocol.WorkflowSpec, error) {
 	if !isWebhook && strings.HasPrefix(strings.ToLower(trig), protocol.WorkflowWebhookTriggerPrefix) {
 		return protocol.WorkflowSpec{}, fmt.Errorf("invalid webhook trigger %q (expected webhook:<%s>[:<event>,...])", trig, strings.Join(protocol.WebhookPresets, "|"))
 	}
+	e.saveMu.Lock()
+	defer e.saveMu.Unlock()
 	saved, err := e.store.SaveWorkflow(wf)
 	if err != nil {
 		return saved, err
@@ -495,6 +502,8 @@ func (e *Engine) Save(wf protocol.WorkflowSpec) (protocol.WorkflowSpec, error) {
 
 // Pause keeps the trigger of a workflow from starting it until it is saved without Paused.
 func (e *Engine) Pause(id string) error {
+	e.saveMu.Lock()
+	defer e.saveMu.Unlock()
 	wf, ok, err := e.store.GetWorkflow(id)
 	if err != nil || !ok || wf.Paused {
 		return err
@@ -510,6 +519,8 @@ func (e *Engine) Pause(id string) error {
 
 // Delete deletes a workflow with its history. A run that goes on may finish; one that was queued never starts, which clients learn as its cancellation.
 func (e *Engine) Delete(id string) error {
+	e.saveMu.Lock()
+	defer e.saveMu.Unlock()
 	// Under the lock that startNextQueued claims under, so no run both starts and counts as canceled.
 	e.mu.Lock()
 	runs, err := e.store.ListUnfinishedWorkflowRuns(id)
