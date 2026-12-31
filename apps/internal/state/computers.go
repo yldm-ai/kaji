@@ -61,12 +61,12 @@ func (s *AppState) LinkedBy(n Node) string {
 // Computers is every computer the app can show, each once: the saved ones, then by name the others of the fleet, which it opens through the one it entered by (tracked).
 func (s *AppState) Computers() []HostEntry {
 	saved, hubs := s.Hosts.Get(), s.linkedHosts()
-	active, self, remotes := s.ActiveHostID.Get(), s.ServerInfo.Get().ServerID, s.RemoteSessions.Get()
+	active, self, remotes := s.ActiveHostID.Get(), s.activeServer(), s.RemoteSessions.Get()
 	out := append(slices.Clone(saved), s.unsavedHosts()...)
 	// The same computer has another ID in the list of each daemon, and only its serverId everywhere.
 	seen := make(map[string]bool, 2*len(out)+len(hubs))
 	for _, h := range out {
-		seen[h.ID], seen[h.ServerID], seen[remotes[h.ID].ServerID] = true, true, true
+		seen[h.ID], seen[h.server()], seen[remotes[h.ID].ServerID] = true, true, true
 		if h.ID == active {
 			seen[self] = true
 		}

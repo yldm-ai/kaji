@@ -299,7 +299,7 @@ func (s *AppState) initRemoteSessions(cx *core.Scope) {
 	s.remoteSessions.alerts = map[string]*remoteAlertsPoll{}
 	cx.Effect(func() {
 		hubs := s.fleetHosts()
-		self := s.ServerInfo.Get().ServerID
+		self := s.activeServer()
 		cx.Untrack(func() {
 			next, due := syncHubHosts(s.RemoteSessions.Get(), hubs, self, cx.Now())
 			s.RemoteSessions.Set(next)
@@ -318,7 +318,7 @@ func (s *AppState) initRemoteSessions(cx *core.Scope) {
 			for i := range hubs {
 				linked[hubs[i].ID] = hubs[i].Status == "online"
 			}
-			for _, h := range visibleRemoteHosts(remotes, s.ServerInfo.GetUntracked().ServerID) {
+			for _, h := range visibleRemoteHosts(remotes, core.Untracked(cx, s.activeServer)) {
 				last := h.Fetched
 				if t := s.remoteSessions.tried[h.ID]; t.After(last) {
 					last = t
@@ -329,7 +329,7 @@ func (s *AppState) initRemoteSessions(cx *core.Scope) {
 			}
 		}
 		if len(remotes) > 0 {
-			s.pollDueRemoteAlerts(visibleRemoteHosts(remotes, s.ServerInfo.GetUntracked().ServerID), now)
+			s.pollDueRemoteAlerts(visibleRemoteHosts(remotes, core.Untracked(cx, s.activeServer)), now)
 			s.markStaleRemoteHosts(now)
 		}
 		cx.AfterFunc(remoteSessionsTick, tick)
@@ -550,11 +550,7 @@ func (s *AppState) RemoteHosts() []RemoteHost {
 	if s.RemoteSessions == nil {
 		return nil
 	}
-	self := ""
-	if s.ServerInfo != nil {
-		self = s.ServerInfo.Get().ServerID
-	}
-	return visibleRemoteHosts(s.RemoteSessions.Get(), self)
+	return visibleRemoteHosts(s.RemoteSessions.Get(), s.activeServer())
 }
 
 // RemoteHostName returns the display name of visible remote host id, falling back to id (tracked).

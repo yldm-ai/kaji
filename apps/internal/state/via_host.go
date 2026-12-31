@@ -95,9 +95,10 @@ func (s *AppState) carryFleet(id string, left RemoteHost) []linkedHost {
 	}
 	known := core.Untracked(s.Scope, s.fleetHosts)
 	saved, _ := s.savedHost(id)
-	server := cmp.Or(s.RemoteSessions.GetUntracked()[id].ServerID, saved.ServerID, id)
+	server := cmp.Or(s.RemoteSessions.GetUntracked()[id].ServerID, saved.server(), id)
 	is := func(h linkedHost) bool { return h.ID == id || h.ServerID != "" && h.ServerID == server }
-	if !slices.ContainsFunc(known, is) {
+	// After a start the app knows the others only from its copy, which leaves out those without workspaces, but it still has the entries of the computer it is paired with.
+	if !slices.ContainsFunc(known, is) && !s.isFleetEntry(server) {
 		return nil
 	}
 	out := make([]linkedHost, 0, len(known)+1)

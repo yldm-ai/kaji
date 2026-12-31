@@ -247,7 +247,7 @@ func (k *PhoneCopyState) showList(l copiedList) {
 			if hosts == nil {
 				hosts = map[string]RemoteHost{}
 			}
-			hosts[l.Host] = RemoteHost{ID: saved.ID, Name: cmp.Or(ReadableHostName(saved.Name, saved.URL), saved.ID), Color: saved.Color, ServerID: saved.ServerID, Status: RemoteOffline, Workspaces: l.Workspaces, Sessions: l.Sessions, Lost: l.At}
+			hosts[l.Host] = RemoteHost{ID: saved.ID, Name: cmp.Or(ReadableHostName(saved.Name, saved.URL), saved.ID), Color: saved.Color, ServerID: saved.server(), Status: RemoteOffline, Workspaces: l.Workspaces, Sessions: l.Sessions, Lost: l.At}
 			s.RemoteSessions.Set(hosts)
 		case len(s.Workspaces.GetUntracked()) > 0 || len(s.Sessions.GetUntracked()) > 0:
 			return
@@ -297,7 +297,7 @@ func (k *PhoneCopyState) unshowLinked() {
 // keepLinked are the lists of the computers that the active one is linked to, also of those that are away.
 func (k *PhoneCopyState) keepLinked(now time.Time) (out []copiedLinked) {
 	for id, h := range k.app.RemoteSessions.GetUntracked() {
-		if !h.Hub || h.Through != "" || len(h.Workspaces) == 0 {
+		if !h.Hub || len(h.Workspaces) == 0 {
 			continue
 		}
 		at := now
@@ -313,6 +313,28 @@ func (k *PhoneCopyState) keepLinked(now time.Time) (out []copiedLinked) {
 	}
 	slices.SortFunc(out, func(a, b copiedLinked) int { return strings.Compare(a.ID, b.ID) })
 	return out
+}
+
+// keepBehind notes the lists of the fleet for the saved computer that leads to it while the active one is not saved: the app went through that one, or went on to another when it did not answer. It returns the ID of the saved one, "" when there is nothing to note.
+func (k *PhoneCopyState) keepBehind(now time.Time) string {
+	s := k.app
+	active, own := s.ActiveHostID.GetUntracked(), s.ServerInfo.GetUntracked().ServerID
+	lead, ok := s.savedHost(cmp.Or(s.entries.paired, s.activeVia()))
+	if _, saved := s.savedHost(active); !ok || saved || own == "" || s.HubHosts.GetUntracked() == nil {
+		return ""
+	}
+	list := slices.DeleteFunc(k.keepLinked(now), func(l copiedLinked) bool { return l.ServerID == lead.server() || l.ServerID == own })
+	if ws := s.Workspaces.GetUntracked(); len(ws) > 0 {
+		at := s.LostAt.GetUntracked()
+		if at.IsZero() {
+			at = now
+		}
+		l := copiedLinked{ID: active, Name: s.dialed.GetUntracked().Name, ServerID: own, At: at}
+		l.Workspaces, l.Sessions = keepLists(ws, s.Sessions.GetUntracked())
+		list = append(list, l)
+	}
+	k.links[lead.ID] = list
+	return lead.ID
 }
 
 // land records that the lists on screen of host are its own.
@@ -470,6 +492,8 @@ type copiedWrite struct {
 	list  copiedList
 	chats []copiedChat
 	epoch int
+	// linked says that only the computers that this one leads to are written.
+	linked bool
 }
 
 // write keeps what the computers sent that answer, and once more what those sent last whose connection dropped since the last write.
@@ -518,6 +542,7 @@ func (k *PhoneCopyState) write() {
 		w.list.Linked, w.epoch = k.links[host], k.epoch(host)
 		out = append(out, w)
 	}
+	lead := k.keepBehind(now)
 	if lost := s.LostAt.GetUntracked(); s.ConnStatus.GetUntracked() == "connected" || !lost.IsZero() {
 		add(s.ActiveHostID.GetUntracked(), lost, s.Projects.GetUntracked(), s.Workspaces.GetUntracked(), s.Sessions.GetUntracked(), true)
 	}
@@ -525,6 +550,9 @@ func (k *PhoneCopyState) write() {
 		if !h.Hub && (h.Status == RemoteOnline || !h.Lost.IsZero()) {
 			add(id, h.Lost, nil, h.Workspaces, h.Sessions, false)
 		}
+	}
+	if lead != "" && !slices.ContainsFunc(out, func(w copiedWrite) bool { return w.list.Host == lead }) {
+		out = append(out, copiedWrite{list: copiedList{Version: copiedVersion, Host: lead, At: now, Linked: k.links[lead]}, epoch: k.epoch(lead), linked: true})
 	}
 	if len(out) == 0 {
 		return
@@ -622,6 +650,15 @@ func (k *PhoneCopyState) store(w copiedWrite) {
 	}
 	dir := k.hostDir(host)
 	if os.MkdirAll(dir, 0o700) != nil {
+		return
+	}
+	if w.linked {
+		var old copiedList
+		if data, err := os.ReadFile(filepath.Join(dir, "list.json")); err == nil && unmarshalJSON(data, &old) == nil && old.Version == copiedVersion && old.Host == host {
+			old.Linked = w.list.Linked
+			w.list = old
+		}
+		k.put(filepath.Join(dir, "list.json"), w.list)
 		return
 	}
 	if len(w.list.Projects) == 0 {
