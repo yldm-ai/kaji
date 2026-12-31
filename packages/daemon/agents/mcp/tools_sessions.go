@@ -439,6 +439,9 @@ func (s *Server) registerSessionTools(c *catalog) {
 		if !s.remote.isLocal(in.ServerID) {
 			serverID, _ := s.remote.host(in.ServerID)
 			ref := protocol.SessionRef(serverID, in.SessionID)
+			if err := c.checkRemoteSessionMode(ctx, s.remote.get(), in.ServerID, in.SessionID); err != nil {
+				return nil, nil, err
+			}
 			var res *sdkmcp.CallToolResult
 			err := am.SpeakElsewhere(ctx, c.caller, ref, in.Text, func(ctx context.Context, sentFor string) (err error) {
 				res, _, err = s.remote.forward(ctx, in.ServerID, protocol.MsgSendSessionMsgReq, protocol.SendSessionMessageRequest{SessionID: in.SessionID, Text: in.Text, SentFor: sentFor})
