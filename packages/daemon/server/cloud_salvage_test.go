@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -272,5 +273,68 @@ func TestCloudSalvagePreservesReclaimedSnapshots(t *testing.T) {
 	}
 	if after.State == before.State {
 		t.Errorf("salvage state did not change after adding reclaimed snapshot")
+	}
+}
+
+// TestCloudSalvageOfASharedFolder: a session that ran in /tmp leaves a node whose /tmp has folders of the system, such as snap-private-tmp, which the daemon may not read. They are no work and must not keep the node, but the files of the daemon's user there are.
+func TestCloudSalvageOfASharedFolder(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every folder")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	own := ownedByOther
+	ownedByOther = func(info fs.FileInfo) bool { return strings.HasPrefix(info.Name(), "system-") }
+	t.Cleanup(func() { ownedByOther = own })
+	_, there, _ := newPlacedHosts(t, ctx, 4)
+	gitT(t, there.repo, "pull", "--quiet", "origin", "main")
+	shared := filepath.Join(filepath.Dir(there.repo), "shared")
+	locked := filepath.Join(shared, "system-private")
+	if err := os.MkdirAll(locked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	if err := errors.Join(os.WriteFile(filepath.Join(shared, "system-lock"), nil, 0o600), os.Chmod(locked, 0), os.Chmod(shared, 0o777|fs.ModeSticky)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := there.cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: shared}); err != nil {
+		t.Fatal(err)
+	}
+	if places, err := there.unsavedPlaces(ctx); err != nil || len(places) != 0 {
+		t.Fatalf("what others keep in a shared folder counts as work: %+v, %v", places, err)
+	}
+
+	// The file after the others in the order of names shows that skipping them does not end the walk.
+	for _, name := range []string{"notes.txt", "zz-last.txt"} {
+		if err := os.WriteFile(filepath.Join(shared, name), []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var packed protocol.CloudSalvage
+	if err := there.cl.Call(ctx, protocol.MsgCloudSalvageReq, nil, &packed); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(packed.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := salvagedFiles(t, raw)
+	for _, name := range []string{"notes.txt", "zz-last.txt"} {
+		if files["shared/0/"+name] != name {
+			t.Errorf("the copy lacks %s", name)
+		}
+	}
+	for name := range files {
+		if strings.Contains(name, "system-") {
+			t.Errorf("the copy has %s of another user", name)
+		}
+	}
+
+	// In a folder of the user's own, what cannot be read may be work, so it still keeps the node.
+	if err := os.Chmod(shared, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := there.cl.Call(ctx, protocol.MsgCloudSalvageReq, nil, nil); err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Errorf("packed although a folder cannot be read: %v", err)
 	}
 }

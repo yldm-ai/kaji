@@ -386,7 +386,8 @@ func (d *Daemon) unsavedPlaces(ctx context.Context) ([]unsavedPlace, error) {
 		}
 		seen[dir] = true
 		entries, err := os.ReadDir(dir)
-		if errors.Is(err, os.ErrNotExist) || err == nil && !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return !toolDirs[e.Name()] }) {
+		others := othersIn(dir)
+		if errors.Is(err, os.ErrNotExist) || err == nil && !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return !toolDirs[e.Name()] && !others(e) }) {
 			return
 		}
 		if gitDir, _ := resolveGitDirs(dir); gitDir == "" {
