@@ -5,6 +5,7 @@ package sheets
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/png"
 	"os"
@@ -296,6 +297,47 @@ func TestShareSheetSends(t *testing.T) {
 	app.Press("id:share-send")
 	app.WaitForGone("id:share-send", 5*time.Second)
 	app.WaitUntil(10*time.Second, func() bool { return len(st.Sessions.GetUntracked()) == 1 })
+}
+
+// TestShareSheetKeepsItsButtonsInSight shares a long text and files on small phones: what is shared scrolls, and Send and Discard stay where a thumb finds them.
+func TestShareSheetKeepsItsButtonsInSight(t *testing.T) {
+	for _, size := range []core.Size{{Width: 320, Height: 568}, {Width: 375, Height: 667}} {
+		t.Run(fmt.Sprintf("%.0fx%.0f", size.Width, size.Height), func(t *testing.T) {
+			app, st, cl := startPhone(t, size, 1)
+			ws, err := cl.CreateWorkspace(context.Background(), protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "intake"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			app.WaitUntil(5*time.Second, func() bool { return len(st.Workspaces.GetUntracked()) == 1 })
+			items := []core.SharedItem{{Text: strings.Repeat("The login page crashes after the update.\n", 12)}}
+			for i := range 3 {
+				path := filepath.Join(t.TempDir(), fmt.Sprintf("crash-%d.log", i))
+				if err := os.WriteFile(path, []byte("log"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				items = append(items, core.SharedItem{Path: path, Name: filepath.Base(path), MIME: "text/plain"})
+			}
+			app.Post(func() {
+				var sessions []protocol.SessionSnapshot
+				for i := range 6 {
+					sessions = append(sessions, protocol.SessionSnapshot{ID: fmt.Sprintf("s%d", i), WorkspaceID: ws.Workspace.ID, Provider: "demo", Title: fmt.Sprintf("Session %d", i)})
+				}
+				st.Sessions.Set(sessions)
+				st.Shares.Receive(items)
+			})
+			app.WaitFor("id:share-target-dialog >> text:crash-2.log", 5*time.Second)
+			for _, target := range []string{"existing", "new"} {
+				app.Press("id:share-target-" + target)
+				app.Settle()
+				app.Screenshot(fmt.Sprintf("share-sheet/%.0fx%.0f-%s", size.Width, size.Height, target))
+				for _, id := range []string{"share-send", "share-discard"} {
+					if f := app.Find("id:" + id).WindowFrame(); f.Origin.Y+f.Size.Height > size.Height {
+						t.Errorf("%s: %s ends at %.0f, below the screen of %.0f", target, id, f.Origin.Y+f.Size.Height, size.Height)
+					}
+				}
+			}
+		})
+	}
 }
 
 // TestStartSheetsFitNarrowPhone opens each sheet on the narrowest phone in large text, where every control keeps a finger's height and none leaves the screen.

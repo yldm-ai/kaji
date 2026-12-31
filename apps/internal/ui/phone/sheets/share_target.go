@@ -70,11 +70,10 @@ func ShareTargetSheet(cx *core.Scope, app *state.AppState, f formdata.ShareForm)
 		core.Show{When: func() bool { return !f.Switching() && !phone.Online(app) }, Then: func(cx *core.Scope) core.Node {
 			return sheetPart(phone.Label(func() string { return locales.ShareHostOffline(cx) }, phone.TypeBody, colors.Muted, 0))
 		}},
-		sheetEnd(
-			phone.Button{TestID: "share-send", Kind: phone.Primary, Text: func() string { return locales.ShareSend(cx) }, Disabled: func() bool { return !f.CanSend() }, OnPress: f.Send},
-			phone.DangerAction(cx, "share-discard", func() string { return locales.ShareDiscard(cx) }, nil, f.Discard),
-		),
-	}}
+	}, Foot: sheetEnd(
+		phone.Button{TestID: "share-send", Kind: phone.Primary, Text: func() string { return locales.ShareSend(cx) }, Disabled: func() bool { return !f.CanSend() }, OnPress: f.Send},
+		phone.DangerAction(cx, "share-discard", func() string { return locales.ShareDiscard(cx) }, nil, f.Discard),
+	)}
 }
 
 // shareSessions is shareSessionPicker on a phone. The session a share goes to is always among them, so that it never goes to one out of sight.
