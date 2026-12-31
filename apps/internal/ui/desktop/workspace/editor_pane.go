@@ -34,6 +34,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 
 	outline := workspace.NewDocumentOutline(cx, app)
 	find := newEditorFind(cx, app)
+	tabRoom := core.NewSignal(cx, core.Points(0))
 	canFind := func() bool {
 		return find.Available() || workspace.DocumentOpen(app) || workspace.MarkdownFindAvailable(app)
 	}
@@ -59,6 +60,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 				Children: []core.Node{
 					core.Scroll{
 						Horizontal: true,
+						OnLayout:   func(b core.Bounds) { tabRoom.Set(b.Size.Width) },
 						Style:      core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 						Children: []core.Node{
 							core.View{
@@ -73,6 +75,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 													active := func() bool { return isOpenFile(tabPath) }
 													closeTab := func() { app.Shell.RequestCloseFiles([]string{item().Path}) }
 													chip := core.View{
+														Ref:        shownTab(cx, tabRoom.Get, active),
 														OnAuxClick: middleCloses(closeTab),
 														Style: core.Style{
 															Direction:    core.Row,

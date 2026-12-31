@@ -39,7 +39,8 @@ func openFileTabFrom(res protocol.FileReadResponse) OpenFileTab {
 		Original: res.Content,
 		Revision: res.Revision,
 		Kind:     res.Kind,
-		Binary:   res.Binary,
+		// An empty file reads as a text. As a document it says that it is damaged, where an editor would write plain text under the name of a Word document.
+		Binary: res.Binary || res.Size == 0 && office.KindOf(res.Path) != "",
 	}
 }
 
@@ -217,6 +218,10 @@ func (s *AppState) loadTabData(cl *client.Client, cwd string, t OpenFileTab) {
 	}
 	if doc && t.Size > protocol.MaxFileDownloadBytes {
 		set(nil, locales.OfficeTooLarge(s.Scope, FormatBytes(protocol.MaxFileDownloadBytes)))
+		return
+	}
+	if doc && t.Size == 0 {
+		set(nil, locales.DocumentDamaged(s.Scope))
 		return
 	}
 	go func() {
@@ -467,7 +472,9 @@ func (s *AppState) workspaceSelected(cwd string) bool {
 
 // ReloadOpenFile replaces a tab's buffer with the file on disk, discarding local edits.
 func (s *AppState) ReloadOpenFile(path string) {
-	s.reloadOpenFile(path, false)
+	if s.askedClient() != nil {
+		s.reloadOpenFile(path, false)
+	}
 }
 
 // reloadOpenFile reads path from disk into its tab. With onlyIfClean (a live reload of an unedited tab), edits typed while the read was in flight are kept and the changed-on-disk banner is shown instead.
@@ -521,9 +528,12 @@ func (s *AppState) OverwriteOpenFile(path string) {
 
 // saveOpenFiles writes the given tabs with optimistic concurrency. A tab whose file changed on disk since it was loaded is not written; it gets the changed-on-disk banner instead, unless the banner is already showing, in which case saving is the user's explicit choice to overwrite the version on disk.
 func (s *AppState) saveOpenFiles(paths []string, summary bool) {
-	cl := s.Client()
 	ws := s.SelectedWorkspace()
-	if cl == nil || ws == nil || len(paths) == 0 {
+	if ws == nil || len(paths) == 0 {
+		return
+	}
+	cl := s.askedClient()
+	if cl == nil {
 		return
 	}
 	type job struct {

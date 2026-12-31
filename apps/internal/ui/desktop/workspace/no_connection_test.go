@@ -112,3 +112,30 @@ func TestPanesOpenWithoutAWord(t *testing.T) {
 		})
 	}
 }
+
+// TestASaveSaysThatNothingIsConnected presses what writes and reads the open file while its host is away. The edits stay.
+func TestASaveSaysThatNothingIsConnected(t *testing.T) {
+	r, s := startAway(t, func(cx *core.Scope, app *state.AppState) core.Node {
+		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{toolPane(cx, app, state.PaneEditor), ui.Toasts{Toaster: app.Toasts}}}
+	})
+	r.Post(func() {
+		s.OpenFiles.Set([]state.OpenFileTab{{Path: "a.txt", Content: "new", Original: "old", Revision: "1", DiskState: state.DiskChanged, DiskRevision: "2"}})
+		s.OpenFilePath.Set("a.txt")
+		s.OpenFileOriginal.Set("old")
+		s.OpenFileContent.Set("new")
+	})
+	why := "text:" + locales.DaemonNotConnected(s.Scope)
+	for _, press := range []string{"id:editor-save", "id:editor-conflict-reload", "id:editor-conflict-overwrite"} {
+		r.WaitFor(press, 3*time.Second)
+		before := len(r.Query(why))
+		r.Press(press)
+		r.Settle()
+		if len(r.Query(why)) <= before {
+			t.Errorf("%s does nothing and says nothing", press)
+		}
+		r.Advance(10 * time.Second)
+	}
+	if got := s.OpenFiles.GetUntracked()[0].Content; got != "new" {
+		t.Errorf("the edit is now %q", got)
+	}
+}
