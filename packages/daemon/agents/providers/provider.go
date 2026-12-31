@@ -364,6 +364,11 @@ func NewRegistryWithSessions(cfg protocol.DaemonConfig, home string, host Sessio
 			r.Register(r.newEveryAPIProfile(e, conf))
 		}
 	}
+	for _, m := range magpieProfiles {
+		if conf := cfg.Providers[m.id]; conf.Extends == "" {
+			r.Register(r.newMagpieProfile(m, conf, home))
+		}
+	}
 
 	for _, custom := range cfg.CustomACP {
 		if custom.ID == "" || custom.Command == "" {

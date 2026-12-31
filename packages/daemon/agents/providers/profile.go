@@ -34,6 +34,8 @@ type profileProvider struct {
 	launch LaunchOverride
 	// launchErr is why the launch cannot work here at all.
 	launchErr error
+	// builtinProfile keeps a bundled profile's source distinct from user profiles.
+	builtinProfile bool
 	// routed marks a built-in EveryAPI profile, which runs the adapter of the provider it extends.
 	routed          bool
 	everyAPIToolStr string
@@ -120,6 +122,9 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 		snap.Extends = p.conf.Extends
 		snap.Source = "custom"
 		snap.AccountDir = accountDir(p.kind, p.conf.Env)
+	}
+	if p.builtinProfile {
+		snap.Source = "builtin"
 	}
 	snap.Enabled = !p.conf.Disabled
 	launchResolved := false
