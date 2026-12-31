@@ -17,8 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// arenaLauncherDialog implements Orca's Parallel Multi-Agent Git Worktree Arena modal:
-// pick a base workspace, enter one prompt, configure 2-4 competing session lanes, and launch simultaneously.
+// arenaLauncherDialog launches competing worktrees from a common base and prompt.
 func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	selectedWSID := core.NewSignal(cx, "")
@@ -31,46 +30,86 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 	host := app.ActiveHostID.GetUntracked()
 	cx.Cleanup(func() { session++ })
 
-	// Sync default base workspace whenever the dialog opens.
+	activeWorkspaces := func() []protocol.Workspace {
+		var out []protocol.Workspace
+		for _, w := range app.Workspaces.Get() {
+			if !w.Archived && w.ArenaGroupID == "" {
+				out = append(out, w)
+			}
+		}
+		if len(out) == 0 {
+			for _, w := range app.Workspaces.Get() {
+				if !w.Archived {
+					out = append(out, w)
+				}
+			}
+		}
+		return out
+	}
+
+	validBase := func() bool {
+		id := selectedWSID.Get()
+		return id != "" && slices.ContainsFunc(activeWorkspaces(), func(w protocol.Workspace) bool { return w.ID == id })
+	}
+	// An empty draft means the user cleared the command. Only an unseen base inherits the project's last check.
+	drafts := make(map[string]string)
+	var checkBase string
+	// Keep every draft and pending reply scoped to the host that owns it.
 	cx.Effect(func() {
 		session++
 		if current := app.ActiveHostID.Get(); current != host {
 			host = current
+			clear(drafts)
+			checkBase = ""
 			slots.Set(initial)
 			selectedWSID.Set("")
 			prompt.Set("")
 			check.Set("")
 		}
 		if app.ArenaLauncherOpen.Get() {
-			cx.Untrack(func() {
-				if selectedWSID.GetUntracked() == "" {
-					if cur := app.SelectedWorkspaceID.GetUntracked(); cur != "" {
-						selectedWSID.Set(cur)
-					} else {
-						for _, w := range app.Workspaces.GetUntracked() {
-							if !w.Archived {
-								selectedWSID.Set(w.ID)
-								break
-							}
-						}
-					}
-				}
-				app.LoadArenaStandings()
-				if check.GetUntracked() == "" {
-					check.Set(app.LastArenaCheck(selectedWSID.GetUntracked()))
-				}
-				if req, ok := app.PendingArena(selectedWSID.GetUntracked()); ok && prompt.GetUntracked() == "" {
-					prompt.Set(req.Prompt)
-					check.Set(req.Check)
-					var restore []formdata.ArenaSlotDraft
-					for _, slot := range req.Slots {
-						slotSeq++
-						restore = append(restore, formdata.ArenaSlotDraft{ID: fmt.Sprintf("slot-%d", slotSeq), Label: slot.Label, Model: slot.Model, Provider: slot.Provider})
-					}
-					slots.Set(restore)
-				}
-			})
+			cx.Untrack(app.LoadArenaStandings)
 		}
+	})
+	cx.Effect(func() {
+		if !app.ArenaLauncherOpen.Get() {
+			return
+		}
+		id := selectedWSID.Get()
+		if id == "" {
+			bases := activeWorkspaces()
+			if len(bases) == 0 {
+				return
+			}
+			id = app.SelectedWorkspaceID.GetUntracked()
+			if !slices.ContainsFunc(bases, func(w protocol.Workspace) bool { return w.ID == id }) {
+				id = bases[0].ID
+			}
+			selectedWSID.Set(id)
+		}
+		if checkBase == id {
+			return
+		}
+		if checkBase != "" {
+			drafts[checkBase] = check.GetUntracked()
+		}
+		checkBase = id
+		if command, ok := drafts[id]; ok {
+			check.Set(command)
+			return
+		}
+		check.Set(app.LastArenaCheck(id))
+		cx.Untrack(func() {
+			if req, ok := app.PendingArena(id); ok && prompt.GetUntracked() == "" {
+				prompt.Set(req.Prompt)
+				check.Set(req.Check)
+				var restore []formdata.ArenaSlotDraft
+				for _, slot := range req.Slots {
+					slotSeq++
+					restore = append(restore, formdata.ArenaSlotDraft{ID: fmt.Sprintf("slot-%d", slotSeq), Label: slot.Label, Model: slot.Model, Provider: slot.Provider})
+				}
+				slots.Set(restore)
+			}
+		})
 	})
 
 	// The demo agent is opt-in. Opening a real project must never manufacture a provider.
@@ -231,10 +270,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 			return
 		}
 		wsID := selectedWSID.GetUntracked()
-		if wsID == "" {
-			wsID = app.SelectedWorkspaceID.GetUntracked()
-		}
-		if wsID == "" {
+		if !core.Untracked(cx, validBase) {
 			app.NotifyError(locales.ArenaWorkspaceRequired(cx))
 			return
 		}
@@ -250,6 +286,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 		if checks() {
 			checkCommand = strings.TrimSpace(check.GetUntracked())
 		}
+		sentCheck := check.GetUntracked()
 		generation := session
 		sentSlots := slices.Clone(slots.GetUntracked())
 		app.LaunchArena(protocol.ArenaLaunchRequest{
@@ -258,7 +295,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 			Slots:           reqSlots,
 			Check:           checkCommand,
 		}, func() bool {
-			if generation != session || !app.ArenaLauncherOpen.GetUntracked() || selectedWSID.GetUntracked() != wsID || strings.TrimSpace(prompt.GetUntracked()) != txt || !slices.Equal(slots.GetUntracked(), sentSlots) {
+			if generation != session || !app.ArenaLauncherOpen.GetUntracked() || selectedWSID.GetUntracked() != wsID || check.GetUntracked() != sentCheck || strings.TrimSpace(prompt.GetUntracked()) != txt || !slices.Equal(slots.GetUntracked(), sentSlots) {
 				return false
 			}
 			prompt.Set("")
@@ -267,26 +304,17 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 
-	activeWorkspaces := func() []protocol.Workspace {
-		var out []protocol.Workspace
-		for _, w := range app.Workspaces.Get() {
-			if !w.Archived && w.ArenaGroupID == "" {
-				out = append(out, w)
-			}
+	baseLabel := func(w protocol.Workspace) string {
+		name := app.WorkspaceChoice(w)
+		if w.Branch != "" && w.Branch != w.Title {
+			name += " · " + w.Branch
 		}
-		if len(out) == 0 {
-			for _, w := range app.Workspaces.Get() {
-				if !w.Archived {
-					out = append(out, w)
-				}
-			}
-		}
-		return out
+		return name
 	}
 
 	if s := sheetViews.Use(cx); s != nil {
 		return s.Arena(cx, app, formdata.ArenaForm{
-			Base: selectedWSID, Prompt: prompt, Check: check, Checks: checks, Slots: slots.Get, Workspaces: activeWorkspaces, Providers: availableProviders, Unavailable: unavailable,
+			Base: selectedWSID, Prompt: prompt, Check: check, Checks: checks, Slots: slots.Get, Workspaces: activeWorkspaces, Providers: availableProviders, Unavailable: func() bool { return unavailable() || !validBase() },
 			SetProvider: func(slotID string, p protocol.ProviderSnapshotEntry) {
 				setChoice(slotID, choice{p.Provider, agentModel(p)})
 			},
@@ -312,39 +340,54 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 						Style: core.Style{Gap: 6},
 						Children: []core.Node{
 							theme.Textf(func() string { return locales.ArenaBaseRepo(cx) }, 12, ui.Medium, colors.Text),
-							core.View{
-								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
-								Children: []core.Node{
-									core.Each(activeWorkspaces, func(w protocol.Workspace) string { return w.ID },
-										func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
-											w := item()
-											selected := func() bool { return selectedWSID.Get() == w.ID }
-											return motion.Button{
-												TestID:  "arena-base-" + w.ID,
-												Label:   w.Title,
-												OnPress: func(core.PressEvent) { selectedWSID.Set(w.ID) },
-												Style: core.Style{
-													Direction:    core.Row,
-													AlignItems:   core.AlignCenter,
-													Gap:          5,
-													Padding:      core.Symmetric(4, 10),
-													CornerRadius: 999,
-													BorderWidth:  1,
-												},
-												StyleFunc: func() core.Style {
-													if selected() {
-														return core.Style{Background: colors.Now().Selection, BorderColor: colors.Accent(), Color: colors.Text()}
-													}
-													return core.Style{BorderColor: colors.Line(), Color: colors.Muted()}
-												},
-												Children: []core.Node{
-													theme.Icon(lucide.FolderGit2, 12, theme.Inherited),
-													core.Text{Content: w.Title, MaxLines: 1, Style: core.Style{FontSize: 12}},
-												},
-											}
-										}),
-								},
-							},
+							core.Show{When: func() bool { return len(activeWorkspaces()) > 3 }, Then: func(cx *core.Scope) core.Node {
+								return motion.Select[string]{
+									TestID: "arena-base-picker", Searchable: true, Value: selectedWSID.Get, OnChange: selectedWSID.Set,
+									LabelFunc: func() string { return locales.ArenaBaseRepo(cx) },
+									OptionsFunc: func() []ui.Option[string] {
+										var options []ui.Option[string]
+										for _, w := range activeWorkspaces() {
+											options = append(options, ui.Option[string]{TestID: "arena-base-" + w.ID, Value: w.ID, Label: baseLabel(w)})
+										}
+										return options
+									},
+								}
+							}, Else: func(cx *core.Scope) core.Node {
+								return core.View{
+									Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
+									Children: []core.Node{
+										core.Each(activeWorkspaces, func(w protocol.Workspace) string { return w.ID },
+											func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
+												w := item()
+												selected := func() bool { return selectedWSID.Get() == w.ID }
+												return motion.Button{
+													TestID:    "arena-base-" + w.ID,
+													LabelFunc: func() string { return baseLabel(item()) },
+													OnPress:   func(core.PressEvent) { selectedWSID.Set(w.ID) },
+													Style: core.Style{
+														Direction:    core.Row,
+														AlignItems:   core.AlignCenter,
+														Gap:          5,
+														Padding:      core.Symmetric(4, 10),
+														MaxWidth:     core.Pct(100),
+														CornerRadius: 999,
+														BorderWidth:  1,
+													},
+													StyleFunc: func() core.Style {
+														if selected() {
+															return core.Style{Background: colors.Now().Selection, BorderColor: colors.Accent(), Color: colors.Text()}
+														}
+														return core.Style{BorderColor: colors.Line(), Color: colors.Muted()}
+													},
+													Children: []core.Node{
+														theme.Icon(lucide.FolderGit2, 12, theme.Inherited),
+														core.Text{ContentFunc: func() string { return baseLabel(item()) }, MaxLines: 1, Style: core.Style{FontSize: 12, FlexShrink: core.Shrink(1)}},
+													},
+												}
+											}),
+									},
+								}
+							}},
 						},
 					},
 
@@ -472,7 +515,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 							},
 							motion.Action{
 								TestID:   "arena-launch-submit",
-								Disabled: unavailable,
+								Disabled: func() bool { return unavailable() || !validBase() || strings.TrimSpace(prompt.Get()) == "" },
 								TextFunc: func() string { return locales.ArenaLaunchBtn(cx) },
 								Icon:     lucide.GitFork,
 								Variant:  ui.ButtonPrimary,

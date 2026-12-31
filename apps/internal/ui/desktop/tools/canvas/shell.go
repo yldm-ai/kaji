@@ -31,6 +31,11 @@ type graph struct {
 	Zoom   float32
 }
 
+// Panning and zooming change the view, not the placement of a card or a link.
+func sameLayout(a, b graph) bool {
+	return maps.Equal(a.Nodes, b.Nodes) && slices.Equal(a.Links, b.Links)
+}
+
 func (g graph) readable() graph {
 	if g.Zoom < .7 || g.Zoom > 1.6 {
 		g.Zoom = 1
@@ -106,17 +111,54 @@ func latestReply(ctx context.Context, cl *client.Client, id string) (string, err
 func board(cx *core.Scope, a *state.AppState, host string) core.Node {
 	c := ui.ColorsOf(cx)
 	persisted := core.NewPersisted(cx, "kaji.graph."+host, graph{Zoom: 1}, core.PersistOptions{})
-	g := core.NewSignalFunc(cx, persisted.GetUntracked().readable(), nil)
-	// Another window can show the same canvas, and each saves all of it.
-	cx.Effect(func() { g.Set(persisted.Get().readable()) })
-	save := func(next graph) {
-		g.Set(next)
-		if err := persisted.Set(next); err != nil {
-			a.NotifyError(err.Error())
-		}
-	}
+	initial := persisted.GetUntracked().readable()
+	g := core.NewSignalFunc(cx, initial, nil)
+	history := core.NewHistoryFunc(cx, initial, sameLayout, core.HistoryOptions{Limit: 32})
 	q := core.NewSignal(cx, "")
 	source := core.NewSignal(cx, "")
+	// An edit from another window replaces the whole layout. Undoing a local snapshot would overwrite that edit.
+	cx.Effect(func() {
+		next := persisted.Get().readable()
+		if !sameLayout(next, history.GetUntracked()) {
+			history.Set(next)
+			history.Clear()
+			source.Set("")
+		}
+		g.Set(next)
+	})
+	save := func(next graph) {
+		cx.Batch(func() {
+			if err := persisted.Set(next); err != nil {
+				g.Set(persisted.GetUntracked().readable())
+				a.NotifyError(err.Error())
+				return
+			}
+			history.Set(next)
+			g.Set(next)
+		})
+	}
+	step := func(move, reverse func() bool) func() {
+		return func() {
+			cx.Batch(func() {
+				if !move() {
+					return
+				}
+				next := history.GetUntracked()
+				view := g.GetUntracked()
+				next.Offset, next.Zoom = view.Offset, view.Zoom
+				if err := persisted.Set(next); err != nil {
+					reverse()
+					a.NotifyError(err.Error())
+					return
+				}
+				source.Set("")
+				g.Set(next)
+			})
+		}
+	}
+	undo, redo := step(history.Undo, history.Redo), step(history.Redo, history.Undo)
+	cx.OnKeyWith("mod+z", core.KeyOptions{When: core.KeyNotEditing}, undo)
+	cx.OnKeyWith("mod+shift+z", core.KeyOptions{When: core.KeyNotEditing}, redo)
 	sessions := core.NewMemoFunc(cx, func() map[string]protocol.SessionSnapshot {
 		out := map[string]protocol.SessionSnapshot{}
 		for _, s := range a.Sessions.Get() {
@@ -126,6 +168,11 @@ func board(cx *core.Scope, a *state.AppState, host string) core.Node {
 		}
 		return out
 	}, nil)
+	cx.Effect(func() {
+		if id := source.Get(); id != "" && sessions.Get()[id].ID == "" {
+			source.Set("")
+		}
+	})
 	links := core.NewMemoFunc(cx, func() []edge {
 		return g.Get().visibleLinks(sessions.Get())
 	}, slices.Equal[[]edge])
@@ -306,6 +353,10 @@ func board(cx *core.Scope, a *state.AppState, host string) core.Node {
 				return core.Style{Left: core.Pt(core.Points(p.X)), Top: core.Pt(core.Points(p.Y)), Width: core.Pt(core.Points(256 * m.Zoom)), Height: core.Pt(core.Points(150 * m.Zoom)), Background: c.Surface(), BorderColor: rim}
 			}, OnPan: func(e core.PanEvent) {
 				m := g.GetUntracked()
+				if e.Phase == core.GestureCancelled {
+					g.Set(persisted.GetUntracked().readable())
+					return
+				}
 				if e.Phase == core.GestureBegan {
 					start = m.Nodes[id]
 				}
@@ -343,9 +394,12 @@ func board(cx *core.Scope, a *state.AppState, host string) core.Node {
 		}),
 	}}
 	return focus.Split(cx, rail, core.View{Style: ui.FillRest, Children: []core.Node{
-		focus.Bar(core.Show{When: func() bool { return source.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-			return motion.Action{Icon: lucide.X, TextFunc: func() string { return locales.FocusTarget(cx) }, OnPress: func() { source.Set("") }}
-		}}, core.View{Style: ui.FillRest},
+		focus.Bar(
+			motion.IconButton{TestID: "canvas-undo", Icon: lucide.Undo2, LabelFunc: func() string { return locales.MarkupUndo(cx) }, Shortcut: "mod+z", Size: 26, Disabled: func() bool { return !history.CanUndo() }, OnPress: undo},
+			motion.IconButton{TestID: "canvas-redo", Icon: lucide.Redo2, LabelFunc: func() string { return locales.MarkupRedo(cx) }, Shortcut: "mod+shift+z", Size: 26, Disabled: func() bool { return !history.CanRedo() }, OnPress: redo},
+			core.Show{When: func() bool { return source.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+				return motion.Action{Icon: lucide.X, TextFunc: func() string { return locales.FocusTarget(cx) }, OnPress: func() { source.Set("") }}
+			}}, core.View{Style: ui.FillRest},
 			motion.IconButton{TestID: "zoom-out", Icon: lucide.Minus, LabelFunc: func() string { return locales.FocusZoomOut(cx) }, Size: 26, OnPress: func() { zoom(-.1) }},
 			theme.Textf(func() string { return strconv.Itoa(int(math.Round(float64(g.Get().Zoom)*100))) + "%" }, 13, ui.Medium, c.Muted),
 			motion.IconButton{TestID: "zoom-in", Icon: lucide.Plus, LabelFunc: func() string { return locales.FocusZoomIn(cx) }, Size: 26, OnPress: func() { zoom(.1) }},

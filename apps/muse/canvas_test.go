@@ -83,4 +83,17 @@ func checkHandoff(t *testing.T, a *focused.Team, one, two, expected string) {
 	a.WaitFor(pass, wait)
 	a.Press("id:canvas-remove-" + two)
 	a.WaitForGone(pass, wait)
+	a.Press("id:zoom-out")
+	a.Press("id:canvas-undo")
+	a.WaitFor(pass, wait)
+	a.WaitFor("text:90%", wait)
+	a.Press("id:canvas-redo")
+	a.WaitForGone(pass, wait)
+	a.Press("id:canvas-undo")
+	a.WaitFor(pass, wait)
+	a.Press("id:canvas-unlink-" + one + "-" + two)
+	a.WaitForGone(pass, wait)
+	if a.Enabled("id:canvas-redo") || !a.Exists("id:canvas-node-"+two) {
+		t.Fatal("a new edit kept the abandoned redo or removed the destination")
+	}
 }

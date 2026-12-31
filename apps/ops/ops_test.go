@@ -3,6 +3,11 @@
 package main
 
 import (
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/desktop/focus"
+	"github.com/yldm-ai/kaji/apps/internal/ui/desktop/tools/ops"
+	"github.com/yldm-ai/kaji/apps/internal/uitest/fakehost"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/focused"
 	"github.com/yldm-ai/kaji/apps/ops/internal/shell"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -51,6 +56,11 @@ func TestOpsAttention(t *testing.T) {
 	a.WaitFor("id:settings-node-local-runs >> text:/^[0-9]+ sessions?$/", wait)
 	a.Settle()
 	a.Screenshot("ops-attention")
+	a.Press("id:ops-filter-running")
+	a.WaitForGone(row, wait)
+	a.WaitFor("id:ops-no-matches", wait)
+	a.Press("id:ops-filter-needs-input")
+	a.WaitFor(row, wait)
 	a.Press(row)
 	a.WaitFor("id:focus-back", wait)
 	a.Press("id:focus-back")
@@ -94,4 +104,25 @@ func checkConfig(t *testing.T, a *focused.Team) {
 	a.WaitFor("id:deploy-target-staging", wait)
 	a.Press("id:focus-back")
 	a.WaitFor("id:ops-refresh", wait)
+}
+
+func TestOpsOpensFailedSession(t *testing.T) {
+	const wait = 5 * time.Second
+	a := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Always(protocol.MsgFetchWorkspacesReq, []protocol.Workspace{{ID: "main", ProjectID: "kaji", Title: "Main"}})
+	}, func(cx *core.Scope, app *state.AppState) core.Node {
+		return ops.Page(cx, app, focus.WorkspaceQuery(cx, app))
+	})
+	a.Post(func() {
+		a.State.Sessions.Set([]protocol.SessionSnapshot{
+			{ID: "build", WorkspaceID: "main", Title: "Build", Status: protocol.SessionStatusRunning},
+			{ID: "deploy", WorkspaceID: "main", Title: "Deploy", Status: protocol.SessionStatusError},
+		})
+	})
+	a.WaitFor("id:ops-task-build", wait)
+	a.Press("id:ops-filter-failed")
+	a.WaitForGone("id:ops-task-build", wait)
+	a.WaitFor("id:ops-task-deploy >> text:/Failed/", wait)
+	a.Press("id:ops-task-deploy")
+	a.WaitUntil(wait, func() bool { return a.State.SelectedSessionID.GetUntracked() == "deploy" })
 }
