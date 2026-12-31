@@ -51,7 +51,7 @@ func newSessionExportCmd() *cobra.Command {
 					if full {
 						write = protocol.ConversationMarkdownFull
 					}
-					fmt.Println(strings.TrimSpace(write(masked.Session, masked.Rows)))
+					cmdutil.PrintText(strings.TrimSpace(write(masked.Session, masked.Rows)) + "\n")
 				})
 				return nil
 			})

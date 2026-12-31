@@ -511,15 +511,15 @@ func printStructuredValue(v any) error {
 		if err != nil {
 			return err
 		}
-		fmt.Print(string(b))
-		return nil
+		_, err = os.Stdout.Write(b)
+		return err
 	}
 	b, err := jsonv2.Marshal(v, jsonv1.DefaultOptionsV1(), jsontext.WithIndent("  "))
 	if err != nil {
 		return err
 	}
-	fmt.Println(string(b))
-	return nil
+	_, err = fmt.Println(string(b))
+	return err
 }
 
 // --- ls ---
@@ -748,7 +748,7 @@ func printSessionList(sessions []protocol.SessionSnapshot, all bool) {
 	}
 	if cmdutil.FlagQuiet {
 		for i := range sessions {
-			fmt.Println(sessions[i].ID)
+			cmdutil.PrintText(sessions[i].ID + "\n")
 		}
 		return
 	}

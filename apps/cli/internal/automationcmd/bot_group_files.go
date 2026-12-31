@@ -85,7 +85,7 @@ func newBotGroupFileShowCmd() *cobra.Command {
 					return fmt.Errorf("%s is too large to show (%d bytes); it is in %s on the daemon's host", f.Name, f.SizeBytes, snap.Dir)
 				}
 				cmdutil.PrintOutput(f, func() {
-					fmt.Print(f.Content)
+					cmdutil.PrintText(f.Content)
 					if f.Content != "" && !strings.HasSuffix(f.Content, "\n") {
 						fmt.Println()
 					}
