@@ -41,7 +41,7 @@ func (m *Manager) keepAndroid(n *node) {
 	defer cancel()
 	target, err := nodeTarget(m.dir(rec.Node.ID), rec.Node.Address)
 	if err == nil {
-		err = m.install(ctx, target, androidLayer)
+		err = m.install(ctx, target, androidTimeout, nil, androidLayer)
 	}
 	if err == nil {
 		err = m.change(n, func(rec *store.CloudNodeRecord) { rec.Android = androidRevision() })

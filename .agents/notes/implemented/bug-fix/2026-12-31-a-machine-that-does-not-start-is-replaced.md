@@ -19,7 +19,7 @@ What was wrong with that machine is not known: the log of the control computer c
 - **One with an address that gives no answer over SSH is given up after 4 minutes** (`answerTimeout`). A single connection has 90 seconds (`lookTimeout`), then a new one is opened.
 - **One that stopped is given up at once**, if the provider says so.
 - **It is destroyed and one more is made in the next zone of the region** (`notStartedError`, `ZoneLeft`), as after a zone that turned out to be full. This happens once per node. A zone that the user chose is kept, and so is a node that was ready before, because it holds work.
-- **The acceptance of a canary then goes to the next account of the pool** that has credentials: Google Cloud first, then in the order of `cloud_pool.prefer`. Each stays within the budget. It goes on only when a machine cannot be had or does not start. What fails on one that runs, such as its agents, would fail elsewhere too.
+- **The acceptance of a canary then goes to the next account of the pool** that has credentials: Google Cloud first, then in the order of `cloud_pool.prefer`. Each stays within the budget. It goes on only when a machine cannot be had, does not start or [does not get its tools](2026-12-31-tools-that-hang-replace-the-machine.md). What else fails on one that runs, such as its agents, would fail elsewhere too.
 
 ## Alternatives considered
 

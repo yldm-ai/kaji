@@ -35,6 +35,8 @@ type testFleet struct {
 	// cloud is what the control computer says about its accounts, stuck those whose machines stay booting, and lateFailure those whose machines start and fail then.
 	cloud              protocol.CloudStatus
 	stuck, lateFailure []string
+	// noTools are accounts whose machines do not get their tools.
+	noTools []string
 }
 
 func (f *testFleet) Status(context.Context) (protocol.ControlStatus, error) {
@@ -58,6 +60,13 @@ func (f *testFleet) Cloud(context.Context) (protocol.CloudStatus, error) {
 		switch n := &f.nodes[i]; {
 		case slices.Contains(f.stuck, n.Spec.AccountRef()):
 			n.Phase, n.Detail = protocol.CloudNodeBooting, "Waiting for the machine to start"
+			continue
+		case slices.Contains(f.noTools, n.Spec.AccountRef()):
+			if n.InstallingTools {
+				n.Phase, n.Error = protocol.CloudNodeFailed, "it printed nothing for 5m0s"
+			} else {
+				n.Phase, n.InstallingTools = protocol.CloudNodeInstalling, true
+			}
 			continue
 		case slices.Contains(f.lateFailure, n.Spec.AccountRef()):
 			if n.Phase == protocol.CloudNodeInstalling {
@@ -445,6 +454,7 @@ func TestCanaryGoesToTheNextCloud(t *testing.T) {
 		"Google Cloud first": {testFleet{}, []string{"create " + node + " gcp", "destroy n1"}, true, "", 5 * time.Minute},
 		"then the next":      {testFleet{stuck: []string{"gcp"}}, []string{"create " + node + " gcp", "destroy n1", "create " + node + " aws", "destroy n1"}, true, "", 25 * time.Minute},
 		"none":               {testFleet{stuck: []string{"gcp", "aws"}}, []string{"create " + node + " gcp", "destroy n1", "create " + node + " aws", "destroy n1"}, false, "aws: the machine did not start within 20m0s: booting: Waiting for the machine to start", 45 * time.Minute},
+		"no tools":           {testFleet{noTools: []string{"gcp"}}, []string{"create " + node + " gcp", "destroy n1", "create " + node + " aws", "destroy n1"}, true, "", 5 * time.Minute},
 		"it started":         {testFleet{lateFailure: []string{"gcp"}}, []string{"create " + node + " gcp", "destroy n1"}, false, "gcp: the node is failed: no agent provider works", 5 * time.Minute},
 	} {
 		t.Run(name, func(t *testing.T) {

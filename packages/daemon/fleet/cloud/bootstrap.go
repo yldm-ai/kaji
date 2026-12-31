@@ -291,7 +291,7 @@ func (m *Manager) Prepare(ctx context.Context, host, repo string, say func(strin
 			return err
 		}
 		say("Installing the tools of the image " + layer)
-		if err := m.install(ctx, target, layer); err != nil {
+		if err := m.install(ctx, target, toolsTimeout, nil, layer); err != nil {
 			return fmt.Errorf("the tools of the image %s could not be installed: %w", layer, err)
 		}
 		return m.change(n, func(rec *store.CloudNodeRecord) { rec.AddedLayers = strings.TrimSpace(rec.AddedLayers + " " + layer) })

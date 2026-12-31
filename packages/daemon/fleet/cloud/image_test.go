@@ -155,7 +155,7 @@ func TestNodeWithoutAnImageGetsItsTools(t *testing.T) {
 		}
 		pass(time.Second)
 		onlyNode(t, m, protocol.CloudNodeReady)
-		if len(w.scripts) != 6 || !strings.Contains(w.scripts[2], ` install base go </dev/null`) || !strings.Contains(w.scripts[2], `sudo KAJI_SEED="$HOME"`) {
+		if len(w.scripts) != 6 || !strings.Contains(w.scripts[2], ` install base go </dev/null`) || !strings.Contains(w.scripts[2], `sudo flock /run/kaji-provision.lock env KAJI_SEED="$HOME" bash`) {
 			t.Fatalf("%d scripts: %.200q", len(w.scripts), w.scripts)
 		}
 		if got := w.tokens[tokenName(n.ID)]; got != testAddress+" -1" {

@@ -199,6 +199,10 @@ func cloudCases(t *testing.T) []cloudCase {
 					case strings.HasSuffix(action, "/aggregated/machineTypes"):
 						machine := obj{"machineTypes": []obj{{"name": "e2-standard-4", "guestCpus": 4, "memoryMb": 16384}}}
 						return 200, jsonOf(obj{"items": obj{"zones/us-central1-b": machine, "zones/us-central1-a": machine, "zones/us-central10-a": machine, "zones/europe-west1-b": machine}})
+					case action == "GET /compute/v1/projects/acme/regions/us-central1":
+						return 200, `{"quotas":[{"metric":"CPUS","limit":32,"usage":28},{"metric":"SSD_TOTAL_GB","limit":500,"usage":400}]}`
+					case action == "GET /compute/v1/projects/acme":
+						return 200, `{"quotas":[{"metric":"CPUS_ALL_REGIONS","limit":32,"usage":28}]}`
 					case strings.HasSuffix(action, "/skus"):
 						return 200, jsonOf(obj{"skus": []obj{
 							sku("E2 Instance Core running in Americas", "h", "OnDemand", 25_000_000), sku("E2 Instance Ram running in Americas", "GiBy.h", "OnDemand", 5_000_000),
@@ -635,6 +639,82 @@ func TestGCPTellsAFullZoneFromOtherFailures(t *testing.T) {
 		if err == nil || err.Error() != "refused" || errors.As(err, new(noCapacityError)) != full {
 			t.Errorf("%s: %T %v", code, err, err)
 		}
+	}
+}
+
+// TestGCPRefusesAtOnce: a full zone can be the answer to the request itself, and a used up quota is none.
+func TestGCPRefusesAtOnce(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		answer string
+		full   bool
+	}{
+		"full":   {503, `{"error":{"code":503,"message":"The zone 'projects/acme/zones/us-central1-a' does not have enough resources available to fulfill the request. Try a different zone, or try again later."}}`, true},
+		"reason": {503, `{"error":{"code":503,"message":"try later","errors":[{"reason":"ZONE_RESOURCE_POOL_EXHAUSTED_WITH_DETAILS","message":"try later"}]}}`, true},
+		"quota":  {403, `{"error":{"code":403,"message":"Quota 'SSD_TOTAL_GB' exceeded. Limit: 500.0 in region us-central1.","errors":[{"reason":"quotaExceeded","message":"Quota 'SSD_TOTAL_GB' exceeded."}]}}`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := &fakeCloud{t: t}
+			fake.handle = func(action string, r *http.Request, body string) (int, string) {
+				if r.URL.Host == "oauth2.googleapis.com" {
+					return 200, `{"access_token":"t","token_type":"Bearer","expires_in":3600}`
+				}
+				return tc.status, tc.answer
+			}
+			p, err := newGCP(map[string]string{"serviceAccount": gcpKey(t)}, &http.Client{Transport: fake})
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = p.Create(t.Context(), Request{NodeID: testNode, Spec: protocol.CloudNodeSpec{Region: "us-central1", Zone: "us-central1-a", InstanceType: "e2-standard-4", DiskGB: 100}})
+			if err == nil || errors.As(err, new(noCapacityError)) != tc.full {
+				t.Fatalf("%T %v", err, err)
+			}
+		})
+	}
+}
+
+// TestGCPQuotaIsReadBeforeTheRequest: what does not fit is refused with the numbers, and quotas that cannot be read refuse nothing.
+func TestGCPQuotaIsReadBeforeTheRequest(t *testing.T) {
+	quotas := func(metric string, limit, usage int) string {
+		return jsonOf(obj{"quotas": []obj{{"metric": metric, "limit": limit, "usage": usage}}})
+	}
+	for name, tc := range map[string]struct {
+		machine, region, project, want string
+	}{
+		"room":        {"e2-standard-4", quotas("CPUS", 32, 28), quotas("CPUS_ALL_REGIONS", 32, 28), ""},
+		"cores":       {"e2-standard-4", quotas("CPUS", 32, 30), "", "CPUS in us-central1 has 30 of 32 in use, and this machine needs 4"},
+		"own cores":   {"n2-standard-4", quotas("N2_CPUS", 8, 8), "", "N2_CPUS in us-central1 has 8 of 8 in use"},
+		"other cores": {"n2-standard-4", quotas("CPUS", 32, 32), "", ""},
+		"disks":       {"e2-standard-4", quotas("SSD_TOTAL_GB", 500, 450), "", "SSD_TOTAL_GB in us-central1 has 450 of 500 in use, and this machine needs 100"},
+		"project":     {"e2-standard-4", "", quotas("CPUS_ALL_REGIONS", 32, 32), "CPUS_ALL_REGIONS in all regions has 32 of 32 in use"},
+		"not told":    {"e2-standard-4", "", "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			answer := func(body string) (int, string) {
+				if body == "" {
+					return 403, `{"error":{"code":403,"message":"not allowed"}}`
+				}
+				return 200, body
+			}
+			fake := &fakeCloud{t: t}
+			fake.handle = func(action string, r *http.Request, body string) (int, string) {
+				switch action {
+				case "GET /compute/v1/projects/acme/regions/us-central1":
+					return answer(tc.region)
+				case "GET /compute/v1/projects/acme":
+					return answer(tc.project)
+				}
+				return 200, `{"access_token":"t","token_type":"Bearer","expires_in":3600}`
+			}
+			p, err := newGCP(map[string]string{"serviceAccount": gcpKey(t)}, &http.Client{Transport: fake})
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = p.(gcpCloud).quota(t.Context(), protocol.CloudNodeSpec{Region: "us-central1", InstanceType: tc.machine, DiskGB: 100}, 4)
+			if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("%v, want %q", err, tc.want)
+			}
+		})
 	}
 }
 

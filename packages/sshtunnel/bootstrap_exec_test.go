@@ -414,3 +414,22 @@ func TestRunSeparatesAFailedScriptFromAnUnreachableHost(t *testing.T) {
 		t.Fatalf("locked host: %v", err)
 	}
 }
+
+// TestRunLinesTellsEachLineWhenItIsThere: the script goes on only after its first line was heard.
+func TestRunLinesTellsEachLineWhenItIsThere(t *testing.T) {
+	setupFakeSSH(t)
+	heard := filepath.Join(t.TempDir(), "heard")
+	var lines []string
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	out, err := RunLines(ctx, Target{Host: "box"}, "echo one\nwhile [ ! -e '"+heard+"' ]; do sleep 0.05; done\necho two\nprintf three", func(line string) {
+		if lines = append(lines, line); line == "one" {
+			if err := os.WriteFile(heard, nil, 0o600); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	if err != nil || out != "one\ntwo\nthree" || strings.Join(lines, " ") != "one two" {
+		t.Fatalf("out %q, lines %q, %v", out, lines, err)
+	}
+}

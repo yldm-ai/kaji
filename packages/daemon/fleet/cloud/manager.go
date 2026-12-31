@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	jsonv2 "github.com/go-json-experiment/json"
@@ -51,8 +52,13 @@ const (
 	// lookTimeout ends one SSH connection to a machine that starts, so that one that hangs is not waited for until bootTimeout. It is longer than readyScript takes.
 	lookTimeout = 90 * time.Second
 	// bootGrace is what a machine gets at least when the daemon was off meanwhile.
-	bootGrace      = 2 * time.Minute
-	setupTimeout   = 20 * time.Minute
+	bootGrace    = 2 * time.Minute
+	setupTimeout = 20 * time.Minute
+	// toolsTimeout bounds the installation of an image's tools, which takes about 4 minutes, also across restarts of the daemon, and toolsGrace is what is left at least after one.
+	toolsTimeout = 12 * time.Minute
+	toolsGrace   = 5 * time.Minute
+	// toolsSilence is how long that may print nothing. It is longer than any single step of provision.sh may take.
+	toolsSilence   = 5 * time.Minute
 	tokenTimeout   = 5 * time.Minute
 	installTimeout = 10 * time.Minute
 	linkTimeout    = 3 * time.Minute
@@ -123,6 +129,8 @@ type Options struct {
 	Install func(ctx context.Context, t sshtunnel.Target, progress func(string)) error
 	// Run runs a shell script on a node.
 	Run func(ctx context.Context, t sshtunnel.Target, script string) (string, error)
+	// RunLines is Run that also gives line each line the script prints; without it nobody sees them before the end.
+	RunLines func(ctx context.Context, t sshtunnel.Target, script string, line func(string)) (string, error)
 	// Fetch copies a file of a node to w.
 	Fetch func(ctx context.Context, t sshtunnel.Target, path string, w io.Writer) error
 	// Tokens gives each node an EveryAPI token of its own; without it nodes get none.
@@ -1003,22 +1011,7 @@ func (m *Manager) bringUp(n *node) error {
 	}
 	if m.record(n).Node.Phase == protocol.CloudNodeBooting {
 		if err := m.boot(ctx, n, p); err != nil {
-			rec := m.record(n)
-			full := errors.As(err, new(noCapacityError))
-			// One that was stopped holds work, and a second one that does not start is no accident of its zone.
-			bad := errors.As(err, new(notStartedError)) && !rec.Prepared && !rec.ZoneLeft
-			if rec.Zones == "" || !full && !bad || ctx.Err() != nil {
-				return failedStep("start the machine", err)
-			}
-			if bad {
-				m.o.Logger.Warn("cloud machine did not start, so another zone is tried", "node", id, "zone", rec.Node.Spec.Zone, "error", err)
-				m.detail(n, "Removing a machine that did not start: "+err.Error())
-			}
-			// Azure says only while the machine is made that the zone has none, and keeps the network that was made for it in that zone.
-			if left := m.leaveZone(ctx, n, p, bad); left != nil {
-				return failedStep(stepCreate, fmt.Errorf("%w; %w", err, left))
-			}
-			return m.bringUp(n)
+			return m.elsewhere(ctx, n, p, "start the machine", err)
 		}
 	}
 	rec = m.record(n)
@@ -1028,7 +1021,7 @@ func (m *Manager) bringUp(n *node) error {
 	}
 	if rec.Provision != "" && !rec.ProvisionDone {
 		if err := m.provision(ctx, n, target); err != nil {
-			return failedStep("install the tools", fmt.Errorf("the tools of the image %s could not be installed: %w", rec.Provision, err))
+			return m.elsewhere(ctx, n, p, "install the tools", fmt.Errorf("the tools of the image %s could not be installed: %w", rec.Provision, err))
 		}
 	}
 	if m.lacksAndroid(n) {
@@ -1119,6 +1112,31 @@ func (m *Manager) bringUp(n *node) error {
 		m.event(protocol.HookCloudReady, m.record(n).Node, protocol.HookCloud{})
 	}
 	return err
+}
+
+// elsewhere goes on in the next zone after a failure that has to do with the zone or the machine, and otherwise returns err as the end of step.
+func (m *Manager) elsewhere(ctx context.Context, n *node, p Provider, step string, err error) error {
+	rec := m.record(n)
+	full, bad := errors.As(err, new(noCapacityError)), ""
+	switch {
+	case errors.As(err, new(notStartedError)):
+		bad = "a machine that did not start"
+	case errors.As(err, new(stuckError)):
+		bad = "a machine that did not get its tools"
+	}
+	// One that was stopped holds work, and a second bad one is no accident of its zone.
+	if rec.Zones == "" || !full && (bad == "" || rec.Prepared || rec.ZoneLeft) || ctx.Err() != nil {
+		return failedStep(step, err)
+	}
+	if bad != "" {
+		m.o.Logger.Warn("cloud node gives up its machine, so another zone is tried", "node", rec.Node.ID, "zone", rec.Node.Spec.Zone, "error", err)
+		m.detail(n, "Removing "+bad+": "+err.Error())
+	}
+	// Azure says only while the machine is made that the zone has none, and keeps the network that was made for it in that zone.
+	if left := m.leaveZone(ctx, n, p, bad); left != nil {
+		return failedStep(stepCreate, fmt.Errorf("%w; %w", err, left))
+	}
+	return m.bringUp(n)
 }
 
 // stepCreate is the step in which a cloud makes the machine.
@@ -1217,7 +1235,7 @@ func (m *Manager) create(ctx context.Context, n *node, p Provider) error {
 			return errors.Join(err, saved)
 		}
 		if rec.Zones != "" && errors.As(err, new(noCapacityError)) {
-			if err := m.nextZone(n, false); err != nil {
+			if err := m.nextZone(n, ""); err != nil {
 				return err
 			}
 			return m.create(ctx, n, p)
@@ -1231,23 +1249,24 @@ func (m *Manager) create(ctx context.Context, n *node, p Provider) error {
 	})
 }
 
-// nextZone has the machine requested in the next zone of the region, because this one is full or, with bad, because its machine did not start. It is saved before the request, so that the machine is looked for and destroyed in the right zone.
-func (m *Manager) nextZone(n *node, bad bool) error {
+// nextZone has the machine requested in the next zone of the region, because this one is full or gave the bad machine that bad describes. It is saved before the request, so that the machine is looked for and destroyed in the right zone.
+func (m *Manager) nextZone(n *node, bad string) error {
 	return m.change(n, func(rec *store.CloudNodeRecord) {
 		left, why := cmp.Or(rec.Node.Spec.Zone, rec.Node.Spec.Region), " has no machine left"
-		if bad {
-			rec.ZoneLeft, why = true, " gave a machine that did not start"
+		if bad != "" {
+			rec.ZoneLeft, why = true, " gave "+bad
 		}
 		rec.Node.Spec.Zone, rec.Zones, _ = strings.Cut(rec.Zones, " ")
 		rec.Node.Phase, rec.Node.Detail = protocol.CloudNodeCreating, left+why+", so zone "+rec.Node.Spec.Zone+" is tried"
 		// The next machine was not listed yet and has another address.
 		rec.Seen, rec.Node.Address = false, ""
-		m.o.Logger.Info("cloud node goes to another zone", "node", rec.Node.ID, "left", left, "didNotStart", bad, "next", rec.Node.Spec.Zone)
+		rec.ProvisionAt, rec.Node.InstallingTools = time.Time{}, false
+		m.o.Logger.Info("cloud node goes to another zone", "node", rec.Node.ID, "left", left, "badMachine", bad, "next", rec.Node.Spec.Zone)
 	})
 }
 
-// leaveZone removes what the provider made for a node in a zone that is full or, with bad, gave a machine that did not start, and turns to the next one.
-func (m *Manager) leaveZone(ctx context.Context, n *node, p Provider, bad bool) error {
+// leaveZone removes what the provider made for a node in a zone that is full or gave the bad machine that bad describes, and turns to the next one.
+func (m *Manager) leaveZone(ctx context.Context, n *node, p Provider, bad string) error {
 	ctx, cancel := context.WithTimeout(ctx, leaveTimeout)
 	defer cancel()
 	req := m.request(m.record(n))
@@ -1419,21 +1438,93 @@ func fileScript(content, command string) string {
 
 // provision installs the tools that an image would have had.
 func (m *Manager) provision(ctx context.Context, n *node, target sshtunnel.Target) error {
-	layer := m.record(n).Provision
-	m.detail(n, "Installing the tools of the image "+layer)
-	if err := m.install(ctx, target, provisionLayers(layer)...); err != nil {
+	doing := "Installing the tools of the image " + m.record(n).Provision
+	if err := m.change(n, func(rec *store.CloudNodeRecord) {
+		if rec.ProvisionAt.IsZero() {
+			rec.ProvisionAt = time.Now().UTC()
+		}
+		rec.Node.InstallingTools, rec.Node.Detail = true, doing
+	}); err != nil {
 		return err
 	}
-	return m.change(n, func(rec *store.CloudNodeRecord) { rec.ProvisionDone = true })
+	rec := m.record(n)
+	limit := max(toolsTimeout-time.Since(rec.ProvisionAt), toolsGrace)
+	err := m.install(ctx, target, limit, func(tool string) {
+		m.o.Logger.Info("cloud node installs", "node", rec.Node.ID, "tool", tool)
+		m.detail(n, doing+": "+tool)
+	}, provisionLayers(rec.Provision)...)
+	if err != nil {
+		return err
+	}
+	took := time.Since(rec.ProvisionAt).Round(time.Second)
+	m.o.Logger.Info("cloud node has its tools", "node", rec.Node.ID, "image", rec.Provision, "took", took)
+	return m.change(n, func(rec *store.CloudNodeRecord) { rec.ProvisionDone, rec.Node.InstallingTools = true, false })
 }
 
-// install puts the tools of image layers on a node.
-func (m *Manager) install(ctx context.Context, target sshtunnel.Target, layers ...string) error {
-	ctx, cancel := context.WithTimeout(ctx, setupTimeout)
+// toolLine begins the lines in which provision.sh says what it does next.
+const toolLine = "provision: "
+
+// install puts the tools of image layers on a node within limit, and gives up one that prints nothing for toolsSilence. say hears of each tool; it may be nil.
+func (m *Manager) install(ctx context.Context, target sshtunnel.Target, limit time.Duration, say func(tool string), layers ...string) error {
+	run, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	// The account exists already, so what belongs to a user goes into its home folder.
-	_, err := m.o.Run(ctx, target, fileScript(provisionScript, `sudo KAJI_SEED="$HOME" bash "$f" install `+strings.Join(layers, " ")))
-	return err
+	var silent atomic.Bool
+	watch := time.AfterFunc(toolsSilence, func() { silent.Store(true); cancel() })
+	defer watch.Stop()
+	var mu sync.Mutex
+	doing, last := "", ""
+	line := func(text string) {
+		if text = strings.TrimSpace(text); text == "" {
+			return
+		}
+		watch.Reset(toolsSilence)
+		tool, ok := strings.CutPrefix(text, toolLine)
+		mu.Lock()
+		last = text
+		if ok {
+			doing = tool
+		}
+		mu.Unlock()
+		if ok && say != nil && run.Err() == nil {
+			say(tool)
+		}
+	}
+	// The account exists already, so what belongs to a user goes into its home folder. A run whose connection was lost may go on until it prints something, and the lock keeps the next one from working beside it. curl and apt write to stderr why they wait.
+	script := "exec 2>&1\n" + fileScript(provisionScript, `sudo flock /run/kaji-provision.lock env KAJI_SEED="$HOME" bash "$f" install `+strings.Join(layers, " "))
+	exec := m.o.RunLines
+	if exec == nil {
+		exec = func(ctx context.Context, t sshtunnel.Target, script string, _ func(string)) (string, error) {
+			return m.o.Run(ctx, t, script)
+		}
+	}
+	began := time.Now()
+	out, err := exec(run, target, script, line)
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	m.o.Logger.Warn("tools of a cloud node not installed", "layers", strings.Join(layers, " "), "after", time.Since(began).Round(time.Second), "error", err, "output", out)
+	if errors.As(err, new(*sshtunnel.ScriptError)) {
+		return err // it would fail on another machine too
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	at := ""
+	if doing != "" {
+		at = " at " + doing
+	}
+	if last != "" && last != toolLine+doing {
+		at += ", after it printed: " + last
+	}
+	if silent.Load() {
+		return stuckError{fmt.Errorf("it printed nothing for %s%s", toolsSilence, at)}
+	}
+	if run.Err() != nil {
+		return stuckError{fmt.Errorf("it was not done after %s%s", time.Since(began).Round(time.Second), at)}
+	}
+	return stuckError{fmt.Errorf("the connection was lost%s: %w", at, err)}
 }
 
 // TokenLimit returns what the settings in force let the EveryAPI token of a cloud node spend; ok is false for a node that does not exist.

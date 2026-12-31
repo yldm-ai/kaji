@@ -16,7 +16,8 @@ adb_version=37.0.3
 adb_sha256=214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1
 
 fail() { echo "provision: $*" >&2; exit 1; }
-get() { curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 --speed-limit 1000 --speed-time 60 "$@"; }
+# A download that crawls is started again, and each try ends before the daemon takes the silence for a machine that hangs (toolsSilence).
+get() { curl -fsSL --retry 5 --retry-all-errors --retry-max-time 300 --connect-timeout 20 --max-time 240 --speed-limit 50000 --speed-time 30 "$@"; }
 
 # The version in the address that a GitHub "latest release" link leads to; the API would limit how often it can be asked.
 github_latest() {
@@ -87,7 +88,7 @@ want() {
   echo "$version"
 }
 
-apt() { DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 -o Acquire::Retries=5 "$@"; }
+apt() { DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=240 -o Acquire::Retries=5 "$@"; }
 
 # download URL FILE ALGORITHM CHECKSUM
 download() {
@@ -110,7 +111,7 @@ install_tool() {
   case "$1" in
     everyapi)
       get -o everyapi.sh https://dl.everyapi.ai/install.sh
-      bash everyapi.sh --version "v$version" --prefix /usr/local --force
+      timeout 240 bash everyapi.sh --version "v$version" --prefix /usr/local --force
       ;;
     claude)
       npm_package "@anthropic-ai/claude-code-linux-$node_arch" "$version" claude.tgz
@@ -166,13 +167,13 @@ install_tool() {
       download "https://nodejs.org/dist/v$version/node-v$version-linux-$node_arch.tar.xz" node.txz sha256 "$(awk -v file="node-v$version-linux-$node_arch.tar.xz" '$2 == file { print $1 }' node.sums)"
       tar -xJf node.txz -C /usr/local --strip-components=1 --no-same-owner --exclude='*/CHANGELOG.md' --exclude='*/LICENSE' --exclude='*/README.md'
       ;;
-    pnpm) npm install --global --no-fund --no-audit --no-update-notifier "pnpm@$version" ;;
+    pnpm) timeout 240 npm install --global --no-fund --no-audit --no-update-notifier "pnpm@$version" ;;
     rustup)
       download "https://static.rust-lang.org/rustup/archive/$version/$cpu-unknown-linux-gnu/rustup-init" rustup-init sha256 "$(get "https://static.rust-lang.org/rustup/archive/$version/$cpu-unknown-linux-gnu/rustup-init.sha256" | awk '{ print $1 }')"
       chmod +x rustup-init
-      as_seed ./rustup-init -y --no-modify-path --profile minimal --default-toolchain none
+      as_seed timeout 240 ./rustup-init -y --no-modify-path --profile minimal --default-toolchain none
       ;;
-    rust) as_seed "$KAJI_SEED/.cargo/bin/rustup" toolchain install "$version" --profile minimal --component clippy,rustfmt && as_seed "$KAJI_SEED/.cargo/bin/rustup" default "$version" ;;
+    rust) as_seed timeout 280 "$KAJI_SEED/.cargo/bin/rustup" toolchain install "$version" --profile minimal --component clippy,rustfmt && as_seed "$KAJI_SEED/.cargo/bin/rustup" default "$version" ;;
     uv)
       download "https://github.com/astral-sh/uv/releases/download/$version/uv-$cpu-unknown-linux-gnu.tar.gz" uv.tgz sha256 "$(get "https://github.com/astral-sh/uv/releases/download/$version/uv-$cpu-unknown-linux-gnu.tar.gz.sha256" | awk '{ print $1 }')"
       tar -xzf uv.tgz --strip-components=1
@@ -188,7 +189,7 @@ install_tool() {
       # Its storage folder stays out: the daemon that starts it says where the data goes.
       tar -xJf tinydroid.txz --no-same-owner --exclude='*/storage'
       # The first start writes its version into the image, which only root may do once it is installed. This one ends at once.
-      tinydroid-linux-x86_64/tinydroid --sys tinydroid-linux-x86_64/image --data "$PWD/home/tinydroid" --script 'wait 1' </dev/null || fail "tinydroid $version does not start"
+      timeout 120 tinydroid-linux-x86_64/tinydroid --sys tinydroid-linux-x86_64/image --data "$PWD/home/tinydroid" --script 'wait 1' </dev/null || fail "tinydroid $version does not start"
       put_folder tinydroid "$version" tinydroid-linux-x86_64
       ;;
   esac
@@ -229,7 +230,7 @@ reported() {
     # It has no option for its version. What its first start wrote has to match, or no user can start it.
     tinydroid) tinydroid --help >/dev/null 2>&1 && cat "/usr/local/lib/tinydroid-$tinydroid_version/image/system/etc/tinydroid.version" ;;
     # Each writes to a home folder even for this, which must not end up in the image.
-    *) HOME=$PWD/home "$1" --version ;;
+    *) HOME=$PWD/home timeout 60 "$1" --version ;;
   esac
 }
 
@@ -249,14 +250,17 @@ install_layers() {
   for layer in "$@"; do tools_of "$layer" >/dev/null; done
   # The daemon asks for this layer on nodes that may have it from their image.
   if [ "$*" = android ] && android_ready; then return; fi
+  echo "provision: package lists"
   apt update -q
   # What the script needs itself comes first, whatever the layer.
   apt install -qy --no-install-recommends ca-certificates curl unzip xz-utils
   if [ -z "${KAJI_VERSIONS:-}" ]; then
     KAJI_VERSIONS=$PWD/versions
+    echo "provision: current versions"
     versions "$@" >"$KAJI_VERSIONS"
   fi
   for layer in "$@"; do
+    echo "provision: packages of $layer"
     case "$layer" in
       base) apt install -qy --no-install-recommends build-essential git jq openssh-client pkg-config ripgrep zip ;;
       # The official builds of Node are linked against it.

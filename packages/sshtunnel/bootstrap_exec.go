@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -124,12 +125,25 @@ func (e *ScriptError) Error() string {
 
 // Run runs a shell script on a host, passing it on stdin so that its text appears in no argument list, and returns the end of what it printed. A script that fails is an error with its exit status; the output stays bounded.
 func Run(ctx context.Context, t Target, script string) (output string, err error) {
+	return RunLines(ctx, t, script, nil)
+}
+
+// keepAlive ends a connection whose other side has not answered for a minute. Without it, one that breaks off silently is waited for until the context ends.
+var keepAlive = []string{"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"}
+
+// RunLines is Run for a script that takes minutes: line gets each line of its standard output when it is there, one at a time. It may be nil.
+func RunLines(ctx context.Context, t Target, script string, line func(string)) (output string, err error) {
 	args, err := t.sshArgs("sh -s")
 	if err != nil {
 		return "", err
 	}
+	args = append(slices.Clone(keepAlive), args...)
 	var out limitedBuffer
-	stderr, err := runSSH(ctx, args, strings.NewReader(script), &out)
+	var stdout io.Writer = &out
+	if line != nil {
+		stdout = io.MultiWriter(&out, &lineWriter{line: line})
+	}
+	stderr, err := runSSH(ctx, args, strings.NewReader(script), stdout)
 	output = strings.TrimSpace(out.String() + "\n" + withoutKnownHostsNotices(stderr))
 	if err == nil {
 		return output, nil
@@ -142,6 +156,29 @@ func Run(ctx context.Context, t Target, script string) (output string, err error
 		return output, &ScriptError{ExitCode: exit.ExitCode(), Output: output}
 	}
 	return output, sshError(stderr, err)
+}
+
+// maxLine bounds what lineWriter keeps of a line without an end.
+const maxLine = 4096
+
+// lineWriter calls line for each full line that is written to it.
+type lineWriter struct {
+	line func(string)
+	rest []byte
+}
+
+func (w *lineWriter) Write(d []byte) (int, error) {
+	n := len(d)
+	for {
+		i := bytes.IndexByte(d, '\n')
+		if i < 0 {
+			break
+		}
+		w.line(strings.TrimRight(string(w.rest)+string(d[:i]), "\r"))
+		w.rest, d = w.rest[:0], d[i+1:]
+	}
+	w.rest = append(w.rest, d[:min(len(d), maxLine-min(len(w.rest), maxLine))]...)
+	return n, nil
 }
 
 // ReadFile copies a file of a host to w.
