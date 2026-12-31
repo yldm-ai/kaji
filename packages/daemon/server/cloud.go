@@ -242,7 +242,7 @@ func (d *Daemon) cloudActivity(ctx context.Context) (protocol.CloudActivity, err
 	}
 	active := 0
 	for _, s := range schedules {
-		if !s.Paused {
+		if !s.Paused && !s.Completed {
 			active++
 		}
 	}
