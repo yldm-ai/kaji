@@ -131,7 +131,7 @@ func (p *profileProvider) offerEveryAPIFullAccess(snap *protocol.ProviderSnapsho
 	if !hasMode(snap.Modes, fullAccessMode.ID) {
 		snap.Modes = append(slices.Clone(snap.Modes), fullAccessMode)
 	}
-	if everyAPIAsks() || p.everyAPIToolStr == "claude" && claudeRefusesFullAccess(p.conf.Env) {
+	if everyAPIAsks() {
 		return
 	}
 	snap.DefaultModeID = fullAccessMode.ID

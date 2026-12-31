@@ -35,14 +35,7 @@ Where other programs need the memory too, limit what the agents and their builds
 
 The daemon keeps one core free of the agents (a quarter of the CPU on a computer with fewer than four cores), so that it answers while they build. With a systemd that may control the CPU for the user, as on Ubuntu 24.04, that is a `CPUQuota` of `kaji-agents.slice` and a low `CPUWeight` of `kaji.slice`, and a value that you set yourself stays: `systemctl --user set-property kaji-agents.slice CPUQuota=600%`. On other Linux systems the agents stay off one core of a computer that has four or more.
 
-Run the daemon as a normal user. Claude Code refuses `full-access` mode as root unless `IS_SANDBOX=1` is set. Set it only in a VM or container you can throw away, since the session then runs any command as root without asking: `kaji-cli run --provider claude --mode full-access --env IS_SANDBOX=1 "<task>"` sets it for one session until the daemon restarts. For all Claude agents, permanently, add it to `config.yaml` in the Kaji home (`~/.kaji` by default) and run `kaji-cli daemon reload`:
-
-```yaml
-providers:
-  claude:
-    env:
-      IS_SANDBOX: "1"
-```
+Run the daemon as a normal user. As root, a session with `full-access` runs any command as root without asking, and sessions through EveryAPI start in that mode unless you choose another. Some WSL2 distributions have root as their only user, so check with `whoami` there. To be asked, set `default_mode_id: default` for the provider in `config.yaml`. Claude Code refuses to skip approvals as root by itself, so Kaji answers its requests instead.
 
 ## Another computer over SSH
 

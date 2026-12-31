@@ -85,3 +85,56 @@ echo '{"type":"result","subtype":"success","session_id":"s"}'
 		})
 	}
 }
+
+// As root Claude Code refuses to skip permissions, so a session with full access asks for each tool and Kaji allows it. See .agents/notes/implemented/bug-fix/2026-12-27-everyapi-sessions-do-not-ask.md.
+func TestFullAccessAsRootDoesNotAsk(t *testing.T) {
+	old := claudeEUID
+	claudeEUID = func() int { return 0 }
+	t.Cleanup(func() { claudeEUID = old })
+	t.Setenv("IS_SANDBOX", "")
+	bin := scriptedAgent(t, `say() {
+	echo '{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"'$1'"}]}}'
+	echo '{"type":"result","subtype":"success","session_id":"s"}'
+}
+case "$* $IS_SANDBOX" in
+*bypassPermissions*" ") echo '`+claudeRootRefusal+`' >&2; exit 1;;
+*bypassPermissions*) read -r line; say skipped; cat >/dev/null; exit;;
+esac
+read -r line
+echo '{"type":"control_request","request_id":"p1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"make"}}}'
+while read -r line; do
+	case "$line" in
+	*'"behavior":"allow"'*) say allowed;;
+	*'"behavior":"deny"'*) say denied;;
+	esac
+done
+`)
+	for _, tc := range []struct {
+		name, mode string
+		env        map[string]string
+		readOnly   bool
+		asked      bool
+		want       string
+	}{
+		{name: "full access", mode: "full-access", want: "allowed"},
+		{name: "full access in a sandbox", mode: "full-access", env: map[string]string{"IS_SANDBOX": "1"}, want: "skipped"},
+		{name: "the mode that asks", mode: "default", asked: true, want: "denied"},
+		{name: "a turn that only reads", mode: "full-access", readOnly: true, asked: true, want: "denied"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin})
+			t.Cleanup(func() { cl.CloseSession("se-root") })
+			asked := false
+			res, err := cl.RunTurn(t.Context(), TurnRequest{
+				SessionID: "se-root", Cwd: t.TempDir(), Prompt: "hi", Mode: tc.mode, Env: tc.env, ReadOnly: tc.readOnly,
+				AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+					asked = true
+					return protocol.PermissionDeny, nil
+				},
+			}, newRecordingSink())
+			if err != nil || asked != tc.asked || res.LastText != tc.want {
+				t.Errorf("asked=%v reply=%q err=%v, want asked=%v reply=%q", asked, res.LastText, err, tc.asked, tc.want)
+			}
+		})
+	}
+}
