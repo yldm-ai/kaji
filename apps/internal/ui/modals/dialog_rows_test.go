@@ -59,6 +59,9 @@ func TestArenaLaneShowsItsProvider(t *testing.T) {
 	})
 	st.ArenaLauncherOpen.Set(true)
 	app.WaitFor("id:arena-slot-slot-1 >> text:codex · gpt-6", 3*time.Second)
+	if a, b := app.Find("id:arena-model-slot-1").Props.Label, app.Find("id:arena-model-slot-2").Props.Label; a == "" || a == b {
+		t.Errorf("the models of two lanes are called %q and %q", a, b)
+	}
 	app.Press("id:arena-model-slot-1")
 	app.WaitFor("id:arena-option-claude-opus", 3*time.Second)
 	app.Press("id:arena-option-claude-opus")

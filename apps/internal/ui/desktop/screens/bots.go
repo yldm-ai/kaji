@@ -2127,10 +2127,11 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8},
 						Children: []core.Node{
 							motion.Select[string]{
-								TestID:   "bot-connector-kind",
-								Value:    connKind.Get,
-								OnChange: connKind.Set,
-								Options:  screens.ConnectorKindsOf(cx, app),
+								TestID:    "bot-connector-kind",
+								LabelFunc: func() string { return locales.BotsConnectorsTitle(cx) },
+								Value:     connKind.Get,
+								OnChange:  connKind.Set,
+								Options:   screens.ConnectorKindsOf(cx, app),
 							},
 							screens.ChatLoginFields(app, connKind, login, core.Style{FlexGrow: 1, MinWidth: core.Pt(160)}),
 							core.View{
@@ -2344,10 +2345,11 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{FlexShrink: core.NoShrink},
 								Children: []core.Node{
 									motion.Select[string]{
-										TestID:   "bot-access-source",
-										Value:    accessSource.Get,
-										OnChange: accessSource.Set,
-										Options:  screens.AccessSourcesOf(cx, app),
+										TestID:    "bot-access-source",
+										LabelFunc: func() string { return locales.BotsConnectorsTitle(cx) },
+										Value:     accessSource.Get,
+										OnChange:  accessSource.Set,
+										Options:   screens.AccessSourcesOf(cx, app),
 									},
 								},
 							},

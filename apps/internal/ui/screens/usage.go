@@ -531,8 +531,9 @@ func usageCardWith(cx *core.Scope, app *state.AppState, colors ui.Colors, compac
 								},
 							},
 							ui.Progress{
-								TestID: "usage-total-" + u.Provider,
-								Value:  func() float32 { return float32(usageview.Share(totalMetric.Get(), now())) },
+								TestID:    "usage-total-" + u.Provider,
+								LabelFunc: label.Get,
+								Value:     func() float32 { return float32(usageview.Share(totalMetric.Get(), now())) },
 							},
 						},
 					}

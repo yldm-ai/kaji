@@ -199,6 +199,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 								Then: func(cx *core.Scope) core.Node {
 									return motion.Select[string]{
 										TestID:      "new-bot-provider",
+										LabelFunc:   func() string { return locales.ComposerProvider(cx) },
 										Value:       providerVal.Get,
 										OnChange:    providerVal.Set,
 										OptionsFunc: providers,
@@ -369,6 +370,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 											fieldLabel(func() string { return locales.BotsPermissionMode(cx) }),
 											motion.Select[string]{
 												TestID:      "new-bot-permission",
+												LabelFunc:   func() string { return locales.BotsPermissionMode(cx) },
 												Value:       permVal.Get,
 												OnChange:    permVal.Set,
 												OptionsFunc: permissions,
