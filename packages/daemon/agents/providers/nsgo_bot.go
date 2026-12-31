@@ -278,12 +278,13 @@ func (t *nsgoBotTurn) run(ctx context.Context, prompt string, steer <-chan strin
 				t.undelivered = append(t.undelivered, text)
 			}
 		case <-ctx.Done():
+			// Before anything leaves waiting, which says what the bot must not begin any more.
+			t.stop()
 			// The bot drops the messages that wait for a run when it is stopped. The first is the prompt itself until a turn shows it.
 			if len(t.own) == 0 {
 				t.waiting = t.waiting[1:]
 			}
 			t.undelivered = append(t.undelivered, t.waiting...)
-			t.stop()
 			return ctx.Err()
 		}
 	}

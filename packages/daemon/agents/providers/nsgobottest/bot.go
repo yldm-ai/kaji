@@ -49,6 +49,8 @@ type Bot struct {
 	conv     agio.Conversation
 	noModel  bool
 	hold     bool
+	queue    bool
+	queued   int
 	refusal  string
 	token    string
 	turns    int
@@ -170,6 +172,23 @@ func (b *Bot) HoldMessages() {
 	b.mu.Lock()
 	b.hold = true
 	b.mu.Unlock()
+}
+
+// QueueMessages has messages wait in the bot's queue, as while it works on something else.
+func (b *Bot) QueueMessages() {
+	b.mu.Lock()
+	b.queue = true
+	b.mu.Unlock()
+}
+
+// Queued are the messages that wait in the queue.
+func (b *Bot) Queued() (texts []string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, q := range b.conv.Queued {
+		texts = append(texts, q.Text)
+	}
+	return texts
 }
 
 // SetRunning says whether the bot works on something.
@@ -317,7 +336,7 @@ func (s backend) Watch(fn func()) (stop func()) {
 func (s backend) Send(id string, m agio.Message) error {
 	b := s.b
 	b.mu.Lock()
-	noModel, hold := b.noModel, b.hold
+	noModel, hold, queue := b.noModel, b.hold, b.queue
 	b.mu.Unlock()
 	switch {
 	case id != conversation:
@@ -325,6 +344,12 @@ func (s backend) Send(id string, m agio.Message) error {
 	case noModel:
 		return errors.New("no model is set yet")
 	case hold:
+		return nil
+	case queue:
+		b.change(func() {
+			b.queued++
+			b.conv.Queued = append(b.conv.Queued, agio.QueuedMessage{ID: fmt.Sprintf("queued-%d", b.queued), Text: m.Text})
+		})
 		return nil
 	}
 	turn := b.Begin(m.Text)
@@ -334,13 +359,20 @@ func (s backend) Send(id string, m agio.Message) error {
 	return nil
 }
 
+func (s backend) CancelQueued(_, messageID string) error {
+	s.b.change(func() {
+		s.b.conv.Queued = slices.DeleteFunc(s.b.conv.Queued, func(q agio.QueuedMessage) bool { return q.ID == messageID })
+	})
+	return nil
+}
+
 func (s backend) Stop(string) error {
 	s.b.change(func() {
 		s.b.stops++
 		for _, t := range s.b.conv.Turns {
 			t.Finish(transcript.Cancelled, time.Now())
 		}
-		s.b.conv.Running = false
+		s.b.conv.Running, s.b.conv.Queued = false, nil
 	})
 	return nil
 }

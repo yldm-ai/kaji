@@ -333,6 +333,44 @@ func TestNSGoBotRestartEndsTheTurn(t *testing.T) {
 	}
 }
 
+// A turn that is stopped before the bot took up its prompt must not leave the prompt there, or the bot would work on it later.
+func TestNSGoBotStopBeforeItBegan(t *testing.T) {
+	run := func(t *testing.T, b *nsgobottest.Bot, sent func() bool) {
+		t.Helper()
+		p := nsgoBotTestProvider(t, b)
+		ctx, cancel := context.WithCancel(nsgoBotContext(t))
+		go func() {
+			for end := time.Now().Add(5 * time.Second); !sent() && time.Now().Before(end); {
+				time.Sleep(5 * time.Millisecond)
+			}
+			cancel()
+		}()
+		res, err := p.RunTurn(ctx, TurnRequest{Prompt: "Go", Background: noBackground{}}, newRecordingSink())
+		if !errors.Is(err, context.Canceled) || len(res.Undelivered) != 0 {
+			t.Fatalf("%+v, %v", res, err)
+		}
+	}
+	t.Run("it waits in the bot's queue", func(t *testing.T) {
+		b := nsgobottest.Start(t, nil)
+		b.Begin("somebody else's work")
+		b.QueueMessages()
+		run(t, b, func() bool { return len(b.Queued()) == 1 })
+		if got := b.Queued(); len(got) != 0 {
+			t.Fatalf("the bot still has %q to do", got)
+		}
+	})
+	t.Run("nothing shows it yet", func(t *testing.T) {
+		b := nsgobottest.Start(t, nil)
+		b.HoldMessages()
+		b.SetRunning(true)
+		began := time.Now()
+		run(t, b, func() bool { return time.Since(began) > 300*time.Millisecond })
+		if b.Stops() != 1 {
+			t.Fatalf("the bot was stopped %d times", b.Stops())
+		}
+	})
+}
+
 // Somebody else can stop the run a message waits for, and the bot drops the message then without a word.
 func TestNSGoBotDroppedMessage(t *testing.T) {
 	b := nsgobottest.Start(t, nil)
