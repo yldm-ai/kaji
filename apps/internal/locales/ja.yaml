@@ -1974,6 +1974,8 @@ sharedPagesDays:
   message: "{count} 日後"
 sharedPagesUnreachable:
   message: "共有ページのサーバーが応答しません。"
+sharedPagesUnconfirmed:
+  message: "共有ページのサーバーが応答しませんでした。それでもビジュアルが公開されている可能性があります。「設定 > 共有ページ」で確認してください。"
 sharedPagesNotAServer:
   message: "このアドレスには共有ページのサーバーがありません。"
 sharedPagesUnauthorized:

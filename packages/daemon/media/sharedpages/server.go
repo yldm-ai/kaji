@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strings"
 	"time"
@@ -82,6 +83,11 @@ func serverAddress(text string) (string, error) {
 	return u.Scheme + "://" + strings.ToLower(u.Host), nil
 }
 
+// unanswered is why no answer came of a request that the server may have carried out all the same.
+type unanswered struct{ *protocol.SharedPageError }
+
+func (u unanswered) Unwrap() error { return u.SharedPageError }
+
 func (s server) call(ctx context.Context, method, path string, in, out any) error {
 	var body io.Reader
 	if in != nil {
@@ -92,7 +98,13 @@ func (s server) call(ctx context.Context, method, path string, in, out any) erro
 		}
 		body = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, s.Address+path, body)
+	connected := false
+	traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		// It asks for another connection when the first one took nothing of the request.
+		GetConn: func(string) { connected = false },
+		GotConn: func(httptrace.GotConnInfo) { connected = true },
+	})
+	req, err := http.NewRequestWithContext(traced, method, s.Address+path, body)
 	if err != nil {
 		return err
 	}
@@ -108,12 +120,16 @@ func (s server) call(ctx context.Context, method, path string, in, out any) erro
 		if ue, ok := errors.AsType[*url.Error](err); ok {
 			err = ue.Err
 		}
-		return &protocol.SharedPageError{Code: protocol.SharedPageErrUnreachable, Message: fmt.Sprintf("the pages server %s does not answer: %v", s.Address, err)}
+		failed := &protocol.SharedPageError{Code: protocol.SharedPageErrUnreachable, Message: fmt.Sprintf("the pages server %s does not answer: %v", s.Address, err)}
+		if !connected {
+			return failed
+		}
+		return unanswered{failed}
 	}
 	defer res.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(res.Body, answerLimit))
 	if err != nil {
-		return &protocol.SharedPageError{Code: protocol.SharedPageErrUnreachable, Message: fmt.Sprintf("the answer of the pages server %s broke off: %v", s.Address, err)}
+		return unanswered{&protocol.SharedPageError{Code: protocol.SharedPageErrUnreachable, Message: fmt.Sprintf("the answer of the pages server %s broke off: %v", s.Address, err)}}
 	}
 	if res.StatusCode/100 == 2 {
 		if jsonv2.Unmarshal(data, out, sharedPagesJSONOpts) == nil {
@@ -129,11 +145,16 @@ func (s server) call(ctx context.Context, method, path string, in, out any) erro
 	}
 	switch jsonv2.Unmarshal(data, &failed, sharedPagesJSONOpts); {
 	case failed.Error.Code == "" && res.StatusCode/100 == 5:
-		return &protocol.SharedPageError{Code: protocol.SharedPageErrUnreachable, Message: fmt.Sprintf("the pages server %s answered %s", s.Address, res.Status)}
+		return unanswered{&protocol.SharedPageError{Code: protocol.SharedPageErrUnreachable, Message: fmt.Sprintf("the pages server %s answered %s", s.Address, res.Status)}}
 	case failed.Error.Code == "":
 		return notAServer(s.Address)
 	}
-	return protocol.ServerSharedPageError(failed.Error.Code, failed.Error.Message)
+	refused := protocol.ServerSharedPageError(failed.Error.Code, failed.Error.Message)
+	if res.StatusCode/100 == 5 {
+		// It failed in the middle of the work.
+		return unanswered{refused}
+	}
+	return refused
 }
 
 func notAServer(address string) error {

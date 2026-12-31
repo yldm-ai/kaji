@@ -246,17 +246,27 @@ func (s *Service) Share(ctx context.Context, v Visual, req protocol.SharedPageSh
 	}
 	var p remotePage
 	if err := srv.call(ctx, method, path, upload{Title: title, HTML: publicPage(v), Days: req.Days, Passcode: passcode}, &p); err != nil {
+		if lost, ok := errors.AsType[unanswered](err); ok {
+			// The server names a page itself and says neither its title nor who shared it, so a page that is new in its list may be of another computer with the same key. Only the person can tell.
+			after := "The visual may be public all the same: kaji pages ls shows what is shared, and kaji pages stop ends it"
+			if req.Update != "" {
+				after = "The page may show the new visual all the same: share it there again to be sure, or end it with kaji pages stop " + req.Update
+			}
+			return protocol.SharedPage{}, &protocol.SharedPageError{Code: protocol.SharedPageErrUnconfirmed, Message: lost.Message + ". " + after}
+		}
 		return protocol.SharedPage{}, err
 	}
 	row := store.SharedPageRow{ID: p.ID, Address: p.Address, Title: title, SessionID: v.SessionID, VisualID: v.ID, CreatedAt: p.CreatedAt, ExpiresAt: p.ExpiresAt}
 	if err := s.st.SaveSharedPage(row); err != nil {
-		if req.Update == "" {
-			// Whoever gets an error takes the page for not shared, and another try would share a second one.
-			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-			defer cancel()
-			if stopErr := srv.call(ctx, http.MethodDelete, pagePath(p.ID), nil, &struct{}{}); stopErr != nil {
-				return protocol.SharedPage{}, fmt.Errorf("the page is public at %s, but this computer could not note that: %w", p.Address, err)
-			}
+		if req.Update != "" {
+			// What the page showed before is gone from the server, so this cannot be taken back.
+			return protocol.SharedPage{}, fmt.Errorf("the page at %s shows the new visual now, but this computer could not note that: %w", p.Address, err)
+		}
+		// Whoever gets an error takes the page for not shared, and another try would share a second one.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if stopErr := srv.call(ctx, http.MethodDelete, pagePath(p.ID), nil, &struct{}{}); stopErr != nil {
+			return protocol.SharedPage{}, fmt.Errorf("the page is public at %s, but this computer could not note that: %w", p.Address, err)
 		}
 		return protocol.SharedPage{}, err
 	}

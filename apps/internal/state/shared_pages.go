@@ -132,6 +132,8 @@ func SharedPageProblem(cx *core.Scope, err error) string {
 		return locales.SharedPagesNoServer(cx)
 	case protocol.SharedPageErrUnreachable:
 		return locales.SharedPagesUnreachable(cx)
+	case protocol.SharedPageErrUnconfirmed:
+		return locales.SharedPagesUnconfirmed(cx)
 	case protocol.SharedPageErrNotAServer:
 		return locales.SharedPagesNotAServer(cx)
 	case protocol.SharedPageErrUnauthorized:

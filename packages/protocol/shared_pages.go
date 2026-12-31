@@ -137,6 +137,8 @@ const (
 	SharedPageErrUnreachable = sharedPageErrPrefix + "unreachable"
 	// SharedPageErrNotAServer is an address where something else than a pages server answers.
 	SharedPageErrNotAServer = sharedPageErrPrefix + "not_a_server"
+	// SharedPageErrUnconfirmed is a request to share that the server may have carried out although no answer came: the visual may be public.
+	SharedPageErrUnconfirmed = sharedPageErrPrefix + "unconfirmed"
 	// SharedPageErrInUse refuses to leave a server that has pages of this daemon (SharedPageServerRequest.Forget).
 	SharedPageErrInUse = sharedPageErrPrefix + "in_use"
 	// SharedPageErrChanged is a visual that is no longer what the person saw.
