@@ -1222,7 +1222,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 						installing.Set("")
 					}
 					if err != nil {
-						installLog.Set(out + "\nERROR: " + err.Error())
+						installLog.Set(out + "\nERROR: " + app.FailureReason(err))
 						app.NotifyError(err.Error())
 						return
 					}

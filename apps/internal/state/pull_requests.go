@@ -462,7 +462,7 @@ func (p *PullsState) apply(sources []pullSource, lists [][]protocol.PullRequestI
 		if errs[i] != nil {
 			// A repository without a remote has no forge to ask, which is no failure. What was known of one that does not answer stays.
 			if src.remote != "" {
-				failures = append(failures, PullFailure{src.name, errs[i].Error()})
+				failures = append(failures, PullFailure{src.name, p.app.UserError(errs[i])})
 				for _, it := range was {
 					if it.ProjectID == src.id && !seen[it.Key()] {
 						seen[it.Key()] = true

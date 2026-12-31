@@ -157,7 +157,7 @@ func (n *NodesState) RunConfirmed() {
 		s.Scope.Post(func() {
 			n.setSending(a.NodeID, false)
 			if err != nil {
-				s.NotifyError(a.Name + ": " + err.Error())
+				s.NotifyError(a.Name + ": " + s.FailureReason(err))
 			}
 			delete(c.asked, a.NodeID)
 			n.Refresh()

@@ -127,7 +127,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 				formErr.Set(app.UserError(err))
 				return
 			case err != nil:
-				app.NotifyError(n + ": " + err.Error())
+				app.NotifyError(n + ": " + app.FailureReason(err))
 				return
 			case shown == saved:
 				resetForm()

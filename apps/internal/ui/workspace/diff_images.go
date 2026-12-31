@@ -106,7 +106,7 @@ func DiffImages(cx *core.Scope, app *state.AppState, file func() protocol.Checko
 					return core.View{Style: core.Style{AlignItems: core.AlignCenter}, Children: []core.Node{ui.Spinner{Size: 16}}}
 				}
 				if r.err != nil {
-					return theme.Textf(func() string { return locales.DiffImageFailed(cx, r.err.Error()) }, 12.5, ui.Regular, colors.Muted)
+					return theme.Textf(func() string { return locales.DiffImageFailed(cx, app.FailureReason(r.err)) }, 12.5, ui.Regular, colors.Muted)
 				}
 				return core.Group{
 					imageVersionsView(cx, r.before, r.after, vertical),

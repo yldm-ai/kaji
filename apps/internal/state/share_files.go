@@ -45,7 +45,7 @@ func (s *AppState) ShareFiles(files []protocol.FileEntry) {
 		}
 		s.Scope.Post(func() {
 			if err != nil {
-				s.NotifyError(locales.ExplorerShareFailed(s.Scope, name, err.Error()))
+				s.NotifyError(locales.ExplorerShareFailed(s.Scope, name, s.FailureReason(err)))
 				return
 			}
 			s.share(core.ShareOptions{Files: shared})

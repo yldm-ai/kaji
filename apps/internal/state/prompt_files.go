@@ -190,7 +190,7 @@ func (p *PromptsState) importFiles(files []protocol.PromptFile, replace bool) {
 		p.app.Scope.Post(func() {
 			switch {
 			case err != nil:
-				p.app.NotifyError(locales.SavedPromptImportFailed(p.app.Scope, err.Error()))
+				p.app.NotifyError(locales.SavedPromptImportFailed(p.app.Scope, p.app.FailureReason(err)))
 			case len(resp.Conflicts) > 0:
 				p.Replacing.Set(&PromptImport{Files: files, Conflicts: resp.Conflicts})
 			default:

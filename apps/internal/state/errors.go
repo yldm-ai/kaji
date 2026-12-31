@@ -56,7 +56,7 @@ func (s *AppState) friendlyErrorText(msg string) string {
 // linkDown begins the error of a daemon that was to pass a request on to a computer whose link is down (hub.ErrHostNotConnected).
 const linkDown = "connected host is not online"
 
-// noAnswerText words the errors of a request that got no answer from its daemon, and is empty for every other error. Only the whole message counts: "git fetch: context deadline exceeded" is an answer, about what the daemon waited for itself. It names no computer, as the request may have gone to another one than the active host.
+// noAnswerText words the errors of a request that got no answer from its daemon, and is empty for every other error. Only the whole message counts: "git fetch: context deadline exceeded" is an answer, about what the daemon waited for itself. A connection that broke while the request was sent has what the network said behind it. It names no computer, as the request may have gone to another one than the active host.
 func (s *AppState) noAnswerText(msg string) string {
 	// What broke the connection may follow, as nothing told the client before it sent the request.
 	if strings.HasPrefix(msg, client.ErrConnectionLost.Error()+": ") {
@@ -65,7 +65,7 @@ func (s *AppState) noAnswerText(msg string) string {
 	switch msg {
 	case context.DeadlineExceeded.Error(), client.ErrSilent.Error():
 		return locales.RequestNoAnswer(s.Scope)
-	case client.ErrConnectionLost.Error():
+	case client.ErrConnectionLost.Error(), client.ErrUploadLost.Error(), client.ErrDownloadLost.Error():
 		return locales.RequestConnectionLost(s.Scope)
 	case errNotConnected.Error(), "not connected":
 		return locales.DaemonNotConnected(s.Scope)

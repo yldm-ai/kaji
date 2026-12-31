@@ -242,7 +242,7 @@ func (s *AppState) loadTabData(cl *client.Client, cwd string, t OpenFileTab) {
 			}
 			set(data, "")
 		} else {
-			set(nil, err.Error())
+			s.Scope.Post(func() { set(nil, s.UserError(err)) })
 		}
 	}()
 }
@@ -769,7 +769,7 @@ func (s *AppState) SaveFileHere(e protocol.FileEntry) {
 		data, err := cl.DownloadFile(ctx, cwd, e.Path)
 		s.Scope.Post(func() {
 			if err != nil {
-				s.NotifyError(locales.ExplorerSaveFailed(s.Scope, name, err.Error()))
+				s.NotifyError(locales.ExplorerSaveFailed(s.Scope, name, s.FailureReason(err)))
 				return
 			}
 			s.SaveHere(name, data)

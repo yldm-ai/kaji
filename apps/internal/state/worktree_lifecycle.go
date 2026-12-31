@@ -269,7 +269,7 @@ func (s *AppState) retryWorktreeRemoval(host string, w protocol.Workspace, force
 		defer cancel()
 		if _, err := cl.ArchiveWorkspace(ctx, w.ID, true, force); err != nil {
 			s.Scope.Post(func() {
-				s.showWorktreeRemovalFailure(host, w, protocol.WorktreeRemovalError{Message: err.Error(), Force: force})
+				s.showWorktreeRemovalFailure(host, w, protocol.WorktreeRemovalError{Message: s.UserError(err), Force: force})
 			})
 		}
 	}()

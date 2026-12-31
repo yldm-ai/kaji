@@ -68,7 +68,7 @@ func nsgoBotForm(cx *core.Scope, app *state.AppState, id string, saving *core.Si
 				}
 				saving.Set("")
 				if err != nil {
-					failed(err.Error())
+					failed(app.UserError(err))
 				}
 			})
 		})

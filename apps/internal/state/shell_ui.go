@@ -899,7 +899,7 @@ func (sh *ShellUIState) finishArchive(host string, worktrees []protocol.Workspac
 			_, err := cl.ArchiveWorkspace(ctx, w.ID, true, force)
 			cancel()
 			if err != nil {
-				app.Scope.Post(func() { kept(w, err.Error()) })
+				app.Scope.Post(func() { kept(w, app.UserError(err)) })
 			}
 		}
 	}()

@@ -1119,7 +1119,7 @@ func (s *AppState) trackUpload(key, name, mimeType string, file CardFile, open f
 		up.Error = ""
 		send, err := open()
 		if err != nil {
-			up.Error = err.Error()
+			up.Error = s.UserError(err)
 			s.NotifyError(up.Error)
 			s.Chat.putUpload(up)
 			return
