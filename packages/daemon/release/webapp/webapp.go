@@ -233,6 +233,9 @@ func (a *App) prune(keep string) {
 	}
 }
 
+// link is os.Link. Tests replace it.
+var link = os.Link
+
 // unpack writes the files of a zip archive below dir.
 func unpack(archive, dir string) error {
 	r, err := zip.OpenReader(archive)
@@ -265,8 +268,12 @@ func unpack(archive, dir string) error {
 		left -= n
 		// NSGo's loader asks for the .gzip copy of a large file, and the handler looks for .gz to serve the file itself. Both have the same bytes, so the archive holds one.
 		if plain, ok := strings.CutSuffix(path, ".gzip"); ok {
-			if err := os.Link(path, plain+".gz"); err != nil {
-				return err
+			if link(path, plain+".gz") != nil {
+				// Some file systems have no links.
+				if n, err = unpackFile(f, plain+".gz", left); err != nil {
+					return err
+				}
+				left -= n
 			}
 		}
 	}
