@@ -3,10 +3,8 @@ package screens
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
-	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/providerauth"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -115,19 +113,6 @@ func cloudflarePage(cx *core.Scope, app *state.AppState) core.Node {
 			})
 		},
 	}
-}
-
-// settingsCloudflare is the page's row in Settings > Integrations.
-func settingsCloudflare(cx *core.Scope, app *state.AppState) core.Node {
-	val := func() string {
-		if app.ProviderAuth != nil {
-			return providerauth.ProviderStatusSummary(cx, app.ProviderAuth.StatusOf(protocol.ProviderAuthCloudflare))
-		}
-		return ""
-	}
-	return motion.FormSection{Children: []core.Node{
-		settingItem(cx, app, "integrations.cloudflare", motion.FormRow{TestID: "settings-cloudflare", Icon: lucide.Cloud, Title: "Cloudflare", Value: val, OnPress: app.Cloudflare.Show}),
-	}}
 }
 
 var consoleFill = core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
