@@ -93,7 +93,7 @@ func (s *Store) FetchProviderSubagentTimeline(parentSessionID, subagentID string
 		}
 		r.Timestamp = time.Unix(0, tsNano).UTC()
 		if err := unmarshalStoreJSONString(itemJSON, &r.Item); err != nil {
-			return nil, false, 0, err
+			r.Item = s.damagedItem("provider_subagent_rows", parentSessionID+"/"+subagentID, r.Sequence, err)
 		}
 	}
 	if err := rows.Err(); err != nil {

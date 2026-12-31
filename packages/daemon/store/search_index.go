@@ -842,7 +842,7 @@ func (s *Store) SearchText(q SearchTextQuery) ([]SearchHit, bool, error) {
 		if len(itemJSON) > 0 {
 			var item protocol.TimelineItem
 			if err := unmarshalStoreJSONString(itemJSON, &item); err != nil {
-				return nil, false, err
+				item = s.damagedItem("timeline_rows", h.SessionID, h.Seq, err)
 			}
 			h.ItemType = string(item.Type)
 			_, raw := searchEntry(item)
@@ -1034,7 +1034,7 @@ func (s *Store) searchTextFTSSingle(q SearchTextQuery, trigram string, limit int
 		if len(itemJSON) > 0 {
 			var item protocol.TimelineItem
 			if err := unmarshalStoreJSONString(itemJSON, &item); err != nil {
-				return nil, false, err
+				item = s.damagedItem("timeline_rows", h.sessionID, h.seq, err)
 			}
 			out[i].ItemType = string(item.Type)
 			_, raw := searchEntry(item)

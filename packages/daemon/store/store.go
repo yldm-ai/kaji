@@ -2355,7 +2355,7 @@ func (s *Store) FetchTimeline(sessionID string, afterSeq int64, limit int, inclu
 			Timestamp: time.Unix(0, tsNano).UTC(),
 		})
 		if err := unmarshalStoreJSONStringWith(bp, itemJSON, &out[len(out)-1].Item); err != nil {
-			return nil, false, 0, err
+			out[len(out)-1].Item = s.damagedItem("timeline_rows", sessionID, seq, err)
 		}
 	}
 	if err := rows.Err(); err != nil {

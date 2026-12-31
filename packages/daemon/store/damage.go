@@ -6,6 +6,9 @@ import (
 	"database/sql"
 	"errors"
 	"log"
+	"strconv"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // UnreadableRow is a project, workspace or session whose record does not parse. The lists leave it out and the database keeps it as it is. Its columns still say what it belongs to, so that cleanup does not take it for one that does not exist.
@@ -22,6 +25,12 @@ func (s *Store) tellUnreadable(table, id string, err error) {
 	if _, told := s.toldUnreadable.LoadOrStore(table+"/"+id, true); !told {
 		log.Printf("store: left out %s %s, whose record cannot be read: %v", table, id, err)
 	}
+}
+
+// damagedItem stands in for the item of a timeline row that cannot be read. A page that left the row out could be empty and still not be the last one.
+func (s *Store) damagedItem(table, sessionID string, seq int64, err error) protocol.TimelineItem {
+	s.tellUnreadable(table, sessionID+"/"+strconv.FormatInt(seq, 10), err)
+	return protocol.TimelineItem{Type: protocol.TimelineNotification, Severity: "warning", Text: "This entry is damaged and cannot be read."}
 }
 
 // scanRecords reads rows of id, parent, directory and JSON record from table, setting aside those whose record does not parse.
