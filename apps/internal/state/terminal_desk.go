@@ -126,10 +126,19 @@ func (s *AppState) watchTerminalDesk(cx *core.Scope) {
 	})
 }
 
-// planTerminalDesk lists the workspace's terminals, trying again until the daemon answers, and leaves out of the saved layout those that are gone.
+// deskRetry and deskRetryLimit are how long the desk waits before it asks for the terminals again: the first time, and at most.
+const deskRetry, deskRetryLimit = 300 * time.Millisecond, 10 * time.Second
+
+// planTerminalDesk lists the workspace's terminals, trying again until the daemon answers, and leaves out of the saved layout those that are gone. A daemon that refuses is asked less and less often, and at once over a new connection.
 func (s *AppState) planTerminalDesk(ctx context.Context, k deskKey, plan *core.Signal[*deskPlan]) {
+	var asked *client.Client
+	var again time.Time
+	wait := deskRetry
 	for ctx.Err() == nil {
-		if cl := s.clientOf(k.host); cl != nil {
+		if cl := s.clientOf(k.host); cl != nil && (cl != asked || !time.Now().Before(again)) {
+			if cl != asked {
+				asked, wait = cl, deskRetry
+			}
 			callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			terms, err := cl.ListTerminals(callCtx, k.workspace)
 			cancel()
@@ -153,10 +162,12 @@ func (s *AppState) planTerminalDesk(ctx context.Context, k deskKey, plan *core.S
 				})
 				return
 			}
+			again = time.Now().Add(wait)
+			wait = min(2*wait, deskRetryLimit)
 		}
 		select {
 		case <-ctx.Done():
-		case <-time.After(300 * time.Millisecond):
+		case <-time.After(deskRetry):
 		}
 	}
 }

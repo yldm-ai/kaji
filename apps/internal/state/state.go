@@ -4087,6 +4087,8 @@ func (s *AppState) clearHostChoices() {
 	s.Prompts.leaveHost()
 	s.Cleanup.leaveHost()
 	s.Topics.Edit.Set(nil)
+	// The question names a process of the computer the app leaves, and yes would ask the next one to end it.
+	s.Resources.EndTarget.Set(nil)
 	s.Bots.ImportPlan.Set(nil)
 	s.SpeechStatus.Set(protocol.SpeechStatus{})
 	s.Profiles.Set(nil)

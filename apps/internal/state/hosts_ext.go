@@ -542,7 +542,11 @@ func (s *AppState) afterHostConnected(cl *client.Client) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if snap, err := cl.ListConnectedClients(ctx, false, true); err == nil {
-			s.Scope.Post(func() { s.ConnectedClients.Set(snap.Sessions) })
+			s.Scope.Post(func() {
+				if s.Client() == cl {
+					s.ConnectedClients.Set(snap.Sessions)
+				}
+			})
 		}
 		s.Shell.refreshChangeRequestWatches(ctx)
 	}()
