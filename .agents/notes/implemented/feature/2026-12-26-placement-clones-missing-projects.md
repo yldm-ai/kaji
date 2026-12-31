@@ -11,6 +11,7 @@ Automatic placement and swarms passed over every connected host without a checko
 - **A host that would get the work but lacks the project imports it first**, then is asked for a reservation again. `placeKeyed` does this for `--on auto`, and `makeWorkspace` for the workers of a swarm.
 - **It is the import that `kaji project sync` uses** (`importProjectOn`), as in [the GitHub import](2026-12-26-daemon-imports-projects-from-github.md): the host chooses the folder and uses its own access. Neither a token nor a login in the address goes there. Requests that arrive together share one clone.
 - **Everything that can rule the host out without the project is asked first**: labels, taints, caps and the provider. Nothing is cloned when the base commit is not on origin, since a clone would lack it too.
+- **A host takes the work when its base branch has moved on** (`startsFrom` in `packages/daemon/server/placement.go`): its start has to contain the commit that the work asked for, and origin has to have it. The two had to be equal before. On 2026-12-31 a cloud node took minutes to come up while pull requests were merged, so its clone was newer and it refused the work it was made for, until the wait was over. A commit that only the host has still rules it out.
 - **A failed clone rules the host out for this work only.** The next host gets it, and when none is left, the error says why the clone failed. When another host takes the work, [the line about the decision](../bug-fix/2026-12-26-placement-counts-the-load-now.md) says it.
 - **The daemon that places the work asks for the clone, not the host inside its reservation.** A reservation is answered within 45 seconds, and hosts of earlier versions can already import.
 - Clients wait `PlacedWorktreeTimeout`, which adds the time of a clone. The 30 seconds that work waits for room do not run during a clone.
@@ -22,6 +23,7 @@ This replaces the choice in the import note to leave placement alone. The reason
 - **Prefer hosts that have the project and clone only when they are full**: no work waits for a clone while another host has room. The host the user works on always has the project, so new hosts would stay without work until it is full.
 - **Start here and clone in the background for the next task**: no wait at all. The first task lands on the busy host, and a clone can turn out to be for nothing.
 - **A switch for cloning**: careful users could keep the old behavior. `placement.disabled` and taints already keep automatic work, and with it the clone, off a host.
+- **Read the base commit again before each attempt**: it would be the newest one here too. Hosts that fetched a moment later would still differ, so the race would only be shorter.
 
 ## Consequences
 

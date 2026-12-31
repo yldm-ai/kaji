@@ -906,3 +906,35 @@ func TestAPlacementKeyConflictLeavesTheTaskAlone(t *testing.T) {
 		t.Fatalf("the record of the first task is now %+v (%v, %v)", r, ok, err)
 	}
 }
+
+// TestWorkGoesToAHostWhoseBaseMovedOn: while work waits for a cloud node, others push to its base branch, and the clone of the node is newer than the work asked for.
+func TestWorkGoesToAHostWhoseBaseMovedOn(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	here, there, _ := newPlacedHosts(t, ctx, 8)
+	want := protocol.HostReserveRequest{
+		RemoteURL:  here.git.RemoteURL(ctx, here.repo),
+		BaseBranch: "main",
+		BaseCommit: here.git.WorktreeStartCommit(ctx, here.repo, "main"),
+	}
+	check := func(when, reason string) {
+		t.Helper()
+		res, err := there.reserve(ctx, want)
+		if err != nil || res.Reason != reason || (res.ID != "") != (reason == "") {
+			t.Errorf("%s: reservation %q, reason %q, %v; want reason %q", when, res.ID, res.Reason, err, reason)
+		}
+	}
+	check("the same commit", "")
+	gitT(t, here.repo, "commit", "--quiet", "--allow-empty", "-m", "merged meanwhile")
+	gitT(t, here.repo, "push", "--quiet", "origin", "main")
+	check("origin moved on", "")
+
+	gitT(t, there.repo, "pull", "--quiet", "origin", "main")
+	gitT(t, there.repo, "commit", "--quiet", "--allow-empty", "-m", "only on this host")
+	check("a commit of the host alone", protocol.PlacementOtherBase)
+	gitT(t, there.repo, "reset", "--quiet", "--hard", "origin/main")
+
+	gitT(t, here.repo, "commit", "--quiet", "--allow-empty", "-m", "not pushed")
+	want.BaseCommit = here.git.WorktreeStartCommit(ctx, here.repo, "main")
+	check("a commit that was not pushed", protocol.PlacementOtherBase)
+}
