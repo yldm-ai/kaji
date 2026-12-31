@@ -70,7 +70,7 @@ func TestTeamTapOpensTheBotOfAnotherComputer(t *testing.T) {
 	})
 }
 
-// The numbers on a project's card and on its page follow the work in it.
+// The numbers on a project's card and on its page follow the sessions in it, not its workspaces.
 func TestTeamProjectCountsItsWork(t *testing.T) {
 	for place, page := range map[string]func(*core.Scope, *state.AppState, *orderui.PhoneStudio) core.Node{
 		"id:team-project-kaji": PhoneTeam,
@@ -79,9 +79,19 @@ func TestTeamProjectCountsItsWork(t *testing.T) {
 		},
 	} {
 		t.Run(place, func(t *testing.T) {
+			talk := func(id, workspace string, archived bool) protocol.SessionSnapshot {
+				s := controlTalk(id, 10, controlWorks)
+				s.WorkspaceID, s.Archived = workspace, archived
+				return s
+			}
 			r := startPhoneHost(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlWorks)}, nil, page)
 			r.WaitFor(place+" >> text:1 session", 5*time.Second)
-			r.s.Workspaces.Set(append([]protocol.Workspace{{ID: "b", ProjectID: "kaji"}}, r.s.Workspaces.GetUntracked()...))
+			here := r.s.Sessions.GetUntracked()[0].WorkspaceID
+			r.s.Sessions.Set([]protocol.SessionSnapshot{talk("a", here, false), talk("b", here, false), talk("c", here, true), talk("d", "elsewhere", false)})
+			r.WaitFor(place+" >> text:2 sessions", 5*time.Second)
+			// A workspace without a session is no work.
+			r.s.Workspaces.Set(append([]protocol.Workspace{{ID: "empty", ProjectID: "kaji"}}, r.s.Workspaces.GetUntracked()...))
+			r.Settle()
 			r.WaitFor(place+" >> text:2 sessions", 5*time.Second)
 		})
 	}
