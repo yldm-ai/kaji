@@ -10,7 +10,7 @@ The page listed the workspaces of the current computer and `OtherHosts`, which a
 
 ## Decision
 
-- The phone's page lists `FleetHosts`: `OtherHosts` and the linked computers, each once by `serverId`. The count beside the Workspaces title includes them.
+- The phone's page lists `FleetHosts`: `OtherHosts` and the linked computers, each once by `serverId`. The count beside the Workspaces title includes them. It counts the rows that the list has: grouped by status, archived workspaces are under Done and count as well, as they do in the filter "All".
 - A computer that is saved twice, by its pairing and by its address, is once in `OtherHosts` too, and not at all while it is the current one (`savedAgain`). The entry that stands for it is the one that `RemoteHosts` shows, so Workspaces, Activity and the badge count the same work.
 - `AppState.Computers` keeps both entries of a computer that is saved twice, since pages find a computer by the ID of its entry. A list to choose from joins them itself, as `RemoteComputersState.List` does for the remote desktop and the simulators: by the daemon's ID, with the entry in use first and then one that answers.
 - A press on a workspace there, and the + beside the name, go to the linked computer through the one that leads to it, as Control does.
