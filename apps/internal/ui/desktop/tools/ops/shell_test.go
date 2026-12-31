@@ -29,3 +29,23 @@ func TestActivityQueue(t *testing.T) {
 		t.Fatal("mutated the host session list")
 	}
 }
+
+func TestActivityIncludesRecentFailuresOnce(t *testing.T) {
+	reset := time.Now().Add(time.Hour)
+	q := activityQueue([]protocol.SessionSnapshot{
+		{ID: "old", Status: protocol.SessionStatusError, UpdatedAt: time.Unix(5, 0)},
+		{ID: "run", Status: protocol.SessionStatusRunning},
+		{ID: "ask", Status: protocol.SessionStatusError, AttentionRequired: true, AttentionReason: "permission:edit"},
+		{ID: "reset", Status: protocol.SessionStatusError, UsageLimit: &protocol.SessionUsageLimit{ResetAt: &reset, AutoResume: true, Mode: protocol.UsageResumeContinue}},
+		{ID: "new", Status: protocol.SessionStatusError, UpdatedAt: time.Unix(10, 0)},
+		{ID: "archived", Status: protocol.SessionStatusError, Archived: true},
+	})
+	if len(q.tasks) != 4 || q.waiting != 1 || q.failed != 2 {
+		t.Fatalf("unexpected activity: %d tasks, %d waiting, %d failed", len(q.tasks), q.waiting, q.failed)
+	}
+	for i, id := range []string{"ask", "run", "new", "old"} {
+		if got := q.tasks[i].ID; got != id {
+			t.Errorf("task %d = %s, want %s", i, got, id)
+		}
+	}
+}

@@ -33,7 +33,18 @@ func TestTwoWindowsKeepOneCanvas(t *testing.T) {
 	r.WaitFor("id:second >> id:canvas-add-two", wait)
 	r.Press("id:first >> id:canvas-add-one")
 	r.WaitFor("id:second >> id:canvas-node-one", wait)
+	if !r.Enabled("id:first >> id:canvas-undo") || r.Enabled("id:second >> id:canvas-undo") {
+		t.Fatal("only the window that placed the card can undo it")
+	}
 	r.Press("id:second >> id:canvas-add-two")
+	r.WaitFor("id:first >> id:canvas-node-two", wait)
+	if r.Enabled("id:first >> id:canvas-undo") {
+		t.Fatal("undo would overwrite another window's layout")
+	}
+	r.Press("id:second >> id:canvas-undo")
+	r.WaitForGone("id:first >> id:canvas-node-two", wait)
+	r.WaitFor("id:first >> id:canvas-node-one", wait)
+	r.Press("id:second >> id:canvas-redo")
 	r.WaitFor("id:first >> id:canvas-node-two", wait)
 	if !r.Exists("id:first >> id:canvas-node-one") || !r.Exists("id:second >> id:canvas-node-one") {
 		t.Error("the second window took back what the first one placed")

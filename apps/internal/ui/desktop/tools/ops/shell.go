@@ -18,20 +18,41 @@ import (
 )
 
 type queue struct {
-	tasks   []protocol.SessionSnapshot
-	waiting int
+	tasks           []protocol.SessionSnapshot
+	waiting, failed int
+}
+
+func (q queue) rows(filter state.SessionCategory) []protocol.SessionSnapshot {
+	end := len(q.tasks) - q.failed
+	switch filter {
+	case state.SessionsNeedsInput:
+		return q.tasks[:q.waiting]
+	case state.SessionsRunning:
+		return q.tasks[q.waiting:end]
+	case state.SessionsFailed:
+		return q.tasks[end:]
+	default:
+		return q.tasks
+	}
 }
 
 func activityQueue(sessions []protocol.SessionSnapshot) queue {
-	var waiting, running []protocol.SessionSnapshot
+	var waiting, running, failed []protocol.SessionSnapshot
 	for _, s := range sessions {
 		if s.Archived {
 			continue
 		}
-		if protocol.SessionNeedsInput(s) {
+		switch protocol.SessionHookState(s) {
+		case protocol.HookStateNeedsInput:
 			waiting = append(waiting, s)
-		} else if s.ActiveTurnID != "" {
+		case protocol.HookStateFailed:
+			failed = append(failed, s)
+		case protocol.HookStateRunning:
 			running = append(running, s)
+		default:
+			if s.ActiveTurnID != "" {
+				running = append(running, s)
+			}
 		}
 	}
 	slices.SortStableFunc(waiting, func(a, b protocol.SessionSnapshot) int {
@@ -47,41 +68,59 @@ func activityQueue(sessions []protocol.SessionSnapshot) queue {
 			return x.Compare(*y)
 		}
 	})
-	return queue{tasks: append(waiting, running...), waiting: len(waiting)}
+	slices.SortStableFunc(failed, func(a, b protocol.SessionSnapshot) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	return queue{tasks: slices.Concat(waiting, running, failed), waiting: len(waiting), failed: len(failed)}
 }
 
 func Page(cx *core.Scope, a *state.AppState, query *core.Signal[string]) core.Node {
 	colors := ui.ColorsOf(cx)
 	work := core.NewMemoFunc(cx, func() queue { return activityQueue(a.Sessions.Get()) }, nil)
-	running := func() string {
+	filter := core.NewSignal(cx, state.SessionsAll)
+	cx.Effect(func() {
+		_ = a.ActiveHostID.Get()
+		filter.Set(state.SessionsAll)
+	})
+	tabs := motion.Tabs[state.SessionCategory]{TestID: "ops-filters", Value: filter.Get, OnChange: filter.Set, OptionsFunc: func() []ui.Option[state.SessionCategory] {
 		q := work.Get()
-		return strconv.Itoa(len(q.tasks) - q.waiting)
-	}
+		tab := func(category state.SessionCategory, label string) ui.Option[state.SessionCategory] {
+			return ui.Option[state.SessionCategory]{TestID: "ops-filter-" + string(category), Value: category, Label: label + "   " + strconv.Itoa(len(q.rows(category)))}
+		}
+		return []ui.Option[state.SessionCategory]{
+			tab(state.SessionsAll, locales.FocusAll(cx)),
+			tab(state.SessionsNeedsInput, locales.FlowAttention(cx)),
+			tab(state.SessionsRunning, locales.FocusRunning(cx)),
+			tab(state.SessionsFailed, locales.FlowFailed(cx)),
+		}
+	}}
 	return focus.Split(cx, core.View{Style: ui.FillRest, Children: []core.Node{
 		focus.Bar(theme.Icon(lucide.Rocket, 16, colors.Accent), theme.Textf(func() string { return locales.PaneDeploy(cx) }, 15, ui.Semibold, colors.Text)),
 		focus.Workspaces(cx, a, query, func(id string) { a.SelectWorkspace(id); a.ShowPane(state.PaneDeploy) }),
 	}}, core.Scroll{Style: ui.FillRest, Children: []core.Node{
-		focus.Bar(theme.Textf(func() string { return locales.FocusComputers(cx) }, 18, ui.Semibold, colors.Text), core.View{Style: ui.FillRest}, core.Show{When: func() bool { return work.Get().waiting > 0 }, Then: func(cx *core.Scope) core.Node {
-			return motion.Badge{TextFunc: func() string { return locales.FlowAttention(cx) + "   " + strconv.Itoa(work.Get().waiting) }}
-		}}, motion.Badge{TextFunc: func() string { return locales.FocusRunning(cx) + "   " + running() }}, motion.IconButton{TestID: "ops-refresh", Icon: lucide.RefreshCw, Size: 26, LabelFunc: func() string { return locales.UsageRefresh(cx) }, OnPress: a.Nodes.Refresh}),
+		focus.Bar(theme.Textf(func() string { return locales.FocusComputers(cx) }, 18, ui.Semibold, colors.Text), core.View{Style: ui.FillRest}, motion.IconButton{TestID: "ops-refresh", Icon: lucide.RefreshCw, Size: 26, LabelFunc: func() string { return locales.UsageRefresh(cx) }, OnPress: a.Nodes.Refresh}),
 		core.View{Style: core.Style{Padding: core.Symmetric(0, 16), Gap: 14}, Children: []core.Node{
-			activity(cx, a, func() []protocol.SessionSnapshot { return work.Get().tasks }), screens.NodesDashboard(cx, a, true),
+			tabs,
+			activity(cx, a, func() []protocol.SessionSnapshot { return work.Get().rows(filter.Get()) }),
+			core.Show{When: func() bool { return filter.Get() != state.SessionsAll && len(work.Get().rows(filter.Get())) == 0 }, Then: func(cx *core.Scope) core.Node {
+				return core.Text{TestID: "ops-no-matches", ContentFunc: func() string { return locales.FlowNoMatch(cx) }, Style: core.Style{FontSize: 13, Padding: core.Symmetric(6, 12)}, StyleFunc: theme.Colored(colors.Muted)}
+			}},
+			screens.NodesDashboard(cx, a, true),
 		}},
 	}})
 }
 
 func activity(cx *core.Scope, a *state.AppState, tasks func() []protocol.SessionSnapshot) core.Node {
-	colors := ui.ColorsOf(cx)
 	return core.Show{When: func() bool { return len(tasks()) > 0 }, Then: func(cx *core.Scope) core.Node {
 		return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-			theme.Textf(func() string { return locales.OpsActivity(cx) }, 13, ui.Medium, colors.Muted),
 			core.Scroll{Style: core.Style{MaxHeight: core.Pt(180)}, Children: []core.Node{
 				core.EachFunc(tasks, func(s protocol.SessionSnapshot) string { return s.ID }, state.EqualSessionSnapshot, func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 					return focus.Entry(cx, "ops-task-"+item().ID, lucide.Activity, func() string { return cmp.Or(item().Title, item().Provider, item().ID) }, func() string {
 						s := item()
 						label := locales.FocusRunning(cx)
-						if protocol.SessionNeedsInput(s) {
+						switch protocol.SessionHookState(s) {
+						case protocol.HookStateNeedsInput:
 							label = locales.FlowAttention(cx)
+						case protocol.HookStateFailed:
+							label = locales.FlowFailed(cx)
 						}
 						for _, w := range a.Workspaces.Get() {
 							if w.ID == s.WorkspaceID {

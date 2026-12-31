@@ -10,6 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/internal/ui/modals/modalstest"
+	"github.com/yldm-ai/kaji/apps/internal/uitest/fakehost"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -154,11 +155,16 @@ func TestSwitchedOffAgentsAreNotOffered(t *testing.T) {
 }
 
 func TestArenaNeedsAReadyAgent(t *testing.T) {
-	app, st, _, _ := modalstest.StartRefusing(t, core.IdiomDesktop, protocol.MsgCreateSessionReq, arenaLauncherDialog)
+	app := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Always(protocol.MsgFetchWorkspacesReq, []protocol.Workspace{{ID: "api", Title: "API"}})
+	}, arenaLauncherDialog)
+	st := app.State
 	st.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: "demo", Enabled: true, Status: protocol.ProviderStatusReady}})
 	st.ArenaLauncherOpen.Set(true)
 	app.WaitFor("id:arena-launch-submit", 3*time.Second)
 	app.WaitFor("id:arena-setup-agent", 3*time.Second)
+	app.WaitFor("id:arena-base-api", 3*time.Second)
+	app.Type("id:arena-prompt-input", "Check the build")
 	if app.Enabled("id:arena-launch-submit") {
 		t.Fatal("dispatched without a configured agent")
 	}
@@ -166,5 +172,77 @@ func TestArenaNeedsAReadyAgent(t *testing.T) {
 	app.WaitFor("id:arena-slot-slot-2 >> text:/codex/", 3*time.Second)
 	if !app.Enabled("id:arena-launch-submit") {
 		t.Fatal("available agent did not enable launch")
+	}
+}
+
+func TestArenaChecksStayWithTheirBase(t *testing.T) {
+	const wait = 5 * time.Second
+	bases := []protocol.Workspace{
+		{ID: "api", ProjectID: "a", Title: "API"},
+		{ID: "web", ProjectID: "b", Title: "Web"},
+		{ID: "lane", ProjectID: "a", Title: "Trial", ArenaGroupID: "trial", CreatedAt: time.Now(), ArenaCheck: &protocol.ArenaCheck{Command: "go test ./..."}},
+	}
+	a := fakehost.Start(t, func(h *fakehost.Host) { h.Always(protocol.MsgFetchWorkspacesReq, bases) }, arenaLauncherDialog)
+	st := a.State
+	a.WaitUntil(wait, func() bool { return len(st.Workspaces.GetUntracked()) == len(bases) })
+	info := st.ServerInfo.GetUntracked()
+	info.Features.ArenaChecks = true
+	st.ServerInfo.Set(info)
+	st.SelectedWorkspaceID.Set("lane")
+	st.ArenaLauncherOpen.Set(true)
+	a.WaitFor("id:arena-base-api", wait)
+	a.Press("id:arena-base-api")
+	a.WaitFor("id:arena-check-input", wait)
+	if got := a.Find("id:arena-check-input").Text; got != "go test ./..." {
+		t.Fatalf("project default = %q", got)
+	}
+	a.Type("id:arena-prompt-input", "Check the build")
+	a.Press("id:arena-base-web")
+	if got := a.Find("id:arena-check-input").Text; got != "" {
+		t.Fatalf("API command leaked into Web: %q", got)
+	}
+	a.Type("id:arena-check-input", "npm test")
+	a.Press("id:arena-base-api")
+	a.Clear("id:arena-check-input")
+	a.Press("id:arena-launch-cancel")
+	a.WaitForGone("id:arena-check-input", wait)
+	st.ArenaLauncherOpen.Set(true)
+	a.WaitFor("id:arena-check-input", wait)
+	if got := a.Find("id:arena-check-input").Text; got != "" {
+		t.Fatalf("an explicitly cleared command came back: %q", got)
+	}
+	a.Press("id:arena-base-web")
+	if got := a.Find("id:arena-check-input").Text; got != "npm test" {
+		t.Fatalf("lost the Web command: %q", got)
+	}
+	st.Workspaces.Set(bases[:1])
+	a.WaitForGone("id:arena-base-web", wait)
+	if a.Enabled("id:arena-launch-submit") {
+		t.Fatal("a missing base silently retargeted the draft")
+	}
+	a.Press("id:arena-base-api")
+	if !a.Enabled("id:arena-launch-submit") {
+		t.Fatal("launch stayed disabled after choosing a valid base")
+	}
+}
+
+func TestArenaFindsBasesByBranch(t *testing.T) {
+	const wait = 5 * time.Second
+	bases := []protocol.Workspace{
+		{ID: "main", Title: "API", Branch: "main"}, {ID: "fix", Title: "API", Branch: "fix/checkout"},
+		{ID: "web", Title: "Web"}, {ID: "docs", Title: "Docs"},
+	}
+	a := fakehost.Start(t, func(h *fakehost.Host) { h.Always(protocol.MsgFetchWorkspacesReq, bases) }, arenaLauncherDialog)
+	a.State.ArenaLauncherOpen.Set(true)
+	a.WaitFor("id:arena-base-picker", wait)
+	a.Press("id:arena-base-picker")
+	a.WaitFor("id:arena-base-main", wait)
+	a.Type("label:Search", "checkout")
+	a.WaitForGone("id:arena-base-main", wait)
+	a.WaitFor("id:arena-base-fix", wait)
+	a.Press("id:arena-base-fix")
+	a.WaitFor("id:arena-base-picker >> text:/fix.checkout/", wait)
+	if a.Enabled("id:arena-launch-submit") {
+		t.Fatal("empty prompt allowed a launch")
 	}
 }
