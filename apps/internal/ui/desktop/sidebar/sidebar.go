@@ -985,12 +985,15 @@ func rowLineCounts(cx *core.Scope, item func() protocol.Workspace) core.Node {
 	}
 }
 
+// minuteAge writes how old something is by a clock that moves by minutes, on which seconds would stand still.
+func minuteAge(d time.Duration) string { return shellkit.ShortDuration(max(d, time.Minute)) }
+
 // rowStatus is a row's last place: what the workspace waits on while it waits on the user, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active.
 func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() sidebar.WsSessionSummary, isSelected func() bool, quiet func() core.Color, now func() time.Time) core.Node {
 	colors := ui.ColorsOf(cx)
 	wsID := core.Untracked(cx, item).ID
 	text := core.NewMemo(cx, func() string {
-		return sidebar.RowTimeTextFromSummary(cx, app, item(), summary(), kind(), now(), shellkit.ShortDuration)
+		return sidebar.RowTimeTextFromSummary(cx, app, item(), summary(), kind(), now(), minuteAge)
 	})
 	return core.Text{
 		TestID:      "ws-state-" + wsID,

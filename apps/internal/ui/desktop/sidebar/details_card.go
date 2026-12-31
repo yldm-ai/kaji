@@ -9,7 +9,6 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/state"
-	"github.com/yldm-ai/kaji/apps/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/internal/ui/sidebar"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/internal/ui/usageview"
@@ -117,7 +116,7 @@ func detailsStatus(cx *core.Scope, app *state.AppState, w protocol.Workspace, st
 	aged := false
 	when := sidebar.RowTimeTextFromSummary(cx, app, w, st, kind, now, func(d time.Duration) string {
 		aged = true
-		return shellkit.ShortDuration(d)
+		return minuteAge(d)
 	})
 	switch {
 	case aged && what != "":

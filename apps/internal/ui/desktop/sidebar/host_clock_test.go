@@ -60,3 +60,24 @@ func TestListsAreOnTheHostsClock(t *testing.T) {
 		})
 	}
 }
+
+// TestARecentSessionIsNeverSecondsOld has a session that just ended: the clock moves by minutes, so seconds would stand still.
+func TestARecentSessionIsNeverSecondsOld(t *testing.T) {
+	ended := time.Now()
+	spaces := []protocol.Workspace{{ID: "w", ProjectID: "kaji", Title: "Login", UpdatedAt: ended}}
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Always(protocol.MsgFetchWorkspacesReq, spaces)
+		h.Always(protocol.MsgDirectoryChangesReq, protocol.DirectoryChangesResponse{Mode: protocol.DirectoryModeSnapshot, Projects: []protocol.Project{{ID: "kaji", Name: "kaji", Path: "/kaji"}},
+			Workspaces: spaces, Sessions: []protocol.SessionSnapshot{{ID: "done", WorkspaceID: "w", Title: "Fix the login", Sequence: 1, Status: protocol.SessionStatusIdle, UpdatedAt: ended}}})
+	}, func(cx *core.Scope, s *state.AppState) core.Node {
+		s.UseWorkbench()
+		return core.View{Style: core.Style{Width: core.Pt(310), Height: core.Pt(800)}, Children: []core.Node{dragdrop.Area{Children: []core.Node{View{App: s}}}}}
+	}, fakehost.RealTime(), nsgotest.Storage(map[string]string{"kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
+	r.WaitFor("id:sidebar-quick-done", 5*time.Second)
+	if n := len(r.Query("text:/^[0-9]+s$/")); n != 0 {
+		t.Errorf("%d rows count seconds", n)
+	}
+	if !r.Exists("text:/^1m$/") {
+		t.Error("the recent session does not say one minute")
+	}
+}

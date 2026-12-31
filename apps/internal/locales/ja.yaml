@@ -6798,7 +6798,7 @@ homeOtherLocation:
 homeManageProjects:
   message: "プロジェクトを管理…"
 homeReady:
-  message: "確認待ち"
+  message: "未確認"
 homeMoreSessions:
   message: "{count, plural, other {+# セッション}}"
 homeMoreActions:

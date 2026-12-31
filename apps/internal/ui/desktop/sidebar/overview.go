@@ -13,7 +13,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/internal/ui/sidebar"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
@@ -610,8 +609,7 @@ func (p overviewParts) line(cx *core.Scope, prefix string, item func() overviewR
 					if r.host == "" {
 						now = p.app.HostTime(now)
 					}
-					// The clock behind it moves by minutes.
-					age = shellkit.ShortDuration(max(now.Sub(r.since), time.Minute))
+					age = minuteAge(now.Sub(r.since))
 				}
 				if r.hostName != "" && age != "" {
 					return r.hostName + " · " + age
