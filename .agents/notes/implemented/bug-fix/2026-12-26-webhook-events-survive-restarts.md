@@ -37,7 +37,7 @@ A manager that relies on the webhook of the [control center](../feature/2026-12-
 
 - A receiver can get an event twice, with the same `id`, after a crash or when its answer was lost.
 - Events that wait over a restart keep their numbers, which [go on](../feature/2026-12-27-a-receiver-that-keeps-each-event-once.md).
-- The queue holds 1024 events below warning. When there are more, one summary takes them in.
+- The queue holds 1024 events below warning. When there are more, one summary takes in those that are too old, and the rest too only if that does not make room: a new event was lost in the summary of the old ones when a host came back and the receiver was slow.
 - `control_center.events` that lists events does not get the new ones until they are added.
 
 ## Verification
