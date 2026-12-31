@@ -246,7 +246,7 @@ func hostWork(cx *core.Scope, node func() state.Node) core.Node {
 			}}
 		}
 		return hostBelow(phone.GlassPanel(cx, "host-work", core.View{Style: core.Style{Direction: core.Row, Gap: 12}, Children: []core.Node{
-			stat("host-sessions", locales.NavSessions, func(st protocol.DaemonStatus) int { return st.Sessions }),
+			stat("host-sessions", locales.PhWorkSessions, func(st protocol.DaemonStatus) int { return st.Sessions }),
 			stat("host-running", locales.PhHostRunning, func(st protocol.DaemonStatus) int { return st.RunningSessions }),
 			core.Show{When: func() bool { st := node().Status; return st != nil && st.Workers != nil }, Then: func(*core.Scope) core.Node {
 				return stat("host-workers", locales.PhHostWorkers, func(st protocol.DaemonStatus) int {

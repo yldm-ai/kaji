@@ -582,12 +582,15 @@ func remoteNotice(cx *core.Scope, app *state.AppState) core.Node {
 								},
 								Children: []core.Node{theme.Icon(lucide.MonitorOff, 24, dim)},
 							},
-							centered(theme.Textf(func() string { return remoteNoticeTitle(cx, rd) }, 16, ui.Semibold, light)),
+							centered(theme.Textf(func() string { return remoteNoticeTitle(cx, app) }, 16, ui.Semibold, light)),
 							core.Show{When: func() bool { return remoteOffersSimulators(rd) }, Then: func(cx *core.Scope) core.Node {
 								return remoteSimulatorList(cx, rd)
 							}, Else: func(cx *core.Scope) core.Node {
 								return centered(theme.Textf(func() string {
-									if rd.Connected() && rd.Refused() {
+									switch {
+									case rd.Connected() && !rd.Supported():
+										return ""
+									case rd.Connected() && rd.Refused():
 										return locales.RemoteDesktopNotAllowedHint(cx)
 									}
 									return rd.EndReason.Get()
@@ -630,11 +633,14 @@ func remoteNotice(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-func remoteNoticeTitle(cx *core.Scope, rd *state.RemoteDesktopState) string {
+func remoteNoticeTitle(cx *core.Scope, app *state.AppState) string {
+	rd := app.RemoteDesktop
 	s := st(rd)
 	switch {
 	case !rd.Connected():
 		return locales.RemoteDesktopEnded(cx)
+	case app.InDemo():
+		return locales.RemoteDesktopDemo(cx)
 	case !rd.Supported():
 		return locales.RemoteDesktopNeedsUpdate(cx)
 	case rd.Refused():

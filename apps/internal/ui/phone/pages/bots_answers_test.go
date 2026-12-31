@@ -9,14 +9,16 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	orderui "github.com/yldm-ai/kaji/apps/internal/ui/phone/orders"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // startBotPhone mounts page and the app's messages on a host with the bot luna, in the group docs.
-func startBotPhone(t *testing.T, page func(*core.Scope, *state.AppState) core.Node) *phoneHostRig {
+func startBotPhone(t *testing.T, page func(*core.Scope, *state.AppState) core.Node, opts ...nsgotest.Option) *phoneHostRig {
 	t.Helper()
 	return startPhoneHost(t, nil, func(h *phoneHost) {
 		h.always(protocol.MsgBotListReq, map[string]any{"bots": []protocol.Bot{{ID: "luna", Name: "Luna", Provider: "codex"}}})
@@ -24,7 +26,38 @@ func startBotPhone(t *testing.T, page func(*core.Scope, *state.AppState) core.No
 		h.always(protocol.MsgBotMemoryGetReq, protocol.BotMemorySnapshot{BotID: "luna"})
 	}, func(cx *core.Scope, s *state.AppState, _ *orderui.PhoneStudio) core.Node {
 		return core.Group{page(cx, s), ui.Toasts{Toaster: s.Toasts}}
-	})
+	}, opts...)
+}
+
+// TestBotTabsStayWholeOnANarrowPhone measures the names of a bot's tabs in the language where they are longest.
+func TestBotTabsStayWholeOnANarrowPhone(t *testing.T) {
+	tabs := func(width core.Points) map[state.BotTab]core.Points {
+		r := startBotPhone(t, lunaPage, nsgotest.Size(width, 640), nsgotest.Environment(core.Environment{Locale: "ja", Idiom: core.IdiomPhone}))
+		r.s.Bots.SelectBot("luna")
+		out := map[state.BotTab]core.Points{}
+		for _, tab := range []state.BotTab{state.BotTabMessages, state.BotTabActivity, state.BotTabItems, state.BotTabMemory, state.BotTabAccess} {
+			name := locales.BotsTabMessages(r.s.Scope)
+			switch tab {
+			case state.BotTabActivity:
+				name = locales.BotsTabActivity(r.s.Scope)
+			case state.BotTabItems:
+				name = locales.BotsTabItems(r.s.Scope)
+			case state.BotTabMemory:
+				name = locales.BotsTabMemoryShort(r.s.Scope)
+			case state.BotTabAccess:
+				name = locales.BotsTabAccessShort(r.s.Scope)
+			}
+			r.WaitFor("id:bot-tab-"+string(tab), 5*time.Second)
+			out[tab] = r.Find("id:bot-tab-" + string(tab) + " >> text:" + name).Frame.Size.Width
+		}
+		return out
+	}
+	narrow, whole := tabs(320), tabs(700)
+	for tab, got := range narrow {
+		if got < whole[tab] {
+			t.Errorf("%s has %v for its %v", tab, got, whole[tab])
+		}
+	}
 }
 
 func lunaPage(cx *core.Scope, s *state.AppState) core.Node { return PhoneBot(cx, s, "luna") }

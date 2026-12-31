@@ -164,9 +164,17 @@ var segmentBar = core.Style{Direction: core.Row, Padding: core.All(3)}.Merge(Rou
 
 // Segments picks one of a few choices of equal weight.
 func Segments[T comparable](cx *core.Scope, idPrefix string, values []T, label func(T) string, id func(T) string, current func() T, set func(T)) core.Node {
+	width := core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Symmetric(0, 4)}
+	if n := len(values); n > 3 {
+		// Many names on a narrow phone need room by their length: アクティビティ more than メモリ, "90 days" more than "24h". Up to six keep a finger's target.
+		width = core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Padding: core.Symmetric(0, 3)}
+		if n <= 6 {
+			width.MinWidth = core.Pt(Target)
+		}
+	}
 	var kids []core.Node
 	for _, v := range values {
-		kids = append(kids, segment(cx, idPrefix+id(v), func() string { return label(v) }, func() bool { return current() == v }, core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Symmetric(0, 4)}, func() { set(v) }))
+		kids = append(kids, segment(cx, idPrefix+id(v), func() string { return label(v) }, func() bool { return current() == v }, width, func() { set(v) }))
 	}
 	return core.View{Role: core.RoleTabList, Style: segmentBar, StyleFunc: theme.Filled(ColorsOf(cx).CodeFill), Children: kids}
 }
@@ -180,7 +188,7 @@ func segment(cx *core.Scope, id string, label func() string, on func() bool, wid
 		}
 		return core.Style{Color: colors.Muted(), FontWeight: ui.Medium}
 	}
-	name.AdjustsFontSizeToFit, name.MinimumFontScale = true, .8
+	name.AdjustsFontSizeToFit, name.MinimumFontScale = true, .7
 	return base.Button{Role: core.RoleTab, TestID: id, LabelFunc: label, Selected: on, OnPress: func(core.PressEvent) { press() },
 		Style: width.Merge(core.Style{Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}).Merge(Rounded(9)),
 		StyleFunc: func() core.Style {

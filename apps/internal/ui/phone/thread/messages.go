@@ -647,6 +647,10 @@ func (t *phoneThread) failure(cx *core.Scope, row func() protocol.TimelineRow) c
 	}
 	seq := core.Untracked(cx, row).Sequence
 	latest := func() bool {
+		// The card of a used up account offers the ways on itself.
+		if a := app.Session(t.SessionID()); a != nil && a.UsageLimit != nil {
+			return false
+		}
 		rows := t.Timeline.Get()
 		return !t.Running() && len(rows) > 0 && rows[len(rows)-1].Sequence == seq
 	}

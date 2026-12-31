@@ -27,6 +27,8 @@ type controlArchiveState struct {
 	// loading is true while the ledgers are read, and again when they have to be read once more after that.
 	loading, again bool
 	stop           func() bool
+	// forgotten counts the computers that were removed, so that an answer on its way from one of them is left out.
+	forgotten int
 }
 
 func (c *ControlState) initArchive(cx *core.Scope) {
@@ -99,6 +101,7 @@ func (c *ControlState) LoadArchive() {
 		}
 	}
 	c.archive.loading = true
+	forgotten := c.archive.forgotten
 	go func() {
 		var lists [][]protocol.TaskRecord
 		var servers []string
@@ -121,13 +124,21 @@ func (c *ControlState) LoadArchive() {
 		}
 		s.Scope.Post(func() {
 			c.archive.loading = false
-			c.archive.records.Set(mergeArchive(c.archive.records.GetUntracked(), lists, servers))
+			if forgotten == c.archive.forgotten {
+				c.archive.records.Set(mergeArchive(c.archive.records.GetUntracked(), lists, servers))
+			}
 			if c.archive.again {
 				c.archive.again = false
 				c.LoadArchive()
 			}
 		})
 	}()
+}
+
+// forgetArchive drops what the ledgers said when a computer is removed: its own tasks, and those that only it knew of. The computers that are left say theirs again when they are read next.
+func (c *ControlState) forgetArchive() {
+	c.archive.forgotten++
+	c.archive.records.Set(nil)
 }
 
 // archiveServer is the daemon that has the task now.

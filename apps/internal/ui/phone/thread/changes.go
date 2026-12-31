@@ -387,7 +387,12 @@ func (c *phoneChanges) render(cx *core.Scope) core.Node {
 	}).Get
 	return core.View{TestID: "pane-diff", Style: phone.Fill, Children: []core.Node{
 		phone.PushHeader{Title: func() string { return locales.PhThreadFiles(cx, len(c.files.Get())) }, Detail: func() string { return c.scope(cx) }, TitleID: "diff-mode-select", Scoped: true, OnTitle: func() { c.scopes.Set(true) }, Back: phone.Back(cx, c.app),
-			Trailing: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink}, Children: []core.Node{
+			Trailing: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
+				if t := totals(); t.additions+t.deletions > 0 {
+					return core.Style{Gap: 4, Padding: core.Edges{Left: 14}}
+				}
+				return core.Style{}
+			}, Children: []core.Node{
 				reviewui.PhoneCounts(cx, "diff-total", phone.TypeMonoName, func() int { return totals().additions }, func() int { return totals().deletions }),
 				phone.IconButton{TestID: "diff-more", Icon: lucide.Ellipsis, Label: func() string { return locales.WorkspaceHeaderMore(cx) }, OnPress: func() {
 					c.about.Set(entryOf(c.file.GetUntracked()))

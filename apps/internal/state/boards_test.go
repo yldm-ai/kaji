@@ -2,6 +2,7 @@ package state
 
 import (
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -27,4 +28,19 @@ func TestBoardOfAProjectThatIsGone(t *testing.T) {
 	if s.Boards.ProjectID.GetUntracked() != "" || s.Boards.BoardID.GetUntracked() != "" {
 		t.Error("the next computer is asked for the board of the one before")
 	}
+}
+
+// A card is started once, however often its button is pressed while the daemon makes the worktree.
+func TestCardStartsOncePerPress(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	d.reply(protocol.MsgBoardCardStartReq, protocol.BoardCard{ID: "card"})
+	answerAfter(app, d, protocol.MsgBoardCardStartReq, func() { app.Post(func() { s.Boards.Start("card") }) }, func() {
+		app.Post(func() { s.Boards.Start("card") })
+		app.Settle()
+	})
+	if n := d.times(protocol.MsgBoardCardStartReq); n != 1 {
+		t.Fatalf("the daemon was asked %d times", n)
+	}
+	app.Post(func() { s.Boards.Start("card") })
+	app.WaitUntil(5*time.Second, func() bool { return d.times(protocol.MsgBoardCardStartReq) == 2 })
 }

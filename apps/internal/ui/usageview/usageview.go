@@ -361,11 +361,28 @@ func HasWindows(u protocol.UsageSnapshot) bool {
 	return false
 }
 
-// MetricValue is FormatMetricValue in the words of the usage history for a cost of which some is not known.
+// MetricValue is FormatMetricValue in the user's language for what the daemon counts in its own session history, and in the words of the usage history for a cost of which some is not known.
 func MetricValue(cx *core.Scope, m protocol.UsageMetric) string {
-	if m.CostUnknown {
-		return m.Label + ": " + HistoryCost(cx, protocol.UsageTotal{CostUSD: m.Used, CostUnknown: true})
+	name, own := m.Label, true
+	switch m.Label {
+	case "Sessions":
+		name = locales.PhWorkSessions(cx)
+	case "Input tokens":
+		name = locales.ContextInputTokens(cx)
+	case "Output tokens":
+		name = locales.ContextOutputTokens(cx)
+	case "Recorded cost":
+		name = locales.UsageRecordedSpend(cx)
+	default:
+		own = false
 	}
+	switch {
+	case m.CostUnknown:
+		return name + ": " + HistoryCost(cx, protocol.UsageTotal{CostUSD: m.Used, CostUnknown: true})
+	case own && m.Unit != "usd":
+		return name + ": " + i18n.FormatInteger(i18n.Language(cx), m.Used)
+	}
+	m.Label = name
 	return FormatMetricValue(m)
 }
 

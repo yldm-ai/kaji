@@ -600,3 +600,21 @@ func TestARefusedArenaKeepsItsCode(t *testing.T) {
 		t.Errorf("a task whose answer was lost says %q", got)
 	}
 }
+
+func TestPhoneSaysThatATaskDidNotStart(t *testing.T) {
+	app, s := startDictationWithToasts(t)
+	s.Projects.Set([]protocol.Project{{ID: "a", Name: "Atlas", Path: "/a"}})
+	s.Home.SetDraft("Fix the build")
+	r, ok := s.Home.takeDispatch()
+	if !ok {
+		t.Fatal("missing record")
+	}
+	r.ProjectID = RemoteHostKey("gone", "a")
+	s.Home.launch(r, false)
+	app.WaitUntil(5*time.Second, func() bool { return !s.Home.Running(r.Key) })
+	app.Settle()
+	if b, i := s.Home.lookup(r.Key); i < 0 || b.Records[i].Error == "" {
+		t.Fatal("the task that did not start is not kept")
+	}
+	app.Find("text:Not connected to a daemon")
+}

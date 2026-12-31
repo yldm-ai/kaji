@@ -191,7 +191,7 @@ func (w *WorkCompose) find(cx *core.Scope) core.Node {
 		phone.Column("compose-found",
 			section(locales.PhWorkSessions, sessions), section(locales.PhoneTeam, people), section(locales.PhoneDepartments, departments),
 			core.Show{When: func() bool { return len(sessions())+len(people())+len(departments()) == 0 }, Then: func(cx *core.Scope) core.Node {
-				return phone.Pad(0, phone.Label(func() string { return locales.CommandNoResults(cx) }, phone.TypeBody.Merge(core.Style{Padding: core.Symmetric(28, 0), TextAlign: core.TextAlignCenter}), phone.ColorsOf(cx).Muted, 2))
+				return phone.Pad(0, phone.Label(func() string { return locales.TerminalFindNoMatches(cx) }, phone.TypeBody.Merge(core.Style{Padding: core.Symmetric(28, 0), TextAlign: core.TextAlignCenter}), phone.ColorsOf(cx).Muted, 2))
 			}},
 		),
 	}}

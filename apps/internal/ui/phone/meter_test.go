@@ -95,30 +95,35 @@ func TestLoadPoints(t *testing.T) {
 	}
 }
 
-// Four tabs and the compose key keep a finger's target and whole names on the narrowest phone in each of the app's languages.
+// Four tabs and the compose key keep a finger's target and whole names on the narrowest phone in each of the app's languages, also in large text.
 func TestFourTabsOnANarrowPhone(t *testing.T) {
-	for _, names := range [][]string{{"Control", "Spaces", "Hosts", "Team"}, {"管制室", "スペース", "ホスト", "チーム"}, {"控制室", "空间", "主机", "团队"}} {
-		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-			cx.SetTheme(palette.PhoneTheme(""))
-			var tabs []Tab
-			for i, name := range names {
-				tabs = append(tabs, Tab{TestID: "tab-" + name, Icon: lucide.Server, Text: say(name), Selected: func() bool { return i == 1 }, OnPress: func() {}})
+	for _, names := range [][]string{{"Team", "Activity", "Workspaces", "Hosts"}, {"チーム", "アクティビティ", "ワークスペース", "ホスト"}, {"团队", "动态", "工作区", "主机"}} {
+		for _, scale := range []float32{1, 1.3} {
+			start := func(width core.Points) *nsgotest.App {
+				return nsgotest.Start(t, func(cx *core.Scope) core.Node {
+					cx.SetTheme(palette.PhoneTheme(""))
+					var tabs []Tab
+					for i, name := range names {
+						tabs = append(tabs, Tab{TestID: "tab-" + name, Icon: lucide.Server, Text: say(name), Selected: func() bool { return i == 1 }, OnPress: func() {}})
+					}
+					return core.View{Style: Fill, Children: []core.Node{TabBar(cx, IconButton{TestID: "compose", Label: say("New"), OnPress: func() {}}, tabs...)}}
+				}, nsgotest.Size(width, 640), nsgotest.Environment(core.Environment{Idiom: core.IdiomPhone, FontScale: scale}))
 			}
-			return core.View{Style: Fill, Children: []core.Node{TabBar(cx, IconButton{TestID: "compose", Label: say("New"), OnPress: func() {}}, tabs...)}}
-		}, nsgotest.Size(320, 640), nsgotest.Idiom(core.IdiomPhone))
-		for _, name := range names {
-			tab := app.Find("id:tab-" + name)
-			if f := tab.Frame; f.Size.Width < Target || f.Size.Height < Target {
-				t.Errorf("%s is %v by %v", name, f.Size.Width, f.Size.Height)
+			app, wide := start(320), start(640)
+			for _, name := range names {
+				tab := app.Find("id:tab-" + name)
+				if f := tab.Frame; f.Size.Width < Target || f.Size.Height < Target {
+					t.Errorf("%s is %v by %v", name, f.Size.Width, f.Size.Height)
+				}
+				text := "id:tab-" + name + " >> text:" + name
+				// A name shrinks to 0.55 of its size before it is cut.
+				if got, whole := app.Find(text).Frame.Size.Width, wide.Find(text).Frame.Size.Width; got < whole*.55 {
+					t.Errorf("%s at %v has %v for its %v, so it is cut", name, scale, got, whole)
+				}
 			}
-			text := app.Find("id:tab-" + name + " >> text:" + name)
-			// A name as wide as its tab would be a cut or shrunk one.
-			if text.Frame.Size.Width >= tab.Frame.Size.Width {
-				t.Errorf("%s is %v wide in a tab of %v", name, text.Frame.Size.Width, tab.Frame.Size.Width)
+			if f := app.Find("id:compose").Frame; f.Size.Width < Target || f.Origin.X+f.Size.Width > 320-Inset {
+				t.Errorf("the compose key is at %v", f)
 			}
-		}
-		if f := app.Find("id:compose").Frame; f.Size.Width < Target || f.Origin.X+f.Size.Width > 320-Inset {
-			t.Errorf("the compose key is at %v", f)
 		}
 	}
 }

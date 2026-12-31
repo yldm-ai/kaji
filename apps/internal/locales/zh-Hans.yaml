@@ -8061,6 +8061,8 @@ remoteDesktopRetry:
   message: "重新连接"
 remoteDesktopNeedsUpdate:
   message: "这台电脑上的 Kaji 需要更新才能远程控制"
+remoteDesktopDemo:
+  message: "演示电脑没有可显示的屏幕"
 remoteDesktopUnsupported:
   message: "这台电脑不支持远程控制"
 remoteDesktopOff:

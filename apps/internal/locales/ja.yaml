@@ -8061,6 +8061,8 @@ remoteDesktopRetry:
   message: "再接続"
 remoteDesktopNeedsUpdate:
   message: "リモート操作にはこのコンピュータの Kaji の更新が必要です"
+remoteDesktopDemo:
+  message: "デモ用コンピューターには表示できる画面がありません"
 remoteDesktopUnsupported:
   message: "このコンピュータはリモート操作に対応していません"
 remoteDesktopOff:
