@@ -458,3 +458,7 @@ func TestKajiSlidesStayInTheirPlace(t *testing.T) { acceptance.SlidesStayInTheir
 
 func TestKajiSiteShots(t *testing.T)   { site.Shots(t) }
 func TestKajiStarterTeam(t *testing.T) { automation.StarterTeam(t, false) }
+
+func TestKajiFindKeyOfTheUserReplacesItsDefault(t *testing.T) {
+	sessions.FindKeyOfTheUserReplacesItsDefault(t)
+}
