@@ -15,6 +15,9 @@ func newIdempotencyKey(kind protocol.CreationKind) string {
 	return string(kind) + "-" + uuid.NewString()
 }
 
+// NewCardKey names the request for a new board card, for BoardCard.Key: a form or a plan that is saved again after an error sends the same one.
+func NewCardKey() string { return "card-" + uuid.NewString() }
+
 // newClientMessageID names one composer send; the daemon uses it as the user row ID and delivers it once.
 func newClientMessageID() string {
 	return "cm-" + uuid.NewString()

@@ -57,6 +57,7 @@ const (
 const (
 	// MaxBoardCardPromptRunes bounds the prompt a card starts its session with.
 	MaxBoardCardPromptRunes = 20000
+	maxBoardCardKey         = 100
 	// MaxBoardCardLastMessageRunes bounds the session's last words kept on a card in review.
 	MaxBoardCardLastMessageRunes = 2000
 	// MinBoardAutoRunConcurrency, MaxBoardAutoRunConcurrency and DefaultBoardAutoRunConcurrency bound how many cards auto-run keeps in progress.
@@ -170,8 +171,10 @@ type BoardCardItem struct {
 
 // BoardCard is one planned piece of work. Status is a Fleet board column (todo, in_progress, in_review or done); Order sorts cards within their column, lowest first, and is fractional so a card can go between two others. Provider, Model, ModeID and ThinkingOptionID override the board's (empty: the board's). WorkspaceID and SessionID are set once the card started, LastMessage holds the session's last words when the card went to review, and Error the reason the card failed to start or its session's last turn failed. NeedsYou is derived when the card is read: its session waits on a permission or a question.
 type BoardCard struct {
-	Publication *BoardPublication    `json:"publication,omitempty"`
-	ID          string               `json:"id"`
+	Publication *BoardPublication `json:"publication,omitempty"`
+	ID          string            `json:"id"`
+	// Key names the request for a new card. The same key again edits the card it made, because the answer to the first one may have got lost.
+	Key         string               `json:"key,omitempty"`
 	BoardID     string               `json:"boardId"`
 	Title       string               `json:"title"`
 	Prompt      string               `json:"prompt,omitempty"`
@@ -416,6 +419,9 @@ func NormalizeBoardCard(c BoardCard) (BoardCard, error) {
 	c.Prompt = strings.TrimSpace(c.Prompt)
 	if c.Title == "" {
 		return c, errors.New("a card needs a title")
+	}
+	if len(c.Key) > maxBoardCardKey {
+		return c, fmt.Errorf("card key exceeds %d bytes", maxBoardCardKey)
 	}
 	if utf8.RuneCountInString(c.Prompt) > MaxBoardCardPromptRunes {
 		return c, fmt.Errorf("card prompt exceeds %d characters", MaxBoardCardPromptRunes)

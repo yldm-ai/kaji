@@ -655,3 +655,28 @@ func TestCardPublication(t *testing.T) {
 		t.Fatalf("clear damaged the card: %+v %v", got, err)
 	}
 }
+
+// The answer to a new card can get lost on the way, and the client asks for the card again.
+func TestCardAskedForTwiceIsAddedOnce(t *testing.T) {
+	d, _, b := newTestDispatcher(t)
+	first, err := d.UpsertCard(protocol.BoardCard{Key: "card-1", BoardID: b.ID, Title: "Report the version", Prompt: "In the footer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The user corrected the text before pressing Save again.
+	again, err := d.UpsertCard(protocol.BoardCard{Key: "card-1", BoardID: b.ID, Title: "Report the build version", Prompt: "In the footer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.ID != first.ID || again.Title != "Report the build version" {
+		t.Errorf("asked again: %+v, want card %s with the new title", again, first.ID)
+	}
+	for _, key := range []string{"card-2", "", ""} {
+		if _, err := d.UpsertCard(protocol.BoardCard{Key: key, BoardID: b.ID, Title: "Report the version"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, cards, err := d.Cards(b.ID); err != nil || len(cards) != 4 {
+		t.Fatalf("%d cards, %v, want 4", len(cards), err)
+	}
+}

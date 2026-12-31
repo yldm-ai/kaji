@@ -520,6 +520,16 @@ func (d *Dispatcher) saveCard(c protocol.BoardCard, projectID string) (protocol.
 		return protocol.BoardCard{}, err
 	}
 	d.mu.Lock()
+	if c.ID == "" && c.Key != "" {
+		cards, err := d.store.ListBoardCards(c.BoardID)
+		if err != nil {
+			d.mu.Unlock()
+			return protocol.BoardCard{}, err
+		}
+		if i := slices.IndexFunc(cards, func(have protocol.BoardCard) bool { return have.Key == c.Key }); i >= 0 {
+			c.ID = cards[i].ID
+		}
+	}
 	var saved protocol.BoardCard
 	if c.ID == "" {
 		if _, err := d.board(c.BoardID); err != nil {
@@ -538,7 +548,7 @@ func (d *Dispatcher) saveCard(c protocol.BoardCard, projectID string) (protocol.
 			return protocol.BoardCard{}, err
 		}
 		saved, err = d.saveBoardCardLocked(protocol.BoardCard{
-			ID: newCardID(), BoardID: c.BoardID, Title: c.Title, Prompt: c.Prompt, Attachments: c.Attachments,
+			ID: newCardID(), Key: c.Key, BoardID: c.BoardID, Title: c.Title, Prompt: c.Prompt, Attachments: c.Attachments,
 			Status: protocol.BoardTodo, Order: order, Provider: c.Provider, Model: c.Model, ModeID: c.ModeID, ThinkingOptionID: c.ThinkingOptionID, Issue: c.Issue,
 		})
 		if err != nil {
