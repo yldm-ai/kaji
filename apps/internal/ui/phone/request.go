@@ -1,6 +1,7 @@
 package phone
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -52,6 +53,8 @@ type RequestCard struct {
 	Avatar           core.Node
 	Name, Work, Time func() string
 	Queue            core.Node
+	// Chat is the title of the session that asks where another one is on screen, "" while it is its own, nil where the page says whose the card is.
+	Chat func() string
 	// Status stands under the deck's head, nil for none.
 	Status core.Node
 	// Note stands under a permission's command.
@@ -346,6 +349,19 @@ func buttonRow(children ...core.Node) core.Node {
 	return core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: children}
 }
 
+// otherChat is the title of the session that asks req when another one is on screen, else "" (tracked).
+func otherChat(app *state.AppState, req state.ControlRequest) string {
+	asks := req.Card.Session
+	if asks.ID == "" || asks.ID == app.SelectedSessionID.Get() {
+		return ""
+	}
+	// The card keeps the session as it was when it asked, which may have no title yet.
+	if a := app.Session(asks.ID); a != nil {
+		asks = *a
+	}
+	return cmp.Or(asks.Title, asks.Provider)
+}
+
 // head says who asks and what for in the deck, and what for elsewhere.
 func (c *requestCard) head() core.Node {
 	cx, colors := c.cx, c.colors
@@ -356,7 +372,13 @@ func (c *requestCard) head() core.Node {
 		if c.Request.Kind == state.ControlAccept {
 			title = func() string { return c.Request.Mission.Title }
 		}
-		kids := []core.Node{theme.IconOf(requestIcon(c.Request.Kind), 19, colors.Waiting), Label(title, TypeLabel.Merge(fill).Merge(core.Style{FontWeight: ui.Semibold}), colors.Text, 2)}
+		kids := []core.Node{theme.IconOf(requestIcon(c.Request.Kind), 19, colors.Waiting), core.View{Style: fill, Children: []core.Node{
+			Label(title, TypeLabel.Merge(core.Style{FontWeight: ui.Semibold}), colors.Text, 2),
+			// A chat also shows what the others of its workspace ask, and an answer goes to the one that asked.
+			core.Show{When: func() bool { return c.Chat != nil && c.Chat() != "" }, Then: func(*core.Scope) core.Node {
+				return core.View{TestID: c.TestID + "-chat", Children: []core.Node{Label(c.Chat, TypeMeta, colors.Muted, 1)}}
+			}},
+		}}}
 		if !c.Request.Since.IsZero() {
 			kids = append(kids, Label(func() string { return c.Request.Since.Local().Format("15:04") }, TypeMeta, colors.Faint, 1))
 		}
@@ -756,6 +778,9 @@ func Requests(cx *core.Scope, app *state.AppState, place RequestPlace, note func
 		core.EachFunc(first, func(r state.ControlRequest) string { return r.Key }, func(a, b state.ControlRequest) bool { return a.Key == b.Key }, func(cx *core.Scope, req func() state.ControlRequest, _ func() int) core.Node {
 			r := core.Untracked(cx, req)
 			card := RequestCard{App: app, Request: r, Place: place, OnOpen: func() { open(r) }}
+			if place == InThread {
+				card.Chat = func() string { return otherChat(app, r) }
+			}
 			if note != nil {
 				card.Note = note(cx, r)
 			}
