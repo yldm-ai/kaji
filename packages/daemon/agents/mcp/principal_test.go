@@ -227,8 +227,9 @@ type farSessions struct {
 	messages []string
 }
 
-func (f *farSessions) IsLocal(id string) bool                       { return id == "" }
-func (f *farSessions) ListHosts() ([]protocol.ConnectedHost, error) { return nil, nil }
+func (f *farSessions) IsLocal(id string) bool                                     { return id == "" }
+func (f *farSessions) ListHosts() ([]protocol.ConnectedHost, error)               { return nil, nil }
+func (f *farSessions) AllHosts(context.Context) ([]protocol.ConnectedHost, error) { return nil, nil }
 func (f *farSessions) Call(_ context.Context, _, msg string, req, out any) error {
 	switch msg {
 	case protocol.MsgFetchSessionReq:
