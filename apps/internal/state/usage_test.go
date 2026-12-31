@@ -145,6 +145,36 @@ func TestUsageCards(t *testing.T) {
 	}
 }
 
+// TestUsageCardsWithAKeptReading has a computer whose last reading failed, so that it still shows the one before.
+func TestUsageCardsWithAKeptReading(t *testing.T) {
+	now := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
+	window := func(id string, used float64, reset time.Duration) protocol.UsageMetric {
+		return protocol.UsageMetric{ID: id, UsedPercent: used, ResetAt: now.Add(reset).Format(time.RFC3339)}
+	}
+	kept := protocol.UsageSnapshot{Provider: "claude", Status: "error", ErrorCode: protocol.UsageErrorRateLimited, Sessions: 2, FetchedAt: now.Add(-time.Hour), Metrics: []protocol.UsageMetric{window("five_hour", 80, -time.Minute), window("weekly", 30, 48*time.Hour)}}
+	fresh := protocol.UsageSnapshot{Provider: "claude", Status: "ok", Plan: "max", Sessions: 3, FetchedAt: now, Metrics: []protocol.UsageMetric{window("five_hour", 5, 5*time.Hour), window("weekly", 31, 48*time.Hour)}}
+	history := protocol.UsageSnapshot{Provider: "claude", Status: "ok", Plan: protocol.UsagePlanLocalHistory, Sessions: 4, FetchedAt: now, Metrics: []protocol.UsageMetric{{Label: "Sessions", Unit: "sessions", Used: 4}}}
+	other := fresh
+	other.Metrics = []protocol.UsageMetric{window("five_hour", 5, 5*time.Hour), window("weekly", 60, 90*time.Hour)}
+
+	if !sameAccount(kept, fresh) || !sameAccount(fresh, kept) {
+		t.Error("a window that began anew since the kept reading makes two accounts of one")
+	}
+	if sameAccount(kept, other) || sameAccount(other, kept) {
+		t.Error("a weekly window that ends at another time is of another account")
+	}
+	for _, pair := range [][2]protocol.UsageSnapshot{{kept, history}, {history, kept}} {
+		if got := joinUsage(pair[0], pair[1]); !UsageKept(got) || got.Sessions != 6 || got.Metrics[0].UsedPercent != 80 {
+			t.Errorf("a history hides the kept quota: %+v", got)
+		}
+	}
+	for _, pair := range [][2]protocol.UsageSnapshot{{kept, fresh}, {fresh, kept}} {
+		if got := joinUsage(pair[0], pair[1]); got.Status != "ok" || got.Sessions != 5 || got.Metrics[0].UsedPercent != 5 {
+			t.Errorf("a kept quota hides the one that was read: %+v", got)
+		}
+	}
+}
+
 func TestJoinHistories(t *testing.T) {
 	early, late := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
 	row := protocol.UsageHistoryRow{Start: late, Turns: 1}

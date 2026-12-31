@@ -225,7 +225,7 @@ func (f *UsageFleet) Cards() []UsageCard {
 	return cards
 }
 
-// sameAccount reports whether two computers read the quota of one account of a provider. Nothing in a reading names the account, but its windows start over at the same times.
+// sameAccount reports whether two computers read the quota of one account of a provider. Nothing in a reading names the account, but its windows start over at the same times. A window that was over before the other computer read says nothing: a reading that was kept still has it, and the newer one has the window after it.
 func sameAccount(a, b protocol.UsageSnapshot) bool {
 	if a.Provider != b.Provider {
 		return false
@@ -237,7 +237,10 @@ func sameAccount(a, b protocol.UsageSnapshot) bool {
 			}
 			at, err := time.Parse(time.RFC3339, x.ResetAt)
 			other, err2 := time.Parse(time.RFC3339, y.ResetAt)
-			if err == nil && err2 == nil && at.Sub(other).Abs() > usageResetSlack {
+			if err != nil || err2 != nil || at.Before(b.FetchedAt) || other.Before(a.FetchedAt) {
+				continue
+			}
+			if at.Sub(other).Abs() > usageResetSlack {
 				return false
 			}
 		}
@@ -248,15 +251,17 @@ func sameAccount(a, b protocol.UsageSnapshot) bool {
 // joinUsage is the reading of an account that two computers use: the newest quota, and what the sessions of both used.
 func joinUsage(a, b protocol.UsageSnapshot) protocol.UsageSnapshot {
 	out, other := a, b
-	// A quota that was read says more than the history of a computer that is not signed in, and that more than an error.
+	// A quota that was read says more than one kept from before a failed reading, that more than the history of a computer that is not signed in, and that more than an error.
 	rank := func(u protocol.UsageSnapshot) int {
 		switch {
+		case UsageKept(u):
+			return 2
 		case u.Status != "ok":
 			return 0
 		case u.Plan == protocol.UsagePlanLocalHistory:
 			return 1
 		}
-		return 2
+		return 3
 	}
 	if d := rank(b) - rank(a); d > 0 || d == 0 && b.FetchedAt.After(a.FetchedAt) {
 		out, other = b, a
