@@ -365,6 +365,19 @@ func (r *Registry) SharedProgram(providerID string) []string {
 	return out
 }
 
+// Updaters and package managers say at the end why they failed. The error is shown in a notification too, so it takes no more than this.
+const (
+	updateErrorLines = 20
+	updateErrorBytes = 2000
+)
+
+// lastOutput is the end of what a program wrote.
+func lastOutput(out string) string {
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	out = strings.Join(lines[max(0, len(lines)-updateErrorLines):], "\n")
+	return strings.ToValidUTF8(out[max(0, len(out)-updateErrorBytes):], "")
+}
+
 // UpdateProvider runs the provider CLI's own updater (claude update, codex update, opencode upgrade, pi update --self, omp update), or the package manager that installed it when it has none, and returns the output.
 func (r *Registry) UpdateProvider(ctx context.Context, providerID string) (protocol.ProviderUpdateResult, error) {
 	pp, ok := r.profile(providerID)
@@ -417,7 +430,11 @@ func (r *Registry) UpdateProvider(ctx context.Context, providerID string) (proto
 	res := protocol.ProviderUpdateResult{Provider: providerID, Output: out}
 	if runErr != nil {
 		if errors.Is(tctx.Err(), context.DeadlineExceeded) {
-			return res, fmt.Errorf("update %s timed out", providerID)
+			runErr = errors.New("timed out")
+		}
+		// A reply carries either the result or an error, so the error says what the updater said.
+		if why := lastOutput(out); why != "" {
+			return res, fmt.Errorf("update %s: %w\n%s", providerID, runErr, why)
 		}
 		return res, fmt.Errorf("update %s: %w", providerID, runErr)
 	}
