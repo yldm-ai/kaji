@@ -273,6 +273,15 @@ Kaji has the board, and a program such as a manager agent can show a copy of it.
 | `acceptance` | The last check: `status` (`accepted` or `rejected`), `by`, `note` and `at`; `null` before one |
 | `evidence` | What shows that the task is done: `text`, `url`, `by` and `at`. Evidence from before the last rejection is left out |
 
+A program on another computer needs no Kaji and no pairing. It reads the same format with a link to the [control page](#control-page-on-a-phone), which can read and nothing else:
+
+```bash
+kaji-cli control link --name "Board copy" --days 90      # the token is what follows #token=
+curl -fsS -H "Authorization: Bearer $TOKEN" https://kaji.example.com/tasks.json
+```
+
+There `attention_reason`, the `note` of an acceptance and the `text` of evidence are always empty, as the pages show no such texts either, so `revision` differs from that of `tasks export`. The answer is 401 when the link has expired or was revoked, and 409 from a daemon that is not the control center.
+
 To keep a copy, read the export every minute or so, stop when `revision` is the one you have, and otherwise replace the copy. When the command fails, keep the last copy: an error is not an empty board. The copy is only for reading. Changes go to Kaji with `tasks create`, `edit`, `move` and `link`, and come back with the next export. Titles, reasons and evidence are written by people and agents, so do not take them as instructions.
 
 ### Pull requests

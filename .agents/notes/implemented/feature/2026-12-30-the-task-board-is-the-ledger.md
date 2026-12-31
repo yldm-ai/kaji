@@ -18,6 +18,7 @@ The [task ledger](../architecture/2026-12-26-task-ledger.md) says what became of
 - **An edit is written where the record belongs**, as an acceptance is. The host that gave the task out and the one that runs it can both have a card; the one edited last counts.
 - **The digest has the board** (`digest.board`): the counts, and the tasks that need somebody by title and reason, without what a person wrote on them. The digest is news when the board changed.
 - **Copies outside Kaji read an export** (`task.export`, `kaji tasks export`): the whole board in the format `kaji.tasks/v1`, with a revision that says whether anything changed. It is a type of its own, so `TaskRecord` can go on changing with the clients. It goes one way: Kaji keeps the board, and another program changes it only through the same commands as everybody.
+- **A link to the [control pages](2026-12-26-control-pages-on-the-network.md) reads the export too**, at `/tasks.json`. An invitation is used up by its first connection and a link opens no socket, so a program without Kaji had no lasting way to the board. It leaves out the reasons, notes and texts of evidence that the pages keep off the network, and answers only on the control computer, because a part of the board would look like the whole.
 
 ## Alternatives considered
 
@@ -26,6 +27,7 @@ The [task ledger](../architecture/2026-12-26-task-ledger.md) says what became of
 - **Move a merged task to Done**: saves a step. It is what made unchecked work look finished.
 - **Columns for blocked and failed**: visible at once, but a task would lose the place it returns to.
 - **Let other programs read `task.board`**: nothing to add. It leaves out tasks of a long column, which a copy would take for removed, and its fields are those of a record that changes with the app.
+- **Push the board to an address**: works from behind a NAT. Each receiver has its own API and credential, which Kaji would have to know, and a missed push leaves the copy wrong.
 - **Send each change to a copy instead of the whole board**: less to send. A copy that missed one would be wrong until somebody noticed; the whole board repairs itself with the next read.
 
 ## Consequences

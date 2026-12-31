@@ -43,6 +43,7 @@ func (d *Daemon) handlePages(mux *http.ServeMux, exposed bool) {
 	mux.HandleFunc("GET "+protocol.ControlPath, d.handleFleetPage)
 	mux.Handle("GET "+protocol.FleetDataPath, d.pageData(exposed, func(ctx context.Context) (any, error) { return d.fleetStatus(ctx) }))
 	mux.Handle("GET "+protocol.ControlDataPath, d.pageData(exposed, func(ctx context.Context) (any, error) { return d.pages.controlStatus(ctx) }))
+	mux.Handle("GET "+protocol.TaskExportPath, d.pageData(exposed, func(context.Context) (any, error) { return d.tasks.pageExport() }))
 }
 
 // pageData serves what read returns to those who may see it. Failed attempts are throttled per address; asking without a token is how a page finds out that it needs one.
