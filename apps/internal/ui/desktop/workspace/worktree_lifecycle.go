@@ -18,25 +18,18 @@ import (
 
 // recoveryBanner is the status bar's notice of a removed or deleted worktree, which offers to recreate it on its branch (Paseo workspace recovery).
 func recoveryBanner(cx *core.Scope, app *state.AppState) core.Node {
-	colors := ui.ColorsOf(cx)
 	restorable := func() bool {
 		rec := app.SelectedWorkspaceRecovery()
 		return rec != nil && rec.Kind == protocol.RecoveryKindRecoverable
 	}
 	return noticeRow("workspace-recovery-banner",
-		core.View{
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-			Children: []core.Node{
-				theme.Icon(lucide.FolderX, 14, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
-				theme.Textf(func() string {
-					rec := app.SelectedWorkspaceRecovery()
-					if rec == nil {
-						return ""
-					}
-					return workspace.RecoveryMessage(cx, app.SelectedWorkspace(), rec)
-				}, 12, ui.Medium, colors.Text),
-			},
-		},
+		noticeText(cx, theme.Icon(lucide.FolderX, 14, func() core.Color { return theme.StatusWarning(cx.Dark()) }), func() string {
+			rec := app.SelectedWorkspaceRecovery()
+			if rec == nil {
+				return ""
+			}
+			return workspace.RecoveryMessage(cx, app.SelectedWorkspace(), rec)
+		}),
 		core.Show{
 			When: restorable,
 			Then: func(cx *core.Scope) core.Node {
@@ -73,7 +66,6 @@ func setupBadgeVariant(st protocol.WorkspaceSetupStatus) ui.BadgeVariant {
 
 // setupBanner is the status bar's notice of a running, failed, or approval-blocked worktree setup, with a shortcut to its logs in the Scripts pane.
 func setupBanner(cx *core.Scope, app *state.AppState) core.Node {
-	colors := ui.ColorsOf(cx)
 	status := func() protocol.WorkspaceSetupStatus {
 		if snap := app.SelectedWorkspaceSetup(); snap != nil {
 			return snap.Status
@@ -81,21 +73,15 @@ func setupBanner(cx *core.Scope, app *state.AppState) core.Node {
 		return ""
 	}
 	return noticeRow("workspace-setup-banner",
-		core.View{
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-			Children: []core.Node{
-				workspace.SetupStatusIcon(cx, status, 14),
-				theme.Textf(func() string {
-					switch status() {
-					case protocol.SetupRunning:
-						return locales.SetupBannerRunning(cx)
-					case protocol.SetupFailed:
-						return locales.SetupBannerFailed(cx)
-					}
-					return locales.SetupBannerBlocked(cx)
-				}, 12, ui.Medium, colors.Text),
-			},
-		},
+		noticeText(cx, workspace.SetupStatusIcon(cx, status, 14), func() string {
+			switch status() {
+			case protocol.SetupRunning:
+				return locales.SetupBannerRunning(cx)
+			case protocol.SetupFailed:
+				return locales.SetupBannerFailed(cx)
+			}
+			return locales.SetupBannerBlocked(cx)
+		}),
 		core.View{
 			Style: core.Style{Direction: core.Row, Gap: 6, FlexShrink: core.NoShrink},
 			Children: []core.Node{

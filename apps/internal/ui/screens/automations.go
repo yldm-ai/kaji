@@ -63,7 +63,7 @@ func screenTabs(cx *core.Scope, testID string, options func() []ui.Option[string
 		return Pages.Use(cx).Tabs(cx, testID, options, tab, trailing)
 	}
 	children := []core.Node{
-		motion.Tabs[string]{TestID: testID, OptionsFunc: options, Value: tab.Get, OnChange: tab.Set, TabStyle: core.Style{MinHeight: core.Pt(38), Padding: core.Symmetric(6, 12)}},
+		motion.Tabs[string]{TestID: testID, OptionsFunc: options, Value: tab.Get, OnChange: tab.Set, Style: core.Style{Wrap: core.Wrap, MaxWidth: core.Pct(100)}, TabStyle: core.Style{MinHeight: core.Pt(38), Padding: core.Symmetric(6, 12)}},
 	}
 	if trailing != nil {
 		children = append(children, trailing)

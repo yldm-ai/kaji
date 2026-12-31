@@ -589,7 +589,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 								return Pages.Use(cx).FleetMode(cx, app)
 							}, Else: func(cx *core.Scope) core.Node {
 								return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Wrap: core.Wrap, Gap: 10}, Children: []core.Node{
-									core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
+									core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Wrap: core.Wrap, Gap: 8, MaxWidth: core.Pct(100)}, Children: []core.Node{
 										core.View{Style: core.Style{Direction: core.Row, Gap: 4}, Children: []core.Node{
 											viewTab("fleet-tab-lanes", "lanes", lucide.Activity, func() string { return locales.FleetViewLanes(cx) }),
 											viewTab("fleet-tab-kanban", "kanban", lucide.LayoutGrid, func() string { return locales.FleetViewKanban(cx) }),

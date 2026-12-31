@@ -55,6 +55,24 @@ func TestCardsFitANarrowConversation(t *testing.T) {
 	})
 }
 
+// TestNoticesFitANarrowWindow gives the notices under the header the width that the smallest window leaves them, where their buttons were cut off.
+func TestNoticesFitANarrowWindow(t *testing.T) {
+	w := protocol.Workspace{ID: "w", Cwd: "/repo", Archived: true, UntrustedSource: &protocol.UntrustedWorkspaceSource{Number: 4711, HeadRepository: "somebody-from-far-away/warehouse-orders"}}
+	for name, notice := range map[string]func(*core.Scope, *state.AppState) core.Node{
+		"archived":  archivedBanner,
+		"untrusted": untrustedWorkspaceBanner,
+		"setup":     setupBanner,
+	} {
+		t.Run(name, func(t *testing.T) {
+			fits(t, 330, protocol.SessionSnapshot{ID: "a"}, func(cx *core.Scope, app *state.AppState) core.Node {
+				app.Workspaces.Set([]protocol.Workspace{w})
+				app.SelectedWorkspaceID.Set("w")
+				return notice(cx, app)
+			})
+		})
+	}
+}
+
 // fits fails the test when something in the node reaches over the edges of a window of the given width.
 func fits(t *testing.T, width core.Points, session protocol.SessionSnapshot, node func(*core.Scope, *state.AppState) core.Node) {
 	t.Helper()

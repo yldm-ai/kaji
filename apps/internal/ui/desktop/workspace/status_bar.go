@@ -32,6 +32,16 @@ func noticeRow(testID string, children ...core.Node) core.Node {
 	}
 }
 
+// noticeText is the words of a notice behind its icon. They take as many lines as they need, so that the notice's buttons stay inside a narrow window.
+func noticeText(cx *core.Scope, icon core.Node, text func() string) core.Node {
+	words := theme.Textf(text, 12, ui.Medium, ui.ColorsOf(cx).Text)
+	words.Style.FlexShrink, words.Style.MinWidth = core.Shrink(1), core.Pt(0)
+	return core.View{
+		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+		Children: []core.Node{icon, words},
+	}
+}
+
 // statusBar is the one bar under the workspace header: it shows the most pressing notice with its buttons, and a "+n" that lists the others with theirs.
 func statusBar(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -125,15 +135,8 @@ func statusBar(cx *core.Scope, app *state.AppState) core.Node {
 
 // archivedBanner is the status bar's notice of an archived workspace, with one-click restore.
 func archivedBanner(cx *core.Scope, app *state.AppState) core.Node {
-	colors := ui.ColorsOf(cx)
 	return noticeRow("archived-workspace-banner",
-		core.View{
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
-			Children: []core.Node{
-				theme.Icon(lucide.Archive, 14, func() core.Color { return core.RGB(0xd97706) }),
-				theme.Text(locales.ArchivedWorkspaceBanner(cx), 12, ui.Medium, colors.Text),
-			},
-		},
+		noticeText(cx, theme.Icon(lucide.Archive, 14, func() core.Color { return core.RGB(0xd97706) }), func() string { return locales.ArchivedWorkspaceBanner(cx) }),
 		motion.Action{
 			TestID:   "btn-unarchive-workspace",
 			TextFunc: func() string { return locales.ActionUnarchive(cx) },
