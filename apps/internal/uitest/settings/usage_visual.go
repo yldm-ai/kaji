@@ -245,7 +245,7 @@ func UsageCostNotKnown(t *testing.T) {
 	app.WaitFor("text:$44.38 or more", 3*time.Second)
 	app.WaitFor("id:usage-card-claude >> text:$41.20", 3*time.Second)
 	app.WaitFor("id:usage-card-opencode >> text:/^\\$3\\.18 or more$/", 3*time.Second)
-	app.WaitFor("id:usage-card-grok >> text:Recorded cost: Not known", 3*time.Second)
+	app.WaitFor("id:usage-card-grok >> text:Recorded Spend: Not known", 3*time.Second)
 	fixture.ExpireToasts(app)
 	app.Screenshot("usage-cost-not-known")
 }
@@ -266,5 +266,5 @@ func UsageCostNotKnownPhone(t *testing.T) {
 	app.Settle()
 	app.Screenshot("usage-cost-not-known-phone")
 	app.ScrollIntoView("id:usage-card-grok")
-	app.WaitFor("id:usage-card-grok >> text:/Recorded cost: Not known/", 3*time.Second)
+	app.WaitFor("id:usage-card-grok >> text:/Recorded Spend: Not known/", 3*time.Second)
 }

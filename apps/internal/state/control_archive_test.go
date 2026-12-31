@@ -120,3 +120,22 @@ func TestControlArchiveIsEmptyOrNewestFirst(t *testing.T) {
 		t.Fatalf("BuildControlArchive order = %+v", archRows)
 	}
 }
+
+func TestARemovedComputerTakesItsArchiveAlong(t *testing.T) {
+	app, s := startDictationWithToasts(t)
+	app.Post(func() {
+		s.SinglePane.Set(true)
+		s.Hosts.Set([]HostEntry{{ID: "far", Name: "Studio", URL: "ws://127.0.0.1:1/ws"}})
+		s.ActiveHostID.Set("far")
+		s.Control.archive.records.Set([]protocol.TaskRecord{archivedTask("srv-far", "a", 5)})
+	})
+	app.Settle()
+	if n := len(s.Control.Archive.Get()); n != 1 {
+		t.Fatalf("%d archived tasks before the computer is removed", n)
+	}
+	app.Post(func() { s.RemoveHost("far") })
+	app.Settle()
+	if rows := s.Control.Archive.Get(); len(rows) != 0 {
+		t.Fatalf("a removed computer still lists %q", rows[0].Session.Title)
+	}
+}

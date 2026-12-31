@@ -151,7 +151,7 @@ func settingsResults(cx *core.Scope, app *state.AppState, query func() string) c
 	}, nil)
 	return core.Show{When: func() bool { return len(found.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
 		return core.Show{When: func() bool { return strings.TrimSpace(query()) != "" }, Then: func(cx *core.Scope) core.Node {
-			return core.View{TestID: "settings-search-empty", Children: []core.Node{phone.EmptyList(cx, lucide.Search, func() string { return locales.CommandNoResults(cx) })}}
+			return core.View{TestID: "settings-search-empty", Children: []core.Node{phone.EmptyList(cx, lucide.Search, func() string { return locales.TerminalFindNoMatches(cx) })}}
 		}}
 	}, Else: func(cx *core.Scope) core.Node {
 		return phone.Column("settings-search-results", phone.Card(cx, "", core.Each(found.Get, func(i base.CommandItem) string { return i.ID }, func(cx *core.Scope, item func() base.CommandItem, _ func() int) core.Node {

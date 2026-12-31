@@ -993,8 +993,11 @@ func phoneRecentTasks(
 							if at.IsZero() {
 								return ""
 							}
-							d := max(now.Get().Sub(at), 0)
-							return phoneAge(cx, now.Get())(d)
+							t := now.Get()
+							if !item().remote {
+								t = app.HostTime(t)
+							}
+							return phoneAge(cx, now.Get())(max(t.Sub(at), 0))
 						}
 						ageTint := func() core.Color {
 							if item().unread {

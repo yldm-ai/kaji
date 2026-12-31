@@ -347,6 +347,11 @@ func TestControlTitleStaysWhole(t *testing.T) {
 		if f := r.Find("id:open-settings").WindowFrame(); f.Origin.X+f.Size.Width > 320 {
 			t.Errorf("%s: the header leaves the screen", tag)
 		}
+		// Text that is too long shrinks to no less than half before it is cut.
+		wide := startControl(t, nil, nsgotest.Environment(core.Environment{Locale: tag}), nsgotest.Size(700, 640))
+		if whole := float32(wide.Find("id:control-room-surface >> role:header").Bounds().Size.Width); short < whole/2 {
+			t.Errorf("%s: the title has %v for its %v, so it is cut", tag, short, whole)
+		}
 	}
 }
 

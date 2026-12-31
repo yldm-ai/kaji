@@ -34,6 +34,8 @@ type BoardsState struct {
 	loads []*boardLoad
 	// unread is the project whose boards could not be read last.
 	unread *core.Signal[string]
+	// asked are the cards whose start the daemon has not answered yet.
+	asked map[string]bool
 }
 
 type boardLoad struct{ changes []protocol.BoardChanged }
@@ -510,12 +512,19 @@ func (b *BoardsState) DeleteCard(cardID string) {
 	b.do(10*time.Second, func(ctx context.Context, cl *client.Client) error { return cl.DeleteBoardCard(ctx, cardID) })
 }
 
-// Start starts a To do card in its own worktree workspace and session.
+// Start starts a To do card in its own worktree workspace and session. A second press while the daemon is at it does nothing.
 func (b *BoardsState) Start(cardID string) {
-	b.do(protocol.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
+	if b.asked[cardID] {
+		return
+	}
+	if b.asked == nil {
+		b.asked = map[string]bool{}
+	}
+	b.asked[cardID] = true
+	b.ask(protocol.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
 		_, err := cl.StartBoardCard(ctx, protocol.BoardCardStartRequest{CardID: cardID})
 		return err
-	})
+	}, func(bool) { delete(b.asked, cardID) })
 }
 
 // Move moves a card to a column, last in it; a To do card dropped on In progress starts instead.

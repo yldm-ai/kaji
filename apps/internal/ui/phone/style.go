@@ -171,6 +171,13 @@ func Label(text func() string, style core.Style, tint func() core.Color, lines i
 	return core.Text{ContentFunc: text, Style: style, StyleFunc: theme.Colored(tint), MaxLines: lines}
 }
 
+// PathLabel is a Label of one line for the path of a folder or file. One that is too long is cut at its start, as its end tells it from the others.
+func PathLabel(path func() string, style core.Style, tint func() core.Color) core.Text {
+	t := Label(path, style, tint, 1)
+	t.EllipsizeMode = core.EllipsizeHead
+	return t
+}
+
 var asciiInitials = [128]string{
 	'0': "0", '1': "1", '2': "2", '3': "3", '4': "4", '5': "5", '6': "6", '7': "7", '8': "8", '9': "9",
 	'A': "A", 'B': "B", 'C': "C", 'D': "D", 'E': "E", 'F': "F", 'G': "G", 'H': "H", 'I': "I", 'J': "J",

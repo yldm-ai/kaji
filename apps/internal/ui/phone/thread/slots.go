@@ -256,7 +256,8 @@ func phoneUsageLimit(cx *core.Scope, app *state.AppState, id string) core.Node {
 				lines = append(lines, locales.UsageLimitResetsAt(cx, at))
 			}
 		}
-		if a := app.Session(id); a != nil && a.LastError != "" {
+		// The thread says the provider's words right above. Without a time they are all that is known.
+		if a := app.Session(id); len(lines) == 0 && a != nil && a.LastError != "" {
 			lines = append(lines, a.LastError)
 		}
 		return strings.Join(lines, "\n")

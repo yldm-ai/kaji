@@ -136,8 +136,10 @@ func usageTotals(cx *core.Scope, id string, figures ...core.Node) core.Node {
 
 func usageTotal(cx *core.Scope, label func() string, of func() string) core.Node {
 	colors := phone.ColorsOf(cx)
+	figure := phone.Label(of, phone.TypeName.Merge(core.Style{FontVariant: core.FontTabularNums}), colors.Text, 1)
+	figure.AdjustsFontSizeToFit, figure.MinimumFontScale = true, .6
 	return core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(88), Gap: 1}, Children: []core.Node{
-		phone.Label(of, phone.TypeName.Merge(core.Style{FontVariant: core.FontTabularNums}), colors.Text, 1),
+		figure,
 		phone.Label(label, phone.TypeMeta, colors.Faint, 2),
 	}}
 }

@@ -1284,14 +1284,20 @@ func boardCardMenu(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 	colors := ui.ColorsOf(cx)
 	open := core.NewSignal(cx, false)
 	id := item().ID
+	size, icon := core.Points(22), core.Points(14)
+	margin := core.Edges{}
+	if ui.Touch(cx) {
+		// The target of a finger reaches into the card's padding.
+		size, icon, margin = 44, 18, core.Edges{Top: -10, Right: -10, Bottom: -10}
+	}
 	return motion.Menu{
 		TestID:       "board-card-menu-" + id,
 		LabelFunc:    func() string { return locales.BoardCardMore(cx) },
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		Face: motion.MenuFace{
-			Style:    core.Style{Width: core.Pt(22), Height: core.Pt(22), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
-			Children: []core.Node{theme.Icon(lucide.Ellipsis, 14, colors.Muted)},
+			Style:    core.Style{Width: core.Pt(size), Height: core.Pt(size), Margin: margin, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6, FlexShrink: core.NoShrink},
+			Children: []core.Node{theme.Icon(lucide.Ellipsis, icon, colors.Muted)},
 		},
 		Children: []core.Node{
 			motion.MenuItem{TestID: "board-card-edit-" + id, TextFunc: func() string { return locales.BoardCardEdit(cx) }, Icon: lucide.Pencil, OnSelect: func() { open.Set(false); editing.Set(true) }},

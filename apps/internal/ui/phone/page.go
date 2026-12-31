@@ -89,25 +89,35 @@ func ListPage(cx *core.Scope, page func(*core.Scope) core.Node) core.Node {
 	}, page)}}
 }
 
-// TabHeader is the header of a tab's root page: its title, the number of computers online, the page's own actions and the user's portrait, which opens Settings. The title stays whole, and very large text gets smaller. Beside a page the column is too narrow for both, and the number stands under them. The bar that says the computer is offline stands under it.
+// TabHeader is the header of a tab's root page: its title, the number of computers online, the page's own actions and the user's portrait, which opens Settings. The title stays whole, and very large text gets smaller. Beside a page the column is too narrow for both, as is the narrowest phone for a long title, and the number stands under them. The bar that says the computer is offline stands under it.
 func TabHeader(cx *core.Scope, app *state.AppState, title func() string, actions ...core.Node) core.Node {
 	// room is what the title and the actions leave for the computer. It does not depend on what stands in it.
 	room := core.NewSignal(cx, hostWordsRoom)
 	name := core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, AdjustsFontSizeToFit: true, MinimumFontScale: .5, Style: TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: theme.Colored(ColorsOf(cx).Text)}
 	measure := func(b core.Bounds) { room.Set(b.Size.Width) }
 	columns := navigation.Of(app.Shell).PhoneColumns.Get
-	about := []core.Node{name, core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(Target)}, OnLayout: measure, Children: []core.Node{
-		core.Show{When: func() bool { return !columns() }, Then: func(cx *core.Scope) core.Node { return hostScope(cx, app, room.Get, false) }},
+	below := func() bool { return columns() || cx.Env().Window().Width < narrowPhone }
+	about := []core.Node{name, core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, FlexGrow: 1, FlexBasis: core.Pt(0)}, StyleFunc: func() core.Style {
+		if below() {
+			return core.Style{MinWidth: core.Pt(0)}
+		}
+		return core.Style{MinWidth: core.Pt(Target)}
+	}, OnLayout: measure, Children: []core.Node{
+		core.Show{When: func() bool { return !below() }, Then: func(cx *core.Scope) core.Node { return hostScope(cx, app, room.Get, false) }},
 	}}}
 	keys := append(slices.Clip(actions), base.Button{TestID: "open-settings", LabelFunc: func() string { return locales.NavSettings(cx) }, OnPress: func(core.PressEvent) { navigation.Of(app.Shell).OpenSettings() },
 		Style: core.Style{Width: core.Pt(Target), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: Pressed(cx),
 		Children: []core.Node{FaceAvatar{Size: AvatarOwner, Face: func() string { return portraits.Owner }}}})
+	under := core.Show{When: below, Then: func(cx *core.Scope) core.Node {
+		// The target is higher than the line, so it reaches into the title's row and the margin of the list below.
+		return core.View{Style: core.Style{Direction: core.Row, Margin: core.Edges{Top: -8, Bottom: -2}, Padding: core.Edges{Left: Inset, Right: Inset}}, Children: []core.Node{hostScope(cx, app, func() core.Points { return hostWordsRoom }, true)}}
+	}}
 	if bar := systemBarKey.Use(cx); bar != nil {
 		bar.put(cx, &barContent{name: title,
 			middle: core.View{Style: Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter}), Children: about},
 			right:  core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: keys},
 		})
-		return core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{OfflineBar(cx, app), demoBar(cx, app)}}
+		return core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{under, OfflineBar(cx, app), demoBar(cx, app)}}
 	}
 	return core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(56), Padding: core.Edges{Left: Inset, Right: 8}}, StyleFunc: func() core.Style {
@@ -116,9 +126,7 @@ func TabHeader(cx *core.Scope, app *state.AppState, title func() string, actions
 			}
 			return core.Style{}
 		}, Children: append(about, Glass(cx, keys...))},
-		core.Show{When: columns, Then: func(cx *core.Scope) core.Node {
-			return core.View{Style: core.Style{Direction: core.Row, Padding: core.Edges{Left: Inset, Right: Inset, Bottom: 6}}, Children: []core.Node{hostScope(cx, app, func() core.Points { return hostWordsRoom }, true)}}
-		}},
+		under,
 		OfflineBar(cx, app),
 		demoBar(cx, app),
 	}}
@@ -198,14 +206,17 @@ func HostName(app *state.AppState) string {
 // hostWordsRoom is the least room in which the number of computers stands with its word. The digits alone fit beside the dot everywhere.
 const hostWordsRoom core.Points = 80
 
-// hostScope says how many computers of the fleet are online, with a dot that goes out while the app reaches none, and opens the list of them. Any of them leads to all, so which one the app is connected to is not for the user to know here. Where room is short the number stands alone. under is the line under the title, which gives it more room and a target reaching from its line into the margin of the list below.
+// narrowPhone is the width below which a tab's title of seven Japanese characters does not fit beside the page's actions and the number of computers.
+const narrowPhone core.Points = 360
+
+// hostScope says how many computers of the fleet are online, with a dot that goes out while the app reaches none, and opens the list of them. Any of them leads to all, so which one the app is connected to is not for the user to know here. Where room is short the number stands alone. under is the line under the title, which gives it more room.
 func hostScope(cx *core.Scope, app *state.AppState, room func() core.Points, under bool) core.Node {
 	colors := ColorsOf(cx)
 	face := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(Target), Padding: core.Symmetric(0, 6), FlexShrink: core.Shrink(1), MinWidth: core.Pt(Target)}
-	label, slop := core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pt(120)}, core.Edges{}
+	label := core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pt(120)}
 	if under {
-		face.Height, face.Padding, face.MaxWidth = core.Pt(28), core.Edges{Right: 6}, core.Pct(100)
-		label, slop = core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, core.Edges{Top: 4, Bottom: 12}
+		face.Padding, face.MaxWidth = core.Edges{Right: 6}, core.Pct(100)
+		label = core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
 	}
 	online := func() bool { return app.ShownStatus() == "connected" }
 	words := func() string {
@@ -220,7 +231,7 @@ func hostScope(cx *core.Scope, app *state.AppState, room func() core.Points, und
 	named := core.NewMemo(cx, func() bool { return room() >= hostWordsRoom }).Get
 	return base.Button{TestID: "home-host", LabelFunc: func() string { return locales.SettingsHosts(cx) + ", " + words() },
 		OnPress: func(core.PressEvent) { navigation.Of(app.Shell).SelectMobileTab(navigation.MobileTabHosts) },
-		HitSlop: slop, Style: face, StyleFunc: Pressed(cx), Children: []core.Node{
+		Style:   face, StyleFunc: Pressed(cx), Children: []core.Node{
 			core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 3.5, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 				if online() {
 					return core.Style{Background: colors.Up()}

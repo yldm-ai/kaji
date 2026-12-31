@@ -489,6 +489,10 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 					b.Records[i].Code = refused.Code
 				}
 				h.save(b)
+				// On a phone the page the task was written on has closed, and only Activity lists what did not start.
+				if idiom := core.Untracked(s.Scope, s.Scope.Env().Idiom); idiom == core.IdiomPhone || idiom == core.IdiomTablet {
+					s.NotifyError(err.Error())
+				}
 				return
 			}
 			if len(arena.Failures) > 0 {

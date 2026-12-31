@@ -79,8 +79,8 @@ func TabBar(cx *core.Scope, compose IconButton, tabs ...Tab) core.Node {
 		}
 		name := Label(t.Text, TypeTab.Merge(core.Style{MaxWidth: core.Pct(100)}), nil, 1)
 		name.MaxFontSizeMultiplier = 1.3
-		// Four tabs leave about 52 points each on a narrow phone. A longer name or larger text gets smaller there before it is cut.
-		name.AdjustsFontSizeToFit, name.MinimumFontScale = true, .7
+		// A longer name or larger text gets smaller before it is cut.
+		name.AdjustsFontSizeToFit, name.MinimumFontScale = true, .55
 		name.StyleFunc = func() core.Style {
 			s := core.Style{Color: tint()}
 			if t.Selected() {
@@ -94,9 +94,15 @@ func TabBar(cx *core.Scope, compose IconButton, tabs ...Tab) core.Node {
 			}
 			return t.Text()
 		}, OnPress: func(core.PressEvent) { cx.PlayHaptic(core.HapticSelection); t.OnPress() },
-			Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(Target), Padding: core.Symmetric(0, 2), Gap: 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.Merge(Rounded(26)),
+			Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(Target), Gap: 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.Merge(Rounded(26)),
 			StyleFunc: func() core.Style {
 				s := core.Style{FocusVisible: focusRingNeg2, Active: activeOpacity70}
+				if cx.Env().Window().Width < narrowPhone {
+					// Even tabs are about 52 points wide there, too few for アクティビティ, so each takes what its name needs.
+					s.FlexShrink, s.Padding = core.Shrink(1), core.Symmetric(0, 1)
+				} else {
+					s.FlexBasis, s.Padding = core.Pt(0), core.Symmetric(0, 2)
+				}
 				if t.Selected() {
 					s.Background = colors.TabFill()
 				}

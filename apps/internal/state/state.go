@@ -4129,7 +4129,9 @@ func (s *AppState) RemoveHost(id string) {
 	s.PhoneCopy.forget(id)
 	standsOn := s.forgetFleetEntries(id)
 	s.SyncBackgroundHosts()
+	s.Control.forgetArchive()
 	if s.ActiveHostID.GetUntracked() != id && !standsOn {
+		s.Control.LoadArchive()
 		return
 	}
 	if len(next) > 0 {

@@ -249,7 +249,7 @@ type ActionRow struct {
 	CutStart  bool
 	Value     func() string
 	ValueMono bool
-	// ValueWhole keeps the value and cuts the text alone, for one that says nothing once it is cut, such as a time.
+	// ValueWhole keeps a value that takes more than about half of the row, for one that says nothing once it is cut, such as a time.
 	ValueWhole bool
 	// End stands where the value does, for one of more than a text.
 	End core.Node
@@ -340,7 +340,8 @@ func (r ActionRow) Render(cx *core.Scope) core.Node {
 		if r.ValueWhole {
 			style = style.Merge(core.Style{FlexShrink: core.NoShrink})
 		} else {
-			style = style.Merge(core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pct(55)})
+			// A long text gives way first, so that a word such as "Running" beside it stays whole.
+			style = style.Merge(core.Style{FlexShrink: core.NoShrink, MaxWidth: core.Pct(55)})
 		}
 		kids = append(kids, Label(r.Value, style, colors.Faint, 1))
 	}

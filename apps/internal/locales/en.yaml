@@ -8317,6 +8317,8 @@ remoteDesktopRetry:
   message: "Reconnect"
 remoteDesktopNeedsUpdate:
   message: "Kaji on this computer needs an update for remote control"
+remoteDesktopDemo:
+  message: "The demo computer has no screen to show"
 remoteDesktopUnsupported:
   message: "This computer cannot be controlled remotely"
 remoteDesktopOff:

@@ -167,7 +167,7 @@ func (t workTeam) projects(cx *core.Scope) core.Node {
 								Children: []core.Node{
 									core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}, Children: []core.Node{
 										teamProjectIcon(cx, app, "team-project", id, name, 44, 14),
-										core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{phone.Label(name, phone.TypeName, colors.Text, 1), phone.Label(path, phone.TypeMono, colors.Faint, 1)}},
+										core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{phone.Label(name, phone.TypeName, colors.Text, 1), phone.PathLabel(path, phone.TypeMono, colors.Faint)}},
 										theme.IconOf(lucide.ChevronRight, 20, colors.Muted),
 									}},
 									core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
@@ -302,7 +302,7 @@ func (t workTeam) projectDetail(cx *core.Scope, id string) core.Node {
 					core.View{
 						Style: core.Style{Gap: 16, Padding: core.All(phone.Inset)},
 						Children: []core.Node{
-							phone.Label(func() string { return project.Path }, phone.TypeMono, colors.Faint, 1),
+							phone.PathLabel(func() string { return project.Path }, phone.TypeMono, colors.Faint),
 							core.View{Style: core.Style{Direction: core.Row, Gap: 8, Wrap: core.Wrap}, Children: []core.Node{
 								projectMetric(cx, "sessions", lucide.MessagesSquare, func() string { return locales.HomeSessionCount(cx, len(workspaces())) }, colors),
 								projectMetric(cx, "tasks", lucide.ListTodo, func() string { return locales.TeamOpenTasks(cx, cardCount()) }, colors),
@@ -391,7 +391,7 @@ func (t workTeam) page(cx *core.Scope) core.Node {
 		}),
 		core.Show{When: func() bool { return len(rooms()) == 0 && (searching.Get() || app.Bots.PrimaryBot() == nil) }, Then: func(cx *core.Scope) core.Node {
 			return core.Show{When: searching.Get, Then: func(cx *core.Scope) core.Node {
-				return phone.Pad(0, phone.Label(func() string { return locales.CommandNoResults(cx) }, phone.TypeBody.Merge(core.Style{Padding: core.Symmetric(28, 0), TextAlign: core.TextAlignCenter}), phone.ColorsOf(cx).Muted, 2))
+				return phone.Pad(0, phone.Label(func() string { return locales.TerminalFindNoMatches(cx) }, phone.TypeBody.Merge(core.Style{Padding: core.Symmetric(28, 0), TextAlign: core.TextAlignCenter}), phone.ColorsOf(cx).Muted, 2))
 			}, Else: func(cx *core.Scope) core.Node { return t.nobody(cx) }}
 		}},
 	))

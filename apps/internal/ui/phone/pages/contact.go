@@ -255,8 +255,11 @@ func (c workContact) actions(cx *core.Scope) core.Node {
 		} else {
 			mark = core.View{Style: core.Style{Width: core.Pt(21), Height: core.Pt(21), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(15), Height: core.Pt(15), CornerRadius: 4}, StyleFunc: theme.Filled(tint)}}}
 		}
+		name := phone.Label(text, phone.TypeMeta.Merge(core.Style{FontWeight: ui.Medium, TextAlign: core.TextAlignCenter, MaxWidth: core.Pct(100)}), tint, 1)
+		// 新しいタスク and large text get smaller on a narrow phone before they are cut.
+		name.AdjustsFontSizeToFit, name.MinimumFontScale = true, .6
 		return core.View{Style: core.Style{Width: core.Pct(100), MinHeight: core.Pt(64), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 3, Padding: core.Symmetric(8, 4)}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: theme.Filled(colors.Surface), Children: []core.Node{
-			mark, phone.Label(text, phone.TypeMeta.Merge(core.Style{FontWeight: ui.Medium, TextAlign: core.TextAlignCenter}), tint, 1),
+			mark, name,
 		}}
 	}
 	cell := core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}
