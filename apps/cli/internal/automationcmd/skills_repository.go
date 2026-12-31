@@ -72,7 +72,7 @@ func repositorySkillCommands() []*cobra.Command {
 				if len(names) == 0 {
 					cmdutil.PrintOutput(review, func() { printReviewedSkills(review, false) })
 					if cmdutil.OutputFormat() == cmdutil.FormatTable {
-						fmt.Println("\nName the skills to install, or pass --all.")
+						fmt.Fprintln(cmdutil.Stdout, "\nName the skills to install, or pass --all.")
 					}
 					return nil
 				}
@@ -92,8 +92,8 @@ func repositorySkillCommands() []*cobra.Command {
 						return errors.New("pass --yes to install with this output format")
 					}
 					review.Skills = picked
-					printReviewedSkills(review, true)
-					fmt.Println()
+					cmdutil.PrintForPeople(func() { printReviewedSkills(review, true) })
+					fmt.Fprintln(cmdutil.Stdout)
 					if !cmdutil.Confirm("Sessions will follow what is written there. Install it?") {
 						return errors.New("nothing was installed (pass --yes to skip the question)")
 					}

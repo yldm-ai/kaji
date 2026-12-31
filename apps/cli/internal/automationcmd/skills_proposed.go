@@ -63,7 +63,7 @@ func proposedSkillCommands() []*cobra.Command {
 					if cmdutil.OutputFormat() != cmdutil.FormatTable {
 						return errors.New("pass --yes to install with this output format")
 					}
-					fmt.Printf("%s\n%s\n\n%s\n\n", p.Name, p.Description, p.Instructions)
+					fmt.Fprintf(cmdutil.Stdout, "%s\n%s\n\n%s\n\n", p.Name, p.Description, p.Instructions)
 					if !cmdutil.Confirm("Sessions will follow what is written there. Install it?") {
 						return errors.New("nothing was installed (pass --yes to skip the question)")
 					}

@@ -162,7 +162,7 @@ func NewRolloutCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		fmt.Println(rollout.FormatResult(rollout.Apply(cmd.Context(), rollout.ApplyOptions{Home: cmdutil.FlagHome, Binary: exe, Version: f.version, SHA256: f.sha256, Commit: f.commit, Soak: f.soak, ReplacePinned: f.replacePinned, Retry: f.retry, Watch: f.watch})))
+		fmt.Fprintln(cmdutil.Stdout, rollout.FormatResult(rollout.Apply(cmd.Context(), rollout.ApplyOptions{Home: cmdutil.FlagHome, Binary: exe, Version: f.version, SHA256: f.sha256, Commit: f.commit, Soak: f.soak, ReplacePinned: f.replacePinned, Retry: f.retry, Watch: f.watch})))
 		return nil
 	}}
 	apply.Flags().StringVar(&f.version, "build-version", "", "")

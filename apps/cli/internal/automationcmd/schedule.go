@@ -385,7 +385,7 @@ func newScheduleCreateCmd() *cobra.Command {
 				if cmdutil.StructuredOutput() {
 					show()
 				} else if runErr == nil && !cmdutil.FlagQuiet {
-					fmt.Printf("Started run %s (%s)\n", run.ID, run.Status)
+					fmt.Fprintf(cmdutil.Stdout, "Started run %s (%s)\n", run.ID, run.Status)
 				}
 				if runErr != nil {
 					return fmt.Errorf("schedule %s was created, but its first run failed: %w", saved.ID, runErr)

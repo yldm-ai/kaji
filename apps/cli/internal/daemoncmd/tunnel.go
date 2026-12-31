@@ -174,7 +174,7 @@ func NewSSHTunnelCmd() *cobra.Command {
 			if !ready {
 				fmt.Fprintf(os.Stderr, "SSH tunnel started (%s -> %s), remote /health not responding yet.\n", target, wsURL)
 			} else {
-				fmt.Printf("SSH tunnel ready: %s -> %s\n", target, wsURL)
+				fmt.Fprintf(cmdutil.Stdout, "SSH tunnel ready: %s -> %s\n", target, wsURL)
 			}
 
 			if registerHost {
@@ -187,7 +187,7 @@ func NewSSHTunnelCmd() *cobra.Command {
 				if err == nil {
 					var saved protocol.ConnectedHost
 					if saved, err = cl.AddHubHost(rctx, protocol.ConnectedHost{Name: name, URL: wsURL}); err == nil {
-						fmt.Printf("Registered in Hub Hosts as %q (%s)\n", saved.Name, saved.ID)
+						fmt.Fprintf(cmdutil.Stdout, "Registered in Hub Hosts as %q (%s)\n", saved.Name, saved.ID)
 					}
 					cl.Close()
 				}
@@ -197,7 +197,7 @@ func NewSSHTunnelCmd() *cobra.Command {
 				}
 			}
 
-			fmt.Println("Press Ctrl+C to close the SSH tunnel.")
+			fmt.Fprintln(cmdutil.Stdout, "Press Ctrl+C to close the SSH tunnel.")
 			return ended(<-exited)
 		},
 	}

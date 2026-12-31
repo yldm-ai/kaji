@@ -138,40 +138,60 @@ func colorsEnd(s string) string {
 	return ""
 }
 
-// forTerminal runs print, which writes to os.Stdout for a person, and passes on what it writes without what would drive the terminal beside colors: names, messages and output of others are in nearly everything this command prints. It does nothing of that when out is no terminal.
-func forTerminal(out *os.File, print func()) {
-	if !term.IsTerminal(int(out.Fd())) {
+// PrintForPeople runs print, which writes to os.Stdout for a person, as PrintOutput does.
+func PrintForPeople(print func()) { forPeople(os.Stdout, print) }
+
+// forPeople runs print, which writes to os.Stdout, and passes on to out what it writes.
+//
+// A terminal gets it without what would drive it beside colors: names, messages and output of others are in nearly everything this command prints.
+//
+// A file gets it as it is. Whether all of it arrives, as it does not on a full disk, is seen only here: fmt.Print tells nobody. A pipe is written to directly, because it is never full, and a signal ends this command when its reader is gone.
+func forPeople(out *os.File, print func()) {
+	if term.IsTerminal(int(out.Fd())) {
+		filtered(out, print)
+		return
+	}
+	if st, err := out.Stat(); err == nil && st.Mode()&(os.ModeNamedPipe|os.ModeSocket) != 0 {
 		print()
 		return
 	}
-	filtered(out, print)
+	passedOn(print, func(r io.Reader) { _, _ = io.Copy(notedWriter{out}, r) })
 }
 
 func filtered(out io.Writer, print func()) {
+	passedOn(print, func(r io.Reader) {
+		noted := notedWriter{out}
+		lines, end := bufio.NewReader(r), ""
+		for {
+			line, err := lines.ReadString('\n')
+			end = cmp.Or(end, colorsEnd(line))
+			_, _ = io.WriteString(noted, colorsOnly(line))
+			if err != nil {
+				_, _ = io.WriteString(noted, end)
+				return
+			}
+		}
+	})
+}
+
+// passedOn runs print with a pipe as os.Stdout, whose other end pass reads, and returns when pass is done with all of it.
+func passedOn(print func(), pass func(io.Reader)) {
 	r, w, err := os.Pipe()
 	if err != nil {
 		print()
 		return
 	}
-	stdout := os.Stdout
-	os.Stdout = w
+	before := exchangeStdout(w)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		defer r.Close()
-		lines, end := bufio.NewReader(r), ""
-		for {
-			line, err := lines.ReadString('\n')
-			end = cmp.Or(end, colorsEnd(line))
-			_, _ = io.WriteString(out, colorsOnly(line))
-			if err != nil {
-				_, _ = io.WriteString(out, end)
-				return
-			}
-		}
+		pass(r)
+		// Without a reader print would wait for ever on what is left.
+		_, _ = io.Copy(io.Discard, r)
 	}()
 	defer func() {
-		os.Stdout = stdout
+		exchangeStdout(before)
 		_ = w.Close()
 		<-done
 	}()

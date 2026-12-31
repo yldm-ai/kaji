@@ -50,13 +50,16 @@ func newClusterLoadCmd() *cobra.Command {
 				if !watch {
 					return nil
 				}
+				if err := cmdutil.OutputError(); err != nil {
+					return err
+				}
 				select {
 				case <-ctx.Done():
 					return nil
 				case <-time.After(3 * time.Second):
 				}
 				if cmdutil.OutputFormat() == cmdutil.FormatTable {
-					fmt.Println()
+					fmt.Fprintln(cmdutil.Stdout)
 				}
 			}
 		},

@@ -186,7 +186,7 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 					return nil
 				}
 				if out != "" {
-					fmt.Println(cmdutil.ProgramOutput(out))
+					fmt.Fprintln(cmdutil.Stdout, cmdutil.ProgramOutput(out))
 				}
 				return nil
 			})
@@ -425,15 +425,15 @@ func updateAllProviders(ctx context.Context, cl *client.Client) error {
 			continue
 		}
 		if res.Busy {
-			fmt.Printf("%s was left alone: a session is working with it\n", p.Provider)
+			fmt.Fprintf(cmdutil.Stdout, "%s was left alone: a session is working with it\n", p.Provider)
 		} else {
-			fmt.Printf("%s is now %s\n", p.Provider, res.Version)
+			fmt.Fprintf(cmdutil.Stdout, "%s is now %s\n", p.Provider, res.Version)
 		}
 	}
 	if cmdutil.StructuredOutput() {
 		cmdutil.PrintOutput(results, nil)
 	} else if len(results)+len(failed) == 0 {
-		fmt.Println("Every provider CLI is up to date")
+		fmt.Fprintln(cmdutil.Stdout, "Every provider CLI is up to date")
 	}
 	return errors.Join(failed...)
 }

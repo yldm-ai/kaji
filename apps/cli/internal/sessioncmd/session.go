@@ -1357,11 +1357,11 @@ func NewLogsCmd() *cobra.Command {
 			if tail < 0 {
 				tail = 10
 			}
-			tw := newTimelineWriter(os.Stdout, filter, jsonMode, false)
+			tw := newTimelineWriter(cmdutil.Stdout, filter, jsonMode, false)
 			tw.writeHistory(selectRows(rows, since, filter, tail))
 			// Remember every persisted row so live updates of older rows are not reprinted.
 			tw.rememberRows(rows)
-			notice := os.Stdout
+			notice := cmdutil.Stdout
 			if jsonMode {
 				notice = os.Stderr
 			}
@@ -1384,6 +1384,9 @@ func NewLogsCmd() *cobra.Command {
 // followSession forwards the session's stream events until Ctrl+C or disconnect.
 func followSession(ctx context.Context, watch *sessionWatch, sessionID string, onEvent func(protocol.SessionStreamEvent), onStop func()) error {
 	for {
+		if err := cmdutil.OutputError(); err != nil {
+			return err
+		}
 		select {
 		case <-ctx.Done():
 			onStop()
@@ -1439,14 +1442,14 @@ func NewAttachCmd() *cobra.Command {
 			}
 			// With --json stdout carries one timeline row per line, as in logs --follow.
 			jsonMode := cmdutil.OutputFormat() == cmdutil.FormatJSON
-			notice := os.Stdout
+			notice := cmdutil.Stdout
 			if jsonMode {
 				notice = os.Stderr
 			}
 			fmt.Fprintf(notice, "Fetching history for session %s...\n(Press Ctrl+C to detach)\n\n", ag.ID)
 			rows, err := fetchAllTimeline(dctx, cl, ag.ID)
 			dcancel()
-			tw := newTimelineWriter(os.Stdout, "", jsonMode, true)
+			tw := newTimelineWriter(cmdutil.Stdout, "", jsonMode, true)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "Warning: failed to fetch existing timeline: %v\n", err)
 			} else {

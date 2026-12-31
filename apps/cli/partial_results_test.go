@@ -165,7 +165,7 @@ func TestAResultThatCannotBeWrittenFails(t *testing.T) {
 			cmdutil.PrintOutput(map[string]any{"cost": math.NaN()}, func() {})
 		}})
 		root.SetArgs([]string{"-o", format, "odd"})
-		if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "NaN") {
+		if err := execute(root); err == nil || !strings.Contains(err.Error(), "NaN") {
 			t.Errorf("%s: %v", format, err)
 		}
 	}

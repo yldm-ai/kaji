@@ -95,16 +95,16 @@ func runSSHBootstrap(t sshtunnel.Target, asService, force, downgrade bool) error
 	onEvent := func(ev sshtunnel.BootstrapEvent) {
 		if jsonOut {
 			b, _ := jsonv2.Marshal(ev, jsonv1.DefaultOptionsV1())
-			fmt.Println(string(b))
+			fmt.Fprintln(cmdutil.Stdout, string(b))
 			return
 		}
 		switch ev.Kind {
 		case "progress":
-			fmt.Println("→ " + ev.Message)
+			fmt.Fprintln(cmdutil.Stdout, "→ "+ev.Message)
 		case "ready":
-			fmt.Printf("Kaji %s is running on %s (daemon port %d)\n", ev.Message, t.Host, t.DaemonPort)
+			fmt.Fprintf(cmdutil.Stdout, "Kaji %s is running on %s (daemon port %d)\n", ev.Message, t.Host, t.DaemonPort)
 		case "log":
-			fmt.Println("  " + ev.Message)
+			fmt.Fprintln(cmdutil.Stdout, "  "+ev.Message)
 		}
 	}
 	if cmdutil.StructuredOutput() || !term.IsTerminal(int(os.Stdin.Fd())) {

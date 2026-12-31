@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"text/tabwriter"
 
 	jsonv2 "github.com/go-json-experiment/json"
@@ -102,19 +103,41 @@ func StoppedAt(what string, err error, left int) error {
 	return fmt.Errorf("%s: %w", what, err)
 }
 
-// outputErr is why the last result could not be written.
-var outputErr error
+// outputErr is why the first part of the output that did not arrive could not be written.
+var outputErr atomic.Pointer[error]
+
+// Stdout is the standard output for what a command prints outside of PrintOutput, such as the lines of a follower. It notes what does not arrive, which fmt.Print tells nobody.
+var Stdout io.Writer = notedWriter{stdout{}}
+
+// stdout is what os.Stdout is at the time of a write.
+type stdout struct{}
+
+// stdoutMu lets a write of another goroutine, such as the progress of a run, end before os.Stdout is exchanged.
+var stdoutMu sync.RWMutex
+
+func (stdout) Write(b []byte) (int, error) {
+	stdoutMu.RLock()
+	defer stdoutMu.RUnlock()
+	return os.Stdout.Write(b)
+}
+
+func exchangeStdout(f *os.File) (before *os.File) {
+	stdoutMu.Lock()
+	defer stdoutMu.Unlock()
+	before, os.Stdout = os.Stdout, f
+	return before
+}
 
 // PrintText prints a text that the user asked for, such as a file or a conversation, and notes when it does not arrive.
 func PrintText(text string) {
-	_, err := io.WriteString(os.Stdout, text)
-	noteWritten(err)
+	_, _ = io.WriteString(Stdout, text)
 }
 
 // noteWritten keeps why a result is not whole where it went, as on a full disk. The command would otherwise end as if a script could use it.
 func noteWritten(err error) {
 	if err != nil {
-		outputErr = fmt.Errorf("write the result: %w", err)
+		err = fmt.Errorf("write the result: %w", err)
+		outputErr.CompareAndSwap(nil, &err)
 	}
 }
 
@@ -127,11 +150,12 @@ func (w notedWriter) Write(b []byte) (int, error) {
 	return n, err
 }
 
-// OutputError returns why a result could not be written, once.
+// OutputError returns why a result could not be written, once. A command that prints until it is stopped asks after each part and ends, because the rest would be lost as well.
 func OutputError() error {
-	err := outputErr
-	outputErr = nil
-	return err
+	if err := outputErr.Swap(nil); err != nil {
+		return *err
+	}
+	return nil
 }
 
 var (
@@ -203,7 +227,7 @@ func writeOutput(w io.Writer, v any, human func()) {
 		}
 	}
 	if f, ok := w.(*os.File); ok {
-		forTerminal(f, human)
+		forPeople(f, human)
 		return
 	}
 	human()
@@ -874,7 +898,7 @@ func quietIDs(v any) []string {
 
 // PrintTable writes aligned columns, honoring --no-headers.
 func PrintTable(headers []string, rows [][]string) {
-	writeTable(notedWriter{os.Stdout}, headers, rows)
+	writeTable(Stdout, headers, rows)
 }
 
 var (
