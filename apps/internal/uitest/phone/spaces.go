@@ -95,8 +95,7 @@ func MobileSpaces(t *testing.T) {
 	app.WaitFor("id:sidebar-section-project:billing >> text:2", 2*time.Second)
 	app.Press("id:sidebar-section-project:billing")
 	app.WaitFor(row("pages"), 2*time.Second)
-	// A folded parent says what waits under it, and its project counts that as before.
-	counted := app.Find("id:sidebar-section-project:kaji").Props.Label
+	// A folded parent says what waits under it, and its project goes on counting that.
 	app.Press("id:ws-tree-toggle-search")
 	app.WaitForGone(row("search-ui"), 2*time.Second)
 	app.WaitFor(row("search"), 2*time.Second)
@@ -106,8 +105,8 @@ func MobileSpaces(t *testing.T) {
 	}
 	app.Settle()
 	app.Screenshot("spaces/folded")
-	if label := app.Find("id:sidebar-section-project:kaji").Props.Label; label != counted {
-		t.Errorf("with a folded parent the project says %q, before it said %q", label, counted)
+	if label := app.Find("id:sidebar-section-project:kaji").Props.Label; !strings.HasSuffix(label, ", 1 waiting") {
+		t.Errorf("with a folded parent the project says %q, want what waits under it", label)
 	}
 	app.Press("id:ws-tree-toggle-search")
 	app.WaitFor(row("search-ui"), 2*time.Second)
