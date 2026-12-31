@@ -400,6 +400,32 @@ func TestProjectDraftOutlivesARefresh(t *testing.T) {
 	}
 }
 
+// TestSavedProjectFollowsTheHostAgain saves texts with blanks around them, which another client changes afterwards.
+func TestSavedProjectFollowsTheHostAgain(t *testing.T) {
+	r := fakehost.Start(t, nil, func(cx *core.Scope, s *state.AppState) core.Node { return ProjectsScreen(cx, s, true) })
+	const setup, shared = "id:projects-setup", "id:projects-shared-paths"
+	r.WaitFor(setup, 5*time.Second)
+	r.Type(setup, "make ")
+	r.Type(shared, "vendor,")
+	r.Press("role:button Save >> nth=0")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgProjectUpdateReq)) == 1 })
+	var saved protocol.Project
+	if err := json.Unmarshal(r.Host.Got(protocol.MsgProjectUpdateReq)[0], &saved); err != nil {
+		t.Fatal(err)
+	}
+	r.State.Projects.Set([]protocol.Project{saved})
+	r.Settle()
+	saved.WorktreeSetup, saved.SharedPaths = "make deps", []string{"vendor", "node_modules"}
+	r.State.Projects.Set([]protocol.Project{saved})
+	r.Settle()
+	if got := r.Find(setup).Text; got != "make deps" {
+		t.Errorf("the setup of another client is not shown but %q", got)
+	}
+	if got := r.Find(shared).Text; got != "vendor, node_modules" {
+		t.Errorf("the shared paths of another client are not shown but %q", got)
+	}
+}
+
 // TestBoardSettingsFollowTheBoard leaves the settings of a board open while another board is chosen.
 func TestBoardSettingsFollowTheBoard(t *testing.T) {
 	boards := []protocol.Board{{ID: "main", ProjectID: "one", Name: "Main"}, {ID: "ideas", ProjectID: "one", Name: "Ideas"}}
