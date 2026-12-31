@@ -57,6 +57,15 @@ func startControl(t *testing.T, sessions []protocol.SessionSnapshot, opts ...nsg
 		r.put(sessions)
 		return core.View{Style: phone.Fill, Children: []core.Node{PhoneControl(cx, s, nil)}}
 	}, append([]nsgotest.Option{nsgotest.Size(390, 844)}, opts...)...)
+	// The app says that it is connecting before it dials, from a goroutine that may come late. That moves the rows as well, so the guard counts from after it.
+	if err := silent.(*net.TCPListener).SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	dialed, err := silent.Accept()
+	if err != nil {
+		t.Fatal("the app never dialed its host:", err)
+	}
+	t.Cleanup(func() { _ = dialed.Close() })
 	r.Settle()
 	r.Advance(state.CardGuard)
 	return r
