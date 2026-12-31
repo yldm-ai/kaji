@@ -89,7 +89,7 @@ func (d *Daemon) handleFileObservationRPC(ctx context.Context, client *wsClient,
 			d.sendSessionReply(client, protocol.MsgFileSearchResp, sm.RequestID, nil, err)
 			return true
 		}
-		list, err := d.files.Search(req.Cwd, req.Query, req.Limit)
+		list, err := d.files.Through(d.readableTo(ctx, client)).Search(req.Cwd, req.Query, req.Limit)
 		d.sendSessionReply(client, protocol.MsgFileSearchResp, sm.RequestID, list, err)
 		return true
 

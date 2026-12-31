@@ -13,6 +13,7 @@ import (
 type fastFileMeta struct {
 	exists  bool
 	isDir   bool
+	isLink  bool
 	size    int64
 	modNano int64
 }
@@ -37,6 +38,7 @@ func fastLstat(path string) fastFileMeta {
 	}
 	return fastFileMeta{
 		exists:  true,
+		isLink:  info.Mode()&os.ModeSymlink != 0,
 		isDir:   info.IsDir(),
 		size:    info.Size(),
 		modNano: info.ModTime().UnixNano(),
@@ -95,6 +97,9 @@ func listDirEntries(held *os.Root, dir, dirRel string, states gitStates) ([]prot
 			Path:     childRel,
 			IsDir:    isDir,
 			GitState: state,
+		}
+		if e.Type()&os.ModeSymlink != 0 {
+			fe.Link = protocol.FileLinkMissing
 		}
 		if info, err := lstat(name); err == nil {
 			fe.Size = info.Size()

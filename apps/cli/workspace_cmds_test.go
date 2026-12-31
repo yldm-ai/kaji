@@ -1025,6 +1025,12 @@ func TestCLIDeleteLinkToFolder(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "real"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Symlink("nowhere", filepath.Join(dir, "lost")); err != nil {
+		t.Fatal(err)
+	}
+	if out := runCLICapture(t, d.Addr(), "file", "ls", "--workspace", ws.ID, "-o", "table"); !strings.Contains(out, " deps/\n") || !strings.Contains(out, "lost (link to nothing)") {
+		t.Fatalf("listing with links:\n%s", out)
+	}
 	cliFails(t, d.Addr(), "--recursive", "file", "delete", "real", "--workspace", ws.ID)
 	runCLICapture(t, d.Addr(), "file", "delete", "deps", "--workspace", ws.ID)
 	if _, err := os.Lstat(filepath.Join(dir, "deps")); !os.IsNotExist(err) {

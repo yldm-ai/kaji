@@ -1279,6 +1279,7 @@ func EqualFileEntry(a, b protocol.FileEntry) bool {
 	return a.Name == b.Name &&
 		a.Path == b.Path &&
 		a.Extra == b.Extra &&
+		a.Link == b.Link &&
 		a.IsDir == b.IsDir &&
 		a.Size == b.Size &&
 		a.GitState == b.GitState &&

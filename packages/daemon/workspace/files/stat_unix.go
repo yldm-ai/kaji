@@ -15,6 +15,7 @@ import (
 type fastFileMeta struct {
 	exists  bool
 	isDir   bool
+	isLink  bool
 	size    int64
 	modNano int64
 }
@@ -223,6 +224,9 @@ func fillDirEntriesRange(dirFD int, states gitStates, items []rawDirItem, out []
 				if hasStat {
 					fe.Size = st.Size
 					fe.ModTime = time.Unix(0, st.Mtim.Nano()).UTC()
+					if st.Mode&unix.S_IFMT == unix.S_IFLNK {
+						fe.Link = protocol.FileLinkMissing
+					}
 				}
 				out[i] = fe
 			}

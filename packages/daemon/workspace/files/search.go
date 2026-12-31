@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/internal/gitbin"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/text/unicode/norm"
 )
@@ -406,6 +407,12 @@ func (s *Service) cachedWorkspaceEntries(ctx context.Context, absRoot string) (*
 
 // Search walks the whole workspace and returns entries matching query, ranked the way Paseo ranks workspace file suggestions: an exact path segment, then a segment prefix, a segment substring, a path substring and finally a fuzzy subsequence of the name; ties go to the earlier segment, the earlier offset, the tighter fuzzy match, the shallower path and directories first. Git-ignored paths are skipped.
 func (s *Service) Search(root, query string, limit int) ([]protocol.FileEntry, error) {
+	return s.Through(realpath.Plain).Search(root, query, limit)
+}
+
+// Search is Service.Search for what the Reader may read: only it says where the links lead that were found. The search itself follows none.
+func (r Reader) Search(root, query string, limit int) ([]protocol.FileEntry, error) {
+	s := r.svc
 	if limit <= 0 {
 		limit = searchDefaultLimit
 	}
@@ -520,6 +527,11 @@ func (s *Service) Search(root, query string, limit int) ([]protocol.FileEntry, e
 	} else {
 		statRankedRange(ranked, out, 0, len(ranked))
 	}
+	for i := range out {
+		if out[i].Link != "" {
+			r.follow(&out[i], ranked[i].absPath)
+		}
+	}
 	return out, nil
 }
 
@@ -535,6 +547,9 @@ func statRankedRange(ranked []rankedEntry, out []protocol.FileEntry, from, to in
 		if meta := fastLstat(r.absPath); meta.exists {
 			e.Size = meta.size
 			e.ModTime = time.Unix(0, meta.modNano).UTC()
+			if meta.isLink {
+				e.Link = protocol.FileLinkMissing
+			}
 		}
 		out[i] = e
 	}

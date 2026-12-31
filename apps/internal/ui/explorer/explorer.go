@@ -246,12 +246,15 @@ func (v View) Render(cx *core.Scope) core.Node {
 		}
 		return buildTreeRows(all, expanded.Get(), why)
 	}, equalTreeRows)
-	// A listing says nothing about what is below it, so the folders open one level at a time.
+	// A listing says nothing about what is below it, so the folders open one level at a time. A link opens only by itself, as it can lead back to a folder above it.
+	canOpen := func(r treeRow, open map[string]bool) bool {
+		return r.Entry != nil && r.Entry.IsDir && r.Entry.Link == "" && !rowOpenPtr(r.Entry, open)
+	}
 	closed := func() []string {
 		open := expanded.Get()
 		var dirs []string
 		for _, r := range rows.Get() {
-			if r.Entry != nil && r.Entry.IsDir && !rowOpenPtr(r.Entry, open) {
+			if canOpen(r, open) {
 				dirs = append(dirs, rowDirs(*r.Entry)...)
 			}
 		}
@@ -263,7 +266,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			return false
 		}
 		for _, r := range rows.Get() {
-			if r.Entry != nil && r.Entry.IsDir && !rowOpenPtr(r.Entry, open) {
+			if canOpen(r, open) {
 				return true
 			}
 		}
@@ -1209,6 +1212,7 @@ type rowKey struct {
 	path, name string
 	depth      int
 	dir, extra bool
+	link       string
 }
 
 func (r treeRow) key() rowKey {
@@ -1216,7 +1220,7 @@ func (r treeRow) key() rowKey {
 		// No entry is without a name.
 		return rowKey{path: r.Dir, depth: r.Depth}
 	}
-	return rowKey{r.Entry.Path, r.Entry.Name, r.Depth, r.Entry.IsDir, r.Entry.Extra}
+	return rowKey{r.Entry.Path, r.Entry.Name, r.Depth, r.Entry.IsDir, r.Entry.Extra, r.Entry.Link}
 }
 
 func equalTreeRow(a, b treeRow) bool {
@@ -1234,6 +1238,7 @@ func equalTreeRow(a, b treeRow) bool {
 		ae.Path == be.Path &&
 		ae.IsDir == be.IsDir &&
 		ae.Extra == be.Extra &&
+		ae.Link == be.Link &&
 		ae.Size == be.Size &&
 		ae.GitState == be.GitState &&
 		(ae.ModTime == be.ModTime || ae.ModTime.Equal(be.ModTime))
@@ -1457,8 +1462,12 @@ func explorerRow(cx *core.Scope, d rowDeps, row func() treeRow) core.Node {
 	if e.IsDir {
 		icon = lucide.Folder
 	}
-	if e.Extra {
+	if e.Extra || e.IsDir && e.Link != "" {
 		icon = lucide.FolderSymlink
+	}
+	unread := state.LinkUnread(cx, e)
+	if unread != "" {
+		icon = lucide.Unlink
 	}
 	// A long row of merged folders keeps the end in sight, the folder it opens.
 	ellipsize := core.EllipsizeTail
@@ -1506,7 +1515,7 @@ func explorerRow(cx *core.Scope, d rowDeps, row func() treeRow) core.Node {
 		Children: []core.Node{
 			motion.Button{
 				TestID:  "explorer-file-" + e.Name,
-				Label:   e.Name,
+				Label:   strings.TrimSpace(e.Name + " " + unread),
 				OnPress: func(core.PressEvent) { d.onOpen(e) },
 				Desktop: dragOut,
 				Style: core.Style{
@@ -1549,6 +1558,9 @@ func explorerRow(cx *core.Scope, d rowDeps, row func() treeRow) core.Node {
 							core.Text{Content: e.Name, MaxLines: 1, EllipsizeMode: ellipsize, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1), Margin: core.Edges{Left: 3}}},
 						},
 					},
+					core.Show{When: func() bool { return unread != "" }, Then: func(*core.Scope) core.Node {
+						return theme.Textf(func() string { return unread }, 11, ui.Regular, colors.Faint)
+					}},
 					core.Show{
 						When: func() bool { return gitState() != "" },
 						Then: func(cx *core.Scope) core.Node {

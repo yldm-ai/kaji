@@ -5,6 +5,7 @@ package files
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -92,5 +93,59 @@ func TestAPipeIsNoFile(t *testing.T) {
 				<-done
 			}
 		})
+	}
+}
+
+// TestAFolderBehindALinkIsAFolder lists links: one to a folder opens, also in a circle, and one to nothing says so. Searching goes through none of them.
+func TestAFolderBehindALinkIsAFolder(t *testing.T) {
+	root, shared := t.TempDir(), t.TempDir()
+	svc := NewService()
+	defer svc.Close()
+	writeFile(t, filepath.Join(shared, "lib", "needle.txt"), "needle\n")
+	writeFile(t, filepath.Join(root, "src", "main.go"), "package main\n")
+	for name, to := range map[string]string{"shared": shared, "file": "src/main.go", "gone": "nowhere", "circle": "circle", "src/up": ".."} {
+		linkTo(t, to, filepath.Join(root, filepath.FromSlash(name)))
+	}
+	list := func(dir string) string {
+		t.Helper()
+		entries, err := svc.List(root, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, e := range entries {
+			name := e.Path
+			if e.IsDir {
+				name += "/"
+			}
+			if e.Link != "" {
+				name += " " + e.Link
+			}
+			out = append(out, name)
+		}
+		return strings.Join(out, ", ")
+	}
+	for dir, want := range map[string]string{
+		"":              "shared/ followed, src/, circle missing, file followed, gone missing",
+		"shared":        "shared/lib/",
+		"shared/lib":    "shared/lib/needle.txt",
+		"src":           "src/up/ followed, src/main.go",
+		"src/up/src/up": "src/up/src/up/shared/ followed, src/up/src/up/src/, src/up/src/up/circle missing, src/up/src/up/file followed, src/up/src/up/gone missing",
+	} {
+		if got := list(dir); got != want {
+			t.Errorf("%q lists %s\nwant %s", dir, got, want)
+		}
+	}
+	if found, err := svc.Search(root, "needle", 50); err != nil || len(found) != 0 {
+		t.Errorf("the search went behind a link: %+v, %v", found, err)
+	}
+	if found, err := svc.Search(root, "main.go", 50); err != nil || len(found) != 1 {
+		t.Errorf("the search went round in a circle: %+v, %v", found, err)
+	}
+	if found, err := svc.Search(root, "shared", 50); err != nil || len(found) != 1 || !found[0].IsDir || found[0].Link != protocol.FileLinkFollowed {
+		t.Errorf("the search finds the link as %+v, %v", found, err)
+	}
+	if res, err := svc.ContentSearch(t.Context(), root, protocol.FileContentSearchRequest{Query: "needle"}); err != nil || len(res.Matches) != 0 {
+		t.Errorf("the search in files went behind a link: %+v, %v", res.Matches, err)
 	}
 }

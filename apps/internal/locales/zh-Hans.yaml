@@ -4901,6 +4901,10 @@ explorerEmptyFolder:
   message: "这个文件夹是空的"
 explorerNoMatches:
   message: 没有匹配的文件
+explorerLinkMissing:
+  message: 链接失效
+explorerLinkRefused:
+  message: 无权访问
 explorerGitAdded:
   message: 已新增
 explorerGitModified:

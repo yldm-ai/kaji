@@ -24,6 +24,7 @@ func fastLstat(path string) fastFileMeta {
 	}
 	return fastFileMeta{
 		exists:  true,
+		isLink:  st.Mode&unix.S_IFMT == unix.S_IFLNK,
 		isDir:   st.Mode&unix.S_IFMT == unix.S_IFDIR,
 		size:    st.Size,
 		modNano: st.Mtim.Nano(),

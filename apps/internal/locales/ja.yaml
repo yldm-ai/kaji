@@ -4901,6 +4901,10 @@ explorerEmptyFolder:
   message: "このフォルダは空です"
 explorerNoMatches:
   message: 一致するファイルはありません
+explorerLinkMissing:
+  message: リンク切れ
+explorerLinkRefused:
+  message: アクセス不可
 explorerGitAdded:
   message: 追加
 explorerGitModified:
