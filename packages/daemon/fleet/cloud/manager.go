@@ -1245,9 +1245,13 @@ func (m *Manager) leaveZone(ctx context.Context, n *node, p Provider) error {
 	}
 }
 
-// readyScript waits for cloud-init, which installs the packages the node needs. Status 2 is a recoverable error, such as a mirror that did not answer at first.
-const readyScript = `cloud-init status --wait >/dev/null 2>&1
+// stillStarting is the status of readyScript while cloud-init goes on.
+const stillStarting = 75
+
+// readyScript waits for cloud-init, which installs the packages the node needs. Status 2 is a recoverable error, such as a mirror that did not answer at first. It ends after a minute with stillStarting and the last line of cloud-init's log, so that a machine that hangs says where.
+const readyScript = `timeout 60 cloud-init status --wait >/dev/null 2>&1
 code=$?
+if [ "$code" -eq 124 ]; then echo "cloud-init still runs: $(sudo -n tail -n 1 /var/log/cloud-init-output.log 2>/dev/null)"; exit 75; fi
 if [ "$code" -ne 0 ] && [ "$code" -ne 2 ]; then cloud-init status --long; exit 1; fi
 git --version`
 
@@ -1314,17 +1318,21 @@ func (m *Manager) boot(ctx context.Context, n *node, p Provider) error {
 	}); err != nil {
 		return err
 	}
+	last = errors.New("it does not answer over SSH")
 	for {
 		_, err := m.o.Run(ctx, target, readyScript)
 		if err == nil {
 			break
 		}
 		var script *sshtunnel.ScriptError
-		if errors.As(err, &script) {
+		switch {
+		case errors.As(err, &script) && script.ExitCode == stillStarting:
+			doing, _, _ := strings.Cut(script.Output, "\n")
+			last = errors.New(strings.TrimSpace(doing))
+		case script != nil:
 			return fmt.Errorf("the machine did not start properly: %w", err)
-		}
 		// While it boots, a machine refuses connections, and then logins until cloud-init has written the keys.
-		if ctx.Err() == nil {
+		case ctx.Err() == nil:
 			last = err
 		}
 		if sleep(ctx, m.o.PollInterval) != nil {
@@ -1341,7 +1349,9 @@ func (m *Manager) boot(ctx context.Context, n *node, p Provider) error {
 		if errors.As(err, new(*sshtunnel.ScriptError)) {
 			return fmt.Errorf("the machine does not use its whole disk: %w", err)
 		}
-		last = err
+		if ctx.Err() == nil {
+			last = err
+		}
 		if sleep(ctx, m.o.PollInterval) != nil {
 			return late()
 		}

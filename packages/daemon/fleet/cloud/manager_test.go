@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -92,6 +93,8 @@ type world struct {
 	scripts    []string
 	androidErr error
 	runErr     error
+	// onRun answers a script in place of runErr, and may take its time.
+	onRun      func(ctx context.Context, script string) (string, error)
 	installErr error
 
 	project string // the folder of the project that nodes are for
@@ -482,7 +485,10 @@ func (w *world) manager(t *testing.T, dir string) *Manager {
 			defer w.lock()()
 			return w.installErr
 		},
-		Run: func(_ context.Context, _ sshtunnel.Target, script string) (string, error) {
+		Run: func(ctx context.Context, _ sshtunnel.Target, script string) (string, error) {
+			if w.onRun != nil {
+				return w.onRun(ctx, script)
+			}
 			defer w.lock()()
 			w.scripts = append(w.scripts, script)
 			if w.readScriptErr != nil && strings.Contains(script, "ghs_read_") {
@@ -1204,4 +1210,76 @@ func TestStartClosesOrphanedSpendSpans(t *testing.T) {
 			t.Fatalf("spent = %v, want %v (live node only at %v USD/h)", awsBudget.SpentUSD, wantSpent, awsBudget.HourlyUSD)
 		}
 	})
+}
+
+// A machine that never gets ready says what it was doing, not what was wrong before that.
+func TestSlowStartSaysWhy(t *testing.T) {
+	hangs := func(ctx context.Context) (string, error) { <-ctx.Done(); return "", ctx.Err() }
+	for name, tc := range map[string]struct {
+		run  func(ctx context.Context, try int) (string, error)
+		want string
+	}{
+		"no login": {func(ctx context.Context, _ int) (string, error) { return hangs(ctx) }, "it does not answer over SSH"},
+		"cloud-init": {func(ctx context.Context, try int) (string, error) {
+			switch try {
+			case 1:
+				return "", errors.New("connection refused")
+			case 2:
+				return "", &sshtunnel.ScriptError{ExitCode: stillStarting, Output: "cloud-init still runs: Get:1 noble InRelease\nsome warning"}
+			}
+			return hangs(ctx)
+		}, "cloud-init still runs: Get:1 noble InRelease"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bubble(t, func(t *testing.T, w *world, m *Manager) {
+				tries := 0
+				w.onRun = func(ctx context.Context, script string) (string, error) {
+					if script != readyScript {
+						return "", nil
+					}
+					tries++
+					return tc.run(ctx, tries)
+				}
+				order(t, m, protocol.CloudNodeSpec{}, "")
+				pass(bootTimeout + time.Minute)
+				if got := w.last.Error; !strings.HasSuffix(got, "the machine was not ready after 15m0s: "+tc.want) {
+					t.Fatalf("error = %q, want the cause %q", got, tc.want)
+				}
+			})
+		})
+	}
+}
+
+// The script tells a cloud-init that goes on from one that failed.
+func TestReadyScript(t *testing.T) {
+	for name, tc := range map[string]struct {
+		wait string
+		code int
+		want string
+	}{
+		"done":        {"exit 0", 0, "git version"},
+		"recoverable": {"exit 2", 0, "git version"},
+		"failed":      {"exit 1", 1, "status: error"},
+		"goes on":     {"exit 124", stillStarting, "cloud-init still runs: Setting up git"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bin := t.TempDir()
+			for tool, body := range map[string]string{
+				"timeout":    "shift; exec \"$@\"",
+				"cloud-init": "case \"$*\" in *--wait*) " + tc.wait + " ;; esac; echo 'status: error'",
+				"sudo":       "echo 'Setting up git'",
+				"git":        "echo 'git version 2'",
+			} {
+				if err := os.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.Command("sh", "-c", readyScript)
+			cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
+			out, _ := cmd.CombinedOutput()
+			if cmd.ProcessState.ExitCode() != tc.code || !strings.Contains(string(out), tc.want) {
+				t.Fatalf("status %d: %s", cmd.ProcessState.ExitCode(), out)
+			}
+		})
+	}
 }
