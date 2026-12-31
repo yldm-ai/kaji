@@ -674,7 +674,8 @@ func (d *Daemon) handleBotWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if res.Chat != nil {
-		_ = json.NewEncoder(w).Encode(res.Chat)
+		// The sender is outside: the bot and its session, with their folders and settings, are not for it.
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "sessionId": res.Chat.Session.ID})
 		return
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})

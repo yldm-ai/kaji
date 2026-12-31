@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -603,9 +604,20 @@ func TestOrcaBotsEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	answer, err := io.ReadAll(goodResp.Body)
 	goodResp.Body.Close()
-	if goodResp.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 on signed bot webhook, got %d", goodResp.StatusCode)
+	if err != nil || goodResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on signed bot webhook, got %d (%v)", goodResp.StatusCode, err)
+	}
+	// The sender learns that it was taken and which session has it, and nothing else about the bot.
+	var taken map[string]any
+	if err := json.Unmarshal(answer, &taken); err != nil || len(taken) != 2 || taken["ok"] != true {
+		t.Fatalf("answer to a signed bot webhook: %s (%v)", answer, err)
+	}
+	if id, _ := taken["sessionId"].(string); id == "" {
+		t.Fatalf("answer to a signed bot webhook names no session: %s", answer)
+	} else if _, err := cl.GetSession(ctx, id); err != nil {
+		t.Fatalf("session %s of the answer: %v", id, err)
 	}
 
 	// 404 on unknown bot/connector webhook path.
