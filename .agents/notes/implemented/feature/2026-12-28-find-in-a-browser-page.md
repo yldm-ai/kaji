@@ -9,7 +9,7 @@ Command+F worked in the conversation, files, documents, terminals and the histor
 ## Decision
 
 - The existing "Find in pane" shortcut (`pane.find`) opens a bar over the page, so one key, also a changed one, finds everywhere. It is bound a second time for the browser alone while the keyboard is in the pane (`shortcuts.BindWithin`), because the conversation beside it takes the same key wherever the keyboard is.
-- The page is searched by its engine, through NSGo's `Ref.Find` (nsgo-dev/nsgo#7122), and not by a script: it marks the matches, scrolls to them and works in pages whose policy stops scripts.
+- The page is searched by its engine, through NSGo's `Ref.Find` (nsgo-dev/nsgo#7122), and not by a script: it marks the matches, scrolls to them and works in pages whose policy stops scripts. On iOS WebKit only selects the match, so NSGo scrolls to it (nsgo-dev/nsgo#7521).
 - The bar says how many matches there are where the engine counts them, which macOS and Linux do up to 1,000, "No matches" everywhere, and nothing when all it knows is that there is one.
 - The search belongs to its tab: another tab ends it, and so does a page that could not be loaded, whose message covers the page before. A page that loads in the tab is searched again, so the count is that of the page on screen.
 - Without a page to look in the key stays with whatever else takes it, as on the start page. That holds too where web views cannot be asked (`CanFindInPages`): in the web client, whose pages are frames of other sites, and on Android.
