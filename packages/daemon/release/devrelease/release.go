@@ -329,16 +329,22 @@ func extractGitArchive(ctx context.Context, repo, rev, dst string, excludes ...s
 		_ = gitCmd.Wait()
 		return fmt.Errorf("tar: %w", err)
 	}
+	// Only tar reads now. With this end open as well, git would wait for ever once tar is gone.
+	_ = pipe.Close()
 
 	tarErr := tarCmd.Wait()
+	if tarErr != nil {
+		tarErr = fmt.Errorf("tar: %w: %s", tarErr, tarOut.Bytes())
+	}
 	gitWaitErr := gitCmd.Wait()
 	if gitWaitErr != nil {
-		return fmt.Errorf("git: %w: %s", gitWaitErr, gitErr.Bytes())
+		gitWaitErr = fmt.Errorf("git: %w: %s", gitWaitErr, gitErr.Bytes())
 	}
-	if tarErr != nil {
-		return fmt.Errorf("tar: %w: %s", tarErr, tarOut.Bytes())
+	if gitErr.Len() == 0 {
+		// A git that says nothing was stopped, most likely because tar was gone.
+		return errors.Join(tarErr, gitWaitErr)
 	}
-	return nil
+	return errors.Join(gitWaitErr, tarErr)
 }
 
 // Resolve pins the commit before the user confirms a build.
