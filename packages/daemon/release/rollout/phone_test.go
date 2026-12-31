@@ -724,6 +724,32 @@ func TestParseTestFlightStatus(t *testing.T) {
 			t.Fatalf("expected fatal error for MISSING_EXPORT_COMPLIANCE, got ready=%v err=%v", ready, err)
 		}
 	})
+
+	// The testFlight object has the states of the newest build, here one that came after 2417.
+	overtaken := func(states string) []byte {
+		return []byte(`{
+			"appStore": {
+				"latestBuild": {"buildNumber": "2418", "processingState": "VALID", "internalBuildState": "MISSING_EXPORT_COMPLIANCE"},
+				"builds": [
+					{"buildNumber": "2418", "processingState": "VALID", "internalBuildState": "MISSING_EXPORT_COMPLIANCE"},
+					{"buildNumber": "2417", "processingState": "VALID"` + states + `}
+				],
+				"testFlight": {"internalBuildState": "MISSING_EXPORT_COMPLIANCE", "externalBuildState": "MISSING_EXPORT_COMPLIANCE"}
+			}
+		}`)
+	}
+	t.Run("newer_build_does_not_decide", func(t *testing.T) {
+		res, ready, err := ParseTestFlightStatus(overtaken(`, "internalBuildState": "IN_BETA_TESTING", "externalBuildState": "READY_FOR_BETA_SUBMISSION"`), 2417)
+		if err != nil || !ready || res.TestFlightState != "IN_BETA_TESTING" || res.ExternalState != "READY_FOR_BETA_SUBMISSION" {
+			t.Fatalf("got (%+v, ready=%v, err=%v), want ready with the states of 2417", res, ready, err)
+		}
+	})
+	t.Run("state_of_an_older_build_unknown_waits", func(t *testing.T) {
+		res, ready, err := ParseTestFlightStatus(overtaken(""), 2417)
+		if err != nil || ready || res.TestFlightState != "" {
+			t.Fatalf("got (%+v, ready=%v, err=%v), want to wait", res, ready, err)
+		}
+	})
 }
 
 // acceptedPhoneChange pushes a change of the phone app with its acceptance.
