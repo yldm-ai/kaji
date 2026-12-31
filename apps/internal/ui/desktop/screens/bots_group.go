@@ -1375,6 +1375,8 @@ func botGroupMemoryTab(
 										TestID:          "bot-group-file-content",
 										Value:           fileBody.Get,
 										OnChange:        fileBody.Set,
+										Multiline:       true,
+										Style:           core.Style{MinHeight: core.Pt(64), MaxHeight: core.Pt(220)},
 										PlaceholderFunc: func() string { return locales.BotsGroupFileContentPlaceholder(cx) },
 									},
 								},
