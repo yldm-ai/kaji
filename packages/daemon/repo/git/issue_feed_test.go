@@ -240,3 +240,96 @@ func TestReadIssueFeedMissesNothingThatMovesMeanwhile(t *testing.T) {
 		t.Fatalf("%d issues, want each of 250 once", len(got))
 	}
 }
+
+// openIssueList answers for a forge with the open issues from the highest number down, and calls after when a page was answered. Those that pulls names are pull requests.
+func openIssueList(t *testing.T, open *[]int, size int, pulls func(int) bool, after func(asked int)) *[]string {
+	t.Helper()
+	start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	reads := 0
+	return answerForgeCLI(t, func(path string, q url.Values) (string, error) {
+		if !strings.HasSuffix(path, "/issues") {
+			return `{"private":true,"visibility":"private"}`, nil
+		}
+		page := 0
+		fmt.Sscan(q.Get("page"), &page)
+		list := []map[string]any{}
+		for _, n := range (*open)[min(len(*open), (page-1)*size):min(len(*open), page*size)] {
+			is := map[string]any{"number": n, "iid": n, "title": "Leak", "state": "open", "updated_at": start.Add(time.Duration(n) * time.Minute), "author_association": "MEMBER"}
+			if pulls(n) {
+				is["pull_request"] = map[string]any{}
+			}
+			list = append(list, is)
+		}
+		reads++
+		after(reads)
+		b, err := json.Marshal(list)
+		return string(b), err
+	})
+}
+
+// An issue that is closed after its page was read moves all behind it up by one. The one that moves to the page before has not changed itself, so no later reading would bring it.
+func TestReadIssueFeedMissesNoOpenIssueWhenAnotherIsClosed(t *testing.T) {
+	none := func(int) bool { return false }
+	for _, c := range []struct {
+		name, origin string
+		size         int
+		pulls        func(int) bool
+	}{
+		{"github", "https://github.com/acme/rocket.git", githubIssuePage, none},
+		{"github pull request", "https://github.com/acme/rocket.git", githubIssuePage, func(n int) bool { return n == 140 }},
+		{"gitlab", "https://gitlab.com/acme/rocket.git", gitlabIssuePage, none},
+		{"codeberg", "https://codeberg.org/acme/rocket.git", giteaIssuePage, none},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			repo, _ := newForgeRepo(t, c.origin, "work")
+			var open, want []int
+			for n := 150; n > 0; n-- {
+				open = append(open, n)
+				if n != 140 {
+					want = append(want, n)
+				}
+			}
+			openIssueList(t, &open, c.size, c.pulls, func(asked int) {
+				if asked == 1 {
+					open = slices.Clone(want)
+				}
+			})
+			feed, err := NewService().ReadIssueFeed(t.Context(), repo, "", time.Time{})
+			if err != nil || !feed.Complete {
+				t.Fatalf("complete %v, %v", feed.Complete, err)
+			}
+			if got := numbers(feed.Issues); !slices.Equal(got, want) {
+				for _, n := range want {
+					if !slices.Contains(got, n) {
+						t.Errorf("issue %d was skipped", n)
+					}
+				}
+				t.Errorf("%d issues, want the %d that are open", len(got), len(want))
+			}
+		})
+	}
+}
+
+func TestReadIssueFeedAsksNoMoreThanItNeeds(t *testing.T) {
+	repo, _ := newForgeRepo(t, "https://github.com/acme/rocket.git", "work")
+	var open []int
+	for n := 1000; n > 0; n-- {
+		open = append(open, n)
+	}
+	none := func(int) bool { return false }
+	// Two pages are the limit, and the first is compared.
+	asked := openIssueList(t, &open, githubIssuePage, none, func(int) {})
+	if feed, err := NewService().ReadIssueFeed(t.Context(), repo, "", time.Time{}); err != nil || feed.Complete || len(feed.Issues) != maxFeedOpen || len(*asked) != 3 {
+		t.Errorf("%d issues of a large repository, complete %v, %d requests, %v", len(feed.Issues), feed.Complete, len(*asked), err)
+	}
+	few := open[:40]
+	asked = openIssueList(t, &few, githubIssuePage, none, func(int) {})
+	if feed, err := NewService().ReadIssueFeed(t.Context(), repo, "", time.Time{}); err != nil || !feed.Complete || len(feed.Issues) != 40 || len(*asked) != 1 {
+		t.Errorf("%d issues of a small repository, complete %v, %d requests, %v", len(feed.Issues), feed.Complete, len(*asked), err)
+	}
+	// A list that never stands still is no list to begin with, and the next sync tries again.
+	asked = openIssueList(t, &open, githubIssuePage, none, func(int) { open = open[1:] })
+	if feed, err := NewService().ReadIssueFeed(t.Context(), repo, "", time.Time{}); err == nil || len(*asked) != 2*maxOpenRounds {
+		t.Errorf("%d issues after %d requests, %v", len(feed.Issues), len(*asked), err)
+	}
+}
