@@ -245,9 +245,6 @@ func (d *Dispatcher) SetProject(ctx context.Context, req protocol.BoardProjectSe
 			return protocol.Board{}, err
 		}
 		p.Statuses = maps.Clone(req.Statuses)
-		if old := b.Project; old != nil && sameProject(*old, p) {
-			p.Skip = old.Skip
-		}
 		// What cannot be read is no project to follow.
 		read, err := d.ops.ReadProject(ctx, b, p)
 		if err != nil {
@@ -279,14 +276,16 @@ func sameProject(a, b protocol.BoardProject) bool {
 	return strings.EqualFold(a.Host, b.Host) && strings.EqualFold(a.Owner, b.Owner) && a.Number == b.Number
 }
 
-// linkProject saves the project of a board. The cards of another one lose their items, which it returns. The caller holds d.mu.
+// linkProject saves the project of a board. The same project keeps what was deleted from it, also since the caller read the board. The cards of another one lose their items, which it returns. The caller holds d.mu.
 func (d *Dispatcher) linkProject(boardID string, link *protocol.BoardProject) (protocol.Board, []protocol.BoardCard, error) {
 	b, err := d.board(boardID)
 	if err != nil {
 		return b, nil, err
 	}
 	var changed []protocol.BoardCard
-	if b.Project != nil && (link == nil || !sameProject(*b.Project, *link)) {
+	if b.Project != nil && link != nil && sameProject(*b.Project, *link) {
+		link.Skip = b.Project.Skip
+	} else if b.Project != nil {
 		cards, err := d.store.ListBoardCards(boardID)
 		if err != nil {
 			return b, nil, err
