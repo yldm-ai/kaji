@@ -3,10 +3,12 @@ package state
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -136,6 +138,7 @@ func (s *AppState) StopBackgroundWork(sessionID string, item protocol.Background
 func (s *AppState) LoadBackgroundOutput(sessionID, itemID string, done func(protocol.BackgroundWorkOutputResponse, error)) {
 	cl := s.Client()
 	if cl == nil {
+		done(protocol.BackgroundWorkOutputResponse{}, errors.New(locales.DaemonNotConnected(s.Scope)))
 		return
 	}
 	go func() {
