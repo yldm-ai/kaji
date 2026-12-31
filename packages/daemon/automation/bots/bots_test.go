@@ -56,6 +56,9 @@ func TestBuiltinTemplatesCountAndSkills(t *testing.T) {
 			t.Fatalf("duplicate template id %q", tmpl.ID)
 		}
 		seen[tmpl.ID] = true
+		if strings.Contains(strings.Join(tmpl.Example, " "), "Orca") {
+			t.Fatalf("the example of template %q names another product: %q", tmpl.ID, tmpl.Example)
+		}
 		for _, skill := range tmpl.Skills {
 			if _, ok := TemplateSkills[skill]; !ok {
 				t.Fatalf("template %q references missing skill %q", tmpl.ID, skill)

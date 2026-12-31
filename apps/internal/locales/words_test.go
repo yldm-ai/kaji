@@ -28,3 +28,23 @@ func TestChineseUsesOneWordForEachThing(t *testing.T) {
 		}
 	}
 }
+
+// TestTextsNameKajiItself keeps the names of the programs that Kaji took ideas from out of what users read.
+func TestTextsNameKajiItself(t *testing.T) {
+	for _, file := range []string{"en.yaml", "ja.yaml", "zh-Hans.yaml"} {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range strings.Lines(string(data)) {
+			if !strings.HasPrefix(line, "  message:") {
+				continue
+			}
+			for _, name := range []string{"Paseo", "Orca", "Cindy"} {
+				if strings.Contains(line, name) {
+					t.Errorf("%s names %s:%s", file, name, line)
+				}
+			}
+		}
+	}
+}

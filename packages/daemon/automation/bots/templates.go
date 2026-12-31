@@ -359,7 +359,7 @@ func buildBuiltinTemplates() []protocol.BotTemplate {
 			Reports:    "In bot chat when you ask",
 			Connectors: []protocol.BotConnectorKind{protocol.BotConnectorGitHub},
 			Skills:     []string{"release-notes-style"},
-			Example:    []string{"New: Orca Bots with 24 templates and per-bot memory upkeep.", "Fixed: Terminal Ctrl+D forwarding on Linux."},
+			Example:    []string{"New: bots with 24 templates and per-bot memory upkeep.", "Fixed: Terminal Ctrl+D forwarding on Linux."},
 		},
 		{
 			ID:         "release-readiness",
@@ -530,7 +530,7 @@ func buildBuiltinTemplates() []protocol.BotTemplate {
 				},
 			},
 			Skills:  []string{"status-brief"},
-			Example: []string{"Yesterday: landed monorepo PR #125 and site PR #126. Today: Orca Bots port."},
+			Example: []string{"Yesterday: landed monorepo PR #125 and site PR #126. Today: bot templates."},
 		},
 		{
 			ID:         "backlog-cleanup",

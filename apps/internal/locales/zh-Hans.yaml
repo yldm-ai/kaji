@@ -6924,7 +6924,7 @@ shellPanes:
 shellParentFolder:
   message: "父文件夹"
 shellPhoneHint:
-  message: "用手机上的 Kaji 或 Paseo 扫描配对码，离开电脑也能跟进会话。"
+  message: "用手机上的 Kaji 扫描配对码，离开电脑也能跟进会话。"
 shellPinned:
   message: "已置顶"
 shellPinWorkspace:

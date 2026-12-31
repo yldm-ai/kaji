@@ -7141,7 +7141,7 @@ shellPanes:
 shellParentFolder:
   message: "Parent folder"
 shellPhoneHint:
-  message: "Scan the pairing code with Kaji or Paseo on your phone to follow your sessions away from your desk."
+  message: "Scan the pairing code with Kaji on your phone to follow your sessions away from your desk."
 shellPinned:
   message: "Pinned"
 shellPinWorkspace:
