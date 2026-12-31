@@ -686,6 +686,10 @@ func TestPlanConversationCutCountsTurnsNobodyTyped(t *testing.T) {
 	if plan.dropTurns != 5 || plan.targetText != "two" || !plan.native() {
 		t.Fatalf("plan = %+v, want 5 dropped turns", plan)
 	}
+	// Conversations taken over from Claude Code before had its notes about stopped turns as messages.
+	if plan := planConversationCut([]protocol.TimelineRow{prompt(1, "one"), prompt(2, "two"), prompt(3, "[Request interrupted by user]"), prompt(4, "three")}, 1); plan.dropTurns != 2 {
+		t.Errorf("plan = %+v, want 2 dropped turns", plan)
+	}
 	for name, rows := range map[string][]protocol.TimelineRow{
 		"a prompt sent again":                 {prompt(1, "one"), prompt(2, "two"), row(3, protocol.TimelineItem{Retry: &protocol.TurnRetry{}})},
 		"a prompt the agent may not have got": {prompt(1, "one"), prompt(2, "two"), row(3, protocol.TimelineItem{Type: protocol.TimelinePromptCanceled})},

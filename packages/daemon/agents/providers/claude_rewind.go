@@ -74,7 +74,7 @@ func forkClaudeTranscript(transcriptPath string, dropTurns int, targetText strin
 			(bytes.Contains(line, claudeRewindIsCompactSummaryKey) && gjson.GetBytes(line, "isCompactSummary").Type == gjson.True) {
 			return true, nil
 		}
-		if text, ok := claudePromptTextFromContent(gjson.GetBytes(line, "message.content")); ok {
+		if text, ok := claudePromptTextFromContent(gjson.GetBytes(line, "message.content")); ok && !ClaudeInterruptNote(text) {
 			prompts++
 			if len(last) == dropTurns {
 				last = append(last[:0], last[1:]...)
@@ -209,6 +209,12 @@ func eachTranscriptLine(path string, fn func(n int, line []byte) (bool, error)) 
 		n++
 	}
 	return lines.Err()
+}
+
+// ClaudeInterruptNote reports whether text is what Claude Code writes in the name of the user when a turn is stopped, which is no prompt.
+func ClaudeInterruptNote(text string) bool {
+	text = strings.TrimSpace(text)
+	return text == "[Request interrupted by user]" || text == "[Request interrupted by user for tool use]"
 }
 
 // claudePromptTextFromContent extracts the user prompt text from a Claude transcript "message.content" value.
