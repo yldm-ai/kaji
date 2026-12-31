@@ -149,14 +149,14 @@ func OrcaBotsEndToEndUI(t *testing.T) {
 	app.ScrollIntoView("id:bot-topic-slug")
 	app.Type("id:bot-topic-slug", "release-policy")
 	app.Type("id:bot-topic-content", "Never deploy on Fridays without on-call sign-off.")
-	app.Key("Return")
+	app.Press("id:bot-topic-save-btn")
 	app.WaitFor("id:bot-topic-delete-release-policy", 5*time.Second)
 	// The skill's form sits below the window. Under -target ScrollIntoView scrolls with trackpad gestures over the page's middle, which here is just inside the memory editor; the multiline editor takes the gestures, the page never moves and the form cannot be reached, so the skill is added only headless.
 	if fixture.Headless() {
 		app.ScrollIntoView("id:bot-skill-slug")
 		app.Type("id:bot-skill-slug", "rollback-check")
 		app.Type("id:bot-skill-content", "Verify database migrations have down scripts.")
-		app.Key("Return")
+		app.Press("id:bot-skill-save-btn")
 		app.WaitFor("id:bot-skill-delete-rollback-check", 5*time.Second)
 	}
 	app.Settle()
