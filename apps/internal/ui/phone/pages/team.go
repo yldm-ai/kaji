@@ -69,8 +69,20 @@ type projectTeamSummary struct {
 	Operations int
 }
 
+// openSessions counts the sessions that are not archived by their workspace (tracked).
+func openSessions(app *state.AppState) map[string]int {
+	out := map[string]int{}
+	for _, a := range app.Sessions.Get() {
+		if !a.Archived {
+			out[a.WorkspaceID]++
+		}
+	}
+	return out
+}
+
 func (t workTeam) projectSummaries() []projectTeamSummary {
 	app := t.app
+	sessions := openSessions(app)
 	projects := app.Projects.Get()
 	byID := make(map[string]int, len(projects))
 	out := make([]projectTeamSummary, 0, len(projects))
@@ -92,7 +104,7 @@ func (t workTeam) projectSummaries() []projectTeamSummary {
 			byID[w.ProjectID] = i
 			out = append(out, projectTeamSummary{Project: protocol.Project{ID: w.ProjectID, Name: w.ProjectID, Path: w.Cwd}})
 		}
-		out[i].Sessions++
+		out[i].Sessions += sessions[w.ID]
 	}
 	for i := range out {
 		id := out[i].Project.ID
@@ -251,6 +263,13 @@ func (t workTeam) projectDetail(cx *core.Scope, id string) core.Node {
 		}
 		return out
 	}
+	sessionCount := func() int {
+		n, sessions := 0, openSessions(app)
+		for _, w := range workspaces() {
+			n += sessions[w.ID]
+		}
+		return n
+	}
 	cardCount := func() int {
 		n := 0
 		for _, b := range app.Boards.Boards(id) {
@@ -304,15 +323,15 @@ func (t workTeam) projectDetail(cx *core.Scope, id string) core.Node {
 						Children: []core.Node{
 							phone.PathLabel(func() string { return project.Path }, phone.TypeMono, colors.Faint),
 							core.View{Style: core.Style{Direction: core.Row, Gap: 8, Wrap: core.Wrap}, Children: []core.Node{
-								projectMetric(cx, "sessions", lucide.MessagesSquare, func() string { return locales.HomeSessionCount(cx, len(workspaces())) }, colors),
+								projectMetric(cx, "sessions", lucide.MessagesSquare, func() string { return locales.HomeSessionCount(cx, sessionCount()) }, colors),
 								projectMetric(cx, "tasks", lucide.ListTodo, func() string { return locales.TeamOpenTasks(cx, cardCount()) }, colors),
 								projectMetric(cx, "chat", lucide.MessageCircleMore, func() string { return locales.DataFileBots(cx, chatCount()) }, colors),
 								projectMetric(cx, "ops", lucide.ChartNoAxesColumn, func() string { return locales.DataFileSchedules(cx, opsCount()) }, colors),
 							}},
 							core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
-								phone.Label(func() string { return locales.PhWorkSessions(cx) }, phone.TypeSection, colors.Text, 1),
+								phone.Label(func() string { return locales.NavSpaces(cx) }, phone.TypeSection, colors.Text, 1),
 								core.Show{When: func() bool { return len(workspaces()) == 0 }, Then: func(cx *core.Scope) core.Node {
-									return phone.Label(func() string { return locales.SessionsEmpty(cx) }, phone.TypeBody, colors.Muted, 2)
+									return phone.Label(func() string { return locales.SidebarNoWorkspaces(cx) }, phone.TypeBody, colors.Muted, 2)
 								}},
 								core.EachFunc(workspaces, func(w protocol.Workspace) string { return w.ID }, state.EqualWorkspace, func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
 									return phone.ActionRow{TestID: "team-project-session-" + item().ID, Icon: lucide.MessageSquare, Text: func() string { return cmp.Or(item().Title, item().Branch, item().ID) }, OnPress: func() { openWorkspace(item().ID) }}
