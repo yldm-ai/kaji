@@ -36,8 +36,7 @@ func (s *AppState) RefreshListeningPorts() {
 			return
 		}
 		s.Scope.Post(func() {
-			// The app may show another host by now.
-			if s.Client() == cl {
+			if s.Client() == cl && s.SelectedWorkspaceID.GetUntracked() == wsID {
 				s.ListeningPorts.Set(list)
 			}
 		})

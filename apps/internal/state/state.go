@@ -4081,6 +4081,7 @@ func (s *AppState) clearHostChoices() {
 	s.ScheduleResults.clear()
 	s.Tunnels.Set(nil)
 	s.ListeningPorts.Set(nil)
+	s.Speech.LocalModels.Set(nil)
 	s.PushDevices.Set(nil)
 	s.SharedPages.List.Set(protocol.SharedPageList{})
 	s.Prompts.leaveHost()

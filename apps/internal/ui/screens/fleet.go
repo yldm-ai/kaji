@@ -906,12 +906,7 @@ func fleetRemoteArenaLaneCard(cx *core.Scope, app *state.AppState, item func() f
 	colors := ui.ColorsOf(cx)
 	fw := item()
 	key := fw.Key()
-	diffSummary := func() string {
-		if st := item().Workspace.CheckoutStatus; st != nil && (st.Additions > 0 || st.Deletions > 0) {
-			return fmt.Sprintf("+%d -%d", st.Additions, st.Deletions)
-		}
-		return locales.CleanupGitClean(cx)
-	}
+	diffSummary := func() string { return arenaDiffSummary(cx, item().Workspace.CheckoutStatus) }
 	return core.View{
 		TestID: "arena-lane-" + key,
 		Style:  core.Style{FlexGrow: 1, MinWidth: core.Pt(240), Gap: 8},

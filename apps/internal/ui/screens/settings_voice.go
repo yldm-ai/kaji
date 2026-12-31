@@ -57,7 +57,11 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 			c.VoiceMode = &vm
 		}},
 	}
-	app.RefreshLocalSpeechModels()
+	cx.Effect(func() {
+		if app.ActiveHostID.Get(); app.Connected() {
+			cx.Untrack(app.RefreshLocalSpeechModels)
+		}
+	})
 	hasKey := func() bool { return app.ServerInfo.Get().Features.SpeechKey }
 	key := newHostField(cx, app, func() string { return "" })
 	// voices are those of the service that speaks, empty while it has not told any.

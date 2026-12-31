@@ -44,7 +44,7 @@ type SpeechState struct {
 	utterance      *utteranceStream
 	epoch          int // counts the ends of dictation, so that what a recording hears later is dropped (UI goroutine)
 	voiceSessionID string
-	polling        bool
+	polling        *client.Client // the host whose models are being read
 }
 
 func newSpeechState(cx *core.Scope) *SpeechState {
@@ -391,26 +391,32 @@ func (s *AppState) RefreshLocalSpeechModels() {
 		return
 	}
 	s.Speech.mu.Lock()
-	if s.Speech.polling {
+	if s.Speech.polling == cl {
 		s.Speech.mu.Unlock()
 		return
 	}
-	s.Speech.polling = true
+	s.Speech.polling = cl
 	s.Speech.mu.Unlock()
 	go func() {
 		defer func() {
 			s.Speech.mu.Lock()
-			s.Speech.polling = false
+			if s.Speech.polling == cl {
+				s.Speech.polling = nil
+			}
 			s.Speech.mu.Unlock()
 		}()
 		for {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			list, err := cl.ListLocalSpeechModels(ctx)
 			cancel()
-			if err != nil {
+			if err != nil || s.Client() != cl {
 				return
 			}
-			s.Scope.Post(func() { s.Speech.LocalModels.Set(list) })
+			s.Scope.Post(func() {
+				if s.Client() == cl {
+					s.Speech.LocalModels.Set(list)
+				}
+			})
 			downloading := false
 			for _, m := range list {
 				if m.Status == "downloading" {
