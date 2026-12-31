@@ -3,6 +3,8 @@
 package main
 
 import (
+	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -33,6 +35,22 @@ func TestOutputOfProgramsDrivesNoTerminal(t *testing.T) {
 		// A file or another program still gets all of it.
 		if piped, err := runCLI(t, append([]string{"--host", addr}, args...)...); err != nil || !strings.Contains(piped, output) {
 			t.Errorf("kaji %v wrote %q, %v", args, piped, err)
+		}
+	}
+}
+
+// A failed update has no result to print, only an error that ends with what the updater wrote.
+func TestFailedUpdatePrintsOnlyItsError(t *testing.T) {
+	addr := startScriptedDaemon(t, "", map[string]any{
+		protocol.MsgProviderCheckUpdatesReq: []protocol.ProviderSnapshotEntry{{Provider: "claude", Enabled: true, UpdateAvailable: true}},
+		protocol.MsgProviderUpdateReq: scriptedReply(func(json.RawMessage) (any, error) {
+			return nil, errors.New("update claude: exit status 3\nno write access")
+		}),
+	})
+	for _, args := range [][]string{{"--json", "provider", "update", "claude"}, {"provider", "update", "claude"}, {"provider", "update", "--all"}} {
+		out, err := runCLI(t, append([]string{"--host", addr}, args...)...)
+		if out != "" || err == nil || !strings.Contains(err.Error(), "no write access") {
+			t.Errorf("kaji %v printed %q and failed with %v", args, out, err)
 		}
 	}
 }

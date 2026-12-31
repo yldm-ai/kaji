@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -179,18 +178,17 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withClient(3*time.Minute, func(ctx context.Context, cl *client.Client) error {
 				out, err := cl.InstallProvider(ctx, strings.ToLower(args[0]))
+				if err != nil {
+					return err
+				}
 				if cmdutil.StructuredOutput() {
-					if err != nil {
-						fmt.Fprint(os.Stderr, out)
-						return err
-					}
 					cmdutil.PrintOutput(map[string]any{"action": "installed", "id": strings.ToLower(args[0]), "output": out}, nil)
 					return nil
 				}
 				if out != "" {
 					fmt.Println(cmdutil.ProgramOutput(out))
 				}
-				return err
+				return nil
 			})
 		},
 	}
@@ -255,15 +253,18 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 			}
 			return withClient(11*time.Minute, func(ctx context.Context, cl *client.Client) error {
 				res, err := cl.UpdateProvider(ctx, strings.ToLower(args[0]))
+				if err != nil {
+					return err
+				}
 				cmdutil.PrintOutput(res, func() {
 					if res.Output != "" {
 						fmt.Println(res.Output)
 					}
-					if err == nil && res.Version != "" {
+					if res.Version != "" {
 						fmt.Printf("%s is now %s\n", res.Provider, res.Version)
 					}
 				})
-				return err
+				return nil
 			})
 		},
 	}
@@ -417,9 +418,6 @@ func updateAllProviders(ctx context.Context, cl *client.Client) error {
 		res, err := cl.UpdateIdleProvider(ctx, p.Provider)
 		if err != nil {
 			failed = append(failed, err)
-			if !cmdutil.StructuredOutput() {
-				fmt.Fprintln(os.Stderr, res.Output)
-			}
 			continue
 		}
 		results = append(results, res)

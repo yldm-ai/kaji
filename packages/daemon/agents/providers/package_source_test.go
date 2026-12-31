@@ -75,7 +75,7 @@ func TestUpdateWithThePackageManager(t *testing.T) {
 		t.Fatal(err)
 	}
 	npm := filepath.Join(bin, "npm")
-	write(npm, "#!/bin/sh\nexit 3\n")
+	write(npm, "#!/bin/sh\ni=0; while [ $i -lt 100 ]; do echo \"npm http fetch $i\"; i=$((i+1)); done\necho 'npm error code EACCES' >&2\nexit 3\n")
 
 	program := filepath.Join(bin, "gemini")
 	r := NewRegistry(protocol.DaemonConfig{Providers: map[string]protocol.ProviderUserConf{
@@ -100,8 +100,10 @@ func TestUpdateWithThePackageManager(t *testing.T) {
 		}
 	}
 	outdated("before the update", 1)
-	if _, err := r.UpdateProvider(t.Context(), "gemini"); err == nil {
-		t.Error("npm failed, the update did not")
+	if _, err := r.UpdateProvider(t.Context(), "gemini"); err == nil || !strings.Contains(err.Error(), "exit status 3") || !strings.HasSuffix(err.Error(), "npm error code EACCES") {
+		t.Errorf("npm failed with EACCES, the update with %v", err)
+	} else if len(err.Error()) > 3000 || strings.Contains(err.Error(), "fetch 1\n") {
+		t.Errorf("the error holds all that npm wrote: %v", err)
 	}
 	outdated("after an update that failed", 1)
 	write(npm, "#!/bin/sh\necho \"npm $*\"\nprintf 0.21.0 > '"+pkg+"/version'\n")
