@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -39,7 +40,7 @@ func NewWorkflowCmd() *cobra.Command {
 					if w.Paused {
 						paused = " paused"
 					}
-					fmt.Printf("%-14s %-24s steps=%d%s\n", w.ID, w.Name, len(w.Steps), paused)
+					fmt.Printf("%-14s %-24s steps=%d%s\n", w.ID, w.Name, len(w.Steps)+len(w.States), paused)
 				}
 			})
 			return nil
@@ -55,7 +56,11 @@ func NewWorkflowCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			wd, _ := os.Getwd()
+			// The file may name its folder itself. The current directory is only for one that does not, and means nothing on another computer.
+			wd := ""
+			if !cmdutil.TargetsRemoteHost() {
+				wd, _ = os.Getwd()
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
@@ -79,10 +84,6 @@ func NewWorkflowCmd() *cobra.Command {
 		Short: "Execute a saved workflow",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cwd, err := cmdutil.WorkingDir(cwd)
-			if err != nil {
-				return err
-			}
 			vars, err := parseInputs(inputs)
 			if err != nil {
 				return err
@@ -94,7 +95,11 @@ func NewWorkflowCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			run, err := cl.RunWorkflow(ctx, args[0], cwd, vars)
+			dir, err := workflowRunDir(ctx, cl, args[0], cwd)
+			if err != nil {
+				return err
+			}
+			run, err := cl.RunWorkflow(ctx, args[0], dir, vars)
 			if err != nil {
 				return err
 			}
@@ -102,7 +107,7 @@ func NewWorkflowCmd() *cobra.Command {
 			return nil
 		},
 	}
-	runCmd.Flags().StringVar(&cwd, "cwd", "", "Working directory override")
+	runCmd.Flags().StringVar(&cwd, "cwd", "", "Working directory (default: the workflow's own, or the current one for a workflow without)")
 	runCmd.Flags().StringArrayVar(&inputs, "input", nil, "Workflow input as key=value (repeatable)")
 
 	runsCmd := &cobra.Command{
@@ -187,4 +192,19 @@ func NewSkillCmd() *cobra.Command {
 	cmd.AddCommand(repositorySkillCommands()...)
 	cmd.AddCommand(proposedSkillCommands()...)
 	return cmd
+}
+
+// workflowRunDir is the directory that a run gets from the command line. It is empty when the workflow has a folder of its own, where its trigger runs it as well.
+func workflowRunDir(ctx context.Context, cl *client.Client, id, explicit string) (string, error) {
+	if explicit != "" {
+		return cmdutil.WorkingDir(explicit)
+	}
+	list, err := cl.ListWorkflows(ctx)
+	if err != nil {
+		return "", err
+	}
+	if slices.ContainsFunc(list, func(w protocol.WorkflowSpec) bool { return w.ID == id && w.Cwd == "" }) && !cmdutil.TargetsRemoteHost() {
+		return os.Getwd()
+	}
+	return "", nil
 }

@@ -46,6 +46,9 @@ func TestPracticeOpening(t *testing.T) {
 			d.Close()
 		}
 	}()
+	if got := d.cfgMgr.Config().DefaultProvider; got != "demo" {
+		t.Errorf("a board without an agent would start %q, which this daemon does not have", got)
+	}
 	// The rehearsal is held in the language of the app that opens the office.
 	dialTestClient(t, t.Context(), client.Options{URL: d.WSURL(), ClientType: protocol.ClientMobile, ClientName: "Phone", Language: func() string { return "ja" }}, client.EventHandlers{})
 	waitFor(t, 60*time.Second, "daily rehearsal", func() bool {

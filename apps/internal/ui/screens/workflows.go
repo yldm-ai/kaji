@@ -179,20 +179,39 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		}()
 	}
 
+	// starting is the workflow whose run the host is asked for. A second press of its button is no wish for a second run.
+	starting := core.NewSignal(cx, "")
+	scroll, content, history := &core.Ref{}, &core.Ref{}, &core.Ref{}
+	// showRuns brings the runs into view, which a list of workflows pushes off the screen, so that the run just started is seen there with its gate.
+	showRuns := func() {
+		history.Measure(func(_, runs core.Bounds, ok bool) {
+			if top, there := content.Bounds(); ok && there {
+				scroll.ScrollTo(core.Point{Y: max(runs.Origin.Y-top.Origin.Y-48, 0)}, !ui.ReduceMotion(cx))
+			}
+		})
+	}
 	runWorkflow := func(wfID string) {
 		cl := app.AskedClient()
-		if cl == nil {
+		if cl == nil || starting.GetUntracked() == wfID {
 			return
 		}
+		// A workflow runs in its own folder, as its trigger does it, whatever workspace is selected. The steps of the builder work nowhere else.
 		cwd := ""
-		if ws := app.SelectedWorkspace(); ws != nil {
+		if i := slices.IndexFunc(app.Workflows.GetUntracked(), func(w protocol.WorkflowSpec) bool { return w.ID == wfID }); i >= 0 {
+			cwd = app.Workflows.GetUntracked()[i].Cwd
+		}
+		if ws := app.SelectedWorkspace(); ws != nil && cwd == "" {
 			cwd = ws.Cwd
 		}
+		starting.Set(wfID)
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			run, err := cl.RunWorkflow(ctx, wfID, cwd, nil)
 			app.Scope.Post(func() {
+				if starting.GetUntracked() == wfID {
+					starting.Set("")
+				}
 				if err != nil {
 					app.NotifyError(err.Error())
 					return
@@ -201,6 +220,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				if !slices.ContainsFunc(app.WorkflowRuns.GetUntracked(), func(r protocol.WorkflowRun) bool { return r.ID == run.ID }) {
 					app.UpsertWorkflowRun(run)
 				}
+				showRuns()
 			})
 		}()
 	}
@@ -272,9 +292,11 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			core.Scroll{
+				Ref:   scroll,
 				Style: core.Style{FlexGrow: 1},
 				Children: []core.Node{
 					core.View{
+						Ref:       content,
 						Style:     core.Style{AlignItems: core.AlignCenter},
 						StyleFunc: compactPadding(compact, core.All(24)),
 						Children: []core.Node{
@@ -406,6 +428,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																			Icon:     lucide.Play,
 																			Variant:  ui.ButtonPrimary,
 																			Size:     ui.SizeSmall,
+																			Busy:     func() bool { return starting.Get() == wf.ID },
 																			OnPress:  func() { runWorkflow(wf.ID) },
 																		},
 																		motion.IconButton{
@@ -455,6 +478,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 											return motion.FormSection{
 												TitleFunc: func() string { return locales.WorkflowsRunsTitle(cx) },
 												Children: []core.Node{
+													core.View{Ref: history},
 													core.Each(app.WorkflowRuns.Get, func(r protocol.WorkflowRun) string { return r.ID },
 														func(cx *core.Scope, item func() protocol.WorkflowRun, _ func() int) core.Node {
 															gateNote := core.NewSignal(cx, "")
@@ -495,7 +519,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																					core.Show{
 																						When: func() bool {
 																							st := item().Status
-																							return st == "running" || st == "waiting_gate"
+																							return st == "running" || st == "waiting_gate" || st == "queued"
 																						},
 																						Then: func(cx *core.Scope) core.Node {
 																							return motion.Action{
@@ -676,6 +700,12 @@ func workflowStatus(cx *core.Scope, status string) string {
 		return locales.SubagentStatusRunning(cx)
 	case "waiting", "waiting_gate":
 		return locales.SubagentStatusAwaitingApproval(cx)
+	case "queued":
+		return locales.StudioDeskQueued(cx)
+	case "pending":
+		return locales.SchedulesRunWaiting(cx)
+	case "skipped":
+		return locales.SchedulesRunSkipped(cx)
 	case "completed":
 		return locales.SubagentStatusCompleted(cx)
 	case "failed":

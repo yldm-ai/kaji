@@ -3,6 +3,7 @@
 package workflows
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,9 +33,11 @@ import (
 // with {{var}} / ${{steps.<id>.output}} template interpolation, cron triggers, and SQLite run persistence.
 type Engine struct {
 	projectBot func(string, string) (protocol.SessionConfig, error)
-	store      *store.Store
-	sessions   *session.Manager
-	onUpdate   func(protocol.WorkflowRun)
+	// defaultAgent is the agent of a session step that names none, for the folder it works in.
+	defaultAgent func(cwd string) protocol.ProjectAgent
+	store        *store.Store
+	sessions     *session.Manager
+	onUpdate     func(protocol.WorkflowRun)
 	// unreadRuns is for tellUnreadRuns.
 	unreadRuns sync.Once
 
@@ -411,6 +415,9 @@ func ParseYAML(src string) (protocol.WorkflowSpec, error) {
 	if err := doc.Decode(&wf); err != nil {
 		return wf, fmt.Errorf("parse workflow yaml: %w", err)
 	}
+	if err := unknownField(src); err != nil {
+		return wf, err
+	}
 	if err := normalizeSpec(&wf); err != nil {
 		return wf, err
 	}
@@ -435,22 +442,7 @@ func normalizeSpec(wf *protocol.WorkflowSpec) error {
 	if len(wf.Steps) == 0 {
 		return errors.New("workflow must define at least one step")
 	}
-	for i := range wf.Steps {
-		if wf.Steps[i].ID == "" {
-			wf.Steps[i].ID = fmt.Sprintf("step_%d", i+1)
-		}
-		if wf.Steps[i].Name == "" {
-			wf.Steps[i].Name = wf.Steps[i].ID
-		}
-		if wf.Steps[i].Kind == "" {
-			if wf.Steps[i].Command != "" {
-				wf.Steps[i].Kind = "shell"
-			} else {
-				wf.Steps[i].Kind = "session"
-			}
-		}
-	}
-	return nil
+	return normalizeSteps(wf.Steps)
 }
 
 func (e *Engine) List() ([]protocol.WorkflowSpec, error) {
@@ -466,8 +458,9 @@ func (e *Engine) Save(wf protocol.WorkflowSpec) (protocol.WorkflowSpec, error) {
 		if wf.ID != "" {
 			parsed.ID = wf.ID
 		}
-		if wf.Cwd != "" {
-			parsed.Cwd = wf.Cwd
+		// The folder that the file names is the one its author meant. The one of the caller, such as the directory of a terminal, is for a file without.
+		if parsed.Cwd, err = workflowDir(cmp.Or(parsed.Cwd, wf.Cwd)); err != nil {
+			return protocol.WorkflowSpec{}, err
 		}
 		parsed.Paused = wf.Paused
 		wf = parsed
@@ -765,7 +758,7 @@ func (e *Engine) ResolveGate(runID, choice string) error {
 	return e.ResolveGateWithNote(runID, choice, "", "")
 }
 
-// ResolveGateWithNote resolves a pending gate with a choice plus an optional note and actor. State-machine gates accept only their declared choices (by ID, or case-insensitively by ID or label).
+// ResolveGateWithNote resolves a pending gate with a choice plus an optional note and actor. A gate accepts only its declared choices, by ID, or case-insensitively by ID or label.
 func (e *Engine) ResolveGateWithNote(runID, choice, note, actor string) error {
 	e.mu.Lock()
 	pg, ok := e.gates[runID]
@@ -774,17 +767,15 @@ func (e *Engine) ResolveGateWithNote(runID, choice, note, actor string) error {
 		return fmt.Errorf("workflow run %q has no pending gate", runID)
 	}
 	choice = strings.TrimSpace(choice)
-	if pg.choices != nil {
-		id, valid := matchGateChoice(pg.choices, choice)
-		if !valid {
-			ids := make([]string, len(pg.choices))
-			for i, c := range pg.choices {
-				ids[i] = c.ID
-			}
-			return fmt.Errorf("choice %q is not one of %s", choice, strings.Join(ids, ", "))
+	id, valid := matchGateChoice(pg.choices, choice)
+	if !valid {
+		ids := make([]string, len(pg.choices))
+		for i, c := range pg.choices {
+			ids[i] = c.ID
 		}
-		choice = id
+		return fmt.Errorf("choice %q is not one of %s", choice, strings.Join(ids, ", "))
 	}
+	choice = id
 	select {
 	case pg.ch <- gateResolution{choice: choice, note: strings.TrimSpace(note), actor: strings.TrimSpace(actor)}:
 		return nil
@@ -1119,14 +1110,15 @@ func (e *Engine) runGateStep(
 	exitCodes map[string]int,
 	persist func(),
 ) (protocol.WorkflowStepRun, error) {
-	choices := make([]string, 0, len(step.Choices))
-	for _, c := range step.Choices {
-		choices = append(choices, c.ID)
+	options := step.Choices
+	if len(options) == 0 {
+		options = protocol.GateChoices{{ID: "Approve", Label: "Approve"}, {ID: "Reject", Label: "Reject"}}
 	}
-	if len(choices) == 0 {
-		choices = []string{"Approve", "Reject"}
+	choices := make([]string, len(options))
+	for i, c := range options {
+		choices[i] = c.ID
 	}
-	prompt := interpolate(step.Prompt, run.Variables, outputs, exitCodes)
+	prompt := interpolate(cmp.Or(step.Title, step.Prompt), run.Variables, outputs, exitCodes)
 	if prompt == "" {
 		prompt = "Approve step: " + step.Name
 	}
@@ -1144,12 +1136,15 @@ func (e *Engine) runGateStep(
 	run.Steps[stepIdx] = sr
 	run.Status = "waiting_gate"
 	run.PendingGate = &protocol.WorkflowGateState{
-		StepID:  step.ID,
-		Prompt:  prompt,
-		Choices: choices,
+		StepID:      step.ID,
+		Prompt:      prompt,
+		Choices:     choices,
+		Options:     options,
+		Summary:     interpolate(step.Summary, run.Variables, outputs, exitCodes),
+		Recommended: step.Recommended,
 	}
 
-	pg := &pendingGate{ch: make(chan gateResolution, 1)}
+	pg := &pendingGate{ch: make(chan gateResolution, 1), choices: options}
 	e.mu.Lock()
 	e.gates[run.ID] = pg
 	e.mu.Unlock()
@@ -1173,8 +1168,7 @@ func (e *Engine) runGateStep(
 		now := time.Now().UTC()
 		sr.FinishedAt = &now
 		sr.Output = choice
-		low := strings.ToLower(choice)
-		if low == "reject" || low == "deny" || low == "cancel" || low == "abort" {
+		if slices.ContainsFunc(options, func(c protocol.WorkflowGateChoice) bool { return c.ID == choice && (endsRun(c.ID) || endsRun(c.Label)) }) {
 			sr.Status = "failed"
 			sr.Error = "rejected at gate: " + choice
 			sr.ExitCode = 1
@@ -1186,10 +1180,11 @@ func (e *Engine) runGateStep(
 	case <-stepCtx.Done():
 		now := time.Now().UTC()
 		sr.FinishedAt = &now
+		err := timedOut(stepCtx.Err())
 		sr.Status = "failed"
-		sr.Error = stepCtx.Err().Error()
+		sr.Error = err.Error()
 		sr.ExitCode = 1
-		return sr, stepCtx.Err()
+		return sr, err
 	}
 }
 
@@ -1212,10 +1207,7 @@ func (e *Engine) runStep(
 		Status:    "running",
 		StartedAt: startedAt,
 	}
-	cwd := step.Cwd
-	if cwd == "" {
-		cwd = defaultCwd
-	}
+	cwd := inDir(defaultCwd, step.Cwd)
 	if sessionID != "" {
 		// The time limit stops a turn, so it waits for the one that a restart holds up.
 		_ = e.sessions.WaitForRestart(ctx, sessionID)
@@ -1245,6 +1237,9 @@ func (e *Engine) runStep(
 			sr.ExitCode = 1
 			return finish("failed", err)
 		}
+		for k, v := range step.Env {
+			env = append(env, k+"="+interpolate(v, vars, outputs, exitCodes))
+		}
 		out, err := runShell(stepCtx, shellCommand(stepCtx, cmdStr, cwd, env))
 		sr.Output = out
 		if err != nil {
@@ -1254,7 +1249,7 @@ func (e *Engine) runStep(
 				sr.ExitCode = 1
 			}
 			if stepCtx.Err() != nil {
-				err = stepCtx.Err()
+				err = timedOut(stepCtx.Err())
 			}
 			return finish("failed", err)
 		}
@@ -1273,8 +1268,8 @@ func (e *Engine) runStep(
 				}
 				cfg = resolved
 				workspaceID = step.WorkspaceID
-			} else if cfg.Provider == "" {
-				cfg.Provider = "demo"
+			} else {
+				cfg.Provider, cfg.Model = e.agentFor(step, cwd)
 			}
 			automation, _ := ctx.Value(automationKey{}).(string)
 			cfg.Title = "Workflow · " + step.Name
@@ -1301,7 +1296,7 @@ func (e *Engine) runStep(
 			if !e.closing.Load() {
 				e.sessions.StopWork(sessionID)
 			}
-			return finish("failed", stepCtx.Err())
+			return finish("failed", timedOut(stepCtx.Err()))
 		}
 		sr.Output = strings.TrimSpace(res.LastMessage)
 		if res.Session.Status == protocol.SessionStatusError {
@@ -1373,14 +1368,11 @@ func (e *Engine) runStep(
 		return finish("completed", nil)
 
 	case "delay":
-		secs := step.TimeoutS
-		if secs <= 0 {
-			secs = 1
-		}
-		if err := e.waitUntil(stepCtx, time.Now().Add(time.Duration(secs)*time.Second)); err != nil {
+		wait := delayOf(step)
+		if err := e.waitUntil(stepCtx, time.Now().Add(wait)); err != nil {
 			return finish("failed", err)
 		}
-		sr.Output = fmt.Sprintf("waited %ds", secs)
+		sr.Output = fmt.Sprintf("waited %ds", int(wait.Seconds()))
 		return finish("completed", nil)
 
 	default:
@@ -1430,6 +1422,28 @@ func evalSimpleCondition(expr string) bool {
 	if strings.Contains(e, "!=") {
 		p := strings.SplitN(e, "!=", 2)
 		return strings.TrimSpace(p[0]) != strings.TrimSpace(p[1])
+	}
+	for _, op := range []string{">=", "<=", ">", "<"} {
+		l, r, ok := strings.Cut(e, op)
+		if !ok {
+			continue
+		}
+		a, errA := strconv.ParseFloat(strings.TrimSpace(l), 64)
+		b, errB := strconv.ParseFloat(strings.TrimSpace(r), 64)
+		if errA != nil || errB != nil {
+			// Text with such a sign in it, such as the output of a step.
+			break
+		}
+		switch op {
+		case ">=":
+			return a >= b
+		case "<=":
+			return a <= b
+		case ">":
+			return a > b
+		default:
+			return a < b
+		}
 	}
 	return true
 }

@@ -60,7 +60,7 @@ type gateResolution struct {
 	actor  string
 }
 
-// pendingGate is a gate a run is blocked on. choices is nil for linear gates, which accept any choice.
+// pendingGate is a gate a run is blocked on.
 type pendingGate struct {
 	ch      chan gateResolution
 	choices []protocol.WorkflowGateChoice
@@ -860,7 +860,11 @@ func (e *Engine) execState(ctx context.Context, wf protocol.WorkflowSpec, run *p
 			if errors.As(err, &ee) {
 				attempt.ExitCode = ee.ExitCode()
 			}
-			return classify(ctx, sctx, err), err
+			outcome := classify(ctx, sctx, err)
+			if outcome == protocol.WorkflowOutcomeTimeout {
+				err = errStepTimeout
+			}
+			return outcome, err
 		}
 		return outcomeOf(attempt.Outputs), nil
 
@@ -906,10 +910,10 @@ func (e *Engine) execState(ctx context.Context, wf protocol.WorkflowSpec, run *p
 
 func (e *Engine) stateCwd(run *protocol.WorkflowRun, step protocol.WorkflowStep, ectx *evalContext) string {
 	if step.Target != nil && step.Target.Cwd != "" {
-		return renderTemplate(step.Target.Cwd, ectx)
+		return inDir(run.Cwd, renderTemplate(step.Target.Cwd, ectx))
 	}
 	if step.Cwd != "" {
-		return renderTemplate(step.Cwd, ectx)
+		return inDir(run.Cwd, renderTemplate(step.Cwd, ectx))
 	}
 	return run.Cwd
 }
@@ -930,15 +934,12 @@ func (e *Engine) execSessionState(ctx, sctx context.Context, run *protocol.Workf
 		if title == "" {
 			title = "Workflow · " + step.Name
 		}
-		prov := step.Provider
-		if prov == "" {
-			prov = "demo"
-		}
+		prov, model := e.agentFor(step, cwd)
 		ag, err := e.sessions.Create(protocol.CreateSessionRequest{
 			Cwd: cwd,
 			Config: protocol.SessionConfig{
 				Provider: prov,
-				Model:    step.Model,
+				Model:    model,
 				Mode:     step.Mode,
 				Title:    title,
 				Labels:   map[string]string{LabelWorkflowRun: run.ID, LabelWorkflowState: step.ID, protocol.LabelAutomation: run.Automation},
