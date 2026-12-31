@@ -3,6 +3,7 @@
 package desktop_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -51,6 +52,17 @@ func startAway(t *testing.T, view string) *awayApp {
 	return a
 }
 
+// highlighted names the tabs of the title bar that are drawn as the one that shows.
+func (a *awayApp) highlighted() []string {
+	var out []string
+	for _, id := range []string{"inbox", "chat", "coordinator", "flow"} {
+		if a.Find("id:tool-open-"+id).Style.Background != 0 {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // The board and the main chat keep the settings to themselves. Every other page that the command center leads to shows, with a way back.
 func TestViewsLeadToEveryPage(t *testing.T) {
 	for id, page := range map[string]string{"flow": "id:flow", "coordinator": "id:coordinator"} {
@@ -64,12 +76,21 @@ func TestViewsLeadToEveryPage(t *testing.T) {
 				if !app.Exists(page) || app.Exists("id:focus-back") {
 					t.Errorf("%s took the place of the view", nav)
 				}
+				if got := app.highlighted(); !slices.Equal(got, []string{id}) {
+					t.Errorf("with %s in the view the tabs %v are highlighted", nav, got)
+				}
 			}
 			for _, nav := range []state.NavSection{state.NavAutomations, state.NavPulls} {
 				app.Post(func() { app.state.ActiveNav.Set(nav) })
 				app.WaitForGone(page, wait)
+				if got := app.highlighted(); len(got) != 0 {
+					t.Errorf("the tabs %v are highlighted while %s shows", got, nav)
+				}
 				app.Press("id:focus-back")
 				app.WaitFor(page, wait)
+				if got := app.highlighted(); !slices.Equal(got, []string{id}) {
+					t.Errorf("back from %s the tabs %v are highlighted", nav, got)
+				}
 			}
 		})
 	}

@@ -69,7 +69,7 @@ func (w *toolWindow) tabs(cx *core.Scope, app *state.AppState, name string, curr
 		theme.KajiMark{Size: 21, TestID: "product-mark"}, theme.Text(name, 15, ui.Semibold, colors.Text),
 	}}}
 	for _, view := range w.tools {
-		selected := func() bool { return current == view }
+		selected := func() bool { return current == view && w.shows(app, view) }
 		title := func() string { return view.Title(cx) }
 		tint := func() core.Color {
 			if selected() {

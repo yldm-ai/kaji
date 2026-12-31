@@ -98,16 +98,19 @@ func (w *toolWindow) menu(cx *core.Scope, app *state.AppState, current *Tool) co
 	}
 }
 
+// shows reports whether the window shows tool itself and not a page that was opened from it, tracked.
+func (w *toolWindow) shows(app *state.AppState, tool *Tool) bool {
+	nav := app.ActiveNav.Get().Canonical()
+	if tool.at(app, nav) {
+		return true
+	}
+	return tool.Keeps != nil && tool.Keeps(nav) && (w.destination == nil || !w.destination.Get())
+}
+
 func (w *toolWindow) page(cx *core.Scope, app *state.AppState, tool *Tool, picker core.Node) core.Node {
 	motion.Flat.Provide(cx, func() bool { return true })
 	colors := ui.ColorsOf(cx)
-	atHome := func() bool {
-		nav := app.ActiveNav.Get().Canonical()
-		if tool.at(app, nav) {
-			return true
-		}
-		return tool.Keeps != nil && tool.Keeps(nav) && (w.destination == nil || !w.destination.Get())
-	}
+	atHome := func() bool { return w.shows(app, tool) }
 	bar := core.View{
 		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 		Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink, Borders: core.Edges{Bottom: 1}},
