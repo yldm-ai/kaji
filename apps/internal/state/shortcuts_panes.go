@@ -4,6 +4,9 @@ package state
 var paneShortcuts = []ShortcutAction{
 	// The repository view finds in its history with the same key.
 	{ID: "pane.find", Default: "mod+f", Group: ShortcutGroupGeneral, Live: func(app *AppState) bool { return app.ActivePane.Get() != PaneRepository }, Run: func(app *AppState) bool {
+		if app.paneShown(PaneBrowser) && !app.paneShown(PaneEditor) && app.Browser.Find() {
+			return true
+		}
 		app.PaneFindOpen.Update(func(v bool) bool { return !v })
 		return true
 	}},

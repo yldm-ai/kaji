@@ -10915,6 +10915,12 @@ browserEditAddress:
   message: 编辑地址
 browserReloadPage:
   message: 重新加载页面
+browserFindInPage:
+  message: 在页面中查找
+browserFindCount:
+  message: "{count, plural, other {# 处匹配}}"
+browserFindMany:
+  message: "{count, plural, other {# 处以上匹配}}"
 browserReopenTab:
   message: 重新打开关闭的浏览器标签页
 shortcutPromptPrevious:

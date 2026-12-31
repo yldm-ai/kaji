@@ -374,6 +374,7 @@ func TestKajiWrapLines(t *testing.T)                     { workspaces.WrapLines(
 func TestKajiBrowserConsole(t *testing.T)                { workspaces.BrowserConsole(t) }
 func TestKajiBrowserPicks(t *testing.T)                  { workspaces.BrowserPicks(t) }
 func TestKajiBrowserSearch(t *testing.T)                 { workspaces.BrowserSearch(t) }
+func TestKajiBrowserFind(t *testing.T)                   { workspaces.BrowserFind(t) }
 func TestKajiBrowserProfiles(t *testing.T)               { workspaces.BrowserProfiles(t) }
 func TestKajiProjectContentSearch(t *testing.T)          { workspaces.ProjectContentSearch(t) }
 func TestKajiNewWorkspaceCreationProgress(t *testing.T)  { workspaces.NewWorkspaceCreationProgress(t) }

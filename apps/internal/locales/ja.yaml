@@ -10915,6 +10915,12 @@ browserEditAddress:
   message: アドレスを編集
 browserReloadPage:
   message: ページを再読み込み
+browserFindInPage:
+  message: ページ内を検索
+browserFindCount:
+  message: "{count, plural, other {# 件一致}}"
+browserFindMany:
+  message: "{count, plural, other {# 件以上一致}}"
 browserReopenTab:
   message: 閉じたブラウザタブを開き直す
 shortcutPromptPrevious:

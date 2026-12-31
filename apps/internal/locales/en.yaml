@@ -11181,6 +11181,12 @@ browserEditAddress:
   message: Edit Address
 browserReloadPage:
   message: Reload Page
+browserFindInPage:
+  message: Find in page
+browserFindCount:
+  message: "{count, plural, one {# match} other {# matches}}"
+browserFindMany:
+  message: "{count, plural, one {#+ match} other {#+ matches}}"
 browserReopenTab:
   message: Reopen Closed Browser Tab
 shortcutPromptPrevious:
