@@ -30,12 +30,13 @@ func TestFleetShowsClusterWideWorkspacesAndKPIs(t *testing.T) {
 				},
 				Sessions: []protocol.SessionSnapshot{
 					{
-						ID:                "sess-remote-attn",
-						WorkspaceID:       "ws-remote-attn",
-						Status:            protocol.SessionStatusRunning,
-						AttentionRequired: true,
-						AttentionReason:   protocol.AttentionPermission,
-						Provider:          "claude",
+						ID:                 "sess-remote-attn",
+						WorkspaceID:        "ws-remote-attn",
+						Status:             protocol.SessionStatusRunning,
+						AttentionRequired:  true,
+						AttentionReason:    protocol.AttentionPermission,
+						PendingPermissions: []protocol.SessionPermissionRequest{{ID: "perm-remote"}},
+						Provider:           "claude",
 					},
 					{
 						ID:          "sess-remote-arena",
