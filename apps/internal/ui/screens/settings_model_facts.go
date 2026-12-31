@@ -100,8 +100,7 @@ func modelFactsForm(cx *core.Scope, app *state.AppState, providerID string, mode
 		if !ok {
 			return
 		}
-		app.SaveProviderConf(providerID, func(c *protocol.ProviderUserConf) { c.SetModelFacts(model.ID, f) })
-		done()
+		app.SaveProviderConfThen(providerID, func(c *protocol.ProviderUserConf) { c.SetModelFacts(model.ID, f) }, done)
 	}
 	colors := ui.ColorsOf(cx)
 	field := func(id string, value *core.Signal[string], known string, label func() string) core.Node {

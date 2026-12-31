@@ -473,7 +473,13 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 														Below: core.Show{
 															When: func() bool { return hasFacts() && editing.Get() == item().ID },
 															Then: func(cx *core.Scope) core.Node {
-																return modelFactsForm(cx, app, providerID.GetUntracked(), core.Untracked(cx, item), func() { editing.Set("") })
+																model := core.Untracked(cx, item)
+																return modelFactsForm(cx, app, providerID.GetUntracked(), model, func() {
+																	// The form of another model may be open by then.
+																	if editing.GetUntracked() == model.ID {
+																		editing.Set("")
+																	}
+																})
 															},
 														},
 														Control: core.View{

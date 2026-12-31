@@ -1249,7 +1249,10 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 			uc.BinaryPath = binaryPath
 			cfg.Providers[pid] = uc
 		}, func(protocol.DaemonConfig) {
-			editingProv.Set("")
+			// The user may be at the path of the next agent by then, or have changed this one again.
+			if editingProv.GetUntracked() == pid && strings.TrimSpace(binOverride.GetUntracked()) == binaryPath {
+				editingProv.Set("")
+			}
 			app.NotifyInfo(locales.SettingsProviderPathSaved(cx, pid))
 			app.RefreshAll()
 		})
@@ -1286,8 +1289,11 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 				Args:    args,
 			})
 		}, func(protocol.DaemonConfig) {
-			acpID.Set("")
-			acpCmd.Set("")
+			// The fields may hold the next agent by then.
+			if strings.TrimSpace(acpID.GetUntracked()) == id && strings.TrimSpace(acpCmd.GetUntracked()) == cmd {
+				acpID.Set("")
+				acpCmd.Set("")
+			}
 			app.NotifyInfo(locales.ProviderCustomAdded(cx, id))
 			app.RefreshAll()
 		})
