@@ -545,8 +545,8 @@ func (g *phoneGit) checkSheet(cx *core.Scope) core.Node {
 		phone.Actions(cx,
 			closing(ops.CheckOpen, phone.ActionRow{TestID: "btn-pr-check-attach", Icon: lucide.MessageSquarePlus, Text: reviewdata.Saying(cx, locales.GitPRAddToChat), OnPress: func() {
 				d, pr := core.Untracked(cx, details), core.Untracked(cx, g.request)
-				if i := slices.IndexFunc(pr.Checks, func(c protocol.CICheck) bool { return c.Name == d.Name }); i >= 0 {
-					g.attach(cx, d.Name, "check:"+d.Name, state.PRCheckContext(pr, pr.Checks[i]))
+				if i := slices.IndexFunc(pr.Checks, func(c protocol.CICheck) bool { return c.Name == d.Name && c.URL == d.URL }); i >= 0 {
+					g.attach(cx, d.Name, "check:"+d.Name+":"+d.URL, state.PRCheckContext(pr, pr.Checks[i]))
 				}
 			}}),
 			closing(ops.CheckOpen, phone.ActionRow{TestID: "git-check-open", Icon: lucide.ExternalLink, Text: reviewdata.Saying(cx, locales.GitOpenInBrowser), Disabled: func() bool { return details().URL == "" }, OnPress: func() { cx.OpenURL(core.Untracked(cx, details).URL, nil) }}),

@@ -190,6 +190,26 @@ func TestPullRequestTextsStayWithTheirCheckout(t *testing.T) {
 	s.reads(t, "back on the pane", "pr-review-body", "Please add a test.")
 }
 
+// TestActivityShowsWhatWasEdited has the author of a comment change it while the activity of the pull request is open.
+func TestActivityShowsWhatWasEdited(t *testing.T) {
+	var away *core.Signal[bool]
+	s, host := startLive(t, leavable(state.PaneGit, &away))
+	status := openPullRequest(host)
+	says := func(body string) {
+		host.answer(protocol.MsgForgePRTimelineReq, protocol.PRTimeline{Number: 7, Items: []protocol.PRTimelineItem{{ID: "c1", Kind: "comment", Author: "mira", Body: body}}})
+	}
+	says("Looks god")
+	s.state.CheckoutStatus.Set(status)
+	s.Settle()
+	s.state.ReviewNotes.ReloadPR()
+	s.WaitFor("id:btn-git-pr-activity", 3*time.Second)
+	s.Press("id:btn-git-pr-activity")
+	s.WaitFor("text:Looks god", 3*time.Second)
+	says("Looks good")
+	s.state.ReviewNotes.ReloadPR()
+	s.WaitFor("text:Looks good", 3*time.Second)
+}
+
 // TestAReviewWrittenWhileOneIsSentStays goes on writing before the forge has the review.
 func TestAReviewWrittenWhileOneIsSentStays(t *testing.T) {
 	var away *core.Signal[bool]
