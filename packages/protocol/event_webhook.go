@@ -60,7 +60,7 @@ func SessionHookState(a SessionSnapshot) string {
 	switch {
 	case a.Archived:
 		return HookStateArchived
-	case SessionNeedsInput(a):
+	case SessionNeedsInput(a) && !leftOverAttention(a):
 		return HookStateNeedsInput
 	case inTurn(a):
 		return HookStateRunning
@@ -81,6 +81,11 @@ func SessionHookState(a SessionSnapshot) string {
 		return HookStateClosed
 	}
 	return HookStateDone
+}
+
+// leftOverAttention reports whether a turn goes on although the session is marked as waiting for a permission or an answer, with no request open. The daemon marks it together with the request, so the mark is left over. An app can have the mark before the request, which is why SessionNeedsInput counts it.
+func leftOverAttention(a SessionSnapshot) bool {
+	return inTurn(a) && len(a.PendingPermissions) == 0 && len(a.PendingQuestions) == 0
 }
 
 // goesOnWithNeeds reports whether a session between turns works on although it said that it needs something: its subagents work, it waits for what starts its next turn, or a command that it left running does. That one may be a development server, which never ends, so it does not count for a session that is blocked, that ended its reply with the question, or that asks for something routine, which is answered at once.
@@ -245,12 +250,12 @@ func (c DaemonConfig) ArchiveFailedDelay() (time.Duration, error) {
 // SessionHookNeedsInputSince is since when a session in the state needs_input has waited; nil in the other states and when the time is not known.
 func SessionHookNeedsInputSince(a SessionSnapshot) *time.Time {
 	switch {
+	case SessionHookState(a) != HookStateNeedsInput:
+		return nil
 	case SessionNeedsInput(a):
 		return SessionNeedsInputSince(a)
-	case SessionHookState(a) == HookStateNeedsInput:
-		return a.Progress.NeedsSince()
 	}
-	return nil
+	return a.Progress.NeedsSince()
 }
 
 // EventWebhookConfig says where the daemon sends its events. An empty URL sends nothing.
