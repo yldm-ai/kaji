@@ -289,8 +289,19 @@ func TestWaitIsTakenUpAgainAfterARestart(t *testing.T) {
 }
 
 func TestWaitingChildIsNotArchivedAsFinished(t *testing.T) {
-	waiting := protocol.SessionSnapshot{Status: protocol.SessionStatusIdle, WaitingOn: &protocol.SessionWaitingOn{Lock: "build"}}
-	if isFinishedChild(waiting) {
-		t.Fatal("a session that waits for a lock counts as finished")
+	reset := time.Now().Add(time.Hour)
+	for what, waiting := range map[string]protocol.SessionSnapshot{
+		"a lock":                     {Status: protocol.SessionStatusIdle, WaitingOn: &protocol.SessionWaitingOn{Lock: "build"}},
+		"its own background agent":   {Status: protocol.SessionStatusIdle, ProviderSubagents: []protocol.ProviderSubagent{{ID: "a", Status: protocol.ProviderSubagentRunning}}},
+		"the reset of a usage limit": {Status: protocol.SessionStatusError, UsageLimit: &protocol.SessionUsageLimit{RunID: "t", ResetAt: &reset, AutoResume: true}},
+		"the time of a message":      {Status: protocol.SessionStatusIdle, LaterMessages: []protocol.LaterMessage{{ID: "m", SendAt: reset}}},
+		"the next turn of its goal":  {Status: protocol.SessionStatusIdle, Goal: &protocol.SessionGoal{Status: protocol.GoalActive}},
+	} {
+		if isFinishedChild(waiting) {
+			t.Errorf("a session that waits for %s counts as finished", what)
+		}
+	}
+	if !isFinishedChild(protocol.SessionSnapshot{Status: protocol.SessionStatusError, UsageLimit: &protocol.SessionUsageLimit{RunID: "t", ResetAt: &reset}}) {
+		t.Error("a session that stays at its usage limit does not count as finished")
 	}
 }

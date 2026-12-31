@@ -765,14 +765,14 @@ func (m *Manager) Detach(sessionID string) (protocol.SessionSnapshot, error) {
 	return saved, nil
 }
 
-// isFinishedChild reports whether a Kaji child session has no live work left, so archiving it loses nothing.
+// isFinishedChild reports whether a Kaji child session has no live work left and does not go on by itself later, so archiving it loses nothing.
 func isFinishedChild(a protocol.SessionSnapshot) bool {
 	switch a.Status {
 	case protocol.SessionStatusIdle, protocol.SessionStatusError, protocol.SessionStatusClosed:
 	default:
 		return false
 	}
-	return len(a.QueuedMessages) == 0 && a.WaitingOn == nil && !backgroundWorkKeepsBusy(a.BackgroundWork)
+	return len(a.QueuedMessages) == 0 && len(a.LaterMessages) == 0 && !protocol.SessionWorking(a) && !a.UsageLimit.WaitingForReset() && (a.Goal == nil || a.Goal.Status != protocol.GoalActive) && !backgroundWorkKeepsBusy(a.BackgroundWork)
 }
 
 // ArchiveFinishedSubagents archives every finished Kaji child session and dismisses every finished provider subagent of a parent. Side chats are the user's and stay.
