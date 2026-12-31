@@ -60,6 +60,8 @@ type Deps struct {
 	OnGroupChanged  func(ev protocol.BotGroupChangedEvent)
 	OnGroupMessage  func(msg protocol.BotGroupMessage)
 	OnSuggestion    func(sug protocol.BotSuggestion)
+	// Record prepares an entry of the access log and returns what writes it when the error is nil. Nil keeps none.
+	Record func(by protocol.AccessActor, e protocol.AccessLogEntry) func(error)
 	// Admit limits how often outsiders may ask, by a key for whom they ask. Nil sets no limit.
 	Admit func(key string) bool
 	// Transcribe turns a voice message into text. Nil when the daemon has no speech to text.

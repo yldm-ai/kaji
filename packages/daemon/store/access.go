@@ -42,7 +42,7 @@ CREATE INDEX IF NOT EXISTS idx_access_invitations_active ON access_invitations(e
 `
 
 func (s *Store) migrateAccess() error {
-	_, err := s.db.Exec(accessSchema + fleetDevicesSchema)
+	_, err := s.db.Exec(accessSchema + accessLogSchema + fleetDevicesSchema)
 	return err
 }
 

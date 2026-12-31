@@ -542,7 +542,10 @@ func (s *Server) registerSessionTools(c *catalog) {
 			if _, ok := am.Get(in.SessionID); !ok {
 				return nil, nil, fmt.Errorf("session %q not found", in.SessionID)
 			}
-			if err := am.AbortFor(c.caller, in.SessionID); err != nil {
+			done := c.record(protocol.AccessLogEntry{Action: protocol.AccessSessionStopped, SessionID: in.SessionID})
+			err := am.AbortFor(c.caller, in.SessionID)
+			done(err)
+			if err != nil {
 				return nil, nil, err
 			}
 			return jsonTextResult(map[string]any{"canceled": true, "sessionId": in.SessionID}), nil, nil
@@ -566,7 +569,10 @@ func (s *Server) registerSessionTools(c *catalog) {
 			}
 			return res, nil, err
 		}
-		if err := am.AbortFor(c.caller, in.SessionID); err != nil {
+		done := c.record(protocol.AccessLogEntry{Action: protocol.AccessSessionStopped, SessionID: in.SessionID})
+		err := am.AbortFor(c.caller, in.SessionID)
+		done(err)
+		if err != nil {
 			return nil, nil, err
 		}
 		return jsonTextResult(map[string]any{"aborted": true, "sessionId": in.SessionID}), nil, nil
@@ -582,6 +588,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 		am.UnsubscribeFinish(c.caller, in.SessionID)
 		_ = am.Abort(in.SessionID)
 		ag, err := am.Archive(in.SessionID, true)
+		c.record(protocol.AccessLogEntry{Action: protocol.AccessSessionArchived, SessionID: in.SessionID})(err)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -599,7 +606,10 @@ func (s *Server) registerSessionTools(c *catalog) {
 			return nil, nil, fmt.Errorf("session %q not found", in.SessionID)
 		}
 		am.UnsubscribeFinish(c.caller, in.SessionID)
-		if err := am.Delete(in.SessionID); err != nil {
+		done := c.record(protocol.AccessLogEntry{Action: protocol.AccessSessionDeleted, SessionID: in.SessionID})
+		err := am.Delete(in.SessionID)
+		done(err)
+		if err != nil {
 			return nil, nil, err
 		}
 		return jsonTextResult(map[string]any{"killed": true, "sessionId": in.SessionID}), nil, nil
@@ -674,7 +684,10 @@ func (s *Server) registerSessionTools(c *catalog) {
 		if slices.ContainsFunc(am.PendingPermissions(), func(p session.PendingPermission) bool { return p.Request.ID == in.RequestID && p.Request.App != nil }) {
 			return nil, nil, errors.New("only the user can answer this request")
 		}
-		if err := am.ResolvePermission(answer); err != nil {
+		done := c.record(protocol.AccessLogEntry{Action: protocol.PermissionAction(decision), SessionID: in.SessionID, Target: in.RequestID})
+		err := am.ResolvePermission(answer)
+		done(err)
+		if err != nil {
 			return nil, nil, err
 		}
 		return jsonTextResult(map[string]any{"success": true}), nil, nil

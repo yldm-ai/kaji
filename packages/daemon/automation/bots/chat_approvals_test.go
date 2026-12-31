@@ -117,6 +117,12 @@ func TestApproveInTheChat(t *testing.T) {
 	if got := decisions(t, f); len(got) != 2 || got[0] != "Person 7 (7) allowed this once in Telegram: make release" || got[1] != "Person 7 (7) refused this in Telegram: rm -r build" {
 		t.Errorf("notes in the conversation = %q", got)
 	}
+	// The access log has the same two decisions, and none of the attempts.
+	f.access.mu.Lock()
+	defer f.access.mu.Unlock()
+	if got := f.access.entries; len(got) != 2 || got[0].Action != protocol.AccessAllowedOnce || got[1].Action != protocol.AccessDenied || got[0].SessionID == "" || got[0].Target == "" || got[1].By != (protocol.AccessActor{Person: "Person 7 (7)", Service: protocol.BotConnectorTelegram}) {
+		t.Errorf("access log = %+v", got)
+	}
 }
 
 // TestWhoIsAnsweredMayDecide asks during the turn whether the person it answers could approve its requests.

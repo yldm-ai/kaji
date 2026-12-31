@@ -42,7 +42,9 @@ func (d *Daemon) handleSessionQueueRPC(client *wsClient, sm protocol.SessionMess
 		_ = unmarshalWireJSON(sm.Data, &req)
 		req, err := d.saveQuestionAttachments(req)
 		if err == nil {
+			done := d.recordAccess(client.actor(), d.questionEntry(req))
 			err = d.sessions.ResolveQuestion(req)
+			done(err)
 		}
 		d.sendSessionReply(client, protocol.MsgSessionQuestionAnswerResp, sm.RequestID, rawJSONOKTrue, err)
 		return true

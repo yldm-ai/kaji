@@ -446,7 +446,9 @@ func (s *Server) registerTerminalTools(c *catalog) {
 		Name:        "kill_terminal",
 		Description: "Kill a terminal session",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in terminalIDInput) (*sdkmcp.CallToolResult, any, error) {
-		if err := ops.KillTerminal(in.TerminalID); err != nil {
+		err := ops.KillTerminal(in.TerminalID)
+		c.record(protocol.AccessLogEntry{Action: protocol.AccessTerminalKilled, Target: in.TerminalID})(err)
+		if err != nil {
 			return nil, nil, err
 		}
 		return jsonTextResult(map[string]any{"success": true}), nil, nil
