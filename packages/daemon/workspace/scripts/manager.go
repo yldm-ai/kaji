@@ -959,14 +959,14 @@ func waitGroupExit(pid int, exited <-chan struct{}, timeout time.Duration) bool 
 	}
 }
 
-// StopWorkspace stops every running script of a workspace and forgets its service port plan.
+// StopWorkspace stops every running script of a workspace and forgets its service port plan, and each script with its output once its end was told.
 func (m *Manager) StopWorkspace(workspaceID string) {
 	prefix := workspaceID + ":"
 	m.mu.Lock()
-	var list []*runningScript
+	list := make(map[string]*runningScript)
 	for key, rs := range m.running {
 		if strings.HasPrefix(key, prefix) {
-			list = append(list, rs)
+			list[key] = rs
 		}
 	}
 	delete(m.servicePlans, workspaceID)
@@ -976,9 +976,26 @@ func (m *Manager) StopWorkspace(workspaceID string) {
 		}
 	}
 	m.mu.Unlock()
-	for _, rs := range list {
+	for key, rs := range list {
 		rs.terminate()
+		go m.forget(key, rs)
 	}
+}
+
+// forget drops rs once it has ended, unless another run has taken its place.
+func (m *Manager) forget(key string, rs *runningScript) {
+	for _, ended := range []<-chan struct{}{rs.stopped, rs.ended} {
+		select {
+		case <-ended:
+		case <-m.done:
+			return
+		}
+	}
+	m.mu.Lock()
+	if m.running[key] == rs {
+		delete(m.running, key)
+	}
+	m.mu.Unlock()
 }
 
 // planServicePort returns the service's port and its peer env. Every service script of the workspace gets a planned port on first use (Paseo ensureWorkspaceServicePortPlan); a planned port that is no longer free is re-allocated (refreshWorkspaceServicePort).

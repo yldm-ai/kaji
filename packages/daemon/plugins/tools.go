@@ -177,6 +177,19 @@ func toolResult(out json.RawMessage) *sdkmcp.CallToolResult {
 	return &sdkmcp.CallToolResult{Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: text}}}
 }
 
+// DropSessionTools detaches every tool from a session whose agent has ended. Another start of the agent attaches them anew.
+func (m *Manager) DropSessionTools(sessionID string) {
+	r := m.tools
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for key, token := range r.byKey {
+		if strings.HasPrefix(key, sessionID+"\x00") {
+			delete(r.byToken, token)
+			delete(r.byKey, key)
+		}
+	}
+}
+
 // dropPlugin detaches every tool a stopped plugin contributed.
 func (r *toolRegistry) dropPlugin(pluginID string) {
 	r.mu.Lock()

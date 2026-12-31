@@ -99,6 +99,14 @@ func (s *Service) gitStates(absRoot string) gitStates {
 	run.readAt = time.Now()
 	s.gitMu.Unlock()
 	close(run.done)
+	// The marks of a big change take many megabytes, and nobody asks for them after their time.
+	time.AfterFunc(gitStatusMaxAge, func() {
+		s.gitMu.Lock()
+		if s.gitRuns[absRoot] == run {
+			delete(s.gitRuns, absRoot)
+		}
+		s.gitMu.Unlock()
+	})
 	return run.states
 }
 

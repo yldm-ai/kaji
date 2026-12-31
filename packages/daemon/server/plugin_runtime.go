@@ -151,6 +151,7 @@ func (h sessionPluginHooks) BeforeTurn(ctx context.Context, snap protocol.Sessio
 
 // TurnFinished runs session.turn.after off the session's path and hands the first continue request back to the session manager, which refuses it when the session took other work, has a goal or input waiting, or the plugin's loop guard tripped.
 func (h sessionPluginHooks) TurnFinished(snap protocol.SessionSnapshot, turnID string, outcome map[string]any) {
+	h.dropToolsOfArchived(snap)
 	go func() {
 		next, ok := h.d.plugins.SessionTurnAfter(context.Background(), plugins.TurnAfterRequest{Session: hookSession(snap), TurnID: turnID, Outcome: outcome, SessionID: snap.ID, Cwd: snap.Cwd})
 		if !ok {
@@ -184,7 +185,15 @@ func (h sessionPluginHooks) BeforePermission(ctx context.Context, snap protocol.
 	return session.PermissionVerdict{PluginID: res.PluginID, Decision: res.Decision, Reason: res.Reason, UpdatedInput: res.UpdatedInput}, true
 }
 
+// dropToolsOfArchived detaches the plugin tools from an archived session once no turn runs in it, which is when its agent ends too.
+func (h sessionPluginHooks) dropToolsOfArchived(snap protocol.SessionSnapshot) {
+	if snap.Archived && snap.Status != protocol.SessionStatusRunning && snap.Status != protocol.SessionStatusInitializing {
+		h.d.plugins.DropSessionTools(snap.ID)
+	}
+}
+
 func (h sessionPluginHooks) Archived(snap protocol.SessionSnapshot) {
+	h.dropToolsOfArchived(snap)
 	h.d.plugins.Notify(plugins.HookSessionArchiveAfter, snap.Cwd, map[string]any{"session": hookSession(snap), "archivedAt": time.Now().UTC().Format(time.RFC3339)})
 }
 
