@@ -1074,7 +1074,7 @@ func (e *Engine) executeRunFrom(ctx context.Context, wf protocol.WorkflowSpec, r
 			run.Steps[i].Status, run.Steps[i].StartedAt = "running", time.Now().UTC()
 			persist()
 		}
-		stepRes, err := e.runStep(ctx, run.Cwd, step, run.Variables, outputs, exitCodes, sessionID, func(id string) {
+		stepRes, err := e.runStep(ctx, run.Cwd, step, run.Variables, outputs, exitCodes, run.Steps[i].StartedAt, sessionID, func(id string) {
 			run.Steps[i].SessionID = id
 			persist()
 		})
@@ -1137,6 +1137,10 @@ func (e *Engine) runGateStep(
 		Status:    "waiting",
 		StartedAt: time.Now().UTC(),
 	}
+	if before := run.Steps[stepIdx]; before.Status == "waiting" {
+		// The previous daemon opened the gate already.
+		sr.StartedAt = before.StartedAt
+	}
 	run.Steps[stepIdx] = sr
 	run.Status = "waiting_gate"
 	run.PendingGate = &protocol.WorkflowGateState{
@@ -1159,7 +1163,7 @@ func (e *Engine) runGateStep(
 	stepCtx := ctx
 	var cancel context.CancelFunc
 	if step.TimeoutS > 0 {
-		stepCtx, cancel = context.WithTimeout(ctx, time.Duration(step.TimeoutS)*time.Second)
+		stepCtx, cancel = context.WithDeadline(ctx, sr.StartedAt.Add(time.Duration(step.TimeoutS)*time.Second))
 		defer cancel()
 	}
 
@@ -1189,7 +1193,7 @@ func (e *Engine) runGateStep(
 	}
 }
 
-// runStep runs one step. sessionID is the session that already works on a session step; started hears the session a step creates, and is nil for a step inside another one.
+// runStep runs one step, whose time limit counts from startedAt. sessionID is the session that already works on a session step; started hears the session a step creates, and is nil for a step inside another one.
 func (e *Engine) runStep(
 	ctx context.Context,
 	defaultCwd string,
@@ -1197,6 +1201,7 @@ func (e *Engine) runStep(
 	vars map[string]string,
 	outputs map[string]string,
 	exitCodes map[string]int,
+	startedAt time.Time,
 	sessionID string,
 	started func(sessionID string),
 ) (protocol.WorkflowStepRun, error) {
@@ -1205,17 +1210,21 @@ func (e *Engine) runStep(
 		Name:      step.Name,
 		Kind:      step.Kind,
 		Status:    "running",
-		StartedAt: time.Now().UTC(),
+		StartedAt: startedAt,
 	}
 	cwd := step.Cwd
 	if cwd == "" {
 		cwd = defaultCwd
 	}
+	if sessionID != "" {
+		// The time limit stops a turn, so it waits for the one that a restart holds up.
+		_ = e.sessions.WaitForRestart(ctx, sessionID)
+	}
 	stepCtx := ctx
 	var cancel context.CancelFunc
 	// The time of a delay is how long it waits, not a limit on it.
 	if step.TimeoutS > 0 && step.Kind != "delay" {
-		stepCtx, cancel = context.WithTimeout(ctx, time.Duration(step.TimeoutS)*time.Second)
+		stepCtx, cancel = context.WithDeadline(ctx, startedAt.Add(time.Duration(step.TimeoutS)*time.Second))
 		defer cancel()
 	}
 
@@ -1314,7 +1323,7 @@ func (e *Engine) runStep(
 		}
 		var lastOut string
 		for _, sub := range branch {
-			subRes, err := e.runStep(stepCtx, cwd, sub, vars, outputs, exitCodes, "", nil)
+			subRes, err := e.runStep(stepCtx, cwd, sub, vars, outputs, exitCodes, time.Now().UTC(), "", nil)
 			outputs[sub.ID] = subRes.Output
 			exitCodes[sub.ID] = subRes.ExitCode
 			lastOut = subRes.Output
@@ -1339,7 +1348,7 @@ func (e *Engine) runStep(
 			b := &branches[i]
 			b.outputs, b.exitCodes = maps.Clone(outputs), maps.Clone(exitCodes)
 			wg.Go(func() {
-				res, err := e.runStep(stepCtx, cwd, sub, vars, b.outputs, b.exitCodes, "", nil)
+				res, err := e.runStep(stepCtx, cwd, sub, vars, b.outputs, b.exitCodes, time.Now().UTC(), "", nil)
 				b.outputs[sub.ID], b.exitCodes[sub.ID], b.err = res.Output, res.ExitCode, err
 			})
 		}

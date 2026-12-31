@@ -35,10 +35,11 @@ A session goes on by itself in three cases: it stopped at a usage limit and cont
 ## Consequences
 
 - The time limit of a run starts again only once its session got its next turn. The time without a daemon counts, so a run that used up its limit meanwhile is stopped then.
+- The same holds for a step of a workflow: its limit counts from the moment the step began, which the run keeps. A gate that the next daemon opens again keeps its time too, so a gate whose time ran out meanwhile is over at once. Both had started again with every restart, and only the limit of a whole run had not.
 - A step of a workflow without a time limit waits for the reset of its usage limit, which can be hours or days away.
 - A run or a step without a time limit takes as long as the subagents of its session, and holds its slot that long.
 - A daemon that ends without closing, as after a crash, still leaves interrupted runs.
 
 ## Verification
 
-`close_hold_test.go` in the package `session` cuts and stops turns while a daemon closes. `restart_runs_test.go` in the packages `schedule` and `workflows` restarts the daemon during a usage limit and during a turn. `subagents_test.go` in both packages has a session that starts a subagent, and `waiting_test.go` in `session` covers the wait and its stop. All of them failed before.
+`close_hold_test.go` in the package `session` cuts and stops turns while a daemon closes. `restart_runs_test.go` in the packages `schedule` and `workflows` restarts the daemon during a usage limit and during a turn. `subagents_test.go` in both packages has a session that starts a subagent, and `waiting_test.go` in `session` covers the wait and its stop. The tests there named `...AcrossARestart` start a second daemon an hour into a gate and into a session step with a limit of ten minutes. All of them failed before.
