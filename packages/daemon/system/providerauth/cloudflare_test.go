@@ -225,3 +225,44 @@ func TestCloudflareBeyondTheFirstPage(t *testing.T) {
 		t.Errorf("an unknown domain: %v", err)
 	}
 }
+
+// TestCloudflareOverviewListsEveryPage has more accounts, domains and databases than one page of Cloudflare holds.
+func TestCloudflareOverviewListsEveryPage(t *testing.T) {
+	const total = 120
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var result any = []any{}
+		info := map[string]any{}
+		switch r.URL.Path {
+		case "/user":
+			result = map[string]any{"email": "owner@example.com"}
+		case "/accounts", "/zones", "/accounts/item-0/d1/database":
+			size, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
+			page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+			page, size = max(page, 1), min(max(size, 1), 50)
+			list := []map[string]any{}
+			for i := (page - 1) * size; i < min(page*size, total); i++ {
+				id := fmt.Sprint("item-", i)
+				list = append(list, map[string]any{"id": id, "uuid": id, "name": id})
+			}
+			result, info = list, map[string]any{"page": page, "per_page": size, "total_pages": (total + size - 1) / size, "total_count": total}
+		case "/accounts/item-0/r2/buckets":
+			result = map[string]any{}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": result, "result_info": info})
+	}))
+	t.Cleanup(srv.Close)
+	svc := New(Options{Store: newMemStore(), HTTPClient: srv.Client(), Endpoints: map[string]ProviderEndpoints{protocol.ProviderAuthCloudflare: {APIURL: srv.URL}}})
+	if err := svc.save(storedCredential{Provider: protocol.ProviderAuthCloudflare, Method: protocol.ProviderAuthMethodToken, AccessToken: "tok"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.CloudflareOverview(t.Context(), protocol.CloudflareOverviewRequest{})
+	if err != nil || len(got.SectionErrors) != 0 {
+		t.Fatalf("%v, %v", err, got.SectionErrors)
+	}
+	if len(got.Accounts) != total || len(got.Zones) != total || len(got.D1Databases) != total {
+		t.Fatalf("%d accounts, %d domains and %d databases, want %d of each", len(got.Accounts), len(got.Zones), len(got.D1Databases), total)
+	}
+	if last := got.Zones[total-1].ID; last != fmt.Sprint("item-", total-1) {
+		t.Errorf("the last domain is %s", last)
+	}
+}

@@ -142,6 +142,34 @@ func friendlyCFSectionError(section string, status int, raw []byte) string {
 	return fmt.Sprintf("Cloudflare returned HTTP %d.", status)
 }
 
+// cfList reads every page of a list. For what Cloudflare refuses it returns the text to show in place of the list, with section as the permission that is missing.
+func cfList[T any](ctx context.Context, s *Service, section, path string) (list []T, problem string, err error) {
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
+	list = []T{}
+	for page, pages := 1, 1; page <= pages; page++ {
+		code, body, err := s.cfAPIRequest(ctx, http.MethodGet, fmt.Sprintf("%s%sper_page=50&page=%d", path, sep, page), nil)
+		if err != nil {
+			return nil, "", err
+		}
+		if code < 200 || code >= 300 {
+			return nil, friendlyCFSectionError(section, code, body), nil
+		}
+		var env cfEnvelope[[]T]
+		if err := json.Unmarshal(body, &env); err != nil {
+			return nil, "Could not read Cloudflare " + section + " response.", nil
+		}
+		if len(env.Result) == 0 {
+			break
+		}
+		list = append(list, env.Result...)
+		pages = env.ResultInfo.TotalPages
+	}
+	return list, "", nil
+}
+
 // CloudflareOverview fetches Kaji's native connected-service snapshot:
 // account details, Zones (domains & DNS), Workers, R2 storage buckets, D1 databases,
 // and the plain-language actions agents can use.
@@ -166,28 +194,25 @@ func (s *Service) CloudflareOverview(ctx context.Context, req protocol.Cloudflar
 	}
 
 	// 1. Fetch accounts.
-	status, raw, err := s.cfAPIRequest(ctx, http.MethodGet, "/accounts?per_page=50", nil)
+	type account struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	accounts, problem, err := cfList[account](ctx, s, "account", "/accounts")
 	if err != nil {
 		return overview, err
 	}
-	if status < 200 || status >= 300 {
-		overview.SectionErrors["accounts"] = friendlyCFSectionError("account", status, raw)
-	} else {
-		var env cfEnvelope[[]struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
-		}]
-		if err := json.Unmarshal(raw, &env); err == nil {
-			for _, a := range env.Result {
-				if strings.TrimSpace(a.ID) == "" {
-					continue
-				}
-				overview.Accounts = append(overview.Accounts, protocol.CloudflareAccountSummary{
-					ID:   strings.TrimSpace(a.ID),
-					Name: strings.TrimSpace(a.Name),
-				})
-			}
+	if problem != "" {
+		overview.SectionErrors["accounts"] = problem
+	}
+	for _, a := range accounts {
+		if strings.TrimSpace(a.ID) == "" {
+			continue
 		}
+		overview.Accounts = append(overview.Accounts, protocol.CloudflareAccountSummary{
+			ID:   strings.TrimSpace(a.ID),
+			Name: strings.TrimSpace(a.Name),
+		})
 	}
 
 	wantAcct := strings.TrimSpace(req.AccountID)
@@ -220,20 +245,11 @@ func (s *Service) CloudflareOverview(ctx context.Context, req protocol.Cloudflar
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		path := "/zones?per_page=50"
+		path := "/zones"
 		if overview.SelectedAccountID != "" {
-			path += "&account.id=" + url.QueryEscape(overview.SelectedAccountID)
+			path += "?account.id=" + url.QueryEscape(overview.SelectedAccountID)
 		}
-		code, body, reqErr := s.cfAPIRequest(ctx, http.MethodGet, path, nil)
-		if reqErr != nil {
-			setSecErr("zones", reqErr.Error())
-			return
-		}
-		if code < 200 || code >= 300 {
-			setSecErr("zones", friendlyCFSectionError("Zones", code, body))
-			return
-		}
-		var env cfEnvelope[[]struct {
+		type zone struct {
 			ID     string `json:"id"`
 			Name   string `json:"name"`
 			Status string `json:"status"`
@@ -241,13 +257,17 @@ func (s *Service) CloudflareOverview(ctx context.Context, req protocol.Cloudflar
 			Plan   struct {
 				Name string `json:"name"`
 			} `json:"plan"`
-		}]
-		if err := json.Unmarshal(body, &env); err != nil {
-			setSecErr("zones", "Could not read Cloudflare zones response.")
+		}
+		list, problem, err := cfList[zone](ctx, s, "Zones", path)
+		if err != nil {
+			problem = err.Error()
+		}
+		if problem != "" {
+			setSecErr("zones", problem)
 			return
 		}
-		zones := make([]protocol.CloudflareZoneSummary, 0, len(env.Result))
-		for _, z := range env.Result {
+		zones := make([]protocol.CloudflareZoneSummary, 0, len(list))
+		for _, z := range list {
 			zones = append(zones, protocol.CloudflareZoneSummary{
 				ID:     strings.TrimSpace(z.ID),
 				Name:   strings.TrimSpace(z.Name),
@@ -305,7 +325,7 @@ func (s *Service) CloudflareOverview(ctx context.Context, req protocol.Cloudflar
 		// R2 Buckets
 		go func() {
 			defer wg.Done()
-			code, body, reqErr := s.cfAPIRequest(ctx, http.MethodGet, "/accounts/"+escAcct+"/r2/buckets", nil)
+			code, body, reqErr := s.cfAPIRequest(ctx, http.MethodGet, "/accounts/"+escAcct+"/r2/buckets?per_page=1000", nil)
 			if reqErr != nil {
 				setSecErr("r2", reqErr.Error())
 				return
@@ -344,28 +364,23 @@ func (s *Service) CloudflareOverview(ctx context.Context, req protocol.Cloudflar
 		// D1 Databases
 		go func() {
 			defer wg.Done()
-			code, body, reqErr := s.cfAPIRequest(ctx, http.MethodGet, "/accounts/"+escAcct+"/d1/database?per_page=50", nil)
-			if reqErr != nil {
-				setSecErr("d1", reqErr.Error())
-				return
-			}
-			if code < 200 || code >= 300 {
-				setSecErr("d1", friendlyCFSectionError("D1 databases", code, body))
-				return
-			}
-			var env cfEnvelope[[]struct {
+			type database struct {
 				UUID      string `json:"uuid"`
 				Name      string `json:"name"`
 				NumTables int    `json:"num_tables"`
 				FileSize  int64  `json:"file_size"`
 				CreatedAt string `json:"created_at"`
-			}]
-			if err := json.Unmarshal(body, &env); err != nil {
-				setSecErr("d1", "Could not read Cloudflare D1 response.")
+			}
+			list, problem, err := cfList[database](ctx, s, "D1 databases", "/accounts/"+escAcct+"/d1/database")
+			if err != nil {
+				problem = err.Error()
+			}
+			if problem != "" {
+				setSecErr("d1", problem)
 				return
 			}
-			dbs := make([]protocol.CloudflareD1DatabaseSummary, 0, len(env.Result))
-			for _, db := range env.Result {
+			dbs := make([]protocol.CloudflareD1DatabaseSummary, 0, len(list))
+			for _, db := range list {
 				if strings.TrimSpace(db.UUID) == "" && strings.TrimSpace(db.Name) == "" {
 					continue
 				}
