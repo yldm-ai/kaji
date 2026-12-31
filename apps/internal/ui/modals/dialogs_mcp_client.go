@@ -46,7 +46,11 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 	create := func() {
 		cl := app.Client()
-		if cl == nil || creating.GetUntracked() {
+		if cl == nil {
+			app.NotifyError(locales.DaemonNotConnected(cx))
+			return
+		}
+		if creating.GetUntracked() {
 			return
 		}
 		creating.Set(true)

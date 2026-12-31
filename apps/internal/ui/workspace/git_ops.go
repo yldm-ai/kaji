@@ -180,8 +180,12 @@ func DescribeErr(cx *core.Scope, err error) string {
 // run executes op in the selected workspace's checkout off the UI thread, then reports success or failure and refreshes the pane. A merge that stops on conflicts goes to the recovery card.
 func (g *GitOps) run(cx *core.Scope, timeout time.Duration, op func(ctx context.Context, cl *client.Client, ws protocol.Workspace) error, okMsg func() string) {
 	cl := g.app.Client()
+	if cl == nil {
+		g.app.NotifyError(locales.DaemonNotConnected(cx))
+		return
+	}
 	ws := g.app.GitWorkspace()
-	if cl == nil || ws == nil {
+	if ws == nil {
 		return
 	}
 	w := *ws
@@ -357,7 +361,11 @@ func (g *GitOps) MergeFromBase(cx *core.Scope) {
 
 func (g *GitOps) RenameBranch(cx *core.Scope) {
 	name := strings.TrimSpace(g.RenameText.GetUntracked())
-	if name == "" || g.Renaming.GetUntracked() || g.app.Client() == nil || g.app.GitWorkspace() == nil {
+	if name == "" || g.Renaming.GetUntracked() || g.app.GitWorkspace() == nil {
+		return
+	}
+	if g.app.Client() == nil {
+		g.app.NotifyError(locales.DaemonNotConnected(cx))
 		return
 	}
 	g.Renaming.Set(true)

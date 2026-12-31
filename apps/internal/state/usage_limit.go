@@ -9,7 +9,7 @@ import (
 
 // SetSessionUsageLimit arms (autoResume true) or cancels (false) the continuation of a session stopped by its account usage limit, or continues it now. runID names the limited turn the banner showed, so a banner left over from an earlier limit does not act.
 func (s *AppState) SetSessionUsageLimit(sessionID, runID string, autoResume *bool, resumeNow bool) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || sessionID == "" {
 		return
 	}

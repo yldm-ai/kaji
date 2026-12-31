@@ -1346,7 +1346,7 @@ func (b *BotsState) ApplySuggestionChanged(sug protocol.BotSuggestion) {
 
 // CreateBot creates a new bot (from scratch or template) and shows it (showNewBot).
 func (b *BotsState) CreateBot(req protocol.BotCreateRequest, onDone func(protocol.Bot)) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil {
 		return
 	}
@@ -1398,7 +1398,7 @@ func (b *BotsState) loadConnectors(botID string) {
 
 // UpdateBot patches a bot's properties.
 func (b *BotsState) UpdateBot(req protocol.BotUpdateRequest) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil {
 		return
 	}
@@ -1418,7 +1418,7 @@ func (b *BotsState) UpdateBot(req protocol.BotUpdateRequest) {
 
 // SetPrimaryBot designates botID as the global primary bot, or clears it when botID is empty.
 func (b *BotsState) SetPrimaryBot(botID string) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil {
 		return
 	}
@@ -1451,7 +1451,7 @@ func (b *BotsState) SetPrimaryBot(botID string) {
 
 // DeleteBot deletes a bot and refreshes the list.
 func (b *BotsState) DeleteBot(botID string, removeFiles bool) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil || botID == "" {
 		return
 	}
@@ -1542,7 +1542,7 @@ func (b *BotsState) SpawnWorker(req protocol.BotWorkerSpawnRequest, failed func(
 
 // SaveSoul updates SOUL.md for the bot.
 func (b *BotsState) SaveSoul(botID, content string) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil || !b.memoryShown(botID) {
 		return
 	}
@@ -1563,7 +1563,7 @@ func (b *BotsState) SaveSoul(botID, content string) {
 
 // SaveMemory updates MEMORY.md for the bot.
 func (b *BotsState) SaveMemory(botID, content string) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil || !b.memoryShown(botID) {
 		return
 	}
@@ -1632,7 +1632,7 @@ func (b *BotsState) SaveSkill(botID, slug, content string, failed func()) {
 
 // RunMemoryUpkeep runs a no-tools memory tidy-up pass.
 func (b *BotsState) RunMemoryUpkeep(botID string) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil {
 		return
 	}
@@ -1660,7 +1660,7 @@ func (b *BotsState) RunMemoryUpkeep(botID string) {
 
 // UndoMemory restores the previous MEMORY.md snapshot.
 func (b *BotsState) UndoMemory(botID string) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil {
 		return
 	}
@@ -1746,7 +1746,7 @@ func (b *BotsState) ReplyItem(itemID, reply string) {
 
 // ReassignItem hands an item to the owner or another bot.
 func (b *BotsState) ReassignItem(itemID, assigneeType, assigneeID, note string) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil {
 		return
 	}
@@ -1772,7 +1772,7 @@ func (b *BotsState) ReassignItem(itemID, assigneeType, assigneeID, note string) 
 
 // DeleteItem deletes a work item.
 func (b *BotsState) DeleteItem(itemID string) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil {
 		return
 	}
@@ -1801,7 +1801,7 @@ func (b *BotsState) LookAroundRunning(botID string) bool {
 
 // RunLookAround triggers a read-only Look Around pass.
 func (b *BotsState) RunLookAround(botID string) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil || slices.Contains(b.LookAroundBotIDs.GetUntracked(), botID) {
 		return
 	}
@@ -1824,7 +1824,7 @@ func (b *BotsState) RunLookAround(botID string) {
 
 // AcceptSuggestion turns an open suggestion into an active work item.
 func (b *BotsState) AcceptSuggestion(suggestionID string) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil {
 		return
 	}
@@ -1848,7 +1848,7 @@ func (b *BotsState) AcceptSuggestion(suggestionID string) {
 
 // DismissSuggestion dismisses a Look Around suggestion.
 func (b *BotsState) DismissSuggestion(suggestionID string) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil {
 		return
 	}
@@ -1888,7 +1888,7 @@ func (b *BotsState) UpdateGroup(g protocol.BotGroup) {
 
 // SaveGroupMemory replaces a group's shared SHARED_MEMORY.md and refreshes the snapshot.
 func (b *BotsState) SaveGroupMemory(groupID, content string) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil || groupID == "" {
 		return
 	}
@@ -1945,7 +1945,7 @@ func (b *BotsState) WriteGroupFile(groupID, name, content string, failed func())
 
 // DeleteGroupFile removes a shared document from a group's workspace folder.
 func (b *BotsState) DeleteGroupFile(groupID, name string) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil || groupID == "" || strings.TrimSpace(name) == "" {
 		return
 	}
@@ -1968,7 +1968,7 @@ func (b *BotsState) DeleteGroupFile(groupID, name string) {
 
 // CreateGroup creates or updates a bot group and navigates to it. onDone runs once it is saved.
 func (b *BotsState) CreateGroup(g protocol.BotGroup, onDone func()) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil {
 		return
 	}
@@ -2005,7 +2005,7 @@ func (b *BotsState) CreateGroup(g protocol.BotGroup, onDone func()) {
 
 // DeleteGroup removes a bot group.
 func (b *BotsState) DeleteGroup(groupID string) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil {
 		return
 	}
@@ -2066,7 +2066,7 @@ func (b *BotsState) SendGroupMessage(groupID, content, replyToID string) {
 
 // StopGroup aborts all active member bot turns and pending handoffs in a group.
 func (b *BotsState) StopGroup(groupID string) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil || groupID == "" {
 		return
 	}
@@ -2081,7 +2081,7 @@ func (b *BotsState) StopGroup(groupID string) {
 
 // ClearGroup resets a bot group's shared transcript and member group sessions.
 func (b *BotsState) ClearGroup(groupID string) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil || groupID == "" {
 		return
 	}
@@ -2101,7 +2101,7 @@ func (b *BotsState) ClearGroup(groupID string) {
 
 // ContinueWithBot transfers recent group chat context into a 1-on-1 chat with one member bot and navigates there.
 func (b *BotsState) ContinueWithBot(groupID, botID, prompt string) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil || groupID == "" || botID == "" {
 		return
 	}
@@ -2151,7 +2151,7 @@ func (b *BotsState) AddAccessRule(rule protocol.BotAccessRule, failed func()) {
 
 // RemoveAccessRule deletes one Who Can Ask rule.
 func (b *BotsState) RemoveAccessRule(botID, ruleID string) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil {
 		return
 	}
@@ -2171,7 +2171,7 @@ func (b *BotsState) RemoveAccessRule(botID, ruleID string) {
 
 // KeepOnlyMe clears all external Who Can Ask rules for a bot.
 func (b *BotsState) KeepOnlyMe(botID string) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil {
 		return
 	}
@@ -2294,7 +2294,7 @@ func (b *BotsState) ScanConnector(conn protocol.BotConnector, shown func(page st
 
 // RotateConnectorKey rotates a webhook connector's signing key and surfaces the secret once, on the page of botID.
 func (b *BotsState) RotateConnectorKey(botID, connectorID string) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil {
 		return
 	}
@@ -2322,7 +2322,7 @@ func (b *BotsState) RotateConnectorKey(botID, connectorID string) {
 
 // DeleteConnector deletes a bot connector.
 func (b *BotsState) DeleteConnector(botID, connectorID string) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil {
 		return
 	}
@@ -2342,7 +2342,7 @@ func (b *BotsState) DeleteConnector(botID, connectorID string) {
 
 // ScanImport inspects a local folder read-only and stores the plan preview.
 func (b *BotsState) ScanImport(dir, reply string) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil || strings.TrimSpace(dir) == "" {
 		return
 	}
@@ -2365,7 +2365,7 @@ func (b *BotsState) ScanImport(dir, reply string) {
 
 // ApplyImport imports a scanned bot with all schedules paused and shows it (showNewBot).
 func (b *BotsState) ApplyImport(req protocol.BotImportApplyRequest) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil {
 		return
 	}

@@ -3269,7 +3269,7 @@ func (s *AppState) SwitchWorkspaceBranch(branch string, create bool, done func(o
 
 // UnarchiveWorkspace restores an archived workspace back into active view.
 func (s *AppState) UnarchiveWorkspace(id string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || id == "" {
 		return
 	}
@@ -3488,7 +3488,7 @@ func (s *AppState) RewindLastPrompt() bool {
 }
 
 func (s *AppState) RewindSession(sessionID string, toSeq int64) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}
@@ -3505,7 +3505,7 @@ func (s *AppState) RewindSession(sessionID string, toSeq int64) {
 
 // ForkSession forks a session's conversation at atSeq and opens the fork, unless the user has opened something else by the time it is there.
 func (s *AppState) ForkSession(sessionID string, atSeq int64) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}

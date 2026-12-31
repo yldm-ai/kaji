@@ -9,7 +9,7 @@ import (
 
 // SetSessionLimits changes a session's own turn limits, cost cap or budget, or continues it once past the limit it stopped at; the daemon answers with the session after the change.
 func (s *AppState) SetSessionLimits(req protocol.SessionLimitsSetRequest) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || req.SessionID == "" {
 		return
 	}

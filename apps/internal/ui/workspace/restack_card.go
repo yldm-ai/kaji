@@ -90,7 +90,11 @@ func (c RestackCard) ResetDescription() string {
 
 func (c RestackCard) Resolve(action string) {
 	app, cl, r := c.app, c.app.Client(), core.Untracked(c.cx, func() *protocol.Restack { return c.row().Item.Restack })
-	if cl == nil || r == nil || r.ID == "" {
+	if r == nil || r.ID == "" {
+		return
+	}
+	if cl == nil {
+		app.NotifyError(locales.DaemonNotConnected(c.cx))
 		return
 	}
 	go func() {

@@ -20,7 +20,7 @@ func (s *AppState) TerminalProfiles() []protocol.TerminalProfile {
 
 // RenameTerminal sets a terminal's title on the daemon.
 func (s *AppState) RenameTerminal(id, title string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	title = strings.TrimSpace(title)
 	if cl == nil || id == "" || title == "" {
 		return

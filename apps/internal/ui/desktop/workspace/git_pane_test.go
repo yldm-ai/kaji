@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -145,6 +146,25 @@ func TestBranchNameOutlivesARefusal(t *testing.T) {
 	refused("git-new-branch-input", "feat/login", protocol.MsgCheckoutSwitchReq)
 	s.state.Ship.RenameOpen.Set(true)
 	refused("git-rename-branch-input", "feat/session", protocol.MsgCheckoutRenameBranchReq)
+}
+
+// TestGitSaysWhenThereIsNoConnection pulls and renames the branch after the connection is lost.
+func TestGitSaysWhenThereIsNoConnection(t *testing.T) {
+	s, host := startLive(t, gitPage)
+	s.state.CheckoutStatus.Set(&protocol.CheckoutStatus{Cwd: "/work", IsGitRepo: true, Branch: "fix", Upstream: "origin/fix", Behind: 1})
+	s.WaitFor("id:git-pull", 3*time.Second)
+	host.leave(s)
+	message := "text:" + locales.DaemonNotConnected(s.state.Scope)
+	s.Press("id:git-pull")
+	s.WaitFor(message, 3*time.Second)
+	s.state.Toasts.DismissAll()
+	s.WaitForGone(message, 3*time.Second)
+	s.Press("id:git-merge-menu")
+	s.WaitFor("id:git-rename-branch", 3*time.Second)
+	s.Press("id:git-rename-branch")
+	s.WaitFor("id:git-rename-branch-input", 3*time.Second)
+	s.Press("id:git-rename-branch-submit")
+	s.WaitFor(message, 3*time.Second)
 }
 
 // TestScriptsPaneKeepsToItsWorkspace types a variable for one workspace and then chooses the other.

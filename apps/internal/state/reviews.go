@@ -71,7 +71,7 @@ func (r *ReviewsState) Run(id string) (protocol.ReviewRun, bool) {
 
 // call runs a review request and shows the run the daemon answers with, or the error; done, when set, gets the run on the UI thread.
 func (r *ReviewsState) call(op func(ctx context.Context, cl *client.Client) (protocol.ReviewRun, error), done func(protocol.ReviewRun)) {
-	cl := r.app.Client()
+	cl := r.app.askedClient()
 	if cl == nil {
 		return
 	}

@@ -106,7 +106,7 @@ func (s *AppState) ToggleScript(st protocol.ScriptStatus) {
 }
 
 func (s *AppState) callScript(call func(context.Context, *client.Client) error) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}

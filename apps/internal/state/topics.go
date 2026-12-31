@@ -181,7 +181,7 @@ func (t *TopicsState) Drop(topic, workspaceID string) {
 
 // Rename gives the workspaces of a topic another one, or none when to is empty.
 func (t *TopicsState) Rename(topic, to string) {
-	cl := t.app.Client()
+	cl := t.app.askedClient()
 	if cl == nil || topic == "" || topic == to {
 		return
 	}

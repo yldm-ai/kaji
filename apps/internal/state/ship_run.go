@@ -251,7 +251,7 @@ func (sh *ShipState) Run(kind ShipStepKind, timeout time.Duration, op ShipOp) {
 
 // RunIn runs op off the UI thread for w, the GitWorkspace the user started it in, whatever is selected by now. One run per checkout goes at a time. The run shows on the button: its stage while it runs, then its result, or the readable failure with the full output. A failed commit, rejected push or conflict also goes to the recovery card.
 func (sh *ShipState) RunIn(w protocol.Workspace, kind ShipStepKind, timeout time.Duration, op ShipOp) {
-	cl := sh.app.Client()
+	cl := sh.app.askedClient()
 	id := sh.app.checkoutIDOf(w)
 	if cl == nil || sh.runs.GetUntracked()[id].Phase == ShipRunning {
 		return
