@@ -22,6 +22,8 @@ type CloudflareD1QueryResult struct {
 	Success bool             `json:"success"`
 	Rows    []map[string]any `json:"rows,omitempty"`
 	Meta    map[string]any   `json:"meta,omitempty"`
+	// More has the results of the statements after the first, when the query has several.
+	More []CloudflareD1QueryResult `json:"more,omitempty"`
 }
 
 // CloudflarePurgeResult is the structured result returned by CloudflarePurgeCache.
@@ -533,11 +535,19 @@ func (s *Service) CloudflareQueryD1(ctx context.Context, accountID, databaseIDOr
 	if err := json.Unmarshal(body, &env); err != nil {
 		return CloudflareD1QueryResult{}, errors.New("could not parse Cloudflare D1 query result")
 	}
-	out := CloudflareD1QueryResult{Success: env.Success}
-	if len(env.Result) > 0 {
-		out.Success = env.Result[0].Success
-		out.Rows = env.Result[0].Results
-		out.Meta = env.Result[0].Meta
+	if !env.Success {
+		return CloudflareD1QueryResult{}, errors.New(friendlyCFSectionError("D1", code, body))
+	}
+	// Cloudflare runs statements joined with semicolons as a batch, with a result for each.
+	out := CloudflareD1QueryResult{Success: true}
+	for i, r := range env.Result {
+		one := CloudflareD1QueryResult{Success: r.Success, Rows: r.Results, Meta: r.Meta}
+		if i == 0 {
+			out = one
+			continue
+		}
+		out.Success = out.Success && r.Success
+		out.More = append(out.More, one)
 	}
 	return out, nil
 }
