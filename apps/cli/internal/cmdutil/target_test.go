@@ -22,8 +22,8 @@ func TestTargetFromPairingLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !isPairingLink(link) || isPairingLink("127.0.0.1:6767") || isPairingLink("ws://host/ws") {
-		t.Fatal("isPairingLink misclassified input")
+	if !IsPairingLink(link) || IsPairingLink("127.0.0.1:6767") || IsPairingLink("ws://host/ws") {
+		t.Fatal("IsPairingLink misclassified input")
 	}
 	tgt, err := targetFromHost(link, "")
 	if err != nil {

@@ -3,7 +3,9 @@
 package store
 
 import (
+	"cmp"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -83,6 +85,16 @@ func (s *Store) MergeFleetDevice(d protocol.FleetDevice) (bool, error) {
 		}
 	}
 	switch {
+	case !revoked && !d.Revoked && known && p.Name == "" && d.Name != "" && d.ChangedAt <= changedAt:
+		// It gave its name to the other daemon, which is no change by a user.
+		p.Name = d.Name
+		data, err := json.Marshal(p)
+		if err != nil {
+			return false, err
+		}
+		if _, err := tx.Exec(`UPDATE access_principals SET data = ? WHERE id = ?`, string(data), d.ID); err != nil {
+			return false, err
+		}
 	case revoked, !d.Revoked && known && d.ChangedAt <= changedAt:
 		return false, nil
 	case d.Revoked:
@@ -90,7 +102,7 @@ func (s *Store) MergeFleetDevice(d protocol.FleetDevice) (bool, error) {
 			return false, err
 		}
 	default:
-		p.ID, p.Name, p.Permissions, p.ClientType, p.CreatedAt, p.ExpiresAt = d.ID, d.Name, protocol.NormalizePermissions(d.Permissions), d.ClientType, d.CreatedAt, d.ExpiresAt
+		p.ID, p.Name, p.Permissions, p.ClientType, p.CreatedAt, p.ExpiresAt = d.ID, cmp.Or(d.Name, p.Name), protocol.NormalizePermissions(d.Permissions), d.ClientType, d.CreatedAt, d.ExpiresAt
 		pb, b, err := encodePooledJSON(&p)
 		if err != nil {
 			return false, err

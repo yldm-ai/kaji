@@ -107,6 +107,8 @@ func NewHostCmd() *cobra.Command {
 				if h.Name == "" {
 					h.Name = offer.Hostname
 				}
+			} else if cmdutil.IsPairingLink(h.URL) {
+				return fmt.Errorf("invalid pairing link: %w", err)
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()

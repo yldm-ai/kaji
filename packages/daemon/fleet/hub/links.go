@@ -107,6 +107,8 @@ type LinkManager struct {
 	indexing, syncing sync.Mutex
 	// standing says whether a host keeps its link; nil means that all do.
 	standing func(protocol.ConnectedHost) bool
+	// selfName returns what this computer is called, for the hosts it links to; nil means that it does not say.
+	selfName func() string
 	// reported is what the control computer, whose serverId is reporter, says of the hosts, by serverId.
 	reported map[string]protocol.FleetMember
 	reporter string
@@ -165,6 +167,13 @@ func NewLinkManager(st *store.Store, localServerID string, onChange func()) *Lin
 func (m *LinkManager) SetStanding(fn func(protocol.ConnectedHost) bool) {
 	m.mu.Lock()
 	m.standing = fn
+	m.mu.Unlock()
+}
+
+// SetSelfName registers fn to say what this computer is called. A host that this one is paired with lists it by that name.
+func (m *LinkManager) SetSelfName(fn func() string) {
+	m.mu.Lock()
+	m.selfName = fn
 	m.mu.Unlock()
 }
 
@@ -653,10 +662,17 @@ func (m *LinkManager) connect(ctx context.Context, h protocol.ConnectedHost, onD
 	if url == "" {
 		return nil, fmt.Errorf("host %q has no url", h.Name)
 	}
+	m.mu.RLock()
+	selfName, computer := m.selfName, ""
+	m.mu.RUnlock()
+	if selfName != nil {
+		computer = selfName()
+	}
 	cli := client.New(client.Options{
 		URL:        url,
 		ClientType: protocol.ClientCLI,
 		ClientName: "Kaji host link",
+		Computer:   computer,
 		AuthToken:  h.AuthToken,
 	}, client.EventHandlers{
 		OnDisconnect: onDisconnect,

@@ -3465,6 +3465,8 @@ accessOnline:
   message: 在线
 accessOffline:
   message: 离线
+accessLastConnected:
+  message: "上次连接：{when}"
 accessRevokeTitle:
   message: "撤销 {name} 的访问？"
 accessRevokeDeviceText:

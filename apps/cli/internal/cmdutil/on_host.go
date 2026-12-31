@@ -134,7 +134,7 @@ func (r hostRoute) Close(code websocket.StatusCode, reason string) error {
 
 // dialOnHost opens a session on the connected host --on names, through the daemon at t.
 func dialOnHost(ctx context.Context, t client.Options, handlers client.EventHandlers) (*client.Client, error) {
-	via, err := dialTarget(ctx, client.Options{URL: t.URL, AuthToken: t.AuthToken, ClientType: t.ClientType}, client.EventHandlers{})
+	via, err := dialTarget(ctx, client.Options{URL: t.URL, AuthToken: t.AuthToken, ClientType: t.ClientType, ClientName: t.ClientName}, client.EventHandlers{})
 	if err != nil {
 		return nil, err
 	}

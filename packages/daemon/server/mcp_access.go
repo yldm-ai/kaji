@@ -161,13 +161,7 @@ func (d *Daemon) principalForBearer(token string, now time.Time) (protocol.Acces
 	if p.LastSeenAt == nil || now.Sub(*p.LastSeenAt) >= principalSeenInterval {
 		seen := now.UTC()
 		p.LastSeenAt = &seen
-		// Re-read under accessMu so a concurrent grant update or revocation is never overwritten by this stale copy.
-		d.accessMu.Lock()
-		if cur, ok, err := d.store.GetPrincipal(p.ID); err == nil && ok {
-			cur.LastSeenAt = &seen
-			_ = d.store.SavePrincipal(cur)
-		}
-		d.accessMu.Unlock()
+		d.sawPrincipal(p.ID, seen)
 	}
 	return p, true
 }

@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
@@ -83,13 +84,15 @@ func randomToken(prefix string) (string, error) {
 }
 
 // admit resolves the authority for a hello token. Order: local credential (owner), pairing invitation (redeemed into a new principal), device credential (that principal's grants), then the daemon password. Without a configured password, a client on this computer (local) is admitted as owner with any other token or none; every other client has to be paired.
-func (d *Daemon) admit(token string, clientType protocol.ClientType, local bool) (admission, error) {
+//
+// name is what the client calls itself. A paired device that nobody named is listed by it, as its owner could not tell otherwise which one to revoke.
+func (d *Daemon) admit(token string, clientType protocol.ClientType, name string, local bool) (admission, error) {
 	token = strings.TrimSpace(token)
 	if token != "" && config.MatchesLocalCredential(d.localCredential, token) {
 		return ownerAdmission(), nil
 	}
 	if strings.HasPrefix(token, invitationTokenPrefix) {
-		return d.redeemInvitation(token, clientType)
+		return d.redeemInvitation(token, clientType, name)
 	}
 	if strings.HasPrefix(token, deviceTokenPrefix) {
 		p, ok, err := d.store.PrincipalForCredential(token)
@@ -99,6 +102,10 @@ func (d *Daemon) admit(token string, clientType protocol.ClientType, local bool)
 		if ok && !p.Expired(time.Now()) {
 			now := time.Now().UTC()
 			p.LastSeenAt = &now
+			if p.Name == "" && p.ClientType == clientType {
+				// An app that comes through another daemon uses the credential of that one.
+				p.Name = name
+			}
 			_ = d.store.SavePrincipal(p)
 			return admission{principalID: p.ID, principalName: p.Name, permissions: protocol.NormalizePermissions(p.Permissions)}, nil
 		}
@@ -136,7 +143,7 @@ func (d *Daemon) admitHello(client *wsClient, env protocol.Envelope) error {
 		d.accessMu.Lock()
 		defer d.accessMu.Unlock()
 	}
-	adm, err := d.admit(token, env.ClientType, client.meta.onThisComputer())
+	adm, err := d.admit(token, env.ClientType, deviceNameOf(env.ClientInfo), client.meta.onThisComputer())
 	if err != nil {
 		return err
 	}
@@ -147,13 +154,50 @@ func (d *Daemon) admitHello(client *wsClient, env protocol.Envelope) error {
 	return nil
 }
 
-func (d *Daemon) redeemInvitation(token string, clientType protocol.ClientType) (admission, error) {
+// sawPrincipal records that a paired device was here at that time.
+func (d *Daemon) sawPrincipal(id string, at time.Time) {
+	// Read under accessMu, so that a grant update or a revocation meanwhile is not overwritten.
+	d.accessMu.Lock()
+	defer d.accessMu.Unlock()
+	if p, ok, err := d.store.GetPrincipal(id); err == nil && ok {
+		p.LastSeenAt = &at
+		_ = d.store.SavePrincipal(p)
+	}
+}
+
+// maxDeviceName bounds, in characters, the name that a device gives itself.
+const maxDeviceName = 64
+
+// deviceNameOf returns what a client says that its device is called, or "" when that would not tell it from others: the sessions between daemons all have the same name.
+func deviceNameOf(info *protocol.HelloClientInfo) string {
+	if info == nil {
+		return ""
+	}
+	name := info.Computer
+	if name == "" && !strings.HasPrefix(info.Name, "Kaji ") {
+		name = info.Name
+	}
+	// It is printed in terminals.
+	name = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return -1
+	}, name))
+	if r := []rune(name); len(r) > maxDeviceName {
+		name = string(r[:maxDeviceName])
+	}
+	return name
+}
+
+func (d *Daemon) redeemInvitation(token string, clientType protocol.ClientType, name string) (admission, error) {
 	credential, err := randomToken(deviceTokenPrefix)
 	if err != nil {
 		return admission{}, err
 	}
 	p, err := d.store.RedeemInvitation(token, protocol.AccessPrincipal{
 		ID:         "pr-" + uuid.NewString()[:8],
+		Name:       name,
 		ClientType: clientType,
 	}, credential, time.Now().UTC())
 	if errors.Is(err, store.ErrInvitationUnavailable) {
