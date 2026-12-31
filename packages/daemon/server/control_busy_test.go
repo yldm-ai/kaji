@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -76,15 +77,21 @@ func TestABusyHostIsNotReportedOffline(t *testing.T) {
 // A computer whose daemon takes every connection and drops it at once is reported offline, once, and not as back at each connection.
 func TestAHostThatDropsEveryConnectionIsReportedOffline(t *testing.T) {
 	center, cl, events := startControlCenter(t, "[host.offline, host.online]")
-	if _, err := center.cfgMgr.SetConfigValue("control_center.offline_after", "1s"); err != nil {
+	// Longer than the pause after a failed attempt, or the next connection, which is still taken for a restart, counts as the host coming back.
+	if _, err := center.cfgMgr.SetConfigValue("control_center.offline_after", "8s"); err != nil {
 		t.Fatal(err)
 	}
+	var conns atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			return
 		}
 		defer conn.CloseNow()
+		// A loaded computer loses a connection also before it is complete, which is an attempt that failed.
+		if conns.Add(1) == 2 {
+			return
+		}
 		if _, _, err := conn.Read(r.Context()); err != nil {
 			return
 		}
