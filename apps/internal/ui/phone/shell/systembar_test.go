@@ -74,6 +74,17 @@ func TestSharedOverlaysOfThePhoneAreGlass(t *testing.T) {
 	if !glass("text:Copied") {
 		t.Error("a toast is not glass")
 	}
+	// Glass alone does not keep what is behind a toast out of its text.
+	opaque := false
+	for v := app.Find("text:Copied"); v != nil; v = v.Parent {
+		if v.Style.Glass != core.GlassNone {
+			opaque = v.Style.Background&0xff == 0xff
+			break
+		}
+	}
+	if !opaque {
+		t.Error("the page shows through a toast")
+	}
 	app.Post(func() { s.Topics.Edit.Set(&state.TopicEdit{Topic: "Taxes"}) })
 	app.WaitFor("id:topic-name-dialog", 3*time.Second)
 	app.Post(func() { s.NotifyInfo("Renamed") })
