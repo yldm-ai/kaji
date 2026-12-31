@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -261,6 +262,36 @@ func TestControlPagesListener(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &st); err != nil || code != http.StatusOK || len(st.Hosts) != 1 || len(st.Hosts[0].Sessions) != 1 {
 		t.Errorf("control data: %d %s %v", code, body, err)
 	}
+	// A program that keeps a copy of the board needs nothing but the link.
+	secret := "only for those who may read the task"
+	task, err := cl.CreateTask(t.Context(), protocol.TaskCreateRequest{Title: "Fix the login", Body: secret, Issues: []string{"https://example.com/issues/7"}, Host: "studio"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.UpdateTask(t.Context(), protocol.TaskUpdateRequest{ID: task.ID, By: "QA", Column: protocol.TaskColumnReview, Blocked: &secret, Evidence: []protocol.TaskEvidence{{Text: secret, URL: "https://example.com/shot.png"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := pageGet(t, base+protocol.TaskExportPath, ""); code != http.StatusUnauthorized {
+		t.Errorf("the board without a token: %d", code)
+	}
+	code, body = pageGet(t, base+protocol.TaskExportPath, link.Token)
+	var board protocol.TaskExport
+	if err := json.Unmarshal([]byte(body), &board); err != nil || code != http.StatusOK || board.Schema != protocol.TaskExportSchema || board.Revision == "" || len(board.Tasks) != 2 || strings.Contains(body, secret) {
+		t.Errorf("the board: %d %s %v", code, body, err)
+	}
+	if i := slices.IndexFunc(board.Tasks, func(x protocol.ExportedTask) bool { return x.ID == task.ID }); i < 0 {
+		t.Errorf("the task is missing: %s", body)
+	} else if x := board.Tasks[i]; x.State != protocol.TaskStateInReview || x.Attention != protocol.TaskAttentionBlocked || x.Host != "studio" || len(x.Issues) != 1 || len(x.Evidence) != 1 || x.Evidence[0].URL == "" || x.Evidence[0].By != "QA" {
+		t.Errorf("exported %+v", x)
+	}
+	if full, err := cl.ExportTasks(t.Context()); err != nil || !slices.ContainsFunc(full.Tasks, func(x protocol.ExportedTask) bool {
+		return x.ID == task.ID && x.AttentionReason == secret && x.Evidence[0].Text == secret
+	}) {
+		t.Errorf("the whole export lost something: %+v, %v", full, err)
+	}
+	if code, again := pageGet(t, base+protocol.TaskExportPath, link.Token); code != http.StatusOK || !strings.Contains(again, board.Revision) {
+		t.Errorf("another revision without a change: %d %s", code, again)
+	}
 	for _, path := range []string{"/ws", "/relay/ws", "/health", "/mcp/sessions", "/hooks/activity", protocol.WebhookPathPrefix + "x", "/index.html"} {
 		if code, _ := pageGet(t, base+path, link.Token); code != http.StatusNotFound {
 			t.Errorf("%s is served: %d", path, code)
@@ -273,6 +304,9 @@ func TestControlPagesListener(t *testing.T) {
 	}
 	if code, _ := pageGet(t, base+protocol.ControlDataPath, link.Token); code != http.StatusConflict {
 		t.Errorf("without the role: %d", code)
+	}
+	if code, _ := pageGet(t, base+protocol.TaskExportPath, link.Token); code != http.StatusConflict {
+		t.Errorf("a part of the board is given out as the whole: %d", code)
 	}
 	if code, _ := pageGet(t, base+protocol.FleetDataPath, link.Token); code != http.StatusOK {
 		t.Errorf("status page without the role: %d", code)

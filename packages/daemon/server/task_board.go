@@ -84,6 +84,26 @@ func (l *taskLedger) export() (protocol.TaskExport, error) {
 	return protocol.NewTaskExport(l.serverID, records, time.Now())
 }
 
+// pageExport is the export for those who may only read the pages. A daemon without the control has a part of the board, which a copy would take for the whole.
+func (l *taskLedger) pageExport() (protocol.TaskExport, error) {
+	if !l.d.control.on() {
+		return protocol.TaskExport{}, l.d.errNotControl()
+	}
+	records, _, err := l.all()
+	if err != nil {
+		return protocol.TaskExport{}, err
+	}
+	for i := range records {
+		// It stands in for a title that is missing.
+		records[i].Prompt = ""
+	}
+	e, err := protocol.NewTaskExport(l.serverID, records, time.Now())
+	if err != nil {
+		return e, err
+	}
+	return e, e.DropContent()
+}
+
 // watchBoard has a client told of every change from now on. It is called before the board is read, so that none falls in between.
 func (l *taskLedger) watchBoard(c *wsClient) {
 	l.syncMu.Lock()

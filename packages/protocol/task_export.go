@@ -17,6 +17,9 @@ const (
 	MsgTaskExportResp = "task.export.response"
 )
 
+// TaskExportPath is the board in the format of TaskExport beside the control page, for a program that has only a link to the pages (PrincipalKindWebLink). It leaves out what people and agents wrote besides titles: attention_reason, and the texts of acceptances and evidence.
+const TaskExportPath = "/tasks.json"
+
 // TaskExportSchema names the format. Another one gets another number.
 const TaskExportSchema = "kaji.tasks/v1"
 
@@ -113,13 +116,32 @@ func NewTaskExport(source string, records []TaskRecord, at time.Time) (TaskExpor
 			out.Tasks = append(out.Tasks, exportTask(&column.Tasks[i]))
 		}
 	}
-	b, err := json.Marshal(out.Tasks)
+	return out, out.revise()
+}
+
+func (e *TaskExport) revise() error {
+	b, err := json.Marshal(e.Tasks)
 	if err != nil {
-		return out, err
+		return err
 	}
 	sum := sha256.Sum256(b)
-	out.Revision = hex.EncodeToString(sum[:16])
-	return out, nil
+	e.Revision = hex.EncodeToString(sum[:16])
+	return nil
+}
+
+// DropContent empties what people and agents wrote about the tasks besides their titles, as the pages of the control center do. The revision is then one of what is left.
+func (e *TaskExport) DropContent() error {
+	for i := range e.Tasks {
+		t := &e.Tasks[i]
+		t.AttentionReason = ""
+		if t.Acceptance != nil {
+			t.Acceptance.Note = ""
+		}
+		for n := range t.Evidence {
+			t.Evidence[n].Text = ""
+		}
+	}
+	return e.revise()
 }
 
 // exportTask exports a task that is on the board.

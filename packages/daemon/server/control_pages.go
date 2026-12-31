@@ -44,6 +44,7 @@ func (d *Daemon) handlePages(mux *http.ServeMux, exposed bool) {
 	mux.Handle("GET "+metricsPath, d.forPageReaders(exposed, d.metrics.handler()))
 	mux.Handle("GET "+protocol.FleetDataPath, d.pageData(exposed, func(ctx context.Context) (any, error) { return d.fleetStatus(ctx) }))
 	mux.Handle("GET "+protocol.ControlDataPath, d.pageData(exposed, func(ctx context.Context) (any, error) { return d.pages.controlStatus(ctx) }))
+	mux.Handle("GET "+protocol.TaskExportPath, d.pageData(exposed, func(context.Context) (any, error) { return d.tasks.pageExport() }))
 }
 
 // pageData serves what read returns to those who may see it.
