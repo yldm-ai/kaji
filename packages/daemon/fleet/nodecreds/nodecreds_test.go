@@ -1087,6 +1087,51 @@ func TestAHostThatJoinsGetsGitHubAppByItself(t *testing.T) {
 	}
 }
 
+// A host whose token covers other repositories than before keeps a record of the old ones until they expire, which says nothing about the token it has now.
+func TestExpiredRecordOfAGitHubTokenKeepsTheCurrentOne(t *testing.T) {
+	w := newWorld(t)
+	w.node.o.GHDir = filepath.Join(w.home, ".config", "gh")
+	w.node.o.CheckGH = func(context.Context, string) bool { return false }
+	app := &fakeGitHubApp{write: true, byInst: map[int64][]string{1: {"acme/app", "acme/lib"}}, owners: []string{"acme"}}
+	w.m.o.GitHubTokens = app
+	w.settings, _ = protocol.NodeCredentialsConfig{GitHubApp: protocol.CloudGitHubApp{ID: 42, KeyFile: "/key.pem"}}.Resolve()
+	w.mine = []string{"https://github.com/acme/app.git"}
+	w.round()
+	node := func() *nodeState {
+		w.m.mu.Lock()
+		defer w.m.mu.Unlock()
+		return w.m.nodes["kaji-n1"]
+	}
+	current := node().gitHub.Value
+	if current == "" {
+		t.Fatal("the host has no token")
+	}
+	for _, tc := range []struct {
+		what, scope string
+		repos       []string
+	}{
+		{"a token of the whole installation", "acme/old", nil},
+		{"a token of other repositories", node().gitHub.Login, []string{"acme/app"}},
+	} {
+		node().gitHub.Repos = tc.repos
+		past := time.Now().Add(-time.Minute)
+		if err := w.m.o.Store.SaveNodeCredential(protocol.NodeCredential{ID: "old-" + tc.scope, Kind: protocol.NodeCredentialGitHubToken, Node: "kaji-n1", Name: "old", Scope: tc.scope, IssuedAt: past.Add(-time.Hour), InstalledAt: &past, ExpiresAt: past}); err != nil {
+			t.Fatal(err)
+		}
+		hosts, err := w.m.o.Hosts.List()
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.m.sweep(hosts, w.settings)
+		if slices.Contains(app.revoked, current) || node().gitHub.Value != current {
+			t.Fatalf("%s: the expired record of %s ended it", tc.what, tc.scope)
+		}
+	}
+	if slices.ContainsFunc(w.live(), func(c protocol.NodeCredential) bool { return strings.HasPrefix(c.ID, "old-") }) {
+		t.Errorf("an expired record is still live: %+v", w.live())
+	}
+}
+
 func TestHostGitHubAppPreservesWorkingUserSignInAndReplacesExpired(t *testing.T) {
 	w := newWorld(t)
 	ghDir := filepath.Join(w.home, ".config", "gh")

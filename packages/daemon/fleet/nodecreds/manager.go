@@ -433,7 +433,8 @@ func (m *Manager) end(ctx context.Context, c protocol.NodeCredential) error {
 		}
 		return m.o.DeployKeys.RemoveKey(ctx, c.Scope, c.Name)
 	case protocol.NodeCredentialGitHubToken:
-		if !strings.HasPrefix(c.Node, cloudPrefix) && m.o.GitHubTokens != nil {
+		// The token of an expired record is over by itself, and the host may have a newer one for other repositories.
+		if !strings.HasPrefix(c.Node, cloudPrefix) && m.o.GitHubTokens != nil && time.Now().Before(c.ExpiresAt) {
 			n := m.node(c.Node)
 			var err error
 			if n.gitHub.Value != "" && (len(n.gitHub.Repos) == 0 || hasRepo(n.gitHub.Repos, c.Scope) || c.Scope == n.gitHub.Login) {
