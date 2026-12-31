@@ -35,6 +35,19 @@ type repoLayout struct {
 	worktreesPath string
 }
 
+// nameOf is how git names the file p, given relative to the directory of the layout or with its full path: from the root of the work tree.
+func (l repoLayout) nameOf(p string) string {
+	if !filepath.IsAbs(p) {
+		return rootName(path.Join(l.dirInRepo, filepath.ToSlash(p)))
+	}
+	// The file itself may be gone, so only its folder is resolved.
+	rel, err := filepath.Rel(realPath(l.topLevel), filepath.Join(realPath(filepath.Dir(p)), filepath.Base(p)))
+	if err != nil {
+		return ""
+	}
+	return rootName(rel)
+}
+
 type cachedRepoLayout struct {
 	layout              repoLayout
 	cwdID               fastFileIdentity
