@@ -87,12 +87,9 @@ func (o *OpenCodeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsh
 	snap.Modes = openCodeModes
 	if major, ok := openCodeMajor(snap.Version); ok && major < 2 {
 		if o.conf.BinaryPath == "" {
-			for _, other := range otherOpenCodes(snap.BinaryPath) {
-				version := probeBinaryVersion(ctx, other)
-				if major, ok := openCodeMajor(version); ok && major >= 2 {
-					snap.BinaryPath, snap.Version = other, version
-					return snap
-				}
+			if other, version := probeOpenCode2(ctx, snap.BinaryPath); other != "" {
+				snap.BinaryPath, snap.Version = other, version
+				return snap
 			}
 		}
 		snap.Status = protocol.ProviderStatusUnavailable
@@ -169,14 +166,23 @@ func (o *OpenCodeProvider) prepare(ctx context.Context, launch LaunchOverride) (
 	if named {
 		launch.Command = append(append([]string(nil), launch.Command...), "acp")
 	}
+	// EveryAPI starts what the shim finds on the PATH. Asking through both starts OpenCode several times, which takes too long on a busy computer.
+	routed := false
+	if launch.ShimDir != "" && everyAPITool(launch.Command) == "opencode" {
+		if first, ok := lookupBinary("opencode", ""); ok {
+			bin, prefix, routed = first, nil, true
+		}
+	}
 	major, version, ok := o.major(ctx, launch, bin, prefix)
 	if !ok || major >= 2 {
 		return launch, nil
 	}
-	if !named && o.conf.BinaryPath == "" {
+	if routed || !named && o.conf.BinaryPath == "" {
 		for _, other := range otherOpenCodes(bin) {
 			if major, _, ok := o.major(ctx, launch, other, nil); ok && major >= 2 {
-				launch.Command = []string{other, "acp"}
+				if !routed {
+					launch.Command = []string{other, "acp"}
+				}
 				return launch, nil
 			}
 		}
@@ -223,6 +229,33 @@ func otherOpenCodes(first string) []string {
 		}
 	}
 	return found
+}
+
+// probeOpenCode2 returns the first OpenCode of version 2 or later on the PATH beside first, as far as the versions are known by now.
+func probeOpenCode2(ctx context.Context, first string) (bin, version string) {
+	for _, other := range otherOpenCodes(first) {
+		version := probeBinaryVersion(ctx, other)
+		if major, ok := openCodeMajor(version); ok && major >= 2 {
+			return other, version
+		}
+	}
+	return "", ""
+}
+
+var openCodeOnPath = sync.OnceValue(func() *OpenCodeProvider { return NewOpenCodeProvider(protocol.ProviderUserConf{}) })
+
+// HasProgram reports whether a program that Kaji can run is on the PATH. An OpenCode older than version 2 is none.
+// Note: see .agents/notes/implemented/bug-fix/2026-12-30-a-connected-host-gets-every-agent.md.
+func HasProgram(program string) bool {
+	if _, err := exec.LookPath(program); err != nil {
+		return false
+	}
+	if program != "opencode" {
+		return true
+	}
+	_, err := openCodeOnPath().prepare(context.Background(), LaunchOverride{})
+	_, old := errors.AsType[*openCodeOutdatedError](err)
+	return !old
 }
 
 func (o *OpenCodeProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {

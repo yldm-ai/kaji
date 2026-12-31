@@ -11,6 +11,7 @@ Status: implemented
 - **`cloud_pool.read_repos` lists what every node may read**, as `owner/repo`. It needs `cloud_pool.github_app`, and the app has to be installed there with Contents: read.
 - **One token for each owner, with Contents: read and nothing else**, whatever the app may do. It exists beside the token of `gh`, which goes on following the work.
 - **Git asks a helper for exactly these addresses.** `credential.https://github.com/<owner>/<repo>.helper` calls `git-read` with the owner, which prints the token from a file. An empty helper before it drops those for all of github.com, whose token would be refused. The `go` command fetches modules through Git, so it needs no setting.
+- **A repository is listed by the name that Git asks for.** A Go module keeps its path when its repository moves, and Git asks under the old name before GitHub passes it on. The token is requested by the current name, which the API tells for an old one. GitHub does not tell former names, so Kaji cannot add them by itself.
 - **A renewal replaces the file of the token only**, in one step. Git's configuration is written when the list changes, or the daemon restarted.
 - **What a node opens for work is left out**, because it would get a token there that cannot push.
 - **An owner that refuses does not keep the others from their tokens.** The node says what it cannot read, and why, once no token works any more.

@@ -11,6 +11,7 @@ alma had the same report from Linux (its postmortem 774), where the older versio
 ## Decision
 
 - **When the first `opencode` on the PATH is older than version 2, the first one of version 2 or later behind it runs.** Turns, the catalog of models, the list of earlier sessions and the entry in the settings, with its path, version and update, all mean the same program.
+- **Through EveryAPI the same one runs.** EveryAPI starts the first `opencode` on its PATH, so OpenCode has a launch shim like [Codex](2026-12-27-everyapi-starts-the-codex-that-is-codex.md), which passes over version 1. A program that embeds the daemon without the `kaji` CLI has no shims and needs version 2 first.
 - **A program that the user names stays.** The binary path in the settings and the command of a profile are not looked past, also when they name an old version.
 - **Only a version that was read counts.** The first program is still let through when its version cannot be read, but another one is not taken on a guess.
 
@@ -26,4 +27,5 @@ alma had the same report from Linux (its postmortem 774), where the older versio
 ## Verification
 
 - `TestOpenCodeRunsTheVersion2BehindAnOldOne` has version 1 alone, then version 2 behind it, then version 1 named in the settings. It fails without the change.
-- Not tried with the real OpenCode 1 and 2 on one computer.
+- `TestEveryAPIStartsTheOpenCode2BehindAnOldOne` runs a turn and the entry in the settings through EveryAPI.
+- On 2026-12-31 the real 1.19.6 and 2.7.0 were on one computer, and EveryAPI started 2.7.0 once it was found first.

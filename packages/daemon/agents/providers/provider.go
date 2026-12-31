@@ -431,8 +431,12 @@ func (r *Registry) newProfile(id, kind string, base Provider, conf protocol.Prov
 	p := newProfileProvider(id, kind, base, conf)
 	p.turns = r.hosted(base)
 	p.ctx = r.ctx
-	if everyAPINeedsShim(everyAPITool(p.launch.Command)) {
-		p.launch.ShimDir, p.launchErr = r.shimDir, r.shimErr
+	if tool := everyAPITool(p.launch.Command); everyAPINeedsShim(tool) {
+		p.launch.ShimDir = r.shimDir
+		// OpenCode runs without it too, as long as version 2 comes first.
+		if tool != "opencode" {
+			p.launchErr = r.shimErr
+		}
 	}
 	return p
 }

@@ -53,7 +53,7 @@ func (d *Daemon) newNodeCredentials() *nodecreds.Manager {
 		Dir: filepath.Join(d.cfgMgr.HomeDir(), "node-credentials"), Home: home, GHDir: ghConfigDir(home), EveryAPIFile: providers.EveryAPICredentials(),
 		SignedInToGitHub: d.signedInToGitHub, Projects: d.projectRemotes, Mask: d.secrets.Mask, Changed: d.credentialsChanged,
 		Control: func() string { return d.conn.fleet.Control() }, QuotaUsed: providers.SetEveryAPIQuotaUsed,
-		Verify: d.everyAPIReady,
+		Verify: d.everyAPIReady, Has: providers.HasProgram,
 	}
 	account := cloud.NewEveryAPI()
 	o := nodecreds.Options{

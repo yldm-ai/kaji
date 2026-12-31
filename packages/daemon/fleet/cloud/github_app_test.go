@@ -402,6 +402,10 @@ func TestGitHubAppToken(t *testing.T) {
 		if looked := repos[0] == "acme/old"; looked != (revoked == "Bearer ghs_look") {
 			t.Fatalf("%q: revoked %q", repos, revoked)
 		}
+		// A module keeps the name that its repository had, and Git asks for it by that.
+		if token, err := g.ReadToken(t.Context(), c, repos); err != nil || token.Value != "ghs_new" || !slices.Equal(token.Repos, repos) {
+			t.Fatalf("read token for %q = %+v, %v", repos, token, err)
+		}
 	}
 	if owners, err := g.Owners(t.Context(), c); err != nil || !slices.Equal(owners, []string{"Acme", "other"}) {
 		t.Fatalf("owners %q, %v", owners, err)

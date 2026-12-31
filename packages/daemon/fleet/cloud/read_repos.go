@@ -23,8 +23,7 @@ func (g GitHubApp) ReadToken(ctx context.Context, app protocol.CloudGitHubApp, r
 	if err != nil {
 		return GitHubToken{}, err
 	}
-	var at *github.Installation
-	var names []string
+	access := GitHubAccess{Repos: repos}
 	for _, full := range repos {
 		owner, name, _ := strings.Cut(full, "/")
 		found, resp, err := client.Apps.GetRepositoryInstallation(ctx, owner, name)
@@ -37,15 +36,25 @@ func (g GitHubApp) ReadToken(ctx context.Context, app protocol.CloudGitHubApp, r
 		if found.GetPermissions().GetContents() == "" {
 			return GitHubToken{}, appRefusal("the GitHub App needs the permission Contents: read")
 		}
-		at, names = found, append(names, name)
+		access.Installation = found.GetID()
+		if id := redirectedTo(resp); id != 0 {
+			if access.Renamed == nil {
+				access.Renamed = map[string]int64{}
+			}
+			access.Renamed[full] = id
+		}
 	}
-	token, _, err := client.Apps.CreateInstallationToken(ctx, at.GetID(), github.CreateInstallationTokenRequest{
+	names, err := g.tokenNames(ctx, client, access)
+	if err != nil {
+		return GitHubToken{}, err
+	}
+	token, _, err := client.Apps.CreateInstallationToken(ctx, access.Installation, github.CreateInstallationTokenRequest{
 		Repositories: names, Permissions: &github.InstallationPermissions{Contents: new("read")},
 	})
 	if err != nil {
 		return GitHubToken{}, err
 	}
-	return GitHubToken{GitHubAccess: GitHubAccess{Installation: at.GetID(), Repos: repos}, Value: token.GetToken(), ExpiresAt: token.GetExpiresAt().Time}, nil
+	return GitHubToken{GitHubAccess: GitHubAccess{Installation: access.Installation, Repos: repos}, Value: token.GetToken(), ExpiresAt: token.GetExpiresAt().Time}, nil
 }
 
 // readRepos returns the repositories of cloud_pool.read_repos by their owner in lower case. Those that the node opens for work are left out: it reads them with what lets it push there.
