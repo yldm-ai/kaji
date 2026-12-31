@@ -151,6 +151,8 @@ func TestTurnTimeCounterSkipsPauseAndSleep(t *testing.T) {
 
 func TestTurnTimeLimitWarnsOnceAndStops(t *testing.T) {
 	mgr := newLimitTestManager(t, &turnLimitProvider{}, protocol.DaemonConfig{TurnMaxMinutes: 2})
+	// The warning is due in the last fifth of the limit, which a loaded computer must not sleep through.
+	mgr.limits.minute = time.Second
 	ag := createLimitSession(t, mgr, protocol.CreateSessionRequest{})
 	send(t, mgr, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "hang"})
 	waitTurnFinished(t, mgr, ag.ID)
