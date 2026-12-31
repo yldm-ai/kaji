@@ -66,6 +66,8 @@ type cachedTimelineView struct {
 	actLines     []string
 	termPostings map[string][]int
 	bytes        int
+	// counted is the part of bytes that is in the totalBytes of the cache, whose mu guards it.
+	counted int
 }
 
 // timelineViewCache is a bounded LRU cache of rendered timeline read/activity lines per agent.
@@ -136,15 +138,35 @@ func (c *timelineViewCache) put(v *cachedTimelineView) {
 	}
 	if elem, ok := c.entries[v.agentID]; ok {
 		old := elem.Value.(*cachedTimelineView)
-		c.totalBytes -= old.bytes
+		c.totalBytes -= old.counted
 		elem.Value = v
-		c.totalBytes += v.bytes
 		c.lru.MoveToFront(elem)
 	} else {
 		elem := c.lru.PushFront(v)
 		c.entries[v.agentID] = elem
-		c.totalBytes += v.bytes
 	}
+	v.counted = v.bytes
+	c.totalBytes += v.counted
+	c.evict()
+}
+
+// grown counts what was added to v since it was put.
+func (c *timelineViewCache) grown(v *cachedTimelineView) {
+	v.mu.RLock()
+	bytes := v.bytes
+	v.mu.RUnlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if elem := c.entries[v.agentID]; elem == nil || elem.Value != v || bytes <= v.counted {
+		return
+	}
+	c.totalBytes += bytes - v.counted
+	v.counted = bytes
+	c.evict()
+}
+
+// evict drops the views that were not read for the longest time until the rest is within the limits. c.mu is held.
+func (c *timelineViewCache) evict() {
 	for len(c.entries) > maxCachedTimelineViews || (c.totalBytes > maxCachedTimelineViewBytes && len(c.entries) > 1) {
 		oldest := c.lru.Back()
 		if oldest == nil {
@@ -153,7 +175,7 @@ func (c *timelineViewCache) put(v *cachedTimelineView) {
 		c.lru.Remove(oldest)
 		evicted := oldest.Value.(*cachedTimelineView)
 		delete(c.entries, evicted.agentID)
-		c.totalBytes -= evicted.bytes
+		c.totalBytes -= evicted.counted
 	}
 }
 
@@ -168,7 +190,7 @@ func (c *timelineViewCache) invalidate(agentID string) {
 		if elem, ok := c.entries[agentID]; ok {
 			c.lru.Remove(elem)
 			evicted := elem.Value.(*cachedTimelineView)
-			c.totalBytes -= evicted.bytes
+			c.totalBytes -= evicted.counted
 			delete(c.entries, agentID)
 		}
 	}
@@ -295,6 +317,7 @@ func (m *Manager) getTimelineView(agentID string, epoch int, needLower bool) (*c
 		if vEpoch == epoch && vHead == headSeq {
 			if needLower && !vHasLower {
 				v.ensureLower()
+				m.timelineViews.grown(v)
 			}
 			return v, nil
 		}
@@ -348,6 +371,7 @@ func (m *Manager) getTimelineView(agentID string, epoch int, needLower bool) (*c
 			if needLower && !vHasLower {
 				v.ensureLower()
 			}
+			m.timelineViews.grown(v)
 			return v, nil
 		}
 	}

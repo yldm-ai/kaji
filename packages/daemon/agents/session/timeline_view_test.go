@@ -109,3 +109,55 @@ func TestTimelineViewShowsARowChangedWhileItWasBuilt(t *testing.T) {
 		}
 	}
 }
+
+// Conversations that go on after they were read count with all that is kept of them, or the cache would hold far more than it may.
+func TestTimelineViewsThatGrowStayWithinTheLimit(t *testing.T) {
+	mgr := newOpsTestManager(t)
+	line := strings.Repeat("A Line Of A Long Conversation ", 80)
+	add := func(ag protocol.SessionSnapshot, rows int) {
+		t.Helper()
+		for range rows {
+			if _, err := mgr.store.AppendTimelineRow(ag.ID, ag.Epoch, protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: line}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	view := func(ag protocol.SessionSnapshot, needLower bool) {
+		t.Helper()
+		if _, err := mgr.getTimelineView(ag.ID, ag.Epoch, needLower); err != nil {
+			t.Fatal(err)
+		}
+	}
+	held := func() (views, bytes int) {
+		c := &mgr.timelineViews
+		for _, elem := range c.entries {
+			v := elem.Value.(*cachedTimelineView)
+			views++
+			bytes += v.bytes
+		}
+		if c.totalBytes != bytes {
+			t.Errorf("the cache counts %d bytes for %d views with %d", c.totalBytes, views, bytes)
+		}
+		return views, bytes
+	}
+	for range 8 {
+		ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		add(ag, 1)
+		view(ag, false)
+		add(ag, 1200)
+		view(ag, false)
+		// A search keeps the lines in lower case too.
+		view(ag, true)
+	}
+	views, bytes := held()
+	if bytes > maxCachedTimelineViewBytes || views < 2 {
+		t.Errorf("the cache holds %d views with %d bytes, more than %d", views, bytes, maxCachedTimelineViewBytes)
+	}
+	for id := range mgr.timelineViews.entries {
+		mgr.invalidateTimelineView(id)
+	}
+	held()
+}
