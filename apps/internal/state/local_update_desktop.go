@@ -5,12 +5,12 @@ package state
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/internal/localbuild"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/system/localdaemon"
 	"github.com/yldm-ai/kaji/packages/daemon/release/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
@@ -292,7 +292,7 @@ func (s *AppState) ApplyLocalDaemon() {
 					return
 				}
 				if res.RolledBack {
-					v.Phase, v.Error = LocalReady, fmt.Sprintf("updated backend failed to start; rolled back to %s", res.Version)
+					v.Phase, v.Error = LocalReady, locales.LocalUpdateRolledBack(s.Scope, res.Version)
 					u.View.Set(v)
 					return
 				}

@@ -297,6 +297,7 @@ var Parameters = map[string][]string{
 	"FolderRepositoryBehind":            {"count"},
 	"FolderRepositoryGone":              {"name"},
 	"SettingsEnabledCount":              {"count"},
+	"LocalUpdateRolledBack":             {"version"},
 	"SettingsVersionDevelopment":        {"version"},
 	"SettingsUpToDate":                  {"name", "version"},
 	"UsageHistoryDays":                  {"count"},
@@ -843,6 +844,7 @@ var Parameters = map[string][]string{
 	"RemoteDesktopClipGive":             {"host"},
 	"RemoteDesktopClipGiven":            {"host"},
 	"RemoteDeviceInstalled":             {"file"},
+	"RemoteDeviceApkTooLarge":           {"limit"},
 	"RemoteDeviceWebUICopied":           {"url"},
 	"RemoteDesktopLocked":               {"host"},
 	"RemoteDesktopNoScreenSharing":      {"host"},
@@ -1198,6 +1200,7 @@ type Translation struct {
 	FolderRepositoryBehind            func(count int) string
 	FolderRepositoryGone              func(name string) string
 	SettingsEnabledCount              func(count string) string
+	LocalUpdateRolledBack             func(version string) string
 	SettingsVersionDevelopment        func(version string) string
 	SettingsUpToDate                  func(name string, version string) string
 	UsageHistoryDays                  func(count int) string
@@ -1744,6 +1747,7 @@ type Translation struct {
 	RemoteDesktopClipGive             func(host string) string
 	RemoteDesktopClipGiven            func(host string) string
 	RemoteDeviceInstalled             func(file string) string
+	RemoteDeviceApkTooLarge           func(limit string) string
 	RemoteDeviceWebUICopied           func(url string) string
 	RemoteDesktopLocked               func(host string) string
 	RemoteDesktopNoScreenSharing      func(host string) string
@@ -4490,6 +4494,7 @@ const (
 	textQueueEdit
 	textQueueAlreadySending
 	textOutboxWaiting
+	textOutboxTargetGone
 	textShareTitle
 	textShareHost
 	textShareExistingSession
@@ -5184,6 +5189,7 @@ const (
 	textUsageErrorUnreachable
 	textNavRemoteDesktop
 	textRemoteDesktopClose
+	textRemoteDesktopDisplays
 	textRemoteDesktopModeDrag
 	textRemoteDesktopModeScroll
 	textRemoteDesktopScroll
@@ -6776,6 +6782,14 @@ const (
 	textCloudflareServiceAgentsSection
 	textCloudflareServiceAgentsSubtitle
 	textCloudflareServiceAskAgent
+	textCloudflareActionStatus
+	textCloudflareActionStatusHint
+	textCloudflareActionDns
+	textCloudflareActionDnsHint
+	textCloudflareActionPurge
+	textCloudflareActionPurgeHint
+	textCloudflareActionD1
+	textCloudflareActionD1Hint
 	textCloudflareServiceZonesSection
 	textCloudflareServiceZonesEmpty
 	textCloudflareServiceWorkersSection
@@ -9417,6 +9431,7 @@ var keyOfText = [numTexts]string{
 	"queueEdit",
 	"queueAlreadySending",
 	"outboxWaiting",
+	"outboxTargetGone",
 	"shareTitle",
 	"shareHost",
 	"shareExistingSession",
@@ -10111,6 +10126,7 @@ var keyOfText = [numTexts]string{
 	"usageErrorUnreachable",
 	"navRemoteDesktop",
 	"remoteDesktopClose",
+	"remoteDesktopDisplays",
 	"remoteDesktopModeDrag",
 	"remoteDesktopModeScroll",
 	"remoteDesktopScroll",
@@ -11703,6 +11719,14 @@ var keyOfText = [numTexts]string{
 	"cloudflareServiceAgentsSection",
 	"cloudflareServiceAgentsSubtitle",
 	"cloudflareServiceAskAgent",
+	"cloudflareActionStatus",
+	"cloudflareActionStatusHint",
+	"cloudflareActionDns",
+	"cloudflareActionDnsHint",
+	"cloudflareActionPurge",
+	"cloudflareActionPurgeHint",
+	"cloudflareActionD1",
+	"cloudflareActionD1Hint",
 	"cloudflareServiceZonesSection",
 	"cloudflareServiceZonesEmpty",
 	"cloudflareServiceWorkersSection",
@@ -14342,6 +14366,7 @@ Collapse message
 Edit
 The message is already being sent
 Waiting to send
+The chat or workspace this message was for is gone.
 Share to Kaji
 Host
 Existing session
@@ -15036,6 +15061,7 @@ The provider is limiting how often usage can be read
 Could not read usage from the provider
 Remote desktop
 Close remote desktop
+Display
 Drag mode: dragging holds the mouse button
 Scroll mode: dragging scrolls
 Scroll
@@ -16628,6 +16654,14 @@ Account
 What agents can do
 Tap any action to start an agent task using your connected Cloudflare account.
 Ask agent
+Account overview
+Summarize domains, Workers, R2 buckets, and D1 databases.
+Check DNS records
+Inspect DNS records, SSL routing, and custom domains.
+Purge site cache
+Clear cached pages or specific URLs after a deploy.
+Query D1 & Workers
+Inspect D1 database tables and deployed Workers.
 Domains & DNS
 No domains found in this account yet.
 Workers
@@ -19267,6 +19301,7 @@ owner/repo またはアドレス
 編集
 このメッセージはすでに送信中です
 送信待ち
+このメッセージの宛先のチャットまたはワークスペースはもうありません。
 Kaji に共有
 ホスト
 既存のセッション
@@ -19961,6 +19996,7 @@ URL をコピー
 プロバイダーから使用量を読み取れませんでした
 リモートデスクトップ
 リモートデスクトップを閉じる
+ディスプレイ
 ドラッグモード：ドラッグでボタンを押したまま動かします
 スクロールモード：ドラッグでスクロールします
 スクロール
@@ -21553,6 +21589,14 @@ Cloudflare のサインイン情報はコンピュータに暗号化保存され
 エージェントができること
 項目をタップすると、接続済みの Cloudflare アカウントでエージェントに依頼できます。
 エージェントに依頼
+アカウントの概要
+ドメイン、Workers、R2 バケット、D1 データベースをまとめます。
+DNS レコードを確認
+DNS レコード、SSL、カスタムドメインを調べます。
+サイトのキャッシュを消去
+デプロイ後に、キャッシュされたページや特定の URL を消去します。
+D1 と Workers を調べる
+D1 データベースのテーブルとデプロイ済みの Workers を調べます。
 ドメインと DNS
 このアカウントにドメインはまだありません。
 Workers
@@ -24192,6 +24236,7 @@ Kaji 自带同名技能
 编辑
 该消息已在发送中
 等待发送
+这条消息要发往的对话或工作区已经不存在了。
 分享到 Kaji
 主机
 现有会话
@@ -24886,6 +24931,7 @@ Webhook 地址
 无法从提供商读取用量
 远程桌面
 关闭远程桌面
+显示器
 拖拽模式：拖动时按住鼠标
 滚动模式：拖动即滚动
 滚动
@@ -26478,6 +26524,14 @@ OAuth 应用 ID
 智能体可执行的操作
 轻点任意操作，即可使用已连接的 Cloudflare 账号让智能体协助处理。
 让智能体处理
+账号概览
+汇总域名、Workers、R2 存储桶和 D1 数据库。
+检查 DNS 记录
+检查 DNS 记录、SSL 和自定义域名。
+清除网站缓存
+部署后清除缓存的页面或指定的网址。
+查询 D1 和 Workers
+查看 D1 数据库的表和已部署的 Workers。
 域名与 DNS
 此账号中暂无域名。
 Workers
@@ -26796,6 +26850,7 @@ func init() {
 		i18n.MessageSpec{Key: "folderRepositoryBehind", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "folderRepositoryGone", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsEnabledCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "localUpdateRolledBack", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsVersionDevelopment", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsUpToDate", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "usageHistoryDays", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -27342,6 +27397,7 @@ func init() {
 		i18n.MessageSpec{Key: "remoteDesktopClipGive", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopClipGiven", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDeviceInstalled", Params: []i18n.Param{{Name: "file", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteDeviceApkTooLarge", Params: []i18n.Param{{Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDeviceWebUICopied", Params: []i18n.Param{{Name: "url", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopLocked", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopNoScreenSharing", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
@@ -27967,6 +28023,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SettingsEnabledCount != nil {
 		s.SettingsEnabledCount = t.SettingsEnabledCount
+	}
+	if t.LocalUpdateRolledBack != nil {
+		s.LocalUpdateRolledBack = t.LocalUpdateRolledBack
 	}
 	if t.SettingsVersionDevelopment != nil {
 		s.SettingsVersionDevelopment = t.SettingsVersionDevelopment
@@ -29605,6 +29664,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RemoteDeviceInstalled != nil {
 		s.RemoteDeviceInstalled = t.RemoteDeviceInstalled
+	}
+	if t.RemoteDeviceApkTooLarge != nil {
+		s.RemoteDeviceApkTooLarge = t.RemoteDeviceApkTooLarge
 	}
 	if t.RemoteDeviceWebUICopied != nil {
 		s.RemoteDeviceWebUICopied = t.RemoteDeviceWebUICopied
@@ -40240,6 +40302,53 @@ func LocalBuilding(cx *core.Scope) string { return textFor(cx, textLocalBuilding
 
 // LocalBuilding is the package's LocalBuilding in the language of msgs.
 func (msgs Messages) LocalBuilding() string { return msgs.text(textLocalBuilding) }
+
+// LocalUpdateRolledBack says "The new backend did not start. {version} is running again."
+// in the language the app shows under cx.
+func LocalUpdateRolledBack(cx *core.Scope, version string) string {
+	return For(cx).LocalUpdateRolledBack(version)
+}
+
+// LocalUpdateRolledBack is the package's LocalUpdateRolledBack in the language of msgs.
+func (msgs Messages) LocalUpdateRolledBack(version string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.LocalUpdateRolledBack(version))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "localUpdateRolledBack", version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].LocalUpdateRolledBack; f != nil {
+					return f(version)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "localUpdateRolledBack", version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].LocalUpdateRolledBack; f != nil {
+					return f(version)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The new backend did not start. " + msgs.arg(version) + " is running again."
+		case "ja":
+			return "新しいバックエンドを起動できませんでした。" + version + " に戻しました。"
+		case "zh-Hans":
+			return "新的后端没有启动成功，已恢复运行 " + version + "。"
+		}
+	}
+}
 
 // LocalRestart says "Restart and use"
 // in the language the app shows under cx.
@@ -74261,6 +74370,13 @@ func (msgs Messages) OutboxSendFailed(error_ string) string {
 	}
 }
 
+// OutboxTargetGone says "The chat or workspace this message was for is gone."
+// in the language the app shows under cx.
+func OutboxTargetGone(cx *core.Scope) string { return textFor(cx, textOutboxTargetGone) }
+
+// OutboxTargetGone is the package's OutboxTargetGone in the language of msgs.
+func (msgs Messages) OutboxTargetGone() string { return msgs.text(textOutboxTargetGone) }
+
 // ShareTitle says "Share to Kaji"
 // in the language the app shows under cx.
 func ShareTitle(cx *core.Scope) string { return textFor(cx, textShareTitle) }
@@ -87766,6 +87882,13 @@ func (msgs Messages) RemoteDesktopDisplay(n string) string {
 	}
 }
 
+// RemoteDesktopDisplays says "Display"
+// in the language the app shows under cx.
+func RemoteDesktopDisplays(cx *core.Scope) string { return textFor(cx, textRemoteDesktopDisplays) }
+
+// RemoteDesktopDisplays is the package's RemoteDesktopDisplays in the language of msgs.
+func (msgs Messages) RemoteDesktopDisplays() string { return msgs.text(textRemoteDesktopDisplays) }
+
 // RemoteDesktopModeDrag says "Drag mode: dragging holds the mouse button"
 // in the language the app shows under cx.
 func RemoteDesktopModeDrag(cx *core.Scope) string { return textFor(cx, textRemoteDesktopModeDrag) }
@@ -88273,6 +88396,53 @@ func (msgs Messages) RemoteDeviceInstalled(file string) string {
 			return file + " をインストールしました"
 		case "zh-Hans":
 			return "已安装 " + file
+		}
+	}
+}
+
+// RemoteDeviceApkTooLarge says "This APK is larger than {limit}. Install it on the computer with \"kaji simulator install\"."
+// in the language the app shows under cx.
+func RemoteDeviceApkTooLarge(cx *core.Scope, limit string) string {
+	return For(cx).RemoteDeviceApkTooLarge(limit)
+}
+
+// RemoteDeviceApkTooLarge is the package's RemoteDeviceApkTooLarge in the language of msgs.
+func (msgs Messages) RemoteDeviceApkTooLarge(limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteDeviceApkTooLarge(limit))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteDeviceApkTooLarge", limit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteDeviceApkTooLarge; f != nil {
+					return f(limit)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteDeviceApkTooLarge", limit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteDeviceApkTooLarge; f != nil {
+					return f(limit)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "This APK is larger than " + msgs.arg(limit) + ". Install it on the computer with \"kaji simulator install\"."
+		case "ja":
+			return "この APK は " + limit + " を超えています。コンピューターで「kaji simulator install」を使ってインストールしてください。"
+		case "zh-Hans":
+			return "这个 APK 超过 " + limit + "。请在电脑上用“kaji simulator install”安装。"
 		}
 	}
 }
@@ -111905,6 +112075,70 @@ func CloudflareServiceAskAgent(cx *core.Scope) string {
 func (msgs Messages) CloudflareServiceAskAgent() string {
 	return msgs.text(textCloudflareServiceAskAgent)
 }
+
+// CloudflareActionStatus says "Account overview"
+// in the language the app shows under cx.
+func CloudflareActionStatus(cx *core.Scope) string { return textFor(cx, textCloudflareActionStatus) }
+
+// CloudflareActionStatus is the package's CloudflareActionStatus in the language of msgs.
+func (msgs Messages) CloudflareActionStatus() string { return msgs.text(textCloudflareActionStatus) }
+
+// CloudflareActionStatusHint says "Summarize domains, Workers, R2 buckets, and D1 databases."
+// in the language the app shows under cx.
+func CloudflareActionStatusHint(cx *core.Scope) string {
+	return textFor(cx, textCloudflareActionStatusHint)
+}
+
+// CloudflareActionStatusHint is the package's CloudflareActionStatusHint in the language of msgs.
+func (msgs Messages) CloudflareActionStatusHint() string {
+	return msgs.text(textCloudflareActionStatusHint)
+}
+
+// CloudflareActionDns says "Check DNS records"
+// in the language the app shows under cx.
+func CloudflareActionDns(cx *core.Scope) string { return textFor(cx, textCloudflareActionDns) }
+
+// CloudflareActionDns is the package's CloudflareActionDns in the language of msgs.
+func (msgs Messages) CloudflareActionDns() string { return msgs.text(textCloudflareActionDns) }
+
+// CloudflareActionDnsHint says "Inspect DNS records, SSL routing, and custom domains."
+// in the language the app shows under cx.
+func CloudflareActionDnsHint(cx *core.Scope) string { return textFor(cx, textCloudflareActionDnsHint) }
+
+// CloudflareActionDnsHint is the package's CloudflareActionDnsHint in the language of msgs.
+func (msgs Messages) CloudflareActionDnsHint() string { return msgs.text(textCloudflareActionDnsHint) }
+
+// CloudflareActionPurge says "Purge site cache"
+// in the language the app shows under cx.
+func CloudflareActionPurge(cx *core.Scope) string { return textFor(cx, textCloudflareActionPurge) }
+
+// CloudflareActionPurge is the package's CloudflareActionPurge in the language of msgs.
+func (msgs Messages) CloudflareActionPurge() string { return msgs.text(textCloudflareActionPurge) }
+
+// CloudflareActionPurgeHint says "Clear cached pages or specific URLs after a deploy."
+// in the language the app shows under cx.
+func CloudflareActionPurgeHint(cx *core.Scope) string {
+	return textFor(cx, textCloudflareActionPurgeHint)
+}
+
+// CloudflareActionPurgeHint is the package's CloudflareActionPurgeHint in the language of msgs.
+func (msgs Messages) CloudflareActionPurgeHint() string {
+	return msgs.text(textCloudflareActionPurgeHint)
+}
+
+// CloudflareActionD1 says "Query D1 & Workers"
+// in the language the app shows under cx.
+func CloudflareActionD1(cx *core.Scope) string { return textFor(cx, textCloudflareActionD1) }
+
+// CloudflareActionD1 is the package's CloudflareActionD1 in the language of msgs.
+func (msgs Messages) CloudflareActionD1() string { return msgs.text(textCloudflareActionD1) }
+
+// CloudflareActionD1Hint says "Inspect D1 database tables and deployed Workers."
+// in the language the app shows under cx.
+func CloudflareActionD1Hint(cx *core.Scope) string { return textFor(cx, textCloudflareActionD1Hint) }
+
+// CloudflareActionD1Hint is the package's CloudflareActionD1Hint in the language of msgs.
+func (msgs Messages) CloudflareActionD1Hint() string { return msgs.text(textCloudflareActionD1Hint) }
 
 // CloudflareServiceZonesSection says "Domains & DNS"
 // in the language the app shows under cx.

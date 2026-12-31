@@ -591,3 +591,33 @@ func TestCloudflareConnectedServiceView(t *testing.T) {
 		t.Fatalf("disconnected = %d, want 1", disconnected)
 	}
 }
+
+// TestCloudflareActionsAreInTheLanguageOfTheApp shows the actions as the host words them, in English, to a Japanese user.
+func TestCloudflareActionsAreInTheLanguageOfTheApp(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		phoneTheme(cx, false)
+		cx.SetLocale("ja")
+		return CloudflareServiceView(cx, CloudflareServiceProps{
+			Status: func() protocol.ProviderAuthStatus {
+				return protocol.ProviderAuthStatus{Provider: protocol.ProviderAuthCloudflare, Name: "Cloudflare", Connected: true}
+			},
+			Overview: func() *protocol.CloudflareOverview {
+				return &protocol.CloudflareOverview{Connected: true, AgentActions: []protocol.CloudflareAgentAction{
+					{ID: "dns", Title: "Check DNS records", Description: "Inspect DNS records, SSL routing, and custom domains.", Prompt: "Inspect"},
+					{ID: "tunnels", Title: "List tunnels", Description: "New on this host.", Prompt: "List"},
+				}}
+			},
+			OnAskAgent: func(string) {},
+			TestID:     "cloudflare-service",
+		})
+	}, nsgotest.Environment(phoneEnv()), nsgotest.Size(390, 844))
+	for id, want := range map[string]string{"dns": "DNS レコードを確認", "tunnels": "List tunnels"} {
+		app.WaitFor("id:cloudflare-service-action-"+id, 2*time.Second)
+		if got := app.Find("id:cloudflare-service-action-" + id).Props.Label; got != want {
+			t.Errorf("the action %s is called %q, want %q", id, got, want)
+		}
+		if !app.Exists("text:" + want) {
+			t.Errorf("the action %s does not show %q", id, want)
+		}
+	}
+}

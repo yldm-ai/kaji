@@ -1220,6 +1220,8 @@ localRestoreBackend:
   message: バックエンドを戻す
 localBuilding:
   message: ビルドと検証中…
+localUpdateRolledBack:
+  message: '新しいバックエンドを起動できませんでした。{version} に戻しました。'
 localRestart:
   message: 再起動して適用
 localRestore:
@@ -6027,6 +6029,8 @@ outboxAttachmentCount:
   message: "{count} ファイル"
 outboxSendFailed:
   message: "送信待ちのメッセージを送信できませんでした: {error}"
+outboxTargetGone:
+  message: 'このメッセージの宛先のチャットまたはワークスペースはもうありません。'
 shareTitle:
   message: Kaji に共有
 shareHost:
@@ -7759,6 +7763,8 @@ remoteDesktopClose:
   message: "リモートデスクトップを閉じる"
 remoteDesktopDisplay:
   message: "ディスプレイ {n}"
+remoteDesktopDisplays:
+  message: 'ディスプレイ'
 remoteDesktopModeDrag:
   message: "ドラッグモード：ドラッグでボタンを押したまま動かします"
 remoteDesktopModeScroll:
@@ -7849,6 +7855,8 @@ remoteDeviceInstallTitle:
   message: "デバッグ可能 APK を選択"
 remoteDeviceInstalled:
   message: "{file} をインストールしました"
+remoteDeviceApkTooLarge:
+  message: 'この APK は {limit} を超えています。コンピューターで「kaji simulator install」を使ってインストールしてください。'
 remoteDeviceLogcat:
   message: "Logcat"
 remoteDeviceLogcatPackage:
@@ -11484,6 +11492,22 @@ cloudflareServiceAgentsSubtitle:
   message: "項目をタップすると、接続済みの Cloudflare アカウントでエージェントに依頼できます。"
 cloudflareServiceAskAgent:
   message: "エージェントに依頼"
+cloudflareActionStatus:
+  message: 'アカウントの概要'
+cloudflareActionStatusHint:
+  message: 'ドメイン、Workers、R2 バケット、D1 データベースをまとめます。'
+cloudflareActionDns:
+  message: 'DNS レコードを確認'
+cloudflareActionDnsHint:
+  message: 'DNS レコード、SSL、カスタムドメインを調べます。'
+cloudflareActionPurge:
+  message: 'サイトのキャッシュを消去'
+cloudflareActionPurgeHint:
+  message: 'デプロイ後に、キャッシュされたページや特定の URL を消去します。'
+cloudflareActionD1:
+  message: 'D1 と Workers を調べる'
+cloudflareActionD1Hint:
+  message: 'D1 データベースのテーブルとデプロイ済みの Workers を調べます。'
 cloudflareServiceZonesSection:
   message: "ドメインと DNS"
 cloudflareServiceZonesEmpty:
