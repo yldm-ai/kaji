@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -431,6 +432,8 @@ type mirrorRuntime struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
+	// limit replaces mirrorSyncTimeout (tests).
+	limit time.Duration
 }
 
 type mirrorJob struct {
@@ -715,14 +718,16 @@ func (d *Daemon) syncMirror(j *mirrorJob) {
 		d.pauseMirrorFor(m.ID, protocol.MirrorPauseSourceOffline, nil)
 		return
 	}
-	ctx, cancel := context.WithTimeout(d.mirrors.ctx, mirrorSyncTimeout)
+	ctx, cancel := context.WithTimeout(d.mirrors.ctx, cmp.Or(d.mirrors.limit, mirrorSyncTimeout))
 	defer cancel()
 	fetchCtx, cancelFetch := context.WithCancel(ctx)
 	defer cancelFetch()
 	d.setMirrorFetchCancel(j, cancelFetch)
 	defer d.setMirrorFetchCancel(j, nil)
 	if same, err := d.checkoutUnchanged(ctx, rec); err != nil || !same {
-		d.pauseMirrorFor(m.ID, protocol.MirrorPauseLocalChanges, err)
+		if err == nil || !d.mirrorSyncEnded(ctx, m.ID) {
+			d.pauseMirrorFor(m.ID, protocol.MirrorPauseLocalChanges, err)
+		}
 		return
 	}
 	pkg, err := cli.WorkspaceMirrorPackage(fetchCtx, protocol.WorkspaceMirrorPackageRequest{
@@ -732,7 +737,7 @@ func (d *Daemon) syncMirror(j *mirrorJob) {
 		Subscribe:        m.Mode == protocol.MirrorModeLive,
 	})
 	if err != nil {
-		if fetchCtx.Err() == nil {
+		if !d.mirrorSyncEnded(fetchCtx, m.ID) {
 			d.pauseMirrorFor(m.ID, protocol.MirrorPauseFailed, err)
 		}
 		return
@@ -775,7 +780,7 @@ func (d *Daemon) syncMirror(j *mirrorJob) {
 	for _, p := range pkg.Parts {
 		file := filepath.Join(dir, p.Name)
 		if err := downloadMirrorPart(fetchCtx, cli, pkg.PackageID, p, file); err != nil {
-			if fetchCtx.Err() == nil {
+			if !d.mirrorSyncEnded(fetchCtx, m.ID) {
 				d.pauseMirrorFor(m.ID, protocol.MirrorPauseFailed, err)
 			}
 			return
@@ -784,12 +789,14 @@ func (d *Daemon) syncMirror(j *mirrorJob) {
 	}
 	// From here on the apply runs to its end and a stop waits for it; a stop that came first ends the sync here.
 	d.setMirrorFetchCancel(j, nil)
-	if fetchCtx.Err() != nil {
+	if d.mirrorSyncEnded(fetchCtx, m.ID) {
 		return
 	}
 	// The user may have edited the checkout during the download.
 	if same, err := d.checkoutUnchanged(ctx, rec); err != nil || !same {
-		d.pauseMirrorFor(m.ID, protocol.MirrorPauseLocalChanges, err)
+		if err == nil || !d.mirrorSyncEnded(ctx, m.ID) {
+			d.pauseMirrorFor(m.ID, protocol.MirrorPauseLocalChanges, err)
+		}
 		return
 	}
 	branch, skipped, applyErr := d.git.ApplyMirror(ctx, m.TargetDir, pkg.Git, m.HeadSHA, files[protocol.SessionMovePartBundle], files[protocol.SessionMovePartPatch], files[protocol.SessionMovePartUntracked])
@@ -820,6 +827,14 @@ func (d *Daemon) syncMirror(j *mirrorJob) {
 			r.Mirror.State = settled
 		}
 	})
+}
+
+// mirrorSyncEnded reports whether a sync ends because ctx did. When it took too long, the mirror says so. When the daemon or the mirror stops, the mirror stays as it is, so that the next daemon goes on with it.
+func (d *Daemon) mirrorSyncEnded(ctx context.Context, id string) bool {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		d.pauseMirrorFor(id, protocol.MirrorPauseFailed, errors.New("copying the workspace took too long"))
+	}
+	return ctx.Err() != nil
 }
 
 // mirrorBlockerError explains why the source could not pack the workspace.
