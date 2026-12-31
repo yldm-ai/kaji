@@ -5,9 +5,11 @@ package git
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +76,47 @@ func TestListLinearIssuesAuthorization(t *testing.T) {
 		if got != want {
 			t.Errorf("Authorization for %q = %q, want %q", token, got, want)
 		}
+	}
+}
+
+// TestOpenLinearIssuesAreNotCrowdedOut has a team that finished more issues lately than one page holds, behind which an open one must still be found.
+func TestOpenLinearIssuesAreNotCrowdedOut(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Query     string
+			Variables struct {
+				First  int
+				Filter struct {
+					State struct{ Type struct{ Nin []string } }
+				}
+			}
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+		}
+		left := req.Variables.Filter.State.Type.Nin
+		if len(left) > 0 && !strings.Contains(req.Query, "filter:$filter") {
+			t.Errorf("the query does not use its filter: %s", req.Query)
+		}
+		var nodes []any
+		for i, state := range []string{"completed", "canceled", "completed", "started"} {
+			if len(nodes) < req.Variables.First && !slices.Contains(left, state) {
+				nodes = append(nodes, map[string]any{"identifier": fmt.Sprintf("ENG-%d", 4-i), "state": map[string]any{"type": state}})
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"issues": map[string]any{"nodes": nodes}}})
+	}))
+	defer srv.Close()
+	prev := linearAPIURL
+	linearAPIURL = srv.URL
+	defer func() { linearAPIURL = prev }()
+	t.Setenv("LINEAR_API_TOKEN", "lin_api_abc")
+
+	if open, err := (&Service{}).ListLinearIssues(t.Context(), "open", 2); err != nil || len(open) != 1 || open[0].Identifier != "ENG-1" {
+		t.Errorf("open issues = %+v, %v", open, err)
+	}
+	if all, err := (&Service{}).ListLinearIssues(t.Context(), "all", 2); err != nil || len(all) != 2 || all[0].Identifier != "ENG-4" {
+		t.Errorf("all issues = %+v, %v", all, err)
 	}
 }
 

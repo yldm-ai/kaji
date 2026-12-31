@@ -1927,8 +1927,14 @@ func (s *Service) ListLinearIssues(ctx context.Context, state string, limit int)
 		return nil, errors.New("Linear is not connected: sign in to it under Settings > Integrations, or set LINEAR_API_TOKEN for the daemon")
 	}
 	limit = pageLimit(limit, 30, 100)
-	query := `query($first:Int!){issues(first:$first,orderBy:updatedAt){nodes{identifier,title,description,url,updatedAt,creator{name},state{name,type},labels{nodes{name}}}}}`
-	body, err := json.Marshal(map[string]any{"query": query, "variables": map[string]any{"first": limit}})
+	query := `query($first:Int!,$filter:IssueFilter){issues(first:$first,orderBy:updatedAt,filter:$filter){nodes{identifier,title,description,url,updatedAt,creator{name},state{name,type},labels{nodes{name}}}}}`
+	open := state == "" || state == "open"
+	variables := map[string]any{"first": limit}
+	if open {
+		// Leaving them out only afterwards would fill the page with what was finished lately.
+		variables["filter"] = map[string]any{"state": map[string]any{"type": map[string]any{"nin": []string{"completed", "canceled"}}}}
+	}
+	body, err := json.Marshal(map[string]any{"query": query, "variables": variables})
 	if err != nil {
 		return nil, err
 	}
@@ -2001,7 +2007,7 @@ func (s *Service) ListLinearIssues(ctx context.Context, state string, limit int)
 			UpdatedAt:  item.UpdatedAt,
 		})
 	}
-	if state == "" || state == "open" {
+	if open {
 		filtered := out[:0]
 		for _, item := range out {
 			if item.State != "completed" && item.State != "canceled" && item.State != "cancelled" {
