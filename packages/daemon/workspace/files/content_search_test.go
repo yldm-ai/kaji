@@ -4,6 +4,7 @@ package files
 
 import (
 	"context"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -57,6 +58,27 @@ func TestContentSearchLiteralCaseAndWholeWord(t *testing.T) {
 	res = contentSearch(t, root, protocol.FileContentSearchRequest{Query: "1+1"})
 	if got := strings.Join(matchLines(res), " "); got != "sub/b.txt:1" {
 		t.Fatalf("literal metacharacters = %s", got)
+	}
+}
+
+func TestContentSearchSaysThatThereIsMoreAfterAFullBatch(t *testing.T) {
+	root := t.TempDir()
+	for i := range contentSearchBatchSize + 1 {
+		writeFile(t, filepath.Join(root, fmt.Sprintf("%03d.txt", i)), "needle\n")
+	}
+	// The files are read in batches. The first one gives just as many matches as fit.
+	res := contentSearch(t, root, protocol.FileContentSearchRequest{Query: "needle", Limit: contentSearchBatchSize})
+	if len(res.Matches) != contentSearchBatchSize || !res.Truncated {
+		t.Fatalf("%d matches, truncated = %v; want %d and true", len(res.Matches), res.Truncated, contentSearchBatchSize)
+	}
+	res = contentSearch(t, root, protocol.FileContentSearchRequest{Query: "needle", Limit: contentSearchBatchSize + 1})
+	if len(res.Matches) != contentSearchBatchSize+1 || res.Truncated {
+		t.Fatalf("%d matches, truncated = %v; want all %d and false", len(res.Matches), res.Truncated, contentSearchBatchSize+1)
+	}
+	writeFile(t, filepath.Join(root, fmt.Sprintf("%03d.txt", contentSearchBatchSize)), "hay\n")
+	res = contentSearch(t, root, protocol.FileContentSearchRequest{Query: "needle", Limit: contentSearchBatchSize})
+	if len(res.Matches) != contentSearchBatchSize || res.Truncated {
+		t.Fatalf("%d matches, truncated = %v; want all %d and false", len(res.Matches), res.Truncated, contentSearchBatchSize)
 	}
 }
 

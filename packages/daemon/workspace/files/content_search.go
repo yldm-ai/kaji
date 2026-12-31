@@ -483,7 +483,7 @@ func (r Reader) ContentSearch(ctx context.Context, root string, req protocol.Fil
 			var ms []protocol.FileContentMatch
 			var trunc bool
 			ms, trunc, buf = searchOneFile(held, ownFiles, files[i], matcher, remaining, buf)
-			if len(ms) == 0 {
+			if len(ms) == 0 && !trunc {
 				continue
 			}
 			if len(out.Matches)+len(ms) > limit {
@@ -584,7 +584,8 @@ func (r Reader) ContentSearch(ctx context.Context, root string, req protocol.Fil
 		done := false
 		for i := range results {
 			res := &results[i]
-			if len(res.matches) == 0 {
+			// A batch that starts with no room left finds that there is more without a match of its own.
+			if len(res.matches) == 0 && !res.truncated {
 				continue
 			}
 			if len(out.Matches)+len(res.matches) > limit {
