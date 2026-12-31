@@ -400,6 +400,15 @@ func (d *Dispatcher) Cards(boardID string) (protocol.Board, []protocol.BoardCard
 	return d.timed(b), cards, nil
 }
 
+// BoardOf returns the board that has the card, like Cards.
+func (d *Dispatcher) BoardOf(cardID string) (protocol.Board, []protocol.BoardCard, error) {
+	c, err := d.card(cardID)
+	if err != nil {
+		return protocol.Board{}, nil, err
+	}
+	return d.Cards(c.BoardID)
+}
+
 // Card returns one card with NeedsYou derived.
 func (d *Dispatcher) Card(cardID string) (protocol.BoardCard, error) {
 	c, err := d.card(cardID)

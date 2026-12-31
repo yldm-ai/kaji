@@ -48,7 +48,11 @@ func (d *Daemon) handleBoardsRPC(ctx context.Context, client *wsClient, sm proto
 		if err = unmarshalWireJSON(sm.Data, &req); err == nil {
 			var b protocol.Board
 			var cards []protocol.BoardCard
-			b, cards, err = d.boards.Cards(req.BoardID)
+			if req.CardID != "" {
+				b, cards, err = d.boards.BoardOf(req.CardID)
+			} else {
+				b, cards, err = d.boards.Cards(req.BoardID)
+			}
 			out = protocol.BoardCardListResponse{Board: b, Cards: cards}
 		}
 	case protocol.MsgBoardCardUpsertReq:

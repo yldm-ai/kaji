@@ -248,8 +248,28 @@ func newBoardDeleteCmd() *cobra.Command {
 	}
 }
 
-// card finds a card on --board, else on any board of the project.
+// isBoardError is for a board's ID where a card's belongs.
+type isBoardError struct{ board protocol.Board }
+
+func (e isBoardError) Error() string {
+	return fmt.Sprintf("%s is a board, not a card; `kaji board cards --board %[1]s` lists its cards and `kaji board set --board %[1]s` changes it", e.board.ID)
+}
+
+// card finds a card on --board or on any board of --project, and without either wherever it is.
 func (t boardTarget) card(ctx context.Context, cl *client.Client, cardID string) (protocol.Board, protocol.BoardCard, []protocol.BoardCard, error) {
+	if t == (boardTarget{}) {
+		if res, err := cl.BoardOfCard(ctx, cardID); err == nil {
+			for _, c := range res.Cards {
+				if c.ID == cardID {
+					return res.Board, c, res.Cards, nil
+				}
+			}
+		}
+		if res, err := cl.ListBoardCards(ctx, cardID); err == nil {
+			return protocol.Board{}, protocol.BoardCard{}, nil, isBoardError{res.Board}
+		}
+		// What is left is a card that does not exist, or a daemon that does not look for one by its ID.
+	}
 	boardIDs := []string{t.boardID}
 	if boardIDs[0] == "" {
 		projectID, err := t.project(ctx, cl)
@@ -319,12 +339,16 @@ func (t boardTarget) card(ctx context.Context, cl *client.Client, cardID string)
 func newBoardShowCmd() *cobra.Command {
 	var target boardTarget
 	cmd := &cobra.Command{
-		Use:   "show <card>",
-		Short: "Show one card with its whole prompt and its session's last words",
+		Use:   "show <card|board>",
+		Short: "Show one card with its whole prompt and its session's last words, or a board's settings",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				b, c, _, err := target.card(ctx, cl, args[0])
+				if is, ok := errors.AsType[isBoardError](err); ok {
+					printBoard(is.board)
+					return nil
+				}
 				if err != nil {
 					return err
 				}

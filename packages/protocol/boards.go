@@ -295,6 +295,8 @@ type BoardDeleteRequest struct {
 
 type BoardCardListRequest struct {
 	BoardID string `json:"boardId"`
+	// CardID asks for the board that has this card instead. A daemon that does not know it finds no board without an ID.
+	CardID string `json:"cardId,omitempty"`
 }
 
 type BoardCardListResponse struct {

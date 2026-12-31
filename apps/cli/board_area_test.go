@@ -164,6 +164,25 @@ func TestBoardEditCLI(t *testing.T) {
 		t.Fatalf("done column = %q", got)
 	}
 
+	// Outside a workspace the ID alone finds a card and a board, and what is not found still says what to pass.
+	var alone protocol.BoardCard
+	c.run(&alone, "board", "show", ids["two"])
+	if alone.ID != ids["two"] || alone.Prompt != "do two" {
+		t.Fatalf("card by its ID = %+v", alone)
+	}
+	c.run(&moved, "board", "edit", ids["two"], "--title", "2")
+	if moved[0].Title != "2" {
+		t.Fatalf("card edited by its ID = %+v", moved)
+	}
+	c.run(&moved, "board", "move", ids["two"], "todo", "--top")
+	var shown protocol.Board
+	c.run(&shown, "board", "show", b.ID)
+	if shown.ID != b.ID || shown.Name != "Next" {
+		t.Fatalf("board by its ID = %+v", shown)
+	}
+	c.refused("is a board, not a card", "board", "edit", b.ID, "--title", "x")
+	c.refused("--project", "board", "show", "nosuch")
+
 	c.refused("nothing to change", "board", "edit", ids["two"], "--project", project)
 	c.refused("not on this project's boards", "board", "edit", "nosuch", "--project", project, "--title", "x")
 	// Without --board the card is found on any board of the project.
