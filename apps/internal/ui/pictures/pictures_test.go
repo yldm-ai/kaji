@@ -79,6 +79,21 @@ func TestViewerOnTheDesktop(t *testing.T) {
 	}
 }
 
+// TestViewerKeepsClearOfTheWindowsButtons opens a picture in a window on an iPad, whose own buttons lie over the start of the bar, and makes the window fill the screen while the picture shows.
+func TestViewerKeepsClearOfTheWindowsButtons(t *testing.T) {
+	env := core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet, Locale: "en", TitleBar: core.Edges{Left: 66}}
+	app, st := startViewer(t, env)
+	st.OpenPictures([]state.Picture{{Name: "one.png", Data: pngOf(t, 40, 30)}}, 0)
+	app.Settle()
+	in := app.Find("id:picture-close").WindowFrame().Origin.X
+	env.TitleBar = core.Edges{}
+	app.SetEnvironment(env)
+	app.Settle()
+	if full := app.Find("id:picture-close").WindowFrame().Origin.X; in != full+66 {
+		t.Errorf("the bar starts at %v in a window and at %v in full screen", in, full)
+	}
+}
+
 // TestViewerDragsAPictureToAnotherApp lifts the picture on screen as the file it is saved as. One not read yet stays.
 func TestViewerDragsAPictureToAnotherApp(t *testing.T) {
 	app, st := startViewer(t, core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet, Locale: "en"})

@@ -5,6 +5,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
 )
 
 // systemBar is the system's navigation bar over a page of the stack. The headers of the page put their parts into it instead of drawing them (TabHeader, PushHeader), so that the bar's glass, its transitions and the content that scrolls under it are the system's.
@@ -24,6 +25,7 @@ type barContent struct {
 
 var (
 	systemBarKey = core.NewKey[*systemBar]("kaji.phone.systemBar", nil)
+	sheetKey     = core.NewKey("kaji.phone.sheet", false)
 	shownKey     = core.NewKey[func() bool]("kaji.phone.shown", nil)
 )
 
@@ -80,7 +82,26 @@ func (b *systemBar) put(cx *core.Scope, c *barContent) {
 func ProvideShown(cx *core.Scope, shown func() bool) { shownKey.Provide(cx, shown) }
 
 // drawHeaders has the headers under cx draw themselves again: what lies over the page, such as a sheet, is not under its bar.
-func drawHeaders(cx *core.Scope) { systemBarKey.Provide(cx, nil) }
+func drawHeaders(cx *core.Scope) {
+	systemBarKey.Provide(cx, nil)
+	sheetKey.Provide(cx, true)
+}
+
+// windowButtons is what the window's own buttons take at the ends of a bar that the app draws at the top of a window on an iPad (tracked). The system's bar keeps clear of them by itself, and a sheet does not reach them.
+func windowButtons(cx *core.Scope) core.Edges {
+	if sheetKey.Use(cx) {
+		return core.Edges{}
+	}
+	return desktop.TitleBar(cx)
+}
+
+// TopBar is the row of keys at the top of a page that fills the window and has no header.
+func TopBar(cx *core.Scope, children ...core.Node) core.Node {
+	return core.View{Style: core.Style{Direction: core.Row, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
+		buttons := windowButtons(cx)
+		return core.Style{Padding: core.Edges{Top: 4, Right: 8 + buttons.Right, Bottom: 4, Left: 8 + buttons.Left}}
+	}, Children: children}
+}
 
 // barInset remembers what the page under cx keeps free for the bar, before the page takes other insets.
 func barInset(cx *core.Scope) {

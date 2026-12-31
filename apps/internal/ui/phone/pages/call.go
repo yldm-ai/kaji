@@ -67,9 +67,7 @@ func callPage(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	return core.View{TestID: "call-page", Role: core.RoleGroup, LabelFunc: func() string { return locales.CallPanel(cx, name()) },
 		Style: phone.Fill.Merge(core.Style{PaddingEnv: core.EnvAll(core.EnvSafeArea)}), StyleFunc: theme.Filled(colors.Background), Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, Padding: core.Symmetric(4, 8), FlexShrink: core.NoShrink}, Children: []core.Node{
-				phone.IconButton{TestID: "call-shrink", Icon: lucide.ChevronDown, Size: 27, Tint: colors.Text, Label: func() string { return locales.CallShrink(cx) }, OnPress: func() { call.Shrunk.Set(true) }},
-			}},
+			phone.TopBar(cx, phone.IconButton{TestID: "call-shrink", Icon: lucide.ChevronDown, Size: 27, Tint: colors.Text, Label: func() string { return locales.CallShrink(cx) }, OnPress: func() { call.Shrunk.Set(true) }}),
 			core.Scroll{Style: phone.Fill, Children: []core.Node{
 				core.View{Style: core.Style{MinHeight: core.Pct(100), Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), AlignSelf: core.AlignCenter, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 6, Padding: core.Symmetric(8, phone.Inset)}, Children: []core.Node{
 					core.Show{When: low, Then: func(cx *core.Scope) core.Node {

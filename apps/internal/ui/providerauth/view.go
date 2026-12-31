@@ -5,6 +5,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
@@ -170,6 +171,12 @@ func iconNode(fn func() *core.SVG, size core.Points, color func() core.Color) co
 	}
 }
 
+// headerRoom is what a header keeps free around it. In a window on an iPad the window's own buttons lie over its start.
+func headerRoom(cx *core.Scope) core.Style {
+	window := desktop.TitleBar(cx)
+	return core.Style{Padding: core.Edges{Left: phoneInset + window.Left, Right: phoneInset + window.Right, Top: 6, Bottom: 6}}
+}
+
 func glassHeader(cx *core.Scope, title func() string, onBack func(), testID string) core.Node {
 	colors := ui.ColorsOf(cx)
 	var backBtn core.Node
@@ -198,10 +205,10 @@ func glassHeader(cx *core.Scope, title func() string, onBack func(), testID stri
 			AlignItems: core.AlignCenter,
 			Gap:        10,
 			MinHeight:  core.Pt(56),
-			Padding:    core.Edges{Left: phoneInset, Right: phoneInset, Top: 6, Bottom: 6},
 			PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea},
 			FlexShrink: core.NoShrink,
 		},
+		StyleFunc: func() core.Style { return headerRoom(cx) },
 		Children: []core.Node{
 			backBtn,
 			core.View{
