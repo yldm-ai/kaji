@@ -1,0 +1,207 @@
+package state
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// keepsWaiting writes to dir what a phone kept of host: a conversation that asked something, and one that did not.
+func keepsWaiting(t *testing.T, dir, host string) {
+	t.Helper()
+	k := &PhoneCopyState{dir: dir}
+	if err := os.MkdirAll(k.hostDir(host), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(-time.Hour)
+	asks := asking("asks-"+host, "w1-"+host)
+	done := protocol.SessionSnapshot{ID: "done-" + host, WorkspaceID: "w2-" + host, Status: protocol.SessionStatusIdle, LastSequence: 3, CreatedAt: at, UpdatedAt: at}
+	k.put(filepath.Join(k.hostDir(host), "list.json"), copiedList{Version: copiedVersion, Host: host, At: at,
+		Workspaces: []protocol.Workspace{{ID: "w1-" + host, Title: "Asks"}, {ID: "w2-" + host, Title: "Done"}},
+		Sessions:   []protocol.SessionSnapshot{keepSession(&asks), keepSession(&done)}})
+}
+
+func waitingCount(s *AppState) int { return core.Untracked(s.Scope, s.Control.Waiting) }
+
+// asking is a session of workspace ws that waits for an answer.
+func asking(id, ws string) protocol.SessionSnapshot {
+	at := time.Now().Add(-time.Minute)
+	return protocol.SessionSnapshot{ID: id, WorkspaceID: ws, Status: protocol.SessionStatusRunning, LastSequence: 3, CreatedAt: at, UpdatedAt: at,
+		AttentionRequired: true, AttentionReason: "question:question", AttentionTimestamp: &at, PendingQuestions: []protocol.SessionQuestionRequest{{ID: "q-" + id, SessionID: id, Kind: "question", CreatedAt: at}}}
+}
+
+// What waits on a computer that is away counts the same after a restart, whether the phone stays with it or goes on to another one.
+func TestWaitingOfAnAwayComputerOutlivesTheSwitchAfterARestart(t *testing.T) {
+	d, _ := startPairingDaemon(t)
+	away, dir := startSwitchedHost(t), t.TempDir()
+	far, there := HostEntry{ID: "far", Name: "Laptop", URL: "ws://" + away.addr + "/ws"}, HostEntry{ID: "there", Name: "Studio", URL: d.WSURL()}
+	keepsWaiting(t, dir, "far")
+	s, app := startKeepingPhone(t, dir, "far", far, there)
+	app.WaitUntil(20*time.Second, func() bool { return s.ConnStatus.GetUntracked() == "error" })
+	if n := waitingCount(s); n != 1 {
+		t.Fatalf("%d wait on the computer the phone starts with, want 1", n)
+	}
+	go s.ConnectHost(there)
+	app.WaitUntil(20*time.Second, func() bool {
+		return s.ActiveHostID.GetUntracked() == "there" && s.ConnStatus.GetUntracked() == "connected"
+	})
+	app.Settle()
+	if n := waitingCount(s); n != 1 {
+		t.Fatalf("%d wait after the phone went on to another computer, want 1: %+v", n, s.RemoteSessions.GetUntracked()["far"])
+	}
+	app.FastForward(regainGrace + 5*time.Second)
+	app.Settle()
+	if n := waitingCount(s); n != 1 {
+		t.Fatalf("%d wait once the computer counts as offline, want 1", n)
+	}
+}
+
+// A computer the phone did not start with counts too.
+func TestWaitingOfAnotherAwayComputerOutlivesARestart(t *testing.T) {
+	d, _ := startPairingDaemon(t)
+	away, dir := startSwitchedHost(t), t.TempDir()
+	keepsWaiting(t, dir, "far")
+	s, app := startKeepingPhone(t, dir, "there", HostEntry{ID: "far", Name: "Laptop", URL: "ws://" + away.addr + "/ws"}, HostEntry{ID: "there", Name: "Studio", URL: d.WSURL()})
+	app.WaitUntil(20*time.Second, func() bool { return s.ConnStatus.GetUntracked() == "connected" })
+	app.WaitUntil(10*time.Second, func() bool { return waitingCount(s) == 1 })
+}
+
+// A computer that the phone reaches only through another one is kept with that one: what waits there counts after a restart too, before the link is listed, while it is listed as down and while the other computer is away itself.
+func TestWaitingOfALinkedAwayComputerOutlivesARestart(t *testing.T) {
+	d, owner := startPairingDaemon(t)
+	startTalk(t, owner)
+	address := strings.TrimPrefix(strings.TrimSuffix(d.WSURL(), "/ws"), "ws://")
+	entry, dir := startSwitchedHost(t), t.TempDir()
+	entry.target.Store(&address)
+	host := HostEntry{ID: "entry", Name: "Studio", URL: "ws://" + entry.addr + "/ws"}
+	links := func(status string) []protocol.ConnectedHost {
+		return []protocol.ConnectedHost{{ID: "host-1", Name: "Worker", ServerID: "srv-worker", Status: status}}
+	}
+	s, app := startKeepingPhone(t, dir, "entry", host)
+	app.WaitUntil(20*time.Second, func() bool {
+		return s.ConnStatus.GetUntracked() == "connected" && s.PhoneCopy.landed["entry"] && s.HubHosts.GetUntracked() != nil
+	})
+	app.Post(func() {
+		s.HubHosts.Set(links("offline"))
+	})
+	app.Settle()
+	app.Post(func() {
+		s.updateRemoteHost("host-1", func(h *RemoteHost) {
+			h.Workspaces, h.Sessions, h.Fetched = []protocol.Workspace{{ID: "w", Title: "Deploy"}}, []protocol.SessionSnapshot{asking("far", "w")}, s.Scope.Now()
+		})
+	})
+	app.Settle()
+	if n := waitingCount(s); n != 1 {
+		t.Fatalf("%d wait before the restart, want 1", n)
+	}
+	app.Post(s.PhoneCopy.write)
+	app.WaitUntil(10*time.Second, func() bool { l, ok := s.PhoneCopy.readList("entry"); return ok && len(l.Linked) == 1 })
+
+	entry.target.Store(nil)
+	s, app = startKeepingPhone(t, dir, "entry", host)
+	app.WaitUntil(20*time.Second, func() bool { return s.ConnStatus.GetUntracked() == "error" })
+	if n := waitingCount(s); n != 1 {
+		t.Fatalf("%d wait after a restart while no computer answers, want 1", n)
+	}
+	if n := core.Untracked(s.Scope, s.OnlineComputers); n != 0 {
+		t.Fatalf("%d computers count as online because of a copy", n)
+	}
+	app.FastForward(regainGrace + time.Second)
+	app.WaitUntil(10*time.Second, func() bool {
+		return core.Untracked(s.Scope, func() Node { n, _ := s.Nodes.Node("host-1"); return n }).Phase == NodeOffline
+	})
+
+	entry.target.Store(&address)
+	go s.ConnectHost(host)
+	app.WaitUntil(20*time.Second, func() bool { return s.ConnStatus.GetUntracked() == "connected" && s.PhoneCopy.landed["entry"] })
+	app.Post(func() {
+		s.HubHosts.Set(nil)
+		s.PhoneCopy.write()
+	})
+	app.Settle()
+	if l, ok := s.PhoneCopy.readList("entry"); !ok || len(l.Linked) != 1 {
+		t.Fatal("a write before the links are listed lost the computer that is away")
+	}
+	app.Post(func() { s.HubHosts.Set(links("offline")) })
+	app.Settle()
+	if n := waitingCount(s); n != 1 {
+		t.Fatalf("%d wait once the link is listed as down, want 1", n)
+	}
+	app.Post(s.PhoneCopy.write)
+	app.Settle()
+	if l, ok := s.PhoneCopy.readList("entry"); !ok || len(l.Linked) != 1 || len(l.Linked[0].Sessions) != 1 {
+		t.Fatalf("the next write lost the computer that is still away: %+v", l.Linked)
+	}
+	app.Post(func() { _ = s.PhoneCopy.SetOn(false) })
+	app.Settle()
+	if n := waitingCount(s); n != 0 {
+		t.Fatalf("%d wait after the user turned keeping off, want 0", n)
+	}
+}
+
+// What a computer said in the seconds before its connection dropped is kept, though the write comes after the drop.
+func TestTheLastWordOfALostComputerIsKept(t *testing.T) {
+	for _, last := range []string{"far", "there"} {
+		t.Run("starts with "+last, func(t *testing.T) {
+			d, owner := startPairingDaemon(t)
+			_, ag := startTalk(t, owner)
+			other, _ := startPairingDaemon(t)
+			far, dir := startSwitchedHost(t), t.TempDir()
+			far.target.Store(new(d.Addr()))
+			s, app := startKeepingPhone(t, dir, last, HostEntry{ID: "far", Name: "Laptop", URL: "ws://" + far.addr + "/ws"}, HostEntry{ID: "there", Name: "Studio", URL: other.WSURL()})
+			app.WaitUntil(20*time.Second, func() bool { return s.PhoneCopy.landed["far"] })
+			app.FastForward(copiedDelay + time.Second)
+			app.WaitUntil(10*time.Second, func() bool { _, ok := s.PhoneCopy.readList("far"); return ok })
+
+			unread := func(list []protocol.SessionSnapshot) bool {
+				return slices.ContainsFunc(list, func(a protocol.SessionSnapshot) bool { return a.ID == ag && a.AttentionRequired })
+			}
+			told(t, owner, ag, "Rename the parser")
+			app.WaitUntil(10*time.Second, func() bool {
+				return unread(s.Sessions.GetUntracked()) || unread(s.RemoteSessions.GetUntracked()["far"].Sessions)
+			})
+			if l, _ := s.PhoneCopy.readList("far"); unread(l.Sessions) {
+				t.Fatal("it was written before the connection dropped")
+			}
+			far.target.Store(nil)
+			for _, c := range s.liveClients() {
+				c.Drop()
+			}
+			app.WaitUntil(10*time.Second, func() bool {
+				return !s.LostAt.GetUntracked().IsZero() || !s.RemoteSessions.GetUntracked()["far"].Lost.IsZero()
+			})
+			app.FastForward(copiedDelay + time.Second)
+			app.WaitUntil(10*time.Second, func() bool { l, _ := s.PhoneCopy.readList("far"); return unread(l.Sessions) })
+		})
+	}
+}
+
+// A session that reported what it needs waits as much as one with an open question, unless it went on working.
+func TestAReportedNeedIsKept(t *testing.T) {
+	needs := protocol.SessionSnapshot{ID: "a", WorkspaceID: "w", Status: protocol.SessionStatusIdle, LastSequence: 3,
+		Progress: &protocol.SessionProgress{Phase: protocol.PhaseBlocked, Activity: "Deploying", Needs: []protocol.SessionNeed{{Kind: protocol.NeedApproval, Text: "May I deploy?", Since: time.Now()}}}}
+	works := needs
+	works.ID, works.WorkspaceID, works.Status, works.ActiveTurnID = "b", "v", protocol.SessionStatusRunning, "turn"
+	list := []protocol.Workspace{{ID: "w"}, {ID: "v"}}
+	count := func(sessions []protocol.SessionSnapshot) (n int) {
+		for _, r := range BuildControlList(ControlInput{Workspaces: list, Sessions: sessions, Clock: NewTurnClock(), Now: time.Now()}) {
+			if r.Waits() {
+				n++
+			}
+		}
+		return n
+	}
+	kept := []protocol.SessionSnapshot{keepSession(&needs), keepSession(&works)}
+	if before, after := count([]protocol.SessionSnapshot{needs, works}), count(kept); before != 1 || after != 1 {
+		t.Fatalf("%d wait before and %d after, want 1", before, after)
+	}
+	if kept[0].Progress.Activity != "" {
+		t.Fatal("the copy holds more of the report than the need")
+	}
+}
