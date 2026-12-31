@@ -120,6 +120,28 @@ func TestPlainMarkdownTrimFastPath(t *testing.T) {
 	}
 }
 
+func TestPlainMarkdownKeepsNamesAndCode(t *testing.T) {
+	for in, want := range map[string]string{
+		"Set OPENAI_API_KEY in read_file_tool":     "Set OPENAI_API_KEY in read_file_tool",
+		"a_b_c":                                    "a_b_c",
+		"runs at 0 9 * * 1":                        "runs at 0 9 * * 1",
+		"_private and _other":                      "_private and _other",
+		"_very_ and __quite__ and ___both___":      "very and quite and both",
+		"(_soft_), and _soft_.":                    "(soft), and soft.",
+		"完了。_重要_、次":                                "完了。重要、次",
+		"größe_der_datei":                          "größe_der_datei",
+		"5 * 3 * 2 and 2 ** 3 ** 4":                "5 * 3 * 2 and 2 ** 3 ** 4",
+		"Changed `*.go`, `*.md` and `__init__.py`": "Changed *.go, *.md and __init__.py",
+		"`Map<string, List<T>>` and `~~x~~`":       "Map<string, List<T>> and ~~x~~",
+		"**`max_retry_count`** is *`<b>`*":         "max_retry_count is <b>",
+		"`日本_語_` und `a`":                          "日本_語_ und a",
+	} {
+		if got := PlainMarkdown(in); got != want {
+			t.Errorf("PlainMarkdown(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestBuildSessionAttentionNotification(t *testing.T) {
 	ag := SessionSnapshot{ID: "a1", WorkspaceID: "w1", Title: "Fix login"}
 	n := BuildSessionAttentionNotification("srv", ag, AttentionFinished, "**Done** with the fix")
@@ -278,13 +300,13 @@ func TestPlainMarkdownParityWithRegex(t *testing.T) {
 		"###\n- list after heading newline",
 		"> quoted\n>> nested quote\n   > indented",
 		"- item 1\n* item 2\n+ item 3\n12. numbered\n12.notlist",
-		"---\n***\n___\n- - -\n*  *  *\n---x\n--",
+		"---\n***\n___\n- - -\n---x\n--",
 		"```go\nfunc main() {}\n```\n~~~python\nprint(1)\n~~~",
 		"![alt text](https://example.com/img.png) and ![](empty.png) and ![broken](no-end",
 		"[click here](https://example.com) and [](empty-label) and [a[b](c)](d)",
 		"Inline `code` and ``empty`` and `multi\nline`",
 		"**bold** and __under__ and ***triple*** and **a*b** and ____",
-		"*italic* and _under_ and *across\nnewline* and a_b_c",
+		"*italic* and _under_ and *across\nnewline*",
 		"~~struck~~ and ~~a~b~~ and ~single~",
 		"<https://example.com> and <> and <multi\nline>",
 		"Mixed\r\n# Summary\r\n\r\n- Updated **transport** in `packages/relay/transport.go` with [details](https://example.com)\r\n> Note: ~~old~~ *new* path\r\n```\r\ncode block\r\n```\r\n",
