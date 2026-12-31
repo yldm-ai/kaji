@@ -17,7 +17,11 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-const planQuestion = "plan"
+const (
+	planQuestion = "plan"
+	// reportedNeed is what a session that came to rest said it needs. No request is open for it: a message to the session is the answer.
+	reportedNeed = "need"
+)
 
 // NewQuestionCmd answers what a paused session asked: a form of questions or the approval of a plan.
 func NewQuestionCmd() *cobra.Command {
@@ -26,6 +30,7 @@ func NewQuestionCmd() *cobra.Command {
 	ls := &cobra.Command{
 		Use:   "ls",
 		Short: "List pending questions with their options",
+		Long:  "List the questions and plans that sessions wait for, and what sessions that stopped said they need (kind need). With kaji permit ls that is every session of the daemon in the state needs_input, which kaji control digest counts.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -35,7 +40,7 @@ func NewQuestionCmd() *cobra.Command {
 				}
 				pending := []protocol.SessionQuestionRequest{}
 				for _, a := range sessions {
-					pending = append(pending, a.PendingQuestions...)
+					pending = append(pending, openQuestions(a)...)
 				}
 				cmdutil.PrintOutput(pending, func() {
 					if len(pending) == 0 {
@@ -53,6 +58,7 @@ func NewQuestionCmd() *cobra.Command {
 			})
 		},
 	}
+	const answerUse = "answer <session-id> <answer...>"
 	var id, note string
 	add := func(use, short, long string, args cobra.PositionalArgs, build func(q protocol.SessionQuestionRequest, args []string) (protocol.QuestionAnswerRequest, error), done string) {
 		cmd := &cobra.Command{
@@ -62,6 +68,17 @@ func NewQuestionCmd() *cobra.Command {
 					a, err := cmdutil.ResolveSession(ctx, cl, args[0])
 					if err != nil {
 						return err
+					}
+					if needs := reportedNeeds(a); use == answerUse && id == "" && len(a.PendingQuestions) == 0 && len(needs) > 0 {
+						text := strings.TrimSpace(strings.Join(args[1:], " ") + "\n\n" + note)
+						if text == "" {
+							return errors.New("the answer is empty")
+						}
+						if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: a.ID, Text: text}); err != nil {
+							return err
+						}
+						cmdutil.PrintOutput(map[string]any{"sessionId": a.ID, "result": done}, func() { fmt.Printf("%s  %s\n", a.ID, done) })
+						return nil
 					}
 					q, err := selectQuestion(a, id)
 					if err != nil {
@@ -85,7 +102,7 @@ func NewQuestionCmd() *cobra.Command {
 		root.AddCommand(cmd)
 	}
 	root.AddCommand(ls)
-	add("answer <session-id> <answer...>", "Answer the questions of a session", "Pass one answer per question, in the order of kaji question ls: the number or label of an option, several separated by commas where more than one is allowed, or your own text.", cobra.MinimumNArgs(2),
+	add(answerUse, "Answer the questions of a session", "What a session only said it needs is answered with your text as a message. Pass one answer per question, in the order of kaji question ls: the number or label of an option, several separated by commas where more than one is allowed, or your own text.", cobra.MinimumNArgs(2),
 		func(q protocol.SessionQuestionRequest, args []string) (protocol.QuestionAnswerRequest, error) {
 			answers, err := questionAnswers(q, args)
 			if err == nil && note != "" {
@@ -105,6 +122,22 @@ func NewQuestionCmd() *cobra.Command {
 			return protocol.QuestionAnswerRequest{Feedback: note}, nil
 		}, "declined")
 	return root
+}
+
+// openQuestions are the questions that a waits for, and what it said it needs.
+func openQuestions(a protocol.SessionSnapshot) []protocol.SessionQuestionRequest {
+	return append(slices.Clone(a.PendingQuestions), reportedNeeds(a)...)
+}
+
+func reportedNeeds(a protocol.SessionSnapshot) (out []protocol.SessionQuestionRequest) {
+	// While it works on with a need open, it waits for nobody.
+	if a.Progress == nil || protocol.SessionHookState(a) != protocol.HookStateNeedsInput {
+		return nil
+	}
+	for _, n := range a.Progress.Needs {
+		out = append(out, protocol.SessionQuestionRequest{SessionID: a.ID, Kind: reportedNeed, Title: n.Text, CreatedAt: n.Since})
+	}
+	return out
 }
 
 func selectQuestion(a protocol.SessionSnapshot, id string) (protocol.SessionQuestionRequest, error) {
@@ -187,7 +220,7 @@ func questionAnswer(item protocol.SessionQuestionItem, answer string) (string, e
 
 func questionText(q protocol.SessionQuestionRequest) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s  %s  session %s", q.ID, cmp.Or(q.Kind, "question"), q.SessionID)
+	fmt.Fprintf(&b, "%s  %s  session %s", cmp.Or(q.ID, "-"), cmp.Or(q.Kind, "question"), q.SessionID)
 	if q.Title != "" {
 		fmt.Fprintf(&b, "  %s", q.Title)
 	}

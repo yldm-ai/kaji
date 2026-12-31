@@ -5,7 +5,6 @@ package eventhooks
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -48,12 +47,18 @@ func dayOld(now time.Time) (evs []protocol.HookEvent) {
 		wait("open and stuck", protocol.HookSessionStuck, "open", old.Add(time.Hour), old))
 }
 
-// checkNoReplay has the fresh question first and then only what still holds, with its age of now, and one summary of the rest.
+// checkNoReplay has the fresh question first and then one summary of the rest, which says what still holds.
 func checkNoReplay(t *testing.T, got []protocol.HookEvent, now time.Time) {
 	t.Helper()
 	var ids []string
 	for _, ev := range got {
-		if ev.Backlog != nil {
+		if b := ev.Backlog; b != nil {
+			if len(b.Waiting) != 1 || b.Waiting[0].Session != "open" || !b.Waiting[0].Since.Equal(b.Waiting[0].Needs[0].Since) || len(b.Resolved) != 1 || b.Resolved[0].Session != "told" {
+				t.Errorf("waiting %+v, resolved %+v", b.Waiting, b.Resolved)
+			}
+			if !strings.Contains(ev.Summary, "open on beta still waits") || !strings.Contains(ev.Summary, "Which color?") {
+				t.Errorf("summary %q", ev.Summary)
+			}
 			ev.ID = fmt.Sprint("backlog of ", ev.Backlog.Count)
 			if ev.Severity != protocol.SeverityError {
 				t.Errorf("the summary of failures has the severity %q", ev.Severity)
@@ -71,7 +76,7 @@ func checkNoReplay(t *testing.T, got []protocol.HookEvent, now time.Time) {
 		}
 	}
 	slices.Sort(ids[1:])
-	if want := []string{"fresh", "backlog of 121", "end of a told wait", "open and stuck"}; !slices.Equal(ids, want) {
+	if want := []string{"fresh", "backlog of 123"}; !slices.Equal(ids, want) {
 		t.Errorf("got %d events %.400q, want %q", len(ids), ids, want)
 	}
 }
@@ -117,7 +122,7 @@ func TestWebhookGetsNoReplayOfYesterday(t *testing.T) {
 	t.Cleanup(func() { s.Close(0) })
 	s.Emit(wait("fresh", protocol.HookSessionQuestion, "fresh", now, now))
 	var evs []protocol.HookEvent
-	for range 4 {
+	for range 2 {
 		evs = append(evs, next(t, got).ev)
 	}
 	// The first may have been under way already.
@@ -171,7 +176,7 @@ func TestOldQuestionWaitsForTheRestOfTheFeed(t *testing.T) {
 	}
 }
 
-// Two permissions that a session waits for are both told, and a later question that names all takes their place.
+// Two permissions that a session waits for both still stand, and a later question that names all takes their place.
 func TestOldPermissionsOfOneSession(t *testing.T) {
 	now := time.Now().UTC()
 	old := now.Add(-2 * time.Hour)
@@ -182,11 +187,12 @@ func TestOldPermissionsOfOneSession(t *testing.T) {
 		wait("all", protocol.HookSessionQuestion, "s", old.Add(time.Hour), old),
 	}
 	left := func(n int) (ids []string) {
-		out := expired(n, now, func(i int) (*protocol.HookEvent, bool) { return &evs[i], false })
-		for i := range n {
-			if !out[i] {
-				ids = append(ids, evs[i].ID)
-			}
+		old, standing := expired(n, now, func(i int) (*protocol.HookEvent, bool) { return &evs[i], false })
+		if len(old) != n {
+			t.Errorf("%d of %d are old", len(old), n)
+		}
+		for _, i := range standing {
+			ids = append(ids, evs[i].ID)
 		}
 		return ids
 	}
@@ -198,16 +204,20 @@ func TestOldPermissionsOfOneSession(t *testing.T) {
 	}
 }
 
-// A receiver that works on an event before it answers gets an old question a few times, not all day, and a new one within seconds.
-func TestOldQuestionWithoutAnswerIsGivenUp(t *testing.T) {
+// A receiver that works on a question before it answers has it, so it does not get it anew once it is old, and gets a new one within seconds.
+func TestQuestionWithoutAnswerIsNotRenewed(t *testing.T) {
 	url, path, stuck := hangingReceiver(t)
-	s := testSender(t, protocol.EventWebhookConfig{URL: url}, io.Discard, 100)
+	asked := false
+	s := startSender("srv", "", func() protocol.EventWebhookConfig { return protocol.EventWebhookConfig{URL: url} }, func(ev protocol.HookEvent) (protocol.HookEvent, Standing) {
+		asked = true
+		return ev, StandingOver
+	}, quiet, 100, time.Millisecond)
 	s.asking.client.Timeout = 50 * time.Millisecond
-	old := time.Now().UTC().Add(-2 * time.Hour)
+	old := time.Now().UTC().Add(10*time.Second - protocol.StaleEventAge)
 	s.Emit(wait("stuck", protocol.HookSessionQuestion, "old", old, old))
 	for i := range maxTries + 1 {
 		n := stuck()
-		waitUntil(t, func() bool { return stuck() > n || s.Delivery().Waiting == 0 })
+		waitUntil(t, func() bool { return stuck() > n })
 		now := time.Now().UTC()
 		s.Emit(wait(fmt.Sprint("new", i), protocol.HookSessionQuestion, fmt.Sprint("new", i), now, now))
 		waitUntil(t, func() bool { b, _ := os.ReadFile(path); return strings.Count(string(b), "\n") == i+1 })
@@ -216,6 +226,10 @@ func TestOldQuestionWithoutAnswerIsGivenUp(t *testing.T) {
 		}
 	}
 	waitUntil(t, func() bool { return s.Delivery().Waiting == 0 })
+	s.Close(0)
+	if asked {
+		t.Error("asked whether a question is open that the receiver has")
+	}
 }
 
 // An answer ends the question that the receiver refused, so that is not sent after it.

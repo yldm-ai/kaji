@@ -17,12 +17,12 @@ import (
 // asks has a session of f wait for an answer.
 func (f *fleetDaemon) asks(id string) {
 	now := time.Now().UTC()
-	s := protocol.ControlSession{HookSession: protocol.HookSession{ID: id, Title: id}, State: protocol.HookStateNeedsInput, NeedsInputSince: &now}
+	s := protocol.ControlSession{HookSession: protocol.HookSession{ID: id, Title: id}, State: protocol.HookStateNeedsInput, NeedsInputSince: &now, Requests: []protocol.ControlNeed{ask(id, "Which one?", now)}}
 	h := f.eventHooks
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.sessions[id] = s
-	h.record(protocol.HookEvent{Type: protocol.HookSessionState, Session: &s.HookSession, State: s.State, PreviousState: protocol.HookStateRunning, NeedsInputSince: &now}, false)
+	h.record(protocol.HookEvent{Type: protocol.HookSessionState, Session: &s.HookSession, State: s.State, PreviousState: protocol.HookStateRunning, NeedsInputSince: &now, Needs: s.AllNeeds()}, false)
 }
 
 // feedReader reads the events of the control computer through one daemon, as kaji control follow does.

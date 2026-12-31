@@ -191,7 +191,7 @@ func newControlCenter(d *Daemon, sessions []protocol.ControlSession) *controlCen
 	serverID := d.cfgMgr.ServerID()
 	c := &controlCenter{
 		d:              d,
-		sender:         eventhooks.New(serverID, filepath.Join(d.cfgMgr.HomeDir(), "control-webhook-queue.json"), func() protocol.EventWebhookConfig { return d.cfgMgr.Config().ControlCenter.Webhook() }, d.logger()),
+		sender:         eventhooks.New(serverID, filepath.Join(d.cfgMgr.HomeDir(), "control-webhook-queue.json"), func() protocol.EventWebhookConfig { return d.cfgMgr.Config().ControlCenter.Webhook() }, d.standingFleetWait, d.logger()),
 		journal:        eventhooks.OpenJournal(filepath.Join(d.cfgMgr.HomeDir(), "control-events.jsonl"), d.logger()),
 		local:          &controlHost{serverID: serverID, version: Version, name: d.ownName(), online: true, load: &protocol.HookHost{Level: protocol.PressureNone}, gc: d.gc.lastFreed(), reportsProgress: true, followedSince: time.Now()},
 		hosts:          map[string]*controlHost{},
@@ -876,6 +876,11 @@ func newNeed(last, next *protocol.SessionProgress) bool {
 
 // sendLocked passes ev to the webhook as an event of h.
 func (c *controlCenter) sendLocked(h *controlHost, ev protocol.HookEvent) {
+	c.emit(c.addressLocked(h, ev, true))
+}
+
+// addressLocked says which host, task and commands belong to ev. With told, the webhook is told of the wait that ev names.
+func (c *controlCenter) addressLocked(h *controlHost, ev protocol.HookEvent, told bool) protocol.HookEvent {
 	// The link pinned the host's identity; what the event itself says about it does not count.
 	ev.ServerID, ev.HostName, ev.TaskKey = h.serverID, h.name, ""
 	if ev.Session == nil {
@@ -892,8 +897,10 @@ func (c *controlCenter) sendLocked(h *controlHost, ev protocol.HookEvent) {
 		}
 	}
 	ev.Needs = protocol.WithAges(ev.Needs, time.Now())
-	c.noteWaitLocked(h, ev)
-	c.emit(ev)
+	if told {
+		c.noteWaitLocked(h, ev)
+	}
+	return ev
 }
 
 // sessionOfLocked is the session behind an event of a swarm or a placement: the worker, or else the one that leads the swarm.
@@ -1088,13 +1095,18 @@ func (c *controlCenter) watch(h *controlHost, cli *client.Client) {
 	}
 }
 
-// watching applies the answer to a watch: the missed events when the daemon still has them all, otherwise what its state differs in. The first contact takes the state over, as nothing is known to have changed, and tells of the sessions that wait already: the control computer before may be gone, and what it told with it.
+// watching applies the answer to a watch. A host that says what its sessions ask can still run a Kaji that counts the mark of a request that is gone as a wait. Such a session is taken for done here and in applyLocked, so that everything the center tells of it agrees; a host too old to say it keeps its waits, which are real. It applies the missed events when the daemon still has them all, otherwise what its state differs in. The first contact takes the state over, as nothing is known to have changed, and tells of the sessions that wait already: the control computer before may be gone, and what it told with it. It reports whether events were lost meanwhile, so that the watch has to be asked again.
 func (c *controlCenter) watching(h *controlHost, cli *client.Client, res protocol.ControlWatchResponse) bool {
 	defer c.takeMerges()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed || h.cli != cli {
 		return false
+	}
+	for i := range res.Sessions {
+		if s := &res.Sessions[i]; res.Progress && s.State == protocol.HookStateNeedsInput && len(s.AllNeeds()) == 0 {
+			s.State, s.NeedsInputSince = protocol.HookStateDone, nil
+		}
 	}
 	first := h.epoch == ""
 	switch {
@@ -1286,6 +1298,9 @@ func (c *controlCenter) applyLocked(h *controlHost, ce protocol.ControlEvent) {
 			c.merges = append(c.merges, repowatch.Event{PullRequest: *ev.PullRequest, Owner: &repowatch.Owner{ServerID: h.serverID, Session: *ev.Session}})
 		}
 		return
+	}
+	if ev.Type == protocol.HookSessionState && h.reportsProgress && ev.State == protocol.HookStateNeedsInput && len(ev.Needs) == 0 && ev.Progress.NeedsSince() == nil {
+		ev.State, ev.NeedsInputSince = protocol.HookStateDone, nil
 	}
 	c.emitLocked(h, ev)
 	c.stoppedAtOnceLocked(h, ev)
@@ -1492,10 +1507,6 @@ func (c *controlCenter) needsInputLocked(now time.Time) []protocol.ControlNeedsI
 		for _, s := range h.sessions {
 			since := s.WaitingSince()
 			if since == nil {
-				continue
-			}
-			// Its request was answered and the state is left over, so there is nothing to answer. A host too old to report progress does not say what its sessions ask, and theirs are real.
-			if h.reportsProgress && s.State == protocol.HookStateNeedsInput && len(s.AllNeeds()) == 0 {
 				continue
 			}
 			// The clock of a host can be ahead.

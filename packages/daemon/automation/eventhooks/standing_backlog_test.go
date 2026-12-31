@@ -19,7 +19,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// A reader that is a day behind hears of what happens now before the questions that are still open, and the failures of that day are counted.
+// A reader that is a day behind hears of what happens now first, and that day is one summary.
 func TestNewEventsPassADayOfWarnings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.jsonl")
 	r := openReceiver(t, path, "")
@@ -52,7 +52,7 @@ func TestNewEventsPassADayOfWarnings(t *testing.T) {
 	awaited := false
 	f.Await = func() (bool, error) {
 		// They arrive while the output still has the event before.
-		if len(got) != 3 || awaited {
+		if len(got) != 0 || awaited {
 			return false, nil
 		}
 		awaited = true
@@ -63,7 +63,7 @@ func TestNewEventsPassADayOfWarnings(t *testing.T) {
 	if err := f.Poll(now, func(e FollowedEvent) error { got = append(got, e.Event.ID); return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != old/2+3 || got[3] != "new failure" || got[4] != "new question" {
+	if len(got) != 3 || got[0] != "new failure" || got[1] != "new question" {
 		t.Fatalf("got %d events, %q", len(got), got[:min(len(got), 8)])
 	}
 }
@@ -87,7 +87,7 @@ func TestFollowerStopsWhileItAwaitsTheReader(t *testing.T) {
 	}
 }
 
-// Behind a receiver that is slow with each event, a new failure is sent before the questions of yesterday.
+// Behind a receiver that is slow with each event, a new question is sent next, and those of yesterday are one summary.
 func TestSenderSendsNewEventsBeforeOldOnes(t *testing.T) {
 	held, release := make(chan struct{}, 1), make(chan struct{})
 	url, got := receiver(t, func(n int) int {
@@ -98,25 +98,28 @@ func TestSenderSendsNewEventsBeforeOldOnes(t *testing.T) {
 		return http.StatusOK
 	})
 	s := testSender(t, protocol.EventWebhookConfig{URL: url}, t.Output(), 100)
-	old := time.Now().Add(-23 * time.Hour)
+	now := time.Now()
+	s.Emit(wait("first", protocol.HookSessionQuestion, "first", now, now))
+	<-held
+	old := now.Add(-23 * time.Hour)
 	for i := range 5 {
 		at := old.Add(time.Duration(i) * time.Minute)
 		s.Emit(wait(fmt.Sprint("old", i), protocol.HookSessionQuestion, fmt.Sprint("session", i), at, at))
 	}
-	<-held
-	s.Emit(wait("new", protocol.HookSessionQuestion, "new", time.Now(), time.Now()))
+	s.Emit(wait("new", protocol.HookSessionQuestion, "new", now, now))
 	close(release)
-	var ids []string
-	for range 6 {
-		ids = append(ids, next(t, got).ev.ID)
+	for _, want := range []string{"first", "new"} {
+		if ev := next(t, got).ev; ev.ID != want {
+			t.Fatalf("got %s %s, want %s", ev.Type, ev.ID, want)
+		}
 	}
-	if ids[1] != "new" {
-		t.Errorf("got %q", ids)
+	if b := next(t, got).ev.Backlog; b == nil || b.Count != 5 || len(b.Waiting) != 5 {
+		t.Errorf("summary %+v", b)
 	}
 }
 
-// A new event that is no warning takes turns with the old questions, so neither waits for all of the other. What is too old for that is still counted.
-func TestNewEventsTakeTurnsWithOldQuestions(t *testing.T) {
+// Fifty old questions hold up nothing: they are one summary, also when the reader restarts in between.
+func TestOldQuestionsAreOneSummary(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.jsonl")
 	r := openReceiver(t, path, "")
 	f := openFollower(t, path)
@@ -145,33 +148,22 @@ func TestNewEventsTakeTurnsWithOldQuestions(t *testing.T) {
 			if len(got) == limit {
 				return stop
 			}
-			if e.Event.Backlog != nil {
-				e.Event.ID = fmt.Sprint("backlog of ", e.Event.Backlog.Count)
+			if b := e.Event.Backlog; b != nil {
+				e.Event.ID = fmt.Sprintf("backlog of %d, %d wait", b.Count, len(b.Waiting))
 			}
 			got = append(got, e.Event.ID)
 			return nil
 		}
 	}
-	// A restart in between neither repeats nor loses one.
-	if err := f.Poll(now, emit(4)); !errors.Is(err, stop) {
+	if err := f.Poll(now, emit(3)); !errors.Is(err, stop) {
 		t.Fatal(err)
 	}
 	f.Close()
 	if err := openFollower(t, path).Poll(now, emit(-1)); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"new failure", "old0", "idle0", "old1"}; !slices.Equal(got[:4], want) {
-		t.Errorf("got %q first, want %q", got[:4], want)
-	}
-	if i := slices.Index(got, "idle2"); i < 0 || i > 9 {
-		t.Errorf("the last new event came at %d", i)
-	}
-	seen := map[string]bool{}
-	for _, id := range got {
-		seen[id] = true
-	}
-	if len(got) != 55 || len(seen) != 55 || got[54] != "backlog of 1" {
-		t.Errorf("got %d events, %d different, the last %q", len(got), len(seen), got[len(got)-1])
+	if want := []string{"new failure", "backlog of 51, 50 wait", "idle0", "idle1", "idle2"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
@@ -354,7 +346,7 @@ func TestSenderFreshEventPassesSameConditionBacklog(t *testing.T) {
 	close(release)
 	var singles []string
 	counted := 0
-	for !slices.Contains(singles, "fresh-pressure-crit") || !slices.Contains(singles, "fresh-wait") || counted < 11 {
+	for !slices.Contains(singles, "fresh-pressure-crit") || !slices.Contains(singles, "fresh-wait") || counted < 12 {
 		ev := next(t, got).ev
 		if ev.Backlog != nil {
 			counted += ev.Backlog.Count
@@ -362,10 +354,9 @@ func TestSenderFreshEventPassesSameConditionBacklog(t *testing.T) {
 		}
 		singles = append(singles, ev.ID)
 	}
-	// One old question was under way before the session asked again.
 	slices.Sort(singles)
-	if want := []string{"fresh-pressure-crit", "fresh-pressure-warn", "fresh-wait"}; len(singles) != 4 || !slices.Equal(singles[:3], want) || counted != 11 {
-		t.Errorf("got %q and %d counted, want %q and 11", singles, counted, want)
+	if want := []string{"fresh-pressure-crit", "fresh-pressure-warn", "fresh-wait"}; !slices.Equal(singles, want) || counted != 12 {
+		t.Errorf("got %q and %d counted, want %q and 12", singles, counted, want)
 	}
 }
 
@@ -390,10 +381,9 @@ func TestSenderBackoffYieldsToFreshEvent(t *testing.T) {
 	cfg.URL = url
 	mu.Unlock()
 
-	first := next(t, got).ev.ID
-	second := next(t, got).ev.ID
-	if first != "fresh-question" || second != "old-question" {
-		t.Fatalf("got %q then %q, want fresh-question then old-question", first, second)
+	first, second := next(t, got).ev, next(t, got).ev
+	if first.ID != "fresh-question" || second.Backlog == nil || second.Backlog.Count != 1 {
+		t.Fatalf("got %+v then %+v, want fresh-question then a summary", first, second)
 	}
 }
 

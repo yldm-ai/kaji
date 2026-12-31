@@ -61,7 +61,7 @@ type eventHooks struct {
 func (d *Daemon) startEventHooks(cut []session.TurnSettled) {
 	h := &eventHooks{
 		d:        d,
-		sender:   eventhooks.New(d.cfgMgr.ServerID(), filepath.Join(d.cfgMgr.HomeDir(), "event-webhook-queue.json"), func() protocol.EventWebhookConfig { return d.cfgMgr.Config().EventWebhook }, d.logger()),
+		sender:   eventhooks.New(d.cfgMgr.ServerID(), filepath.Join(d.cfgMgr.HomeDir(), "event-webhook-queue.json"), func() protocol.EventWebhookConfig { return d.cfgMgr.Config().EventWebhook }, d.standingWait, d.logger()),
 		sessions: map[string]protocol.ControlSession{},
 		idle:     map[string]*time.Timer{},
 		epoch:    uuid.NewString(),
@@ -119,6 +119,27 @@ func (d *Daemon) startEventHooks(cut []session.TurnSettled) {
 		},
 	})
 	h.logDone.Go(func() { h.followRolloutLog(h.ctx) })
+	d.followsEvents.Store(true)
+}
+
+// standingWait answers the event webhook whether the session of old, a question that it could not deliver in time, still waits.
+func (d *Daemon) standingWait(old protocol.HookEvent) (protocol.HookEvent, eventhooks.Standing) {
+	if !d.followsEvents.Load() {
+		return old, eventhooks.StandingUnknown
+	}
+	snap, ok := d.sessions.Get(old.Session.ID)
+	if !ok || protocol.SessionHookState(snap) != protocol.HookStateNeedsInput {
+		return old, eventhooks.StandingOver
+	}
+	return stillWaits(old, d.controlSession(snap)), eventhooks.StandingOpen
+}
+
+// stillWaits is old, which says that s waits, as news: with all that s waits for now and since when.
+func stillWaits(old protocol.HookEvent, s protocol.ControlSession) protocol.HookEvent {
+	now := time.Now().UTC()
+	old.ID, old.Time, old.Session, old.State, old.Progress = uuid.NewString(), now, &s.HookSession, s.State, s.Progress
+	old.NeedsInputSince, old.Needs = s.AskedSince(), protocol.WithAges(protocol.WithCommands(s.AllNeeds(), s.ID, ""), now)
+	return old
 }
 
 // close stops the events. The daemon calls it before it stops anything else, so the turns that a restart interrupts are not reported as ended.

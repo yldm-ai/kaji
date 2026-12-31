@@ -425,7 +425,7 @@ func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTa
 		fmt.Println()
 	}
 	if inbox != nil {
-		fmt.Println(inboxText(inbox, len(waiting)))
+		fmt.Println(inboxText(inbox, len(waiting)) + waitingKinds(waiting))
 		fmt.Println()
 	}
 	if len(tasks) == 0 {
@@ -450,6 +450,24 @@ func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTa
 var inboxReasonWords = map[string]string{
 	protocol.InboxApproval: "to approve", protocol.InboxWait: "waiting", protocol.InboxOverdue: "overdue",
 	protocol.InboxFailure: "failed", protocol.InboxChecks: "with failed checks", protocol.InboxDue: "due within an hour",
+}
+
+// waitingKinds says how what the sessions wait for adds up to what kaji permit ls and kaji question ls list on their hosts.
+func waitingKinds(waiting []protocol.ControlNeedsInput) string {
+	if len(waiting) == 0 {
+		return ""
+	}
+	permits, questions := 0, 0
+	for _, w := range waiting {
+		for _, n := range w.Needs {
+			if n.ListedIn() == protocol.ListPermit {
+				permits++
+			} else {
+				questions++
+			}
+		}
+	}
+	return fmt.Sprintf("\nThey wait for %d permissions (kaji permit ls) and %d answers (kaji question ls), listed on the host of each.", permits, questions)
 }
 
 // inboxText puts the number that the control page shows beside the number of sessions that wait for an answer.

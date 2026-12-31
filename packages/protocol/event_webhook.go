@@ -83,9 +83,9 @@ func SessionHookState(a SessionSnapshot) string {
 	return HookStateDone
 }
 
-// leftOverAttention reports whether a turn goes on although the session is marked as waiting for a permission or an answer, with no request open. The daemon marks it together with the request, so the mark is left over. An app can have the mark before the request, which is why SessionNeedsInput counts it.
+// leftOverAttention reports whether a session is marked as waiting for a permission or an answer with no request open. The daemon marks it together with the request and has nobody to hand an answer to without one, so the mark is left over. An app can have the mark before the request, which is why SessionNeedsInput counts it.
 func leftOverAttention(a SessionSnapshot) bool {
-	return inTurn(a) && len(a.PendingPermissions) == 0 && len(a.PendingQuestions) == 0
+	return len(a.PendingPermissions) == 0 && len(a.PendingQuestions) == 0
 }
 
 // goesOnWithNeeds reports whether a session between turns works on although it said that it needs something: its subagents work, it waits for what starts its next turn, or a command that it left running does. That one may be a development server, which never ends, so it does not count for a session that is blocked, that ended its reply with the question, or that asks for something routine, which is answered at once.

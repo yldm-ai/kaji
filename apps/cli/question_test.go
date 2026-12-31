@@ -4,10 +4,14 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yldm-ai/kaji/apps/cli/internal/sessioncmd"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -60,6 +64,73 @@ func TestCLIQuestionFlow(t *testing.T) {
 	if out := cli("question", "ls"); strings.TrimSpace(out) != "[]" {
 		t.Fatalf("answered questions are still listed: %s", out)
 	}
+}
+
+// The digest, question ls and permit ls count the same waits, whichever way a session asks, and all are empty once every one has its answer.
+func TestCLIListsAgreeWithTheDigest(t *testing.T) {
+	t.Setenv("KAJI_HOST", "")
+	t.Setenv("KAJI_HOME", "")
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("control_center:\n  enabled: true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	cli := func(out any, args ...string) {
+		t.Helper()
+		b, err := runCLI(t, append([]string{"--host", d.WSURL(), "-o", "json"}, args...)...)
+		if err == nil && out != nil {
+			err = json.Unmarshal([]byte(b), out)
+		}
+		if err != nil {
+			t.Fatalf("kaji %v: %v\n%s", args, err, b)
+		}
+	}
+	agree := func(what string, permits, questions, sessions int) {
+		t.Helper()
+		var got [6]int
+		want := [6]int{permits, questions, permits, questions, sessions, sessions}
+		for end := time.Now().Add(15 * time.Second); got != want && time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			var digest protocol.ControlDigest
+			var asked []protocol.SessionQuestionRequest
+			var permit []json.RawMessage
+			cli(&digest, "control", "digest")
+			cli(&asked, "question", "ls")
+			cli(&permit, "permit", "ls")
+			got = [6]int{len(permit), len(asked), 0, 0, len(digest.NeedsInput), digest.Hosts[0].Sessions[protocol.HookStateNeedsInput]}
+			for _, w := range digest.NeedsInput {
+				for _, n := range w.Needs {
+					got[2+map[string]int{protocol.ListPermit: 0, protocol.ListQuestion: 1}[n.ListedIn()]]++
+				}
+			}
+		}
+		if got != want {
+			t.Fatalf("%s: permit ls, question ls, both by the digest, its sessions and those of the host are %v, want %v", what, got, want)
+		}
+	}
+	run := func(prompt string) string {
+		var r sessioncmd.RunResult
+		cli(&r, "run", "--provider", "demo", "--cwd", t.TempDir(), prompt)
+		return r.SessionID
+	}
+	agree("nothing asked", 0, 0, 0)
+	asks, permits, stops := run("please ask a question"), run("please publish with permission"), run("hello")
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	if _, err := cl.ReportSessionProgress(t.Context(), protocol.SessionProgressReport{SessionID: stops, Phase: protocol.PhaseBlocked, Needs: []protocol.SessionNeed{{Kind: protocol.NeedCredentials, Text: "A staging key"}}}); err != nil {
+		t.Fatal(err)
+	}
+	agree("a permission, a question and a need", 1, 2, 3)
+	cli(nil, "permit", "allow", permits)
+	cli(nil, "question", "answer", asks, "2")
+	cli(nil, "question", "answer", stops, "The key is in the vault")
+	agree("all answered", 0, 0, 0)
 }
 
 func TestMatchProject(t *testing.T) {

@@ -215,3 +215,37 @@ func TestHostThatWasAwayForADayTellsWhatIsNow(t *testing.T) {
 		t.Errorf("goes on after %d, want %d", at, seq)
 	}
 }
+
+// What the webhook could not deliver for half an hour is told as it stands now: a question that is still open as news, and one that was answered not at all. While the host is away nobody knows.
+func TestAnOldQuestionIsToldAsItStands(t *testing.T) {
+	b := newFilterBench(t, "[session.question]")
+	since := time.Now().UTC().Add(-18 * time.Hour).Truncate(time.Second)
+	b.asks("a", ask("q1", "Which database?", since), ask("q2", "Which region?", since.Add(time.Minute)))
+	b.want("the question", "session.question a")
+	old := protocol.HookEvent{ID: "old", Type: protocol.HookSessionPermission, Time: since, ServerID: "srv-h", Session: &protocol.HookSession{ID: "a"}, State: protocol.HookStateNeedsInput, NeedsInputSince: &since}
+	online := func(on bool) {
+		b.c.mu.Lock()
+		defer b.c.mu.Unlock()
+		b.h.online = on
+	}
+	stands := func(what string, ev protocol.HookEvent, want eventhooks.Standing) protocol.HookEvent {
+		t.Helper()
+		next, got := b.d.standingFleetWait(ev)
+		if got != want {
+			t.Errorf("%s: %v, want %v", what, got, want)
+		}
+		return next
+	}
+	ev := stands("open", old, eventhooks.StandingOpen)
+	if ev.ID == "old" || ev.Type != protocol.HookSessionQuestion || time.Since(ev.Time) > time.Minute || !ev.NeedsInputSince.Equal(since) || len(ev.Needs) != 2 || ev.Needs[0].AgeSeconds < 18*3600 || ev.Needs[0].Commands == nil || ev.HostName != "alpha" {
+		t.Errorf("got %+v", ev)
+	}
+	online(false)
+	stands("away", old, eventhooks.StandingUnknown)
+	online(true)
+	b.state("a", protocol.HookStateRunning, nil)
+	stands("answered", old, eventhooks.StandingOver)
+	gone := old
+	gone.ServerID = "srv-removed"
+	stands("of a removed host", gone, eventhooks.StandingOver)
+}

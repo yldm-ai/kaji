@@ -21,8 +21,8 @@ func TestEventHooksConcurrentRecordWatchUnwatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := &Daemon{cfgMgr: cfgMgr}
-	ctrlSender := eventhooks.New("srv-race", "", func() protocol.EventWebhookConfig { return protocol.EventWebhookConfig{} }, nil)
-	hookSender := eventhooks.New("srv-race", "", func() protocol.EventWebhookConfig { return protocol.EventWebhookConfig{} }, nil)
+	ctrlSender := eventhooks.New("srv-race", "", func() protocol.EventWebhookConfig { return protocol.EventWebhookConfig{} }, nil, nil)
+	hookSender := eventhooks.New("srv-race", "", func() protocol.EventWebhookConfig { return protocol.EventWebhookConfig{} }, nil, nil)
 	t.Cleanup(func() {
 		ctrlSender.Close(time.Second)
 		hookSender.Close(time.Second)
