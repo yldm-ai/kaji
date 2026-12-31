@@ -24,6 +24,7 @@ func TestFindInAPageFromTheMenu(t *testing.T) {
 	app.Press("id:browser-find")
 	app.Settle()
 	for text, says := range map[string]string{"order": "", "refund": "No matches"} {
+		app.Clear("id:browser-find-input")
 		app.Type("id:browser-find-input", text)
 		app.Settle()
 		if got := app.FindMounted("id:browser-find-count").Text; got != says {
