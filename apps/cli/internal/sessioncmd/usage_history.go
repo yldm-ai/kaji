@@ -160,8 +160,13 @@ func newUsageHistoryCmd() *cobra.Command {
 				}
 				by, key = "month", usageHistoryKeys["month"]
 			}
-			if hours > 0 && by == "day" && !cmd.Flags().Changed("by") {
+			hourly := cmd.Flags().Changed("hours")
+			if hourly && by == "day" && !cmd.Flags().Changed("by") {
 				by, key = "hour", usageHistoryKeys["hour"]
+			}
+			// The rows of the other periods begin with a day or a month, so all of it would stand under its first hour.
+			if by == "hour" && !hourly {
+				return errors.New("--by hour needs --hours, such as --hours 24")
 			}
 			var starts []time.Time
 			var err error
@@ -169,25 +174,24 @@ func newUsageHistoryCmd() *cobra.Command {
 			switch {
 			case all:
 				starts = protocol.UsageHistoryMonths(time.Now())
-			case hours > 0:
-				if hours > protocol.MaxUsageHistoryPeriods {
+			case hourly:
+				if hours < 1 || hours > protocol.MaxUsageHistoryPeriods {
 					return fmt.Errorf("--hours takes 1 to %d", protocol.MaxUsageHistoryPeriods)
 				}
 				starts = protocol.UsageHistoryHours(time.Now(), hours)
 			case fromStr != "" || toStr != "":
-				now := time.Now()
-				from := now.AddDate(0, 0, -29)
-				if fromStr != "" {
-					from, err = time.ParseInLocation(time.DateOnly, fromStr, time.Local)
-					if err != nil {
-						return fmt.Errorf("invalid --from date %q (want YYYY-MM-DD)", fromStr)
-					}
-				}
-				to := now
+				to := time.Now()
 				if toStr != "" {
 					to, err = time.ParseInLocation(time.DateOnly, toStr, time.Local)
 					if err != nil {
 						return fmt.Errorf("invalid --to date %q (want YYYY-MM-DD)", toStr)
+					}
+				}
+				from := to.AddDate(0, 0, -29)
+				if fromStr != "" {
+					from, err = time.ParseInLocation(time.DateOnly, fromStr, time.Local)
+					if err != nil {
+						return fmt.Errorf("invalid --from date %q (want YYYY-MM-DD)", fromStr)
 					}
 				}
 				ask = (*client.Client).UsageHistoryRange
@@ -231,7 +235,7 @@ func newUsageHistoryCmd() *cobra.Command {
 	}
 	cmd.Flags().IntVar(&days, "days", 30, "Number of days, today included")
 	cmd.Flags().IntVar(&hours, "hours", 0, "Number of recent hours, this hour included (e.g. 24)")
-	cmd.Flags().StringVar(&fromStr, "from", "", "Start date YYYY-MM-DD (inclusive)")
+	cmd.Flags().StringVar(&fromStr, "from", "", "Start date YYYY-MM-DD (inclusive, default 29 days before --to)")
 	cmd.Flags().StringVar(&toStr, "to", "", "End date YYYY-MM-DD (inclusive, default today)")
 	cmd.Flags().BoolVar(&all, "all", false, "Count every recorded turn")
 	cmd.MarkFlagsMutuallyExclusive("all", "days")
@@ -242,7 +246,7 @@ func newUsageHistoryCmd() *cobra.Command {
 		cmd.MarkFlagsMutuallyExclusive("hours", bound)
 		cmd.MarkFlagsMutuallyExclusive("days", bound)
 	}
-	cmd.Flags().StringVar(&by, "by", "day", "Group by hour, day, month, provider, model, project, workdir or server")
+	cmd.Flags().StringVar(&by, "by", "day", "Group by hour (with --hours), day, month, provider, model, project, workdir or server")
 	cmd.Flags().StringVar(&sortBy, "sort", "tokens", "Sort non-time groups by tokens or cost")
 	cmd.Flags().StringVar(&filter.Provider, "provider", "", "Filter to one provider")
 	cmd.Flags().StringVar(&filter.Model, "model", "", "Filter to one model (or provider/model)")
