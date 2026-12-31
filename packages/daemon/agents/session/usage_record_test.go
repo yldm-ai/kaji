@@ -74,7 +74,7 @@ func (p costKeepingProvider) RunTurn(ctx context.Context, req providers.TurnRequ
 	return res, err
 }
 
-// resumingProvider also resumes its session, but counts the cost of each process from zero, as Claude does.
+// resumingProvider also resumes its session, but counts the cost of each process from zero.
 type resumingProvider struct{ costKeepingProvider }
 
 func (resumingProvider) KeepsSessionCost() bool { return false }
@@ -108,5 +108,39 @@ func TestFirstTurnAfterARestartCostsOnlyWhatItUsed(t *testing.T) {
 				t.Fatalf("%d turns cost %v, want 2 turns for %v", got.Turns, got.CostUSD, tc.want)
 			}
 		})
+	}
+}
+
+// addingProvider knows only what a turn or a compaction costs itself, and adds it to where the session's counter stands.
+type addingProvider struct{ *turnLimitProvider }
+
+func (addingProvider) Capabilities() protocol.AgentCapabilityFlags {
+	return protocol.AgentCapabilityFlags{SupportsCompaction: true}
+}
+
+func (addingProvider) add(cost float64, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	u := protocol.SessionUsage{InputTokens: 100, OutputTokens: 50, TotalCostUSD: req.CostSoFar + cost}
+	sink.OnUsage(u)
+	return providers.TurnResult{LastText: "done", Usage: &u, Persistence: &protocol.SessionPersistenceHandle{Provider: "limit-test", ProviderSessionID: "s1"}}, nil
+}
+
+func (p addingProvider) RunTurn(_ context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	return p.add(1, req, sink)
+}
+
+func (p addingProvider) Compact(_ context.Context, req providers.CompactRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	return p.add(1.5, req.TurnRequest, sink)
+}
+
+func TestACompactionAddsItsCost(t *testing.T) {
+	mgr, st := newRewindTestManager(t, addingProvider{&turnLimitProvider{}})
+	ag := createLimitSession(t, mgr, protocol.CreateSessionRequest{Prompt: "go"})
+	if resp, err := mgr.Compact(protocol.SessionCompactRequest{SessionID: ag.ID}); err != nil || resp.Unsupported {
+		t.Fatalf("compact = %+v, %v", resp, err)
+	}
+	waitTurnFinished(t, mgr, ag.ID)
+	h, err := st.UsageHistory([]time.Time{time.Now().Add(-time.Hour)})
+	if err != nil || len(h.Rows) != 1 || h.Rows[0].CostUSD != 2.5 {
+		t.Fatalf("history = %+v, %v, want a cost of 2.5", h.Rows, err)
 	}
 }

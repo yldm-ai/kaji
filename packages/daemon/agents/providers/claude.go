@@ -210,7 +210,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 				failure, _ = ev["result"].(string)
 			}
 			if cost, ok := ev["total_cost_usd"].(float64); ok {
-				u := protocol.SessionUsage{TotalCostUSD: cost}
+				u := protocol.SessionUsage{TotalCostUSD: claudeSessionCost(req.CostSoFar, cost)}
 				claudeResultUsage(ev, &u)
 				result.Usage = &u
 				sink.OnUsage(u)

@@ -68,9 +68,9 @@ func TestTokensSince(t *testing.T) {
 	}
 }
 
-// Pi, OMP and Muse report what the whole session cost, also in a new process and under a profile; Claude counts from zero in every process.
+// Pi, OMP and Muse report what the whole session cost, also in a new process and under a profile. Claude and Kaji Agent add to where the session's counter stood.
 func TestProvidersThatKeepTheCostOfTheirSession(t *testing.T) {
-	for kind, want := range map[string]bool{"pi": true, "omp": true, "claude": false, protocol.KajiAgentProviderID: true} {
+	for kind, want := range map[string]bool{"pi": true, "omp": true, "claude": true, protocol.KajiAgentProviderID: true} {
 		base := builtinProvider(kind, protocol.ProviderUserConf{}, "")
 		if got := newProfileProvider("mine", kind, base, protocol.ProviderUserConf{}).KeepsSessionCost(); got != want {
 			t.Errorf("%s: keeps its cost = %v, want %v", kind, got, want)

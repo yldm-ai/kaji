@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -287,6 +288,48 @@ func TestClaudeSessionPersistsAcrossTurnsWithBackgroundWorkAndSubagents(t *testi
 	}
 	if strings.HasSuffix(res3.LastText, "pid "+pid1) {
 		t.Fatalf("a changed model must start a new process: %q", res3.LastText)
+	}
+}
+
+// Claude Code counts what each of its processes cost from zero, while the session's counter goes on.
+func TestClaudeCostGoesOnInANewProcess(t *testing.T) {
+	cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: writeClaudeSessionWrapper(t)})
+	t.Cleanup(func() { cl.CloseSession("se-cost") })
+	allow := func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+		return protocol.PermissionAllowOnce, nil
+	}
+	req := TurnRequest{SessionID: "se-cost", Cwd: t.TempDir(), Prompt: "go", AskPermission: allow, Background: &recordingReporter{}}
+	// The test's Claude tells 0.01 after every turn, so the counter of its process stands still.
+	for _, step := range []struct {
+		what  string
+		do    func()
+		soFar float64
+		want  float64
+	}{
+		{"first turn", func() {}, 0, 0.01},
+		{"same process", func() {}, 0.01, 0.01},
+		{"another model", func() { req.Model = "claude-haiku-4-5" }, 0.01, 0.02},
+		{"released process", func() { cl.CloseSession("se-cost") }, 0.02, 0.03},
+	} {
+		step.do()
+		req.CostSoFar = step.soFar
+		res, err := cl.RunTurn(context.Background(), req, newRecordingSink())
+		if err != nil || res.Usage == nil {
+			t.Fatalf("%s: %+v, %v", step.what, res, err)
+		}
+		if got := res.Usage.TotalCostUSD; math.Abs(got-step.want) > 1e-9 {
+			t.Errorf("%s: the session cost %v so far, want %v", step.what, got, step.want)
+		}
+		req.Resume = res.Persistence
+	}
+}
+
+func TestClaudeOneShotCostGoesOn(t *testing.T) {
+	cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: scriptedAgent(t, `echo '{"type":"result","subtype":"success","result":"ok","total_cost_usd":0.5}'
+`)})
+	res, err := cl.RunTurn(t.Context(), TurnRequest{SessionID: "se-once", Cwd: t.TempDir(), Prompt: "go", CostSoFar: 2}, newRecordingSink())
+	if err != nil || res.Usage == nil || res.Usage.TotalCostUSD != 2.5 {
+		t.Fatalf("%+v, %v, want a cost of 2.5 so far", res.Usage, err)
 	}
 }
 
