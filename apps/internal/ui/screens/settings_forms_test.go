@@ -5,6 +5,7 @@ package screens
 import (
 	"encoding/json"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -403,20 +404,35 @@ func TestProjectDraftOutlivesARefresh(t *testing.T) {
 
 // TestSavedProjectFollowsTheHostAgain saves texts with blanks around them, which another client changes afterwards.
 func TestSavedProjectFollowsTheHostAgain(t *testing.T) {
-	r := fakehost.Start(t, nil, func(cx *core.Scope, s *state.AppState) core.Node { return ProjectsScreen(cx, s, true) })
+	var kept atomic.Pointer[protocol.Project]
+	kept.Store(&protocol.Project{ID: "kaji", Name: "kaji", Path: "/kaji"})
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		// The app reads the projects again after it saved one.
+		h.Answer(protocol.MsgDirectoryChangesReq, func(json.RawMessage) (any, string) {
+			return protocol.DirectoryChangesResponse{Mode: protocol.DirectoryModeSnapshot, Projects: []protocol.Project{*kept.Load()}}, ""
+		})
+		h.Answer(protocol.MsgProjectUpdateReq, func(raw json.RawMessage) (any, string) {
+			var p protocol.Project
+			if err := json.Unmarshal(raw, &p); err != nil {
+				return nil, err.Error()
+			}
+			kept.Store(&p)
+			return p, ""
+		})
+	}, func(cx *core.Scope, s *state.AppState) core.Node { return ProjectsScreen(cx, s, true) })
 	const setup, shared = "id:projects-setup", "id:projects-shared-paths"
 	r.WaitFor(setup, 5*time.Second)
 	r.Type(setup, "make ")
 	r.Type(shared, "vendor,")
 	r.Press("role:button Save >> nth=0")
-	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgProjectUpdateReq)) == 1 })
-	var saved protocol.Project
-	if err := json.Unmarshal(r.Host.Got(protocol.MsgProjectUpdateReq)[0], &saved); err != nil {
-		t.Fatal(err)
-	}
-	r.State.Projects.Set([]protocol.Project{saved})
+	r.WaitUntil(5*time.Second, func() bool {
+		list := r.State.Projects.GetUntracked()
+		return len(list) == 1 && list[0].WorktreeSetup == "make"
+	})
 	r.Settle()
+	saved := *kept.Load()
 	saved.WorktreeSetup, saved.SharedPaths = "make deps", []string{"vendor", "node_modules"}
+	kept.Store(&saved)
 	r.State.Projects.Set([]protocol.Project{saved})
 	r.Settle()
 	if got := r.Find(setup).Text; got != "make deps" {
