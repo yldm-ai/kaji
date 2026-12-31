@@ -92,7 +92,10 @@ func TestSessionInputMapsScreenshotPixelsToTheDisplay(t *testing.T) {
 	if err := r.s.SessionInput(a, 0, protocol.RemoteDesktopInput{Kind: protocol.RemoteInputKey, Key: "c", Modifiers: []string{protocol.RemoteModMeta}}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"move 800,500 ", "click left 2", "move 1599,999 ", "key c"}
+	if err := r.s.SessionInput(a, 0, protocol.RemoteDesktopInput{Kind: protocol.RemoteInputClick, X: 640, Y: 400, Clicks: 1000}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"move 800,500 ", "click left 2", "move 1599,999 ", "key c", "move 800,500 ", "click left 3"}
 	if got := r.fake.callsSnapshot(); !slices.Equal(got, want) {
 		t.Fatalf("calls %q, want %q", got, want)
 	}

@@ -5,6 +5,7 @@ package remotedesktop
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/draw"
@@ -42,6 +43,7 @@ var cg struct {
 	preflight   func() bool
 	request     func() bool
 	createMouse func(source uintptr, typ uint32, p cgPoint, button uint32) uintptr
+	setInteger  func(event uintptr, field uint32, value int64)
 	post        func(tap uint32, event uintptr)
 	release     func(cf uintptr)
 }
@@ -59,6 +61,7 @@ func loadCG() bool {
 		purego.RegisterLibFunc(&cg.preflight, lib, "CGPreflightScreenCaptureAccess")
 		purego.RegisterLibFunc(&cg.request, lib, "CGRequestScreenCaptureAccess")
 		purego.RegisterLibFunc(&cg.createMouse, lib, "CGEventCreateMouseEvent")
+		purego.RegisterLibFunc(&cg.setInteger, lib, "CGEventSetIntegerValueField")
 		purego.RegisterLibFunc(&cg.post, lib, "CGEventPost")
 		purego.RegisterLibFunc(&cg.release, cf, "CFRelease")
 		cg.ok = true
@@ -163,12 +166,19 @@ func (b *macBackend) RequestGrant(grant string) error {
 	return nil
 }
 
-// CoreGraphics event types and buttons for a drag, which robotgo's Move does not post: it moves with no button, and apps then see no drag.
+// CoreGraphics event types and buttons for a drag, which robotgo's Move does not post: it moves with no button, and apps then see no drag. Those of a press are for a click that goes on with a gesture.
 const (
+	cgEventLeftMouseDown     = 1
+	cgEventLeftMouseUp       = 2
+	cgEventRightMouseDown    = 3
+	cgEventRightMouseUp      = 4
+	cgEventOtherMouseDown    = 25
+	cgEventOtherMouseUp      = 26
 	cgEventLeftMouseDragged  = 6
 	cgEventRightMouseDragged = 7
 	cgEventOtherMouseDragged = 27
 	cgHIDEventTap            = 0
+	cgMouseEventClickState   = 1
 )
 
 func (*macBackend) MoveTo(x, y int, held string) error {
@@ -198,8 +208,58 @@ func (*macBackend) Button(button string, down bool) error {
 	return darwin.MouseUp(robotgoButton(button))
 }
 
-func (*macBackend) Click(button string, clicks int) error {
-	return darwin.Click(robotgoButton(button), clicks > 1)
+func (*macBackend) Click(button string, first, last int) error {
+	if first == 1 {
+		return multiClick(robotgoButton(button), last)
+	}
+	for n := first; n <= last; n++ {
+		if n > first {
+			time.Sleep(clickPause)
+		}
+		if err := countedClick(button, n); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// multiClick posts the clicks from the first on, and countedClick only the n-th. Tests replace them, so that they do not click on this computer.
+var (
+	multiClick   = darwin.MultiClick
+	countedClick = postCountedClick
+)
+
+// postCountedClick makes the n-th click of a gesture, whose events carry n: macOS does not count clicks by their time. robotgo's MultiClick always begins with the first.
+func postCountedClick(button string, n int) error {
+	down, up, number := uint32(cgEventLeftMouseDown), uint32(cgEventLeftMouseUp), uint32(0)
+	switch button {
+	case protocol.RemoteButtonRight:
+		down, up, number = cgEventRightMouseDown, cgEventRightMouseUp, 1
+	case protocol.RemoteButtonMiddle:
+		down, up, number = cgEventOtherMouseDown, cgEventOtherMouseUp, 2
+	}
+	x, y := darwin.Location()
+	for _, typ := range []uint32{down, up} {
+		ev := newClickEvent(typ, cgPoint{X: float64(x), Y: float64(y)}, number, n)
+		if ev == 0 {
+			return errors.New("macOS made no mouse event")
+		}
+		cg.post(cgHIDEventTap, ev)
+		cg.release(ev)
+	}
+	return nil
+}
+
+// newClickEvent makes an event of the n-th click, 0 when macOS refuses. The caller releases it.
+func newClickEvent(typ uint32, at cgPoint, button uint32, n int) uintptr {
+	if !loadCG() {
+		return 0
+	}
+	ev := cg.createMouse(0, typ, at, button)
+	if ev != 0 {
+		cg.setInteger(ev, cgMouseEventClickState, int64(n))
+	}
+	return ev
 }
 
 func (*macBackend) Scroll(dx, dy int) error {

@@ -214,7 +214,7 @@ type RemoteDesktopInput struct {
 	// X and Y place the pointer on the display, from 0 to 1 across its width and height, for move, down, up, click and scroll.
 	X float64 `json:"x,omitempty"`
 	Y float64 `json:"y,omitempty"`
-	// Button is left, right or middle; Clicks is 2 for a double click.
+	// Button is left, right or middle; Clicks is 2 for a double click and 3 for a triple click, the most that one input makes. A viewer that sends every press of its user counts up, and a click of 2 soon after one of 1 at the same place makes only the second.
 	Button string `json:"button,omitempty"`
 	Clicks int    `json:"clicks,omitempty"`
 	// DX and DY scroll by wheel lines, positive to the right and down.

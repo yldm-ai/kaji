@@ -29,6 +29,9 @@ const (
 	inputGrantTTL = 2 * time.Second
 )
 
+// maxClicks is a triple click, the most that programs tell apart.
+const maxClicks = 3
+
 // Errors a client sees when it cannot start a stream.
 var (
 	ErrDisabled      = errors.New("remote desktop is turned off on this computer; turn it on in Kaji's settings there")
@@ -388,10 +391,11 @@ func (s *Service) Input(clientID string, in protocol.RemoteDesktopInput) error {
 func (s *Service) inputLoop(ctx context.Context, st *stream) {
 	var next *protocol.RemoteDesktopInput
 	var held []protocol.RemoteDesktopInput
+	var clicked viewerClicks
 	defer func() {
 		// The client is gone with buttons or keys down, and nobody else would let go of them.
 		for _, in := range held {
-			_ = s.apply(st.view(), in)
+			_ = s.apply(st.view(), in, 1)
 		}
 	}()
 	for {
@@ -411,7 +415,10 @@ func (s *Service) inputLoop(ctx context.Context, st *stream) {
 		if !s.opts.Enabled() {
 			continue
 		}
-		if err := s.apply(st.view(), in); err != nil {
+		view := st.view()
+		in, firstClick := clicked.next(view, in, time.Now())
+		if err := s.apply(view, in, firstClick); err != nil {
+			clicked = viewerClicks{}
 			st.errMu.Lock()
 			st.inputErr = err.Error()
 			st.errMu.Unlock()
@@ -471,10 +478,13 @@ func pointOn(d protocol.RemoteDisplay, in protocol.RemoteDesktopInput) (int, int
 	return d.X + int(clamp01(in.X)*float64(d.Width-1)+0.5), d.Y + int(clamp01(in.Y)*float64(d.Height-1)+0.5)
 }
 
-// apply posts one input on display d.
-func (s *Service) apply(d protocol.RemoteDisplay, in protocol.RemoteDesktopInput) error {
+// apply posts one input on display d. firstClick is the first of in's clicks to make, more than 1 when those before it were made already.
+func (s *Service) apply(d protocol.RemoteDisplay, in protocol.RemoteDesktopInput, firstClick int) error {
 	if d.IsDevice() {
 		if screen := s.device(d); screen != nil {
+			if firstClick > 1 {
+				in.Clicks -= firstClick - 1
+			}
 			return screen.Input(in)
 		}
 		return errDeviceGone
@@ -505,7 +515,8 @@ func (s *Service) apply(d protocol.RemoteDisplay, in protocol.RemoteDesktopInput
 		if err := b.MoveTo(x, y, ""); err != nil {
 			return err
 		}
-		return b.Click(buttonOf(in.Button), max(in.Clicks, 1))
+		// A person who goes on clicking makes one click at a time, but one request makes no more than a triple click.
+		return b.Click(buttonOf(in.Button), firstClick, min(max(in.Clicks, 1), firstClick+maxClicks-1))
 	case protocol.RemoteInputScroll:
 		if err := b.MoveTo(x, y, s.held); err != nil {
 			return err

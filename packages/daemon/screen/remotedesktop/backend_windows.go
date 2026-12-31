@@ -48,8 +48,8 @@ func (winBackend) Button(button string, down bool) error {
 	return win.MouseUp(robotgoButton(button))
 }
 
-func (winBackend) Click(button string, clicks int) error {
-	return win.Click(robotgoButton(button), clicks > 1)
+func (winBackend) Click(button string, first, last int) error {
+	return clickTimes(last-first+1, func(double bool) error { return win.Click(robotgoButton(button), double) })
 }
 
 func (winBackend) Scroll(dx, dy int) error { return win.Scroll(-dx, -dy) }

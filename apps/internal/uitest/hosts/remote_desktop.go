@@ -139,7 +139,9 @@ func (f *fakeHostScreen) MoveTo(x, y int, held string) error {
 
 func (f *fakeHostScreen) Button(b string, down bool) error { return f.record("button %s %v", b, down) }
 
-func (f *fakeHostScreen) Click(b string, n int) error { return f.record("click %s %d", b, n) }
+func (f *fakeHostScreen) Click(b string, _, last int) error {
+	return f.record("click %s %d", b, last)
+}
 
 func (f *fakeHostScreen) Scroll(dx, dy int) error { return f.record("scroll %d,%d", dx, dy) }
 

@@ -25,7 +25,7 @@ func (b *benchStaticBackend) Permissions() (string, string) {
 func (b *benchStaticBackend) RequestGrant(string) error              { return nil }
 func (b *benchStaticBackend) MoveTo(int, int, string) error          { return nil }
 func (b *benchStaticBackend) Button(string, bool) error              { return nil }
-func (b *benchStaticBackend) Click(string, int) error                { return nil }
+func (b *benchStaticBackend) Click(string, int, int) error           { return nil }
 func (b *benchStaticBackend) Scroll(int, int) error                  { return nil }
 func (b *benchStaticBackend) Key(string, []string, bool, bool) error { return nil }
 func (b *benchStaticBackend) Type(string) error                      { return nil }
