@@ -77,7 +77,7 @@ func (v cameraView) project(p vec) (float32, float32, bool) {
 }
 
 func buildCityScene(night bool, campus *CampusLink) (*district, error) {
-	defer loadLean()()
+	defer LoadLean()()
 	scene, err := build(night)
 	if err == nil && campus != nil {
 		err = campus.Connect(scene.Built)
@@ -151,7 +151,7 @@ func render(cx *core.Scope, view *core.Signal[cameraView], clock *float32, night
 					return
 				}
 				releaseLean()
-				settled = sync.OnceFunc(loadLean())
+				settled = sync.OnceFunc(LoadLean())
 				renderer, err := scenemodel.NewRenderer(cx, dev, built.Built, scenemodel.RendererOptions{ShadowResolution: 2048, SampleCount: n})
 				if err != nil {
 					fail(err)

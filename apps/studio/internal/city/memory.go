@@ -10,9 +10,8 @@ var loads struct {
 	running, percent int
 }
 
-// loadLean makes Go collect the garbage of a loading scene early, until the returned function is called.
-// Go otherwise lets memory double before collecting, and a 3D scene allocates tens to hundreds of megabytes while loading.
-func loadLean() func() {
+// LoadLean makes Go collect the garbage of a loading scene early, until the returned function is called. Go otherwise lets the memory double before it collects, and a scene holds hundreds of megabytes while it is loaded. The campus uses it too, whose load can overlap that of the city: two counts would each restore what the other one had set.
+func LoadLean() func() {
 	loads.Lock()
 	defer loads.Unlock()
 	if loads.running++; loads.running == 1 {

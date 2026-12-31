@@ -641,7 +641,7 @@ func startFinishSurfaces(scene *scenemodel.Built, company string, extraDisplays 
 		}
 		displayResults := make([]*scenemodel.Texture, len(missingDisplays))
 		// Cap display synthesis concurrency and give each worker a local reusable scratch canvas
-		// so GOGC=30 loadLean cycles do not churn sync.Pool buffers and zero memory is retained after load.
+		// so GOGC=30 city.LoadLean cycles do not churn sync.Pool buffers and zero memory is retained after load.
 		workers := min(totalTasks, runtime.GOMAXPROCS(0), 6)
 		if workers <= 1 {
 			var sc displayScratch

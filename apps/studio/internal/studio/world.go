@@ -418,7 +418,7 @@ func cloneSceneDoc(src *sceneformat.SceneDoc) *sceneformat.SceneDoc {
 }
 
 func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeLayout, company string) (*scenemodel.Built, error) {
-	defer loadLean()()
+	defer city.LoadLean()()
 	company = companyLook(company)
 	upper := plan.level > 0
 	embedded := files == assets
@@ -512,7 +512,7 @@ func (w *world) setupWithManifest(cx *core.Scope, dev *gpu.Device, built *scenem
 	if w.settled != nil {
 		w.settled()
 	}
-	w.settled = sync.OnceFunc(loadLean())
+	w.settled = sync.OnceFunc(city.LoadLean())
 	defer func() {
 		if err != nil {
 			w.settled()
