@@ -671,3 +671,26 @@ func TestTypedClientIDIsKeptOnceItWorked(t *testing.T) {
 		}
 	}
 }
+
+// A browser can come back without a code or an error. Clients other than the one that signs in learn only from the status that the sign-in is over.
+func TestASignInWithoutACodeIsTold(t *testing.T) {
+	changed := make(chan protocol.ProviderAuthStatus, 16)
+	svc := New(Options{Store: newMemStore(), OnChanged: func(st protocol.ProviderAuthStatus) { changed <- st }})
+	start, err := svc.Start(t.Context(), protocol.ProviderAuthStartRequest{Provider: protocol.ProviderAuthCloudflare, ClientID: "client"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Complete(t.Context(), protocol.ProviderAuthCompleteRequest{State: start.State}); err == nil {
+		t.Fatal("signed in without a code")
+	}
+	for {
+		select {
+		case st := <-changed:
+			if !st.Pending && st.Error != "" {
+				return
+			}
+		default:
+			t.Fatal("nobody was told that the sign-in failed")
+		}
+	}
+}

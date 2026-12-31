@@ -628,6 +628,9 @@ func (s *Service) Complete(ctx context.Context, req protocol.ProviderAuthComplet
 	if code == "" {
 		msg := "The browser returned without an authorization code."
 		s.setError(flow.Provider, msg)
+		if st, err := s.Status(flow.Provider); err == nil {
+			s.notifyChanged(st)
+		}
 		return protocol.ProviderAuthStatus{}, errors.New(msg)
 	}
 
