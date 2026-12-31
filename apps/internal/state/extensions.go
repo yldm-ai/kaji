@@ -220,9 +220,12 @@ func (s *AppState) ApplyProfile(p protocol.SessionProfile) {
 		s.draftChosen = true
 		s.SelectedProfileID.Set(p.ID)
 		if p.Provider != "" && p.Provider != s.ComposerProvider.GetUntracked() {
-			// The model and options chosen so far belong to the previous provider.
+			// The model and options chosen so far belong to the previous provider, and so does its default mode.
 			s.ComposerModel.Set("")
 			s.ComposerOptions.Set(nil)
+			if next := s.ProviderByID(p.Provider); s.modeUnchosen() || next != nil && !hasModeID(*next, s.ComposerMode.GetUntracked()) {
+				s.ComposerMode.Set(s.defaultModeOf(p.Provider))
+			}
 		}
 	}
 	if p.Provider != "" {
@@ -230,6 +233,11 @@ func (s *AppState) ApplyProfile(p protocol.SessionProfile) {
 	}
 	if p.Model != "" {
 		s.ComposerModel.Set(p.Model)
+	}
+	if ag == nil {
+		if model := s.ComposerModelEntry(); model != nil && !hasThinking(model, s.ComposerThinking.GetUntracked()) {
+			s.ComposerThinking.Set(defaultThinking(model))
+		}
 	}
 	if p.Mode != "" {
 		s.ComposerMode.Set(p.Mode)
