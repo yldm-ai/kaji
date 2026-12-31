@@ -127,6 +127,31 @@ func TestSyncRemovesRetiredFilesButKeepsUserEdits(t *testing.T) {
 	}
 }
 
+func TestSyncTurnsAFileIntoAFolderAndBack(t *testing.T) {
+	bundle := testBundle()
+	bundle["gamma/scripts/run"] = &fstest.MapFile{Data: []byte("run")}
+	m, roots := newTestManager(t, bundle)
+	if _, err := m.Reconcile(); err != nil {
+		t.Fatal(err)
+	}
+	delete(bundle, "gamma/scripts/run")
+	bundle["gamma/scripts/run/fast/main.sh"] = &fstest.MapFile{Data: []byte("fast")}
+	if snap, err := m.Reconcile(); err != nil || snap.State != protocol.SkillsStateUpToDate {
+		t.Fatalf("a file that becomes a folder: %+v, %v", snap, err)
+	}
+	if got := readFile(t, filepath.Join(roots[0], "gamma", "scripts", "run", "fast", "main.sh")); got != "fast" {
+		t.Fatalf("the new file says %q", got)
+	}
+	delete(bundle, "gamma/scripts/run/fast/main.sh")
+	bundle["gamma/scripts/run"] = &fstest.MapFile{Data: []byte("again")}
+	if snap, err := m.Reconcile(); err != nil || snap.State != protocol.SkillsStateUpToDate {
+		t.Fatalf("a folder that becomes a file: %+v, %v", snap, err)
+	}
+	if got := readFile(t, filepath.Join(roots[0], "gamma", "scripts", "run")); got != "again" {
+		t.Fatalf("the file says %q", got)
+	}
+}
+
 func TestSaveRequiresConfirmationBeforeDeleting(t *testing.T) {
 	m, roots := newTestManager(t, testBundle())
 	if _, err := m.Reconcile(); err != nil {
