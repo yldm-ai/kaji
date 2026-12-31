@@ -2,8 +2,10 @@ package state
 
 // paneShortcuts switch the open workspace's pane, find in it, and open or close the split beside it.
 var paneShortcuts = []ShortcutAction{
-	// The repository view finds in its history with the same key.
-	{ID: "pane.find", Default: "mod+f", Group: ShortcutGroupGeneral, Live: func(app *AppState) bool { return inWorkspace(app) && app.ActivePane.Get() != PaneRepository }, Run: func(app *AppState) bool {
+	// The key is bound to the window only while a pane with something to search shows, or it would be taken from the chats, which find with it too, and from the repository view, which finds in its history.
+	{ID: "pane.find", Default: "mod+f", Group: ShortcutGroupGeneral, Live: func(app *AppState) bool {
+		return inWorkspace(app) && app.ActivePane.Get() != PaneRepository && (app.paneShown(PaneEditor) || app.paneShown(PaneBrowser))
+	}, Run: func(app *AppState) bool {
 		if app.paneShown(PaneBrowser) && !app.paneShown(PaneEditor) && app.Browser.Find() {
 			return true
 		}

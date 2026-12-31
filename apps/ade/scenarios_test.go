@@ -54,6 +54,7 @@ func TestKajiKanbanDispatchVisualAcceptance(t *testing.T) { sessions.KanbanDispa
 func TestKajiLeadSessionToolGroupsVisual(t *testing.T)    { sessions.LeadSessionToolGroupsVisual(t) }
 func TestKajiAIMetadataVisual(t *testing.T)               { sessions.AIMetadataVisual(t) }
 func TestKajiMultiSessionSplit(t *testing.T)              { sessions.MultiSessionSplit(t) }
+func TestKajiFindKeySearchesTheChat(t *testing.T)         { sessions.FindKeySearchesTheChat(t) }
 func TestKajiMutableHooks(t *testing.T)                   { sessions.MutableHooks(t) }
 func TestKajiOrcaBotsEndToEndUI(t *testing.T)             { sessions.OrcaBotsEndToEndUI(t) }
 func TestKajiOrcaBotsChineseDarkVisual(t *testing.T)      { sessions.OrcaBotsChineseDarkVisual(t) }

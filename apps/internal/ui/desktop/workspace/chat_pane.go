@@ -45,7 +45,9 @@ func chatPane(cx *core.Scope, app *state.AppState, conversation *workspace.Sessi
 		body = transcript(cx)
 	}
 
+	pane := &core.Ref{}
 	return core.View{
+		Ref:    pane,
 		TestID: "pane-chat",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		OnFileDragEnter: func() {
@@ -61,6 +63,7 @@ func chatPane(cx *core.Scope, app *state.AppState, conversation *workspace.Sessi
 			}
 		},
 		Children: []core.Node{
+			findKey(app, pane, conversation.Conv),
 			// File Drop Overlay (shown while dragging files over the Chat pane)
 			core.Show{
 				When: dropActive.Get,
@@ -204,6 +207,13 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 			Gap:        6,
 		},
 		Children: []core.Node{
+			// The composer stays under every pane, and finds in the chat only while that shows.
+			core.Show{
+				When: func() bool {
+					return app.ActivePane.Get() == state.PaneChat || app.SplitPane.Get() == state.PaneChat
+				},
+				Then: func(*core.Scope) core.Node { return findKey(app, dock, conv) },
+			},
 			core.Show{When: slotShown, Then: func(cx *core.Scope) core.Node { return AttentionSlot(cx, app) }},
 			composerTray(cx, app, dock, timeline.Get),
 			composerDropTarget(cx, app, core.View{
@@ -650,6 +660,11 @@ func archivedConversations(cx *core.Scope, app *state.AppState) core.Node {
 			}),
 		}}
 	}}
+}
+
+// findKey opens the find bar of conv with the app's find key while the keyboard is in the view of ref. The other chat of a split and the pane beside the chat take the same key wherever the keyboard is, so without it the last of them would get the key.
+func findKey(app *state.AppState, ref *core.Ref, conv *chat.ConversationState) core.Node {
+	return shortcuts.BindWithin(app, "pane.find", ref, conv.OpenSearch)
 }
 
 // ConversationColumn presents the shared transcript and composer without the workbench's pane controls.
