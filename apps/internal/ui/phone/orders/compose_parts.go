@@ -101,11 +101,12 @@ func workMic(cx *core.Scope, w *WorkCompose) core.Node {
 			return
 		}
 		to := w.To.GetUntracked()
-		before := strings.TrimRight(core.Untracked(cx, func() string { return w.Read(to) }), " ")
-		if before != "" {
-			before += " "
-		}
-		s, err := cx.StartSpeech(core.SpeechOptions{Interim: true, OnResult: func(text string, _ bool) { w.Write(to, before+text) }, OnEnd: func(text string, err error) {
+		read := func() string { return core.Untracked(cx, func() string { return w.Read(to) }) }
+		said := state.NewDictation(read())
+		s, err := cx.StartSpeech(core.SpeechOptions{Interim: true, OnResult: func(text string, _ bool) {
+			next, _ := said.Write(read(), text)
+			w.Write(to, next)
+		}, OnEnd: func(text string, err error) {
 			listening.Set(false)
 			if err != nil {
 				w.App.NotifySpeechError(err, text)
