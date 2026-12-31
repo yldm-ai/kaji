@@ -76,7 +76,7 @@ func (b *Browser) open(t *tab, load bool) error {
 			return nil, false
 		}
 		return s.cookies, true
-	})
+	}, func() bool { return b.PublicOnly != nil && b.PublicOnly(t.session) })
 	if err != nil {
 		return err
 	}
@@ -153,9 +153,9 @@ func (b *Browser) prepare(ctx context.Context, r *run) error {
 			})
 		case *fetch.EventAuthRequired:
 			answer := &fetch.AuthChallengeResponse{Response: fetch.AuthChallengeResponseResponseDefault}
-			if ev.AuthChallenge.Source == fetch.AuthChallengeSourceProxy && r.proxy != nil && r.proxy.User != nil {
-				password, _ := r.proxy.User.Password()
-				answer = &fetch.AuthChallengeResponse{Response: fetch.AuthChallengeResponseResponseProvideCredentials, Username: r.proxy.User.Username(), Password: password}
+			if ev.AuthChallenge.Source == fetch.AuthChallengeSourceProxy && r.signIn != nil {
+				password, _ := r.signIn.Password()
+				answer = &fetch.AuthChallengeResponse{Response: fetch.AuthChallengeResponseResponseProvideCredentials, Username: r.signIn.Username(), Password: password}
 			}
 			call(func(ctx context.Context) {
 				_, _ = chromedp.Call(ctx, fetch.ContinueWithAuth, fetch.ContinueWithAuthParams{RequestID: ev.RequestID, AuthChallengeResponse: answer})
@@ -169,7 +169,7 @@ func (b *Browser) prepare(ctx context.Context, r *run) error {
 		return err
 	}
 	// Chrome takes no password for a proxy on its command line, so its question for one is answered.
-	if r.proxy != nil && r.proxy.User != nil {
+	if r.signIn != nil {
 		handle := true
 		if _, err := chromedp.Call(ctx, fetch.Enable, fetch.EnableParams{HandleAuthRequests: &handle}); err != nil {
 			return err
@@ -203,11 +203,12 @@ func (b *Browser) load(t *tab, address string, action chromedp.Action[chromedp.V
 	before := gave()
 	b.mu.Lock()
 	t.failed = ""
-	parent := t.ctx
+	parent, r := t.ctx, b.run
 	b.mu.Unlock()
-	if parent == nil {
+	if parent == nil || r == nil {
 		return errTabClosed
 	}
+	start := time.Now()
 	ctx, cancel := context.WithTimeout(parent, loadTimeout)
 	defer cancel()
 	err := chromedp.Do(ctx, action)
@@ -228,6 +229,12 @@ func (b *Browser) load(t *tab, address string, action chromedp.Action[chromedp.V
 				return nil
 			}
 			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	// Chrome knows only that its proxy gave nothing.
+	if g := r.guardOf(t.session); g != nil && slices.Contains([]string{"net::ERR_TUNNEL_CONNECTION_FAILED", "net::ERR_EMPTY_RESPONSE", "net::ERR_CONNECTION_RESET", "net::ERR_CONNECTION_CLOSED"}, why) {
+		if err := g.failedSince(start); err != nil {
+			why = reason(err)
 		}
 	}
 	b.mu.Lock()

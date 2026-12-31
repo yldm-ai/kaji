@@ -9,6 +9,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/daemon/agents/browsertools"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/hostbrowser"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/bots"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -31,6 +32,11 @@ type ownBrowser struct {
 func ownBrowserDir(home string) string { return filepath.Join(home, "browser") }
 
 func (d *Daemon) startOwnBrowser() {
+	// A person in a group chat, or a page that steers its session, does not get the trust that this computer and its network have.
+	d.ownBrowser.PublicOnly = func(session string) bool {
+		snap, ok := d.sessions.Get(session)
+		return !ok || bots.GroupChat(snap) != ""
+	}
 	go func() {
 		// Also while the setting is off: it may have been on when the last daemon was killed.
 		if err := d.ownBrowser.Tidy(); err != nil {

@@ -50,6 +50,12 @@ func TestOwnBrowserServesEachSessionApart(t *testing.T) {
 		fmt.Fprintf(w, "<title>me</title><main><p>You are %s</p></main>", who)
 	}))
 	defer site.Close()
+	// The site plays the internet: Chrome reaches it by a name that only the user's proxy knows.
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"} {
+		t.Setenv(name, site.URL)
+		t.Setenv(strings.ToLower(name), site.URL)
+	}
+	const address = "http://site.test"
 	d := startTestDaemon(t, t.TempDir())
 	cfg := d.cfgMgr.Config()
 	cfg.BrowserTools, cfg.BrowserOnHost = true, true
@@ -71,7 +77,7 @@ func TestOwnBrowserServesEachSessionApart(t *testing.T) {
 		return d.browserTools.Execute(context.Background(), browsertools.ExecuteInput{SessionID: session, WorkspaceID: "ws", Command: c})
 	}
 	page := func(session, path string) (tab, text string) {
-		opened := run(session, protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdNewTab, URL: site.URL + path})
+		opened := run(session, protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdNewTab, URL: address + path})
 		if !opened.OK {
 			t.Fatalf("open: %+v", *opened.Error)
 		}
@@ -115,6 +121,17 @@ func TestOwnBrowserServesEachSessionApart(t *testing.T) {
 	// Nobody could take the tab over here.
 	if resp := run(owner, protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdHandOver, BrowserID: signed, Text: "Sign in"}); resp.OK || resp.Error.Code != protocol.BrowserErrUnsupported || !strings.Contains(resp.Error.Message, "browser of the host") {
 		t.Errorf("hand over: %+v", resp)
+	}
+
+	// The daemon trusts connections from its own computer, so nobody gets to it, and a chat to nothing else there either.
+	for name, id := range map[string]string{"the owner": owner, "a person kept to the chat": others["a person kept to the chat"]} {
+		opened := run(id, protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdNewTab, URL: site.URL})
+		if !opened.OK {
+			t.Fatalf("%s: %+v", name, *opened.Error)
+		}
+		if read := run(id, protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdRead, BrowserID: opened.Result.BrowserID}); read.OK || read.Error.Code != protocol.BrowserErrLoadFailed {
+			t.Errorf("%s reaches what the daemon's process serves: %+v", name, read)
+		}
 	}
 
 	if !d.ownBrowser.Running() {

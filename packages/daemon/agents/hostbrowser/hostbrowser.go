@@ -26,7 +26,7 @@ const (
 	defaultIdle = 15 * time.Minute
 	// maxPages is how many tabs have a live page; the others keep their address and load it again when they are used.
 	maxPages = 8
-	// maxTabs is how many tabs are kept at all; the one unused for longest goes first.
+	// maxTabs is how many tabs a session keeps; its one unused for longest goes first. A tab that rests costs next to nothing.
 	maxTabs = 50
 )
 
@@ -41,6 +41,10 @@ type Browser struct {
 	dir  string
 	find func() (string, error)
 	idle time.Duration
+	// PublicOnly says which sessions reach nothing but the internet: neither this computer nor its local network. It is asked for each connection. Nil is none.
+	PublicOnly func(session string) bool
+	// ownPort reports whether the daemon listens on a port of this computer. No session reaches it there, since the daemon trusts connections from its own computer.
+	ownPort func(port uint16) bool
 
 	// starting is held while the browser starts or stops.
 	starting sync.Mutex
@@ -68,7 +72,7 @@ type session struct {
 
 // New returns the browser that keeps what it writes in dir, a folder of its own.
 func New(dir string) *Browser {
-	return &Browser{dir: dir, sessions: map[string]*session{}, find: Find, idle: defaultIdle}
+	return &Browser{dir: dir, sessions: map[string]*session{}, find: Find, idle: defaultIdle, ownPort: listensOn}
 }
 
 // Installed is the browser that would run, or why there is none.
@@ -293,7 +297,7 @@ func (b *Browser) running() (*run, error) {
 		b.noteTarget(ev)
 		b.noteDownload(ev)
 	}
-	if r, err = start(path, dir, note); err != nil {
+	if r, err = start(path, dir, b.ownPort, note); err != nil {
 		_ = removeAll(b.dir)
 		return nil, err
 	}
@@ -303,14 +307,25 @@ func (b *Browser) running() (*run, error) {
 	return r, nil
 }
 
-// addTab adds a tab and lets go of the one that was unused for longest when there are too many. A session pushes out only tabs of its own.
+// tabsOf counts the tabs of a session. b.mu is held.
+func (b *Browser) tabsOf(session string) int {
+	n := 0
+	for _, t := range b.tabs {
+		if t.session == session {
+			n++
+		}
+	}
+	return n
+}
+
+// addTab adds a tab and lets go of the one that was unused for longest when the session has too many. Tabs that other sessions left open neither count nor go.
 func (b *Browser) addTab(workspace, session string) (*tab, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if len(b.tabs) >= maxTabs {
+	if b.tabsOf(session) >= maxTabs {
 		old := b.leastUsed(func(t *tab) bool { return t.session == session })
 		if old == nil {
-			return nil, fmt.Errorf("the browser of this host has %d tabs that are all in use; close some with browser_close_tab", len(b.tabs))
+			return nil, fmt.Errorf("this session has %d tabs that are all in use; close some with browser_close_tab", maxTabs)
 		}
 		b.dropLocked(old)
 		old.mu.Unlock()
@@ -411,11 +426,18 @@ func (b *Browser) noteTarget(ev any) {
 		return
 	}
 	if i := slices.IndexFunc(b.tabs, func(t *tab) bool { return t.target == info.OpenerID }); i >= 0 {
-		if len(b.tabs) >= maxTabs {
+		from := b.tabs[i]
+		// A page that nobody has used yet does not rest, so all sessions together count for those.
+		live := 0
+		for _, t := range b.tabs {
+			if t.target != "" {
+				live++
+			}
+		}
+		if live >= maxTabs || b.tabsOf(from.session) >= maxTabs {
 			b.closeTargetLocked(info.TargetID)
 			return
 		}
-		from := b.tabs[i]
 		b.tabs = append(b.tabs, &tab{id: uuid.NewString(), workspace: from.workspace, session: from.session, opener: from, url: cmp.Or(info.URL, blank), title: info.Title, target: info.TargetID, used: time.Now()})
 	}
 }
