@@ -9,7 +9,9 @@ import (
 
 	"github.com/nsgo-dev/nsgo-deployer"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/system/localdaemon"
 	"github.com/yldm-ai/kaji/packages/daemon/workspace/deploy/deploytest"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -85,5 +87,21 @@ func TestDeployPaneAvailability(t *testing.T) {
 	}
 	if !ToolPane(PaneDeploy) {
 		t.Error("the Deploy tab cannot be closed or restored")
+	}
+}
+
+// TestDeployPaneThatIsOpenFromTheStart reads the project file while the app is still being built, as a pane does that was open when the app was closed.
+func TestDeployPaneThatIsOpenFromTheStart(t *testing.T) {
+	for language, want := range map[string]string{"en": locales.In("en").DaemonNotConnected(), "ja": locales.In("ja").DaemonNotConnected()} {
+		var err error
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			s := NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+			_, err = s.Deploys.Project(t.Context(), DeployPlace{HostID: "local", WorkspaceID: "w"})
+			return core.View{}
+		}, nsgotest.Environment(core.Environment{Locale: language}))
+		app.Settle()
+		if err == nil || err.Error() != want {
+			t.Errorf("%s: %v, want %q", language, err, want)
+		}
 	}
 }
