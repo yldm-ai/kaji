@@ -18,6 +18,13 @@ import (
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
+// emptySent empties a field whose text was saved, unless something else was typed into it since.
+func emptySent(field *core.Signal[string], sent string) {
+	if strings.TrimSpace(field.GetUntracked()) == sent {
+		field.Set("")
+	}
+}
+
 // settingsTunnelsAndHub manages Cloudflare Tunnel, Tailscale Funnel, Hub Connected Hosts, Directory Sync, and Push Devices.
 func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -35,6 +42,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 		if cl == nil || u == "" {
 			return
 		}
+		typed := n
 		if n == "" {
 			n = u
 		}
@@ -46,8 +54,8 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 				return
 			}
 			app.Scope.Post(func() {
-				hostName.Set("")
-				hostURL.Set("")
+				emptySent(hostName, typed)
+				emptySent(hostURL, u)
 				app.NotifyInfo(n)
 			})
 			app.RefreshTunnelsAndHub()
@@ -356,17 +364,17 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 							Variant:  ui.ButtonSecondary,
 							Size:     ui.SizeSmall,
 							OnPress: func() {
-								tok := strings.TrimSpace(pushToken.GetUntracked())
+								tok, endpoint := strings.TrimSpace(pushToken.GetUntracked()), strings.TrimSpace(pushEndpoint.GetUntracked())
 								if app.Client() == nil || tok == "" {
 									return
 								}
-								app.Push.Register(protocol.PushDevice{Token: tok, EndpointURL: strings.TrimSpace(pushEndpoint.GetUntracked())}, func(err error) {
+								app.Push.Register(protocol.PushDevice{Token: tok, EndpointURL: endpoint}, func(err error) {
 									if err != nil {
 										app.NotifyError(err.Error())
 										return
 									}
-									pushToken.Set("")
-									pushEndpoint.Set("")
+									emptySent(pushToken, tok)
+									emptySent(pushEndpoint, endpoint)
 									app.NotifyInfo(locales.PushDeviceRegistered(cx))
 								})
 							},

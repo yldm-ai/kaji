@@ -381,7 +381,9 @@ func (s *AppState) SaveWorkspaceDetails(workspaceID string, d WorkspaceDetailsDr
 				s.NotifyError(err.Error())
 				return
 			}
-			s.RenameWorkspaceID.Set("")
+			if s.RenameWorkspaceID.GetUntracked() == workspaceID {
+				s.RenameWorkspaceID.Set("")
+			}
 		})
 	}()
 }

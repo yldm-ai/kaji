@@ -272,3 +272,21 @@ func TestCompletionsAreOfTheOpenWorkspace(t *testing.T) {
 		t.Errorf("a offers %q after the late answers about b", shown())
 	}
 }
+
+// The details of a workspace that were opened while those of another one were being saved stay open.
+func TestSavedDetailsLeaveTheNextDialogOpen(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	d.reply(protocol.MsgRenameWorkspaceReq, protocol.Workspace{ID: "a", Cwd: "/a", Title: "Attic"})
+	save := func(leave func()) {
+		app.Post(func() { s.RenameWorkspaceID.Set("a") })
+		answerAfter(app, d, protocol.MsgRenameWorkspaceReq, func() { s.SaveWorkspaceDetails("a", WorkspaceDetailsDraft{Title: "Attic"}) }, leave)
+	}
+	save(func() {})
+	if got := s.RenameWorkspaceID.GetUntracked(); got != "" {
+		t.Fatalf("after the save the details of %q are open", got)
+	}
+	save(func() { s.RenameWorkspaceID.Set("b") })
+	if got := s.RenameWorkspaceID.GetUntracked(); got != "b" {
+		t.Fatalf("the save of a left the details of %q open", got)
+	}
+}

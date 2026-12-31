@@ -22,12 +22,15 @@ func settingsGitHubTokens(cx *core.Scope, app *state.AppState) core.Node {
 		return cl.GitHubTokens(ctx)
 	}
 	reload := func() { hostRead(app, load, list.Set) }
-	hostLoad(cx, app, func() {
-		list.Set(nil)
-		// A token typed for one computer is not for the next.
+	forget := func() {
 		label.Set("")
 		value.Set("")
 		adding.Set(false)
+	}
+	hostLoad(cx, app, func() {
+		list.Set(nil)
+		// A token typed for one computer is not for the next.
+		forget()
 	}, load, list.Set)
 	can := func() bool { return app.ServerInfo.Get().Access.Allows(protocol.PermDaemonManage) }
 	return motion.FormSection{TestID: "settings-github-token-pool", TitleFunc: func() string { return locales.GithubTokensTitle(cx) }, FooterFunc: func() string {
@@ -41,8 +44,8 @@ func settingsGitHubTokens(cx *core.Scope, app *state.AppState) core.Node {
 		}),
 		core.Show{When: func() bool { return adding.Get() && can() }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Padding: core.Symmetric(10, 12), Gap: 8}, Children: []core.Node{motion.Input{TestID: "settings-github-token-label", Value: label.Get, OnChange: label.Set, PlaceholderFunc: func() string { return locales.GithubTokensLabel(cx) }, LabelFunc: func() string { return locales.GithubTokensLabel(cx) }}, motion.Input{TestID: "settings-github-token-value", Value: value.Get, OnChange: value.Set, Masked: true, PlaceholderFunc: func() string { return locales.GithubTokensValue(cx) }, LabelFunc: func() string { return locales.GithubTokensValue(cx) }}, motion.Action{TestID: "settings-github-token-save", TextFunc: func() string { return locales.GithubTokensAdd(cx) }, OnPress: func() {
-				app.AddGitHubToken(label.GetUntracked(), value.GetUntracked(), func() { label.Set(""); value.Set(""); adding.Set(false); reload() })
-			}}, motion.Action{TestID: "settings-github-token-cancel", TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonOutline, OnPress: func() { adding.Set(false) }}}}
+				app.AddGitHubToken(label.GetUntracked(), value.GetUntracked(), func() { forget(); reload() })
+			}}, motion.Action{TestID: "settings-github-token-cancel", TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonOutline, OnPress: forget}}}
 		}},
 		core.Show{When: func() bool { return !adding.Get() && can() }, Then: func(cx *core.Scope) core.Node {
 			return motion.FormRow{TestID: "settings-github-token-add", Icon: lucide.Plus, TitleFunc: func() string { return locales.GithubTokensAdd(cx) }, OnPress: func() { adding.Set(true) }}

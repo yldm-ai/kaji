@@ -68,8 +68,11 @@ func (s *AppState) draftWithItsAgent() bool {
 	if b := core.Untracked(s.Scope, func() *protocol.Bot { return s.Bots.ProjectBot(s.Bots.WorkspaceProjectID()) }); b != nil && !projectAgentFirst(b, own) {
 		if p := s.ProviderByID(b.Provider); p != nil {
 			s.draftChosen = false
-			s.ComposerMode.Set("")
-			s.composeWith(*p, b.Model)
+			s.Scope.Batch(func() {
+				s.SelectedProfileID.Set("")
+				s.ComposerMode.Set("")
+				s.composeWith(*p, b.Model)
+			})
 			return true
 		}
 	}

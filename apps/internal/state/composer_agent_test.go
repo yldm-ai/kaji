@@ -32,3 +32,32 @@ func TestComposerTakesTheSettingsOfTheOpenAgent(t *testing.T) {
 	s.SelectSession("ag-plain")
 	shows(t, s, "pi", "", "default", "medium")
 }
+
+// The first session of a workspace runs as the bot that gets it, without the profile picked for one of the workspace before.
+func TestTheBotsAgentTakesNoProfileOfTheWorkspaceBefore(t *testing.T) {
+	app, s, _ := startArchiveApp(t, "a", "b")
+	app.Post(func() {
+		info := s.ServerInfo.GetUntracked()
+		info.Features.BotSessions = true
+		s.ServerInfo.Set(info)
+		s.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: "claude", Enabled: true}, {Provider: "codex", Enabled: true}})
+		careful := protocol.SessionProfile{ID: "careful", Provider: "claude"}
+		s.Profiles.Set([]protocol.SessionProfile{careful})
+		s.Bots.Bots.Set([]protocol.Bot{{ID: "main", IsPrimary: true, Provider: "codex"}})
+		s.Sessions.Set(nil)
+		s.SelectWorkspace("a")
+		s.ApplyProfile(careful)
+	})
+	app.Settle()
+	if got := s.SelectedProfileID.GetUntracked(); got != "careful" {
+		t.Fatalf("the picked profile is %q", got)
+	}
+	app.Post(func() { s.SelectWorkspace("b") })
+	app.Settle()
+	if got := s.ComposerProvider.GetUntracked(); got != "codex" {
+		t.Fatalf("the next session runs %q, want the bot's agent", got)
+	}
+	if got := s.SelectedProfileID.GetUntracked(); got != "" {
+		t.Errorf("it would start with profile %q of the workspace before", got)
+	}
+}

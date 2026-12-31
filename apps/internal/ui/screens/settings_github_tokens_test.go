@@ -86,3 +86,25 @@ func TestGitHubTokensStayWithTheirComputer(t *testing.T) {
 		}
 	}
 }
+
+// TestCancelForgetsTheTypedToken types a token, cancels and opens the form again.
+func TestCancelForgetsTheTypedToken(t *testing.T) {
+	r := startTokens(t, false, func(int32) []protocol.GitHubTokenInfo { return nil })
+	r.Post(func() {
+		r.State.ServerInfo.Update(func(info protocol.ServerInfoPayload) protocol.ServerInfoPayload {
+			info.Access = &protocol.SessionAccess{Permissions: []protocol.DaemonPermission{protocol.PermDaemonManage}}
+			return info
+		})
+	})
+	r.WaitFor("id:settings-github-token-add", 5*time.Second)
+	r.Press("id:settings-github-token-add")
+	r.WaitFor("id:settings-github-token-label", 3*time.Second)
+	r.Type("id:settings-github-token-label", "Work")
+	r.Press("id:settings-github-token-cancel")
+	r.WaitFor("id:settings-github-token-add", 3*time.Second)
+	r.Press("id:settings-github-token-add")
+	r.WaitFor("id:settings-github-token-label", 3*time.Second)
+	if got := r.Find("id:settings-github-token-label").Text; got == "Work" {
+		t.Error("a cancelled token is still in the form")
+	}
+}
