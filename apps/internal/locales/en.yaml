@@ -5291,6 +5291,12 @@ schedulesDeliveryFiltered:
   message: "Other event"
 schedulesDeliveryPaused:
   message: "Paused"
+schedulesDeliveryDroppedRunLimit:
+  message: "Dropped: run limit"
+schedulesDeliveryDroppedPaused:
+  message: "Dropped: paused"
+schedulesDeliveryDroppedCompleted:
+  message: "Dropped: ended"
 schedulesDeliveryPing:
   message: "Checked"
 schedulesDeliveryRefused:

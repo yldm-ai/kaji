@@ -104,3 +104,24 @@ func TestAScheduleIsDeletedAfterAsking(t *testing.T) {
 	r.Press("id:schedule-delete-confirm")
 	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgScheduleDeleteReq)) == 1 })
 }
+
+// TestADroppedDeliverySaysWhy reads the badges of the delivery log: an event that was dropped while it waited is not shown as started.
+func TestADroppedDeliverySaysWhy(t *testing.T) {
+	r := fakehost.Start(t, nil, func(cx *core.Scope, _ *state.AppState) core.Node {
+		var rows []core.Node
+		for _, d := range []protocol.HookDelivery{
+			{Result: protocol.WebhookResultQueued},
+			{Result: protocol.WebhookResultIgnored},
+			{Result: protocol.WebhookResultIgnored, Dropped: protocol.WebhookDroppedRunLimit},
+			{Result: protocol.WebhookResultIgnored, Dropped: protocol.WebhookDroppedPaused},
+			{Result: protocol.WebhookResultIgnored, Dropped: protocol.WebhookDroppedCompleted},
+		} {
+			text, _ := deliveryBadge(cx, d)
+			rows = append(rows, core.Text{Content: text})
+		}
+		return core.View{Children: rows}
+	})
+	for _, want := range []string{"Started", "Paused", "Dropped: run limit", "Dropped: paused", "Dropped: ended"} {
+		r.WaitFor("text:"+want, 5*time.Second)
+	}
+}

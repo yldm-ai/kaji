@@ -5137,6 +5137,12 @@ schedulesDeliveryFiltered:
   message: "其他事件"
 schedulesDeliveryPaused:
   message: "已暂停"
+schedulesDeliveryDroppedRunLimit:
+  message: "已丢弃：达到运行上限"
+schedulesDeliveryDroppedPaused:
+  message: "已丢弃：已暂停"
+schedulesDeliveryDroppedCompleted:
+  message: "已丢弃：已结束"
 schedulesDeliveryPing:
   message: "已验证"
 schedulesDeliveryRefused:

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
@@ -788,7 +789,7 @@ func (r *Runner) Update(sc protocol.Schedule) (protocol.Schedule, error) {
 		r.removePRTriggerLocked(saved.ID)
 		r.dropWaitingLocked(saved.ID)
 		// A paused schedule takes no events, and the ones that waited for it are dropped rather than run on resume.
-		_ = r.store.ClearScheduleTriggers(saved.ID)
+		r.dropTriggersLocked(saved, idleReason(saved))
 	}
 	r.fillNextRunLocked(&saved)
 	r.mu.Unlock()
@@ -893,7 +894,7 @@ func (r *Runner) RunOnce(scheduleID string) (protocol.ScheduleRun, error) {
 	return r.start(sc, true, false)
 }
 
-// TriggerWebhook offers a verified webhook delivery, with the request body for the placeholders of the prompt, to the schedule its endpoint dispatches to and returns the protocol.WebhookResult* outcome: deliveries for a schedule without a webhook trigger, or one that is paused or completed, are ignored, and events outside its filters are filtered.
+// TriggerWebhook offers a verified webhook delivery, with the request body for the placeholders of the prompt, to the schedule its endpoint dispatches to and returns the protocol.WebhookResult* outcome: deliveries for a schedule without a webhook trigger, or one that is paused or completed, are ignored, and events outside its filters are filtered. Only a delivery that is queued is in the delivery log then.
 func (r *Runner) TriggerWebhook(scheduleID string, ev protocol.ScheduleRunTrigger, body []byte) (string, error) {
 	sc, ok, err := r.load(scheduleID)
 	if err != nil {
@@ -906,7 +907,7 @@ func (r *Runner) TriggerWebhook(scheduleID string, ev protocol.ScheduleRunTrigge
 		return protocol.WebhookResultFiltered, nil
 	}
 	ev.Payload = webhookBodyValues(sc.Prompt, body)
-	queued, err := r.Trigger(scheduleID, ev)
+	queued, err := r.trigger(scheduleID, sc.Webhook.EndpointID, ev)
 	if err != nil {
 		return "", err
 	}
@@ -914,6 +915,11 @@ func (r *Runner) TriggerWebhook(scheduleID string, ev protocol.ScheduleRunTrigge
 		return protocol.WebhookResultIgnored, nil
 	}
 	return protocol.WebhookResultQueued, nil
+}
+
+// WebhookLogLine is the line of the delivery log for an event of a verified sender.
+func WebhookLogLine(ev protocol.ScheduleRunTrigger, result string, status int) protocol.HookDelivery {
+	return protocol.HookDelivery{ReceivedAt: ev.ReceivedAt, Result: result, Status: status, Event: ev.Event, Action: ev.Action, Repository: ev.Repository, Number: ev.Number, DeliveryID: ev.DeliveryID}
 }
 
 // PreviewWebhook returns what TriggerWebhook would do with a delivery, without doing it.
@@ -934,6 +940,11 @@ func (r *Runner) PreviewWebhook(scheduleID string, ev protocol.ScheduleRunTrigge
 
 // Trigger queues an event-started run. Events wait in a durable per-schedule queue while a run is in flight, while every run slot is taken or while a heartbeat target is busy, and start one run each, in order; a queued event survives a daemon restart until its run starts, and a started run is never replayed, because the daemon cannot prove it had no side effects. It reports false for a schedule that is gone, paused or completed.
 func (r *Runner) Trigger(scheduleID string, ev protocol.ScheduleRunTrigger) (bool, error) {
+	return r.trigger(scheduleID, "", ev)
+}
+
+// trigger is Trigger, and adds an event that came through a webhook endpoint to the delivery log. Nothing can take the event from the queue before that, so whatever drops it finds its line.
+func (r *Runner) trigger(scheduleID, endpointID string, ev protocol.ScheduleRunTrigger) (bool, error) {
 	r.mu.Lock()
 	sc, ok, err := r.load(scheduleID)
 	if err != nil || !ok || sc.Paused || sc.Completed {
@@ -941,6 +952,11 @@ func (r *Runner) Trigger(scheduleID string, ev protocol.ScheduleRunTrigger) (boo
 		return false, err
 	}
 	queued, err := r.store.EnqueueScheduleTrigger(scheduleID, ev, maxQueuedTriggers)
+	if queued && endpointID != "" {
+		if err := r.store.AddWebhookLog(endpointID, WebhookLogLine(ev, protocol.WebhookResultQueued, http.StatusAccepted)); err != nil {
+			log.Printf("schedule %s: a delivery to its webhook is not logged: %v", scheduleID, err)
+		}
+	}
 	r.mu.Unlock()
 	if err != nil {
 		return false, err
@@ -1002,7 +1018,7 @@ func (r *Runner) takeTrigger(scheduleID string) (*protocol.ScheduleRunTrigger, b
 			}
 			r.unregisterLocked(sc.ID)
 			r.dropWaitingLocked(sc.ID)
-			_ = r.store.ClearScheduleTriggers(sc.ID)
+			r.dropTriggersLocked(sc, protocol.WebhookDroppedRunLimit)
 		}
 		if saved, err := r.store.SaveSchedule(sc); err == nil {
 			if f := r.inflight[scheduleID]; f != nil {
@@ -1017,6 +1033,25 @@ func (r *Runner) takeTrigger(scheduleID string) (*protocol.ScheduleRunTrigger, b
 		r.notify(*changed)
 	}
 	return &ev, true
+}
+
+// idleReason says why a paused or completed schedule drops its events.
+func idleReason(sc protocol.Schedule) string {
+	if sc.Completed {
+		return protocol.WebhookDroppedCompleted
+	}
+	return protocol.WebhookDroppedPaused
+}
+
+// dropTriggersLocked drops the events that wait for a schedule that takes none any more.
+func (r *Runner) dropTriggersLocked(sc protocol.Schedule, reason string) {
+	endpointID := ""
+	if sc.Webhook != nil {
+		endpointID = sc.Webhook.EndpointID
+	}
+	if err := r.store.DropScheduleTriggers(sc.ID, endpointID, reason); err != nil {
+		log.Printf("schedule %s: drop its waiting events: %v", sc.ID, err)
+	}
 }
 
 // giveBack is for a run in flight that reached no session: its event goes back to the queue, behind those that arrived meanwhile, and what takeTrigger did for it is undone. A schedule that takes no events any more drops it.
@@ -1039,8 +1074,12 @@ func (r *Runner) giveBack(scheduleID string, ev protocol.ScheduleRunTrigger) {
 			changed = &saved
 		}
 	}
-	if err != nil || ok && !sc.Paused && !sc.Completed {
+	if err != nil || ok {
 		_, _ = r.store.EnqueueScheduleTrigger(scheduleID, ev, maxQueuedTriggers+1)
+	}
+	if err == nil && ok && (sc.Paused || sc.Completed) {
+		r.dropTriggersLocked(sc, idleReason(sc))
+		changed = &sc
 	}
 	r.mu.Unlock()
 	if changed != nil {
@@ -1093,7 +1132,7 @@ func (r *Runner) complete(id string) {
 	}
 	r.unregisterLocked(id)
 	r.dropWaitingLocked(id)
-	_ = r.store.ClearScheduleTriggers(id)
+	r.dropTriggersLocked(sc, protocol.WebhookDroppedCompleted)
 	saved, err := r.store.SaveSchedule(sc)
 	r.mu.Unlock()
 	if err == nil {
@@ -1708,6 +1747,7 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 		sc.Deferred = nil
 		r.unregisterLocked(sc.ID)
 		r.dropWaitingLocked(sc.ID)
+		r.dropTriggersLocked(sc, protocol.WebhookDroppedCompleted)
 	}
 	saved, err := sc, saveErr
 	if err == nil {

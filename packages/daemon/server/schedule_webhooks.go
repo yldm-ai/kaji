@@ -93,7 +93,7 @@ func (d *Daemon) handleScheduleWebhook(w http.ResponseWriter, r *http.Request) {
 			webhookReply(w, http.StatusInternalServerError, "error", "could not look up the target")
 			return
 		}
-		done := webhookLogLine(ev, result, http.StatusOK, now)
+		done := schedule.WebhookLogLine(ev, result, http.StatusOK)
 		done.Test = true
 		d.logWebhook(ep, done)
 		waiting.(chan protocol.HookDelivery) <- done
@@ -102,7 +102,7 @@ func (d *Daemon) handleScheduleWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = d.store.MarkWebhookDelivery(ep.ID, now)
 	if schedule.IsWebhookPing(ep.Preset, ev) {
-		d.logWebhook(ep, webhookLogLine(ev, protocol.WebhookResultPing, http.StatusOK, now))
+		d.logWebhook(ep, schedule.WebhookLogLine(ev, protocol.WebhookResultPing, http.StatusOK))
 		if challenge := schedule.WebhookChallenge(ep.Preset, ev, payload); challenge != "" {
 			webhookReply(w, http.StatusOK, "challenge", challenge)
 			return
@@ -117,7 +117,7 @@ func (d *Daemon) handleScheduleWebhook(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !fresh {
-			d.logWebhook(ep, webhookLogLine(ev, protocol.WebhookResultDuplicate, http.StatusOK, now))
+			d.logWebhook(ep, schedule.WebhookLogLine(ev, protocol.WebhookResultDuplicate, http.StatusOK))
 			webhookReply(w, http.StatusOK, "result", protocol.WebhookResultDuplicate)
 			return
 		}
@@ -128,7 +128,7 @@ func (d *Daemon) handleScheduleWebhook(w http.ResponseWriter, r *http.Request) {
 			// The sender's retry must not be taken for a duplicate of a delivery that was never accepted.
 			_ = d.store.ReleaseWebhookDelivery(ep.ID, ev.DeliveryID)
 		}
-		refused := webhookLogLine(ev, protocol.WebhookResultRefused, http.StatusInternalServerError, now)
+		refused := schedule.WebhookLogLine(ev, protocol.WebhookResultRefused, http.StatusInternalServerError)
 		refused.Reason = protocol.WebhookRefusedFailed
 		if errors.Is(err, schedule.ErrTriggerQueueFull) {
 			refused.Reason, refused.Status = protocol.WebhookRefusedFull, http.StatusTooManyRequests
@@ -146,7 +146,12 @@ func (d *Daemon) handleScheduleWebhook(w http.ResponseWriter, r *http.Request) {
 	if result == protocol.WebhookResultQueued {
 		status = http.StatusAccepted
 	}
-	d.logWebhook(ep, webhookLogLine(ev, result, status, now))
+	if result == protocol.WebhookResultQueued && ep.TargetKind == protocol.WebhookTargetSchedule {
+		// TriggerWebhook logged it.
+		d.announceWebhook(ep)
+	} else {
+		d.logWebhook(ep, schedule.WebhookLogLine(ev, result, status))
+	}
 	webhookReply(w, status, "result", result)
 }
 
@@ -155,16 +160,17 @@ func webhookNeedsSecret(ep store.WebhookEndpoint) bool {
 	return protocol.WebhookSenderSecret(ep.Preset) && !ep.Revealed
 }
 
-func webhookLogLine(ev protocol.ScheduleRunTrigger, result string, status int, now time.Time) protocol.HookDelivery {
-	return protocol.HookDelivery{ReceivedAt: now.UTC(), Result: result, Status: status, Event: ev.Event, Action: ev.Action, Repository: ev.Repository, Number: ev.Number, DeliveryID: ev.DeliveryID}
-}
-
 // logWebhook adds a delivery to the endpoint's log and tells the clients that show its schedule.
 func (d *Daemon) logWebhook(ep store.WebhookEndpoint, line protocol.HookDelivery) {
 	if err := d.store.AddWebhookLog(ep.ID, line); err != nil {
 		d.logger().Warn("webhook delivery not logged", "endpoint", ep.ID, "err", err)
 		return
 	}
+	d.announceWebhook(ep)
+}
+
+// announceWebhook tells the clients that show the endpoint's schedule that its log changed.
+func (d *Daemon) announceWebhook(ep store.WebhookEndpoint) {
 	if ep.TargetKind != protocol.WebhookTargetSchedule {
 		return
 	}

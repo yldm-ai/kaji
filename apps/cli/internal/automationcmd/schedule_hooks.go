@@ -173,6 +173,19 @@ func webhookRefusalText(reason string) string {
 	return reason
 }
 
+// webhookDroppedText says why an event that waited for its schedule never started a run.
+func webhookDroppedText(reason string) string {
+	switch reason {
+	case protocol.WebhookDroppedRunLimit:
+		return "the webhook reached its run limit, which paused the schedule"
+	case protocol.WebhookDroppedPaused:
+		return "the schedule was paused before its turn came"
+	case protocol.WebhookDroppedCompleted:
+		return "the schedule ended before its turn came"
+	}
+	return reason
+}
+
 func printWebhookLog(list []protocol.HookDelivery) {
 	if len(list) == 0 {
 		fmt.Println("No deliveries in the last week.")
@@ -186,6 +199,10 @@ func printWebhookLog(list []protocol.HookDelivery) {
 		detail := d.Label()
 		if d.Reason != "" {
 			detail = strings.TrimPrefix(detail+": ", ": ") + webhookRefusalText(d.Reason)
+		}
+		if d.Dropped != "" {
+			result = "dropped"
+			detail = strings.TrimPrefix(detail+": ", ": ") + webhookDroppedText(d.Dropped)
 		}
 		if d.Count > 1 {
 			detail += fmt.Sprintf(" (%d times)", d.Count)
