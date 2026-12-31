@@ -1110,6 +1110,8 @@ pairingNoAddress:
   message: "This pairing link has no address Kaji can reach. Create a new one on the host after signing in to Tailscale."
 pairingBadLink:
   message: This is not a Kaji pairing link.
+pairingNeedsApp:
+  message: "{way} needs the Kaji app. It does not work in a browser."
 pairingInvalidCode:
   message: Scan a Kaji pairing QR code.
 settingsPairingScan:
@@ -1483,6 +1485,8 @@ voiceTextToSpeech:
   message: "Text to speech"
 voiceTestTTS:
   message: Test speech
+voiceTestPhrase:
+  message: "Kaji can speak now."
 voiceStopAudio:
   message: Stop audio
 tunnelsTitle:
@@ -11579,6 +11583,12 @@ providerAuthConnected:
   message: "Connected"
 providerAuthNotConnected:
   message: "Not connected"
+providerAuthNowConnected:
+  message: "{service} connected"
+providerAuthNowConnectedAs:
+  message: "{service} connected ({account})"
+providerAuthGitHubNeedsUpdate:
+  message: "Update Kaji on your computer to sign in to GitHub."
 providerAuthWaitingShort:
   message: "Waiting for browser…"
 providerAuthSignInTitle:

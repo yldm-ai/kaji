@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -345,7 +347,7 @@ func (s *AppState) forgeWrite(op func(ctx context.Context, cwd string) error, do
 	cl := s.Client()
 	ws := s.GitWorkspace()
 	if cl == nil || ws == nil {
-		done(fmt.Errorf("not connected to a daemon"))
+		done(errors.New(locales.DaemonNotConnected(s.Scope)))
 		return
 	}
 	cwd := ws.Cwd

@@ -3,7 +3,6 @@ package state
 import (
 	"bytes"
 	"context"
-	"errors"
 	"image"
 	"image/draw"
 	"image/jpeg"
@@ -524,7 +523,7 @@ func (r *RemoteDesktopState) start() {
 	r.stop()
 	cl := r.app.Client()
 	if cl == nil {
-		r.fail(errors.New("not connected to a computer"))
+		r.streamEnded(locales.DaemonNotConnected(r.app.Scope), true)
 		return
 	}
 	if !r.app.ServerInfo.GetUntracked().Access.Allows(protocol.PermDaemonManage) {

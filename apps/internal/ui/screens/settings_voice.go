@@ -174,7 +174,7 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 								Icon:     lucide.Volume2,
 								Variant:  ui.ButtonOutline,
 								Size:     ui.SizeSmall,
-								OnPress:  func() { app.SpeakText("Kaji voice engine is ready.") },
+								OnPress:  func() { app.SpeakText(locales.VoiceTestPhrase(cx)) },
 							},
 							motion.Action{
 								TextFunc: func() string { return locales.VoiceStopAudio(cx) },

@@ -287,6 +287,7 @@ var Parameters = map[string][]string{
 	"TerminalImportFailed":              {"app", "error_"},
 	"SettingsToolsHidden":               {"count"},
 	"SettingsEnterToSendOffDetail":      {"key"},
+	"PairingNeedsApp":                   {"way"},
 	"SettingsProviderCustomInvalid":     {"error_"},
 	"SettingsProviderPathSaved":         {"name"},
 	"PairDeviceHost":                    {"host"},
@@ -1050,6 +1051,8 @@ var Parameters = map[string][]string{
 	"OverviewQueued":                    {"count"},
 	"OverviewShowAll":                   {"count"},
 	"PhUsageUnread":                     {"computers"},
+	"ProviderAuthNowConnected":          {"service"},
+	"ProviderAuthNowConnectedAs":        {"service", "account"},
 	"ProviderAuthSignInTitle":           {"name"},
 	"ProviderAuthSignInBody":            {"name"},
 	"ProviderAuthCodeBody":              {"name"},
@@ -1180,6 +1183,7 @@ type Translation struct {
 	TerminalImportFailed              func(app string, error_ string) string
 	SettingsToolsHidden               func(count string) string
 	SettingsEnterToSendOffDetail      func(key string) string
+	PairingNeedsApp                   func(way string) string
 	SettingsProviderCustomInvalid     func(error_ string) string
 	SettingsProviderPathSaved         func(name string) string
 	PairDeviceHost                    func(host string) string
@@ -1943,6 +1947,8 @@ type Translation struct {
 	OverviewQueued                    func(count int) string
 	OverviewShowAll                   func(count int) string
 	PhUsageUnread                     func(computers string) string
+	ProviderAuthNowConnected          func(service string) string
+	ProviderAuthNowConnectedAs        func(service string, account string) string
 	ProviderAuthSignInTitle           func(name string) string
 	ProviderAuthSignInBody            func(name string) string
 	ProviderAuthCodeBody              func(name string) string
@@ -2548,6 +2554,7 @@ const (
 	textVoiceSpeechToText
 	textVoiceTextToSpeech
 	textVoiceTestTTS
+	textVoiceTestPhrase
 	textVoiceStopAudio
 	textTunnelsTitle
 	textTunnelsSubtitle
@@ -6727,6 +6734,7 @@ const (
 	textProviderAuthLinearSummary
 	textProviderAuthConnected
 	textProviderAuthNotConnected
+	textProviderAuthGitHubNeedsUpdate
 	textProviderAuthWaitingShort
 	textProviderAuthOpenAgain
 	textProviderAuthWaitingTitle
@@ -7466,6 +7474,7 @@ var keyOfText = [numTexts]string{
 	"voiceSpeechToText",
 	"voiceTextToSpeech",
 	"voiceTestTTS",
+	"voiceTestPhrase",
 	"voiceStopAudio",
 	"tunnelsTitle",
 	"tunnelsSubtitle",
@@ -11645,6 +11654,7 @@ var keyOfText = [numTexts]string{
 	"providerAuthLinearSummary",
 	"providerAuthConnected",
 	"providerAuthNotConnected",
+	"providerAuthGitHubNeedsUpdate",
 	"providerAuthWaitingShort",
 	"providerAuthOpenAgain",
 	"providerAuthWaitingTitle",
@@ -12382,6 +12392,7 @@ Prefer microphone + server Whisper STT
 Speech to text
 Text to speech
 Test speech
+Kaji can speak now.
 Stop audio
 Network tunnels
 Expose your local Kaji daemon over HTTPS with Cloudflare Tunnel or Tailscale Funnel.
@@ -16561,6 +16572,7 @@ Drive, Docs, Gmail, and Calendar
 Issues and team tasks
 Connected
 Not connected
+Update Kaji on your computer to sign in to GitHub.
 Waiting for browser…
 Open browser again
 Waiting for browser sign-in…
@@ -17298,6 +17310,7 @@ X-ASR の準備ができました。マイクを押して音声入力を開始�
 文字起こし
 読み上げ
 読み上げテスト
+Kaji の音声を使えるようになりました。
 再生を停止
 ネットワークトンネル
 Cloudflare Tunnel または Tailscale Funnel でローカル Kaji デーモンを HTTPS 公開します。
@@ -21477,6 +21490,7 @@ DNS、ドメイン、Workers、Pages
 Issue とチームタスク
 接続済み
 未接続
+GitHub にサインインするには、コンピューターの Kaji を更新してください。
 ブラウザからの戻りを待機中…
 ブラウザをもう一度開く
 ブラウザでのサインインを待機中…
@@ -22214,6 +22228,7 @@ X-ASR 已就绪，点击麦克风开始听写。
 语音转文字
 文字转语音
 测试朗读
+Kaji 的语音已经可以使用了。
 停止播放
 网络隧道
 通过 Cloudflare Tunnel 或 Tailscale Funnel 将本地 Kaji 守护进程暴露为 HTTPS。
@@ -26393,6 +26408,7 @@ DNS、域名、Workers 与 Pages
 议题与团队任务
 已连接
 未连接
+请先更新电脑上的 Kaji，再登录 GitHub。
 等待浏览器返回…
 重新打开浏览器
 正在等待浏览器完成登录…
@@ -26725,6 +26741,7 @@ func init() {
 		i18n.MessageSpec{Key: "terminalImportFailed", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsToolsHidden", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsEnterToSendOffDetail", Params: []i18n.Param{{Name: "key", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "pairingNeedsApp", Params: []i18n.Param{{Name: "way", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsProviderCustomInvalid", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsProviderPathSaved", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pairDeviceHost", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
@@ -27488,6 +27505,8 @@ func init() {
 		i18n.MessageSpec{Key: "overviewQueued", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "overviewShowAll", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phUsageUnread", Params: []i18n.Param{{Name: "computers", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerAuthNowConnected", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerAuthNowConnectedAs", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}, {Name: "account", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerAuthSignInTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerAuthSignInBody", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerAuthCodeBody", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -27868,6 +27887,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SettingsEnterToSendOffDetail != nil {
 		s.SettingsEnterToSendOffDetail = t.SettingsEnterToSendOffDetail
+	}
+	if t.PairingNeedsApp != nil {
+		s.PairingNeedsApp = t.PairingNeedsApp
 	}
 	if t.SettingsProviderCustomInvalid != nil {
 		s.SettingsProviderCustomInvalid = t.SettingsProviderCustomInvalid
@@ -30157,6 +30179,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhUsageUnread != nil {
 		s.PhUsageUnread = t.PhUsageUnread
+	}
+	if t.ProviderAuthNowConnected != nil {
+		s.ProviderAuthNowConnected = t.ProviderAuthNowConnected
+	}
+	if t.ProviderAuthNowConnectedAs != nil {
+		s.ProviderAuthNowConnectedAs = t.ProviderAuthNowConnectedAs
 	}
 	if t.ProviderAuthSignInTitle != nil {
 		s.ProviderAuthSignInTitle = t.ProviderAuthSignInTitle
@@ -39106,6 +39134,51 @@ func PairingBadLink(cx *core.Scope) string { return textFor(cx, textPairingBadLi
 // PairingBadLink is the package's PairingBadLink in the language of msgs.
 func (msgs Messages) PairingBadLink() string { return msgs.text(textPairingBadLink) }
 
+// PairingNeedsApp says "{way} needs the Kaji app. It does not work in a browser."
+// in the language the app shows under cx.
+func PairingNeedsApp(cx *core.Scope, way string) string { return For(cx).PairingNeedsApp(way) }
+
+// PairingNeedsApp is the package's PairingNeedsApp in the language of msgs.
+func (msgs Messages) PairingNeedsApp(way string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PairingNeedsApp(way))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pairingNeedsApp", way); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PairingNeedsApp; f != nil {
+					return f(way)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pairingNeedsApp", way); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PairingNeedsApp; f != nil {
+					return f(way)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(way) + " needs the Kaji app. It does not work in a browser."
+		case "ja":
+			return way + " には Kaji アプリが必要です。ブラウザーでは使えません。"
+		case "zh-Hans":
+			return way + " 需要使用 Kaji 应用，浏览器中无法使用。"
+		}
+	}
+}
+
 // PairingInvalidCode says "Scan a Kaji pairing QR code."
 // in the language the app shows under cx.
 func PairingInvalidCode(cx *core.Scope) string { return textFor(cx, textPairingInvalidCode) }
@@ -41335,6 +41408,13 @@ func VoiceTestTTS(cx *core.Scope) string { return textFor(cx, textVoiceTestTTS) 
 
 // VoiceTestTTS is the package's VoiceTestTTS in the language of msgs.
 func (msgs Messages) VoiceTestTTS() string { return msgs.text(textVoiceTestTTS) }
+
+// VoiceTestPhrase says "Kaji can speak now."
+// in the language the app shows under cx.
+func VoiceTestPhrase(cx *core.Scope) string { return textFor(cx, textVoiceTestPhrase) }
+
+// VoiceTestPhrase is the package's VoiceTestPhrase in the language of msgs.
+func (msgs Messages) VoiceTestPhrase() string { return msgs.text(textVoiceTestPhrase) }
 
 // VoiceStopAudio says "Stop audio"
 // in the language the app shows under cx.
@@ -110802,6 +110882,111 @@ func ProviderAuthNotConnected(cx *core.Scope) string {
 // ProviderAuthNotConnected is the package's ProviderAuthNotConnected in the language of msgs.
 func (msgs Messages) ProviderAuthNotConnected() string {
 	return msgs.text(textProviderAuthNotConnected)
+}
+
+// ProviderAuthNowConnected says "{service} connected"
+// in the language the app shows under cx.
+func ProviderAuthNowConnected(cx *core.Scope, service string) string {
+	return For(cx).ProviderAuthNowConnected(service)
+}
+
+// ProviderAuthNowConnected is the package's ProviderAuthNowConnected in the language of msgs.
+func (msgs Messages) ProviderAuthNowConnected(service string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderAuthNowConnected(service))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerAuthNowConnected", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderAuthNowConnected; f != nil {
+					return f(service)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerAuthNowConnected", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderAuthNowConnected; f != nil {
+					return f(service)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(service) + " connected"
+		case "ja":
+			return service + " に接続しました"
+		case "zh-Hans":
+			return "已连接 " + service
+		}
+	}
+}
+
+// ProviderAuthNowConnectedAs says "{service} connected ({account})"
+// in the language the app shows under cx.
+func ProviderAuthNowConnectedAs(cx *core.Scope, service string, account string) string {
+	return For(cx).ProviderAuthNowConnectedAs(service, account)
+}
+
+// ProviderAuthNowConnectedAs is the package's ProviderAuthNowConnectedAs in the language of msgs.
+func (msgs Messages) ProviderAuthNowConnectedAs(service string, account string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderAuthNowConnectedAs(service, account))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerAuthNowConnectedAs", service, account); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderAuthNowConnectedAs; f != nil {
+					return f(service, account)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerAuthNowConnectedAs", service, account); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderAuthNowConnectedAs; f != nil {
+					return f(service, account)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(service) + " connected (" + msgs.arg(account) + ")"
+		case "ja":
+			return service + " に接続しました（" + account + "）"
+		case "zh-Hans":
+			return "已连接 " + service + "（" + account + "）"
+		}
+	}
+}
+
+// ProviderAuthGitHubNeedsUpdate says "Update Kaji on your computer to sign in to GitHub."
+// in the language the app shows under cx.
+func ProviderAuthGitHubNeedsUpdate(cx *core.Scope) string {
+	return textFor(cx, textProviderAuthGitHubNeedsUpdate)
+}
+
+// ProviderAuthGitHubNeedsUpdate is the package's ProviderAuthGitHubNeedsUpdate in the language of msgs.
+func (msgs Messages) ProviderAuthGitHubNeedsUpdate() string {
+	return msgs.text(textProviderAuthGitHubNeedsUpdate)
 }
 
 // ProviderAuthWaitingShort says "Waiting for browser…"
