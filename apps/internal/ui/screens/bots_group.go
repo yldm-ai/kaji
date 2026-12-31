@@ -8,7 +8,6 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
@@ -18,14 +17,7 @@ import (
 
 func BotGroupSenderDisplay(cx *core.Scope, senderType, senderName string) string {
 	if senderType == "owner" || strings.EqualFold(strings.TrimSpace(senderName), "owner") {
-		lang := strings.ToLower(i18n.Language(cx))
-		if strings.HasPrefix(lang, "zh") {
-			return "我"
-		}
-		if strings.HasPrefix(lang, "ja") {
-			return "自分"
-		}
-		return "You"
+		return locales.BotsGroupYou(cx)
 	}
 	return senderName
 }

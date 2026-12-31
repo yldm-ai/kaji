@@ -375,6 +375,17 @@ func ConnReason(app *state.AppState) string {
 	return cmp.Or(app.ConnHelp.Get(), app.ConnError.Get())
 }
 
+// ConnStatusText says whether the app has a connection to the computer (tracked).
+func ConnStatusText(cx *core.Scope, app *state.AppState) string {
+	switch app.ConnStatus.Get() {
+	case "connected":
+		return locales.HostConnected(cx)
+	case "connecting":
+		return locales.PhSettingsConnecting(cx)
+	}
+	return locales.HostDisconnected(cx)
+}
+
 // CopyDiagnostics puts the client's side of the diagnostics on the clipboard as JSON.
 func CopyDiagnostics(cx *core.Scope, app *state.AppState) {
 	var ready, all int

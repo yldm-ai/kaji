@@ -2156,6 +2156,12 @@ autoCompactAt:
   message: "达到 {percent}% 时"
 diagnosticsTitle:
   message: 系统诊断信息
+diagnosticsPlatform:
+  message: "平台"
+diagnosticsGoroutines:
+  message: "Goroutine 数"
+diagnosticsWorkspacesSessions:
+  message: "工作区 / 会话"
 diagnosticsCopy:
   message: 复制诊断 JSON
 diagnosticsCopied:
@@ -7296,6 +7302,28 @@ botsChatTarget:
   message: "聊天 ID（只在一个聊天中回答时填写）"
 botsChatHint:
   message: "在 {service} 中给 {name} 发消息，或在群组中提及它"
+botsHintSlack:
+  message: "在已连接频道提及 @{handle} 或直接私信 @{handle}"
+botsHintSlackIn:
+  message: "在 {place} 提及 @{handle} 或直接私信 @{handle}"
+botsHintGitHub:
+  message: "在 Issue 或 Pull Request 中提及 @kaji {handle}"
+botsHintGitHubIn:
+  message: "在 {place} 的 Issue / PR 中提及 @kaji {handle}"
+botsHintLinear:
+  message: "在议题中提及 @Kaji {handle} 或打标签 bot:{handle}"
+botsHintLinearIn:
+  message: "在团队 {place} 的议题中提及 @Kaji 或打标签 bot:{handle}"
+botsHintGoogle:
+  message: "Google 的内容不会自动传给机器人"
+botsHintWebhook:
+  message: "使用 X-Kaji-Signature-256 签名向 Webhook URL 发送 JSON"
+botsHintMcp:
+  message: "已为该机器人挂载 MCP 工具"
+botsHintMcpNamed:
+  message: "已挂载 MCP 服务器 {name}"
+botsGroupYou:
+  message: "我"
 botsChatConnecting:
   message: "正在连接 {service}"
 botsConnectorRefused:

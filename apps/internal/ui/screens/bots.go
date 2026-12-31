@@ -2,14 +2,12 @@ package screens
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
@@ -39,63 +37,33 @@ func LocalizedConnectorHint(cx *core.Scope, c protocol.BotConnector, handle stri
 		}
 		return locales.BotsChatHint(cx, c.AccountLabel, ConnectorName(c.Kind))
 	}
-	lang := strings.ToLower(i18n.Language(cx))
 	target := strings.TrimSpace(c.ChannelOrRepo)
-	h := "@" + strings.TrimPrefix(strings.TrimSpace(handle), "@")
-	if strings.HasPrefix(lang, "zh") {
-		switch c.Kind {
-		case protocol.BotConnectorSlack:
-			if target != "" {
-				return fmt.Sprintf("在 %s 提及 %s 或直接私信 %s", target, h, h)
-			}
-			return fmt.Sprintf("在已连接频道提及 %s 或直接私信 %s", h, h)
-		case protocol.BotConnectorGitHub:
-			if target != "" {
-				return fmt.Sprintf("在 %s 的 Issue / PR 中提及 @kaji %s", target, strings.TrimPrefix(h, "@"))
-			}
-			return fmt.Sprintf("在 Issue 或 Pull Request 中提及 @kaji %s", strings.TrimPrefix(h, "@"))
-		case protocol.BotConnectorLinear:
-			if target != "" {
-				return fmt.Sprintf("在团队 %s 的议题中提及 @Kaji 或打标签 bot:%s", target, strings.TrimPrefix(h, "@"))
-			}
-			return fmt.Sprintf("在议题中提及 @Kaji %s 或打标签 bot:%s", strings.TrimPrefix(h, "@"), strings.TrimPrefix(h, "@"))
-		case protocol.BotConnectorGoogle:
-			return "Google 的内容不会自动传给机器人"
-		case protocol.BotConnectorWebhook:
-			return "使用 X-Kaji-Signature-256 签名向 Webhook URL 发送 JSON"
-		case protocol.BotConnectorMCP:
-			if target != "" {
-				return fmt.Sprintf("已挂载 MCP 服务器 %s", target)
-			}
-			return "已为该机器人挂载 MCP 工具"
+	h := strings.TrimPrefix(strings.TrimSpace(handle), "@")
+	switch c.Kind {
+	case protocol.BotConnectorSlack:
+		if target != "" {
+			return locales.BotsHintSlackIn(cx, h, target)
 		}
-	} else if strings.HasPrefix(lang, "ja") {
-		switch c.Kind {
-		case protocol.BotConnectorSlack:
-			if target != "" {
-				return fmt.Sprintf("%s で %s をメンション、または %s に DM", target, h, h)
-			}
-			return fmt.Sprintf("接続チャンネルで %s をメンション、または DM", h)
-		case protocol.BotConnectorGitHub:
-			if target != "" {
-				return fmt.Sprintf("%s の Issue / PR で @kaji %s をメンション", target, strings.TrimPrefix(h, "@"))
-			}
-			return fmt.Sprintf("Issue や Pull Request で @kaji %s をメンション", strings.TrimPrefix(h, "@"))
-		case protocol.BotConnectorLinear:
-			if target != "" {
-				return fmt.Sprintf("チーム %s の Issue で @Kaji をメンション、またはラベル bot:%s", target, strings.TrimPrefix(h, "@"))
-			}
-			return fmt.Sprintf("Issue で @Kaji %s をメンション、またはラベル bot:%s", strings.TrimPrefix(h, "@"), strings.TrimPrefix(h, "@"))
-		case protocol.BotConnectorGoogle:
-			return "Google の内容がボットに自動で届くことはありません"
-		case protocol.BotConnectorWebhook:
-			return "X-Kaji-Signature-256 署名付きで Webhook URL に JSON を POST"
-		case protocol.BotConnectorMCP:
-			if target != "" {
-				return fmt.Sprintf("MCP サーバー %s を接続中", target)
-			}
-			return "MCP ツールをこのボットに接続済み"
+		return locales.BotsHintSlack(cx, h)
+	case protocol.BotConnectorGitHub:
+		if target != "" {
+			return locales.BotsHintGitHubIn(cx, h, target)
 		}
+		return locales.BotsHintGitHub(cx, h)
+	case protocol.BotConnectorLinear:
+		if target != "" {
+			return locales.BotsHintLinearIn(cx, target, h)
+		}
+		return locales.BotsHintLinear(cx, h)
+	case protocol.BotConnectorGoogle:
+		return locales.BotsHintGoogle(cx)
+	case protocol.BotConnectorWebhook:
+		return locales.BotsHintWebhook(cx)
+	case protocol.BotConnectorMCP:
+		if target != "" {
+			return locales.BotsHintMcpNamed(cx, target)
+		}
+		return locales.BotsHintMcp(cx)
 	}
 	if strings.TrimSpace(c.HowToAsk) != "" {
 		return c.HowToAsk
