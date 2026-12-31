@@ -40,6 +40,8 @@ type survivingTurn struct {
 	end    chan struct{}
 	res    providers.TurnResult
 	err    error
+	// told is what the turn reported to spend so far, which a worker tells the next daemon from the start.
+	told []protocol.SessionUsage
 }
 
 func (h survivingTurn) Wrap(p providers.Provider, _ providers.Adapter) providers.Provider { return p }
@@ -49,7 +51,10 @@ func (h survivingTurn) LiveTurns(string) ([]providers.LiveTurn, bool) {
 func (h survivingTurn) ModeOf(string) string                                  { return "" }
 func (h survivingTurn) HoldsTurn(_, turnID string) bool                       { return turnID == h.turnID }
 func (h survivingTurn) ResumeSession(_ providers.TurnRequest, drained func()) { drained() }
-func (h survivingTurn) ResumeTurn(context.Context, providers.TurnRequest, providers.EventSink) (providers.TurnResult, error) {
+func (h survivingTurn) ResumeTurn(_ context.Context, _ providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	for _, u := range h.told {
+		sink.OnUsage(u)
+	}
 	<-h.end
 	return h.res, h.err
 }

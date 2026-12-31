@@ -213,6 +213,9 @@ func (m *Manager) adoptTurn(la *liveSession, snap protocol.SessionSnapshot, turn
 	}
 	la.turnCP = cp
 	la.beginTurnUsageLocked()
+	if la.snap.Usage != nil {
+		la.limits.counted = la.snap.Usage.TotalCostUSD
+	}
 	la.mu.Unlock()
 	if cp != nil {
 		m.markSharedCheckout(la, cp, snap.ID, snap.Cwd)

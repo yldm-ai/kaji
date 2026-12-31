@@ -252,6 +252,70 @@ func TestBudgetOfTheDaySurvivesARestart(t *testing.T) {
 	waitTurnFinished(t, next, id)
 }
 
+// The counter of a provider goes on over turns, and the worker of a turn that outlived its daemon tells what it cost from the start again.
+func TestCostOfATurnThatOutlivesItsDaemon(t *testing.T) {
+	usd := func(total float64) protocol.SessionUsage {
+		return protocol.SessionUsage{InputTokens: 10, TotalCostUSD: total}
+	}
+	for name, saved := range map[string]float64{"after its first report": 10.2, "after its second report": 10.6, "before it reported anything": 10} {
+		t.Run(name, func(t *testing.T) {
+			b := newDayBudgetTest(t, 100)
+			usage := usd(saved)
+			snap, err := b.store.SaveSession(protocol.SessionSnapshot{ID: "se-1", WorkspaceID: "ws-1", Cwd: t.TempDir(), Provider: b.prov.ID(), Status: protocol.SessionStatusRunning, ActiveTurnID: "turn-1", TurnStartedAt: new(time.Now().Add(-time.Minute)), CostBeforeTurn: new(10.0), Usage: &usage, Labels: map[string]string{protocol.LabelAutomation: protocol.AutomationByBot}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := b.store.AppendTimelineRow(snap.ID, snap.Epoch, protocol.TimelineItem{Type: protocol.TimelineUserMessage, TurnID: "turn-1", Text: "long work"}); err != nil {
+				t.Fatal(err)
+			}
+			b.noteAutomationCost(protocol.AutomationByBot, saved-10)
+			b.endAutomationTurn(protocol.AutomationByBot, "", "", false)
+
+			host := survivingTurn{turnID: "turn-1", end: make(chan struct{}), told: []protocol.SessionUsage{usd(10.2), usd(10.6), usd(10.8)}}
+			host.res.Usage = &host.told[2]
+			reg := providers.NewRegistryWithSessions(protocol.DaemonConfig{}, "", host)
+			reg.Register(&turnLimitProvider{})
+			next, err := NewManager(b.store, reg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			next.day.now = b.clock.now
+			next.SetLimitConfig(func() protocol.DaemonConfig {
+				return protocol.DaemonConfig{AutomationDailyMaxCostUSD: 100, TurnMaxCostUSD: 5}
+			})
+			next.ReattachSessions()
+			close(host.end)
+			done := waitSession(t, next, snap.ID, func(s protocol.SessionSnapshot) bool { return s.Status != protocol.SessionStatusRunning })
+			if done.Status != protocol.SessionStatusIdle || done.Work == nil || !near(done.Work.Last.CostUSD, 0.8) || done.CostBeforeTurn != nil {
+				t.Errorf("the turn of $0.80 left %s, work %+v, before %v", done.Status, done.Work, done.CostBeforeTurn)
+			}
+			if s := next.AutomationSpend(); !near(s.SpentUSD, 0.8) {
+				t.Errorf("the day has $%.2f of the $0.80 that the turn cost", s.SpentUSD)
+			}
+			if notices, stops := limitRows(t, next, snap.ID); len(notices)+len(stops) != 0 {
+				t.Errorf("a turn of $0.80 met a limit of $5: %+v %+v", notices, stops)
+			}
+		})
+	}
+}
+
+func TestASessionKnowsWhatItCostBeforeItsTurn(t *testing.T) {
+	b := newDayBudgetTest(t, 100)
+	id := b.session(t, "", "cost:1.5")
+	waitTurnFinished(t, b.Manager, id)
+	if s, _ := b.Get(id); s.CostBeforeTurn != nil {
+		t.Errorf("no turn runs, but one began at $%.2f", *s.CostBeforeTurn)
+	}
+	send(t, b.Manager, protocol.SendSessionMessageRequest{SessionID: id, Text: "hang"})
+	s := waitSession(t, b.Manager, id, func(s protocol.SessionSnapshot) bool { return s.Status == protocol.SessionStatusRunning })
+	if s.CostBeforeTurn == nil || !near(*s.CostBeforeTurn, 1.5) {
+		t.Errorf("the running turn began at %v, want $1.50", s.CostBeforeTurn)
+	}
+	if err := b.Abort(id); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func near(a, b float64) bool { return a-b < 1e-9 && b-a < 1e-9 }
 
 // The lead of a session that waits for tomorrow hears that it waits, and later how it ended.

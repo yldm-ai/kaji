@@ -1033,6 +1033,9 @@ func cloneSessionSnapshot(a protocol.SessionSnapshot) protocol.SessionSnapshot {
 	if a.TurnStartedAt != nil {
 		a.TurnStartedAt = cloneTimePtr(a.TurnStartedAt)
 	}
+	if a.CostBeforeTurn != nil {
+		a.CostBeforeTurn = new(*a.CostBeforeTurn)
+	}
 	if a.QuietSince != nil {
 		a.QuietSince = cloneTimePtr(a.QuietSince)
 	}

@@ -336,6 +336,10 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		if a.Usage != nil && (live || (a.Persistence != nil && m.keepsSessionCost(a.Provider))) {
 			// The session's cost counter goes on where it was.
 			la.limits.lastCost = a.Usage.TotalCostUSD
+			if resumes && a.CostBeforeTurn != nil {
+				// The worker tells the turn's usage again from its start.
+				la.limits.lastCost = *a.CostBeforeTurn
+			}
 		}
 		m.restorePendingHandoff(la)
 		if resumes {
@@ -1946,7 +1950,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	la.lastTurnCanceled = errors.Is(turnErr, context.Canceled)
 	la.compact.finishedLast = false
 	la.snap.ActiveTurnID = ""
-	la.snap.TurnStartedAt = nil
+	la.snap.TurnStartedAt, la.snap.CostBeforeTurn = nil, nil
 	la.snap.Activity, la.snap.QuietSince = "", nil
 	la.snap.PendingPermissions = nil
 	la.snap.PendingQuestions = nil

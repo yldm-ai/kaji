@@ -206,6 +206,7 @@ func (la *liveSession) beginTurnUsageLocked() {
 	la.usage.output = false
 	la.usage.windows = nil
 	la.usage.spend, la.usage.calls = turnSpend{}, nil
+	la.snap.CostBeforeTurn, la.limits.counted = new(la.limits.lastCost), 0
 	la.snap.UsageLimit = nil
 	la.usage.settle(false)
 }

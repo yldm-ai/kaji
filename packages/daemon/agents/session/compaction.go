@@ -435,7 +435,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 	m.recordUsageLocked(la, turnID, res, false, true)
 	la.cancelTurn = nil
 	la.snap.ActiveTurnID = ""
-	la.snap.TurnStartedAt = nil
+	la.snap.TurnStartedAt, la.snap.CostBeforeTurn = nil, nil
 	la.snap.Activity, la.snap.QuietSince = "", nil
 	la.snap.PendingPermissions = nil
 	la.snap.PendingQuestions = nil

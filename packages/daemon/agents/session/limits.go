@@ -30,6 +30,8 @@ const maxLineageDepth = 64
 type limitState struct {
 	// lastCost is the provider's last reported cost; a turn's cost is the growth of this counter, and a drop means the provider's counter restarted.
 	lastCost float64
+	// counted is the value up to which the previous daemon added the running turn's cost to the budget of the day.
+	counted float64
 	// tellsUnknown is whether the agent of the last turn says itself when it cannot tell a cost.
 	tellsUnknown bool
 	// unknownTold is the agent and model of which the user was told that their cost is not known.
@@ -321,12 +323,13 @@ func (m *Manager) noteTurnUsage(la *liveSession, turnID string, u protocol.Sessi
 	la.mu.Lock()
 	sessionID := la.snap.ID
 	delta := la.costGrowthLocked(u.TotalCostUSD)
+	today := min(delta, max(u.TotalCostUSD-la.limits.counted, 0))
 	la.limits.lastCost = u.TotalCostUSD
 	la.usage.spend.cost += delta
 	la.usage.spend.told = true
 	automation := la.snap.Labels[protocol.LabelAutomation]
 	la.mu.Unlock()
-	m.noteAutomationCost(automation, delta)
+	m.noteAutomationCost(automation, today)
 
 	m.limits.mu.Lock()
 	r := m.limits.runs[sessionID]

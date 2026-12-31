@@ -523,6 +523,7 @@ func EqualSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		EqualTime(a.CreatedAt, b.CreatedAt) &&
 		EqualTime(a.UpdatedAt, b.UpdatedAt) &&
 		EqualTimePtr(a.TurnStartedAt, b.TurnStartedAt) &&
+		EqualPtr(a.CostBeforeTurn, b.CostBeforeTurn) &&
 		EqualTimePtr(a.QuietSince, b.QuietSince) &&
 		a.Activity == b.Activity &&
 		slices.EqualFunc(a.BackgroundWork, b.BackgroundWork, EqualBackgroundWorkItem) &&
