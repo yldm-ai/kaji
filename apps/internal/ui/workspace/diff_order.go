@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -237,10 +238,15 @@ func RequestDiffRanking(cx *core.Scope, app *state.AppState, scrolled *core.Sign
 	})
 }
 
-// GeneratedLoads keeps the diffs of deferred files the reader loaded, generated or left out of a very large diff, keyed by scope, side and what the deferred file changes from and to, so a changed file defers again.
+// largeDiffLines is the largest change, in added plus deleted lines, that shows without asking. The diff view builds every line of a file at once (it has no virtual rows), so a file of 50,000 new lines stops the app for the better part of a minute, and one of this size takes about a second.
+const largeDiffLines = 5000
+
+// GeneratedLoads keeps the diffs of deferred files the reader loaded, generated or left out of a very large diff, keyed by scope, side and what the deferred file changes from and to, so a changed file defers again. It also defers the files that came with more than largeDiffLines, until the reader opened them.
 type GeneratedLoads struct {
 	loaded  *core.Signal[map[string]protocol.CheckoutDiffFile]
 	loading *core.Signal[map[string]bool]
+	// opened are the large files to show with the contents they came with.
+	opened *core.Signal[map[string]bool]
 }
 
 func generatedLoadKey(app *state.AppState, f protocol.CheckoutDiffFile) string {
@@ -251,20 +257,37 @@ func NewGeneratedLoads(cx *core.Scope) *GeneratedLoads {
 	return &GeneratedLoads{
 		loaded:  core.NewSignalFunc(cx, map[string]protocol.CheckoutDiffFile{}, nil),
 		loading: core.NewSignalFunc(cx, map[string]bool{}, nil),
+		opened:  core.NewSignalFunc(cx, map[string]bool{}, nil),
 	}
 }
 
-// substitute swaps deferred files for their loaded diffs. It tracks.
+// cameWhole reports that f has the lines of its change with it.
+func cameWhole(f protocol.CheckoutDiffFile) bool {
+	return !f.Binary && (f.Patch != "" || f.OldContent != "" || f.NewContent != "")
+}
+
+// largeDiff reports that f came with more lines than show without asking.
+func largeDiff(f protocol.CheckoutDiffFile) bool {
+	return !f.Deferred && f.Additions+f.Deletions > largeDiffLines && cameWhole(f)
+}
+
+// substitute swaps deferred files for their loaded diffs and defers the large ones that nobody opened. It tracks.
 func (g *GeneratedLoads) substitute(app *state.AppState, files []protocol.CheckoutDiffFile) []protocol.CheckoutDiffFile {
-	loaded := g.loaded.Get()
-	if len(loaded) == 0 {
+	loaded, opened := g.loaded.Get(), g.opened.Get()
+	if len(loaded) == 0 && !slices.ContainsFunc(files, largeDiff) {
 		return files
 	}
 	out := make([]protocol.CheckoutDiffFile, len(files))
 	for i, f := range files {
 		out[i] = f
-		if full, ok := loaded[generatedLoadKey(app, f)]; ok && f.Deferred {
-			out[i] = full
+		switch {
+		case f.Deferred:
+			if full, ok := loaded[generatedLoadKey(app, f)]; ok {
+				out[i] = full
+			}
+		case largeDiff(f) && !opened[generatedLoadKey(app, f)]:
+			// It keeps its contents, which say whether it changed since it was viewed.
+			out[i].Deferred = true
 		}
 	}
 	return out
@@ -274,8 +297,17 @@ func (g *GeneratedLoads) IsLoading(app *state.AppState, f protocol.CheckoutDiffF
 	return g.loading.Get()[generatedLoadKey(app, f)]
 }
 
-// load asks the daemon for one deferred file's full diff in the pane's scope.
+// Load shows one deferred file: as it came, or else with the full diff that the daemon has for it in the pane's scope.
 func (g *GeneratedLoads) Load(app *state.AppState, f protocol.CheckoutDiffFile) {
+	if cameWhole(f) {
+		key := core.Untracked(app.Scope, func() string { return generatedLoadKey(app, f) })
+		g.opened.Update(func(m map[string]bool) map[string]bool {
+			next := maps.Clone(m)
+			next[key] = true
+			return next
+		})
+		return
+	}
 	cl := app.AskedClient()
 	ws := app.GitWorkspace()
 	if cl == nil || ws == nil {

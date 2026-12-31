@@ -431,6 +431,9 @@ func (g *GitOps) loadCommitDiff() {
 				g.commitErr.Set(g.app.UserError(err))
 				return
 			}
+			for i := range resp.Files {
+				resp.Files[i].Deferred = resp.Files[i].Deferred || largeDiff(resp.Files[i])
+			}
 			g.commitDiff.Set(&resp)
 		})
 	}()
