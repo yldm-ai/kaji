@@ -3559,6 +3559,9 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	if cwd == "" && proj != nil {
 		cwd = proj.Path
 	}
+	if cwd == "" && req.ProjectID != "" {
+		return protocol.Workspace{}, creationRejectedError{fmt.Errorf("project %q not found", req.ProjectID)}
+	}
 	if cwd == "" {
 		return protocol.Workspace{}, creationRejectedError{errors.New("workspace requires cwd or projectId")}
 	}

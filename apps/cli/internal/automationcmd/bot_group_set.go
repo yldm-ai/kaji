@@ -60,8 +60,10 @@ func newBotGroupSetCmd() *cobra.Command {
 					return err
 				}
 			}
-			if changed("max-hops") && (maxHops < 0 || maxHops > maxGroupHops) {
-				return fmt.Errorf("--max-hops must be 0 to %d", maxGroupHops)
+			if changed("max-hops") {
+				if err := checkGroupHops(maxHops); err != nil {
+					return err
+				}
 			}
 			for flag, refs := range map[string][]string{"add-member": add, "remove-member": remove} {
 				if changed(flag) && (len(refs) == 0 || slices.ContainsFunc(refs, func(r string) bool { return strings.TrimSpace(r) == "" })) {
@@ -157,4 +159,12 @@ func newBotGroupSetCmd() *cobra.Command {
 	f.BoolVar(&readOnly, "read-only", false, "Take no new messages (=false opens the group again)")
 	cmd.MarkFlagsMutuallyExclusive("lead", "no-lead")
 	return cmd
+}
+
+// checkGroupHops refuses a depth of hand-offs that the daemon would silently bring down to its limit.
+func checkGroupHops(hops int) error {
+	if hops < 0 || hops > maxGroupHops {
+		return fmt.Errorf("--max-hops must be 0 to %d", maxGroupHops)
+	}
+	return nil
 }
