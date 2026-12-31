@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -391,6 +392,28 @@ func selectPermissions(pending []protocol.SessionPermissionRequest, reqID string
 	return nil, fmt.Errorf("permission request not found: %s (available: %s)", reqID, strings.Join(ids, ", "))
 }
 
+// waitingPermission finds the session in which the permission id waits, for a command that names no session. Only the whole ID counts: a part of it must not allow something by accident. notFound is the answer when nothing waits under it.
+func waitingPermission(ctx context.Context, cl *client.Client, id string, notFound error) (protocol.SessionSnapshot, error) {
+	sessions, err := cl.ListSessions(ctx, "", true)
+	if err != nil {
+		return protocol.SessionSnapshot{}, err
+	}
+	var found []protocol.SessionSnapshot
+	var ids []string
+	for _, a := range sessions {
+		if slices.ContainsFunc(a.PendingPermissions, func(p protocol.SessionPermissionRequest) bool { return p.ID == id }) {
+			found, ids = append(found, a), append(ids, a.ID)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return protocol.SessionSnapshot{}, fmt.Errorf("%w; no permission with this ID waits either, see \"kaji permit ls%s\"", notFound, cmdutil.OnArg())
+	case 1:
+		return found[0], nil
+	}
+	return protocol.SessionSnapshot{}, fmt.Errorf("permission %s waits in %d sessions, so give the session before it: %s", id, len(found), strings.Join(ids, ", "))
+}
+
 type permitResult struct {
 	RequestID string `json:"requestId"`
 	SessionID string `json:"sessionId"`
@@ -398,12 +421,24 @@ type permitResult struct {
 	Result    string `json:"result"`
 }
 
-// respondPermissions answers the pending requests that reqID and all choose. With one they have to be a single request.
-func respondPermissions(sessionRef, reqID string, all, one bool, build func(last bool) protocol.PermissionResponseRequest, result string) error {
+// errNoPermission asks for what kaji permit deny needs.
+var errNoPermission = errors.New("permission ID is required unless --all is specified")
+
+// respondPermissions answers the pending requests that reqID and all choose. ref is their session, or a permission ID when reqID is empty. With one they have to be a single request, and with named no request is answered that was not chosen by its ID or all.
+func respondPermissions(ref, reqID string, all, one, named bool, build func(last bool) protocol.PermissionResponseRequest, result string) error {
 	return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
-		a, err := cmdutil.ResolveSession(ctx, cl, sessionRef)
+		a, err := cmdutil.ResolveSession(ctx, cl, ref)
+		if id := strings.TrimSpace(ref); err != nil && id != "" && reqID == "" {
+			if a, err = waitingPermission(ctx, cl, id, err); err == nil && all {
+				return errors.New("--all takes a session, not a permission")
+			}
+			reqID = id
+		}
 		if err != nil {
 			return err
+		}
+		if named && reqID == "" && !all {
+			return errNoPermission
 		}
 		if len(a.PendingPermissions) == 0 {
 			return fmt.Errorf("no pending permissions for session %s", a.ID)
@@ -494,7 +529,8 @@ func NewPermitCmd() *cobra.Command {
 	var input, scope string
 	allowCmd := &cobra.Command{
 		Use:   "allow <session-id> [permission-id]",
-		Short: "Allow a pending permission (all pending ones when no ID is given)",
+		Short: "Allow a pending permission (all pending ones of a session when no ID is given)",
+		Long:  "Allow a pending permission, or all pending ones of a session when no permission ID is given. The permission ID may also stand alone: the session it waits in is found by it.",
 		Args:  cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var updated map[string]any
@@ -517,7 +553,7 @@ func NewPermitCmd() *cobra.Command {
 			if always {
 				answer.Decision, answer.Scope = protocol.PermissionAllowAlways, scope
 			}
-			return respondPermissions(args[0], reqID, allowAll, input != "", func(bool) protocol.PermissionResponseRequest {
+			return respondPermissions(args[0], reqID, allowAll, input != "", false, func(bool) protocol.PermissionResponseRequest {
 				return answer
 			}, "allowed")
 		},
@@ -532,16 +568,14 @@ func NewPermitCmd() *cobra.Command {
 	denyCmd := &cobra.Command{
 		Use:   "deny <session-id> [permission-id]",
 		Short: "Deny a pending permission",
+		Long:  "Deny a pending permission, or all pending ones of a session with --all. The permission ID may also stand alone: the session it waits in is found by it.",
 		Args:  cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(args) < 2 && !denyAll {
-				return errors.New("permission ID is required unless --all is specified")
-			}
 			reqID, err := permissionArg(args, denyAll)
 			if err != nil {
 				return err
 			}
-			return respondPermissions(args[0], reqID, denyAll, false, func(last bool) protocol.PermissionResponseRequest {
+			return respondPermissions(args[0], reqID, denyAll, false, true, func(last bool) protocol.PermissionResponseRequest {
 				return protocol.PermissionResponseRequest{Decision: protocol.PermissionDeny, Message: message, Interrupt: interrupt && last}
 			}, "denied")
 		},

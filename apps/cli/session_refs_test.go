@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -25,6 +26,48 @@ func TestPermitRefusesAnUnclearRequest(t *testing.T) {
 	cliFails(t, addr, "--input is for one request", "permit", "allow", "se-1", "--input", `{"command":"ls"}`)
 	cliFails(t, addr, "--input is for one request", "permit", "allow", "se-1", "--all", "--input", `{"command":"ls"}`)
 	runCLICapture(t, addr, "permit", "allow", "se-1", "perm-a", "--input", `{"command":"ls"}`)
+}
+
+// A permission ID alone names the session it waits in, as long as it waits in one only.
+func TestPermitFindsTheSessionOfAPermission(t *testing.T) {
+	var answered []protocol.PermissionResponseRequest
+	addr := startScriptedDaemon(t, "", map[string]any{
+		protocol.MsgFetchSessionReq: scriptedReply(func(data json.RawMessage) (any, error) {
+			var req struct {
+				SessionID string `json:"sessionId"`
+			}
+			if err := json.Unmarshal(data, &req); err != nil || req.SessionID != "se-1" {
+				return nil, errors.New("session not found")
+			}
+			return protocol.SessionSnapshot{ID: "se-1", PendingPermissions: []protocol.SessionPermissionRequest{{ID: "perm-a"}, {ID: "req-7"}}}, nil
+		}),
+		protocol.MsgFetchSessionsReq: []protocol.SessionSnapshot{
+			{ID: "se-1", PendingPermissions: []protocol.SessionPermissionRequest{{ID: "perm-a"}, {ID: "req-7"}}},
+			{ID: "se-2", PendingPermissions: []protocol.SessionPermissionRequest{{ID: "perm-b"}, {ID: "req-7"}}},
+		},
+		protocol.MsgPermissionRespReq: scriptedReply(func(data json.RawMessage) (any, error) {
+			var req protocol.PermissionResponseRequest
+			err := json.Unmarshal(data, &req)
+			answered = append(answered, req)
+			return map[string]any{}, err
+		}),
+	})
+	runCLICapture(t, addr, "permit", "allow", "perm-b")
+	runCLICapture(t, addr, "permit", "deny", "perm-a")
+	if len(answered) != 2 || answered[0].SessionID != "se-2" || answered[0].PermissionID != "perm-b" || answered[0].Decision != protocol.PermissionAllowOnce ||
+		answered[1].SessionID != "se-1" || answered[1].PermissionID != "perm-a" || answered[1].Decision != protocol.PermissionDeny {
+		t.Fatalf("answered %+v", answered)
+	}
+	for _, action := range []string{"allow", "deny"} {
+		cliFails(t, addr, "waits in 2 sessions, so give the session before it: se-1, se-2", "permit", action, "req-7")
+		// A part of an ID is not enough to answer something that nobody named the session of.
+		cliFails(t, addr, "kaji permit ls", "permit", action, "perm")
+		cliFails(t, addr, "--all takes a session", "permit", action, "perm-a", "--all")
+	}
+	cliFails(t, addr, "permission ID is required", "permit", "deny", "se-1")
+	if len(answered) != 2 {
+		t.Fatalf("a refused command answered %+v", answered[2:])
+	}
 }
 
 // Every ID starts with nothing, so an empty argument must not name the only terminal.
