@@ -196,11 +196,34 @@ func ChatConnectorState(cx *core.Scope, app *state.AppState, item func() protoco
 								return locales.BotsChatAppRefused(cx, ConnectorName(item().Kind))
 							}
 							return locales.BotsChatTokenRefused(cx, ConnectorName(item().Kind))
+						case protocol.BotConnectorProblemNoBot:
+							return locales.BotsChatNoBot(cx)
 						}
 						return locales.BotsChatTaken(cx)
 					},
 					Style: core.Style{FontSize: 12.5}, StyleFunc: theme.Colored(colors.Danger),
 				}
+			},
+		},
+		core.Show{
+			When: func() bool { return item().Enabled && item().Problem == protocol.BotConnectorProblemNoBot },
+			Then: func(cx *core.Scope) core.Node {
+				return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
+					button("bot-connector-switch-on-"+item().ID, func() string { return locales.BotsChatNoBotFix(cx) }, func() { cx.OpenURL(protocol.BotAppPage(item().Kind, item().AppID), nil) }),
+				}}
+			},
+		},
+		core.Show{
+			// Until somebody wrote, the bot may be one that nobody can find yet.
+			When: func() bool {
+				c := item()
+				if c.Kind != protocol.BotConnectorFeishu && c.Kind != protocol.BotConnectorLark || !c.Enabled || c.OpenURL == "" && c.Problem != protocol.BotConnectorProblemNoBot || len(c.Refused) > 0 {
+					return false
+				}
+				return !slices.ContainsFunc(app.Bots.Chats.Get(), func(chat protocol.BotChat) bool { return strings.HasPrefix(chat.Address, c.ID+":") })
+			},
+			Then: func(cx *core.Scope) core.Node {
+				return core.Text{TestID: "bot-connector-approval-" + item().ID, ContentFunc: func() string { return locales.BotsLarkApproval(cx) }, Style: core.Style{FontSize: 12.5}, StyleFunc: theme.Colored(colors.Muted)}
 			},
 		},
 		core.EachFunc(func() []protocol.BotConnectorCaller { return item().Refused }, func(c protocol.BotConnectorCaller) string { return c.ID }, func(a, b protocol.BotConnectorCaller) bool { return a == b },

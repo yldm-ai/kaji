@@ -337,6 +337,20 @@ func (c *Client) UpsertBotConnector(ctx context.Context, conn protocol.BotConnec
 	return out, err
 }
 
+// StartBotConnectorScan has Feishu or Lark make an app for the bot of conn. The user confirms it on the page of the answer, usually behind a QR code.
+func (c *Client) StartBotConnectorScan(ctx context.Context, conn protocol.BotConnector) (protocol.BotConnectorScanStartResponse, error) {
+	var out protocol.BotConnectorScanStartResponse
+	err := c.Call(ctx, protocol.MsgBotAppScanStartReq, conn, &out)
+	return out, err
+}
+
+// FinishBotConnectorScan waits until the user confirmed, which needs a ctx with a deadline of its own, or cancels the scan.
+func (c *Client) FinishBotConnectorScan(ctx context.Context, id string, cancel bool) (protocol.BotConnectorScanFinishResponse, error) {
+	var out protocol.BotConnectorScanFinishResponse
+	err := c.Call(ctx, protocol.MsgBotAppScanFinishReq, protocol.BotConnectorScanFinishRequest{ID: id, Cancel: cancel}, &out)
+	return out, err
+}
+
 // RotateBotConnectorKey generates a new HMAC-SHA256 webhook signing secret (returned once).
 func (c *Client) RotateBotConnectorKey(ctx context.Context, connectorID string) (protocol.BotConnectorRotateKeyResponse, error) {
 	var out protocol.BotConnectorRotateKeyResponse

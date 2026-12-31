@@ -53,6 +53,14 @@ type fakeFeishu struct {
 	// deaf refuses every message for good, and refused gets its words.
 	deaf    atomic.Bool
 	refused chan string
+	// confirmed is what the user of a QR code did: nothing while it is nil.
+	confirmed atomic.Pointer[map[string]any]
+	noBot     atomic.Bool
+	// refuse turns the app away at both logins. The SDK keeps the token of the first one for the whole process, so after another test only the second one is asked.
+	refuse atomic.Bool
+	// names lets the app read who wrote a message, and named counts how often it asked.
+	names atomic.Bool
+	named atomic.Int32
 }
 
 func newFakeFeishu(t *testing.T) *fakeFeishu {
@@ -67,11 +75,22 @@ func newFakeFeishu(t *testing.T) *fakeFeishu {
 	mux.HandleFunc("POST /open-apis/auth/v3/tenant_access_token/internal", func(w http.ResponseWriter, r *http.Request) {
 		var in map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&in)
-		if in["app_id"] != feishuApp || in["app_secret"] != feishuSecret {
+		if f.refuse.Load() || in["app_id"] != feishuApp || in["app_secret"] != feishuSecret {
 			answer(w, http.StatusOK, map[string]any{"code": 10014, "msg": "app secret invalid"})
 			return
 		}
 		answer(w, http.StatusOK, map[string]any{"code": 0, "msg": "ok", "tenant_access_token": "t-test", "expire": 7200})
+	})
+	mux.HandleFunc("POST /oauth/v1/app/registration", func(w http.ResponseWriter, r *http.Request) {
+		if r.FormValue("action") == "begin" {
+			answer(w, http.StatusOK, map[string]any{"device_code": "device", "verification_uri_complete": "https://open.example.com/page/launcher?user_code=ABCD", "interval": 1, "expires_in": 3600})
+			return
+		}
+		if done := f.confirmed.Load(); done != nil && r.FormValue("device_code") == "device" {
+			answer(w, http.StatusOK, *done)
+			return
+		}
+		answer(w, http.StatusBadRequest, map[string]any{"error": "authorization_pending"})
 	})
 	signed := func(h http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -83,6 +102,10 @@ func newFakeFeishu(t *testing.T) *fakeFeishu {
 		}
 	}
 	mux.HandleFunc("GET /open-apis/bot/v3/info", signed(func(w http.ResponseWriter, _ *http.Request) {
+		if f.noBot.Load() {
+			answer(w, http.StatusOK, map[string]any{"code": 11205, "msg": "app do not have bot"})
+			return
+		}
 		answer(w, http.StatusOK, map[string]any{"code": 0, "msg": "ok", "bot": map[string]any{"app_name": "Helper Bot", "open_id": feishuBot}})
 	}))
 	take := func(w http.ResponseWriter, r *http.Request, out feishuSent) {
@@ -147,6 +170,14 @@ func newFakeFeishu(t *testing.T) *fakeFeishu {
 		w.Header().Set("Content-Type", "application/octet-stream")
 		fmt.Fprint(w, r.URL.Query().Get("type"), " ", r.PathValue("key"), " of ", r.PathValue("message"))
 	}))
+	mux.HandleFunc("GET /open-apis/im/v1/messages/{message}", signed(func(w http.ResponseWriter, r *http.Request) {
+		f.named.Add(1)
+		if !f.names.Load() || r.URL.Query().Get("with_sender_name") != "true" {
+			answer(w, http.StatusBadRequest, map[string]any{"code": 99991672, "msg": "no permission"})
+			return
+		}
+		answer(w, http.StatusOK, map[string]any{"code": 0, "msg": "ok", "data": map[string]any{"items": []any{map[string]any{"message_id": r.PathValue("message"), "sender": map[string]string{"id": "ou_8", "sender_name": "Kim Example"}}}}})
+	}))
 	mux.HandleFunc("POST /open-apis/im/v1/images", signed(func(w http.ResponseWriter, r *http.Request) {
 		answer(w, http.StatusOK, map[string]any{"code": 0, "data": map[string]string{"image_key": "img_" + r.FormValue("image_type")}})
 	}))
@@ -156,7 +187,7 @@ func newFakeFeishu(t *testing.T) *fakeFeishu {
 	mux.HandleFunc("POST /callback/ws/endpoint", func(w http.ResponseWriter, r *http.Request) {
 		var in larkws.BootstrapRequest
 		_ = json.NewDecoder(r.Body).Decode(&in)
-		if in.AppID != feishuApp || in.AppSecret != feishuSecret {
+		if f.refuse.Load() || in.AppID != feishuApp || in.AppSecret != feishuSecret {
 			answer(w, http.StatusOK, map[string]any{"code": 403, "msg": "forbidden"})
 			return
 		}
@@ -373,6 +404,29 @@ func TestFeishuGroup(t *testing.T) {
 	}
 }
 
+// TestFeishuNamesRefused shows who was not answered by name if the app may read it, and asks once per person.
+func TestFeishuNamesRefused(t *testing.T) {
+	for want, may := range map[string]bool{"Kim Example": true, "ou_8": false} {
+		t.Run(want, func(t *testing.T) {
+			fs := newFakeFeishu(t)
+			fs.names.Store(may)
+			f, b, _ := feishuFixture(t, fs, func(string) string { return "answer" }, protocol.BotConnector{})
+			allowChat(t, f, b, protocol.BotConnectorFeishu, "ou_7")
+			fs.write(feishuWrite{from: "ou_8", chat: "oc_3", content: feishuPlain("let me in")})
+			fs.write(feishuWrite{from: "ou_8", chat: "oc_3", content: feishuPlain("please")})
+			// Messages are taken in order, so the answer to this one means that both others were seen.
+			fs.write(feishuWrite{from: "ou_7", chat: "oc_1", content: feishuPlain("hello")})
+			fs.answer(t)
+			waitConnector(t, f, b, func(c protocol.BotConnector) bool {
+				return len(c.Refused) == 1 && c.Refused[0].ID == "ou_8" && c.Refused[0].Name == want
+			})
+			if n := fs.named.Load(); n != 1 {
+				t.Errorf("asked %d times for the name", n)
+			}
+		})
+	}
+}
+
 func TestFeishuRefusesApp(t *testing.T) {
 	fs := newFakeFeishu(t)
 	f, b, conn := feishuFixture(t, fs, func(string) string { return "answer" }, protocol.BotConnector{SigningSecret: "wrong"})
@@ -387,6 +441,34 @@ func TestFeishuRefusesApp(t *testing.T) {
 	if _, err := f.svc.UpsertConnector(protocol.BotConnector{BotID: b.ID, Kind: protocol.BotConnectorLark, SigningSecret: "secret"}); err == nil {
 		t.Error("a connector without the ID of an app was saved")
 	}
+}
+
+func TestFeishuAppWithoutABot(t *testing.T) {
+	fs := newFakeFeishu(t)
+	fs.noBot.Store(true)
+	f, b := scanBot(t, fs)
+	f.svc.chats.retry = 20 * time.Millisecond
+	if _, err := f.svc.UpsertConnector(protocol.BotConnector{BotID: b.ID, Kind: protocol.BotConnectorFeishu, AppID: feishuApp, SigningSecret: feishuSecret, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	waitConnector(t, f, b, func(c protocol.BotConnector) bool { return c.Problem == protocol.BotConnectorProblemNoBot })
+	// Its owner switches the bot on, and nobody touches the connector.
+	fs.noBot.Store(false)
+	waitConnector(t, f, b, func(c protocol.BotConnector) bool { return c.Problem == "" && c.OpenURL != "" })
+}
+
+// TestFeishuRefusedThenAccepted has the service refuse the login of an app at first, and take the same one later.
+func TestFeishuRefusedThenAccepted(t *testing.T) {
+	fs := newFakeFeishu(t)
+	fs.refuse.Store(true)
+	f, b := scanBot(t, fs)
+	f.svc.chats.retry = 20 * time.Millisecond
+	if _, err := f.svc.UpsertConnector(protocol.BotConnector{BotID: b.ID, Kind: protocol.BotConnectorFeishu, AppID: feishuApp, SigningSecret: feishuSecret, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	waitConnector(t, f, b, func(c protocol.BotConnector) bool { return c.Problem == protocol.BotConnectorProblemToken })
+	fs.refuse.Store(false)
+	waitConnector(t, f, b, func(c protocol.BotConnector) bool { return c.Problem == "" && c.OpenURL != "" })
 }
 
 func TestFeishuTaken(t *testing.T) {

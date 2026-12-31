@@ -2160,6 +2160,9 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
+					screens.ChatScan(app, connKind, connTarget, login, func() { connTarget.Set("") }, func(id string, text func() string, press func()) core.Node {
+						return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{motion.Action{TestID: id, TextFunc: text, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: press}}}
+					}),
 					screens.ChatAppNeeds(cx, connKind, theme.Colored(colors.Muted)),
 					core.Show{
 						When: func() bool { return app.Bots.RotatedWebhookSecret.Get() != "" },

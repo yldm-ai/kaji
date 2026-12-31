@@ -110,6 +110,10 @@ const (
 	MsgBotConnectorRotateKeyResp = "bot.connector.rotate_key.response"
 	MsgBotConnectorDeleteReq     = "bot.connector.delete.request"
 	MsgBotConnectorDeleteResp    = "bot.connector.delete.response"
+	MsgBotAppScanStartReq        = "bot.app_scan.start.request" // with a BotConnector, like an upsert
+	MsgBotAppScanStartResp       = "bot.app_scan.start.response"
+	MsgBotAppScanFinishReq       = "bot.app_scan.finish.request"
+	MsgBotAppScanFinishResp      = "bot.app_scan.finish.response"
 	MsgBotChatListReq            = "bot.chat.list.request"
 	MsgBotChatListResp           = "bot.chat.list.response"
 	MsgBotChatSendReq            = "bot.chat.send.request"
@@ -886,11 +890,40 @@ type BotConnector struct {
 	DefaultProjectID string `json:"defaultProjectId,omitempty"`
 }
 
+// BotConnectorScanStartResponse is the page on which the user confirms the app that Feishu or Lark makes for a bot, usually behind a QR code. The daemon waits for that by itself and saves the connector with the new app's ID and secret, which no client ever gets.
+type BotConnectorScanStartResponse struct {
+	ID  string `json:"id"`
+	URL string `json:"url"`
+	// ExpiresIn is how many seconds the page works.
+	ExpiresIn int `json:"expiresIn"`
+}
+
+// BotConnectorScanFinishRequest waits until the user confirmed, or stops waiting for it. A client that lost its connection may ask again.
+type BotConnectorScanFinishRequest struct {
+	ID     string `json:"id"`
+	Cancel bool   `json:"cancel,omitempty"`
+}
+
+// BotConnectorScanFinishResponse has the new connector, whose kind is that of the user's account, or says with a BotConnectorScan value why there is none. Both are empty after a Cancel.
+type BotConnectorScanFinishResponse struct {
+	Connector *BotConnector `json:"connector,omitempty"`
+	Problem   string        `json:"problem,omitempty"`
+}
+
+const (
+	// BotConnectorScanDenied means that the user or their company refused the app.
+	BotConnectorScanDenied = "denied"
+	// BotConnectorScanExpired means that nobody confirmed in time.
+	BotConnectorScanExpired = "expired"
+)
+
 const (
 	// BotConnectorProblemToken means that the service refused the token, or the ID and secret of the app.
 	BotConnectorProblemToken = "token"
 	// BotConnectorProblemTaken means that another program receives the bot's messages.
 	BotConnectorProblemTaken = "taken"
+	// BotConnectorProblemNoBot means that the app has no bot, or only one in a version that is not published. BotAppPage switches it on.
+	BotConnectorProblemNoBot = "no_bot"
 	// BotConnectorProblemPluginGone means that the plugin of the connector is not installed. The connector was switched off when it went.
 	BotConnectorProblemPluginGone = "plugin_gone"
 	// BotConnectorProblemPluginOff means that the plugin is switched off.

@@ -110,6 +110,7 @@ type Service struct {
 	unsubSessions func()
 
 	chats chats
+	scans chatScans
 }
 
 // NewService constructs a Bots service.
@@ -128,7 +129,8 @@ func NewService(deps Deps) *Service {
 		groupStopped:  make(map[string]time.Time),
 		groupWakes:    make(map[string]*sync.Mutex),
 		chats: chats{
-			runs: make(map[string]*chatRun), problems: make(map[string]string),
+			retry: chatRetry,
+			runs:  make(map[string]*chatRun), problems: make(map[string]string),
 			refused: make(map[string][]protocol.BotConnectorCaller), answered: make(map[string]string), halted: make(map[string]bool),
 			telling: make(map[string]bool), asks: make(map[string]*chatAsk), plugins: make(map[string]string),
 		},

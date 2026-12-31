@@ -229,6 +229,12 @@ func botPhoneAccess(cx *core.Scope, app *state.AppState) core.Node {
 
 		phone.Sheet{TestID: "bot-connector-sheet", Open: addConnector.Get, OnClose: func() { addConnector.Set(false) }, Title: func() string { return locales.BotsConnectorAdd(cx) }, Children: []core.Node{phone.Pad(10,
 			motion.Select[string]{TestID: "bot-connector-kind", LabelFunc: func() string { return locales.BotsConnectorsTitle(cx) }, Value: kind.Get, OnChange: kind.Set, Options: screens.ConnectorKindsOf(cx, app), Style: phoneSelect},
+			screens.ChatScan(app, kind, target, login, func() {
+				target.Set("")
+				addConnector.Set(false)
+			}, func(id string, text func() string, press func()) core.Node {
+				return phone.Button{TestID: id, Text: text, Disabled: offline, OnPress: press}
+			}),
 			screens.ChatLoginFields(app, kind, login, core.Style{}),
 			screens.ChatAppNeeds(cx, kind, theme.Colored(colors.Muted)),
 			phone.Field{TestID: "bot-connector-target", Exact: true, Value: target.Get, OnChange: target.Set, Placeholder: func() string { return screens.ConnectorTargetHint(cx, kind.Get()) }},

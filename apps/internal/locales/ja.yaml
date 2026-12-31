@@ -7270,8 +7270,32 @@ botsChatTokenRefused:
   message: "{service} がトークンを拒否しました。"
 botsChatAppRefused:
   message: "{service} が App ID またはシークレットを受け付けませんでした。"
+botsChatNoBot:
+  message: "このアプリにはまだボットがありません。有効にしてバージョンを公開してください。"
+botsChatNoBotFix:
+  message: "ボットを有効にする"
 botsFeishuNeeds:
   message: "開発者コンソールでアプリに必要なもの：ボット、公開済みのバージョン、権限 im:message.p2p_msg:readonly・im:message.group_at_msg:readonly・im:message:send_as_bot、長時間接続で受け取るイベント im.message.receive_v1。ファイルには im:message:readonly と im:resource も必要です。"
+botsScan:
+  message: "QR コードで接続"
+botsScanHint:
+  message: "Feishu で読み取り、そこで確認してください。コードは {minutes} 分間有効です。"
+botsScanOpen:
+  message: "ページを開く"
+botsScanDenied:
+  message: "Feishu でアプリが拒否されました。"
+botsScanExpired:
+  message: "QR コードの有効期限が切れました。もう一度取得してください。"
+botsScanLark:
+  message: "Lark のアカウントを使いましたか？アプリはすでに作成されています。開発者コンソールから App ID とシークレットをコピーしてください。"
+botsScanByHand:
+  message: "手動で入力"
+botsLarkConsole:
+  message: "開発者コンソールを開く"
+botsLarkSwitchOn:
+  message: "ボットと必要な権限を有効にする"
+botsLarkApproval:
+  message: "組織でアプリの承認が必要な場合、ボットは承認後に表示されます。"
 botsDingtalkNeeds:
   message: "開発者コンソールでアプリに必要なもの：Stream モードのロボットと公開済みのバージョン。"
 botsPluginPick:

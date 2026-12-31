@@ -215,6 +215,21 @@ func TerminalQR(link string) (string, error) {
 	return qr.ToSmallString(false), nil
 }
 
+// FittingQR draws a long link with as few squares as possible, for a terminal of the given size: the code, or how large the terminal has to be for it. A size of 0 is unknown and fits.
+func FittingQR(link string, width, height int) (code string, needWidth, needHeight int, err error) {
+	qr, err := qrcode.New(link, qrcode.Low)
+	if err != nil {
+		return "", 0, 0, err
+	}
+	side := len(qr.Bitmap())
+	// Two rows of squares share a line, and three lines are for the text around it.
+	needWidth, needHeight = side, (side+1)/2+3
+	if width > 0 && width < needWidth || height > 0 && height < needHeight {
+		return "", needWidth, needHeight, nil
+	}
+	return qr.ToSmallString(false), needWidth, needHeight, nil
+}
+
 // RootFlagChanged lets helpers ask whether a persistent root flag was set explicitly.
 var RootFlagChanged func(name string) bool
 

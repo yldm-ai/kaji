@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -2218,6 +2220,76 @@ func (b *BotsState) UpsertConnector(conn protocol.BotConnector, failed func()) {
 			b.LoadBotDetails(conn.BotID)
 		})
 	}()
+}
+
+// ScanConnector has Feishu make an app for the bot of conn. shown gets the page on which the user confirms it and for how many minutes, and over runs when it is decided, with whether the connector is there now. Both run on the graph goroutine, and neither after stop.
+func (b *BotsState) ScanConnector(conn protocol.BotConnector, shown func(page string, minutes int), over func(added bool)) (stop func()) {
+	cl := b.app.Client()
+	if cl == nil {
+		b.refused(locales.DaemonNotConnected(b.app.Scope), func() { over(false) })
+		return func() {}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	post := func(do func()) {
+		b.app.Scope.Post(func() {
+			if ctx.Err() == nil {
+				do()
+			}
+		})
+	}
+	go func() {
+		starting, done := context.WithTimeout(context.Background(), 20*time.Second)
+		defer done()
+		scan, err := cl.StartBotConnectorScan(starting, conn)
+		if err != nil {
+			post(func() { b.refused(err.Error(), func() { over(false) }) })
+			return
+		}
+		post(func() { shown(scan.URL, scan.ExpiresIn/60) })
+		waiting, done := context.WithTimeout(ctx, time.Duration(scan.ExpiresIn)*time.Second+30*time.Second)
+		defer done()
+		var res protocol.BotConnectorScanFinishResponse
+		for {
+			if res, err = cl.FinishBotConnectorScan(waiting, scan.ID, false); !errors.Is(err, client.ErrConnectionLost) {
+				break
+			}
+			// A phone leaves Kaji to confirm in Feishu, and may lose its connection there. The host goes on without it.
+			for cl = nil; cl == nil && waiting.Err() == nil; cl = b.app.Client() {
+				select {
+				case <-waiting.Done():
+				case <-time.After(time.Second):
+				}
+			}
+			if cl == nil {
+				break
+			}
+		}
+		if ctx.Err() != nil {
+			if cl != nil {
+				stopping, done := context.WithTimeout(context.Background(), 10*time.Second)
+				defer done()
+				_, _ = cl.FinishBotConnectorScan(stopping, scan.ID, true)
+			}
+			return
+		}
+		post(func() {
+			why := ""
+			switch {
+			case err != nil:
+				why = err.Error()
+			case res.Problem == protocol.BotConnectorScanDenied:
+				why = locales.BotsScanDenied(b.app.Scope)
+			case res.Connector == nil:
+				why = locales.BotsScanExpired(b.app.Scope)
+			default:
+				b.LoadBotDetails(conn.BotID)
+				over(true)
+				return
+			}
+			b.refused(why, func() { over(false) })
+		})
+	}()
+	return cancel
 }
 
 // RotateConnectorKey rotates a webhook connector's signing key and surfaces the secret once, on the page of botID.
