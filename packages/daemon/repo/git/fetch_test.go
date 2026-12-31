@@ -26,6 +26,13 @@ type remoteRepo struct {
 	other  string
 }
 
+// TestMain lets the tests choose the ssh that git runs. An older go command that starts the one of go.work leaves its own GIT_SSH_COMMAND to the tests, which goes before the core.sshCommand of a repository.
+func TestMain(m *testing.M) {
+	_ = os.Unsetenv("GIT_SSH_COMMAND")
+	_ = os.Unsetenv("GIT_SSH")
+	os.Exit(m.Run())
+}
+
 func newRemoteRepo(t *testing.T) remoteRepo {
 	t.Helper()
 	r := remoteRepo{testRepo: newTestRepo(t)}
