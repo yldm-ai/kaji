@@ -236,6 +236,23 @@ func TestPhoneDiscardKeepsToItsFile(t *testing.T) {
 	}
 }
 
+// TestPhoneCommentsOnADeletedFile writes a comment from the menu on a file that is only there on the old side.
+func TestPhoneCommentsOnADeletedFile(t *testing.T) {
+	s, host := startLive(t, nil, changesPage)
+	s.showFiles("a.go", protocol.CheckoutDiffFile{Path: "a.go", Status: "deleted", Deletions: 2, OldContent: "one\ntwo\n", Patch: "@@ -1,2 +0,0 @@\n-one\n-two\n"})
+	s.openMenu()
+	s.Press("id:btn-diff-add-comment")
+	s.WaitFor("id:diff-comment-input", 3*time.Second)
+	s.Type("id:diff-comment-input", "Still used")
+	s.Press("id:diff-comment-save")
+	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgReviewNoteUpsertReq) == 1 })
+	var req protocol.ReviewNoteUpsertRequest
+	host.last(t, protocol.MsgReviewNoteUpsertReq, &req)
+	if len(req.Notes) != 1 || !req.Notes[0].OnOldSide() || req.Notes[0].StartLine != 0 || req.Notes[0].AnchorText == "" {
+		t.Errorf("saved %+v", req.Notes)
+	}
+}
+
 // TestPhoneCommentOutlivesAFailedSaveAndThePage checks that the text of a comment goes only once the host has it.
 func TestPhoneCommentOutlivesAFailedSaveAndThePage(t *testing.T) {
 	var shown *core.Signal[bool]

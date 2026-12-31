@@ -115,7 +115,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 			return
 		}
 		if sf := selectedFile.GetUntracked(); sf != nil {
-			startNote(sf.Path, basediff.LineRange{Side: basediff.New})
+			writeNote(workspace.DiffNoteDraft{Path: sf.Path, Side: workspace.FirstNoteSide(*sf)})
 		}
 	}
 	saveNote := func() {

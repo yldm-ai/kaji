@@ -86,6 +86,33 @@ func TestReviewNoteStaysUntilTheHostHasIt(t *testing.T) {
 	checkReviewSaves(t, host, file.Path, file.Path)
 }
 
+// The key c opens a note on a deleted file too, whose lines are all on the old side.
+func TestNoteKeyWritesOnADeletedFile(t *testing.T) {
+	file := protocol.CheckoutDiffFile{Path: "main.go", Status: "deleted", OldContent: "one\ntwo\n"}
+	var away *core.Signal[bool]
+	s, host := startLive(t, leavable(state.PaneDiff, &away), func(h *recordingHost) {
+		h.answer(protocol.MsgCheckoutDiffSubscribeReq, protocol.CheckoutDiffSubscribeResponse{SubscriptionID: "live", Diff: protocol.CheckoutDiffResponse{Files: []protocol.CheckoutDiffFile{file}}})
+	})
+	s.state.CheckoutStatus.Set(&protocol.CheckoutStatus{Cwd: "/work", IsGitRepo: true, Branch: "fix", Dirty: true})
+	s.WaitUntil(3*time.Second, func() bool { return len(s.state.DiffFiles.GetUntracked()) == 1 })
+	s.Settle()
+	s.Key("c")
+	s.WaitFor("id:diff-comment-input", 3*time.Second)
+	s.Type("id:diff-comment-input", "Still used")
+	s.Press("id:diff-comment-save")
+	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgReviewNoteUpsertReq) == 1 })
+	var req protocol.ReviewNoteUpsertRequest
+	host.mu.Lock()
+	raw := host.calls[protocol.MsgReviewNoteUpsertReq][0]
+	host.mu.Unlock()
+	if err := json.Unmarshal(raw, &req); err != nil {
+		t.Fatal(err)
+	}
+	if len(req.Notes) != 1 || !req.Notes[0].OnOldSide() || req.Notes[0].AnchorText == "" {
+		t.Errorf("saved %+v", req.Notes)
+	}
+}
+
 func checkReviewSaves(t *testing.T, host *recordingHost, original, destination string) {
 	t.Helper()
 	host.mu.Lock()
