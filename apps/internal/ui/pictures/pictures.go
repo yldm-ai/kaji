@@ -10,7 +10,6 @@ import (
 	_ "image/png"
 	"math"
 	"path"
-	"path/filepath"
 	"strconv"
 	"time"
 
@@ -22,6 +21,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
+	"github.com/yldm-ai/kaji/packages/protocol"
 	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/webp"
 )
@@ -293,7 +293,7 @@ func Name(cx *core.Scope, p state.Picture) string {
 func fileName(p state.Picture, kind string) string {
 	name := p.Name
 	if p.Path != "" {
-		name = filepath.Base(p.Path)
+		name = protocol.PathName(p.Path)
 	} else if own := state.PictureURLName(p.URL); own != "" {
 		name = own
 	}

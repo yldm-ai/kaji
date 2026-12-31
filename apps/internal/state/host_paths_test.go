@@ -3,6 +3,7 @@ package state
 import (
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -45,4 +46,47 @@ func joinWith(sep string, parts []string) (out string) {
 		out += sep + p
 	}
 	return out
+}
+
+// The folder of a Windows computer is called by its name on every device, and its project holds it.
+func TestAWindowsFolderIsCalledByItsName(t *testing.T) {
+	app, s, _ := startSurfaceApp(t)
+	toast := func(what string, show func()) {
+		t.Helper()
+		app.Post(show)
+		app.Settle()
+		if !app.Exists("text:"+what) || app.Exists(`text:C:\src`) {
+			t.Errorf("no toast says just %q", what)
+		}
+	}
+	toast("shop · make is done", func() {
+		s.onTerminalAttention(protocol.TerminalAttentionEvent{WorkspaceID: "none", TerminalID: "t", Cwd: `C:\src\shop`, Body: "make is done"})
+	})
+	toast("api · tests are done", func() {
+		s.onTerminalAttentionOn("other", protocol.TerminalAttentionEvent{WorkspaceID: "none", TerminalID: "t", Cwd: `C:\src\shop\api`, Body: "tests are done"})
+	})
+	toast("Added 2 items to shop", func() {
+		s.endFileCopy(FileCopy{HostID: "other", cwd: `C:\src\shop`}, []string{"a.txt", "b.txt"}, 0, false, false, nil)
+	})
+	if got := AttachedPicture(protocol.SessionAttachment{Path: `C:\src\shop\plan.png`}, `C:\src\shop`).Name; got != "plan.png" {
+		t.Errorf("the picture is called %q", got)
+	}
+}
+
+func TestAFolderInAWindowsProjectBelongsToIt(t *testing.T) {
+	s := newComposerTestState(mapBackend{})
+	s.Projects = core.NewSignalFunc(s.Scope, []protocol.Project{{ID: "p-shop", Path: `C:\src\shop`, IsGitRepo: true}, {ID: "p-api", Path: `C:\src\shop\api`}, {ID: "p-root", Path: "/", IsGitRepo: true}}, nil)
+	for dir, want := range map[string]string{`C:\src\shop`: "p-shop", `C:\src\shop\web`: "p-shop", "C:/src/shop/web": "p-shop", `C:\src\shop\api\cmd`: "p-api", `C:\src\shopping`: "", "/srv": "p-root", "/": "p-root"} {
+		got := ""
+		if p := s.projectHolding(dir); p != nil {
+			got = p.ID
+		}
+		if got != want {
+			t.Errorf("%s belongs to %q, want %q", dir, got, want)
+		}
+	}
+	s.RememberProjectWorktree(`C:\src\shop`, true)
+	if !s.ProjectWorktreePreference(`C:\src\shop\web`) {
+		t.Error("a folder in the project did not take the project's choice")
+	}
 }

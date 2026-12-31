@@ -2,7 +2,6 @@ package thread
 
 import (
 	"cmp"
-	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -732,7 +731,7 @@ func attachmentWords(att protocol.SessionAttachment) (name, detail string) {
 	case protocol.IsContextAttachment(att):
 		return state.ContextAttachmentLabel(att), reviewui.OneLine(att.Data)
 	}
-	return cmp.Or(att.Name, path.Base(att.Path)), ""
+	return cmp.Or(att.Name, protocol.PathName(att.Path)), ""
 }
 
 func (c *phoneComposer) sheets(cx *core.Scope) core.Node {

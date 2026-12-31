@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -71,7 +70,7 @@ func (s *AppState) ModelBlindToPictures(attachments []protocol.SessionAttachment
 func AttachedPicture(att protocol.SessionAttachment, cwd string) Picture {
 	p := Picture{Name: att.Name, Path: att.Path, Cwd: cwd, Attachment: &att}
 	if p.Name == "" && p.Path != "" {
-		p.Name = filepath.Base(p.Path)
+		p.Name = protocol.PathName(p.Path)
 	}
 	if b, err := base64.StdEncoding.DecodeString(att.Data); err == nil {
 		p.Data = b

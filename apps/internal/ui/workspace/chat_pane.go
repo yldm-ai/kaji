@@ -3,7 +3,6 @@ package workspace
 
 import (
 	"path"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -231,7 +230,7 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 														return sentPicture(cx, app, core.Untracked(cx, sessionID), att)
 													}
 													return motion.Action{
-														Text:      reviewdata.NonEmpty(att.Name, filepath.Base(att.Path)),
+														Text:      reviewdata.NonEmpty(att.Name, protocol.PathName(att.Path)),
 														Icon:      lucide.Paperclip,
 														Variant:   ui.ButtonOutline,
 														Size:      ui.SizeSmall,

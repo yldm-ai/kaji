@@ -92,3 +92,9 @@ func TestPhoneSwipesPastAFileListedTwice(t *testing.T) {
 		}
 	}
 }
+
+func TestAttachmentOfAWindowsComputerGoesByItsFile(t *testing.T) {
+	if got, _ := attachmentWords(protocol.SessionAttachment{Type: "uploaded_file", Path: `C:\src\app\notes.txt`}); got != "notes.txt" {
+		t.Errorf("the attachment is called %q", got)
+	}
+}

@@ -3,7 +3,6 @@ package workspace
 import (
 	"cmp"
 	"encoding/base64"
-	"path/filepath"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -20,7 +19,7 @@ func PictureName(cx *core.Scope, att protocol.SessionAttachment) string {
 	if att.Name == "" && att.Path == "" {
 		return locales.LightboxTitle(cx)
 	}
-	return cmp.Or(att.Name, filepath.Base(att.Path))
+	return cmp.Or(att.Name, protocol.PathName(att.Path))
 }
 
 // HostImage is a picture an attachment carries, or keeps in the workspace.

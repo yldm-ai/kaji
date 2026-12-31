@@ -346,7 +346,7 @@ func (s *AppState) endFileCopy(c FileCopy, added []string, links int, tooMany, s
 	}
 	dir := path.Base(c.Dir)
 	if c.Dir == "" {
-		dir = path.Base(filepath.ToSlash(c.cwd))
+		dir = protocol.PathName(c.cwd)
 	}
 	here := s.ActiveHostID.GetUntracked() == c.HostID && s.SelectedWorkspaceID.GetUntracked() == c.WorkspaceID
 	switch {
