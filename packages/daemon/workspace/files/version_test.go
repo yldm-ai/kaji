@@ -447,6 +447,41 @@ func TestObserverFollowsLinks(t *testing.T) {
 	}
 }
 
+// TestObserverMissesNoChangeWhileItStarts changes a file while its first subscriber is still on the way to the watch.
+func TestObserverMissesNoChangeWhileItStarts(t *testing.T) {
+	root := t.TempDir()
+	svc := NewService()
+	defer svc.Close()
+	p := filepath.Join(root, "a.txt")
+	writeFile(t, p, "one")
+	o := svc.Observer()
+	told := make(chan protocol.FileVersion, 8)
+	first := make(chan protocol.FileVersion, 1)
+	o.mu.Lock()
+	go func() {
+		v, _, err := o.Subscribe(root, "a.txt", func(v protocol.FileVersion) { told <- v })
+		if err != nil {
+			t.Error(err)
+		}
+		first <- v
+	}()
+	time.Sleep(200 * time.Millisecond)
+	writeFile(t, p, "one two")
+	o.mu.Unlock()
+	want := svc.Version(root, "a.txt").Revision
+	if v := <-first; v.Revision == want {
+		return
+	}
+	select {
+	case v := <-told:
+		if v.Revision != want {
+			t.Errorf("told of %+v", v)
+		}
+	case <-time.After(3 * time.Second):
+		t.Error("the subscriber keeps the old version and is told of no other")
+	}
+}
+
 func TestObserverLateSubscriberDoesNotSwallowChange(t *testing.T) {
 	root := t.TempDir()
 	svc := NewService()
