@@ -98,6 +98,7 @@ func PathField(cx *core.Scope, app *state.AppState, value *core.Signal[string], 
 		Style: core.Style{Gap: 4},
 		Children: []core.Node{
 			motion.Input{
+				NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone,
 				TestID:          testID,
 				Value:           value.Get,
 				OnChange:        value.Set,
@@ -164,6 +165,7 @@ func RepoField(cx *core.Scope, app *state.AppState, value *core.Signal[string], 
 		Style: core.Style{Gap: 4},
 		Children: []core.Node{
 			motion.Input{
+				NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone,
 				TestID:          testID,
 				Value:           value.Get,
 				OnChange:        value.Set,

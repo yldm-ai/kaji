@@ -568,7 +568,7 @@ func boardProjectPicker(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 					core.Show{
 						When: func() bool { return picked.Get() == otherProject },
 						Then: func(cx *core.Scope) core.Node {
-							return motion.Input{TestID: "board-github-project-ref", Value: other.Get, OnChange: other.Set, LabelFunc: func() string { return locales.BoardGithubProjectOther(cx) }, PlaceholderFunc: func() string { return locales.BoardGithubProjectRef(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(140)}}
+							return motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, TestID: "board-github-project-ref", Value: other.Get, OnChange: other.Set, LabelFunc: func() string { return locales.BoardGithubProjectOther(cx) }, PlaceholderFunc: func() string { return locales.BoardGithubProjectRef(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(140)}}
 						},
 					},
 				},
@@ -642,7 +642,7 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8},
 				Children: []core.Node{
 					motion.Input{TestID: "board-name", Value: name.Get, OnChange: name.Set, LabelFunc: func() string { return locales.BoardName(cx) }, PlaceholderFunc: func() string { return locales.BoardName(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)}},
-					motion.Input{TestID: "board-base-branch", Value: baseBranch.Get, OnChange: baseBranch.Set, LabelFunc: func() string { return locales.BoardBaseBranch(cx) }, PlaceholderFunc: func() string { return locales.BoardBaseBranch(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(140)}},
+					motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, TestID: "board-base-branch", Value: baseBranch.Get, OnChange: baseBranch.Set, LabelFunc: func() string { return locales.BoardBaseBranch(cx) }, PlaceholderFunc: func() string { return locales.BoardBaseBranch(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(140)}},
 				},
 			},
 			boardSessionPickers(cx, app, "board", session, func() protocol.Board { return app.Boards.Inherited(protocol.Board{ProjectID: bd.ProjectID}) }),
@@ -653,7 +653,7 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8},
 						Children: []core.Node{
 							theme.Textf(func() string { return locales.BoardPause(cx) }, 12.5, ui.Regular, colors.Text),
-							motion.Input{TestID: "board-pause", Value: pause.Get, OnChange: pause.Set, Invalid: pauseWrong.Get, LabelFunc: func() string { return locales.BoardPause(cx) }, Placeholder: "14:00-18:00, 22-6", Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)}},
+							motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, TestID: "board-pause", Value: pause.Get, OnChange: pause.Set, Invalid: pauseWrong.Get, LabelFunc: func() string { return locales.BoardPause(cx) }, Placeholder: "14:00-18:00, 22-6", Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)}},
 						},
 					}
 				},

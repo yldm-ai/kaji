@@ -89,6 +89,7 @@ func worktreeText(cx *core.Scope, app *state.AppState, id, testID string, title,
 	return settingItem(cx, app, id, motion.FormRow{
 		TitleFunc: func() string { return title(cx) },
 		Control: motion.Input{
+			NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone,
 			TestID:          testID,
 			Value:           text.Get,
 			OnChange:        text.Set,

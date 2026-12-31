@@ -226,6 +226,7 @@ func pluginSettingsForm(cx *core.Scope, app *state.AppState, pluginID string, on
 			control = core.View{
 				StyleFunc: fieldWidth(cx, 260),
 				Children: []core.Node{motion.Input{
+					NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone,
 					TestID:   "plugin-setting-" + f.Key,
 					Label:    label,
 					Masked:   f.Type == "secret",
