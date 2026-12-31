@@ -3,7 +3,7 @@ module github.com/yldm-ai/kaji/apps/tools/kaji-stage
 go 1.27.5
 
 require (
-	github.com/nsgo-dev/nsgo v0.8.1-nightly.20261231.0.20261231062636-961826e6ecc6
+	github.com/nsgo-dev/nsgo v0.8.1-nightly.20261231.0.20261231093253-1398baa06a75
 	github.com/nsgo-dev/nsgo-stage/audio v0.0.0
 	github.com/nsgo-dev/nsgo-stage/motion v0.0.0
 	github.com/nsgo-dev/nsgo-stage/stage3d v0.0.0-20261229105913-cdaa556a4a4b

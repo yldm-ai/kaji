@@ -22,6 +22,7 @@ func shortcutShell(cx *core.Scope) *state.ShellUIState {
 		ShortcutOverrides: core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{}),
 		CanGoBack:         core.NewSignal(cx, false), CanGoForward: core.NewSignal(cx, false),
 		ShortcutsRebind: core.NewSignal(cx, 0), TerminalDock: core.NewSignal(cx, ""), FocusMode: core.NewSignal(cx, false),
+		LastEditor: core.NewPersisted(cx, "kaji.lastEditor", "", core.PersistOptions{}), OwnEditor: core.NewSignal(cx, state.ExternalEditor{}),
 	}
 }
 

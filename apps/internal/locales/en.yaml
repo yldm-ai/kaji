@@ -7753,6 +7753,15 @@ hostAnswerTimeout:
   message: "no answer in time"
 gitNoCommits:
   message: No Git commits in this workspace
+editorChooseApp:
+  message: "Choose app…"
+  description: "Last item of the menu that opens a workspace in an editor: picks any other app of this computer."
+editorChooseAppTitle:
+  message: "Choose an app that opens workspaces"
+  description: "What the file panel of editorChooseApp is for."
+editorNotAnApp:
+  message: "{name} is not an app that can be opened."
+  description: "Notice after choosing a file that cannot be started. {name} is the file."
 headerOpenInEditor:
   message: "Open in {editor}"
 modelBadgeReasoning:

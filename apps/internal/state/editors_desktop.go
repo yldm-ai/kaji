@@ -3,6 +3,7 @@
 package state
 
 import (
+	"encoding/json"
 	"errors"
 	"net/url"
 	"os"
@@ -10,9 +11,11 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
@@ -22,6 +25,49 @@ type ExternalEditor struct {
 	Label   string
 	Command string
 	AppName string // macOS .app bundle name
+	// Path is where it was found on this device: its .app bundle on macOS, and otherwise its command or program.
+	Path string
+	// builtOnCode is set for an app of the user that is built on VS Code, whose command takes the same arguments.
+	builtOnCode bool
+}
+
+// ownEditorID is the ID of the app that the user added to the list.
+const ownEditorID = "own"
+
+// choosesEditors reports whether the user can add an app of this device to those that open workspaces.
+const choosesEditors = true
+
+// renamedApps are the names under which the macOS app of an editor was sold later. That of Cursor is Grok Build.app since its version 3.36; its identifier, its command line and its links stayed the same.
+var renamedApps = map[string]string{"cursor": "Grok Build"}
+
+// macAppFolders are the folders in which macOS keeps apps. JetBrains Toolbox and people without administrator rights use the second one.
+func macAppFolders() []string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return []string{"/Applications"}
+	}
+	return []string{"/Applications", filepath.Join(home, "Applications")}
+}
+
+// findApp looks for the editor's app in folders, under its new name first, because an update can leave the old app behind.
+func (ed ExternalEditor) findApp(folders []string) (ExternalEditor, bool) {
+	for _, name := range []string{renamedApps[ed.ID], ed.AppName} {
+		if name == "" {
+			continue
+		}
+		for _, dir := range folders {
+			p := filepath.Join(dir, name+".app")
+			if info, err := os.Stat(p); err != nil || !info.IsDir() {
+				continue
+			}
+			if name != ed.AppName {
+				ed.Label = name
+			}
+			ed.Path = p
+			return ed, true
+		}
+	}
+	return ed, false
 }
 
 // DetectExternalEditors probes locally installed editors (excluding Trae/Kiro).
@@ -39,14 +85,15 @@ func DetectExternalEditors() []ExternalEditor {
 	}
 	var out []ExternalEditor
 	for _, c := range candidates {
-		if _, err := exec.LookPath(c.Command); err == nil {
-			out = append(out, c)
-			continue
-		}
-		if runtime.GOOS == "darwin" && c.AppName != "" {
-			if _, err := os.Stat("/Applications/" + c.AppName + ".app"); err == nil {
-				out = append(out, c)
+		if runtime.GOOS == "darwin" {
+			if found, ok := c.findApp(macAppFolders()); ok {
+				out = append(out, found)
+				continue
 			}
+		}
+		if p, err := exec.LookPath(c.Command); err == nil {
+			c.Path = p
+			out = append(out, c)
 		}
 	}
 	if runtime.GOOS == "darwin" {
@@ -61,11 +108,12 @@ func OpenInExternalEditor(ed ExternalEditor, targetPath string) error {
 		if ed.ID == "finder" {
 			return exec.Command("open", targetPath).Start()
 		}
-		if ed.AppName != "" {
-			if _, err := os.Stat("/Applications/" + ed.AppName + ".app"); err == nil {
-				return exec.Command("open", "-a", ed.AppName, targetPath).Start()
-			}
+		if isAppBundle(ed.Path) {
+			return exec.Command("open", "-a", ed.Path, targetPath).Start()
 		}
+	}
+	if ed.ID == ownEditorID {
+		return exec.Command(ed.Path, targetPath).Start()
 	}
 	if ed.Command != "" {
 		return exec.Command(ed.Command, targetPath).Start()
@@ -140,12 +188,19 @@ func OpenRemoteInExternalEditor(ed ExternalEditor, t sshtunnel.Target, remotePat
 
 // binary is the editor's shell command. Editors installed without it still ship it inside the app bundle.
 func (ed ExternalEditor) binary() (string, bool) {
-	if p, err := exec.LookPath(ed.Command); err == nil {
-		return p, true
+	if ed.ID == ownEditorID && !ed.builtOnCode {
+		// What such an app makes of arguments is not known.
+		return "", false
 	}
-	if runtime.GOOS == "darwin" && ed.AppName != "" {
-		for _, rel := range []string{"Contents/Resources/app/bin/" + ed.Command, "Contents/MacOS/cli", "Contents/MacOS/" + ed.Command} {
-			if p := filepath.Join("/Applications", ed.AppName+".app", rel); isExecutableFile(p) {
+	if ed.Command != "" {
+		if p, err := exec.LookPath(ed.Command); err == nil {
+			return p, true
+		}
+	}
+	if isAppBundle(ed.Path) {
+		// The first versions of Grok Build have the command of Cursor only under the name that VS Code gives it.
+		for _, rel := range []string{"Contents/Resources/app/bin/" + ed.Command, "Contents/Resources/app/bin/code", "Contents/MacOS/cli", "Contents/MacOS/" + ed.Command} {
+			if p := filepath.Join(ed.Path, rel); isExecutableFile(p) {
 				return p, true
 			}
 		}
@@ -155,11 +210,11 @@ func (ed ExternalEditor) binary() (string, bool) {
 
 // OpensFiles reports whether the editor opens single files, of an SSH host when remote. Finder only shows folders, and only the VS Code family is known to open a file through SSH at a line.
 func (ed ExternalEditor) OpensFiles(remote bool) bool {
-	return ed.ID != "finder" && (!remote || ed.vsCode())
+	return ed.ID != "finder" && (!remote || ed.vsCode() && ed.SupportsRemoteSSH())
 }
 
 func (ed ExternalEditor) vsCode() bool {
-	return ed.ID == "vscode" || ed.ID == "cursor" || ed.ID == "windsurf"
+	return ed.ID == "vscode" || ed.ID == "cursor" || ed.ID == "windsurf" || ed.builtOnCode
 }
 
 // fileArgs are the arguments that open file in the editor at line and column, which count from 1 and are 0 when not known. The IntelliJ family gets the line only: its command counts columns another way.
@@ -219,4 +274,78 @@ func OpenRemoteFileInExternalEditor(ed ExternalEditor, t sshtunnel.Target, file 
 func isExecutableFile(p string) bool {
 	info, err := os.Stat(p)
 	return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
+}
+
+func isAppBundle(p string) bool {
+	if runtime.GOOS != "darwin" || !strings.EqualFold(filepath.Ext(p), ".app") {
+		return false
+	}
+	info, err := os.Stat(p)
+	return err == nil && info.IsDir()
+}
+
+// ownEditor is the app at path as an editor, if it is one that can be started.
+func ownEditor(path string) (ExternalEditor, bool) {
+	ed := ExternalEditor{ID: ownEditorID, Label: appLabel(path), Path: path}
+	switch {
+	case path == "" || !filepath.IsAbs(path):
+		return ExternalEditor{}, false
+	case isAppBundle(path):
+		ed.Command = codeCommand(filepath.Join(path, "Contents", "Resources", "app"))
+	case runtime.GOOS == "windows" && !slices.Contains([]string{".exe", ".cmd", ".bat"}, strings.ToLower(filepath.Ext(path))):
+		return ExternalEditor{}, false
+	case runtime.GOOS != "windows" && !isExecutableFile(path):
+		return ExternalEditor{}, false
+	default:
+		if info, err := os.Stat(path); err != nil || info.IsDir() {
+			return ExternalEditor{}, false
+		}
+		at := path
+		if p, err := filepath.EvalSymlinks(path); err == nil {
+			at = p
+		}
+		// Code.exe lies beside the folder resources, and the program bin/code one below it.
+		dir := filepath.Dir(at)
+		if codeCommand(filepath.Join(dir, "resources", "app")) != "" || codeCommand(filepath.Join(filepath.Dir(dir), "resources", "app")) != "" {
+			ed.Command = path
+		}
+	}
+	ed.builtOnCode = ed.Command != ""
+	return ed, true
+}
+
+// codeCommand is the name of the command that an app built on VS Code has, read from the product.json in dir, and empty for every other app.
+func codeCommand(dir string) string {
+	raw, err := os.ReadFile(filepath.Join(dir, "product.json"))
+	if err != nil {
+		return ""
+	}
+	var product struct {
+		Name string `json:"applicationName"`
+	}
+	if json.Unmarshal(raw, &product) != nil || strings.ContainsAny(product.Name, `/\`) {
+		return ""
+	}
+	return product.Name
+}
+
+// appLabel is the name of an app by its file, such as Nova.app, nova.exe or Nova.AppImage.
+func appLabel(path string) string {
+	name := filepath.Base(path)
+	switch ext := filepath.Ext(name); strings.ToLower(ext) {
+	case ".app", ".exe", ".cmd", ".bat", ".appimage":
+		return strings.TrimSuffix(name, ext)
+	}
+	return name
+}
+
+// AppFiles are the files that the system's panel offers when the user chooses an app, and the folder it starts in.
+func AppFiles() core.PickFilesOptions {
+	switch runtime.GOOS {
+	case "darwin":
+		return core.PickFilesOptions{Types: []string{".app"}, Start: "/Applications"}
+	case "windows":
+		return core.PickFilesOptions{Types: []string{".exe", ".cmd", ".bat"}, Start: os.Getenv("LOCALAPPDATA")}
+	}
+	return core.PickFilesOptions{Start: "/usr/bin"}
 }

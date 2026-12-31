@@ -5,6 +5,7 @@ package state
 import (
 	"errors"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
@@ -14,7 +15,16 @@ type ExternalEditor struct {
 	Label   string
 	Command string
 	AppName string
+	Path    string
 }
+
+// choosesEditors reports whether the user can add an app of this device to those that open workspaces.
+const choosesEditors = false
+
+func ownEditor(path string) (ExternalEditor, bool) { return ExternalEditor{}, false }
+
+// AppFiles are the files that the system's panel offers when the user chooses an app.
+func AppFiles() core.PickFilesOptions { return core.PickFilesOptions{} }
 
 func DetectExternalEditors() []ExternalEditor { return nil }
 

@@ -123,6 +123,9 @@ type ShellUIState struct {
 	SidebarShowSource *core.Persisted[bool]
 	// LastEditor is the external editor a workspace was last opened in (PreferredEditor).
 	LastEditor *core.Persisted[string]
+	// OwnEditorPath is the app that the user added to the external editors, and OwnEditor what Kaji knows of it, empty when it was gone at the start.
+	OwnEditorPath *core.Persisted[string]
+	OwnEditor     *core.Signal[ExternalEditor]
 	// SidebarMigrated records that the list and inbox modes were folded into SidebarGrouping (migrateSidebarModes); SidebarProjectHint offers a list-mode user grouping by project until the user answers it.
 	SidebarMigrated    *core.Persisted[bool]
 	SidebarProjectHint *core.Persisted[bool]
@@ -267,6 +270,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		SidebarShowBranch:         core.NewPersisted(cx, "kaji.sidebarShowBranch", true, core.PersistOptions{}),
 		SidebarShowSource:         core.NewPersisted(cx, "kaji.sidebarShowSource", false, core.PersistOptions{}),
 		LastEditor:                core.NewPersisted(cx, "kaji.lastEditor", "", core.PersistOptions{}),
+		OwnEditorPath:             core.NewPersisted(cx, "kaji.ownEditor", "", core.PersistOptions{}),
 		SidebarMigrated:           core.NewPersisted(cx, "kaji.sidebarMigrated", false, core.PersistOptions{}),
 		SidebarProjectHint:        core.NewPersisted(cx, "kaji.sidebarProjectHint", false, core.PersistOptions{}),
 		CollapsedSections:         core.NewPersisted(cx, "kaji.sidebarCollapsed", []string(nil), core.PersistOptions{}),
@@ -336,6 +340,8 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		preferSession:             map[string]string{},
 		pendingWorktreeRemoval:    map[string]bool{},
 	}
+	own, _ := ownEditor(sh.OwnEditorPath.GetUntracked())
+	sh.OwnEditor = core.NewSignal(cx, own)
 	if next, ok := migrateShortcutOverrides(sh.ShortcutOverrides.GetUntracked()); ok {
 		_ = sh.ShortcutOverrides.Set(next)
 	}

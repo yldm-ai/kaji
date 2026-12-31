@@ -817,6 +817,7 @@ var Parameters = map[string][]string{
 	"DiffReadFailed":                    {"reason"},
 	"GitCommitsReadFailed":              {"reason"},
 	"SessionStopFailed":                 {"reason"},
+	"EditorNotAnApp":                    {"name"},
 	"HeaderOpenInEditor":                {"editor"},
 	"RewindGitCheckpoint":               {"ref"},
 	"BrowserForwardDenied":              {"host", "role"},
@@ -1732,6 +1733,7 @@ type Translation struct {
 	DiffReadFailed                    func(reason string) string
 	GitCommitsReadFailed              func(reason string) string
 	SessionStopFailed                 func(reason string) string
+	EditorNotAnApp                    func(name string) string
 	HeaderOpenInEditor                func(editor string) string
 	RewindGitCheckpoint               func(ref string) string
 	BrowserForwardDenied              func(host string, role string) string
@@ -5112,6 +5114,8 @@ const (
 	textGitReadRetry
 	textHostAnswerTimeout
 	textGitNoCommits
+	textEditorChooseApp
+	textEditorChooseAppTitle
 	textModelBadgeReasoning
 	textBrowserWebViewUnavailable
 	textBrowserFileElsewhere
@@ -10061,6 +10065,8 @@ var keyOfText = [numTexts]string{
 	"gitReadRetry",
 	"hostAnswerTimeout",
 	"gitNoCommits",
+	"editorChooseApp",
+	"editorChooseAppTitle",
 	"modelBadgeReasoning",
 	"browserWebViewUnavailable",
 	"browserFileElsewhere",
@@ -15008,6 +15014,8 @@ Loading commits
 Retry
 no answer in time
 No Git commits in this workspace
+Choose app…
+Choose an app that opens workspaces
 Reasoning
 Built-in WebView is unavailable on this target
 This file is in none of the open workspaces.
@@ -19955,6 +19963,8 @@ PR 説明
 再試行
 時間内に応答がありませんでした
 このワークスペースに Git コミットはありません
+アプリを選択…
+ワークスペースを開くアプリを選択
 推論
 このターゲットでは内蔵 WebView を利用できません
 このファイルは、開いているどのワークスペースにもありません。
@@ -24902,6 +24912,8 @@ PR 描述
 重试
 没有及时响应
 此工作区暂无 Git 提交
+选择应用…
+选择用来打开工作区的应用
 推理
 当前平台不支持内置 WebView
 此文件不在任何已打开的工作区中。
@@ -27454,6 +27466,7 @@ func init() {
 		i18n.MessageSpec{Key: "diffReadFailed", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "gitCommitsReadFailed", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionStopFailed", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "editorNotAnApp", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "headerOpenInEditor", Params: []i18n.Param{{Name: "editor", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "rewindGitCheckpoint", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserForwardDenied", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}, {Name: "role", Kind: i18n.ParamString}}},
@@ -29679,6 +29692,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SessionStopFailed != nil {
 		s.SessionStopFailed = t.SessionStopFailed
+	}
+	if t.EditorNotAnApp != nil {
+		s.EditorNotAnApp = t.EditorNotAnApp
 	}
 	if t.HeaderOpenInEditor != nil {
 		s.HeaderOpenInEditor = t.HeaderOpenInEditor
@@ -86157,6 +86173,71 @@ func GitNoCommits(cx *core.Scope) string { return textFor(cx, textGitNoCommits) 
 
 // GitNoCommits is the package's GitNoCommits in the language of msgs.
 func (msgs Messages) GitNoCommits() string { return msgs.text(textGitNoCommits) }
+
+// EditorChooseApp says "Choose app…"
+// in the language the app shows under cx.
+//
+// Last item of the menu that opens a workspace in an editor: picks any other app of this computer.
+func EditorChooseApp(cx *core.Scope) string { return textFor(cx, textEditorChooseApp) }
+
+// EditorChooseApp is the package's EditorChooseApp in the language of msgs.
+func (msgs Messages) EditorChooseApp() string { return msgs.text(textEditorChooseApp) }
+
+// EditorChooseAppTitle says "Choose an app that opens workspaces"
+// in the language the app shows under cx.
+//
+// What the file panel of editorChooseApp is for.
+func EditorChooseAppTitle(cx *core.Scope) string { return textFor(cx, textEditorChooseAppTitle) }
+
+// EditorChooseAppTitle is the package's EditorChooseAppTitle in the language of msgs.
+func (msgs Messages) EditorChooseAppTitle() string { return msgs.text(textEditorChooseAppTitle) }
+
+// EditorNotAnApp says "{name} is not an app that can be opened."
+// in the language the app shows under cx.
+//
+// Notice after choosing a file that cannot be started. {name} is the file.
+func EditorNotAnApp(cx *core.Scope, name string) string { return For(cx).EditorNotAnApp(name) }
+
+// EditorNotAnApp is the package's EditorNotAnApp in the language of msgs.
+func (msgs Messages) EditorNotAnApp(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.EditorNotAnApp(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "editorNotAnApp", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].EditorNotAnApp; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "editorNotAnApp", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].EditorNotAnApp; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " is not an app that can be opened."
+		case "ja":
+			return "「" + name + "」は開けるアプリではありません。"
+		case "zh-Hans":
+			return "“" + name + "”不是可以打开的应用。"
+		}
+	}
+}
 
 // HeaderOpenInEditor says "Open in {editor}"
 // in the language the app shows under cx.

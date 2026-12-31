@@ -1,5 +1,12 @@
 package state
 
+import (
+	"path/filepath"
+	"slices"
+
+	"github.com/yldm-ai/kaji/apps/internal/locales"
+)
+
 // The actions of reachShortcuts.
 const (
 	ActionFocusComposer  = "composer.focus"
@@ -67,14 +74,48 @@ func (s *AppState) EditorReaches(ed ExternalEditor) bool {
 	return !remote || isSSH && ed.SupportsRemoteSSH()
 }
 
+// Editors are the apps that can open a workspace: those that Kaji found, and before the file manager the one that the user added (tracked).
+func (s *AppState) Editors() []ExternalEditor {
+	own := s.Shell.OwnEditor.Get()
+	if own.ID == "" {
+		return s.ExternalEditors
+	}
+	at := len(s.ExternalEditors)
+	if at > 0 && s.ExternalEditors[at-1].ID == "finder" {
+		at--
+	}
+	return slices.Insert(slices.Clone(s.ExternalEditors), at, own)
+}
+
+// ChoosesEditor reports whether the user can choose an app for the active host's folders (tracked). An app of this device opens folders of this device.
+func (s *AppState) ChoosesEditor() bool {
+	_, _, remote := s.ActiveHostLocation()
+	return choosesEditors && !remote
+}
+
+// ChooseEditor opens the selected workspace in the app at path, which stays in the list of Editors.
+func (s *AppState) ChooseEditor(path string) {
+	path = filepath.Clean(path)
+	i := slices.IndexFunc(s.ExternalEditors, func(ed ExternalEditor) bool { return ed.Path == path })
+	if i >= 0 {
+		s.OpenWorkspaceIn(s.ExternalEditors[i])
+		return
+	}
+	ed, ok := ownEditor(path)
+	if !ok {
+		s.NotifyError(locales.EditorNotAnApp(s.Scope, filepath.Base(path)))
+		return
+	}
+	s.Shell.OwnEditor.Set(ed)
+	_ = s.Shell.OwnEditorPath.Set(path)
+	s.OpenWorkspaceIn(ed)
+}
+
 // PreferredEditor is the editor a workspace was last opened in, or the first installed one, among those that reach the active host's folders (tracked).
 func (s *AppState) PreferredEditor() (ExternalEditor, bool) {
-	if len(s.ExternalEditors) == 0 {
-		return ExternalEditor{}, false
-	}
 	last := s.Shell.LastEditor.Get()
 	var first ExternalEditor
-	for _, ed := range s.ExternalEditors {
+	for _, ed := range s.Editors() {
 		if !s.EditorReaches(ed) {
 			continue
 		}
