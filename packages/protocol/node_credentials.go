@@ -301,6 +301,8 @@ type NodePrepareResponse struct {
 	HasReadOwners       []string `json:"hasReadOwners,omitempty"`
 	HasRepos            []string `json:"hasRepos,omitempty"`
 	HasFiles            []string `json:"hasFiles,omitempty"`
+	// EndsReadTokens is whether the node knows NodeInstallRequest.EndReadOwners.
+	EndsReadTokens bool `json:"endsReadTokens,omitempty"`
 	// Projects are the addresses of the node's repositories.
 	Projects []string `json:"projects,omitempty"`
 	// Keys are the public keys of the repositories asked for.
@@ -319,6 +321,8 @@ type NodeInstallRequest struct {
 	GitHubToken *NodeGitHubToken `json:"githubToken,omitempty"`
 	// ReadTokens let Git read private repositories over HTTPS, by owner.
 	ReadTokens []NodeGitHubReadToken `json:"readTokens,omitempty"`
+	// EndReadOwners are the owners whose read-only token the node deletes, as it has no use for it any more.
+	EndReadOwners []string `json:"endReadOwners,omitempty"`
 	// GitIdentity sets user.name and user.email when the node has none.
 	GitIdentity *NodeGitIdentity `json:"gitIdentity,omitempty"`
 	// Repos lists repositories whose deploy key works now.

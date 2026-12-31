@@ -261,6 +261,11 @@ func (m *Manager) round() {
 			m.o.Logger.Warn("delete the credentials of a computer that left the fleet", "error", err)
 		}
 	}
+	if m.o.Node != nil {
+		if err := m.o.Node.EndReadTokens(m.ctx); err != nil {
+			m.o.Logger.Warn("delete the expired read-only tokens of this computer", "error", err)
+		}
+	}
 	hosts, err := m.o.Hosts.List()
 	if err != nil {
 		m.o.Logger.Warn("list hosts for their credentials", "error", err)
@@ -466,13 +471,26 @@ func (m *Manager) revoke(ctx context.Context, c protocol.NodeCredential, why str
 	err := m.end(ctx, c)
 	if err != nil {
 		c.Error = err.Error()
-	} else {
-		now := time.Now().UTC()
-		c.RevokedAt, c.Reason, c.Error = &now, why, ""
-		m.o.Logger.Info("revoked a credential of a node", "node", c.Node, "kind", c.Kind, "name", c.Name, "reason", why)
-		m.report(false, c)
+		return errors.Join(err, m.o.Store.SaveNodeCredential(c))
 	}
-	return errors.Join(err, m.o.Store.SaveNodeCredential(c))
+	return m.revoked(c, why)
+}
+
+// revoked records that a credential ended.
+func (m *Manager) revoked(c protocol.NodeCredential, why string) error {
+	now := time.Now().UTC()
+	c.RevokedAt, c.Reason, c.Error = &now, why, ""
+	m.o.Logger.Info("revoked a credential of a node", "node", c.Node, "kind", c.Kind, "name", c.Name, "reason", why)
+	m.report(false, c)
+	return m.o.Store.SaveNodeCredential(c)
+}
+
+// hadGitHub reports whether a node was given a GitHub token in the last hour, whose files may still be there although it was revoked.
+func (m *Manager) hadGitHub(node string) (bool, error) {
+	list, err := m.o.Store.ListNodeCredentials()
+	return slices.ContainsFunc(list, func(c protocol.NodeCredential) bool {
+		return c.Node == node && c.Kind == protocol.NodeCredentialGitHubToken && time.Now().Before(c.ExpiresAt)
+	}), err
 }
 
 func (m *Manager) report(issued bool, c protocol.NodeCredential) {
@@ -727,7 +745,10 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 			st.Missing = append(st.Missing, "EveryAPI: the control computer cannot issue a token: "+accountErr.Error())
 			useEveryAPI = false
 			if !useGitHubApp {
-				return nil
+				// Where GitHub was just turned off, the node still has to end its read-only tokens.
+				if had, err := m.hadGitHub(key); err != nil || !had {
+					return err
+				}
 			}
 		}
 	}
@@ -934,6 +955,7 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 	var pendingGH *cloud.GitHubToken
 	var pendingGHFor, pendingGHPushSet string
 	var pendingReads map[string]cloud.GitHubToken
+	byOwner := map[string][]string{}
 	if useGitHubApp {
 		switch {
 		case !have.SupportsGitHubToken:
@@ -1037,7 +1059,6 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 				for _, r := range activeTok.Repos {
 					covered = addRepo(covered, r)
 				}
-				byOwner := map[string][]string{}
 				for _, r := range s.ReadRepos {
 					if hasRepo(covered, r) {
 						continue
@@ -1085,7 +1106,14 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 			}
 		}
 	}
-	if len(fresh) == 0 && install.EveryAPI == nil && install.GitHubToken == nil && len(install.ReadTokens) == 0 && install.GitIdentity == nil {
+	if have.EndsReadTokens {
+		for _, owner := range have.HasReadOwners {
+			if len(byOwner[owner]) == 0 {
+				install.EndReadOwners = append(install.EndReadOwners, owner)
+			}
+		}
+	}
+	if len(fresh) == 0 && install.EveryAPI == nil && install.GitHubToken == nil && len(install.ReadTokens) == 0 && len(install.EndReadOwners) == 0 && install.GitIdentity == nil {
 		if useGitHubApp && !have.OwnGH && have.HasGitHubToken && time.Now().Before(n.gitHub.ExpiresAt) {
 			st.GitHubReady = true
 		}
@@ -1160,6 +1188,20 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 		}
 		recordGHToken(scopes, pendingGH.ExpiresAt)
 		m.o.Logger.Info("a node has its GitHub App token", "host", h.Name, "login", pendingGH.Login, "repos", pendingGH.Repos)
+	}
+	for _, owner := range install.EndReadOwners {
+		if rt := n.reads[owner]; rt.Value != "" {
+			if e := m.o.GitHubTokens.RevokeToken(ctx, rt.Value); e != nil {
+				m.o.Logger.Warn("a read-only token of a node ends by itself", "node", key, "owner", owner, "error", e)
+			}
+			delete(n.reads, owner)
+		}
+		for _, c := range list {
+			// The token of gh may cover the repository now, and keeps its record.
+			if c.Kind == protocol.NodeCredentialGitHubToken && strings.HasPrefix(c.Scope, owner+"/") && !hasRepo(n.gitHub.Repos, c.Scope) {
+				err = errors.Join(err, m.revoked(c, "the node has no use for it any more"))
+			}
+		}
 	}
 	if len(pendingReads) > 0 {
 		if n.reads == nil {
