@@ -1,6 +1,10 @@
 package demohost
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/i18n"
+)
 
 // words are what the demo says in one language of the app. Code, commands and file names are the same in each.
 type words struct {
@@ -93,17 +97,13 @@ var languages = map[string]words{
 	},
 }
 
-// wordsFor are the words of the app's language with the BCP 47 tag locale, English when the demo does not know it.
+// catalog picks the language of the demo as the app picks its own, so that both show the same one.
+var catalog = i18n.NewCatalog("en", "ja", "zh-Hans")
+
+// wordsFor are the words for the BCP 47 tag locale, English when the demo has none that suit it.
 func wordsFor(locale string) words {
-	base := locale
-	if i := strings.IndexAny(locale, "-_"); i >= 0 {
-		base = locale[:i]
-	}
-	switch base {
-	case "ja":
-		return languages["ja"]
-	case "zh":
-		return languages["zh-Hans"]
+	if w, ok := languages[catalog.Match(strings.ReplaceAll(locale, "_", "-"))]; ok {
+		return w
 	}
 	return languages["en"]
 }

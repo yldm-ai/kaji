@@ -80,7 +80,7 @@ func stop() { app.stop() }
 type reporter struct {
 	mu      sync.Mutex
 	session *session
-	// seen are the kinds of report this run sent or tried to.
+	// seen are the kinds of report this run sent or tried to, and whether Sentry has them.
 	seen map[string]bool
 }
 
@@ -165,21 +165,24 @@ func (r *reporter) failure(step string, err error) {
 func (r *reporter) send(s *session, event *sentry.Event) bool {
 	key := kindOf(event.Exception[0])
 	r.mu.Lock()
-	seen := r.seen[key]
+	accepted, seen := r.seen[key]
 	if s.off.Load() || seen || len(r.seen) >= maxReports {
 		r.mu.Unlock()
-		return seen
+		return accepted
 	}
 	if r.seen == nil {
 		r.seen = map[string]bool{}
 	}
-	r.seen[key] = true
+	r.seen[key] = false
 	r.mu.Unlock()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.accepted = false
 	s.client.CaptureEvent(event, nil, nil)
+	r.mu.Lock()
+	r.seen[key] = s.accepted
+	r.mu.Unlock()
 	return s.accepted
 }
 

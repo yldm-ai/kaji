@@ -28,6 +28,17 @@ type AnyTLSHost struct {
 	Credential string
 }
 
+// anyTLSSupported is anytls.Supported, which a test turns off.
+var anyTLSSupported = anytls.Supported
+
+// anyTLSReady says in the language of the app why it cannot go through an AnyTLS server, nil when it can.
+func (s *AppState) anyTLSReady() error {
+	if !anyTLSSupported {
+		return errors.New(locales.PairingNeedsApp(s.Scope, "AnyTLS"))
+	}
+	return nil
+}
+
 // useAnyTLS makes h reach its daemon through t's server.
 func (h *HostEntry) useAnyTLS(t anytls.Target) error {
 	t, err := t.Normalize()
@@ -36,9 +47,6 @@ func (h *HostEntry) useAnyTLS(t anytls.Target) error {
 	}
 	if err := t.Check(); err != nil {
 		return err
-	}
-	if !anytls.Supported {
-		return errors.New("AnyTLS requires the native Kaji app")
 	}
 	h.Transport, h.TunnelPassword = HostTransportAnyTLS, t.Password
 	t.Password = ""
@@ -64,6 +72,9 @@ func (h HostEntry) dialURL() (string, error) {
 
 // AddAnyTLSHost saves a computer behind an AnyTLS server and connects to it.
 func (s *AppState) AddAnyTLSHost(in AnyTLSHost) error {
+	if err := s.anyTLSReady(); err != nil {
+		return err
+	}
 	host, err := in.entry()
 	if err != nil {
 		return err

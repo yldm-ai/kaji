@@ -29,6 +29,8 @@ type ContentSearchState struct {
 	Result    *core.Signal[protocol.FileContentSearchResponse]
 	Error     *core.Signal[string]
 
+	// of is the workspace that Result is about, with its host.
+	of     string
 	seq    int
 	timer  *time.Timer
 	cancel context.CancelFunc
@@ -44,13 +46,20 @@ func newContentSearchState(cx *core.Scope, app *AppState) *ContentSearchState {
 		Result:    core.NewSignalFunc(cx, protocol.FileContentSearchResponse{}, nil),
 		Error:     core.NewSignal(cx, ""),
 	}
-	// Opening the dialog, or switching workspace while it is open, searches the workspace now on screen again.
+	// Opening the dialog, or switching workspace while it is open, searches the workspace now on screen again. What was found in the one before goes at once, as its files would be opened here.
 	cx.Effect(func() {
-		app.SelectedWorkspaceID.Get()
+		of := app.ActiveHostID.Get() + ":" + app.SelectedWorkspaceID.Get()
 		if !cs.Open.Get() {
 			return
 		}
-		cx.Untrack(func() { cs.schedule(0) })
+		cx.Untrack(func() {
+			if cs.of != of {
+				cs.of = of
+				cs.Error.Set("")
+				cs.Result.Set(protocol.FileContentSearchResponse{})
+			}
+			cs.schedule(0)
+		})
 	})
 	cx.Cleanup(cs.stop)
 	return cs
