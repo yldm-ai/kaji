@@ -124,7 +124,7 @@ type ProviderAuthStatus struct {
 	ConnectedAt  time.Time `json:"connectedAt,omitempty"`
 	Error        string    `json:"error,omitempty"`
 	TokenHelpURL string    `json:"tokenHelpUrl,omitempty"`
-	// Device is the code the user enters in the browser while a sign-in with a device code waits.
+	// Device is the code the user enters in the browser while a sign-in with a device code waits. Only clients that may start one get it; the others see Pending alone.
 	Device *GitHubDeviceCode `json:"device,omitempty"`
 }
 

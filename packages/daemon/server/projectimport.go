@@ -119,6 +119,9 @@ func (d *Daemon) handleProjectImportRPC(ctx context.Context, client *wsClient, s
 	switch sm.Type {
 	case protocol.MsgGitHubStatusReq:
 		st, err := gh.Status()
+		if !maySignIn(client.permissions()) {
+			st.Pending = nil
+		}
 		d.sendSessionReply(client, protocol.MsgGitHubStatusResp, sm.RequestID, st, err)
 	case protocol.MsgGitHubConnectStartReq:
 		var req protocol.GitHubConnectStartRequest
