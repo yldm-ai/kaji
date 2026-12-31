@@ -122,6 +122,7 @@ var SettingsIndex = []SettingEntry{
 	{"general.start-hidden", SettingsGeneral, locales.Messages.SettingsStartHidden, []string{"login item", "startup", "autostart", "background", "tray", "minimized", "hidden"}},
 	{"general.terminal-hooks", SettingsGeneral, locales.Messages.SettingsTerminalHooks, []string{"claude code", "codex", "opencode", "terminal"}},
 	{"general.browser-tools", SettingsGeneral, locales.Messages.SettingsBrowserTools, []string{"browser", "mcp"}},
+	{"general.browser-on-host", SettingsGeneral, locales.Messages.SettingsBrowserOnHost, []string{"browser", "chrome", "chromium", "headless", "server"}},
 	{"general.remote-desktop", SettingsGeneral, locales.Messages.SettingsRemoteDesktop, []string{"remote desktop", "screen", "control", "vnc"}},
 	{"general.remote-desktop-locks-again", SettingsGeneral, locales.Messages.SettingsRemoteDesktopLocksAgain, []string{"remote desktop", "lock", "screen", "unlock", "password"}},
 	{"general.session-computer-use", SettingsGeneral, locales.Messages.SettingsSessionComputerUse, []string{"computer use", "sessions", "bots", "mouse", "keyboard", "screenshot"}},

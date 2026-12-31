@@ -98,7 +98,11 @@ type HostClient struct {
 	Label             string
 	InstanceID        string
 	SupportedCommands []string
-	Send              func(protocol.BrowserAutomationRequest) error
+	// Spare marks the daemon's own browser, which opens tabs only while no app that shows web pages is connected. Tabs that it has stay in it.
+	Spare bool
+	// Timeout is how long this host may take for a command that names no time itself; 0 is the broker's own.
+	Timeout time.Duration
+	Send    func(protocol.BrowserAutomationRequest) error
 }
 
 // ExecuteInput is one browser command from a session tool call.
@@ -266,15 +270,28 @@ func (b *Broker) unregisterLocked(hostID string, seq int) {
 	}
 }
 
-// ListHosts returns the registered hosts in registration order.
+// ListHosts returns the registered hosts in registration order, without the spare one while it is not needed.
 func (b *Broker) ListHosts() []protocol.BrowserHostTarget {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	pages := b.appShowsPagesLocked()
 	out := make([]protocol.BrowserHostTarget, 0, len(b.order))
 	for _, id := range b.order {
-		out = append(out, b.hosts[id].target)
+		if h := b.hosts[id]; !h.client.Spare || !pages {
+			out = append(out, h.target)
+		}
 	}
 	return out
+}
+
+// appShowsPagesLocked reports whether an app is connected that has a web view. An app without one opens an address in the browser of its system and knows nothing about the page.
+func (b *Broker) appShowsPagesLocked() bool {
+	for _, h := range b.hosts {
+		if !h.client.Spare && h.supports(protocol.BrowserCmdSnapshot) {
+			return true
+		}
+	}
+	return false
 }
 
 // PendingCount reports in-flight requests.
@@ -321,6 +338,9 @@ func (b *Broker) Execute(ctx context.Context, in ExecuteInput) protocol.BrowserA
 	if fail != nil {
 		b.mu.Unlock()
 		return *fail
+	}
+	if in.Timeout <= 0 && host.client.Timeout > 0 {
+		timeout = host.client.Timeout
 	}
 	ch := make(chan protocol.BrowserAutomationResponse, 1)
 	b.pending[req.RequestID] = pendingRequest{host: host, command: cmd.Command, remember: true, ch: ch}
@@ -431,8 +451,9 @@ func (b *Broker) executeListTabs(ctx context.Context, req protocol.BrowserAutoma
 }
 
 func (b *Broker) selectHostForNewTabLocked(reqID, hostID string) (*registeredHost, *protocol.BrowserAutomationResponse) {
+	pages := b.appShowsPagesLocked()
 	if hostID != "" {
-		if h := b.hosts[hostID]; h != nil {
+		if h := b.hosts[hostID]; h != nil && (!h.client.Spare || !pages) {
 			return h, nil
 		}
 		f := protocol.BrowserFailure(reqID, protocol.BrowserErrNoHost, "The selected browser host is not connected. Call browser_list_hosts to choose a connected host.", false)
@@ -445,7 +466,14 @@ func (b *Broker) selectHostForNewTabLocked(reqID, hostID string) (*registeredHos
 	var first *registeredHost
 	eligibleCount := 0
 	for _, id := range b.order {
-		if h := b.hosts[id]; h.target.CanOpenTabs {
+		h := b.hosts[id]
+		if h.client.Spare {
+			if !pages {
+				return h, nil
+			}
+			continue
+		}
+		if h.target.CanOpenTabs {
 			if eligibleCount == 0 {
 				first = h
 			}
@@ -461,7 +489,7 @@ func (b *Broker) selectHostForNewTabLocked(reqID, hostID string) (*registeredHos
 	}
 	targets := make([]protocol.BrowserHostTarget, 0, eligibleCount)
 	for _, id := range b.order {
-		if h := b.hosts[id]; h.target.CanOpenTabs {
+		if h := b.hosts[id]; h.target.CanOpenTabs && !h.client.Spare {
 			targets = append(targets, h.target)
 		}
 	}
@@ -482,8 +510,20 @@ func (b *Broker) selectHostForTabLocked(reqID, browserID string) (*registeredHos
 		f := noHostFailure(reqID)
 		return nil, &f
 	}
-	if len(b.order) == 1 {
+	// The daemon's own browser names each of its tabs, so a tab nobody named is one of the app.
+	var only *registeredHost
+	apps := 0
+	for _, h := range b.hosts {
+		if !h.client.Spare {
+			only = h
+			apps++
+		}
+	}
+	if apps == 0 {
 		return b.hosts[b.order[0]], nil
+	}
+	if apps == 1 {
+		return only, nil
 	}
 	f := protocol.BrowserFailure(reqID, protocol.BrowserErrTabNotFound, "Browser tab "+browserID+" is not associated with a connected browser automation host. Call browser_list_tabs and use one of the returned browserId values.", false)
 	return nil, &f
@@ -611,7 +651,7 @@ func unsupportedFailure(h *registeredHost, command, reqID string) *protocol.Brow
 }
 
 func noHostFailure(reqID string) protocol.BrowserAutomationResponse {
-	return protocol.BrowserFailure(reqID, protocol.BrowserErrNoHost, "No browser automation host is connected.", true)
+	return protocol.BrowserFailure(reqID, protocol.BrowserErrNoHost, "No browser automation host is connected. Open the Kaji app on a computer that shows web pages, or turn on \"Browser of this host\" in the settings of this host.", true)
 }
 
 func hostKindOrDefault(kind string) string {

@@ -111,6 +111,13 @@ func AcceptSettings(t *testing.T) {
 		app.Press("id:" + sw.id)
 		waitCfg(sw.id, func(c protocol.DaemonConfig) bool { return sw.get(c) != before })
 	}
+	for _, on := range []bool{true, false} {
+		app.Press("id:settings-browser-on-host-switch")
+		waitCfg("settings-browser-on-host-switch", func(c protocol.DaemonConfig) bool { return c.BrowserOnHost == on })
+		if on {
+			shot("01b-browser-of-the-host")
+		}
+	}
 	app.Press("id:settings-control")
 	app.WaitForGone("id:settings-browser-tools-switch", 3*time.Second)
 	app.WaitFor("id:settings-control >> text:1 enabled", 3*time.Second)

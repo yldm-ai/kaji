@@ -710,6 +710,8 @@ type DaemonConfig struct {
 	PluginsEnabled bool `json:"pluginsEnabled" yaml:"plugins_enabled"`
 	// BrowserTools lets sessions drive browser tabs through the browser_* MCP tools; off by default, as Paseo's daemon.tools.groups.browser.
 	BrowserTools bool `json:"browserTools" yaml:"browser_tools"`
+	// BrowserOnHost lets the daemon run a Chrome or Chromium installed on its computer for those tools while no app that shows web pages is connected; off by default.
+	BrowserOnHost bool `json:"browserOnHost" yaml:"browser_on_host,omitempty"`
 	// RemoteDesktop lets paired clients with daemon.manage see this machine's screen and drive its pointer and keyboard. On by default on macOS, Windows, and Kaji cloud nodes (RemoteDesktopDefaultFor).
 	RemoteDesktop bool `json:"remoteDesktop" yaml:"remote_desktop"`
 	// RemoteDesktopVersion is 1 once a non-cloud config got its OS default, or 2 once a cloud node got the cloud-node default (MigrateRemoteDesktopFor). The daemon owns it.

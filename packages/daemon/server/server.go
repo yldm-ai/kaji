@@ -32,6 +32,7 @@ import (
 	"github.com/nsgo-dev/nsgo-deployer"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/agentworker"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/browsertools"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/hostbrowser"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/mcp"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/mcpdirectory"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/metadata"
@@ -260,6 +261,7 @@ type Daemon struct {
 	browserMu      sync.Mutex
 	browserWaiters map[string]chan protocol.BrowserCommandResult
 	browserTools   *browsertools.Broker
+	ownBrowser     ownBrowser
 
 	prLatchMu       sync.Mutex
 	openPRLatch     map[string]string
@@ -497,6 +499,7 @@ func Start(opts Options) (*Daemon, error) {
 		speech:           speech.NewService(func() protocol.SpeechConfig { return cfgMgr.Config().Speech }).WithHomeDir(cfgMgr.HomeDir()).WithEveryAPI(callCredential),
 		browserWaiters:   make(map[string]chan protocol.BrowserCommandResult),
 		browserTools:     browsertools.NewBroker(browsertools.DefaultTimeout),
+		ownBrowser:       ownBrowser{Browser: hostbrowser.New(ownBrowserDir(cfgMgr.HomeDir()))},
 		openPRLatch:      make(map[string]string),
 		opts:             opts,
 		webhookAdmission: schedule.NewWebhookAdmission(),
@@ -726,6 +729,9 @@ func Start(opts Options) (*Daemon, error) {
 			d.broadcastSessionUpdate(&snap)
 			d.retireSessionPush(snap)
 			d.followPointer(snap)
+			if snap.Archived || snap.Status == protocol.SessionStatusClosed {
+				d.ownBrowser.sessionEnded(snap.ID)
+			}
 		},
 		OnAttention: func(sig session.AttentionSignal) {
 			d.goAttention(func() { d.dispatchSessionAttention(sig) })
@@ -746,6 +752,7 @@ func Start(opts Options) (*Daemon, error) {
 		OnDeleted: func(sessionID string) {
 			d.attn.forgetSession(sessionID)
 			d.computerApps.forgetSession(sessionID)
+			d.ownBrowser.sessionEnded(sessionID)
 			d.canvases.Forget(sessionID)
 			d.canvases.Drop(sessionID)
 			_ = d.store.DeleteCanvas(sessionID)
@@ -770,6 +777,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.cr.start()
 	d.startResources()
 	d.startRemoteDesktop(workerBin)
+	d.startOwnBrowser()
 	d.schedules.SetBotChat(func(ctx context.Context, botID, prompt, source, sentFor, automation string) (string, error) {
 		res, err := d.bots.Chat(ctx, protocol.BotChatRequest{
 			BotID:  botID,
@@ -1041,6 +1049,7 @@ func (d *Daemon) Close() {
 		// Gives a fitted window its place back.
 		d.remoteDesktop.StopStreams("")
 	}
+	d.ownBrowser.Close()
 	if d.videoHost != nil {
 		d.videoHost.Close()
 	}
@@ -3341,6 +3350,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.awake.SetMode(saved.KeepAwakeMode())
 			d.resources.SetEnabled(saved.HostPressureWarnings)
 			d.remoteDesktopConfigChanged(saved)
+			d.ownBrowserConfigChanged(saved)
 			d.webAppChanged(saved)
 			d.sortTopicsSoon()
 			go d.schedules.LimitsChanged()
@@ -3382,6 +3392,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.awake.SetMode(cfg.KeepAwakeMode())
 			d.resources.SetEnabled(cfg.HostPressureWarnings)
 			d.remoteDesktopConfigChanged(cfg)
+			d.ownBrowserConfigChanged(cfg)
 			d.webAppChanged(cfg)
 			d.sortTopicsSoon()
 			go d.schedules.LimitsChanged()
