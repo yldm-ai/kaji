@@ -29,7 +29,6 @@ import (
 func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	confirms := screens.NewBotsConfirms(cx)
 	headerTrailing := core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 		Children: []core.Node{
 			core.Show{
 				When: func() bool {
@@ -37,7 +36,7 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 				},
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6},
 						Children: []core.Node{
 							motion.Action{
 								TestID:   "team-header-projects-btn",

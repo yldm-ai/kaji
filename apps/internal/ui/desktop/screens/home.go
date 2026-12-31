@@ -863,9 +863,11 @@ func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.Home
 		return c.Key + " " + strconv.Itoa(app.QuestionAnswerOf(c.DraftQuestion()).Active)
 	})
 	small := func(testID string, text func() string, variant ui.ButtonVariant, press func()) core.Node {
-		return motion.Action{TestID: testID, TextFunc: text, Variant: variant, Size: ui.SizeSmall, Disabled: offline, OnPress: press}
+		return motion.Action{TestID: testID, TextFunc: text, Variant: variant, Size: ui.SizeSmall, Disabled: offline, OnPress: press,
+			Style: core.Style{MaxWidth: core.Pct(100)}, TextStyle: core.Style{NumberOfLines: 1, TextOverflow: core.EllipsizeTail, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}}
 	}
-	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink}
+	// The answers to a question can be long and many: they go on under each other instead of out of the row.
+	style := core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}
 	return core.View{
 		TestID: "home-decisions-" + key,
 		Style:  style,

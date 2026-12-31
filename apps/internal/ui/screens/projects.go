@@ -142,7 +142,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 						if !listLevel() {
 							return core.Style{Display: core.DisplayNone}
 						}
-						return core.Style{Direction: core.Row, Gap: 6}
+						return core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, MinWidth: core.Pt(0)}
 					},
 					Children: []core.Node{
 						// A phone's header has room for one ＋, which offers both ways to add a project.

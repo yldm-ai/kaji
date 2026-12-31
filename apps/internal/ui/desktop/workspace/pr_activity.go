@@ -323,21 +323,14 @@ func prThreadsLink(cx *core.Scope, app *state.AppState) core.Node {
 
 // untrustedWorkspaceBanner names the fork a checkout came from and offers to allow its scripts, as Paseo's workspace automation gate does.
 func untrustedWorkspaceBanner(cx *core.Scope, app *state.AppState) core.Node {
-	colors := ui.ColorsOf(cx)
 	return noticeRow("untrusted-workspace-banner",
-		core.View{
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1)},
-			Children: []core.Node{
-				theme.Icon(lucide.ShieldAlert, 14, func() core.Color { return core.RGB(0xd97706) }),
-				theme.Textf(func() string {
-					ws := app.SelectedWorkspace()
-					if ws == nil || ws.UntrustedSource == nil {
-						return ""
-					}
-					return locales.WorkspaceUntrustedBanner(cx, strconv.Itoa(ws.UntrustedSource.Number), ws.UntrustedSource.HeadRepository)
-				}, 12, ui.Medium, colors.Text),
-			},
-		},
+		noticeText(cx, theme.Icon(lucide.ShieldAlert, 14, func() core.Color { return core.RGB(0xd97706) }), func() string {
+			ws := app.SelectedWorkspace()
+			if ws == nil || ws.UntrustedSource == nil {
+				return ""
+			}
+			return locales.WorkspaceUntrustedBanner(cx, strconv.Itoa(ws.UntrustedSource.Number), ws.UntrustedSource.HeadRepository)
+		}),
 		motion.Action{
 			TestID:   "btn-trust-workspace",
 			TextFunc: func() string { return locales.WorkspaceTrustAction(cx) },

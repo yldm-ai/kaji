@@ -1823,6 +1823,7 @@ func deskHeader(cx *core.Scope, app *state.AppState, trailing core.Node) core.No
 		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 		Style: core.Style{
 			Direction:      core.Row,
+			Wrap:           core.Wrap,
 			AlignItems:     core.AlignCenter,
 			JustifyContent: core.JustifySpaceBetween,
 			Gap:            8,
@@ -1831,7 +1832,7 @@ func deskHeader(cx *core.Scope, app *state.AppState, trailing core.Node) core.No
 		},
 		Children: []core.Node{
 			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.NoShrink},
 				Children: []core.Node{
 					// Settings shows no sidebar to toggle (shell.Root), so its header goes back instead.
 					core.Show{
@@ -1859,7 +1860,7 @@ func deskHeader(cx *core.Scope, app *state.AppState, trailing core.Node) core.No
 				},
 			},
 			core.View{
-				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
+				Style:    core.Style{FlexShrink: core.NoShrink, MaxWidth: core.Pct(100)},
 				Children: right,
 			},
 		},

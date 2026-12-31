@@ -23,11 +23,14 @@ func compactPadding(compact *core.Memo[bool], wide core.Edges) func() core.Style
 	}
 }
 
-// fieldWidth sizes a form row's input: its desktop width, or on a phone at most a little under half the window, so the row's title keeps room for one line.
+// fieldWidth sizes a form row's input: its desktop width, or on a phone at most a little under half the window, so the row's title keeps room for one line. The sidebar takes its part of a narrow desktop window, so the input takes less there.
 func fieldWidth(cx *core.Scope, width core.Points) func() core.Style {
 	return func() core.Style {
 		if w := cx.Env().Window().Width; w > 0 && w < theme.CompactBreakpoint {
 			return core.Style{Width: core.Pt(min(width, w*0.45))}
+		}
+		if w := cx.Env().Window().Width; w > 0 {
+			return core.Style{Width: core.Pt(min(width, w*0.3))}
 		}
 		return core.Style{Width: core.Pt(width)}
 	}
