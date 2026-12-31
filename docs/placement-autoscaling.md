@@ -34,3 +34,5 @@ The daemon chooses the host by rules and from numbers it has already. No agent s
 - Its answer only refines the advisory task tier (`light`, `standard`, or `heavy`). It never decides or overrides host choice, limits, caps, reservations, labels, taints, cordons, cloud budgets, provider order, or spending.
 - An unknown tier, a confidence below 0.75, an answer after 2 seconds (`AcceptJevDecision`), missing credentials, or any network/HTTP error falls back immediately to deterministic rules.
 - Prompts and credentials never enter placement reasons, errors, logs, cache keys, or telemetry.
+
+To try it with the real Jev, run `KAJI_LIVE_JEV=1 EVERYAPI_CREDENTIALS=~/.config/everyapi/credentials.json go test ./packages/daemon/server -run TestLiveJevPlacement -v`. It sends five made-up prompts and creates no cloud machine.
