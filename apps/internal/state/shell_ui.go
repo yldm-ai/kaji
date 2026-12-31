@@ -627,6 +627,14 @@ func (sh *ShellUIState) ClearSelection() {
 	sh.SelectedWorkspaceIDs.Set(nil)
 }
 
+// leaveHost forgets the workspaces that were selected or about to be archived on the computer the app leaves.
+func (sh *ShellUIState) leaveHost() {
+	sh.ClearSelection()
+	sh.bulkArchiveAction = nil
+	sh.BulkArchiveRisks.Set(nil)
+	sh.app.ArchiveConfirmWS.Set(nil)
+}
+
 // SelectAllWorkspaces selects every row in ordered.
 func (sh *ShellUIState) SelectAllWorkspaces(ordered []string) {
 	if len(ordered) == 0 {
@@ -701,7 +709,7 @@ const archiveInspectConcurrency = 4
 // inspectArchiveRisks reads each target's risk from its checkout status, asks the daemon which gitignored files removing a worktree would lose, and hands the risks to done on the UI thread. A daemon that cannot inspect still refuses the removal itself.
 func (sh *ShellUIState) inspectArchiveRisks(targets []protocol.Workspace, done func([]ArchiveRisk)) {
 	app := sh.app
-	cl := app.Client()
+	cl, host := app.Client(), app.ActiveHostID.GetUntracked()
 	risks := make([]ArchiveRisk, len(targets))
 	for i, w := range targets {
 		risks[i] = WorkspaceArchiveRisk(w)
@@ -727,7 +735,12 @@ func (sh *ShellUIState) inspectArchiveRisks(targets []protocol.Workspace, done f
 			}()
 		}
 		wg.Wait()
-		app.Scope.Post(func() { done(risks) })
+		app.Scope.Post(func() {
+			// The computer the app went to meanwhile has none of these workspaces.
+			if app.ActiveHostID.GetUntracked() == host {
+				done(risks)
+			}
+		})
 	}()
 }
 

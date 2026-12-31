@@ -52,15 +52,20 @@ func (c *CloudflareState) syncDaemonStatus(st protocol.ProviderAuthStatus) {
 		return
 	}
 	if !st.Connected {
-		c.asked++
-		c.Overview.Set(nil)
-		c.Loading.Set(false)
-		c.Error.Set("")
+		c.leaveHost()
 		return
 	}
 	if c.Open.GetUntracked() {
 		c.Refresh()
 	}
+}
+
+// leaveHost forgets what the daemon said of its Cloudflare account.
+func (c *CloudflareState) leaveHost() {
+	c.asked++
+	c.Overview.Set(nil)
+	c.Loading.Set(false)
+	c.Error.Set("")
 }
 
 // Show opens Kaji's native Cloudflare page and refreshes status and live resources from the daemon.
