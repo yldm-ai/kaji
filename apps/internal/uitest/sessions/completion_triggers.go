@@ -212,10 +212,13 @@ func CompletionTriggers(t *testing.T) {
 	}
 	app.Settle()
 	app.Screenshot("empty-chat/after-non-demo")
-	// "@" also lists this provider's subagents, which the demo has none of, and inserts what calls one.
+	// "@" also lists this provider's subagents, which the demo has none of, and inserts what calls one. The files are read again for this conversation, and have to be in as well.
+	var ready atomic.Bool
 	app.WaitUntil(10*time.Second, func() bool {
-		app.Post(func() { listed.Store(int64(len(st.Subagents.GetUntracked()))) })
-		return listed.Load() == 1
+		app.Post(func() {
+			ready.Store(len(st.Subagents.GetUntracked()) == 1 && len(st.WorkspaceFiles.GetUntracked()) == len(completionTriggerFiles)+1)
+		})
+		return ready.Load()
 	})
 	app.Type("id:session-composer", "@sc")
 	app.WaitFor("id:session-composer-suggestions >> text:@scout", 5*time.Second)
