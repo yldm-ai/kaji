@@ -32,7 +32,13 @@ func newControlSessionsCmd() *cobra.Command {
 					return fmt.Errorf("--state must be one of %s", strings.Join(states, ", "))
 				}
 			}
-			req.SessionIDs = args
+			// A filter can leave out a session that is there.
+			filtered := req.Host != "" || len(req.States) > 0 || req.Stuck || req.NeedsInput
+			// The daemon compares beginnings of whole IDs, while other commands also take an ID without its "se-".
+			req.SessionIDs = nil
+			for _, id := range args {
+				req.SessionIDs = append(req.SessionIDs, id, "se-"+id)
+			}
 			return withControlCenter(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				res, err := cl.ControlSessions(ctx, req)
 				if protocol.IsUnsupportedRPCError(err) {
@@ -50,8 +56,8 @@ func newControlSessionsCmd() *cobra.Command {
 						printSessionReports(res.Sessions)
 						return
 					}
-					if len(res.Sessions) == 0 {
-						fmt.Println("No such session.")
+					if filtered && len(res.Sessions) == 0 {
+						fmt.Println("None of these sessions matches.")
 					}
 					for i, r := range res.Sessions {
 						if i > 0 {
@@ -60,7 +66,10 @@ func newControlSessionsCmd() *cobra.Command {
 						printSessionReport(r)
 					}
 				})
-				return nil
+				if filtered {
+					return nil
+				}
+				return missingSessions(args, res.Sessions)
 			})
 		},
 	}
@@ -70,6 +79,19 @@ func newControlSessionsCmd() *cobra.Command {
 	f.BoolVar(&req.Stuck, "stuck", false, "Only sessions that are stuck")
 	f.BoolVar(&req.NeedsInput, "needs-input", false, "Only sessions that need something from a person")
 	return cmd
+}
+
+// missingSessions names the IDs of args that no session of found has.
+func missingSessions(args []string, found []protocol.ControlSessionReport) error {
+	missing := slices.DeleteFunc(slices.Clone(args), func(id string) bool {
+		return slices.ContainsFunc(found, func(r protocol.ControlSessionReport) bool {
+			return strings.HasPrefix(r.SessionID, id) || strings.HasPrefix(r.SessionID, "se-"+id)
+		})
+	})
+	if len(missing) == 0 {
+		return nil
+	}
+	return fmt.Errorf("no such session, or it is archived: %s", strings.Join(missing, ", "))
 }
 
 // printSessionReports lists one session a row, with what it needs or why it is stuck below the table.

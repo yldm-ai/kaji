@@ -47,6 +47,26 @@ func TestCommandsFailWhenTheirWorkFailed(t *testing.T) {
 			protocol.MsgProvidersListReq:  []protocol.ProviderSnapshotEntry{{Provider: "claude"}},
 			protocol.MsgProjectSuggestReq: protocol.ProjectSuggestionsResponse{},
 		}, `unknown provider "cluade"`, []string{"project", "suggest", "--provider", "claude,cluade"}},
+		{"control sessions of an ID that no session has", map[string]any{
+			protocol.MsgControlSessionsReq: protocol.ControlSessionsResponse{Sessions: []protocol.ControlSessionReport{{SessionID: "se-1a2b3c4d"}}},
+		}, "archived: se-9f", []string{"control", "sessions", "1a2b", "se-9f"}},
+		{"review that ended without a verdict", map[string]any{
+			protocol.MsgReviewRunReq:      protocol.ReviewRunResponse{Run: protocol.ReviewRun{ID: "rev-1", WorkspaceID: "ws-1", ReviewerSessionID: "se-9", Status: protocol.ReviewStatusStopped}},
+			protocol.MsgReviewNoteListReq: protocol.ReviewNotesUpdate{},
+		}, "kaji logs se-9", []string{"review", "--session", "se-1", "--wait"}},
+		{"search in a workspace that there is not", map[string]any{
+			protocol.MsgSessionSearchReq:   protocol.SearchSessionsResponse{},
+			protocol.MsgFetchWorkspacesReq: []protocol.Workspace{{ID: "ws-1"}},
+		}, "workspace not found: ws-l", []string{"search", "auth", "--workspace", "ws-l"}},
+		{"studio staff of a room that there is not", map[string]any{protocol.MsgStudioStaffReq: []protocol.StudioEmployee{}}, `unknown room "enginering"`, []string{"studio", "staff", "--room", "enginering"}},
+		{"cleanup preview of a project that there is not", map[string]any{
+			protocol.MsgWorkspaceCleanupPreviewReq: protocol.WorkspaceCleanupPreview{},
+			protocol.MsgProjectListReq:             []protocol.Project{{ID: "pr-1"}},
+		}, "project not found: pr-l", []string{"workspace", "cleanup", "preview", "--project", "pr-l"}},
+		{"disk usage of a project that there is not", map[string]any{
+			protocol.MsgWorkspaceSpaceScanReq: protocol.WorkspaceSpaceScanResult{},
+			protocol.MsgProjectListReq:        []protocol.Project{{ID: "pr-1"}},
+		}, "project not found: pr-l", []string{"workspace", "space", "--project", "pr-l"}},
 		{"search for a file with a query", nil, "--file goes without a query", []string{"search", "auth", "--file", "a.go"}},
 		{"search for a file with an offset", nil, "--file goes without a query", []string{"search", "--file", "a.go", "--offset", "30"}},
 	} {

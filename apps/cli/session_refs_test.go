@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -70,4 +71,35 @@ func TestArchiveFinishedReportsFailures(t *testing.T) {
 		protocol.MsgArchiveFinishedSubagentsReq: protocol.ArchiveFinishedSubagentsResponse{ParentSessionID: "se-1", Failures: []string{"se-2: worktree is busy"}},
 	})
 	cliFails(t, addr, "se-2: worktree is busy", "session", "subagents", "archive-finished", "se-1")
+}
+
+// The daemon knows a watch by the whole ID of its session. A shortened one used to find nothing, which read as if nothing was watched.
+func TestPullRequestWatchesTakeAShortSessionID(t *testing.T) {
+	answer := func(found, missing any) scriptedReply {
+		return func(data json.RawMessage) (any, error) {
+			var req struct {
+				SessionID string `json:"sessionId"`
+			}
+			if err := json.Unmarshal(data, &req); err != nil {
+				return nil, err
+			}
+			if req.SessionID != "se-1a2b3c4d" {
+				return missing, nil
+			}
+			return found, nil
+		}
+	}
+	const url = "https://example.com/pull/7"
+	addr := startScriptedDaemon(t, "", map[string]any{
+		protocol.MsgFetchSessionsReq:          []protocol.SessionSnapshot{{ID: "se-1a2b3c4d"}},
+		protocol.MsgChangeRequestWatchListReq: answer([]protocol.ChangeRequestWatch{{SessionID: "se-1a2b3c4d", URL: url}}, []protocol.ChangeRequestWatch{}),
+		protocol.MsgChangeRequestUnsubReq:     answer(protocol.ChangeRequestUnsubscription{URL: url, Removed: true}, protocol.ChangeRequestUnsubscription{URL: url}),
+	})
+	if list := cliJSON[[]protocol.ChangeRequestWatch](t, addr, "pr", "watches", "--session", "1a2b"); len(list) != 1 {
+		t.Errorf("watches of a short session ID = %+v", list)
+	}
+	if res := cliJSON[protocol.ChangeRequestUnsubscription](t, addr, "pr", "unwatch", url, "--session", "1a2b"); !res.Removed {
+		t.Errorf("unwatch for a short session ID = %+v", res)
+	}
+	cliFails(t, addr, "se-9f", "pr", "watches", "--session", "se-9f")
 }

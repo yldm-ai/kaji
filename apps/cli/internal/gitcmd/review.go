@@ -74,6 +74,9 @@ func NewReviewCmd() *cobra.Command {
 				}
 			}
 			cmdutil.PrintOutput(out, func() { printReview(out, wait) })
+			if wait && out.Run.Status == protocol.ReviewStatusStopped {
+				return fmt.Errorf("review %s ended without a verdict; kaji logs %s%s shows why its reviewer stopped", out.Run.ID, out.Run.ReviewerSessionID, cmdutil.OnArg())
+			}
 			return nil
 		},
 	}
@@ -83,7 +86,7 @@ func NewReviewCmd() *cobra.Command {
 	f.StringVar(&scope, "scope", "", "Changes to review: branch (default), working_tree or turn:<turnId>")
 	f.StringArrayVar(&checks, "check", nil, "Review check to apply, repeatable (default: every check that covers the changed files)")
 	f.StringVar(&focus, "focus", "", "Extra guidance for the reviewer")
-	f.BoolVar(&wait, "wait", false, "Wait for the reviewer's verdict and print its findings")
+	f.BoolVar(&wait, "wait", false, "Wait for the reviewer's verdict and print its findings; without a verdict the command fails")
 	f.StringVar(&waitTimeout, "wait-timeout", "", "Maximum time to wait (e.g. 10m). Default: no limit")
 	cmd.AddCommand(newReviewChecksCmd(), newReviewListCmd(), newReviewSendCmd(), newReviewAckCmd(), newReviewNoteCmd())
 	cmdutil.AddOnFlag(cmd)

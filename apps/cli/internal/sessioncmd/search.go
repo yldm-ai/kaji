@@ -42,6 +42,9 @@ func NewSearchCmd() *cobra.Command {
 			defer cl.Close()
 			if file != "" {
 				res, err := cl.FindSessions(ctx, protocol.FindSessionsRequest{Path: file, WorkspaceID: workspaceID, Limit: limit})
+				if err == nil && len(res.Rows) == 0 {
+					err = checkSearchedWorkspace(ctx, cl, workspaceID)
+				}
 				if err != nil {
 					return err
 				}
@@ -65,6 +68,9 @@ func NewSearchCmd() *cobra.Command {
 				return nil
 			}
 			res, err := cl.SearchChats(ctx, protocol.SearchSessionsRequest{Query: query, WorkspaceID: workspaceID, Limit: limit, Offset: offset})
+			if err == nil && len(res.Matches) == 0 {
+				err = checkSearchedWorkspace(ctx, cl, workspaceID)
+			}
 			if err != nil {
 				return err
 			}
@@ -102,4 +108,13 @@ func NewSearchCmd() *cobra.Command {
 	cmd.Flags().IntVar(&limit, "limit", 30, "Maximum matches")
 	cmdutil.AddOnFlag(cmd)
 	return cmd
+}
+
+// checkSearchedWorkspace refuses an ID that no workspace has, in which nothing can be found.
+func checkSearchedWorkspace(ctx context.Context, cl *client.Client, id string) error {
+	if id == "" {
+		return nil
+	}
+	_, err := cmdutil.FindWorkspace(ctx, cl, id)
+	return err
 }

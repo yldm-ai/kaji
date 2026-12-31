@@ -190,7 +190,11 @@ func NewPRCmd() *cobra.Command {
 				return errors.New("--session is required")
 			}
 			return withClient(time.Minute, func(ctx context.Context, cl *client.Client) error {
-				res, err := cl.SubscribeChangeRequest(ctx, sessionID, args[0])
+				ag, err := cmdutil.ResolveSession(ctx, cl, sessionID)
+				if err != nil {
+					return err
+				}
+				res, err := cl.SubscribeChangeRequest(ctx, ag.ID, args[0])
 				if err != nil {
 					return err
 				}
@@ -216,7 +220,11 @@ func NewPRCmd() *cobra.Command {
 				return errors.New("--session is required")
 			}
 			return withClient(30*time.Second, func(ctx context.Context, cl *client.Client) error {
-				res, err := cl.UnsubscribeChangeRequest(ctx, sessionID, args[0])
+				ag, err := cmdutil.ResolveSession(ctx, cl, sessionID)
+				if err != nil {
+					return err
+				}
+				res, err := cl.UnsubscribeChangeRequest(ctx, ag.ID, args[0])
 				if err != nil {
 					return err
 				}
@@ -238,7 +246,15 @@ func NewPRCmd() *cobra.Command {
 		Short: "List pull request watches",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withClient(30*time.Second, func(ctx context.Context, cl *client.Client) error {
-				list, err := cl.ListChangeRequestWatches(ctx, sessionID)
+				id := ""
+				if sessionID != "" {
+					ag, err := cmdutil.ResolveSession(ctx, cl, sessionID)
+					if err != nil {
+						return err
+					}
+					id = ag.ID
+				}
+				list, err := cl.ListChangeRequestWatches(ctx, id)
 				if err != nil {
 					return err
 				}
