@@ -1129,6 +1129,12 @@ func TestUserData(t *testing.T) {
 	if len(conf.Users) != 1 || !slices.Equal(conf.Users[0].Keys, []string{public}) || conf.SSHPwauth || !conf.DisableRoot || !conf.ResizeRootFS {
 		t.Fatalf("user data = %+v", conf)
 	}
+	// sshtunnel.Bootstrap links ~/.kaji/bin/kaji, which is on no PATH.
+	if !slices.ContainsFunc(conf.RunCmd, func(cmd []string) bool {
+		return slices.Equal(cmd, []string{"ln", "-sfn", "/home/kaji/.kaji/bin/kaji", "/usr/local/bin/kaji"})
+	}) {
+		t.Errorf("kaji is not on the PATH: %q", conf.RunCmd)
+	}
 	identity, err := os.ReadFile(filepath.Join(dir, identityFile))
 	if err != nil {
 		t.Fatal(err)
