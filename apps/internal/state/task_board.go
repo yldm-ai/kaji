@@ -40,6 +40,8 @@ type TaskBoardState struct {
 	again bool
 	// changing counts the changes on their way: a board read before they arrived would take them back.
 	changing int
+	// sent is closed when the newest change has its answer.
+	sent chan struct{}
 }
 
 // TaskForm is the editor of a task, new while ID is empty. Its fields stay as they are typed while the board changes under them.
@@ -523,13 +525,19 @@ func (b *TaskBoardState) refused(err error) {
 	b.Form.refuse(err.Error(), false)
 }
 
-// change sends a change and reads the board after it.
+// change sends a change after the ones before it, so that the last of two quick moves is the one that stays, and reads the board after it.
 func (b *TaskBoardState) change(cl *client.Client, call func(context.Context, *client.Client) (protocol.TaskRecord, error), done func(protocol.TaskRecord, error)) {
 	b.changing++
+	before, sent := b.sent, make(chan struct{})
+	b.sent = sent
 	go func() {
+		if before != nil {
+			<-before
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), taskBoardTimeout)
 		defer cancel()
 		t, err := call(ctx, cl)
+		close(sent)
 		b.app.Scope.Post(func() {
 			b.changing--
 			b.app.Scope.Batch(func() { done(t, err) })
