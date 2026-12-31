@@ -226,3 +226,27 @@ func TestBotWriteSaysThatTheMessageMayHaveArrived(t *testing.T) {
 	addr := startScriptedDaemon(t, "", map[string]any{protocol.MsgBotChatSendReq: noReply{}})
 	cliFails(t, addr, "The chat may have got the message", "bot", "write", "conn-1:7", "hello")
 }
+
+// A run in a workspace's terminal starts its session there. When the daemon cannot say which workspaces it has, a workspace of the run's own would put the session somewhere else.
+func TestRunMakesNoWorkspaceWhenItsOwnCannotBeLookedUp(t *testing.T) {
+	created := 0
+	addr := startScriptedDaemon(t, "", map[string]any{
+		protocol.MsgFetchWorkspacesReq: scriptedReply(func(json.RawMessage) (any, error) { return nil, errors.New("database is locked") }),
+		protocol.MsgProvidersListReq:   []protocol.ProviderSnapshotEntry{{Provider: "demo", Status: "ready", Enabled: true}},
+		protocol.MsgProjectListReq:     []protocol.Project{},
+		protocol.MsgCreateWorkspaceReq: scriptedReply(func(json.RawMessage) (any, error) {
+			created++
+			return protocol.CreateWorkspaceResponse{Workspace: protocol.Workspace{ID: "ws-2"}}, nil
+		}),
+		protocol.MsgCreateSessionReq: protocol.SessionSnapshot{ID: "se-1", WorkspaceID: "ws-2"},
+	})
+	t.Setenv("KAJI_HOST", addr)
+	t.Setenv("KAJI_WORKSPACE_ID", "ws-1")
+	out, err := runCLI(t, "run", "--provider", "demo", "--no-wait", "inspect the repo")
+	if err == nil || !strings.Contains(err.Error(), "ws-1") || !strings.Contains(err.Error(), "database is locked") {
+		t.Errorf("run = %q, %v", out, err)
+	}
+	if created != 0 {
+		t.Errorf("the run made %d workspaces", created)
+	}
+}
