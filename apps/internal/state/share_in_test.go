@@ -48,6 +48,7 @@ func newShareTestState(t *testing.T, backend mapBackend, dir string) (*AppState,
 	cx := core.NewRoot(core.RootOptions{Storage: core.NewStore(backend), Post: q.post, DataDir: dir})
 	s := &AppState{
 		Scope:               cx,
+		timelines:           map[string]*core.Signal[[]protocol.TimelineRow]{},
 		Toasts:              ui.NewToaster(cx),
 		Hosts:               core.NewSignalFunc(cx, []HostEntry{{ID: "local", Name: "Local", IsLocal: true}, {ID: "studio", Name: "Studio"}}, nil),
 		ActiveHostID:        core.NewSignal(cx, "local"),

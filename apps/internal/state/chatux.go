@@ -630,7 +630,7 @@ func (s *AppState) preparePrompt(text string, restoreText bool, how sendMode, re
 	}
 	return func(attachments []protocol.SessionAttachment) {
 		outboxEntry := func() OutboxEntry {
-			e := OutboxEntry{ID: messageID, SessionID: sessionID, Text: text, Attachments: attachments}
+			e := OutboxEntry{ID: messageID, SessionID: sessionID, Text: text, Attachments: attachments, Steer: how == sendSteer && sessionID != ""}
 			if sessionID == "" {
 				cfg := config
 				e.BotID = botID
@@ -639,8 +639,7 @@ func (s *AppState) preparePrompt(text string, restoreText bool, how sendMode, re
 			return e
 		}
 		// The outbox also takes what became ready while another host shows, and what is sent while the connection is down: there the message shows as waiting, and stays if the app quits before the host is back.
-		steers := how == sendSteer && sessionID != ""
-		if !s.hostAnswers(host) && !(steers && s.steerCanWait(host)) {
+		if !s.hostAnswers(host) {
 			if sessionID == "" && wsID == "" {
 				s.NotifyError(locales.DaemonNotConnected(s.Scope))
 				return
@@ -649,7 +648,7 @@ func (s *AppState) preparePrompt(text string, restoreText bool, how sendMode, re
 			return
 		}
 		// A message to a session that still has messages waiting goes out behind them, so the session gets them in the order they were written.
-		if sessionID != "" && !steers && s.Outbox.waitingFor(host, sessionID) {
+		if sessionID != "" && s.Outbox.waitsBefore(host, outboxEntry()) {
 			s.Outbox.Enqueue(host, outboxEntry())
 			return
 		}
@@ -677,10 +676,6 @@ func (s *AppState) preparePrompt(text string, restoreText bool, how sendMode, re
 				}
 			})
 		}
-		if steers {
-			go s.steerPrompt(sessionID, text, messageID, fail)
-			return
-		}
 		cl := s.Client()
 		if sessionID != "" {
 			go s.sendWritten(cl, host, outboxEntry(), fail)
@@ -705,11 +700,6 @@ func (s *AppState) preparePrompt(text string, restoreText bool, how sendMode, re
 func (s *AppState) hostAnswers(host string) bool {
 	cl := s.Client()
 	return cl != nil && cl.Connected() && s.ActiveHostID.GetUntracked() == host
-}
-
-// steerCanWait reports whether steerPrompt can wait for host to come back after its connection dropped. The outbox knows no steer: from there the text would go out behind the turn that it is meant to change.
-func (s *AppState) steerCanWait(host string) bool {
-	return s.Client() != nil && s.ActiveHostID.GetUntracked() == host
 }
 
 // sendWritten sends e, a message written in the composer of a session of host, over cl. A connection that drops leaves it to the outbox at once instead of waiting for the next one: there the composer shows it, and it outlives the app. fail gets the error of a send that did not arrive. It runs off the UI thread.

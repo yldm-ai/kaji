@@ -3232,29 +3232,35 @@ func (s *AppState) SendRawPrompt(text string) {
 	s.dispatchPrompt(text, attachments, false, sendForeground)
 }
 
-// SteerActiveSession sends a live mid-turn steering instruction (e.g. Codex turn/steer). One that fails goes back into the session's composer as a /steer command, ready to send again.
+// SteerActiveSession sends a live mid-turn steering instruction (e.g. Codex turn/steer). While the connection is down it waits in the outbox like a message. One that is refused goes back into the session's composer as a /steer command, ready to send again.
 func (s *AppState) SteerActiveSession(text string) {
-	cl := s.Client()
-	agID := s.SelectedSessionID.GetUntracked()
+	host, agID := s.ActiveHostID.GetUntracked(), s.SelectedSessionID.GetUntracked()
 	text = strings.TrimSpace(text)
-	if cl == nil || agID == "" || text == "" {
+	if agID == "" || text == "" {
+		return
+	}
+	e := OutboxEntry{ID: newClientMessageID(), SessionID: agID, Text: text, Steer: true}
+	if !s.hostAnswers(host) || s.Outbox.waitsBefore(host, e) {
+		s.Outbox.Enqueue(host, e)
 		return
 	}
 	waits := core.Untracked(s.Scope, func() bool { return s.SelectedSessionRunning() && !s.SelectedSessionSteers() })
-	draft := s.Chat.SessionDraftKey(agID)
+	draft, cl := s.Chat.SessionDraftKey(agID), s.Client()
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		ag, err := cl.SteerSession(ctx, protocol.SteerSessionRequest{SessionID: agID, Text: text})
-		if err != nil {
-			s.Scope.Post(func() {
+		ag, err := sendOutboxEntry(cl, e, s.Outbox.sendLimit)
+		s.Scope.Post(func() {
+			switch {
+			case outboxRetryable(err):
+				s.Outbox.Enqueue(host, e)
+				return
+			case err != nil:
 				s.NotifyError(err.Error())
 				s.Chat.RestoreDraft(draft, "/steer "+text, nil)
-			})
-			return
-		}
-		s.Scope.Post(func() {
-			s.upsertSession(ag)
+				return
+			}
+			if s.ActiveHostID.GetUntracked() == host {
+				s.upsertSession(ag)
+			}
 			if waits {
 				s.NotifyInfo(locales.ComposerSteerWaits(s.Scope))
 				return
