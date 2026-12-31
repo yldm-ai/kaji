@@ -73,6 +73,27 @@ func TestDesignPickKeepsTheComposersAttachments(t *testing.T) {
 	}
 }
 
+// A message that waits for its files goes first. What was picked in the browser stays for another try, with its notes.
+func TestDesignPicksStayBehindAMessageThatWaits(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	s.SelectWorkspace("a")
+	app.Settle()
+	s.Chat.setHeld(s.Chat.ActiveDraftKey(), &HeldMessage{ComposerDraftEntry: ComposerDraftEntry{Text: "look at the file"}})
+	s.BrowserDesignMode.Set(true)
+	s.NoteBrowserPick(s.AddBrowserPick(BrowserElementPick{Selector: "#save", Tag: "button", ScreenshotData: "aGk="}), "make it larger")
+	if s.SendBrowserPicks() {
+		t.Error("the picks count as sent")
+	}
+	app.Settle()
+	picks := s.BrowserSelectedPicks.GetUntracked()
+	if len(picks) != 1 || picks[0].Note != "make it larger" || !s.BrowserDesignMode.GetUntracked() || len(s.PendingAttachments.GetUntracked()) != 0 {
+		t.Errorf("%d picks are left, %d attachments wait in the composer", len(picks), len(s.PendingAttachments.GetUntracked()))
+	}
+	if sent := d.promptsTo("session-a"); len(sent) != 0 {
+		t.Errorf("sent %q", sent)
+	}
+}
+
 // A card the daemon would not move goes back to its column.
 func TestCardGoesBackWhenTheDaemonDoesNotMoveIt(t *testing.T) {
 	app, s, d := startSurfaceApp(t)

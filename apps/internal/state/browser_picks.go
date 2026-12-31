@@ -204,10 +204,10 @@ func browserPicksPrompt(picks []BrowserElementPick) (string, []protocol.SessionA
 	return b.String(), pictures
 }
 
-// SendBrowserPicks sends what was picked in the browser's design mode, with its notes, as one message to the session on screen. It reports whether that went out: while an upload is under way nothing does, and the picks stay for another try.
+// SendBrowserPicks sends what was picked in the browser's design mode, with its notes, as one message to the session on screen. It reports whether that went out: while an upload is under way or the message before still waits for its files nothing does, and the picks stay for another try.
 func (s *AppState) SendBrowserPicks() bool {
 	picks := s.BrowserSelectedPicks.GetUntracked()
-	if len(picks) == 0 || s.Chat.waitsForUpload(s.Chat.ActiveDraftKey()) {
+	if key := s.Chat.ActiveDraftKey(); len(picks) == 0 || s.Chat.waitsForUpload(key) || s.Chat.waitsBehindHeld(key) {
 		return false
 	}
 	text, pictures := browserPicksPrompt(picks)
