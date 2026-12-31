@@ -60,7 +60,7 @@ kaji daemon config set cloud.gcp.everyapi_quota_usd 20                       # l
 
 ## Machine size
 
-A node is made for one of three tiers of work. Light and heavy work name themselves or are recognized by fixed rules; everything else is standard.
+A node is made for one of three tiers of work. Light and heavy work name themselves or are recognized by their prompt; everything else is standard.
 
 | Tier | Machine | Cores, memory | Disk | Machine per hour | With disk and address | Per day | Sessions | Per session and hour |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -82,7 +82,8 @@ The tier of work is, in this order:
 2. `cloud.tier` in the project's `kaji.yaml`
 3. heavy when the prompt asks for a full or release build, the whole test suite, cross-compiling, an image or installer, benchmarks, load or end-to-end tests, or an emulator
 4. light when a short prompt is about typos, wording, documentation, translations or summaries, and mentions no building, testing, bugs or features
-5. standard
+5. what EveryAPI's classifier Jev says about any other prompt, when the daemon's computer is signed in to EveryAPI
+6. standard
 
 ```yaml
 # kaji.yaml
@@ -90,7 +91,7 @@ cloud:
   tier: heavy
 ```
 
-The rules run on the daemon and send the prompt nowhere. The answer of `kaji run` and the log say when work was light or heavy, and why.
+The first four are rules that run on the daemon and send the prompt nowhere. **For the fifth, the daemon sends the first 2000 bytes of the prompt to EveryAPI.** When no clear answer comes within 2 seconds, the work is standard. Name the tier with `--tier` or in `kaji.yaml`, and nothing is sent. The answer of `kaji run` and the log say when work was light or heavy, and why.
 
 - **Hosts:** light work goes to hosts with 1 or 2 cores first, and leaves larger ones free. Standard work needs more than 2 cores, and heavy work 8. While only smaller hosts have room, the work waits for a new node of its size, for up to 30 minutes. If the pool is off, or has no such machine, budget or credentials, the work starts on the smaller host at once.
 - **Providers:** light work goes to Azure first, then to Google Cloud and AWS, unless you set `cloud_pool.prefer`. The other tiers use the usual order.

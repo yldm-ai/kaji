@@ -2,7 +2,7 @@
 
 What the daemon does when work is to run on any host, for people who change that code or wonder about a decision. How to use it is in [Several computers](fleet.md#automatic-placement) and [Cloud nodes](cloud-nodes.md).
 
-The daemon decides by rules and from numbers it has already. No agent session, prompt or model takes part, so the same readings give the same host. Why is in [the decision note](../.agents/notes/implemented/architecture/2026-12-30-no-model-decides-where-work-runs.md).
+The daemon chooses the host by rules and from numbers it has already. No agent session or model takes part in that, so the same readings give the same host. Only how heavy the work is may come from [a model](#advisory-task-classifier-jev), when the rules cannot tell. Why is in [the decision note](../.agents/notes/implemented/architecture/2026-12-30-no-model-decides-where-work-runs.md).
 
 ## From the request to a host
 
@@ -29,6 +29,7 @@ The daemon decides by rules and from numbers it has already. No agent session, p
 `packages/daemon/fleet/placement` connects `JevClient` through `TierClassifier` strictly for ambiguous tier classification:
 
 - Deterministic rules always run first; explicit request tiers, `kaji.yaml` tiers, matched keyword rules, and empty prompts never call Jev.
+- Jev gets the first 2000 bytes of the prompt, with its line breaks and repeated spaces taken out, and nothing else about the work. It is asked with the key of the EveryAPI sign-in on the daemon's computer; without one, no prompt leaves it.
 - Accepted Jev decisions are cached in memory (bounded LRU with TTL, keyed by SHA-256 of model and normalized task text) and deduplicated across concurrent requests with `singleflight`.
 - Its answer only refines the advisory task tier (`light`, `standard`, or `heavy`). It never decides or overrides host choice, limits, caps, reservations, labels, taints, cordons, cloud budgets, provider order, or spending.
 - An unknown tier, a confidence below 0.75, an answer after 2 seconds (`AcceptJevDecision`), missing credentials, or any network/HTTP error falls back immediately to deterministic rules.
