@@ -854,6 +854,20 @@ func TestStoppedPhoneRolloutGoesOn(t *testing.T) {
 	}
 }
 
+func TestPhoneRolloutRemovesWhatAKilledOneLeft(t *testing.T) {
+	repo := newPhoneTestRepo(t)
+	dir := t.TempDir()
+	left := filepath.Join(dir, ".phone-work-killed")
+	if err := os.MkdirAll(filepath.Join(left, "source", "apps"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := repo.phoneRunner(dir)
+	phoneNow(t, r)
+	if _, err := os.Stat(left); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the clone of a rollout that was killed is still there: %v", err)
+	}
+}
+
 func TestPhoneDryRunLeavesTheWatchItsWork(t *testing.T) {
 	repo, dir := newPhoneTestRepo(t), t.TempDir()
 	watch, _ := repo.phoneRunner(dir)
