@@ -170,7 +170,7 @@ type NodeOptions struct {
 	Verify func(ctx context.Context) error
 	// Install runs the installer of a program unless it is there.
 	Install func(ctx context.Context, program, command string) error
-	// Has reports whether a program is on the PATH.
+	// Has reports whether a program that Kaji can run is on the PATH; nil takes any of that name.
 	Has func(program string) bool
 }
 
@@ -216,11 +216,13 @@ const (
 )
 
 func NewNode(o NodeOptions) *Node {
-	if o.Install == nil {
-		o.Install = installProgram
-	}
 	if o.Has == nil {
 		o.Has = func(program string) bool { _, err := exec.LookPath(program); return err == nil }
+	}
+	if o.Install == nil {
+		o.Install = func(ctx context.Context, program, command string) error {
+			return installProgram(ctx, program, command, o.Has)
+		}
 	}
 	if o.CheckGH == nil {
 		o.CheckGH = checkGHSignInEnded
@@ -1020,8 +1022,8 @@ func (n *Node) Close() {
 	n.wg.Wait()
 }
 
-func installProgram(ctx context.Context, program, command string) error {
-	if _, err := exec.LookPath(program); err == nil {
+func installProgram(ctx context.Context, program, command string, has func(string) bool) error {
+	if has(program) {
 		return nil
 	}
 	cmd := exec.CommandContext(ctx, "bash", "-o", "pipefail", "-c", command)
@@ -1035,8 +1037,8 @@ func installProgram(ctx context.Context, program, command string) error {
 		text := strings.TrimSpace(out.String())
 		return fmt.Errorf("%w: %s", err, text[max(len(text)-300, 0):])
 	}
-	if _, err := exec.LookPath(program); err != nil {
-		return errors.New("its installer put it nowhere on the daemon's PATH")
+	if !has(program) {
+		return errors.New("its installer put no version that Kaji can run on the daemon's PATH")
 	}
 	return nil
 }

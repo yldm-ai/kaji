@@ -189,7 +189,10 @@ func (p *profileProvider) everyAPIProblem(ctx context.Context, found bool) error
 	if tool == "opencode" {
 		if version := probeBinaryVersion(ctx, bin); version != "" {
 			if major, ok := openCodeMajor(version); ok && major < 2 {
-				return openCodeOutdated(version)
+				// The shim starts a newer one behind it.
+				if other, _ := probeOpenCode2(ctx, bin); other == "" || p.launch.ShimDir == "" {
+					return openCodeOutdated(version)
+				}
 			}
 		}
 	}
@@ -229,8 +232,11 @@ func everyAPITool(command []string) string {
 //   - with its dangerous mode on, a flag that turns off the tool's approvals and sandbox, whatever mode the Kaji session is in;
 //   - for Codex, --profile, which `codex app-server` refuses.
 //
+// For OpenCode the shim passes over a version 1 that comes first on the PATH.
 // Claude needs none: EveryAPI leaves its permissions alone when --permission-mode is given. Pi has no such flags.
-func everyAPINeedsShim(tool string) bool { return tool == "codex" || tool == "antigravity" }
+func everyAPINeedsShim(tool string) bool {
+	return tool == "codex" || tool == "antigravity" || tool == "opencode"
+}
 
 var everyAPIShimLauncher []string
 
@@ -304,10 +310,10 @@ func RunEveryAPIShim(args []string) error {
 	return replaceProcess(bin, argv)
 }
 
-// codexVersionTimeout bounds how long one program called codex may take to say what it is.
-const codexVersionTimeout = 5 * time.Second
+// toolVersionTimeout bounds how long one program may take to say what it is.
+const toolVersionTimeout = 5 * time.Second
 
-// lookEveryAPIProgram finds the program EveryAPI is to start on path. Other programs are called codex too, such as a script of the user's own, so when there are several the first that says it is the Codex CLI is taken, and the first of all when none does.
+// lookEveryAPIProgram finds the program EveryAPI is to start on path. Other programs are called codex too, such as a script of the user's own, so when there are several the first that says it is the Codex CLI is taken, and the first of all when none does. Of several OpenCodes it is the first of version 2 or later.
 // Note: see .agents/notes/implemented/bug-fix/2026-12-27-everyapi-starts-the-codex-that-is-codex.md.
 func lookEveryAPIProgram(program, path string) (string, error) {
 	var found []string
@@ -339,21 +345,35 @@ func lookEveryAPIProgram(program, path string) (string, error) {
 			}
 		}
 	}
+	if program == everyAPIPrograms["opencode"] && len(found) > 1 {
+		for _, bin := range found {
+			if line, err := programVersion(bin, path); err == nil {
+				if major, ok := openCodeMajor(line); ok && major >= 2 {
+					return bin, nil
+				}
+			}
+		}
+	}
 	return found[0], nil
 }
 
-// notCodex is what bin says instead of the version of the Codex CLI, empty when it is that.
-func notCodex(bin, path string) string {
-	ctx, cancel := context.WithTimeout(context.Background(), codexVersionTimeout)
+// programVersion returns the first line that bin answers to --version with path as its PATH.
+func programVersion(bin, path string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), toolVersionTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "--version")
 	cmd.Env = append(os.Environ(), "PATH="+path)
 	cmd.WaitDelay = time.Second
 	out, err := versionOutput(cmd)
-	line := firstLine(out)
+	return firstLine(out), cmp.Or(ctx.Err(), err)
+}
+
+// notCodex is what bin says instead of the version of the Codex CLI, empty when it is that.
+func notCodex(bin, path string) string {
+	line, err := programVersion(bin, path)
 	switch {
-	case ctx.Err() != nil:
-		return "no answer to --version within " + codexVersionTimeout.String()
+	case errors.Is(err, context.DeadlineExceeded):
+		return "no answer to --version within " + toolVersionTimeout.String()
 	case err != nil:
 		return cmp.Or(line, err.Error())
 	case !strings.HasPrefix(line, "codex-cli "):

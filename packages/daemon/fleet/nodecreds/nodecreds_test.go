@@ -535,6 +535,9 @@ func TestCredentialsOfAForgottenCloudNodeAreRevoked(t *testing.T) {
 
 // TestGitUsesTheKeyOfTheRepository runs git itself, with an ssh that tells which key it got.
 func TestGitUsesTheKeyOfTheRepository(t *testing.T) {
+	// The go command may set it for its own downloads, and the tests inherit it. It goes before what a node has in its configuration.
+	t.Setenv("GIT_SSH_COMMAND", "")
+	_ = os.Unsetenv("GIT_SSH_COMMAND")
 	w := newWorld(t)
 	w.settings.Repos = []string{"Acme/App", "acme/lib"}
 	w.round()
@@ -568,7 +571,7 @@ func TestGitUsesTheKeyOfTheRepository(t *testing.T) {
 func TestInstallerThatLeavesAProcessBehindSucceeds(t *testing.T) {
 	bin := t.TempDir()
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if err := installProgram(t.Context(), "kaji-test-program", "sleep 6 & printf '#!/bin/sh\\n' > '"+bin+"/kaji-test-program'; chmod +x '"+bin+"/kaji-test-program'"); err != nil {
+	if err := installProgram(t.Context(), "kaji-test-program", "sleep 6 & printf '#!/bin/sh\\n' > '"+bin+"/kaji-test-program'; chmod +x '"+bin+"/kaji-test-program'", func(program string) bool { _, err := exec.LookPath(program); return err == nil }); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -688,6 +691,29 @@ func TestEveryAgentComesToAHost(t *testing.T) {
 	slices.Sort(asked)
 	if want := []string{"agy", "claude", "claude", "claude", "claude", "codex", "everyapi", "everyapi", "everyapi", "everyapi", "opencode", "pi"}; !slices.Equal(asked, want) {
 		t.Errorf("asked for %v, want %v", asked, want)
+	}
+}
+
+// TestAProgramThatKajiCannotRunIsInstalled: one of that name on the PATH does not keep the right one away.
+func TestAProgramThatKajiCannotRunIsInstalled(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	n := NewNode(NodeOptions{Dir: t.TempDir(), Has: func(program string) bool {
+		_, err := os.Stat(filepath.Join(bin, program+"-2"))
+		return err == nil
+	}})
+	defer n.Close()
+	if err := os.WriteFile(filepath.Join(bin, "kaji-test-tool"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.o.Install(t.Context(), "kaji-test-tool", "true"); err == nil || !strings.Contains(err.Error(), "no version that Kaji can run") {
+		t.Fatalf("an installer that brought nothing: %v", err)
+	}
+	if err := n.o.Install(t.Context(), "kaji-test-tool", "touch '"+filepath.ToSlash(bin)+"/kaji-test-tool-2'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.o.Install(t.Context(), "kaji-test-tool", "exit 1"); err != nil {
+		t.Fatalf("installed again: %v", err)
 	}
 }
 

@@ -765,6 +765,34 @@ func TestEveryAPIOpenCodeRejectsVersion1(t *testing.T) {
 	}
 }
 
+// TestEveryAPIStartsTheOpenCode2BehindAnOldOne: a package manager put version 1 first, and Kaji installed version 2 behind it.
+func TestEveryAPIStartsTheOpenCode2BehindAnOldOne(t *testing.T) {
+	dir := useEveryAPI(t, true)
+	writeScript(t, filepath.Join(dir, "opencode"), "#!/bin/sh\necho 1.19.6\n")
+	if HasProgram("opencode") {
+		t.Error("version 1 alone counts as OpenCode, so nothing installs version 2")
+	}
+	newer := t.TempDir()
+	fakeTool(t, newer, "opencode", "opencode-v2")
+	t.Setenv("PATH", dir+":"+newer+":/usr/bin:/bin")
+	if !HasProgram("opencode") || HasProgram("kaji-no-such-program") {
+		t.Error("version 2 behind version 1 is not found")
+	}
+	t.Setenv("FAKE_MODELS", "everyapi/gemini,everyapi/smart-everyapi")
+	p, _ := everyAPIRegistry(t, nil).Get(protocol.EveryAPIOpenCodeProviderID)
+	res, err := p.RunTurn(t.Context(), TurnRequest{Cwd: t.TempDir(), Prompt: "hi", Mode: protocol.SessionModeFullAccess}, newRecordingSink())
+	if err != nil || res.LastText != "model=everyapi/smart-everyapi|hi|" {
+		t.Fatalf("reply = %q, %v", res.LastText, err)
+	}
+	snap := p.Snapshot(t.Context())
+	for deadline := time.Now().Add(10 * time.Second); snap.Status != protocol.ProviderStatusReady && time.Now().Before(deadline); snap = p.Snapshot(t.Context()) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if snap.Status != protocol.ProviderStatusReady || snap.Error != "" {
+		t.Fatalf("status %s, %q", snap.Status, snap.Error)
+	}
+}
+
 // TestEveryAPIOpenCodeWaitsForItsModels: OpenCode opens a session with its own free models and sends those of EveryAPI later.
 func TestEveryAPIOpenCodeWaitsForItsModels(t *testing.T) {
 	dir := useEveryAPI(t, true)
