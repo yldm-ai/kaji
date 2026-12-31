@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"os/exec"
 	"regexp"
 	"slices"
 	"sort"
@@ -764,31 +762,25 @@ func (s *Service) commitDiffUncached(ctx context.Context, cwd string, layout rep
 
 // runGH runs the gh CLI in cwd with prompts disabled.
 func runGH(ctx context.Context, cwd string, args ...string) ([]byte, error) {
-	if _, err := exec.LookPath("gh"); err != nil {
-		return nil, errors.New("gh CLI not found on PATH")
-	}
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 	}
-	cmd := forgeCommand(ctx, "gh", args...)
-	cmd.Dir = cwd
-	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1")
-	stdout, stderr := gitbin.NewAnswer(maxForgeAnswer), &gitbin.Messages{}
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-	if err := stdout.Err(runForgeCommand(ctx, cmd)); err != nil {
-		msg := strings.TrimSpace(stderr.String())
+	stdout, msg, err := runGitHubCLI(ctx, cwd, args...)
+	if errors.Is(err, errNoGitHubCLI) {
+		return nil, err
+	}
+	if err != nil {
 		if msg == "" {
-			msg = strings.TrimSpace(stdout.String())
+			msg = strings.TrimSpace(string(stdout))
 		}
 		if msg == "" || errors.Is(err, gitbin.ErrLongAnswer) {
 			msg = err.Error()
 		}
-		return stdout.Bytes(), fmt.Errorf("gh %s: %s", args[0], msg)
+		return stdout, fmt.Errorf("gh %s: %s", args[0], msg)
 	}
-	return stdout.Bytes(), nil
+	return stdout, nil
 }
 
 func normalizeMergeMethod(method string) (string, error) {

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -143,29 +144,41 @@ func (p *Pool) Remove(id string) (bool, error) {
 	return false, nil
 }
 
-func (p *Pool) Token(ctx context.Context) string {
+func (p *Pool) Token(ctx context.Context) string { return p.current().Value }
+
+func (p *Pool) current() storedToken {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.loadLocked() != nil {
-		return ""
+		return storedToken{}
 	}
 	now := p.now()
 	for i := range p.data.Tokens {
 		t := &p.data.Tokens[i]
 		if t.LimitedUntil == nil || !now.Before(*t.LimitedUntil) {
-			return t.Value
+			return *t
 		}
 	}
-	return ""
+	return storedToken{}
+}
+
+// Use returns the selected token as its ID, for Report, and as Env does.
+func (p *Pool) Use(ctx context.Context) (id string, env []string) {
+	t := p.current()
+	return t.ID, tokenEnv(t.Value)
 }
 
 // Env returns the selected token for a gh wrapper or agent process. Callers
 // must not log or serialize this map.
 func (p *Pool) Env(ctx context.Context) []string {
-	if v := p.Token(ctx); v != "" {
-		return []string{"GH_TOKEN=" + v, "GITHUB_TOKEN=" + v}
+	return tokenEnv(p.Token(ctx))
+}
+
+func tokenEnv(v string) []string {
+	if v == "" {
+		return nil
 	}
-	return nil
+	return []string{"GH_TOKEN=" + v, "GITHUB_TOKEN=" + v}
 }
 
 var headerRE = regexp.MustCompile(`(?im)^x-ratelimit-(remaining|reset):\s*([0-9]+)\s*$`)
@@ -173,9 +186,9 @@ var headerRE = regexp.MustCompile(`(?im)^x-ratelimit-(remaining|reset):\s*([0-9]
 // limitedRE matches what GitHub and gh say when a token is out of requests. A bare 403 is mostly a missing permission, and either number can be part of an issue or a path.
 var limitedRE = regexp.MustCompile(`(?i)rate[ _]limit|\bHTTP(/[0-9.]+)? 429\b`)
 
-// Report records response headers and rotates after an exhausted/limited
+// Report records response headers of a command with token id and rotates after an exhausted/limited
 // response. It intentionally accepts only command output, never token text.
-func (p *Pool) Report(_ context.Context, output string, err error) bool {
+func (p *Pool) Report(_ context.Context, id, output string, err error) bool {
 	if !limitedRE.MatchString(output + "\n" + fmt.Sprint(err)) {
 		return false
 	}
@@ -183,6 +196,11 @@ func (p *Pool) Report(_ context.Context, output string, err error) bool {
 	defer p.mu.Unlock()
 	if p.loadLocked() != nil || len(p.data.Tokens) < 2 {
 		return false
+	}
+	// Commands run at the same time, so another one may have put the next token first already.
+	used := slices.IndexFunc(p.data.Tokens, func(t storedToken) bool { return t.ID == id })
+	if used < 0 {
+		return true
 	}
 	now := p.now()
 	var remaining *int
@@ -196,23 +214,21 @@ func (p *Pool) Report(_ context.Context, output string, err error) bool {
 			reset = &tm
 		}
 	}
-	for i := range p.data.Tokens {
-		if remaining != nil {
-			p.data.Tokens[i].Remaining = remaining
-		}
-		if reset != nil {
-			p.data.Tokens[i].ResetAt = reset
-		}
-		if i == 0 {
-			until := now.Add(time.Minute)
-			if reset != nil && reset.After(until) {
-				until = *reset
-			}
-			p.data.Tokens[i].LimitedUntil = &until
-			p.data.Tokens = append(p.data.Tokens[1:], p.data.Tokens[0])
-			break
-		}
+	t := p.data.Tokens[used]
+	if remaining != nil {
+		t.Remaining = remaining
 	}
+	if reset != nil {
+		t.ResetAt = reset
+	}
+	until := now.Add(time.Minute)
+	if reset != nil && reset.After(until) {
+		until = *reset
+	}
+	if t.LimitedUntil == nil || until.After(*t.LimitedUntil) {
+		t.LimitedUntil = &until
+	}
+	p.data.Tokens = append(slices.Delete(p.data.Tokens, used, used+1), t)
 	_ = p.saveLocked()
 	return true
 }

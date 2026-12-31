@@ -1785,9 +1785,6 @@ var githubPRURL = regexp.MustCompile(`https?://\S+/pull/(\d+)`)
 
 // CreatePR opens a GitHub pull request via gh CLI. A pull request that cannot be read back right away is described from the URL gh printed.
 func (s *Service) CreatePR(ctx context.Context, cwd, title, body, base string, draft bool) (*protocol.PullRequestInfo, error) {
-	if _, err := exec.LookPath("gh"); err != nil {
-		return nil, errors.New("gh CLI not found on PATH")
-	}
 	args := []string{"pr", "create", "--title", title, "--body", body}
 	if base != "" {
 		args = append(args, "--base", base)
@@ -1795,17 +1792,18 @@ func (s *Service) CreatePR(ctx context.Context, cwd, title, body, base string, d
 	if draft {
 		args = append(args, "--draft")
 	}
-	cmd := forgeCommand(ctx, "gh", args...)
-	cmd.Dir = cwd
-	out := &gitbin.Messages{}
-	cmd.Stdout, cmd.Stderr = out, out
-	if err := runForgeCommand(ctx, cmd); err != nil {
-		return nil, fmt.Errorf("gh pr create: %s", strings.TrimSpace(out.String()))
+	stdout, msg, err := runGitHubCLI(ctx, cwd, args...)
+	if errors.Is(err, errNoGitHubCLI) {
+		return nil, err
+	}
+	out := strings.TrimSpace(msg + "\n" + string(stdout))
+	if err != nil {
+		return nil, fmt.Errorf("gh pr create: %s", cmp.Or(out, err.Error()))
 	}
 	if pr, err := s.lookupGitHubPR(ctx, cwd); err == nil && pr != nil {
 		return pr, nil
 	}
-	m := githubPRURL.FindStringSubmatch(out.String())
+	m := githubPRURL.FindStringSubmatch(out)
 	if m == nil {
 		return nil, errors.New("gh reported a created pull request but returned no URL")
 	}
@@ -1846,28 +1844,17 @@ func (s *Service) MergeBranch(ctx context.Context, cwd, branch string) (string, 
 
 // ListGitHubIssues returns GitHub issues for the repository at cwd via the gh CLI (GitHub only).
 func (s *Service) ListGitHubIssues(ctx context.Context, cwd, state string, limit int) ([]protocol.ForgeIssue, error) {
-	if _, err := exec.LookPath("gh"); err != nil {
-		return nil, errors.New("gh CLI not found on PATH")
-	}
 	if state == "" {
 		state = "open"
 	}
 	limit = pageLimit(limit, 30, 100)
-	tctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	cmd := forgeCommand(tctx, "gh", "issue", "list",
+	out, err := runGHTimeout(ctx, cwd, 8*time.Second, "issue", "list",
 		"--state", state,
 		"--limit", strconv.Itoa(limit),
 		"--json", "number,title,body,state,url,author,labels,updatedAt",
 	)
-	cmd.Dir = cwd
-	out, stderr := gitbin.NewAnswer(maxForgeAnswer), &gitbin.Messages{}
-	cmd.Stdout, cmd.Stderr = out, stderr
-	if err := out.Err(runForgeCommand(tctx, cmd)); err != nil {
-		if errors.Is(err, gitbin.ErrLongAnswer) {
-			return nil, fmt.Errorf("gh issue list: %w", err)
-		}
-		return nil, fmt.Errorf("gh issue list: %s", cmp.Or(strings.TrimSpace(stderr.String()), err.Error()))
+	if err != nil {
+		return nil, err
 	}
 	var raw []struct {
 		Number    int       `json:"number"`
@@ -1883,7 +1870,7 @@ func (s *Service) ListGitHubIssues(ctx context.Context, cwd, state string, limit
 			Name string `json:"name"`
 		} `json:"labels"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &raw); err != nil {
+	if err := json.Unmarshal(out, &raw); err != nil {
 		return nil, err
 	}
 	res := make([]protocol.ForgeIssue, 0, len(raw))

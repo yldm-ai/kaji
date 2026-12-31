@@ -88,16 +88,61 @@ var forgeCLIInput = runForgeCLIInput
 // forgeCLIEnv keeps forge CLIs non-interactive and their output machine-readable.
 var forgeCLIEnv = []string{"GH_PROMPT_DISABLED=1", "GLAB_NO_PROMPT=1", "NO_COLOR=1", "GLAB_CHECK_UPDATE=false", "GH_NO_UPDATE_NOTIFIER=1", "TEA_NO_UPDATE_CHECK=1"}
 
-var forgeGitHubTokenPool interface {
-	Env(context.Context) []string
-	Report(context.Context, string, error) bool
+// GitHubTokenPool has the GitHub tokens of the daemon.
+type GitHubTokenPool interface {
+	// Use returns the token to work with now, as its ID and the environment that gives it to gh, or "" and nothing when there is none.
+	Use(context.Context) (id string, env []string)
+	// Report hears how a command with token id failed, and says whether the token is out of requests and another one may do.
+	Report(ctx context.Context, id, output string, err error) bool
 }
 
-func SetGitHubTokenPool(pool interface {
-	Env(context.Context) []string
-	Report(context.Context, string, error) bool
-}) {
-	forgeGitHubTokenPool = pool
+var forgeGitHubTokenPool GitHubTokenPool
+
+func SetGitHubTokenPool(pool GitHubTokenPool) { forgeGitHubTokenPool = pool }
+
+// withGitHubTokens calls run, which runs gh, with the environment of a token of the pool, and again with the next one for as long as GitHub says that the token is out of requests. Without a token that is left gh works with the sign-in of the host. run returns what gh said beside its error.
+func withGitHubTokens(ctx context.Context, run func(env []string) (said string, err error)) (err error) {
+	for range 8 {
+		var (
+			id   string
+			env  []string
+			said string
+		)
+		if forgeGitHubTokenPool != nil {
+			id, env = forgeGitHubTokenPool.Use(ctx)
+		}
+		if said, err = run(env); err == nil || id == "" || ctx.Err() != nil || !forgeGitHubTokenPool.Report(ctx, id, said, err) {
+			return err
+		}
+	}
+	return err
+}
+
+var errNoGitHubCLI = errors.New("gh CLI not found on PATH")
+
+// runGitHubCLI runs gh in cwd and returns what it printed.
+func runGitHubCLI(ctx context.Context, cwd string, args ...string) (stdout []byte, stderr string, err error) {
+	path, err := exec.LookPath("gh")
+	if err != nil {
+		return nil, "", errNoGitHubCLI
+	}
+	err = withGitHubTokens(ctx, func(env []string) (string, error) {
+		cmd := forgeCommand(ctx, path, args...)
+		cmd.Dir = cwd
+		cmd.Env = append(append(os.Environ(), "GH_PROMPT_DISABLED=1"), env...)
+		out, messages := gitbin.NewAnswer(maxForgeAnswer), &gitbin.Messages{}
+		cmd.Stdout, cmd.Stderr = out, messages
+		err := out.Err(runForgeCommand(ctx, cmd))
+		stdout, stderr = out.Bytes(), strings.TrimSpace(messages.String())
+		said := stderr
+		if bytes.HasPrefix(stdout, []byte("HTTP/")) {
+			// gh api --include: the head of the answer has when the token gets new requests.
+			head, _, _ := strings.Cut(strings.ReplaceAll(string(stdout), "\r\n", "\n"), "\n\n")
+			said = head + "\n" + said
+		}
+		return said, err
+	})
+	return stdout, stderr, err
 }
 
 func runForgeCLI(ctx context.Context, cwd, bin string, args ...string) (string, error) {
@@ -134,21 +179,20 @@ func runForgeCLIInput(ctx context.Context, cwd, bin string, stdin []byte, args .
 		ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 	}
-	for attempt := 0; attempt < 8; attempt++ {
+	var answer string
+	run := func(env []string) (string, error) {
 		cmd := forgeCommand(ctx, path, args...)
 		cmd.Dir = cwd
-		cmd.Env = append(os.Environ(), forgeCLIEnv...)
-		if bin == "gh" && forgeGitHubTokenPool != nil {
-			cmd.Env = append(cmd.Env, forgeGitHubTokenPool.Env(ctx)...)
-		}
+		cmd.Env = append(append(os.Environ(), forgeCLIEnv...), env...)
 		if stdin != nil {
 			cmd.Stdin = bytes.NewReader(stdin)
 		}
 		stdout, stderr := gitbin.NewAnswer(maxForgeAnswer), &gitbin.Messages{}
 		cmd.Stdout, cmd.Stderr = stdout, stderr
 		runErr := stdout.Err(runForgeCommand(ctx, cmd))
+		answer = stdout.String()
 		if runErr == nil {
-			return stdout.String(), nil
+			return "", nil
 		}
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
@@ -157,12 +201,14 @@ func runForgeCLIInput(ctx context.Context, cwd, bin string, stdin []byte, args .
 		if msg == "" || errors.Is(runErr, gitbin.ErrLongAnswer) {
 			msg = runErr.Error()
 		}
-		err := fmt.Errorf("%s %s: %s", bin, redactForgeArgs(args), msg)
-		if bin != "gh" || forgeGitHubTokenPool == nil || !forgeGitHubTokenPool.Report(ctx, msg, err) {
-			return stdout.String(), err
-		}
+		return msg, fmt.Errorf("%s %s: %s", bin, redactForgeArgs(args), msg)
 	}
-	return "", errors.New("GitHub token pool exhausted after rate-limit rotation")
+	if bin == "gh" {
+		err = withGitHubTokens(ctx, run)
+	} else {
+		_, err = run(nil)
+	}
+	return answer, err
 }
 
 // redactForgeArgs hides user-authored values (titles, bodies) so CLI failures surfaced to clients never echo them.
