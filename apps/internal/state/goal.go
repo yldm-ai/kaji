@@ -125,8 +125,13 @@ func (s *AppState) handleGoalCommand(text, args string) {
 	case "clear", "stop", "off", "cancel", "reset", "none":
 		s.ClearSessionGoal(sessionID)
 	default:
+		draft := s.Chat.SessionDraftKey(sessionID)
 		s.sessionGoalCall(func(ctx context.Context, cl *client.Client) (protocol.SessionSnapshot, error) {
-			return cl.SetSessionGoal(ctx, protocol.SessionGoalSetRequest{SessionID: sessionID, Objective: args})
+			a, err := cl.SetSessionGoal(ctx, protocol.SessionGoalSetRequest{SessionID: sessionID, Objective: args})
+			if err != nil {
+				s.Scope.Post(func() { s.Chat.RestoreDraft(draft, text, nil) })
+			}
+			return a, err
 		})
 	}
 }
