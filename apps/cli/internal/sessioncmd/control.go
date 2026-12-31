@@ -286,7 +286,7 @@ func newControlRegisterCmd() *cobra.Command {
 					cfg.Provider, cfg.Model = cmdutil.SplitProviderModel(provider)
 					cfg.Model = cmp.Or(model, cfg.Model)
 					if profile != "" {
-						// As for kaji run, the default provider stands for a session without a profile.
+						// The default provider stands for a session without a profile.
 						if !cmd.Flags().Changed("provider") {
 							cfg.Provider = ""
 						}

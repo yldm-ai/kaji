@@ -197,12 +197,6 @@ func NewRunCmd() *cobra.Command {
 				model = o.model
 			}
 			mode := cmdutil.StartMode(o.mode, o.profile)
-			if o.profile != "" {
-				// The default provider stands for a run without a profile; with one the profile supplies it.
-				if !cmd.Flags().Changed("provider") {
-					provider = ""
-				}
-			}
 			labels, err := parseKeyValues("--label", o.labels)
 			if err != nil {
 				return err
@@ -272,10 +266,6 @@ func NewRunCmd() *cobra.Command {
 					return err
 				}
 			}
-			if target.callerSessionID != "" && !cmd.Flags().Changed("provider") {
-				// The daemon gives a subagent its caller's provider and model.
-				provider = ""
-			}
 			cfg := protocol.SessionConfig{
 				ProfileID:      o.profile,
 				Provider:       provider,
@@ -296,15 +286,14 @@ func NewRunCmd() *cobra.Command {
 					return err
 				}
 			}
+			// The daemon gives a subagent its caller's provider and model, and a profile names its own.
 			if target.callerSessionID == "" && o.profile == "" && !cmd.Flags().Changed("provider") {
-				own, err := projectAgent(rctx, cl.Client, where.workspaceID, dir)
+				agent, err := cmdutil.StartAgent(rctx, cl.Client, where.workspaceID, dir)
 				if err != nil {
 					return err
 				}
-				if own.Provider != "" {
-					provider = own.Provider
-					cfg.Provider, cfg.Model = own.Provider, cmp.Or(model, own.Model)
-				}
+				provider = agent.Provider
+				cfg.Provider, cfg.Model = agent.Provider, cmp.Or(model, agent.Model)
 			}
 			// Checked before the workspace is created, so that a refused run leaves none behind.
 			if cfg.ProviderOptions, err = checkRunConfig(rctx, cl.Client, cfg, dir, target.callerSessionID, cmd.Flags().Changed("mode"), o.options); err != nil {
@@ -520,7 +509,7 @@ func NewRunCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&o.profile, "profile", "", "Session profile to start from, by name or ID (see kaji profile ls); other flags override it")
-	f.StringVar(&o.provider, "provider", "demo", "Provider or provider/model (e.g. claude/opus, codex, demo); the default is the agent set for the project, and inside a session that session's own")
+	f.StringVar(&o.provider, "provider", "", "Provider or provider/model (e.g. claude/opus, codex, demo); the default is the agent set for the project, else the host's default agent, and inside a session that session's own")
 	f.StringVar(&o.model, "model", "", "Model ID")
 	f.StringVar(&o.mode, "mode", "", "Execution mode: plan, auto, full-access, or supervised, which waits for a person's approval; default, or leaving it out, is the provider's own")
 	f.StringVar(&o.thinking, "thinking", "", "Thinking option ID for this run")

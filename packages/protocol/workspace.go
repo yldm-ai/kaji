@@ -3,6 +3,7 @@ package protocol
 import (
 	"cmp"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -58,6 +59,32 @@ func (a ProjectAgent) Clean() ProjectAgent {
 		return ProjectAgent{}
 	}
 	return a
+}
+
+// AgentForDir is the agent of work that starts in the folder dir of a host and names none: that of the folder's project (see ProjectAgentForDir), and without one the host's default.
+func AgentForDir(cfg DaemonConfig, projects []Project, workspaces []Workspace, dir string) ProjectAgent {
+	if own := ProjectAgentForDir(projects, workspaces, dir); own.Provider != "" {
+		return own
+	}
+	return ProjectAgent{Provider: cfg.DefaultProvider, Model: cfg.DefaultModel}
+}
+
+// ProjectAgentForDir is the agent of the project whose workspace the folder dir is, or else of the innermost project around it. It is empty when there is no such project or it has none of its own.
+func ProjectAgentForDir(projects []Project, workspaces []Workspace, dir string) ProjectAgent {
+	var found Project
+	if i := slices.IndexFunc(workspaces, func(w Workspace) bool { return w.Cwd == dir && w.ProjectID != "" }); i >= 0 {
+		id := workspaces[i].ProjectID
+		if j := slices.IndexFunc(projects, func(p Project) bool { return p.ID == id }); j >= 0 {
+			found = projects[j]
+		}
+	} else {
+		for _, p := range projects {
+			if rel, err := filepath.Rel(p.Path, dir); err == nil && filepath.IsLocal(rel) && len(p.Path) > len(found.Path) {
+				found = p
+			}
+		}
+	}
+	return found.Agent
 }
 
 // WorkspaceLabel is a host-local colored tag assigned to workspaces.

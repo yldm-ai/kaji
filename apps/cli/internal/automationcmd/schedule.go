@@ -310,9 +310,6 @@ func newScheduleCreateCmd() *cobra.Command {
 			// provider/model shorthand, e.g. codex/gpt-6.3-astra
 			sc.Provider, sc.Model = cmdutil.SplitProviderModel(provider)
 			sc.ProfileID = strings.TrimSpace(profile)
-			if sc.ProfileID != "" && !cmd.Flags().Changed("provider") {
-				sc.Provider, sc.Model = "", ""
-			}
 			host, err := cmdutil.RemoteHost()
 			if err != nil {
 				return err
@@ -348,6 +345,13 @@ func newScheduleCreateCmd() *cobra.Command {
 					}
 					sc.BotID, sc.Cwd, sc.Provider, sc.Model = b.ID, b.Dir, b.Provider, b.Model
 				} else {
+					if sc.ProfileID == "" && !cmd.Flags().Changed("provider") {
+						agent, err := cmdutil.StartAgent(ctx, cl, "", sc.Cwd)
+						if err != nil {
+							return err
+						}
+						sc.Provider, sc.Model = agent.Provider, agent.Model
+					}
 					p, err := scheduleProvider(ctx, cl, &sc)
 					if err != nil {
 						return err
@@ -397,7 +401,7 @@ func newScheduleCreateCmd() *cobra.Command {
 	cadence.register(c)
 	triggers.register(c, false)
 	c.Flags().StringVar(&name, "name", "", "Schedule name")
-	c.Flags().StringVar(&provider, "provider", "claude", "Agent provider, or provider/model (e.g. codex/gpt-6.3-astra)")
+	c.Flags().StringVar(&provider, "provider", "", "Agent provider, or provider/model (e.g. codex/gpt-6.3-astra); the default is the agent set for the project, else the host's default agent")
 	c.Flags().StringVar(&profile, "profile", "", "Session profile each run's session starts from, by name or ID (see kaji profile ls); other flags override it")
 	cmdutil.NamedVar(c.Flags(), &bot, "bot", "Bot that takes the prompt of each run, by handle or ID; it brings its own folder, provider and permissions")
 	c.Flags().StringVar(&mode, "mode", "", "Mode of the sessions, or supervised to approve each step (default: the provider's)")
