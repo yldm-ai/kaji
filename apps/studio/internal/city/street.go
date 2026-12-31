@@ -262,7 +262,7 @@ func applyCityStreetMaterials(scene *scenemodel.Built, night bool) {
 }
 
 func build(night bool) (*district, error) {
-	defer loadLean()()
+	defer LoadLean()()
 	env, err := prepareCityMode(night)
 	if err != nil {
 		return nil, err

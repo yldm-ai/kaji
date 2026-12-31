@@ -13,7 +13,7 @@ After [the pictures became smaller](2026-12-27-smaller-scene-pictures.md) the ap
 ## Decision
 
 - The scene's assets use `scenemodel.Assets.KeepImagesPacked`: the pictures stay as JPEG or PNG, and at most three are decoded at a time, each for its upload.
-- `loadLean` lets Go collect after 30 percent of growth instead of 100, from the start of `prepareFrom` to the end of the first frame.
+- `city.LoadLean` lets Go collect after 30 percent of growth instead of 100, from the start of `prepareFrom` to the end of the first frame. The city and the campus share it: one can load while the other still does, and with a count each, the last one to end kept Go at 30 percent for good.
 - `setup` calls `Built.DropUploadedData` once the renderer exists. Positions and indices stay for picking.
 - The caches of the assets, of the refined meshes and of the screens are gone, as they would keep what is dropped. Each scene loads its own models, which takes 0.1 s for the campus and 0.4 to 0.9 s for the office in the background.
 

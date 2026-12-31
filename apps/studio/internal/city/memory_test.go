@@ -15,7 +15,7 @@ func TestLoadLean(t *testing.T) {
 		return p
 	}
 	before := percent()
-	first, second := loadLean(), loadLean()
+	first, second := LoadLean(), LoadLean()
 	first()
 	if got := percent(); got != 30 {
 		t.Errorf("GC percent = %d while a scene still loads, want 30", got)
