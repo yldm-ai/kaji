@@ -32,7 +32,7 @@ func connectedDevicesSection(cx *core.Scope, app *state.AppState) core.Node {
 					c := item()
 					detail := func() string {
 						c := item()
-						d := locales.DevicesConnectedFor(cx, c.Transport, shellkit.ShortDuration(time.Since(c.ConnectedAt)))
+						d := locales.DevicesConnectedFor(cx, c.Transport, shellkit.ShortDuration(max(app.HostTime(time.Now()).Sub(c.ConnectedAt), 0)))
 						if c.Platform != "" {
 							d += " · " + c.Platform
 						}

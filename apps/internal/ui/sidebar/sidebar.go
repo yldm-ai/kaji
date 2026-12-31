@@ -90,7 +90,7 @@ func RowTimeTextFromSummary(cx *core.Scope, app *state.AppState, w protocol.Work
 	if since.IsZero() {
 		return ""
 	}
-	return age(now.Sub(since))
+	return age(app.HostTime(now).Sub(since))
 }
 
 // rowStatusText names what a workspace waits on while it waits on the user, on other sessions or on a lock, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active, as age writes it.
@@ -126,7 +126,7 @@ func rowStatusTextWith(cx *core.Scope, app *state.AppState, w protocol.Workspace
 	if ranked.Since.IsZero() {
 		return ""
 	}
-	return age(now.Sub(ranked.Since))
+	return age(app.HostTime(now).Sub(ranked.Since))
 }
 
 // RowMenu is a row's context menu: the verbs used most, then More with the rest.

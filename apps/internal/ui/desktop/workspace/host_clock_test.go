@@ -40,3 +40,22 @@ func TestElapsedTimesAreOnTheHostsClock(t *testing.T) {
 		})
 	}
 }
+
+// TestArchivedSessionsAreOnTheHostsClock lists a conversation that was archived five minutes ago on hosts whose clocks are off.
+func TestArchivedSessionsAreOnTheHostsClock(t *testing.T) {
+	for name, ahead := range map[string]time.Duration{"ahead": 10 * time.Minute, "behind": -10 * time.Minute} {
+		t.Run(name, func(t *testing.T) {
+			ended := time.Now().Add(ahead - 5*time.Minute - 10*time.Second)
+			r := fakehost.Start(t, nil, archivedConversations, fakehost.RealTime())
+			r.SetClock(ahead)
+			r.Post(func() {
+				r.State.Sessions.Set(append(r.State.Sessions.GetUntracked(), protocol.SessionSnapshot{ID: "old", WorkspaceID: "w", Title: "Fix the login", Archived: true, UpdatedAt: ended}))
+				r.State.SelectedWorkspaceID.Set("w")
+			})
+			r.WaitFor("id:resume-old", 5*time.Second)
+			if !r.Exists("id:resume-old >> text:5m") {
+				t.Error("the conversation does not say five minutes")
+			}
+		})
+	}
+}

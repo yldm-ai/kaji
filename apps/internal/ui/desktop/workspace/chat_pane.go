@@ -639,7 +639,7 @@ func archivedConversations(cx *core.Scope, app *state.AppState) core.Node {
 								if when.IsZero() {
 									return ""
 								}
-								age := cx.Now().Sub(when)
+								age := app.HostTime(cx.Now()).Sub(when)
 								if age > 7*24*time.Hour {
 									return when.Local().Format("2006-01-02")
 								}
