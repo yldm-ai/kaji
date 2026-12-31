@@ -147,7 +147,7 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 					Control: motion.Switch{
 						TestID:   "settings-voice-session-switch",
 						Checked:  app.Speech.UseSession.Get,
-						OnChange: app.Speech.UseSession.Set,
+						OnChange: func(v bool) { _ = app.Speech.UseSession.Set(v) },
 					},
 				}),
 				motion.FormRow{

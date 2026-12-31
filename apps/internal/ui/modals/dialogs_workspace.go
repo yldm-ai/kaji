@@ -361,7 +361,10 @@ func realtimeVoiceOverlay(cx *core.Scope, app *state.AppState) core.Node {
 		if ag := app.SelectedSession(); ag != nil && ag.Status == protocol.SessionStatusRunning {
 			return locales.VoiceStateThinking(cx)
 		}
-		return locales.VoiceStateListening(cx)
+		if app.VoiceRecording.Get() {
+			return locales.VoiceStateListening(cx)
+		}
+		return ""
 	}
 
 	return motion.Dialog{
@@ -379,7 +382,7 @@ func realtimeVoiceOverlay(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{AlignItems: core.AlignCenter, Gap: 16, Padding: core.Symmetric(12, 16), MinWidth: core.Pt(340)},
 				Children: []core.Node{
-					motion.Badge{TextFunc: statusLabel},
+					core.Show{When: func() bool { return statusLabel() != "" }, Then: func(*core.Scope) core.Node { return motion.Badge{TextFunc: statusLabel} }},
 					// Live animated 7-bar audio level meter
 					core.View{
 						TestID: "voice-volume-meter",
