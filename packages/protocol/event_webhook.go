@@ -45,7 +45,7 @@ var EventWebhookTypes = slices.Concat([]string{HookSessionCreated, HookSessionSt
 // Session states of session.state events. Unlike the state buckets of the sidebar they do not depend on what the user has read.
 const (
 	HookStateRunning      = "running"
-	HookStateNeedsInput   = "needs_input"   // a permission or question waits for an answer, or the session stopped and said what it needs
+	HookStateNeedsInput   = "needs_input"   // a permission or question waits for an answer, or the session said what it needs and nothing of it goes on
 	HookStateWaiting      = "waiting"       // between turns, waiting for its subagents, other sessions, a lock or the time of a later message
 	HookStateWaitingInput = "waiting_input" // goes on only when someone says so: no message yet, a stopped goal, a limit it reached, a turn that was cut off, or a proposal
 	HookStateWaitingReset = "waiting_reset" // continues by itself when the account's usage limit resets
@@ -69,6 +69,9 @@ func SessionHookState(a SessionSnapshot) string {
 	case a.Status == SessionStatusError:
 		return HookStateFailed
 	case a.Status != SessionStatusClosed && a.Progress.NeedsSince() != nil:
+		if goesOnWithNeeds(a) {
+			return HookStateWaiting
+		}
 		return HookStateNeedsInput
 	case SessionWorking(a) || len(a.LaterMessages) > 0:
 		return HookStateWaiting
@@ -78,6 +81,18 @@ func SessionHookState(a SessionSnapshot) string {
 		return HookStateClosed
 	}
 	return HookStateDone
+}
+
+// goesOnWithNeeds reports whether a session between turns works on although it said that it needs something: its subagents work, it waits for what starts its next turn, or a command that it left running does. That one may be a development server, which never ends, so it does not count for a session that is blocked, that ended its reply with the question, or that asks for something routine, which is answered at once.
+func goesOnWithNeeds(a SessionSnapshot) bool {
+	if SessionWorking(a) {
+		return true
+	}
+	p := a.Progress
+	if p.Phase == PhaseBlocked || p.ReportedAt == nil || slices.ContainsFunc(p.Needs, func(n SessionNeed) bool { return n.Routine || n.Since.After(*p.ReportedAt) }) {
+		return false
+	}
+	return slices.ContainsFunc(a.BackgroundWork, func(w BackgroundWorkItem) bool { return !w.Idle })
 }
 
 // isStandingBotSession reports whether a is a bot's long-lived home or group session.

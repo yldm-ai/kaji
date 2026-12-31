@@ -72,24 +72,24 @@ func (c *controlCenter) noteWaitLocked(h *controlHost, ev protocol.HookEvent) {
 	c.stateRev++
 }
 
-// waitingLocked sends session.question for the sessions of h that wait for somebody and that nobody here was told of. A center that takes over from another one gets no event for them.
+// waitingLocked sends session.question for the sessions of h that ask for something and that nobody here was told of. A center that takes over from another one gets no event for them.
 func (c *controlCenter) waitingLocked(h *controlHost) {
-	for _, s := range waitingSessions(h) {
+	for _, s := range askingSessions(h) {
 		if _, told := h.told[s.ID]; told || c.answersLocked(h, c.config(), s, time.Now()) {
 			continue
 		}
-		c.sendLocked(h, protocol.HookEvent{ID: uuid.NewString(), Time: time.Now().UTC(), Type: protocol.HookSessionQuestion, Session: &s.HookSession, State: s.State, NeedsInputSince: s.WaitingSince(), Needs: s.AllNeeds(), Progress: s.Progress})
+		c.sendLocked(h, protocol.HookEvent{ID: uuid.NewString(), Time: time.Now().UTC(), Type: protocol.HookSessionQuestion, Session: &s.HookSession, State: s.State, NeedsInputSince: s.AskedSince(), Needs: s.AllNeeds(), Progress: s.Progress})
 	}
 }
 
-// resolvedLocked sends session.resolved when the session of h no longer waits for what the webhook was told of. It is called after every event of a session, so nothing has to look for it.
+// resolvedLocked sends session.resolved when what the webhook was told of is no longer open for the session of h. It is called after every event of a session, so nothing has to look for it.
 func (c *controlCenter) resolvedLocked(h *controlHost, session protocol.HookSession) {
 	w, ok := h.told[session.ID]
 	if !ok {
 		return
 	}
 	s, known := h.sessions[session.ID]
-	if known && (s.WaitingSince() != nil || w.State == protocol.HookStateWaitingInput && s.State == w.State) {
+	if known && (s.AskedSince() != nil || w.State == protocol.HookStateWaitingInput && s.State == w.State) {
 		return
 	}
 	delete(h.told, session.ID)
@@ -124,16 +124,29 @@ func (c *controlCenter) askedMoreLocked(h *controlHost, last protocol.ControlSes
 	c.sendLocked(h, ev)
 }
 
+// askedAtWorkLocked sends session.question for what the session of ev said since last that it needs although it works on. It does not count as waiting, so nothing else tells of it.
+func (c *controlCenter) askedAtWorkLocked(h *controlHost, last protocol.ControlSession, ev protocol.HookEvent) {
+	s, ok := h.sessions[ev.Session.ID]
+	if !ok || s.State == protocol.HookStateNeedsInput || s.AskedSince() == nil || !newNeed(last.Progress, s.Progress) {
+		return
+	}
+	if w, told := h.told[s.ID]; told && !slices.ContainsFunc(s.AllNeeds(), func(n protocol.ControlNeed) bool { return !w.has(n) }) {
+		return
+	}
+	ev.Type, ev.ID, ev.PreviousState, ev.State, ev.NeedsInputSince, ev.Needs = protocol.HookSessionQuestion, uuid.NewString(), "", s.State, s.AskedSince(), s.AllNeeds()
+	stops := s
+	stops.State, stops.NeedsInputSince = protocol.HookStateNeedsInput, s.AskedSince()
+	if !c.answersLocked(h, c.config(), stops, time.Now()) {
+		c.sendLocked(h, ev)
+	}
+}
+
 // waitingSince is since when s waits for an answer, also when it came to a stop and the webhook was told so.
 func (h *controlHost) waitingSince(s protocol.ControlSession) (time.Time, bool) {
 	switch s.State {
 	case protocol.HookStateNeedsInput:
 		if s.NeedsInputSince != nil {
 			return *s.NeedsInputSince, true
-		}
-	case protocol.HookStateRunning, protocol.HookStateWaiting:
-		if s.Progress != nil && len(s.Progress.Needs) > 0 {
-			return s.Progress.Needs[0].Since, true
 		}
 	case protocol.HookStateWaitingInput:
 		if w, ok := h.told[s.ID]; ok && w.State == s.State {

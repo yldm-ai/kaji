@@ -183,6 +183,10 @@ func (p *SessionProgress) Apply(r SessionProgressReport, now time.Time) (*Sessio
 			return nil, err
 		}
 		next.Needs = needs
+		if len(needs) > 0 && next.Phase == PhaseDone {
+			// It was done, and what it needs now is news.
+			next.Phase, next.Activity = "", r.Activity
+		}
 	}
 	if len(next.Needs) == 0 {
 		next.Recheck = nil
@@ -239,6 +243,10 @@ func (p *SessionProgress) Asked(ask string, routine bool, now time.Time) *Sessio
 	need := SessionNeed{Kind: NeedDecision, Text: ask, Since: now, Routine: routine}
 	if routine {
 		need.Kind = NeedApproval
+	}
+	if next.Phase == PhaseDone {
+		// It says that it is done and still asks whether to push: it is not.
+		next.Phase, next.Activity = "", ""
 	}
 	// The question stands at the end.
 	if r := []rune(ask); len(r) > maxNeedText {

@@ -43,13 +43,13 @@ func TestControlInboxSaysWhatNeedsSomebody(t *testing.T) {
 		items = append(items, strings.Join([]string{i.ServerID, i.SessionID, i.TaskKey, i.RecordID, strings.Join(i.Reasons, "+")}, "/"))
 	}
 	want := []string{
-		"a/asks///wait+overdue", "a/permits///approval", "a/works///wait", "a/tests///checks", "a/fails///failure", "a/stopped///wait",
+		"a/asks///wait+overdue", "a/permits///approval", "a/tests///checks", "a/fails///failure", "a/stopped///wait",
 		"//pending//wait", "//soon//due", "b/asks///checks", "a///r3/failure",
 	}
 	if !slices.Equal(items, want) {
 		t.Errorf("items\n%s\nwant\n%s", strings.Join(items, "\n"), strings.Join(want, "\n"))
 	}
-	if got.Total != 10 || got.NeedsInput != 3 || got.Reasons[InboxWait] != 4 || got.Reasons[InboxChecks] != 2 || got.Reasons[InboxFailure] != 2 {
+	if got.Total != 9 || got.NeedsInput != 2 || got.Reasons[InboxWait] != 3 || got.Reasons[InboxChecks] != 2 || got.Reasons[InboxFailure] != 2 {
 		t.Errorf("counts %+v", got)
 	}
 }

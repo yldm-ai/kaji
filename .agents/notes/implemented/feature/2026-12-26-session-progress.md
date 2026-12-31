@@ -14,6 +14,8 @@ A manager behind the [control center](2026-12-26-control-center.md) knew that a 
 - **The instructions of Kaji's MCP server ask for reports**, only in sessions that have the tool. A tool that nothing reminds of is hardly called.
 - **A report changes what it names.** `needs` is replaced as a whole, so that `[]` settles them, and a need that is repeated keeps its age.
 - **A session that ends its turn with open needs has the state `needs_input`**, not `done`. Everything that exists for a question, `session.question`, `session.stuck` and the list in the digest, then works for it. A need of a session that still works is sent as `session.question` once.
+- **Only a session at rest waits.** `needs_input`, the digest, the inbox and `session.stuck` with `no_answer` count a reported need once the session stopped with it. In a turn, or while its subagents work, it does not wait. A command left running in the background counts as work too, but a development server never ends. So it does not count for a session that says it is `blocked`, that ended its reply with a question, or that asks for something routine, which the policy answers at once. The state is then `running` or `waiting`, and the need stays in the session with its age.
+- **A session that is done waits for nothing.** A question at the end of a reply to news, such as a merged pull request, does not make it wait again. A need that it reports after that, or asking whether to push, takes `done` back.
 - **An answer ends a need when it is given, not when the agent reads it.** A message from a person or another session that waits in the queue behind a running turn clears the needs at once, as a steered one does. An answered permission request clears the needs of the kind `approval`, and an answered question all but `credentials`. Before, a session that compiled for half an hour stood in the digest for an approval it already had.
 - **A message settles the needs**, when it comes from a person or another session. Notifications and the automatic turns of a goal do not.
 - **Texts are cut to one line and redacted** for known secret formats, since they leave the computer through the webhook.
@@ -39,11 +41,14 @@ A manager behind the [control center](2026-12-26-control-center.md) knew that a 
 - **Any output counts as progress**: fewer false alarms in long builds. It misses the loop, which is the expensive case. `lastActivityAt` is in the report, so a reader can tell the two apart.
 - **Hosts push complete reports to the center**: a query would answer at once. Git and check results change without an event, so they would be old or cause constant traffic.
 - **Every `session.progress` in the default events of the center**: a manager agent would spend a turn on each step of each session. The center therefore sends a change of phase at once and other progress at most every 5 minutes for each session, as the [event catalog](2026-12-27-events-instead-of-polling.md) describes.
-- **Leave out the needs of running sessions in the digest**: a session may say what it needs and work on with the rest, and then nobody would hear of it.
+- **List the needs of running sessions in the digest**: this was so until 2026-12-31, because a session may say what it needs and work on with the rest. Sessions that ran tests then stood there for 10 to 17 minutes with no request to answer, and clearing the needs on more occasions did not end that. `session.question` tells of such a need at once, and the digest has it when the session stops.
+- **End a need when the session reports a working phase or its pull request is merged**: what it asked for may still be missing, as a check on another computer after the merge.
 - **Clear the needs when a session reports a working phase**: the same session loses its question. A report that leaves the needs out keeps them.
 
 ## Consequences
 
+- A session that stopped in the phase `waiting` or `blocked` with a need is listed although no permission or question is open: it asked in words, and a message is the answer.
+- A need beside a background command that hangs shows only when the session is `blocked`, or as `no_progress` after 30 minutes.
 - An answered permission request also ends an approval that the session asked for in words about something else, since nothing links the two. The session has to report that one again.
 - A queued reply that is taken back does not bring the need back.
 
@@ -56,4 +61,4 @@ A manager behind the [control center](2026-12-26-control-center.md) knew that a 
 
 ## Verification
 
-`session_progress_test.go` in `packages/protocol` covers reports, needs and their ages, and the sentences. `control_sessions_test.go` in `packages/daemon/server` moves the clock by hand for each reason to be stuck, and runs a center with a host through report, query, digest, answer and an offline host. `tools_progress_test.go`, `branch_progress_test.go` and `TestCLIControlCenter` cover the tool, git and the commands. `TestAnAnsweredApprovalLeavesTheDigest` in `packages/daemon/server` answers a working session on a host with a queued reply and with a permission, and reads the digest of the center.
+`session_progress_test.go` in `packages/protocol` covers reports, needs and their ages, and the sentences. `control_sessions_test.go` in `packages/daemon/server` moves the clock by hand for each reason to be stuck, and runs a center with a host through report, query, digest, answer and an offline host. `tools_progress_test.go`, `branch_progress_test.go` and `TestCLIControlCenter` cover the tool, git and the commands. `TestAnAnsweredApprovalLeavesTheDigest` in `packages/daemon/server` answers a working session on a host with a queued reply and with a permission, and reads the digest of the center. `TestOnlyASessionAtRestWaitsInTheDigest` follows one session through a question, a background command, rest, `done` and later news.

@@ -112,7 +112,7 @@ func NewControlInbox(hosts []ControlHost, tasks []ControlTask, ledger []TaskReco
 
 func sessionInboxReasons(s ControlSession, waits bool) (reasons []string) {
 	switch {
-	case slices.ContainsFunc(s.AllNeeds(), func(n ControlNeed) bool { return approvalNeed(n.Kind) }):
+	case waits && slices.ContainsFunc(s.AllNeeds(), func(n ControlNeed) bool { return approvalNeed(n.Kind) }):
 		reasons = append(reasons, InboxApproval)
 	case waits:
 		reasons = append(reasons, InboxWait)

@@ -28,6 +28,16 @@ func TestSessionHookState(t *testing.T) {
 
 // What still needs someone or something is never called done, so it is neither left out of the counts nor archived.
 func TestSessionHookStateBetweenTurns(t *testing.T) {
+	asks := func(phase string, more ...func(*SessionSnapshot)) func(*SessionSnapshot) {
+		return func(a *SessionSnapshot) {
+			now := time.Now()
+			a.Progress = &SessionProgress{Phase: phase, ReportedAt: &now, Needs: []SessionNeed{{Kind: NeedApproval, Text: "Start CI", Since: now}}}
+			for _, m := range more {
+				m(a)
+			}
+		}
+	}
+	command := func(a *SessionSnapshot) { a.BackgroundWork = []BackgroundWorkItem{{ID: "b", Kind: "shell"}} }
 	for name, tc := range map[string]struct {
 		change func(*SessionSnapshot)
 		want   string
@@ -52,19 +62,33 @@ func TestSessionHookStateBetweenTurns(t *testing.T) {
 			a.Labels = map[string]string{"kaji.bot_handle": "kaji", "kaji.bot_role": "home"}
 			a.QueuedMessages = make([]QueuedMessage, 1)
 		}, HookStateWaitingInput},
-		"closed without a message":  {func(a *SessionSnapshot) { a.LastSequence, a.Status = 0, SessionStatusClosed }, HookStateClosed},
-		"paused goal":               {func(a *SessionSnapshot) { a.Goal = &SessionGoal{Status: GoalPaused} }, HookStateWaitingInput},
-		"blocked goal":              {func(a *SessionSnapshot) { a.Goal = &SessionGoal{Status: GoalBlocked} }, HookStateWaitingInput},
-		"goal at its budget":        {func(a *SessionSnapshot) { a.Goal = &SessionGoal{Status: GoalBudgetLimited} }, HookStateWaitingInput},
-		"proposed move":             {func(a *SessionSnapshot) { a.MoveProposal = &SessionMoveProposal{} }, HookStateWaitingInput},
-		"proposed rule":             {func(a *SessionSnapshot) { a.RuleProposals = make([]RuleProposal, 1) }, HookStateWaitingInput},
-		"proposed skill":            {func(a *SessionSnapshot) { a.SkillProposal = &SkillProposal{} }, HookStateWaitingInput},
-		"rule of a closed session":  {func(a *SessionSnapshot) { a.RuleProposals, a.Status = make([]RuleProposal, 1), SessionStatusClosed }, HookStateWaitingInput},
-		"cut off by a restart":      {func(a *SessionSnapshot) { a.LastError = "interrupted" }, HookStateWaitingInput},
-		"stopped at its limit":      {func(a *SessionSnapshot) { a.Limits = &SessionLimits{Stop: &TurnLimit{}} }, HookStateWaitingInput},
-		"queue that does not start": {func(a *SessionSnapshot) { a.QueuedMessages = make([]QueuedMessage, 1) }, HookStateWaitingInput},
-		"later message":             {func(a *SessionSnapshot) { a.LaterMessages = make([]LaterMessage, 1) }, HookStateWaiting},
-		"later message, no turn":    {func(a *SessionSnapshot) { a.LaterMessages, a.LastSequence = make([]LaterMessage, 1), 0 }, HookStateWaiting},
+		"closed without a message":    {func(a *SessionSnapshot) { a.LastSequence, a.Status = 0, SessionStatusClosed }, HookStateClosed},
+		"paused goal":                 {func(a *SessionSnapshot) { a.Goal = &SessionGoal{Status: GoalPaused} }, HookStateWaitingInput},
+		"blocked goal":                {func(a *SessionSnapshot) { a.Goal = &SessionGoal{Status: GoalBlocked} }, HookStateWaitingInput},
+		"goal at its budget":          {func(a *SessionSnapshot) { a.Goal = &SessionGoal{Status: GoalBudgetLimited} }, HookStateWaitingInput},
+		"proposed move":               {func(a *SessionSnapshot) { a.MoveProposal = &SessionMoveProposal{} }, HookStateWaitingInput},
+		"proposed rule":               {func(a *SessionSnapshot) { a.RuleProposals = make([]RuleProposal, 1) }, HookStateWaitingInput},
+		"proposed skill":              {func(a *SessionSnapshot) { a.SkillProposal = &SkillProposal{} }, HookStateWaitingInput},
+		"rule of a closed session":    {func(a *SessionSnapshot) { a.RuleProposals, a.Status = make([]RuleProposal, 1), SessionStatusClosed }, HookStateWaitingInput},
+		"cut off by a restart":        {func(a *SessionSnapshot) { a.LastError = "interrupted" }, HookStateWaitingInput},
+		"stopped at its limit":        {func(a *SessionSnapshot) { a.Limits = &SessionLimits{Stop: &TurnLimit{}} }, HookStateWaitingInput},
+		"queue that does not start":   {func(a *SessionSnapshot) { a.QueuedMessages = make([]QueuedMessage, 1) }, HookStateWaitingInput},
+		"asks and is blocked":         {asks(PhaseBlocked), HookStateNeedsInput},
+		"asks after its report":       {asks(PhaseWaiting), HookStateNeedsInput},
+		"asks in a turn":              {asks(PhaseBlocked, func(a *SessionSnapshot) { a.Status = SessionStatusRunning }), HookStateRunning},
+		"asks while tests run":        {asks(PhaseTesting, command), HookStateWaiting},
+		"blocked beside a server":     {asks(PhaseBlocked, command), HookStateNeedsInput},
+		"asks beside a heartbeat":     {asks(PhaseTesting, func(a *SessionSnapshot) { a.BackgroundWork = []BackgroundWorkItem{{ID: "h", Idle: true}} }), HookStateNeedsInput},
+		"asks while a subagent works": {asks(PhaseBlocked, func(a *SessionSnapshot) { a.ProviderSubagents = []ProviderSubagent{{Status: ProviderSubagentRunning}} }), HookStateWaiting},
+		"ends with a question while tests run": {asks(PhaseTesting, command, func(a *SessionSnapshot) {
+			a.Progress = a.Progress.Asked("Which one?", false, time.Now().Add(time.Second))
+		}), HookStateNeedsInput},
+		"asks to push while tests run": {asks(PhaseTesting, command, func(a *SessionSnapshot) { a.Progress.Needs[0].Routine = true }), HookStateNeedsInput},
+		"left-over attention in a turn": {func(a *SessionSnapshot) {
+			a.Status, a.AttentionRequired, a.AttentionReason = SessionStatusRunning, true, "permission:Bash"
+		}, HookStateRunning},
+		"later message":          {func(a *SessionSnapshot) { a.LaterMessages = make([]LaterMessage, 1) }, HookStateWaiting},
+		"later message, no turn": {func(a *SessionSnapshot) { a.LaterMessages, a.LastSequence = make([]LaterMessage, 1), 0 }, HookStateWaiting},
 	} {
 		a := SessionSnapshot{Status: SessionStatusIdle, LastSequence: 3}
 		tc.change(&a)

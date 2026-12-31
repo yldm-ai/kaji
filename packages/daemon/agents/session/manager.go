@@ -109,6 +109,8 @@ type liveSession struct {
 	lastTurnCanceled bool
 	// stoppedTurnID is the turn Abort was called on, and cutTurnID the latest turn that ended before it was done (see turn_end.go).
 	stoppedTurnID, cutTurnID string
+	// newsWhenDone says that the running or last turn began with news, such as a merged pull request, when the session had said that it is done.
+	newsWhenDone bool
 	// promptedTurnID is the turn whose prompt its agent was given last.
 	promptedTurnID string
 	// spokenAfterTurnID is the turn that still ended when somebody spoke to the session after its stop (see goesOnLocked in stop.go).
