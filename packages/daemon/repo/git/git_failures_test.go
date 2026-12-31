@@ -60,7 +60,7 @@ func TestClassifyPushOutput(t *testing.T) {
 		{"lefthook lint", "lefthook > pre-push\n  golangci-lint: 3 issues\nerror: failed to push some refs to 'origin'", protocol.CheckoutErrPushRejected, "Lint failed during push"},
 		{"remote pre-receive", " ! [remote rejected] main -> main (pre-receive hook declined)\nerror: failed to push some refs to 'origin'", protocol.CheckoutErrPushRejected, "Push rejected by the remote"},
 		{"authentication", "remote: Invalid username or password.\nfatal: Authentication failed for 'https://github.com/acme/widgets.git/'", "", ""},
-		{"no remote", "fatal: No configured push destination.", "", ""},
+		{"no remote", "fatal: No configured push destination.", protocol.CheckoutErrNoRemote, "The repository has no remote to push to"},
 		{"offline", "fatal: unable to access 'https://github.com/acme/widgets.git/': Could not resolve host: github.com", "", ""},
 	}
 	for _, tc := range cases {

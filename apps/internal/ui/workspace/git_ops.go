@@ -182,6 +182,8 @@ func DescribeErr(cx *core.Scope, err error) string {
 			return locales.GitRecoveryCommitHook(cx)
 		case ce.Code == protocol.CheckoutErrPushRejected:
 			return locales.GitRecoveryPushRejected(cx)
+		case ce.Code == protocol.CheckoutErrNoRemote:
+			return locales.ShipBlockNoRemote(cx)
 		case ce.Code == protocol.CheckoutErrDiverged:
 			return locales.GitPullDiverged(cx)
 		}
