@@ -91,9 +91,14 @@ func idleProjects(ctx context.Context, cl *client.Client, terminals bool) error 
 		return nil
 	}
 
+	return checkEach(ctx, workspaces, checkWorkspace)
+}
+
+// checkEach runs check for the workspaces, some at a time, and returns the first error.
+func checkEach(ctx context.Context, workspaces []protocol.Workspace, check func(context.Context, protocol.Workspace) error) error {
 	if len(workspaces) <= 1 {
 		for _, w := range workspaces {
-			if err := checkWorkspace(ctx, w); err != nil {
+			if err := check(ctx, w); err != nil {
 				return err
 			}
 		}
@@ -118,7 +123,7 @@ func idleProjects(ctx context.Context, cl *client.Client, terminals bool) error 
 		go func(w protocol.Workspace) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			if err := checkWorkspace(wctx, w); err != nil {
+			if err := check(wctx, w); err != nil {
 				errOnce.Do(func() {
 					firstErr = err
 					cancel()
@@ -127,6 +132,10 @@ func idleProjects(ctx context.Context, cl *client.Client, terminals bool) error 
 		}(w)
 	}
 	wg.Wait()
+	if firstErr == nil {
+		// The time ran out before some had their turn.
+		return ctx.Err()
+	}
 	return firstErr
 }
 
