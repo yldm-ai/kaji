@@ -69,7 +69,7 @@ const (
 	listedAfter = 2 * time.Minute
 
 	checkInterval = time.Minute
-	// staleCheck is the gap between two answers of a node after which its idle time starts over: nobody knows what it did meanwhile.
+	// staleCheck is the gap between two answers of a node from which on the gap is no idle time: nobody saw what the node did meanwhile. What it was idle before still counts, since each update of Kaji can take the owner away for longer than this.
 	staleCheck = 3 * checkInterval
 	// lostInterval is how often the provider is asked about a node that does not answer.
 	lostInterval = 5 * time.Minute
@@ -1817,7 +1817,7 @@ func (m *Manager) observe(n *node, a protocol.CloudActivity) {
 	now := time.Now().UTC()
 	due, unsaved, ran, inspected := false, len(a.Unsaved) > 0, false, false
 	err := m.change(n, func(rec *store.CloudNodeRecord) {
-		stale := now.Sub(rec.CheckedAt) > staleCheck
+		gap := now.Sub(rec.CheckedAt)
 		rec.CheckedAt, rec.Node.Detail, rec.Node.OverdueSince = now, "", nil
 		inspected = len(a.Working) > 0 && a.OnlyInspecting
 		if inspected {
@@ -1830,10 +1830,17 @@ func (m *Manager) observe(n *node, a protocol.CloudActivity) {
 			}
 			return
 		}
-		if rec.Node.IdleSince == nil || stale {
+		if rec.Node.IdleSince == nil {
 			rec.Node.IdleSince = &now
-		} else if last := now.Add(-time.Duration(a.QuietSeconds) * time.Second); last.After(*rec.Node.IdleSince) {
-			rec.Node.IdleSince, ran = &last, true // something ran between two checks
+		} else {
+			since := *rec.Node.IdleSince
+			if gap > staleCheck {
+				since = since.Add(gap)
+			}
+			if last := now.Add(-time.Duration(a.QuietSeconds) * time.Second); last.After(since) {
+				since, ran = last, true // something ran between two checks
+			}
+			rec.Node.IdleSince = &since
 		}
 		limit := time.Duration(rec.Node.Spec.IdleMinutes) * time.Minute
 		if unsaved {
