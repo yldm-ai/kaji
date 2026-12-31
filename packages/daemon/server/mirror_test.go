@@ -499,3 +499,55 @@ func TestResumingAMirrorWaitsForItsApply(t *testing.T) {
 		t.Fatalf("resume: %v", err)
 	}
 }
+
+// TestAMirrorGoesOnAfterTheDaemonStoppedDuringItsSync: a sync that the stop of the daemon cuts short says nothing about the checkout, so the next daemon follows the source again.
+func TestAMirrorGoesOnAfterTheDaemonStoppedDuringItsSync(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	f := newMirrorFixture(t, ctx)
+	snap, err := f.cli.StartMirror(ctx, protocol.MirrorStartRequest{WorkspaceID: f.wsID, TargetDir: f.checkout})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 30*time.Second, "first apply", func() bool {
+		m := f.mirror(t, ctx, snap.ID)
+		return m.State == protocol.MirrorLive && m.AppliedAt != nil
+	})
+	rt := &f.laptop.mirrors
+	rt.mu.Lock()
+	j := rt.jobs[snap.ID]
+	rt.mu.Unlock()
+
+	// As if the daemon stopped while the sync looks at the checkout.
+	f.laptop.stopMirrors()
+	f.laptop.syncMirror(j)
+	if m := f.mirror(t, ctx, snap.ID); m.State != protocol.MirrorLive {
+		t.Errorf("the mirror is %s (%s: %s)", m.State, m.PauseReason, m.Error)
+	}
+
+	f.laptop.Close()
+	writeT(t, f.source, "retry.go", "package billing\n\nfunc Retry() { jitter() }\n")
+	f.laptop = startTestDaemon(t, f.laptopHome)
+	waitFor(t, 30*time.Second, "restarted mirror caught up", func() bool {
+		return readT(t, f.checkout, "retry.go") == "package billing\n\nfunc Retry() { jitter() }\n"
+	})
+}
+
+// TestAMirrorSaysThatItsSyncTookTooLong: a source that does not answer in time does not leave the mirror syncing for good.
+func TestAMirrorSaysThatItsSyncTookTooLong(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	f := newMirrorFixture(t, ctx)
+	f.laptop.mirrors.limit = 3 * time.Second
+	// The source gets no further than packing.
+	f.build.mirrorSrc.mu.Lock()
+	defer f.build.mirrorSrc.mu.Unlock()
+	snap, err := f.cli.StartMirror(ctx, protocol.MirrorStartRequest{SourceHostID: f.host.ID, WorkspaceID: f.wsID, TargetDir: f.checkout})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 30*time.Second, "the mirror to give up", func() bool {
+		m := f.mirror(t, ctx, snap.ID)
+		return m.State == protocol.MirrorPaused && m.PauseReason == protocol.MirrorPauseFailed && m.Error != ""
+	})
+}
