@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"net/url"
@@ -533,8 +534,8 @@ const sessionLinkWait = time.Minute
 type pendingSessionLink struct {
 	SessionDeepLink
 	host, workspace, session string
-	// dialed is the host connected for the link, "" before there was one to connect.
-	dialed string
+	// dialed is the host connected for the link, and name what it is called, both "" before there was one to connect.
+	dialed, name string
 	// asked is whether the link's computer was asked for its sessions again, and lists is sessionLists when it was.
 	asked bool
 	lists int
@@ -582,16 +583,37 @@ func (s *AppState) OpenSessionDeepLink(link SessionDeepLink) {
 	s.Scope.Run(func() {
 		s.Scope.AfterFunc(sessionLinkWait, func() {
 			if s.Lifecycle.pendingSessionLink.GetUntracked() == l {
-				s.missSessionLink()
+				s.missSessionLink(l)
 			}
 		})
 	})
 }
 
-// missSessionLink gives the queued link up and says that its session was not found.
-func (s *AppState) missSessionLink() {
+// missSessionLink gives the queued link up and says that its session was not found on the link's computer. That need not be the active one, as the app may not have reached it.
+func (s *AppState) missSessionLink(l *pendingSessionLink) {
 	s.Lifecycle.pendingSessionLink.Set(nil)
-	s.NotifyInfo(locales.NotifyTargetNotFound(s.Scope, core.Untracked(s.Scope, s.ActiveHostName)))
+	if name := s.sessionLinkHostName(l); name != "" {
+		s.NotifyInfo(locales.NotifyTargetNotFound(s.Scope, name))
+		return
+	}
+	s.NotifyInfo(locales.SessionLinkNoHost(s.Scope))
+}
+
+// sessionLinkHostName is what the computer of l is called, "" when the app cannot tell which one it is: it does not know the computer, or the computer has never said its serverId, as this one before its daemon runs.
+func (s *AppState) sessionLinkHostName(l *pendingSessionLink) string {
+	if s.ServerInfo.GetUntracked().ServerID == l.ServerID {
+		return core.Untracked(s.Scope, s.ActiveHostName)
+	}
+	if l.name != "" {
+		return l.name
+	}
+	// A saved computer that has not answered since the app started is not dialed, but known by the serverId it had before.
+	for _, h := range core.Untracked(s.Scope, s.Computers) {
+		if h.ID == l.ServerID || h.server() == l.ServerID {
+			return cmp.Or(ReadableHostName(h.Name, h.URL), h.ID)
+		}
+	}
+	return ""
 }
 
 // sessionLinkHost is the host to connect for a link to server. A paired host is saved under its server ID; one added by address or SSH, and one the active daemon links to, is known by it once it has answered, or from an earlier run whose Live Activity followed it.
@@ -639,7 +661,7 @@ func (s *AppState) resolvePendingSessionLink() {
 			return
 		}
 		if h, ok := s.sessionLinkHost(link.ServerID); ok && link.dialed == "" && h.ID != s.ActiveHostID.GetUntracked() {
-			link.dialed = h.ID
+			link.dialed, link.name = h.ID, cmp.Or(ReadableHostName(h.Name, h.URL), h.ID)
 			go s.ConnectHost(h)
 		}
 		return
@@ -662,7 +684,7 @@ func (s *AppState) resolvePendingSessionLink() {
 		link.asked, link.lists = true, s.sessionLists
 		s.RefreshAll()
 	} else if s.sessionLists != link.lists {
-		s.missSessionLink()
+		s.missSessionLink(link)
 	}
 }
 

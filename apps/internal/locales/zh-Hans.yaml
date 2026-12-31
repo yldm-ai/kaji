@@ -3831,6 +3831,8 @@ notifyTerminalNeedsInputDetail:
   message: 当终端中的智能体等待输入时
 notifyTargetNotFound:
   message: "在 {host} 上找不到"
+sessionLinkNoHost:
+  message: "Kaji 连不上这个链接指向的电脑，或者还没有添加它"
 notifyTitleTerminalFinished:
   message: 终端命令完成
 notifyTerminalFinishedDetail:
