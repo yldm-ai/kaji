@@ -163,6 +163,34 @@ func TestPullRequestTextsStayWithTheirCheckout(t *testing.T) {
 	s.reads(t, "back on the pane", "pr-review-body", "Please add a test.")
 }
 
+// TestAReviewWrittenWhileOneIsSentStays goes on writing before the forge has the review.
+func TestAReviewWrittenWhileOneIsSentStays(t *testing.T) {
+	var away *core.Signal[bool]
+	s, host := startLive(t, leavable(state.PaneGit, &away))
+	s.state.CheckoutStatus.Set(openPullRequest(host))
+	s.WaitFor("id:btn-git-pr-activity", 3*time.Second)
+	s.Press("id:btn-git-pr-activity")
+	s.WaitFor("id:btn-pr-review", 3*time.Second)
+	s.Press("id:btn-pr-review")
+	s.WaitFor("id:pr-review-body", 3*time.Second)
+	host.hold(protocol.MsgForgePRReviewSubmitReq)
+	send := func(n int) {
+		t.Helper()
+		s.Press("id:btn-pr-review-submit")
+		s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgForgePRReviewSubmitReq) == n })
+	}
+	s.Type("id:pr-review-body", "Please add a test.")
+	send(1)
+	s.Type("id:pr-review-body", " And a note.")
+	host.release(protocol.MsgForgePRReviewSubmitReq, 0, nil)
+	s.WaitFor("text:Review submitted", 3*time.Second)
+	s.Settle()
+	s.reads(t, "after the first review was sent", "pr-review-body", "Please add a test. And a note.")
+	send(2)
+	host.release(protocol.MsgForgePRReviewSubmitReq, 1, nil)
+	s.WaitForGone("id:pr-review-body", 3*time.Second)
+}
+
 // What is written to a side chat waits while another side chat, or none, is open, and comes back to its own side chat when it was not sent.
 func TestSideChatTextsStayApart(t *testing.T) {
 	var away *core.Signal[bool]

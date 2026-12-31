@@ -55,9 +55,12 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 			if err != nil {
 				return
 			}
-			reviewOpen.Set(false)
-			body.Set("")
-			verdict.Set("")
+			// What was written while the review was on its way is the next one.
+			if body.GetUntracked() == req.Body {
+				reviewOpen.Set(false)
+				body.Set("")
+				verdict.Set("")
+			}
 			app.NotifyInfo(locales.GitPRReviewSubmitted(cx))
 			notes.ReloadPR()
 		})

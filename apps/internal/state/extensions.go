@@ -758,7 +758,8 @@ func (s *AppState) RewindSessionWithMode(sessionID string, toSeq int64, mode str
 	}
 	// Rewinding the conversation at a prompt removes that prompt; like Paseo, hand its text back to the composer so it can be edited and resent.
 	restoreDraft, draft := "", s.Chat.SessionDraftKey(sessionID)
-	if target := s.RewindTargetRow.GetUntracked(); target != nil && target.Sequence == toSeq && mode != "files" && target.Item.Type == protocol.TimelineUserMessage {
+	target := s.RewindTargetRow.GetUntracked()
+	if target != nil && target.Sequence == toSeq && mode != "files" && target.Item.Type == protocol.TimelineUserMessage {
 		restoreDraft = SentText(*target)
 	}
 	go func() {
@@ -779,7 +780,9 @@ func (s *AppState) RewindSessionWithMode(sessionID string, toSeq int64, mode str
 			if ws := s.SelectedWorkspace(); ws != nil {
 				s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 			}
-			s.RewindTargetRow.Set(nil)
+			if s.RewindTargetRow.GetUntracked() == target {
+				s.RewindTargetRow.Set(nil)
+			}
 			// Files can take a while to go back, and the user may read another conversation by now.
 			if restoreDraft != "" && strings.TrimSpace(s.Chat.Draft(draft).Text) == "" {
 				s.Chat.RestoreDraft(draft, restoreDraft, nil)

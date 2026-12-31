@@ -48,6 +48,25 @@ func TestRewindOfFilesOffersUndo(t *testing.T) {
 	}
 }
 
+// A rewind may take minutes, and its answer leaves the dialog alone that was opened on another message since.
+func TestALateRewindLeavesTheNextOneOpen(t *testing.T) {
+	s, d, q := newResendTest(t)
+	s.Sessions.Set([]protocol.SessionSnapshot{{ID: "se-1", WorkspaceID: "ws-1"}})
+	s.Shell = newShellUIState(s.Scope, s)
+	row, next := sentRow(s, 3), sentRow(s, 1)
+	s.RewindTargetRow = core.NewSignal(s.Scope, &row)
+	s.RewindSessionWithMode("se-1", 3, "conversation")
+	var back protocol.RewindSessionRequest
+	sm := d.request(t, protocol.MsgRewindSessionReq, &back)
+	s.RewindTargetRow.Set(nil)
+	s.RewindTargetRow.Set(&next)
+	d.answer(sm, protocol.SessionSnapshot{ID: "se-1", WorkspaceID: "ws-1"}, "")
+	q.drainUntil(t, "the answer", func() bool { return s.ComposerDraft.GetUntracked() != "" })
+	if s.RewindTargetRow.GetUntracked() != &next {
+		t.Fatal("the answer closed the dialog of another message")
+	}
+}
+
 // The dialog that /rewind opens starts with the last message and goes to those before it, past the agent's answers.
 func TestARewindStepsThroughTheMessages(t *testing.T) {
 	s, _, _ := newResendTest(t)
