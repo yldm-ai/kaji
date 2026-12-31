@@ -2,69 +2,108 @@ package state
 
 import (
 	"context"
+	"maps"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// RefreshForgeIssues fetches open GitHub issues for the active workspace via gh CLI.
-func (s *AppState) RefreshForgeIssues(cwd string) {
+// IssueRead is how the last read of a source's open issues stands.
+type IssueRead struct {
+	Reading bool
+	// Err says why the issues could not be read, "" when they were.
+	Err string
+	// number tells this read from the ones before it, whose answers no longer count.
+	number int
+}
+
+// IssueRead returns how reading the issues of source, one of the task drawer's, stands (tracked).
+func (s *AppState) IssueRead(source string) IssueRead { return s.issueReads.Get()[source] }
+
+// readIssues reads the open issues of source into list. An answer counts only while no later read was asked for and the issues have not been forgotten.
+func (s *AppState) readIssues(source string, list *core.Signal[[]protocol.ForgeIssue], read func(context.Context, *client.Client) ([]protocol.ForgeIssue, error)) {
+	s.issueReadCount++
+	number := s.issueReadCount
+	set := func(r IssueRead) {
+		r.number = number
+		next := map[string]IssueRead{}
+		maps.Copy(next, s.issueReads.GetUntracked())
+		next[source] = r
+		s.issueReads.Set(next)
+	}
 	cl := s.Client()
-	if cl == nil || cwd == "" {
+	if cl == nil {
+		list.Set(nil)
+		set(IssueRead{Err: locales.DaemonNotConnected(s.Scope)})
 		return
 	}
+	set(IssueRead{Reading: true})
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		issues, err := cl.ListForgeIssues(ctx, cwd, "open", 20)
+		issues, err := read(ctx, cl)
 		s.Scope.Post(func() {
-			// The issues of a checkout that is no longer the open one are not shown under the next.
-			if ws := s.GitWorkspace(); ws == nil || ws.Cwd != cwd {
+			if s.issueReads.GetUntracked()[source].number != number {
 				return
 			}
 			if err != nil {
-				issues = nil
+				list.Set(nil)
+				set(IssueRead{Err: err.Error()})
+				return
 			}
-			s.ForgeIssues.Set(issues)
+			list.Set(issues)
+			set(IssueRead{})
 		})
 	}()
 }
 
-// RefreshLinearIssues fetches the host's Linear task feed for the unified task drawer.
-func (s *AppState) RefreshLinearIssues() {
-	cl := s.Client()
-	if cl == nil {
-		return
+// forgetIssues drops the issues of source, whose checkout or host is left, and closes the task drawer that lists them.
+func (s *AppState) forgetIssues(source string) {
+	list := s.ForgeIssues
+	switch source {
+	case TaskSourceLinear:
+		list = s.LinearIssues
+	case TaskSourceJira:
+		list = s.JiraIssues
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		issues, err := cl.ListLinearIssues(ctx, "open", 30)
-		if err != nil {
-			s.Scope.Post(func() { s.LinearIssues.Set(nil) })
-			return
-		}
-		s.Scope.Post(func() { s.LinearIssues.Set(issues) })
-	}()
+	if len(list.GetUntracked()) > 0 {
+		list.Set(nil)
+	}
+	if _, ok := s.issueReads.GetUntracked()[source]; ok {
+		next := maps.Clone(s.issueReads.GetUntracked())
+		delete(next, source)
+		s.issueReads.Set(next)
+	}
+	if s.TaskDrawer.GetUntracked() == source {
+		s.TaskDrawer.Set("")
+	}
 }
 
-// RefreshJiraIssues fetches Jira tasks for the unified task drawer.
-func (s *AppState) RefreshJiraIssues() {
-	cl := s.Client()
-	if cl == nil {
+// RefreshForgeIssues reads the open issues of the checkout in cwd from its forge.
+func (s *AppState) RefreshForgeIssues(cwd string) {
+	if cwd == "" {
 		return
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		issues, err := cl.ListJiraIssues(ctx, "open", 30)
-		if err != nil {
-			s.Scope.Post(func() { s.JiraIssues.Set(nil) })
-			return
-		}
-		s.Scope.Post(func() { s.JiraIssues.Set(issues) })
-	}()
+	s.readIssues(TaskSourceForge, s.ForgeIssues, func(ctx context.Context, cl *client.Client) ([]protocol.ForgeIssue, error) {
+		return cl.ListForgeIssues(ctx, cwd, "open", 20)
+	})
+}
+
+// RefreshLinearIssues reads the open issues of the host's Linear account.
+func (s *AppState) RefreshLinearIssues() {
+	s.readIssues(TaskSourceLinear, s.LinearIssues, func(ctx context.Context, cl *client.Client) ([]protocol.ForgeIssue, error) {
+		return cl.ListLinearIssues(ctx, "open", 30)
+	})
+}
+
+// RefreshJiraIssues reads the open issues of the host's Jira account.
+func (s *AppState) RefreshJiraIssues() {
+	s.readIssues(TaskSourceJira, s.JiraIssues, func(ctx context.Context, cl *client.Client) ([]protocol.ForgeIssue, error) {
+		return cl.ListJiraIssues(ctx, "open", 30)
+	})
 }
 
 // Task drawer sources (AppState.TaskDrawer): the checkout's forge, Linear and Jira.

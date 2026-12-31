@@ -719,6 +719,9 @@ func (s *AppState) swapHostLists(id string) {
 	// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
 	s.HubHosts.Set(nil)
 	s.entryLinks.Set(nil)
+	// So do the accounts of Linear and Jira.
+	s.forgetIssues(TaskSourceLinear)
+	s.forgetIssues(TaskSourceJira)
 	// With the server ID of the host the app leaves, that one would not count among the other hosts.
 	s.ServerInfo.Set(protocol.ServerInfoPayload{})
 	s.tsync.switchHost(active, id)
