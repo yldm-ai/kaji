@@ -61,13 +61,6 @@ type commitFile struct{ sha, path string }
 
 // loadCommitFile loads a file the commit's diff left out.
 func (g *GitOps) loadCommitFile(f protocol.CheckoutDiffFile) {
-	if d := g.commitDiff.GetUntracked(); d != nil && cameWhole(f) {
-		f.Deferred = false
-		next := *d
-		next.Files = withLoadedFiles(d.Files, []protocol.CheckoutDiffFile{f})
-		g.commitDiff.Set(&next)
-		return
-	}
 	cl, d := g.app.AskedClient(), g.commitDiff.GetUntracked()
 	if cl == nil || d == nil {
 		return
@@ -119,7 +112,7 @@ func withLoadedFiles(files, loaded []protocol.CheckoutDiffFile) []protocol.Check
 
 // hasVersion reports whether a diff carries the text its file had after the change.
 func hasVersion(f protocol.CheckoutDiffFile) bool {
-	return f.Status != "deleted" && !f.Binary && !f.TooLarge && (!f.Deferred || f.NewContent != "")
+	return f.Status != "deleted" && !f.Binary && !f.Deferred && !f.TooLarge
 }
 
 // fileVersionDialog shows the whole text a file had after the change on show. It is a window of its own rather than an editor tab, which stands for the file on disk and could be saved over it.
