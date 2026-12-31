@@ -80,7 +80,7 @@ func (d *Daemon) entryHost(ref string) (protocol.ConnectedHost, error) {
 		}
 	}
 	if h.Disabled {
-		return h, fmt.Errorf("connected host %q is disabled", h.Name)
+		return h, fmt.Errorf("connected host %q %w", h.Name, protocol.ErrHostDisabled)
 	}
 	return h, nil
 }
