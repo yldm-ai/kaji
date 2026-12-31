@@ -4274,6 +4274,9 @@ func (s *AppState) AddHostFromPairing(input, customName string) error {
 			PubKey: offer.DaemonPublicKey,
 		}
 		if offer.TailnetURL == "" && anytls.IsURI(offer.DirectURL) {
+			if err := s.anyTLSReady(); err != nil {
+				return err
+			}
 			t, err := anytls.ParseURI(offer.DirectURL)
 			if err != nil {
 				return err

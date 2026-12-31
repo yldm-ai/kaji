@@ -305,6 +305,20 @@ func TestAtMostTwentyReportsARun(t *testing.T) {
 	}
 }
 
+// A second crash of a kind that Sentry did not take is not taken for sent, which would remove its report.
+func TestSecondCrashStaysWhileSentryIsAway(t *testing.T) {
+	f := newFakeSentry(t)
+	f.status = http.StatusServiceUnavailable
+	r := started(t, f)
+	step := func() *sentry.Event { return newEvent(sentry.LevelFatal, "1", sentry.Exception{Type: "panic"}) }
+	if r.send(r.session, step()) || r.send(r.session, step()) {
+		t.Error("a crash that Sentry refused counts as sent")
+	}
+	if n := len(f.reports()); n != 1 {
+		t.Errorf("one kind was sent %d times in a run", n)
+	}
+}
+
 func TestStopDropsWhatWaits(t *testing.T) {
 	f := newFakeSentry(t)
 	f.hold = make(chan struct{})
