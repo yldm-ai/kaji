@@ -298,21 +298,24 @@ func TestPlacerRotatesEqualLoadAfterReservation(t *testing.T) {
 		f.set(id, 0, "")
 	}
 	p.Refresh(t.Context())
-	if got := p.Order(t.Context(), anyWork)[0].ID; got != "" {
-		t.Fatalf("first tie winner = %q, want the source-first host", got)
+	checkNext := func(step, want string) {
+		t.Helper()
+		if got := p.Order(t.Context(), anyWork)[0].ID; got != want {
+			t.Fatalf("%s: Order()[0] = %q, want %q", step, got, want)
+		}
+		for _, h := range p.Status(t.Context()).Hosts {
+			if h.Next != (h.ID == want) {
+				t.Fatalf("%s: Status() Next=%v for %q, want Next only on %q", step, h.Next, h.ID, want)
+			}
+		}
 	}
+	checkNext("first tie winner", "")
 	p.NoteChosen("")
-	if got := p.Order(t.Context(), anyWork)[0].ID; got != "a" {
-		t.Fatalf("after first reservation = %q, want a", got)
-	}
+	checkNext("after first reservation", "a")
 	p.NoteChosen("a")
-	if got := p.Order(t.Context(), anyWork)[0].ID; got != "b" {
-		t.Fatalf("after second reservation = %q, want b", got)
-	}
+	checkNext("after second reservation", "b")
 	p.NoteChosen("b")
-	if got := p.Order(t.Context(), anyWork)[0].ID; got != "" {
-		t.Fatalf("after third reservation = %q, want source-first host", got)
-	}
+	checkNext("after third reservation", "")
 }
 
 func TestCompareBreaksTies(t *testing.T) {
