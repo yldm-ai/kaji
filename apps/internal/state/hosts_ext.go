@@ -858,6 +858,7 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 		})
 	}
 	attempt := 0
+	terminals := remoteTerminalNotices{}
 	for ctx.Err() == nil {
 		dialURL, err := s.resolveDialURL(host)
 		var cl *client.Client
@@ -923,6 +924,9 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				OnSessionAttention: func(ev protocol.SessionAttentionEvent) {
 					pushed(func() { s.handleSessionAttentionOn(host.ID, ev) })
 				},
+				OnTerminalUpdate: func(ti protocol.TerminalInfo) {
+					pushed(func() { terminals.note(s, ti) })
+				},
 				OnTerminalAttention: func(ev protocol.TerminalAttentionEvent) {
 					pushed(func() {
 						s.onTerminalAttentionOn(host.ID, ev)
@@ -963,7 +967,7 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 			var sessions []protocol.SessionSnapshot
 			// Before the list, so that nothing falls in between. A daemon that does not know the request, or is slow, leaves the projects as listed.
 			sctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			_, _ = cl.SubscribeSessionEvents(sctx, []string{protocol.MsgProjectUpdateEvent})
+			_, _ = cl.SubscribeSessionEvents(sctx, []string{protocol.MsgProjectUpdateEvent, protocol.MsgTerminalUpdateEvent})
 			cancel()
 			lerr := listPatiently(ctx, cl, backgroundListTimeout, func(ctx context.Context) (err error) {
 				list, err = cl.ListWorkspaces(ctx, false)
@@ -979,7 +983,8 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 			var projects []protocol.Project
 			var hubHosts []protocol.ConnectedHost
 			var bots []protocol.Bot
-			perr, herr, berr := lerr, lerr, lerr
+			var terms []protocol.TerminalInfo
+			perr, herr, berr, terr := lerr, lerr, lerr, lerr
 			if lerr == nil {
 				lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 				projects, perr = cl.ListProjects(lctx)
@@ -990,6 +995,9 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				bctx, bcancel := context.WithTimeout(ctx, 10*time.Second)
 				bots, berr = cl.ListBots(bctx)
 				bcancel()
+				tctx, tcancel := context.WithTimeout(ctx, 10*time.Second)
+				terms, terr = cl.ListTerminals(tctx, "")
+				tcancel()
 			}
 			if lerr == nil {
 				attempt = 0
@@ -1005,6 +1013,9 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 					}
 					if berr == nil {
 						s.setRemoteBots(host.ID, bots)
+					}
+					if terr == nil {
+						terminals.list(s, terms)
 					}
 					s.PhoneCopy.land(host.ID)
 					listed = true
