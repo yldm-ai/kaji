@@ -373,6 +373,11 @@ func ConnectView(cx *core.Scope, p ConnectProps) core.Node {
 		return protocol.ProviderAuthStatus{Provider: id, Name: ProviderDisplayName(id)}
 	}
 	name := func() string { return status().Name }
+	cx.Effect(func() {
+		if status().Connected {
+			tokenDraft.Set("")
+		}
+	})
 	isBusy := func() bool { return p.Busy != nil && p.Busy() }
 	isPending := func() bool {
 		if p.Pending != nil && p.Pending() {
@@ -720,12 +725,10 @@ func ConnectView(cx *core.Scope, p ConnectProps) core.Node {
 				return !isOffline() && !isBusy() && strings.TrimSpace(tokenDraft.Get()) != ""
 			}
 			saveToken := func() {
-				tok := strings.TrimSpace(tokenDraft.GetUntracked())
-				if tok == "" || p.OnSaveToken == nil {
-					return
+				// A token that the service refuses stays in the field. It goes once the account is connected.
+				if core.Untracked(cx, canSaveToken) {
+					p.OnSaveToken(strings.TrimSpace(tokenDraft.GetUntracked()))
 				}
-				p.OnSaveToken(tok)
-				tokenDraft.Set("")
 			}
 			return core.View{
 				TestID: p.TestID + "-advanced-card",
