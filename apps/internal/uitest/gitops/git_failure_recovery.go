@@ -138,6 +138,19 @@ func GitFailureRecovery(t *testing.T) {
 	app.Settle()
 	app.Screenshot("git-failure-recovery/rebase-conflict-card")
 
+	// Resolving the file does not end the rebase, so the card stays, says how to go on, and a session can still be asked.
+	if err := os.WriteFile(filepath.Join(cwd, "README.md"), []byte("# Kaji Demo\n\nBoth rewordings.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fixture.RunGitT(t, cwd, "add", "README.md")
+	fixture.ShowDocument(app, "git")
+	fixture.ShowDocument(app, "chat")
+	app.WaitFor("id:git-recovery-card >> "+"text:"+locales.In("en").GitRecoveryRebaseWaits(), 15*time.Second)
+	app.WaitFor("id:git-recovery-card >> text:git rebase --continue", 3*time.Second)
+	app.WaitUntil(5*time.Second, func() bool { return !app.Find("id:git-recovery-send").Props.Disabled })
+	app.Settle()
+	app.Screenshot("git-failure-recovery/rebase-not-finished-card")
+
 	fixture.RunGitT(t, cwd, "rebase", "--abort")
 	fixture.ShowDocument(app, "diff")
 	fixture.ShowDocument(app, "git")

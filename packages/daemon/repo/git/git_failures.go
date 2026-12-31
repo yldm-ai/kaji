@@ -160,21 +160,30 @@ func unfinishedOperation(ctx context.Context, cwd string) (string, error) {
 
 // pausedOperation names the history operation in progress in cwd, or "" when there is none.
 func (s *Service) pausedOperation(ctx context.Context, cwd string) protocol.GitOperation {
-	paths := gitPaths(ctx, cwd, []string{"rev-parse", "--git-path", "rebase-merge", "--git-path", "rebase-apply", "--git-path", "CHERRY_PICK_HEAD", "--git-path", "MERGE_HEAD"})
-	if len(paths) != 4 {
+	layout, ok := s.repoLayout(ctx, cwd)
+	if !ok {
 		return ""
 	}
-	exists := func(p string) bool { _, err := os.Stat(p); return err == nil }
+	return operationIn(layout.gitDir)
+}
+
+// operationIn is pausedOperation for a checkout's own git directory, where git keeps the state of each operation.
+func operationIn(gitDir string) protocol.GitOperation {
+	exists := func(name string) bool { _, err := os.Stat(filepath.Join(gitDir, name)); return err == nil }
 	switch {
-	case exists(paths[0]):
+	case exists("rebase-merge"):
 		return protocol.GitOperationRebase
 	// rebase-apply is also git am's state directory; its "applying" marker tells the two apart.
-	case exists(paths[1]) && !exists(filepath.Join(paths[1], "applying")):
+	case exists("rebase-apply") && !exists("rebase-apply/applying"):
 		return protocol.GitOperationRebase
-	case exists(paths[2]):
+	case exists("CHERRY_PICK_HEAD"):
 		return protocol.GitOperationCherryPick
-	case exists(paths[3]):
+	case exists("MERGE_HEAD"):
 		return protocol.GitOperationMerge
+	}
+	// Committing the resolved commit of several removes CHERRY_PICK_HEAD, while the others still wait.
+	if todo, err := os.ReadFile(filepath.Join(gitDir, "sequencer", "todo")); err == nil && strings.HasPrefix(string(todo), "pick ") {
+		return protocol.GitOperationCherryPick
 	}
 	return ""
 }

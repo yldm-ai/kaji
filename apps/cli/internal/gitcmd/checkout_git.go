@@ -46,11 +46,21 @@ func newCheckoutInitCmd(cwd *string) *cobra.Command {
 		Short: "Make a git repository of a folder that is in none, without committing anything",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withCheckoutClient(cwd, time.Minute, func(ctx context.Context, cl *client.Client) error {
+				before, err := cl.CheckoutStatus(ctx, *cwd, "")
+				if err != nil {
+					return err
+				}
 				st, err := cl.InitRepository(ctx, *cwd)
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(st, func() { fmt.Printf("Created a git repository in %s on branch %s\n", st.Cwd, st.Branch) })
+				cmdutil.PrintOutput(st, func() {
+					if before.IsGitRepo {
+						fmt.Printf("%s is already a git repository, on branch %s\n", st.Cwd, st.Branch)
+						return
+					}
+					fmt.Printf("Created a git repository in %s on branch %s\n", st.Cwd, st.Branch)
+				})
 				return nil
 			})
 		},
@@ -101,11 +111,14 @@ func notARepo(st protocol.CheckoutStatus, dir string) error {
 	return fmt.Errorf("%s is not a git repository", dir)
 }
 
-// whyNoRepo is notARepo for an answer that only says that dir is in no repository.
+// whyNoRepo is notARepo for an answer that only says that dir is in no repository, and nil when it is in one that has no commits yet.
 func whyNoRepo(ctx context.Context, cl *client.Client, dir string) error {
 	st, err := cl.CheckoutStatus(ctx, dir, "")
 	if err != nil {
 		return err
+	}
+	if st.IsGitRepo {
+		return nil
 	}
 	return notARepo(st, dir)
 }
@@ -118,7 +131,11 @@ func printCheckoutStatus(st protocol.CheckoutStatus) {
 		fmt.Printf("Upstream:  %s, %d ahead, %d behind\n", st.Upstream, st.Ahead, st.Behind)
 	}
 	if st.Unmerged > 0 {
-		fmt.Printf("Unmerged:  %d commits not in %s\n", st.Unmerged, st.BaseBranch)
+		commits := "commits"
+		if st.Unmerged == 1 {
+			commits = "commit"
+		}
+		fmt.Printf("Unmerged:  %d %s not in %s\n", st.Unmerged, commits, st.BaseBranch)
 	}
 	if st.Dirty {
 		fmt.Printf("Changes:   %d staged, %d modified, %d untracked (+%d -%d)\n", st.StagedCount, st.ModifiedCount, st.Untracked, st.Additions, st.Deletions)
@@ -126,11 +143,10 @@ func printCheckoutStatus(st protocol.CheckoutStatus) {
 		fmt.Println("Changes:   none")
 	}
 	if len(st.ConflictFiles) > 0 {
-		op := ""
-		if st.Operation != "" {
-			op = " (" + string(st.Operation) + " in progress)"
-		}
-		fmt.Printf("Conflicts: %s%s\n", strings.Join(st.ConflictFiles, ", "), op)
+		fmt.Printf("Conflicts: %s\n", strings.Join(st.ConflictFiles, ", "))
+	}
+	if op := st.Operation; op != "" {
+		fmt.Printf("Waiting:   a %s is not finished: git %s --continue goes on, git %s --abort undoes it\n", op, op, op)
 	}
 	if pr := st.PullRequest; pr != nil {
 		fmt.Printf("%s %s: %s\n           %s\n", protocol.ForgeItemLabel(pr.Forge, protocol.ForgeItemChangeRequest, pr.Number), pr.State, pr.Title, pr.URL)
@@ -160,9 +176,15 @@ func newCheckoutLogCmd(cwd *string) *cobra.Command {
 				}
 				if len(commits) == 0 && skip == 0 {
 					// The daemon answers a directory outside git with no commits too.
-					return whyNoRepo(ctx, cl, *cwd)
+					if err := whyNoRepo(ctx, cl, *cwd); err != nil {
+						return err
+					}
 				}
 				cmdutil.PrintOutput(commits, func() {
+					if len(commits) == 0 && skip == 0 {
+						fmt.Println("No commits yet")
+						return
+					}
 					rows := make([][]string, len(commits))
 					for i, c := range commits {
 						subject := c.Subject
@@ -452,6 +474,10 @@ func newCheckoutPullCmd(cwd *string) *cobra.Command {
 					pull = cl.PullRebase
 				}
 				if err := pull(ctx, *cwd); err != nil {
+					var ce *protocol.CheckoutError
+					if errors.As(err, &ce) && ce.Code == protocol.CheckoutErrDiverged {
+						return fmt.Errorf("%s. `kaji checkout pull --rebase` puts your commits on top of the others", ce.Message)
+					}
 					return describeCheckoutError(err)
 				}
 				cmdutil.PrintDone("pulled", "", "Pulled from the upstream branch")

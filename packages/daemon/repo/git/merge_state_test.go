@@ -497,3 +497,47 @@ func TestMergeMadeBeforeGitWasStoppedIsNotSomeoneElses(t *testing.T) {
 		})
 	}
 }
+
+// Resolving the last conflict does not end a rebase: until it is continued, the commits after the one it stopped at are in no branch.
+func TestStatusNamesTheOperationUntilItEnds(t *testing.T) {
+	for _, op := range []protocol.GitOperation{protocol.GitOperationMerge, protocol.GitOperationCherryPick, protocol.GitOperationRebase} {
+		t.Run(string(op), func(t *testing.T) {
+			r := divergedRepo(t, "feat", true)
+			check := func(when string, want protocol.GitOperation, conflicts int) {
+				t.Helper()
+				if st := r.svc.LocalStatus(r.ctx, r.dir, "main"); st.Operation != want || len(st.ConflictFiles) != conflicts {
+					t.Fatalf("%s: operation %q with conflicts in %v, want %q with %d", when, st.Operation, st.ConflictFiles, want, conflicts)
+				}
+			}
+			check("before", "", 0)
+			if _, err := runGit(r.ctx, r.dir, string(op), "main"); err == nil {
+				t.Fatal("expected a conflict")
+			}
+			check("stopped", op, 1)
+			r.write("app.txt", "both sides\n")
+			r.git("add", "app.txt")
+			check("resolved", op, 0)
+			r.git("commit", "-q", "-m", "both sides")
+			if op == protocol.GitOperationRebase {
+				check("committed", op, 0)
+				r.git("rebase", "--abort")
+			}
+			check("over", "", 0)
+		})
+	}
+	// Committing the commit that a cherry-pick of several stopped at leaves the others.
+	r := divergedRepo(t, "feat", true)
+	r.git("checkout", "-q", "main")
+	r.write("later.txt", "later\n")
+	r.commitAll("later")
+	r.git("checkout", "-q", "feat")
+	if _, err := runGit(r.ctx, r.dir, "cherry-pick", "feat..main"); err == nil {
+		t.Fatal("expected a conflict")
+	}
+	r.write("app.txt", "both sides\n")
+	r.git("add", "app.txt")
+	r.git("commit", "-q", "-m", "both sides")
+	if st := r.svc.LocalStatus(r.ctx, r.dir, "main"); st.Operation != protocol.GitOperationCherryPick {
+		t.Fatalf("after the first of several commits: operation %q", st.Operation)
+	}
+}

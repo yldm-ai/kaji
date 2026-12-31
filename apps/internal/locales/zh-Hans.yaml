@@ -4263,6 +4263,16 @@ gitRecoveryCherryPickStopped:
   message: 拣选因冲突而暂停
 gitRecoveryConflicts:
   message: 存在未解决的冲突
+gitRecoveryMergeWaits:
+  message: 合并尚未完成
+gitRecoveryRebaseWaits:
+  message: 变基尚未完成
+gitRecoveryCherryPickWaits:
+  message: 拣选尚未完成
+gitRecoveryWaitsDetails:
+  message: "冲突已解决，但在完成之前可能仍缺少部分提交。\n{resume}\n{abort}"
+gitPullDiverged:
+  message: "未拉取：此分支与远程分支都有新的提交。请变基，或合并远程分支。"
 gitRecoveryMergeAborted:
   message: "与 {base} 合并时出现冲突"
 gitRecoveryConflictCount:

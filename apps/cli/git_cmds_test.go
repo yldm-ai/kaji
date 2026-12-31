@@ -938,6 +938,40 @@ func TestWorktreeRelativeCwd(t *testing.T) {
 	}
 }
 
+// The status of a checkout says that a rebase still waits after its conflicts are resolved, a pull that cannot move forward names the way out, and a repository without commits is one.
+func TestCheckoutSaysWhereARepositoryStands(t *testing.T) {
+	c := startGitCLI(t)
+	repo, _ := newGitRepo(t)
+	empty := t.TempDir()
+	if out := c.table("checkout", "init", "--cwd", empty); !strings.Contains(out, "Created a git repository") {
+		t.Errorf("init = %q", out)
+	}
+	if out := c.table("checkout", "init", "--cwd", empty); !strings.Contains(out, "is already a git repository") {
+		t.Errorf("second init = %q", out)
+	}
+	if out := c.table("checkout", "log", "--cwd", empty); !strings.Contains(out, "No commits yet") {
+		t.Errorf("log without commits = %q", out)
+	}
+
+	testGit(t, repo, "switch", "-q", "-c", "other")
+	writeRepoFile(t, repo, "note.txt", "there\n")
+	testGit(t, repo, "add", "-A")
+	testGit(t, repo, "commit", "-q", "-m", "There")
+	testGit(t, repo, "push", "-q", "origin", "other:main")
+	testGit(t, repo, "switch", "-q", "main")
+	testGit(t, repo, "branch", "-q", "--set-upstream-to=origin/main")
+	writeRepoFile(t, repo, "note.txt", "here\n")
+	testGit(t, repo, "add", "-A")
+	testGit(t, repo, "commit", "-q", "-m", "Here")
+	cliFails(t, c.addr, "kaji checkout pull --rebase", "checkout", "pull", "--cwd", repo)
+	cliFails(t, c.addr, "", "checkout", "pull", "--rebase", "--cwd", repo)
+	writeRepoFile(t, repo, "note.txt", "both\n")
+	testGit(t, repo, "add", "-A")
+	if out := c.table("checkout", "status", "--cwd", repo); !strings.Contains(out, "a rebase is not finished: git rebase --continue") {
+		t.Errorf("status in a resolved rebase = %q", out)
+	}
+}
+
 // The directories of this computer mean nothing to a daemon on another one, so a relative path is refused before anything is sent.
 func TestRelativePathForARemoteDaemon(t *testing.T) {
 	for _, args := range [][]string{

@@ -180,7 +180,7 @@ type CheckoutStatus struct {
 	Unmerged int `json:"unmerged,omitempty"`
 	// Forge describes the forge hosting the origin remote, when one is recognized.
 	Forge *ForgeInfo `json:"forge,omitempty"`
-	// ConflictFiles are the unmerged paths of a merge, rebase or cherry-pick paused in this checkout, and Operation is that operation ("" when git left no marker, e.g. a conflicted stash pop).
+	// ConflictFiles are the unmerged paths of this checkout, and Operation is the merge, rebase or cherry-pick that waits in it ("" when git left no marker, e.g. a conflicted stash pop). It stays until the operation is continued or aborted, so also after the last conflict is resolved; an older daemon names it only while there are ConflictFiles.
 	ConflictFiles []string     `json:"conflictFiles,omitempty"`
 	Operation     GitOperation `json:"operation,omitempty"`
 }

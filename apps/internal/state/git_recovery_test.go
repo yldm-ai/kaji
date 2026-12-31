@@ -115,3 +115,8 @@ func TestBuildGitRecoveryPromptAbortedMerge(t *testing.T) {
 		t.Fatalf("reply contract is not last:\n%s", p)
 	}
 }
+
+func TestBuildGitRecoveryPromptWithoutConflictsLeft(t *testing.T) {
+	p := BuildGitRecoveryPrompt(GitFailure{Kind: GitRecoveryConflict, Cwd: "/repo", Operation: protocol.GitOperationRebase, Paused: true}, "")
+	assertPrompt(t, p, []string{"Complete the rebase that still waits in this worktree.", "- Continue command: git rebase --continue", "git show --stat --patch REBASE_HEAD"}, []string{"Conflicted files", "file paths above"})
+}

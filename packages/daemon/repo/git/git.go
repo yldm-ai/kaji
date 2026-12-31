@@ -616,10 +616,9 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 		}
 	}
 	st.Dirty = st.StagedCount > 0 || st.ModifiedCount > 0 || st.Untracked > 0 || len(st.ConflictFiles) > 0
-	if len(st.ConflictFiles) > 0 {
-		sort.Strings(st.ConflictFiles)
-		st.Operation = s.pausedOperation(ctx, cwd)
-	}
+	sort.Strings(st.ConflictFiles)
+	// Also without a conflict left: a rebase waits for git rebase --continue once its files are resolved, and the commits after it are not in the checkout yet.
+	st.Operation = operationIn(layout.gitDir)
 
 	needTrackedNumstat := st.StagedCount > 0 || st.ModifiedCount > 0 || len(st.ConflictFiles) > 0
 	s.lastTrackedDirty.Store(layout.topLevel, needTrackedNumstat)
@@ -1284,7 +1283,13 @@ func everInBranch(ctx context.Context, cwd, branch, commit string) bool {
 func (s *Service) Pull(ctx context.Context, cwd string) error {
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
-	return s.pull(mctx, cwd, []string{"pull", "--ff-only"}, []string{"merge", "--ff-only", "@{upstream}"})
+	err := s.pull(mctx, cwd, []string{"pull", "--ff-only"}, []string{"merge", "--ff-only", "@{upstream}"})
+	if err != nil {
+		if st := s.LocalStatus(mctx, cwd, ""); st.Ahead > 0 && st.Behind > 0 {
+			return NewCheckoutError(protocol.CheckoutErrDiverged, fmt.Sprintf("%s and %s have different commits (%d only here, %d only there), so the branch cannot simply move forward", st.Branch, st.Upstream, st.Ahead, st.Behind))
+		}
+	}
+	return err
 }
 
 // PullRebase replays the local commits onto the upstream branch of a diverged checkout. A rebase that stops on conflicts stays paused, so the checkout status reports it for a session to resolve.

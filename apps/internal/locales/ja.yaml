@@ -4263,6 +4263,16 @@ gitRecoveryCherryPickStopped:
   message: チェリーピックがコンフリクトで停止しました
 gitRecoveryConflicts:
   message: 未解決のコンフリクトがあります
+gitRecoveryMergeWaits:
+  message: マージが完了していません
+gitRecoveryRebaseWaits:
+  message: リベースが完了していません
+gitRecoveryCherryPickWaits:
+  message: チェリーピックが完了していません
+gitRecoveryWaitsDetails:
+  message: "コンフリクトは解決済みですが、完了するまで一部のコミットが欠けている可能性があります。\n{resume}\n{abort}"
+gitPullDiverged:
+  message: "プルできませんでした。このブランチとリモートブランチの両方に新しいコミットがあります。リベースするか、リモートブランチをマージしてください。"
 gitRecoveryMergeAborted:
   message: "{base} とのマージでコンフリクトが発生しました"
 gitRecoveryConflictCount:

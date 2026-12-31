@@ -288,12 +288,7 @@ func phoneGitRecovery(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return locales.SessionNew(cx)
 	}
-	details := func() string {
-		if f := failure(); f.Output != "" {
-			return strings.TrimSpace(f.Output)
-		}
-		return strings.Join(failure().ConflictFiles, "\n")
-	}
+	details := func() string { f := failure(); return workspace.GitRecoveryDetails(cx, &f) }
 	buttons := []phone.Button{{TestID: "git-recovery-send", Kind: phone.Primary, Icon: lucide.Wrench, Text: func() string { return locales.PhThreadFix(cx) }, Busy: rec.Busy, Disabled: func() bool { return !rec.CanSend() || !phone.Online(app) }, OnPress: rec.Send}}
 	if f := core.Untracked(cx, failure); !f.Paused {
 		buttons = append([]phone.Button{{TestID: "git-recovery-dismiss", Text: func() string { return locales.ActionClose(cx) }, OnPress: rec.Dismiss}}, buttons...)
