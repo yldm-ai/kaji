@@ -1103,11 +1103,66 @@ func (s *Service) Stage(ctx context.Context, cwd string, paths []string) error {
 		_, err := runGit(mctx, cwd, "add", "-A")
 		return err
 	}
-	args := append([]string{"add", "--"}, literalPaths(paths)...)
-	_, err := runGit(mctx, cwd, args...)
-	return err
+	add := func(paths []string) error {
+		_, err := runGit(mctx, cwd, append([]string{"add", "--"}, literalPaths(paths)...)...)
+		return err
+	}
+	err := add(paths)
+	if err == nil {
+		return nil
+	}
+	// git refuses all of them when one is neither in the index nor in the folder, as a file whose deletion is staged already.
+	left, lerr := s.withoutStagedDeletions(mctx, cwd, paths)
+	switch {
+	case lerr != nil || len(left) == len(paths):
+		return err
+	case len(left) == 0:
+		return nil
+	}
+	return add(left)
 }
 
+// withoutStagedDeletions are the paths that are not files whose deletion the index already holds.
+func (s *Service) withoutStagedDeletions(ctx context.Context, cwd string, paths []string) ([]string, error) {
+	layout, ok := s.repoLayout(ctx, cwd)
+	if !ok {
+		return paths, nil
+	}
+	out, err := runGit(ctx, layout.topLevel, "--no-optional-locks", "diff", "--cached", "--name-only", "--no-renames", "--diff-filter=D", "-z")
+	if err != nil {
+		return nil, err
+	}
+	gone := nulList(out)
+	return slices.DeleteFunc(slices.Clone(paths), func(p string) bool {
+		name := layout.nameOf(p)
+		if !slices.Contains(gone, name) {
+			return false
+		}
+		_, err := os.Lstat(filepath.Join(layout.topLevel, name))
+		return errors.Is(err, fs.ErrNotExist)
+	}), nil
+}
+
+// earlierNames are the names that the files of paths had before the renames in the index.
+func (s *Service) earlierNames(ctx context.Context, cwd string, paths []string) ([]string, error) {
+	layout, ok := s.repoLayout(ctx, cwd)
+	if !ok {
+		return nil, nil
+	}
+	out, err := runGit(ctx, layout.topLevel, "--no-optional-locks", "diff", "--cached", "--name-status", "--find-renames", "--diff-filter=R", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for r := nulList(out); len(r) >= 3; r = r[3:] {
+		if slices.ContainsFunc(paths, func(p string) bool { return layout.nameOf(p) == r[2] }) {
+			names = append(names, r[1])
+		}
+	}
+	return names, nil
+}
+
+// Unstage takes the named files and folders out of the index, everything when none is named. A file staged as renamed is one change with two names, and both leave the index.
 func (s *Service) Unstage(ctx context.Context, cwd string, paths []string) error {
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
@@ -1115,6 +1170,13 @@ func (s *Service) Unstage(ctx context.Context, cwd string, paths []string) error
 	specs := []string{":/"}
 	if len(paths) > 0 {
 		specs = literalPaths(paths)
+		earlier, err := s.earlierNames(mctx, cwd, paths)
+		if err != nil {
+			return err
+		}
+		for _, name := range earlier {
+			specs = append(specs, rootPath(name))
+		}
 	}
 	// HEAD is left out because it does not resolve before the first commit.
 	_, err := runGit(mctx, cwd, append([]string{"reset", "--"}, specs...)...)

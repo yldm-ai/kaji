@@ -322,3 +322,45 @@ func TestResetRestackOverTrackedNames(t *testing.T) {
 		t.Fatalf("after the reset HEAD is %s, status %q", r.git("rev-parse", "HEAD"), r.git("status", "--porcelain"))
 	}
 }
+
+// A file whose deletion is staged is in neither the index nor the folder, and git add refuses every file named with it. The app names it when the user commits some of the changes.
+func TestStageAFileWhoseDeletionIsStaged(t *testing.T) {
+	r := newTestRepo(t)
+	r.write("sub/gone.txt", "one\n")
+	r.write("sub/back.txt", "one\n")
+	r.write("keep.txt", "one\n")
+	r.commitAll("files")
+	r.git("rm", "-q", "sub/gone.txt", "sub/back.txt")
+	r.write("sub/back.txt", "two\n")
+	r.write("keep.txt", "two\n")
+	r.write("other.txt", "new\n")
+	sub := filepath.Join(r.dir, "sub")
+	if err := r.svc.Stage(r.ctx, sub, []string{"gone.txt", "back.txt", "../keep.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.git("status", "--porcelain"); got != "M  keep.txt\nM  sub/back.txt\nD  sub/gone.txt\n?? other.txt" {
+		t.Fatalf("status after staging: %q", got)
+	}
+	if err := r.svc.Stage(r.ctx, r.dir, []string{filepath.Join(sub, "gone.txt")}); err != nil {
+		t.Fatalf("staging only the deletion again: %v", err)
+	}
+	if err := r.svc.Stage(r.ctx, r.dir, []string{"sub/gone.txt", "never-there.txt"}); err == nil {
+		t.Fatal("a file that never was is not refused")
+	}
+}
+
+// A rename in the index shows as one file, so taking it out must not leave the deletion of its old name behind.
+func TestUnstageARenamedFile(t *testing.T) {
+	r := newTestRepo(t)
+	r.write("sub/a 1.txt", "one\ntwo\nthree\n")
+	r.write("sub/b.txt", "others\nare\nleft\n")
+	r.commitAll("files")
+	r.git("mv", "sub/a 1.txt", "sub/a 2.txt")
+	r.git("mv", "sub/b.txt", "sub/c.txt")
+	if err := r.svc.Unstage(r.ctx, filepath.Join(r.dir, "sub"), []string{"a 2.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.git("diff", "--cached", "--name-status", "-M"); got != "R100\tsub/b.txt\tsub/c.txt" {
+		t.Fatalf("still staged: %q", got)
+	}
+}
