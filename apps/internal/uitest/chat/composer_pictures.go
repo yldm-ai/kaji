@@ -15,13 +15,17 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ComposerPictures covers pictures waiting in the composer: each shows as a thumbnail that opens it whole to draw on, one too large to travel with the draft is read from the workspace, and one whose file is gone shows an icon.
 func ComposerPictures(t *testing.T) {
-	app, d := fixture.StartTestApp(t, 1280, 820)
+	// A picture opens to draw on only where drawings can be rendered, which a headless Linux cannot by itself.
+	app, d := fixture.StartTestApp(t, 1280, 820, nsgotest.DrawingRenderer(func(_ *core.Drawing, size core.Size, _ float64) (*image.RGBA, error) {
+		return image.NewRGBA(image.Rect(0, 0, int(size.Width), int(size.Height))), nil
+	}))
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
