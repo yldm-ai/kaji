@@ -472,3 +472,118 @@ func TestAnotherKeyForTheSameServer(t *testing.T) {
 		}
 	})
 }
+
+// connectedThrough connects a service to a server that has handle before the fake one, and returns its database too.
+func connectedThrough(t *testing.T, handle func(w http.ResponseWriter, r *http.Request, next http.Handler)) (*sharedpages.Service, *fakeServer, *store.Store) {
+	t.Helper()
+	srv := newFakeServer(t)
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handle(w, r, srv.Config.Handler) }))
+	t.Cleanup(front.Close)
+	s := sharedpages.New(st, secrets.NewService(st, ""))
+	if err := s.SetServer(t.Context(), protocol.SharedPageServerRequest{Address: front.URL, Key: key}); err != nil {
+		t.Fatal(err)
+	}
+	return s, srv, st
+}
+
+// The server carries out a request whose answer never arrives. Whoever only hears that it does not answer takes the visual for not shared.
+func TestALostAnswerSaysThatTheVisualMayBePublic(t *testing.T) {
+	carriedOut := func(r *http.Request, next http.Handler) { next.ServeHTTP(httptest.NewRecorder(), r) }
+	for name, lose := range map[string]func(w http.ResponseWriter, r *http.Request, next http.Handler){
+		"the connection closes": func(_ http.ResponseWriter, r *http.Request, next http.Handler) {
+			carriedOut(r, next)
+			panic(http.ErrAbortHandler)
+		},
+		"the answer breaks off": func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+			carriedOut(r, next)
+			w.Header().Set("Content-Length", "500")
+			_, _ = w.Write([]byte("{"))
+			_ = http.NewResponseController(w).Flush()
+			panic(http.ErrAbortHandler)
+		},
+		"a gateway gives up": func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+			carriedOut(r, next)
+			w.WriteHeader(http.StatusGatewayTimeout)
+		},
+		"the server fails in the middle": func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+			carriedOut(r, next)
+			w.WriteHeader(http.StatusInternalServerError)
+			fmt.Fprint(w, `{"error":{"code":"failed","message":"the server could not do that"}}`)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			losing := true
+			s, srv, _ := connectedThrough(t, func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+				if losing && (r.Method == http.MethodPost || r.Method == http.MethodPatch) {
+					lose(w, r, next)
+					return
+				}
+				next.ServeHTTP(w, r)
+			})
+			// Somebody else shares with the same key at the same time, and their page has to stay.
+			srv.pages = append(srv.pages, map[string]any{"id": "other", "address": srv.URL + "/p/other", "expiresAt": time.Now().Add(time.Hour)})
+			v := visual("<p>first</p>")
+			_, err := s.Share(t.Context(), v, share(v))
+			if !hasCode(err, protocol.SharedPageErrUnconfirmed) || !strings.Contains(err.Error(), "may be public") || !strings.Contains(err.Error(), "kaji pages ls") {
+				t.Errorf("a new page: %v", err)
+			}
+			if list, err := s.List(t.Context()); err != nil || len(list.Pages) != 2 {
+				t.Errorf("list = %+v, %v", list, err)
+			}
+			losing = false
+			page, err := s.Share(t.Context(), v, share(v))
+			if err != nil {
+				t.Fatal(err)
+			}
+			losing = true
+			req := share(v)
+			req.Update = page.ID
+			if _, err := s.Share(t.Context(), v, req); !hasCode(err, protocol.SharedPageErrUnconfirmed) || !strings.Contains(err.Error(), "may show the new visual") || !strings.Contains(err.Error(), page.ID) {
+				t.Errorf("an update: %v", err)
+			}
+		})
+	}
+}
+
+// A request that never left cannot have made anything public, and a refusal is an answer.
+func TestARequestThatNeverArrivedLeavesNoDoubt(t *testing.T) {
+	s, srv := connected(t)
+	v := visual("<p>x</p>")
+	srv.fail = "too_many_pages"
+	if _, err := s.Share(t.Context(), v, share(v)); !hasCode(err, protocol.SharedPageErrTooMany) {
+		t.Errorf("a refusal: %v", err)
+	}
+	srv.Close()
+	if _, err := s.Share(t.Context(), v, share(v)); !hasCode(err, protocol.SharedPageErrUnreachable) || strings.Contains(err.Error(), "may be public") {
+		t.Errorf("a server that is away: %v", err)
+	}
+}
+
+// The page shows the new visual at once, whether or not this computer can note it.
+func TestAnUpdateThatIsNotNotedSaysWhatThePageShows(t *testing.T) {
+	var st *store.Store
+	s, srv, st := connectedThrough(t, func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+		if r.Method == http.MethodPatch {
+			_ = st.Close()
+		}
+		next.ServeHTTP(w, r)
+	})
+	v := visual("<p>first</p>")
+	page, err := s.Share(t.Context(), v, share(v))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := share(v)
+	req.Update = page.ID
+	if _, err := s.Share(t.Context(), v, req); err == nil || !strings.Contains(err.Error(), page.Address) || !strings.Contains(err.Error(), "shows the new visual") {
+		t.Errorf("err = %v", err)
+	}
+	if len(srv.pages) != 1 {
+		t.Errorf("pages = %+v", srv.pages)
+	}
+}

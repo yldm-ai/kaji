@@ -1974,6 +1974,8 @@ sharedPagesDays:
   message: "{count} 天后"
 sharedPagesUnreachable:
   message: "共享网页的服务器没有响应。"
+sharedPagesUnconfirmed:
+  message: "共享网页的服务器没有响应，但可视化内容可能已经公开。请在“设置 > 共享网页”中查看。"
 sharedPagesNotAServer:
   message: "此地址上没有共享网页的服务器。"
 sharedPagesUnauthorized:

@@ -2020,6 +2020,8 @@ sharedPagesDays:
   message: "{count, plural, one {In # day} other {In # days}}"
 sharedPagesUnreachable:
   message: "The server for shared pages does not answer."
+sharedPagesUnconfirmed:
+  message: "The server for shared pages did not answer. The visual may be public all the same: look in Settings > Shared pages."
 sharedPagesNotAServer:
   message: "There is no server for shared pages at this address."
 sharedPagesUnauthorized:
