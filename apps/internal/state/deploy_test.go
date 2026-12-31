@@ -63,6 +63,7 @@ func TestDeployPaneAvailability(t *testing.T) {
 	s := &AppState{
 		Scope:               cx,
 		SelectedWorkspaceID: core.NewSignal(cx, "ws"),
+		Workspaces:          core.NewSignalFunc(cx, []protocol.Workspace{{ID: "ws"}}, nil),
 		ServerInfo:          core.NewSignal(cx, protocol.ServerInfoPayload{Features: protocol.ServerFeatures{Deploy: true}, Access: &protocol.SessionAccess{Permissions: []protocol.DaemonPermission{protocol.PermWorkspaceRead, protocol.PermWorkspaceWrite}}}),
 	}
 	if !s.DeployPaneAvailable() {
@@ -76,7 +77,8 @@ func TestDeployPaneAvailability(t *testing.T) {
 			info.Access = &protocol.SessionAccess{Permissions: []protocol.DaemonPermission{protocol.PermWorkspaceRead}}
 			s.ServerInfo.Set(info)
 		},
-		"no workspace": func() { s.SelectedWorkspaceID.Set("") },
+		"an archived workspace": func() { s.Workspaces.Set([]protocol.Workspace{{ID: "ws", Archived: true}}) },
+		"no workspace":          func() { s.SelectedWorkspaceID.Set("") },
 	} {
 		change()
 		if s.DeployPaneAvailable() {
@@ -84,6 +86,7 @@ func TestDeployPaneAvailability(t *testing.T) {
 		}
 		s.ServerInfo.Set(full)
 		s.SelectedWorkspaceID.Set("ws")
+		s.Workspaces.Set([]protocol.Workspace{{ID: "ws"}})
 	}
 	if !ToolPane(PaneDeploy) {
 		t.Error("the Deploy tab cannot be closed or restored")

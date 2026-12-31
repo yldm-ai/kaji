@@ -3,7 +3,7 @@ package state
 // paneShortcuts switch the open workspace's pane, find in it, and open or close the split beside it.
 var paneShortcuts = []ShortcutAction{
 	// The repository view finds in its history with the same key.
-	{ID: "pane.find", Default: "mod+f", Group: ShortcutGroupGeneral, Live: func(app *AppState) bool { return app.ActivePane.Get() != PaneRepository }, Run: func(app *AppState) bool {
+	{ID: "pane.find", Default: "mod+f", Group: ShortcutGroupGeneral, Live: func(app *AppState) bool { return inWorkspace(app) && app.ActivePane.Get() != PaneRepository }, Run: func(app *AppState) bool {
 		if app.paneShown(PaneBrowser) && !app.paneShown(PaneEditor) && app.Browser.Find() {
 			return true
 		}

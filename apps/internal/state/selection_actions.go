@@ -66,9 +66,12 @@ func unreadSession(a protocol.SessionSnapshot) bool {
 // SelectionRead are the selected workspaces whose latest turn can be marked as unread again, as MarkWorkspaceUnread does (tracked).
 func (sh *ShellUIState) SelectionRead() []string {
 	unread := sh.SelectionUnread()
-	return slices.DeleteFunc(sh.app.workspacesWith(sh.selectedWorkspaces(), func(a protocol.SessionSnapshot) bool {
-		return !a.AttentionRequired && a.ParentSessionID == "" && (a.Status == protocol.SessionStatusIdle || a.Status == protocol.SessionStatusClosed || a.Status == protocol.SessionStatusError)
-	}), func(id string) bool { return slices.Contains(unread, id) })
+	return slices.DeleteFunc(sh.app.workspacesWith(sh.selectedWorkspaces(), readSession), func(id string) bool { return slices.Contains(unread, id) })
+}
+
+// readSession reports whether a's latest turn can be marked as unread again.
+func readSession(a protocol.SessionSnapshot) bool {
+	return !a.AttentionRequired && a.ParentSessionID == "" && (a.Status == protocol.SessionStatusIdle || a.Status == protocol.SessionStatusClosed || a.Status == protocol.SessionStatusError)
 }
 
 // workspacesWith are those of list with a session that waits for no answer and that match takes (tracked).

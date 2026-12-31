@@ -63,6 +63,7 @@ func TestGlobalKeysLeaveTheFocusedTerminalItsKeys(t *testing.T) {
 			SplitSessionID:      core.NewSignal(cx, ""),
 			FocusedChatPane:     core.NewSignal(cx, state.ChatPaneMain),
 			SplitPane:           core.NewSignal(cx, state.PaneKind("")),
+			Slot:                &state.AttentionSlotState{Cards: core.NewMemoFunc(cx, func() []state.SlotCard { return nil }, nil), Open: core.NewSignal(cx, false)},
 			ServerInfo:          core.NewSignal(cx, protocol.ServerInfoPayload{}),
 			CheckoutStatus:      core.NewSignal[*protocol.CheckoutStatus](cx, nil),
 			FocusedTerminalID:   core.NewSignal(cx, ""),

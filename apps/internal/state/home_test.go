@@ -230,3 +230,23 @@ func TestHomeView(t *testing.T) {
 		t.Fatalf("toggling opens a collapsed section and collapses an open one: %v", expanded)
 	}
 }
+
+// "u" on a row that is unread already asked the host for what it could not do, and its refusal came up as an error with the workspace's ID.
+func TestAnUnreadRowIsNotMarkedAgain(t *testing.T) {
+	s, d, _ := newPromptTestState(t)
+	orders := protocol.Workspace{ID: "w", Title: "Orders"}
+	s.Home = &HomeState{app: s, Rows: core.NewMemoFunc(s.Scope, func() []HomeRow { return []HomeRow{{Key: "w", Workspace: orders}} }, nil), selected: core.NewSignal(s.Scope, "w")}
+	failed := protocol.SessionSnapshot{ID: "failed", WorkspaceID: "w", Status: protocol.SessionStatusError, AttentionRequired: true, AttentionReason: string(protocol.AttentionError)}
+	s.Sessions.Set([]protocol.SessionSnapshot{failed})
+	if s.Home.Unread() {
+		t.Error("the unread row was marked")
+	}
+	d.sentNothing(t)
+	s.Sessions.Set([]protocol.SessionSnapshot{failed, {ID: "read", WorkspaceID: "w", Status: protocol.SessionStatusIdle}})
+	if !s.Home.Unread() {
+		t.Error("a workspace with a session that was read was not marked")
+	}
+	if m := <-d.requests; m.Type != protocol.MsgWorkspaceMarkUnreadReq {
+		t.Errorf("sent %s", m.Type)
+	}
+}

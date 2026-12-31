@@ -175,7 +175,7 @@ var coreShortcuts = []ShortcutAction{
 	{ID: "command-center.toggle", Default: "mod+k", Group: ShortcutGroupGeneral},
 	{ID: "command-center.files", Default: "mod+p", Group: ShortcutGroupGeneral},
 	{ID: "sidebar.toggle.left", Default: "mod+b", Group: ShortcutGroupGeneral},
-	{ID: "sidebar.toggle.right", Default: "mod+shift+e", Group: ShortcutGroupGeneral},
+	{ID: "sidebar.toggle.right", Default: "mod+shift+e", Group: ShortcutGroupGeneral, Live: inWorkspace},
 	{ID: "view.toggle.focus", Default: "mod+.", Group: ShortcutGroupGeneral},
 	{ID: "theme.cycle", Default: "mod+alt+t", Group: ShortcutGroupGeneral},
 	{ID: "settings.open", Default: "mod+,", Group: ShortcutGroupGeneral},

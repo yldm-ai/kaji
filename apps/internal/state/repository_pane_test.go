@@ -16,6 +16,7 @@ func TestRepositoryPaneAvailability(t *testing.T) {
 		Scope:               cx,
 		SinglePane:          core.NewSignal(cx, false),
 		SelectedWorkspaceID: core.NewSignal(cx, "ws"),
+		Workspaces:          core.NewSignalFunc(cx, []protocol.Workspace{{ID: "ws"}}, nil),
 		ActivePane:          core.NewSignal(cx, PaneChat),
 		SplitPane:           core.NewSignal(cx, PaneKind("")),
 		OpenToolPanes:       core.NewSignalFunc(cx, []PaneKind(nil), nil),
@@ -40,9 +41,10 @@ func TestRepositoryPaneAvailability(t *testing.T) {
 			info.Access = &protocol.SessionAccess{Permissions: []protocol.DaemonPermission{protocol.PermWorkspaceRead}}
 			s.ServerInfo.Set(info)
 		},
-		"a plain folder":   func() { s.CheckoutStatus.Set(&protocol.CheckoutStatus{}) },
-		"a compact window": func() { s.SinglePane.Set(true) },
-		"no workspace":     func() { s.SelectedWorkspaceID.Set("") },
+		"a plain folder":        func() { s.CheckoutStatus.Set(&protocol.CheckoutStatus{}) },
+		"a compact window":      func() { s.SinglePane.Set(true) },
+		"an archived workspace": func() { s.Workspaces.Set([]protocol.Workspace{{ID: "ws", Archived: true}}) },
+		"no workspace":          func() { s.SelectedWorkspaceID.Set("") },
 	} {
 		change()
 		if s.RepositoryPaneAvailable() || s.RepositoryPaneWorkspace() != "" {
@@ -52,6 +54,7 @@ func TestRepositoryPaneAvailability(t *testing.T) {
 		s.CheckoutStatus.Set(&protocol.CheckoutStatus{IsGitRepo: true})
 		s.SinglePane.Set(false)
 		s.SelectedWorkspaceID.Set("ws")
+		s.Workspaces.Set([]protocol.Workspace{{ID: "ws"}})
 	}
 }
 

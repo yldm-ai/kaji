@@ -616,12 +616,23 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 				Header:        core.Group{tabs, digitKeys, slotKeys, toggleKey},
 				Row:           commandRow,
 				Placeholder:   placeholder,
-				EmptyText:     locales.CommandNoResults(cx),
-				LoadingText:   locales.ShellSearchingFiles(cx),
-				Loading:       func() bool { return (sh.CommandFilesOnly.Get() || scope.Get().Scope == scopeFiles) && searching.Get() },
-				AutoFocus:     true,
-				OnSelect:      onSelect,
-				OnCancel:      func() { app.CommandOpen.Set(false) },
+				EmptyTextFunc: func() string {
+					if sh.CommandFilesOnly.Get() || scope.Get().Scope == scopeFiles {
+						if app.SelectedWorkspaceID.Get() == "" {
+							return locales.ContentSearchNoWorkspace(cx)
+						}
+						if strings.TrimSpace(query.Get()) == "" {
+							return locales.ContentSearchHint(cx)
+						}
+						return locales.ContentSearchNoResults(cx)
+					}
+					return locales.CommandNoResults(cx)
+				},
+				LoadingText: locales.ShellSearchingFiles(cx),
+				Loading:     func() bool { return (sh.CommandFilesOnly.Get() || scope.Get().Scope == scopeFiles) && searching.Get() },
+				AutoFocus:   true,
+				OnSelect:    onSelect,
+				OnCancel:    func() { app.CommandOpen.Set(false) },
 			},
 		}
 	})
@@ -1109,7 +1120,7 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 		base.CommandItem{ID: "action:resume-session", Label: locales.PaletteResumeSession(cx), Keywords: kwResume, Group: actions, Icon: lucide.RotateCcwClock()},
 		base.CommandItem{ID: "action:voice-overlay", Label: locales.VoiceOverlayTitle(cx), Group: actions, Icon: lucide.AudioLines()},
 		base.CommandItem{ID: "action:manage-labels", Label: locales.LabelsTitle(cx), Group: actions, Icon: lucide.Tag()},
-		base.CommandItem{ID: "action:context-window", Label: locales.ContextWindowTitle(cx), Group: actions, Icon: lucide.Gauge()},
+		base.CommandItem{ID: "action:context-window", Label: locales.ContextWindowTitle(cx), Group: actions, Icon: lucide.Gauge(), Disabled: app.SelectedSessionID.Get() == ""},
 		base.CommandItem{ID: "action:diagnostics", Label: locales.DiagnosticsTitle(cx), Group: actions, Icon: lucide.Activity()},
 		base.CommandItem{ID: "action:shortcuts", Label: locales.ShortcutsModalTitle(cx), Group: actions, Icon: lucide.Keyboard()},
 		base.CommandItem{ID: "action:pair-device", Label: locales.HostPair(cx), Group: actions, Icon: lucide.QrCode()},
@@ -1224,13 +1235,15 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 	// Tab commands for the open workspace (Paseo workspace-contributions)
 	if ws := app.SelectedWorkspace(); ws != nil && app.ActiveNav.Get() == state.NavWorkspace {
 		tabs := locales.ShellGroupTabs(cx)
+		open := app.OpenWorkspaceTabs.Get()
+		alone := len(open) < 2
 		out = append(out,
-			base.CommandItem{ID: "tab:prev", Label: locales.ShellPrevTab(cx), Group: tabs, Icon: lucide.ChevronLeft()},
-			base.CommandItem{ID: "tab:next", Label: locales.ShellNextTab(cx), Group: tabs, Icon: lucide.ChevronRight()},
-			base.CommandItem{ID: "tab:close", Label: locales.ShellCloseTab(cx), Group: tabs, Icon: lucide.X()},
-			base.CommandItem{ID: "tab:close-others", Label: locales.ShellCloseOthers(cx), Group: tabs, Icon: lucide.X()},
-			base.CommandItem{ID: "tab:close-left", Label: locales.ShellCloseLeft(cx), Group: tabs, Icon: lucide.ArrowLeftToLine()},
-			base.CommandItem{ID: "tab:close-right", Label: locales.ShellCloseRight(cx), Group: tabs, Icon: lucide.ArrowRightToLine()},
+			base.CommandItem{ID: "tab:prev", Label: locales.ShellPrevTab(cx), Group: tabs, Icon: lucide.ChevronLeft(), Disabled: alone},
+			base.CommandItem{ID: "tab:next", Label: locales.ShellNextTab(cx), Group: tabs, Icon: lucide.ChevronRight(), Disabled: alone},
+			base.CommandItem{ID: "tab:close", Label: locales.ShellCloseTab(cx), Group: tabs, Icon: lucide.X(), Disabled: alone},
+			base.CommandItem{ID: "tab:close-others", Label: locales.ShellCloseOthers(cx), Group: tabs, Icon: lucide.X(), Disabled: alone},
+			base.CommandItem{ID: "tab:close-left", Label: locales.ShellCloseLeft(cx), Group: tabs, Icon: lucide.ArrowLeftToLine(), Disabled: alone || open[0] == ws.ID},
+			base.CommandItem{ID: "tab:close-right", Label: locales.ShellCloseRight(cx), Group: tabs, Icon: lucide.ArrowRightToLine(), Disabled: alone || open[len(open)-1] == ws.ID},
 			base.CommandItem{ID: "tab:rename", Label: locales.ShellRename(cx), Group: tabs, Icon: lucide.Pencil()},
 			base.CommandItem{ID: "tab:new-window", Label: locales.ShellOpenInNewWindow(cx), Group: tabs, Icon: lucide.AppWindow()},
 			base.CommandItem{ID: "tab:archive", Label: locales.ShellArchiveWorkspace(cx), Group: tabs, Icon: lucide.Archive()},
@@ -2075,6 +2088,9 @@ func withShortcutsRange(cx *core.Scope, app *state.AppState, items []base.Comman
 	for i := range scanLimit {
 		if id, ok := commandShortcuts[items[i].ID]; ok {
 			items[i].Shortcut = app.Shell.ShortcutCombo(id)
+			if a, ok := state.ShortcutActionByID(id); ok && a.Live != nil && !a.Live(app) {
+				items[i].Disabled = true
+			}
 		}
 	}
 	kbIcon := lucide.Keyboard()
