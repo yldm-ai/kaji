@@ -256,6 +256,9 @@ func (m *Manager) UpdateConfig(fn func(*protocol.DaemonConfig)) (protocol.Daemon
 	if err := validateConfig(next); err != nil {
 		return m.config, err
 	}
+	if err := next.Placement.CheckLimits(m.config.Placement); err != nil {
+		return m.config, err
+	}
 	if err := m.saveConfigLocked(next); err != nil {
 		return m.config, err
 	}
