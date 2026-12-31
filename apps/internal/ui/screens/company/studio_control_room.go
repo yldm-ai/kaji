@@ -91,20 +91,31 @@ func classifySessionStatus(ag *protocol.SessionSnapshot) (ControlStatus, string)
 		}
 		return CtrlAttention, detail
 	}
-	if ag.Status == protocol.SessionStatusError || ag.LastError != "" {
+	// The rest goes by the state of the control digest, so the room and the digest count alike.
+	switch protocol.SessionHookState(*ag) {
+	case protocol.HookStateNeedsInput:
+		if ag.Progress.NeedsSince() != nil {
+			return CtrlAttention, NonEmptyStr(ag.Progress.Needs[0].Text, ag.AttentionReason)
+		}
+		return CtrlAttention, ag.AttentionReason
+	case protocol.HookStateRunning:
+		if ag.Status == protocol.SessionStatusInitializing {
+			return CtrlThinking, ""
+		}
+		return CtrlWorking, ""
+	case protocol.HookStateFailed:
+		return CtrlError, ag.LastError
+	case protocol.HookStateWaitingReset:
+		// It goes on by itself, so nobody has to look at it.
+		return CtrlIdle, ""
+	}
+	if ag.LastError != "" {
 		return CtrlError, ag.LastError
 	}
 	if ag.AttentionRequired {
 		return CtrlAttention, ag.AttentionReason
 	}
-	switch ag.Status {
-	case protocol.SessionStatusRunning:
-		return CtrlWorking, ""
-	case protocol.SessionStatusInitializing:
-		return CtrlThinking, ""
-	default:
-		return CtrlIdle, ""
-	}
+	return CtrlIdle, ""
 }
 
 func ClassifyMissionSeatStatus(it *protocol.BotItem, seat int, empID string, ag *protocol.SessionSnapshot, now time.Time) (ControlStatus, string) {

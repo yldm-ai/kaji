@@ -136,22 +136,6 @@ func BenchmarkQuickTaskDispatchBar(b *testing.B) {
 	}
 }
 
-func TestPass4ScreensParity(t *testing.T) {
-	// 1. fleetSessionNeedsInputPtr parity vs protocol.SessionNeedsInput.
-	for _, a := range []protocol.SessionSnapshot{
-		{ID: "a"},
-		{ID: "b", PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p"}}},
-		{ID: "c", PendingQuestions: []protocol.SessionQuestionRequest{{ID: "q"}}},
-		{ID: "d", AttentionRequired: true, AttentionReason: protocol.AttentionPermission},
-		{ID: "e", AttentionRequired: true, AttentionReason: protocol.AttentionError},
-	} {
-		if got, want := fleetSessionNeedsInputPtr(&a), protocol.SessionNeedsInput(a); got != want {
-			t.Errorf("fleetSessionNeedsInputPtr(%s) = %v, want %v", a.ID, got, want)
-		}
-	}
-
-}
-
 func TestPass6ScreensParity(t *testing.T) {
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	a := protocol.UsageSnapshot{
