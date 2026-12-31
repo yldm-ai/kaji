@@ -47,14 +47,14 @@ func (s *AppState) friendlyErrorText(msg string) string {
 	return locales.PermissionDeniedHost(s.Scope, host)
 }
 
-// daemonPermissionDetail extracts the detail after "permission denied: " when msg is a daemon
-// authorization denial (either directly or after a "<label>: " prefix).
+// daemonPermissionDetail extracts the detail after "permission denied: " when msg is a daemon authorization denial, either directly or after a "<label>: " prefix. After a prefix it has to name what it requires, because a shell says "zsh: permission denied: ./setup.sh" of a file it may not run, and only that text helps then.
 func daemonPermissionDetail(msg string) (string, bool) {
 	if detail, ok := strings.CutPrefix(msg, daemonPermissionDeniedPrefix); ok {
 		return detail, true
 	}
 	if _, after, ok := strings.Cut(msg, ": "+daemonPermissionDeniedPrefix); ok {
-		return after, true
+		_, _, requires := splitPermissionRequirement(after)
+		return after, requires
 	}
 	return "", false
 }

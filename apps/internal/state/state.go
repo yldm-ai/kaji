@@ -1828,6 +1828,12 @@ func (s *AppState) newHostClient(host HostEntry, dialURL string, dialer func(con
 				s.PhoneCopy.admitted(host.ID, info.Access)
 			})
 		},
+		OnAccess: func(info protocol.ServerInfoPayload) {
+			onHost(func() {
+				s.ServerInfo.Set(info)
+				s.PhoneCopy.admitted(host.ID, info.Access)
+			})
+		},
 		OnProjectUpdate: func(p protocol.Project) {
 			s.Scope.Post(func() { s.upsertProject(p) })
 		},

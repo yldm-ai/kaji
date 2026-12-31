@@ -35,6 +35,8 @@ func WhatsNew(t *testing.T) {
 			}))...)
 			release := "id:changelog-dialog >> id:changelog-release-" + changelog.Latest()
 			app.WaitFor(release, 5*time.Second)
+			// The dialog grows while it opens, and its heights are compared below.
+			app.Advance(time.Second)
 			app.Settle()
 			app.Screenshot("whats-new/" + name)
 			folded := app.Find(release).WindowFrame().Size.Height

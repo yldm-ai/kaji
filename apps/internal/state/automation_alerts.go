@@ -138,7 +138,15 @@ func (s *AppState) openAutomationNotice(id string, opened func()) {
 		s.openAutomation(kind)
 		opened()
 	}
-	if host := s.automationNotices[id]; host != "" && host != s.ActiveHostID.GetUntracked() {
+	host := s.automationNotices[id]
+	if host == "" {
+		// The notification is from before the app was started, so the alerts tell where it came from.
+		alerts := core.Untracked(s.Scope, s.AutomationAlerts)
+		if i := slices.IndexFunc(alerts, func(a AutomationAlert) bool { return protocol.AutomationNotificationID(a.Automation, a.ID) == id }); i >= 0 {
+			host = alerts[i].HostID
+		}
+	}
+	if host != "" && host != s.ActiveHostID.GetUntracked() {
 		s.onRemoteHost(host, open)
 		return
 	}

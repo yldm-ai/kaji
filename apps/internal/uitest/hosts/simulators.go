@@ -506,6 +506,10 @@ func PhoneRemoteDesktopPermissionNoticeAndDedup(t *testing.T) {
 	if len(invs) == 0 || !slices.Equal(protocol.NormalizePermissions(invs[0].Permissions), protocol.NormalizePermissions(protocol.AllDaemonPermissions)) {
 		t.Fatalf("pair dialog issued %+v, want full Owner permissions", invs)
 	}
+	// The dialog says so beside the code.
+	ownerUI.WaitUntil(5*time.Second, func() bool {
+		return slices.ContainsFunc(ownerUI.Texts(), func(text string) bool { return strings.Contains(text, "Owner: Full control") })
+	})
 
 	// 2. A phone paired as an Operator (without daemon.manage) sees plain-language guidance and no stacked error cards.
 	home := fixture.StartTestDaemon(t)

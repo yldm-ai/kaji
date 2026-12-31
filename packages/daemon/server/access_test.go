@@ -305,7 +305,8 @@ func TestPairingInvitationScopesAndRevocation(t *testing.T) {
 	principalID := devices[0].ID
 
 	// The issued device credential authenticates later sessions.
-	again, err := dialAs(t, d, info.IssuedCredential, client.EventHandlers{})
+	told := make(chan protocol.ServerInfoPayload, 4)
+	again, err := dialAs(t, d, info.IssuedCredential, client.EventHandlers{OnAccess: func(info protocol.ServerInfoPayload) { told <- info }})
 	if err != nil {
 		t.Fatalf("device credential rejected: %v", err)
 	}
@@ -319,6 +320,15 @@ func TestPairingInvitationScopesAndRevocation(t *testing.T) {
 	}
 	if _, err := again.CreateProject(ctx, protocol.CreateProjectRequest{Path: t.TempDir()}); err != nil {
 		t.Fatalf("updated grant not applied: %v", err)
+	}
+	// The device learns it without a new connection, as its app offers only what it is allowed to do.
+	select {
+	case now := <-told:
+		if !now.Access.Allows(protocol.PermWorkspaceManage) || !again.ServerInfo().Access.Allows(protocol.PermWorkspaceManage) || now.ServerID != info.ServerID {
+			t.Fatalf("told %+v, server info %+v", now.Access, again.ServerInfo().Access)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the device was not told about its new rights")
 	}
 
 	if err := owner.RevokePrincipal(ctx, principalID); err != nil {

@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -57,6 +58,18 @@ func TestDaemonPairDefaultsToOwnerAndSupportsPresetFlag(t *testing.T) {
 	}
 	if !ownerClient.ServerInfo().Access.Allows(protocol.PermDaemonManage) {
 		t.Fatal("default paired owner device lacks daemon.manage")
+	}
+
+	// What the link gives stands beside it.
+	for _, c := range []struct {
+		args []string
+		want string
+	}{{nil, "gets owner access: full control"}, {[]string{"--preset", "operator"}, "gets operator access"}, {[]string{"--preset", "viewer"}, "gets viewer access"}} {
+		cmdutil.FlagFormat, cmdutil.FlagJSONOut = cmdutil.FormatTable, false
+		out, err := runCLI(t, append([]string{"--host", d.Addr(), "daemon", "pair"}, c.args...)...)
+		if err != nil || !strings.Contains(out, c.want) {
+			t.Errorf("daemon pair %v does not say %q: %v\n%s", c.args, c.want, err, out)
+		}
 	}
 
 	// Explicit `--preset operator` still issues an Operator invitation.
