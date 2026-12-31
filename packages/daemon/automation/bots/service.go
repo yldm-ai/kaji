@@ -1137,7 +1137,7 @@ func refreshMemoryItems(raw string, items []protocol.BotItem) (string, bool) {
 	changed := false
 	for _, line := range lines {
 		i := slices.IndexFunc(items, func(it protocol.BotItem) bool {
-			return slices.ContainsFunc([]protocol.BotItemStatus{protocol.BotItemNeedsYou, protocol.BotItemInProgress, protocol.BotItemWaiting, protocol.BotItemPlanned, protocol.BotItemClosed}, func(status protocol.BotItemStatus) bool {
+			return slices.ContainsFunc(protocol.BotItemStatuses, func(status protocol.BotItemStatus) bool {
 				return strings.HasPrefix(line, fmt.Sprintf("- [%s] #%d ", status, it.Number))
 			})
 		})
@@ -1601,13 +1601,21 @@ func (s *Service) UpsertItem(item protocol.BotItem) (protocol.BotItem, error) {
 	if item.Studio != nil && item.Status != protocol.BotItemClosed {
 		return protocol.BotItem{}, errors.New("use studio controls to change assignments")
 	}
+	var old protocol.BotItem
 	if item.ID != "" && item.Studio == nil {
-		old, ok, err := s.deps.Store.GetBotItem(item.ID)
-		if err != nil {
+		var ok bool
+		var err error
+		if old, ok, err = s.deps.Store.GetBotItem(item.ID); err != nil {
 			return protocol.BotItem{}, err
 		}
 		if ok && old.Studio != nil {
 			return protocol.BotItem{}, errors.New("cannot overwrite a studio assignment")
+		}
+	}
+	// An item that an earlier version stored with an unknown status can still be edited.
+	if item.Status != "" && item.Status != old.Status {
+		if err := protocol.CheckChoice("status", item.Status, protocol.BotItemStatuses); err != nil {
+			return protocol.BotItem{}, err
 		}
 	}
 	if item.Studio != nil && item.Status == protocol.BotItemClosed {
@@ -2411,6 +2419,16 @@ func (s *Service) AddAccessRule(rule protocol.BotAccessRule) (protocol.BotAccess
 	if rule.Source == "" {
 		rule.Source = protocol.BotConnectorSlack
 	}
+	if err := protocol.CheckChoice("source", rule.Source, protocol.BotConnectorKinds); err != nil {
+		// A rule that an earlier version stored can still be edited.
+		rules, listErr := s.deps.Store.ListBotAccessRules(b.ID)
+		if listErr != nil {
+			return protocol.BotAccessRule{}, listErr
+		}
+		if !slices.ContainsFunc(rules, func(r protocol.BotAccessRule) bool { return r.ID == rule.ID && r.Source == rule.Source }) {
+			return protocol.BotAccessRule{}, err
+		}
+	}
 	if rule.Source == protocol.BotConnectorPlugin {
 		if _, chat, ok := protocol.CutPluginChat(rule.Principal); !ok || chat == "*" {
 			return protocol.BotAccessRule{}, errors.New("name one chat of a plugin as <plugin ID>:<chat ID>")
@@ -2496,6 +2514,16 @@ func (s *Service) UpsertConnector(conn protocol.BotConnector) (protocol.BotConne
 	conn.Problem, conn.Refused, conn.OpenURL = "", nil, ""
 	// Whoever may edit a connector may not let outsiders into a project.
 	conn.ProjectID, conn.Prompt, conn.DefaultProjectID = "", "", ""
+	if err := protocol.CheckChoice("kind", conn.Kind, protocol.BotConnectorKinds); err != nil {
+		// A connector that an earlier version stored can still be edited.
+		old, _, ok, getErr := s.deps.Store.GetBotConnector(conn.ID)
+		if getErr != nil {
+			return protocol.BotConnector{}, getErr
+		}
+		if !ok || old.Kind != conn.Kind {
+			return protocol.BotConnector{}, err
+		}
+	}
 	if conn.ID == "" {
 		conn.ID = "conn-" + uuid.NewString()[:8]
 	}

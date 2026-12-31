@@ -1488,3 +1488,60 @@ func TestWorkerThatCannotStartGivesItsWorkspaceBack(t *testing.T) {
 		t.Fatalf("err = %v, workspaces made %d, archived %v", err, made, archived)
 	}
 }
+
+// No list of the apps shows an item with a status that they do not know, and nothing ever comes through a connector of an unknown kind.
+func TestBotsStoreOnlyKnownValues(t *testing.T) {
+	svc, _ := newTestBotsService(t)
+	bot, err := svc.CreateBot(protocol.BotCreateRequest{Name: "Atlas"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := func(what string, err error, want string) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", what, err, want)
+		}
+	}
+	_, err = svc.UpsertItem(protocol.BotItem{BotID: bot.ID, Title: "Ship it", Status: "done"})
+	refused("a new item", err, `status must be one of needs_you, in_progress, waiting, planned, closed, not "done"`)
+	_, err = svc.AddAccessRule(protocol.BotAccessRule{BotID: bot.ID, Principal: "maya", Source: "GitHub"})
+	refused("a rule", err, "source must be one of slack, github, ")
+	_, err = svc.UpsertConnector(protocol.BotConnector{BotID: bot.ID, Kind: "gitlab", Enabled: true})
+	refused("a connector", err, "kind must be one of slack, github, ")
+	if items, err := svc.ListItems(protocol.BotItemListRequest{BotID: bot.ID, IncludeClosed: true}); err != nil || len(items) != 0 {
+		t.Errorf("stored items: %+v, %v", items, err)
+	}
+
+	// What an earlier version stored can be read, edited and put right.
+	item, err := svc.deps.Store.SaveBotItem(protocol.BotItem{ID: "item-old", BotID: bot.ID, Title: "Old", Status: "done"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	item.Title = "Renamed"
+	if item, err = svc.UpsertItem(item); err != nil || item.Title != "Renamed" || item.Status != "done" {
+		t.Errorf("edited an old item: %+v, %v", item, err)
+	}
+	item.Status = "finished"
+	_, err = svc.UpsertItem(item)
+	refused("another unknown status", err, "status must be one of")
+	item.Status = protocol.BotItemClosed
+	if item, err = svc.UpsertItem(item); err != nil || item.Status != protocol.BotItemClosed {
+		t.Errorf("closed an old item: %+v, %v", item, err)
+	}
+	rule, err := svc.deps.Store.SaveBotAccessRule(protocol.BotAccessRule{ID: "acc-old", BotID: bot.ID, Principal: "maya", Source: "GitHub"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule.DisplayName = "Maya"
+	if rule, err = svc.AddAccessRule(rule); err != nil || rule.DisplayName != "Maya" {
+		t.Errorf("edited an old rule: %+v, %v", rule, err)
+	}
+	conn, err := svc.deps.Store.SaveBotConnector(protocol.BotConnector{ID: "conn-old", BotID: bot.ID, Kind: "gitlab", Enabled: true}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Enabled = false
+	if conn, err = svc.UpsertConnector(conn); err != nil || conn.Enabled {
+		t.Errorf("switched an old connector off: %+v, %v", conn, err)
+	}
+}

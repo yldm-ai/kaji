@@ -164,6 +164,9 @@ const (
 	BotItemClosed     BotItemStatus = "closed"
 )
 
+// BotItemStatuses are all of them, in the order of the lists that group work items. An item with another one shows up in no list.
+var BotItemStatuses = []BotItemStatus{BotItemNeedsYou, BotItemInProgress, BotItemWaiting, BotItemPlanned, BotItemClosed}
+
 // BotSuggestionStatus tracks a read-only Look Around suggestion.
 type BotSuggestionStatus string
 
@@ -196,6 +199,12 @@ const (
 	// BotConnectorPlugin brings the messages of a chat service that Kaji does not know itself, through the installed plugin that AppID names. It has no secret. Who Can Ask holds chats instead of people here, each as PluginChatPrincipal, and never everybody.
 	BotConnectorPlugin BotConnectorKind = "plugin"
 )
+
+// BotConnectorKinds are all kinds of connectors, which are also the sources that a BotAccessRule can name.
+var BotConnectorKinds = []BotConnectorKind{
+	BotConnectorSlack, BotConnectorGitHub, BotConnectorLinear, BotConnectorGoogle, BotConnectorWebhook, BotConnectorMCP,
+	BotConnectorTelegram, BotConnectorDiscord, BotConnectorFeishu, BotConnectorLark, BotConnectorDingTalk, BotConnectorPlugin,
+}
 
 // PluginChatPrincipal names a chat of a plugin in Who Can Ask. The plugin is part of it, so that no other plugin can bring messages under the same ID.
 func PluginChatPrincipal(pluginID, chat string) string { return pluginID + ":" + chat }

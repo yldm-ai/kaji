@@ -848,15 +848,6 @@ func newBotSuggestionCmd() *cobra.Command {
 	return cmd
 }
 
-var (
-	// botItemStatuses are what the lists of the apps group work items by; an item with another one shows up in none of them.
-	botItemStatuses   = []protocol.BotItemStatus{protocol.BotItemNeedsYou, protocol.BotItemInProgress, protocol.BotItemWaiting, protocol.BotItemPlanned, protocol.BotItemClosed}
-	botConnectorKinds = []protocol.BotConnectorKind{
-		protocol.BotConnectorSlack, protocol.BotConnectorGitHub, protocol.BotConnectorLinear, protocol.BotConnectorGoogle, protocol.BotConnectorWebhook, protocol.BotConnectorMCP,
-		protocol.BotConnectorTelegram, protocol.BotConnectorDiscord, protocol.BotConnectorFeishu, protocol.BotConnectorLark, protocol.BotConnectorDingTalk, protocol.BotConnectorPlugin,
-	}
-)
-
 func newBotItemCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "item", Aliases: []string{"items"}, Short: "Manage tracked bot work items (Needs You, In Progress, Waiting, Planned, Closed)"}
 
@@ -873,7 +864,7 @@ func newBotItemCmd() *cobra.Command {
 				targetBot = args[0]
 			}
 			only := protocol.BotItemStatus(strings.TrimSpace(status))
-			if err := cmdutil.CheckChoice("--status", only, botItemStatuses); only != "" && err != nil {
+			if err := protocol.CheckChoice("--status", only, protocol.BotItemStatuses); only != "" && err != nil {
 				return err
 			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -914,7 +905,7 @@ func newBotItemCmd() *cobra.Command {
 		Args:  cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			status := protocol.BotItemStatus(strings.TrimSpace(createStatus))
-			if err := cmdutil.CheckChoice("--status", status, botItemStatuses); status != "" && err != nil {
+			if err := protocol.CheckChoice("--status", status, protocol.BotItemStatuses); status != "" && err != nil {
 				return err
 			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -1317,7 +1308,7 @@ func newBotAccessCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			from := protocol.BotConnectorKind(strings.ToLower(strings.TrimSpace(source)))
-			if err := cmdutil.CheckChoice("--source", from, botConnectorKinds); err != nil {
+			if err := protocol.CheckChoice("--source", from, protocol.BotConnectorKinds); err != nil {
 				return err
 			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -1473,7 +1464,7 @@ func newBotConnectorCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			kind := protocol.BotConnectorKind(strings.ToLower(strings.TrimSpace(args[1])))
-			if err := cmdutil.CheckChoice("the kind", kind, botConnectorKinds); err != nil {
+			if err := protocol.CheckChoice("the kind", kind, protocol.BotConnectorKinds); err != nil {
 				return err
 			}
 			token := ""

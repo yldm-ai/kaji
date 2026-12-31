@@ -149,6 +149,15 @@ func TestMCPBotToolsEndToEnd(t *testing.T) {
 	if r := call("bot_update_item", map[string]any{"itemId": items[0].ID, "status": "waiting", "waitReason": "Waiting on CI", "comment": "Triggered CI run"}); r.IsError || !strings.Contains(textOf(r), "Waiting on CI") {
 		t.Fatalf("bot_update_item failed: %s", textOf(r))
 	}
+	// The agent learns which values there are.
+	for tool, args := range map[string]map[string]any{
+		"bot_create_item": {"title": "Verify the notes", "status": "done"},
+		"bot_update_item": {"itemId": items[0].ID, "status": "done"},
+	} {
+		if r := call(tool, args); !r.IsError || !strings.Contains(textOf(r), "status must be one of needs_you, in_progress, waiting, planned, closed") {
+			t.Fatalf("%s with an unknown status: isErr=%v text=%s", tool, r.IsError, textOf(r))
+		}
+	}
 	if r := call("bot_ask_owner", map[string]any{"title": "Tag v1.4.0?", "question": "Ready to tag release?", "suggestedReplies": []string{"Tag now", "Wait"}}); r.IsError || !strings.Contains(textOf(r), "needs_you") {
 		t.Fatalf("bot_ask_owner failed: %s", textOf(r))
 	}

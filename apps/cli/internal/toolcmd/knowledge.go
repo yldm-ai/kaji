@@ -43,10 +43,10 @@ func newKnowledgeLsCmd() *cobra.Command {
 		Short: "List knowledge summaries",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := cmdutil.CheckChoice("--kind", strings.ToLower(strings.TrimSpace(kind)), []string{protocol.KnowledgeKindExperience, protocol.KnowledgeKindRule, protocol.KnowledgeKindSkill}); kind != "" && err != nil {
+			if err := protocol.CheckChoice("--kind", strings.ToLower(strings.TrimSpace(kind)), []string{protocol.KnowledgeKindExperience, protocol.KnowledgeKindRule, protocol.KnowledgeKindSkill}); kind != "" && err != nil {
 				return err
 			}
-			if err := cmdutil.CheckChoice("--scope", strings.ToLower(strings.TrimSpace(scope)), []string{protocol.KnowledgeScopeProject, protocol.KnowledgeScopeHost, protocol.KnowledgeScopeGlobal}); scope != "" && err != nil {
+			if err := protocol.CheckChoice("--scope", strings.ToLower(strings.TrimSpace(scope)), []string{protocol.KnowledgeScopeProject, protocol.KnowledgeScopeHost, protocol.KnowledgeScopeGlobal}); scope != "" && err != nil {
 				return err
 			}
 			return withKnowledge(func(ctx context.Context, cl *client.Client) error {
