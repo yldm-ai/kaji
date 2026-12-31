@@ -48,12 +48,23 @@ func TestTasksFit(t *testing.T) {
 					}
 				}
 			}
-			fits("task-new", "task-row-failed", "task-row-asks", "task-row-blocked")
-			for _, id := range []string{"failed", "asks", "blocked"} {
-				if !app.Exists("id:task-waits-" + id) {
-					t.Errorf("%s: %s does not say why it needs somebody", locale, id)
+			says := func(ids ...string) {
+				t.Helper()
+				for _, id := range ids {
+					fits("task-row-" + id)
+					if !app.Exists("id:task-waits-" + id) {
+						t.Errorf("%s: %s does not say why it needs somebody", locale, id)
+					}
 				}
 			}
+			fits("task-new")
+			says("asks", "blocked")
+			// What failed waits for a review.
+			app.Press("id:task-columns-review")
+			app.Settle()
+			says("failed")
+			app.Press("id:task-columns-doing")
+			app.Settle()
 			app.Press("id:task-row-asks")
 			app.Settle()
 			fits("task-column", "task-open-session", "task-pr-0", "task-title", "task-evidence-text", "task-save", "task-accept")
