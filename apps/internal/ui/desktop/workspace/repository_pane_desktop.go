@@ -401,7 +401,8 @@ func (p *repositoryPane) node(cx *core.Scope) core.Node {
 				}
 				// The view binds keys of its own as it mounts. The app's shortcuts are bound again after it, so that those of the same key stay the app's.
 				cx.Post(func() { app.Shell.ShortcutsRebind.Update(func(n int) int { return n + 1 }) })
-				return core.Group{
+				// Named by the workspace, so that nothing of the last repository's views, its scroll offset or focus, passes to this one's.
+				return core.View{TestID: "repository-of-" + r.workspace.ID, Style: ui.FillRest, Children: []core.Node{
 					core.View{
 						Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(4, 12), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
 						StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
@@ -421,7 +422,7 @@ func (p *repositoryPane) node(cx *core.Scope) core.Node {
 							theme.Textf(p.failed.Get, 13, ui.Regular, colors.Muted),
 						}}
 					}, Else: func(cx *core.Scope) core.Node { return r.view.Node() }},
-				}
+				}}
 			}),
 			p.holdDialog(cx),
 		},

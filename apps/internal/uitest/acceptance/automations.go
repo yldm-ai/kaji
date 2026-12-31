@@ -383,6 +383,8 @@ func AcceptAutomations(t *testing.T) {
 	app.Press("id:plugin-setting-autoDeploy")
 	app.Settle()
 	app.Screenshot("accept-automations-14-plugin-settings")
+	// Saving waits until the form knows what the daemon has.
+	app.WaitUntil(10*time.Second, func() bool { return app.Enabled("id:plugin-settings-save-btn") })
 	app.Press("id:plugin-settings-save-btn")
 	app.WaitForGone("id:plugin-settings-form", 5*time.Second)
 	acceptWaitDaemon(t, "plugin settings saved", func() bool {
