@@ -117,12 +117,11 @@ func withInAppFallback(plan notificationPlan, states []clientPresence, hasPushTa
 	return plan
 }
 
-// attentionRouter holds the daemon's notification bookkeeping: which unread finish was already announced, each terminal's session activity, and which notifications went out as pushes (target to notification ID) so they can be retired.
+// attentionRouter holds the daemon's notification bookkeeping: which unread finish was already announced and each terminal's session activity.
 type attentionRouter struct {
 	mu                   sync.Mutex
 	notifiedUnreadFinish map[string]time.Time
 	terminals            map[string]terminalActivity
-	pushed               map[string]string
 }
 
 // oncePerUnreadFinish lets a session's unread finish notify once. A session can finish many times while its first finish is unread (each reaction to background output, for instance); a finish nobody was told about, because the user had the session on screen, does not count.
@@ -424,12 +423,12 @@ func (d *Daemon) markWorkspaceUnread(workspaceID string) (protocol.WorkspaceMark
 
 // --- Attention fan-out ---
 
-// goAttention runs fn on its own goroutine unless the daemon is closing; Close waits for every fn it started before closing the store.
-func (d *Daemon) goAttention(fn func()) {
+// goAttention runs fn on its own goroutine and reports whether it did, which it does not while the daemon is closing; Close waits for every fn it started before closing the store.
+func (d *Daemon) goAttention(fn func()) bool {
 	d.mu.Lock()
 	if d.closed {
 		d.mu.Unlock()
-		return
+		return false
 	}
 	d.attnDispatch.Add(1)
 	d.mu.Unlock()
@@ -437,6 +436,7 @@ func (d *Daemon) goAttention(fn func()) {
 		defer d.attnDispatch.Done()
 		fn()
 	}()
+	return true
 }
 
 type presentClient struct {
@@ -610,7 +610,7 @@ func (d *Daemon) dispatchSessionAttention(sig session.AttentionSignal) {
 	n = redactNotification(d.sessionRedactor(sig.Session), n)
 
 	if plan.shouldPush {
-		d.attn.notePushed("session:"+sig.Session.ID, protocol.SessionNotificationID(sig.Session.ID))
+		d.notePushed(pushedSession+sig.Session.ID, protocol.SessionNotificationID(sig.Session.ID), sig.Reason)
 		d.goAttention(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -831,7 +831,7 @@ func (d *Daemon) dispatchTerminalAttention(info protocol.TerminalInfo, reason st
 		if info.WorkspaceID != "" {
 			data["workspaceId"] = info.WorkspaceID
 		}
-		d.attn.notePushed("terminal:"+info.ID, notificationID)
+		d.notePushed(pushedTerminal+info.ID, notificationID, reason)
 		d.goAttention(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()

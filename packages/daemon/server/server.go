@@ -274,6 +274,8 @@ type Daemon struct {
 	creation     *creationService
 
 	attn attentionRouter
+	// pushed are the notifications to take back from the push devices.
+	pushed pushedNotifications
 	// ship serializes restack verification (see handlers_ship.go).
 	ship shipState
 	// snooze wakes snoozed workspaces at their wake time.
@@ -636,6 +638,7 @@ func Start(opts Options) (*Daemon, error) {
 		d.terminals.SetWorkerLauncher(workerBin, []string{"_pty-worker"}, cfgMgr.HomeDir())
 		d.terminals.RestoreDetached()
 	}
+	d.recallPushed()
 	d.scripts = scripts.NewManager(func(st protocol.ScriptStatus) {
 		d.broadcastSessionEvent(protocol.MsgScriptUpdateEvent, st)
 		d.onScriptStatusForTunnels(st)
@@ -940,6 +943,7 @@ func Start(opts Options) (*Daemon, error) {
 	if opts.StudioPractice {
 		d.bots.StartPractice(func(err error) { d.logger().Error("studio rehearsal paused", "error", err) })
 	}
+	d.retireSettledPushes()
 	d.logger().Info("daemon listening", "addr", d.listenAddr, "serverId", cfgMgr.ServerID())
 	return d, nil
 }

@@ -4,9 +4,14 @@ package server
 
 import (
 	"context"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -67,46 +72,96 @@ func withNotificationAction(n protocol.AttentionNotification, a protocol.Session
 
 // --- Push retirement ---
 
-// notePushed remembers that a push went out for target ("session:<id>" or "terminal:<id>") under notificationID, so the push can be retired once the attention clears.
-func (r *attentionRouter) notePushed(target, notificationID string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.pushed == nil {
-		r.pushed = make(map[string]string)
-	}
-	r.pushed[target] = notificationID
+// What a pushed notification is about begins with one of these.
+const (
+	pushedSession  = "session:"
+	pushedTerminal = "terminal:"
+)
+
+// pushedNotifications are the notifications that went out as pushes, by what they are about: "session:<id>" or "terminal:<id>". They lie in the store as well, because sessions and terminals outlive the daemon that sent them.
+type pushedNotifications struct {
+	mu     sync.Mutex
+	byWhat map[string]store.PushedNotification
 }
 
-// takePushed returns and forgets the notification pushed for target, if one was.
-func (r *attentionRouter) takePushed(target string) (string, bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	id, ok := r.pushed[target]
-	delete(r.pushed, target)
-	return id, ok
+// notePushed remembers that a push went out for target under notificationID, so the push can be retired once the attention clears.
+func (d *Daemon) notePushed(target, notificationID, reason string) {
+	n := store.PushedNotification{Target: target, ID: notificationID, Reason: reason, At: time.Now().UTC()}
+	d.pushed.mu.Lock()
+	defer d.pushed.mu.Unlock()
+	if err := d.store.SavePushedNotification(n); err != nil {
+		d.logger().Warn("a notification stays on the phones if the daemon restarts before it is settled", "target", target, "err", err)
+	}
+	if d.pushed.byWhat == nil {
+		d.pushed.byWhat = make(map[string]store.PushedNotification)
+	}
+	d.pushed.byWhat[target] = n
+}
+
+// recallPushed takes up what the previous daemon pushed. A terminal that outlived it gets back the attention that its notification is about, so that what settles it now is what settled it before.
+func (d *Daemon) recallPushed() {
+	list, err := d.store.PushedNotifications()
+	if err != nil {
+		d.logger().Warn("notifications of the previous daemon may stay on the phones", "err", err)
+		return
+	}
+	d.pushed.mu.Lock()
+	defer d.pushed.mu.Unlock()
+	d.pushed.byWhat = make(map[string]store.PushedNotification, len(list))
+	for _, n := range list {
+		d.pushed.byWhat[n.Target] = n
+		if id, ok := strings.CutPrefix(n.Target, pushedTerminal); ok {
+			d.terminals.RestoreAttention(id, n.Reason, n.At)
+		}
+	}
+}
+
+// retireSettledPushes retires what was settled while no daemon could say so: the session or terminal ended with the previous daemon, or that one closed before it sent the dismissal.
+func (d *Daemon) retireSettledPushes() {
+	d.pushed.mu.Lock()
+	targets := slices.Collect(maps.Keys(d.pushed.byWhat))
+	d.pushed.mu.Unlock()
+	for _, target := range targets {
+		if id, ok := strings.CutPrefix(target, pushedTerminal); ok {
+			if info, ok := d.terminals.Get(id); !ok || !info.Active {
+				d.retirePush(target)
+			}
+			continue
+		}
+		id := strings.TrimPrefix(target, pushedSession)
+		snap, ok := d.sessions.Get(id)
+		if !ok {
+			snap = protocol.SessionSnapshot{ID: id}
+		}
+		d.retireSessionPush(snap)
+	}
 }
 
 // retireSessionPush sends push devices a dismissal for the session's pushed notification once the session no longer needs attention: its finish was read or its permission or question answered, on any client.
 func (d *Daemon) retireSessionPush(snap protocol.SessionSnapshot) {
-	if snap.AttentionRequired {
-		return
-	}
-	if id, ok := d.attn.takePushed("session:" + snap.ID); ok {
-		d.sendDismissPush(id)
+	if !snap.AttentionRequired {
+		d.retirePush(pushedSession + snap.ID)
 	}
 }
 
 // retireTerminalPush is retireSessionPush for a terminal whose attention cleared.
-func (d *Daemon) retireTerminalPush(terminalID string) {
-	if id, ok := d.attn.takePushed("terminal:" + terminalID); ok {
-		d.sendDismissPush(id)
+func (d *Daemon) retireTerminalPush(terminalID string) { d.retirePush(pushedTerminal + terminalID) }
+
+// retirePush sends the dismissal of the notification pushed for target, if one was, and forgets it afterwards. A closing daemon leaves it to the next one.
+func (d *Daemon) retirePush(target string) {
+	d.pushed.mu.Lock()
+	defer d.pushed.mu.Unlock()
+	n, ok := d.pushed.byWhat[target]
+	if ok && d.goAttention(func() { d.dismissPush(n) }) {
+		delete(d.pushed.byWhat, target)
 	}
 }
 
-func (d *Daemon) sendDismissPush(notificationID string) {
-	d.goAttention(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_, _ = d.hub.SendDismissPush(ctx, notificationID, map[string]any{"serverId": d.cfgMgr.ServerID()})
-	})
+func (d *Daemon) dismissPush(n store.PushedNotification) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, _ = d.hub.SendDismissPush(ctx, n.ID, map[string]any{"serverId": d.cfgMgr.ServerID()})
+	if err := d.store.DeletePushedNotification(n); err != nil {
+		d.logger().Warn("a dismissed notification is dismissed again after a restart", "target", n.Target, "err", err)
+	}
 }

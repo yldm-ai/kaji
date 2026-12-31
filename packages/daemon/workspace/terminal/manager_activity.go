@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -93,6 +94,21 @@ func (m *Manager) ClearAttention(id string) (bool, error) {
 		return false, fmt.Errorf("terminal %q not found", id)
 	}
 	return m.updateActivity(s, func(a *activityTracker) bool { return a.clearAttention() }), nil
+}
+
+// RestoreAttention gives a terminal that outlived the previous daemon the attention it had at that time, and announces nothing. Call it before anybody can report about the terminal.
+func (m *Manager) RestoreAttention(id, reason string, at time.Time) {
+	s, ok := m.lookup(id)
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	s.activity = activityTracker{state: protocol.TerminalActivityIdle, reason: reason, changedAt: at}
+	s.info.Activity = s.activity.snapshot()
 }
 
 // updateActivity applies fn to the session's tracker and, when the snapshot changed, publishes the terminal and the transition.
