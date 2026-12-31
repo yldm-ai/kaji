@@ -20,3 +20,19 @@ func TestIssuesAreOfTheirComputer(t *testing.T) {
 		t.Errorf("the next computer shows %+v", got)
 	}
 }
+
+// The reason is shown to the user, so it names neither the request nor the permission of the protocol.
+func TestIssuesSayInPlainWordsWhyTheyCannotBeRead(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	raw := "permission denied: " + protocol.MsgLinearIssueListReq + " requires workspace.read"
+	d.fail(raw, protocol.MsgLinearIssueListReq)
+	s.RefreshLinearIssues()
+	var got string
+	app.WaitUntil(5*time.Second, func() bool {
+		s.Scope.Untrack(func() { got = s.IssueRead(TaskSourceLinear).Err })
+		return got != ""
+	})
+	if want := s.friendlyErrorText(raw); got != want || got == raw {
+		t.Errorf("the reason is %q, want %q", got, want)
+	}
+}
