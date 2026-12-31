@@ -114,3 +114,42 @@ func MultiSessionSplit(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// FindKeySearchesTheChat presses the find key with the keyboard in each message box: alone, in a split and beside a side chat. It opens the find bar of that chat and no other.
+func FindKeySearchesTheChat(t *testing.T) {
+	app, cl, impl := fixture.StartApprovalsTestApp(t)
+	review, err := cl.CreateSession(t.Context(), protocol.CreateSessionRequest{WorkspaceID: impl.WorkspaceID, Cwd: impl.Cwd, Config: protocol.SessionConfig{Provider: "demo", Title: "Review the analysis"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:session-tab-"+review.ID, 5*time.Second)
+	app.Press("id:session-tab-" + impl.ID)
+	finds := func(composer, pane string) {
+		t.Helper()
+		app.Focus("id:" + composer + "-input")
+		app.Key("mod+f")
+		app.WaitFor("id:"+pane+" >> id:chat-find", 3*time.Second)
+		if n := len(app.Query("id:chat-find")); n != 1 {
+			t.Fatalf("%d find bars are open for the key in %s", n, composer)
+		}
+		app.Key("escape")
+		app.WaitForGone("id:chat-find", 3*time.Second)
+	}
+	finds("session-composer", "pane-chat")
+
+	fixture.RevealRow(app, impl.WorkspaceID)
+	app.Hover("id:ws-row-" + impl.WorkspaceID)
+	app.RightClick("id:ws-row-" + impl.WorkspaceID)
+	app.WaitFor("id:ws-menu-split-"+impl.WorkspaceID, 3*time.Second)
+	app.Press("id:ws-menu-split-" + impl.WorkspaceID)
+	app.WaitFor("id:split-pane-host >> id:pane-session-split", 3*time.Second)
+	finds("session-composer", "pane-chat")
+	finds("session-split-composer", "pane-session-split")
+
+	app.Type("id:session-composer", "/btw Which files did you inspect?")
+	app.Focus("id:session-composer-input")
+	app.Key("enter")
+	app.WaitFor("id:split-pane-host >> id:pane-side-chat", 5*time.Second)
+	finds("session-composer", "pane-chat")
+	finds("side-chat-composer", "pane-side-chat")
+}

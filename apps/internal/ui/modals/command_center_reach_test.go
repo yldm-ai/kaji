@@ -52,6 +52,8 @@ func TestThePaletteDimsWhatHasNothingToActOn(t *testing.T) {
 		app.ActiveNav.Set(state.NavWorkspace)
 		app.SelectedWorkspaceID.Set("ws-1")
 		app.SelectedSessionID.Set("session-1")
+		// A chat finds with the key by itself. The command is for a pane with a file or a page.
+		app.ActivePane.Set(state.PaneEditor)
 	})
 	ui.Settle()
 	check("workspace", false)
