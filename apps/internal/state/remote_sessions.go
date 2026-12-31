@@ -191,7 +191,7 @@ func visibleRemoteHosts(hosts map[string]RemoteHost, self string) []RemoteHost {
 	return out
 }
 
-// showsBefore reports whether h stands for its computer rather than other, another way to the same one.
+// showsBefore reports whether h stands for its computer rather than other, another way to the same one. Of two that are equally current it is the one with a name, not the one that is known by its address only.
 func (h RemoteHost) showsBefore(other RemoteHost) bool {
 	if off := h.Status == RemoteOffline; off != (other.Status == RemoteOffline) {
 		return !off
@@ -199,7 +199,18 @@ func (h RemoteHost) showsBefore(other RemoteHost) bool {
 	if h.Hub != other.Hub {
 		return !h.Hub
 	}
-	return cmp.Or(cmp.Compare(h.Status, other.Status), strings.Compare(h.ID, other.ID)) < 0
+	if h.Status != other.Status {
+		return h.Status < other.Status
+	}
+	if address := h.knownByAddress(); address != other.knownByAddress() {
+		return !address
+	}
+	return h.ID < other.ID
+}
+
+// knownByAddress reports whether the name of h is only an address, as of a computer that was added by its URL.
+func (h RemoteHost) knownByAddress() bool {
+	return IsHostAddressName(h.Name) || strings.Contains(h.Name, "://")
 }
 
 type remoteHostsSnapshot struct {
