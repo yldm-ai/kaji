@@ -40,6 +40,7 @@ if ! gh release view "$feed" >/dev/null; then
   gh release create "$feed" --target "$commit" --title "$name updates" --prerelease --latest=false --notes "Signed update feed for $name."
 fi
 again gh release upload "$feed" "${installers[0]}" --clobber
-gh release create "$tag" --target "$commit" --title "$name $version" --latest=false --generate-notes "${installers[0]}" "$releases/nsgo-update.yaml"
-# The list comes last, because an app that reads it asks for the disk image next.
+# The list comes after the disk image, because an app that reads it asks for that next.
 again gh release upload "$feed" "$releases/nsgo-update.yaml" --clobber
+# The tag comes last: a commit that has it counts as released, so nothing would try again to fill the feed.
+again gh release create "$tag" --target "$commit" --title "$name $version" --latest=false --generate-notes "${installers[0]}" "$releases/nsgo-update.yaml"
