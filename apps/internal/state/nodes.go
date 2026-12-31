@@ -296,8 +296,10 @@ func (n *NodesState) entries() (out []Node, own Node) {
 			rh, ok := remote[h.ID]
 			f.reachable = ok && rh.Status != RemoteOffline
 			node.ServerID = cmp.Or(rh.ServerID, h.server())
-			// Out of the app's own reach, but not of the daemon's: it shows as the computer that the daemon links to.
-			if !f.reachable && !h.IsLocal && LinkedTo(remote, node.ServerID) {
+			// Out of the app's own reach, but not of the daemon's: it shows as the computer that the daemon links to, also while a link that dropped has its time to come back, as OnlineComputers counts it.
+			if !f.reachable && !h.IsLocal && node.ServerID != "" && slices.ContainsFunc(hubs, func(c linkedHost) bool {
+				return c.ServerID == node.ServerID && !c.Disabled && remote[c.ID].Hub && remote[c.ID].Status != RemoteOffline
+			}) {
 				continue
 			}
 		}
