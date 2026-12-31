@@ -1,7 +1,14 @@
 name: Release main
 # Tags the newest commit of main, with the version .github/scripts/next-version.sh gives, and starts the build of its canary on the tag. It starts only by hand, never by a merge: `gh workflow run release-on-main.yml`. No tests run before it.
+#
+# `kaji rollout watch` publishes every merge by itself and numbers its versions from the same tags. A tag from here takes the number of the version it is testing and marks the commit as released, so neither goes out. This workflow therefore refuses while the newest release came from a rollout, unless it is told that none runs: `gh workflow run release-on-main.yml -f no_rollout_runs=true`.
 on:
   workflow_dispatch:
+    inputs:
+      no_rollout_runs:
+        description: No `kaji rollout watch` publishes releases now
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,6 +32,19 @@ jobs:
       actions: write
       contents: write
     steps:
+      - name: Leave the release to the rollout
+        if: ${{ !inputs.no_rollout_runs }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2016
+          # The mark is releaseMark in packages/daemon/release/rollout/target_release.go.
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq 'select((.body // "" | startswith("Built and tested by `kaji rollout`")) and now - (.published_at | fromdate) < 3 * 86400) | .tag_name')
+          if [[ -n "$tag" ]]; then
+            echo "::error::Not started: \`kaji rollout watch\` published $tag and releases every merge by itself. A tag from here would take the number of its next version and keep it back. If no rollout runs any more, start this again with -f no_rollout_runs=true."
+            exit 1
+          fi
       # A tag whose release cannot be built would use up a version.
       - name: Check the release secrets
         id: secrets

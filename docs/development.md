@@ -74,14 +74,18 @@ The control computer needs a cloud account and a [pool](control-center.md) whose
 
 ### Ways to a new version
 
-New versions reach daemons in one of two ways, and somebody starts both. The desktop app [follows them by itself](#the-desktop-app-follows-the-daemon):
+New versions reach daemons in one of two ways. The desktop app [follows them by itself](#the-desktop-app-follows-the-daemon):
 
 - **A local build** goes to your own computers with [`kaji rollout`](#rolling-out-merges-without-ci). It builds on your computer and can upload the build to a Cloudflare R2 bucket, from which the hosts download it. No GitHub workflow runs.
-- **A GitHub release** goes to everybody once it is promoted. Start its canary by hand:
+- **A GitHub release** goes to everybody once it is promoted. The maintainers' `kaji rollout watch` makes one of every merge by itself: it builds, tests, publishes, tries and promotes it. After a merge there is nothing to start, and `kaji rollout status` on the control computer shows how far it is.
+
+  Only when no rollout runs, start the canary by hand:
 
   ```sh
-  gh workflow run release-on-main.yml
+  gh workflow run release-on-main.yml -f no_rollout_runs=true
   ```
+
+  Never do that beside a rollout. Both number their versions from the tags at GitHub, so the workflow would take the number of the version that the rollout is testing, and that version could not be published. Without the input, the workflow refuses while the newest release came from a rollout in the last three days.
 
   It tags the newest commit of `main` and starts `backend-release.yml` on the tag to build, sign, notarize and publish it as a canary. Then `kaji rollout promote` tries and releases it. Canaries are published one at a time and in order. Standalone daemons that run an official release [replace themselves](install.md#standalone-daemons) with the new version.
 
@@ -143,7 +147,7 @@ gh workflow run studio-release.yml -f client=studio           # Studio, Muse or 
 - `kaji rollout` and the two workflows run the tests of a client, unless they have passed for the commit already, and publish nothing when they fail.
 - `make build-phone-store` refuses a commit without a pass, and one whose app was not [accepted in the iOS simulator](#the-phone-app). Before you build another client for release on your own computer, ask the same script: `.github/scripts/clients-passed.sh HEAD ade shared`.
 
-When a release fails, nothing is published and all daemons stay as they are. If the cause needs a fix, merge it and run `gh workflow run release-on-main.yml` again. To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main` and release again: daemons only move to higher versions.
+When a release fails, nothing is published and all daemons stay as they are. If the cause needs a fix, merge it: the rollout goes on with that commit. Without a rollout, start `release-on-main.yml` again as [above](#ways-to-a-new-version). To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main` and release again: daemons only move to higher versions.
 
 A change that raises `MinProtocolVersion` shuts out the apps, tools and daemons of earlier releases, so it also needs a new MAJOR.MINOR.PATCH in `apps/ade/nsgo.yaml` and `apps/companion/nsgo.yaml`; the release is refused otherwise. Standalone daemons do not install such a release by themselves. Install it on all your devices together.
 
