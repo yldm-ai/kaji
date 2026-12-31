@@ -244,3 +244,32 @@ func TestMemoryTextsWaitWhileAnotherTabShows(t *testing.T) {
 		}
 	}
 }
+
+// TestBotFilesKeepTheirLines writes a topic, a skill and a file of a group, each of more than one line.
+func TestBotFilesKeepTheirLines(t *testing.T) {
+	const text = "Pack light\nTake the night train"
+	for _, c := range []struct{ name, body, save, kind string }{
+		{"id:bot-topic-slug", "id:bot-topic-content", "id:bot-topic-save-btn", protocol.MsgBotMemoryTopicSetReq},
+		{"id:bot-skill-slug", "id:bot-skill-content", "id:bot-skill-save-btn", protocol.MsgBotSkillSetReq},
+		{"id:bot-group-file-name", "id:bot-group-file-content", "id:bot-group-file-save", protocol.MsgBotGroupFileWriteReq},
+	} {
+		t.Run(c.kind, func(t *testing.T) {
+			r, _ := startBotPages(t)
+			if c.kind == protocol.MsgBotGroupFileWriteReq {
+				openGroup(t, r, "docs", state.BotGroupTabMemory)
+			} else {
+				r.State.Bots.SelectBot("luna")
+				r.State.Bots.ActiveTab.Set(state.BotTabMemory)
+				r.WaitUntil(5*time.Second, func() bool { return r.State.Bots.Memory.GetUntracked() != nil && r.Exists(c.body) })
+			}
+			r.Type(c.name, "travel")
+			r.Type(c.body, text)
+			r.Press(c.save)
+			r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(c.kind)) > 0 })
+			var sent struct{ Content string }
+			if err := json.Unmarshal(r.Host.Got(c.kind)[0], &sent); err != nil || sent.Content != text {
+				t.Errorf("the host was sent %q (%v)", sent.Content, err)
+			}
+		})
+	}
+}

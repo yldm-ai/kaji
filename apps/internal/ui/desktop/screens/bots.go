@@ -1959,15 +1959,11 @@ func botMemoryTab(cx *core.Scope, app *state.AppState, edits botMemoryEdits) cor
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)},
 								Children: []core.Node{
 									motion.Input{
-										TestID:   "bot-topic-content",
-										Value:    topicBody.Get,
-										OnChange: topicBody.Set,
-										OnSubmit: func(string) {
-											if b := app.Bots.SelectedBot(); b != nil && strings.TrimSpace(topicSlug.GetUntracked()) != "" {
-												slug, body := topicSlug.GetUntracked(), topicBody.GetUntracked()
-												app.Bots.SaveTopic(b.ID, slug, body, screens.TakeDraft(topicSlug, topicBody))
-											}
-										},
+										TestID:          "bot-topic-content",
+										Value:           topicBody.Get,
+										OnChange:        topicBody.Set,
+										Multiline:       true,
+										Style:           core.Style{MinHeight: core.Pt(64), MaxHeight: core.Pt(220)},
 										PlaceholderFunc: func() string { return locales.BotsTopicContentPlaceholder(cx) },
 									},
 								},
@@ -2067,15 +2063,11 @@ func botMemoryTab(cx *core.Scope, app *state.AppState, edits botMemoryEdits) cor
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)},
 								Children: []core.Node{
 									motion.Input{
-										TestID:   "bot-skill-content",
-										Value:    skillBody.Get,
-										OnChange: skillBody.Set,
-										OnSubmit: func(string) {
-											if b := app.Bots.SelectedBot(); b != nil && strings.TrimSpace(skillSlug.GetUntracked()) != "" {
-												slug, body := skillSlug.GetUntracked(), skillBody.GetUntracked()
-												app.Bots.SaveSkill(b.ID, slug, body, screens.TakeDraft(skillSlug, skillBody))
-											}
-										},
+										TestID:          "bot-skill-content",
+										Value:           skillBody.Get,
+										OnChange:        skillBody.Set,
+										Multiline:       true,
+										Style:           core.Style{MinHeight: core.Pt(64), MaxHeight: core.Pt(220)},
 										PlaceholderFunc: func() string { return locales.BotsSkillContentPlaceholder(cx) },
 									},
 								},
