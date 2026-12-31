@@ -107,8 +107,25 @@ func TestEveryAPIShimProcess(t *testing.T) {
 func everyAPIRegistry(t *testing.T, confs map[string]protocol.ProviderUserConf) *Registry {
 	t.Helper()
 	r := NewRegistryWithSessions(protocol.DaemonConfig{Providers: confs}, t.TempDir(), nil)
-	t.Cleanup(r.Close)
+	t.Cleanup(func() {
+		r.Close()
+		versionProbesEnd(t)
+	})
 	return r
+}
+
+// versionProbesEnd waits for the programs that were asked for their version in the background. A registry does not wait for them, and the fake ones write into the folder of the test, which could not be removed then.
+func versionProbesEnd(t *testing.T) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		verCacheMu.RLock()
+		n := len(verProbing)
+		verCacheMu.RUnlock()
+		if n == 0 {
+			return
+		}
+	}
+	t.Error("a program is still asked for its version")
 }
 
 func everyAPISnapshot(t *testing.T, r *Registry, id string) protocol.ProviderSnapshotEntry {
