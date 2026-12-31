@@ -50,7 +50,7 @@ func (x11Backend) RequestGrant(string) error { return nil }
 // MoveTo moves the pointer; X11 turns a move with a button down into a drag itself.
 func (x11Backend) MoveTo(x, y int, _ string) error { return x11.Move(x, y) }
 
-func (x11Backend) Button(button string, down bool) error {
+func (x11Backend) Button(button string, down bool, _ int) error {
 	if down {
 		return x11.MouseDown(robotgoButton(button))
 	}

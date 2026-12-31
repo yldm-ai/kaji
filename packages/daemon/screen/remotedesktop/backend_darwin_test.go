@@ -3,6 +3,7 @@
 package remotedesktop
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -60,6 +61,24 @@ func TestAClickOnMacOSCarriesItsCount(t *testing.T) {
 	count = 0
 	if err := (&macBackend{}).Click(protocol.RemoteButtonLeft, 2, 2); err != nil || count != 0 || !slices.Equal(made, []int{2}) {
 		t.Errorf("the second click of a double click: %v, clicks %v after %d others, want only the second", err, made, count)
+	}
+}
+
+func TestTheSecondPressOnMacOSCarriesItsCount(t *testing.T) {
+	real := countedButton
+	t.Cleanup(func() { countedButton = real })
+	var made []string
+	countedButton = func(b string, down bool, n int) error {
+		made = append(made, fmt.Sprintf("%s %v %d", b, down, n))
+		return nil
+	}
+	for _, down := range []bool{true, false} {
+		if err := (&macBackend{}).Button(protocol.RemoteButtonLeft, down, 2); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []string{"left true 2", "left false 2"}; !slices.Equal(made, want) {
+		t.Fatalf("events %q, want %q", made, want)
 	}
 }
 

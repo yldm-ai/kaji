@@ -48,7 +48,7 @@ func (f *fakeScreen) rec(s string) error {
 func (f *fakeScreen) MoveTo(x, y int, held string) error {
 	return f.rec("move " + itoa(x) + "," + itoa(y) + " " + held)
 }
-func (f *fakeScreen) Button(b string, down bool) error {
+func (f *fakeScreen) Button(b string, down bool, _ int) error {
 	if down {
 		return f.rec("down " + b)
 	}

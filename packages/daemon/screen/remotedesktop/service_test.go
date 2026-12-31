@@ -60,7 +60,10 @@ func (f *fakeBackend) record(s string) error {
 func (f *fakeBackend) MoveTo(x, y int, held string) error {
 	return f.record("move " + itoa(x) + "," + itoa(y) + " " + held)
 }
-func (f *fakeBackend) Button(b string, down bool) error {
+func (f *fakeBackend) Button(b string, down bool, n int) error {
+	if n > 1 {
+		b += " " + itoa(n)
+	}
 	if down {
 		return f.record("down " + b)
 	}

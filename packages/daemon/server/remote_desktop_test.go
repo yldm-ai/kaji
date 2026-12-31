@@ -46,7 +46,7 @@ func (f *fakeScreen) MoveTo(x, y int, _ string) error {
 	f.moves = append(f.moves, [2]int{x, y})
 	return nil
 }
-func (*fakeScreen) Button(string, bool) error              { return nil }
+func (*fakeScreen) Button(string, bool, int) error         { return nil }
 func (*fakeScreen) Click(string, int, int) error           { return nil }
 func (*fakeScreen) Scroll(int, int) error                  { return nil }
 func (*fakeScreen) Key(string, []string, bool, bool) error { return nil }

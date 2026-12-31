@@ -478,11 +478,11 @@ func pointOn(d protocol.RemoteDisplay, in protocol.RemoteDesktopInput) (int, int
 	return d.X + int(clamp01(in.X)*float64(d.Width-1)+0.5), d.Y + int(clamp01(in.Y)*float64(d.Height-1)+0.5)
 }
 
-// apply posts one input on display d. firstClick is the first of in's clicks to make, more than 1 when those before it were made already.
+// apply posts one input on display d. firstClick is the first of in's clicks to make, more than 1 when those before it were made already, and for a press or a release the click it belongs to.
 func (s *Service) apply(d protocol.RemoteDisplay, in protocol.RemoteDesktopInput, firstClick int) error {
 	if d.IsDevice() {
 		if screen := s.device(d); screen != nil {
-			if firstClick > 1 {
+			if in.Kind == protocol.RemoteInputClick && firstClick > 1 {
 				in.Clicks -= firstClick - 1
 			}
 			return screen.Input(in)
@@ -504,13 +504,13 @@ func (s *Service) apply(d protocol.RemoteDisplay, in protocol.RemoteDesktopInput
 			return err
 		}
 		s.held = buttonOf(in.Button)
-		return b.Button(s.held, true)
+		return b.Button(s.held, true, firstClick)
 	case protocol.RemoteInputUp:
 		if err := b.MoveTo(x, y, s.held); err != nil {
 			return err
 		}
 		s.held = ""
-		return b.Button(buttonOf(in.Button), false)
+		return b.Button(buttonOf(in.Button), false, firstClick)
 	case protocol.RemoteInputClick:
 		if err := b.MoveTo(x, y, ""); err != nil {
 			return err
