@@ -163,6 +163,43 @@ func TestWorkspaceWatcherObservesNestedEdits(t *testing.T) {
 	w.mu.Unlock()
 }
 
+// A folder that Git ignored gets no watch. Once .gitignore no longer has it, what happens inside must be seen like anything else.
+func TestWorkspaceWatcherFollowsFoldersNoLongerIgnored(t *testing.T) {
+	repo := initRepo(t)
+	inside := filepath.Join(repo, "ignored", "notes")
+	if err := os.MkdirAll(inside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var rec statusRecorder
+	w, err := newWorkspaceWatcher(git.NewService(), rec.record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	w.Watch(repo)
+	waitForCanary(t, w, repo)
+	watched := func(dir string) bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		_, ok := w.roots[repo].dirs[dir]
+		return ok
+	}
+	if watched(inside) {
+		t.Fatal("an ignored folder is watched")
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("*.log\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 8*time.Second, "the folder to be watched", func() bool { return watched(inside) })
+	if watched(filepath.Join(repo, "node_modules")) {
+		t.Error("a folder of dependencies is watched")
+	}
+	if err := os.WriteFile(filepath.Join(inside, "new.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec.waitFor(t, repo, func(st protocol.CheckoutStatus) bool { return st.Untracked > 0 })
+}
+
 // onlyFsnotify keeps a watcher from changing to FSEvents.
 var onlyFsnotify betterWatcher
 
