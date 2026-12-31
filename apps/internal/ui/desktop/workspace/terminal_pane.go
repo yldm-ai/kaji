@@ -125,6 +125,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, dock bool) core.Node {
 		}
 	}
 	instrumentOpen, toggleInstrument := instrumentState(cx)
+	tabRoom := core.NewSignal(cx, core.Points(0))
 	return core.View{
 		TestID: "pane-terminal",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
@@ -146,6 +147,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, dock bool) core.Node {
 				Children: []core.Node{
 					core.Scroll{
 						Horizontal: true,
+						OnLayout:   func(b core.Bounds) { tabRoom.Set(b.Size.Width) },
 						Style:      core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 						Children: []core.Node{
 							core.View{
@@ -158,7 +160,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, dock bool) core.Node {
 													d.CloseTab(core.Untracked(cx, item).ID)
 												}
 											}
-											return core.View{OnAuxClick: middleCloses(closeTab), Children: []core.Node{motion.Button{
+											return core.View{Ref: shownTab(cx, tabRoom.Get, func() bool { return item().Active }), OnAuxClick: middleCloses(closeTab), Children: []core.Node{motion.Button{
 												TestID:    "terminal-tab-" + terminalTabKey(core.Untracked(cx, item)),
 												LabelFunc: func() string { return item().Title },
 												OnPress: func(e core.PressEvent) {

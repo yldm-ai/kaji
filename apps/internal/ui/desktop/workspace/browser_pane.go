@@ -29,6 +29,7 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 	jsInput := core.NewSignal(cx, "")
 
 	tab := core.NewMemo(cx, activeID)
+	tabRoom := core.NewSignal(cx, core.Points(0))
 	landing := func() bool {
 		return empty() && !app.BrowserDesignMode.Get() && !devToolsOpen.Get() && len(br.WorkspaceTabs(wsID())) == 1
 	}
@@ -73,6 +74,7 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 						Children: []core.Node{
 							core.Scroll{
 								Horizontal: true,
+								OnLayout:   func(b core.Bounds) { tabRoom.Set(b.Size.Width) },
 								Style:      core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 								Children: []core.Node{
 									core.View{
@@ -89,6 +91,7 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 													last := func() bool { return len(br.WorkspaceTabs(wsID())) <= 1 }
 													closeTab := func() { br.CloseTab(item().ID) }
 													chip := core.View{
+														Ref: shownTab(cx, tabRoom.Get, isActive),
 														OnAuxClick: middleCloses(func() {
 															if !core.Untracked(cx, last) {
 																closeTab()

@@ -173,9 +173,8 @@ func middleCloses(closeTab func()) func(core.AuxClickEvent) {
 	}
 }
 
-// tabFrame keeps the shown tab in sight, also when the strip gets another width: room is that width. closeTab is middleCloses'.
-func tabFrame(cx *core.Scope, app *state.AppState, room func() core.Points, active func() bool, closeTab func(), children ...core.Node) core.Node {
-	colors := ui.ColorsOf(cx)
+// shownTab is for the view of a tab in a strip that scrolls. It keeps the active tab in sight, also when the strip gets another width: room is that width.
+func shownTab(cx *core.Scope, room func() core.Points, active func() bool) *core.Ref {
 	ref := &core.Ref{}
 	selected := core.NewMemo(cx, active)
 	cx.Effect(func() {
@@ -188,6 +187,14 @@ func tabFrame(cx *core.Scope, app *state.AppState, room func() core.Points, acti
 			})
 		}
 	})
+	return ref
+}
+
+// tabFrame is a tab of documentTabs' strips, kept in sight by shownTab. closeTab is middleCloses'.
+func tabFrame(cx *core.Scope, app *state.AppState, room func() core.Points, active func() bool, closeTab func(), children ...core.Node) core.Node {
+	colors := ui.ColorsOf(cx)
+	selected := core.NewMemo(cx, active)
+	ref := shownTab(cx, room, selected.Get)
 	if app.Workbench() {
 		return core.View{Ref: ref, OnAuxClick: middleCloses(closeTab), Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(30), Padding: core.Edges{Right: 3}, CornerRadius: 8, FlexShrink: core.NoShrink, Transition: motion.Feedback},
 			StyleFunc: func() core.Style {

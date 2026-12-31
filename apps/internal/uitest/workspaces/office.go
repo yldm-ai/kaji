@@ -36,6 +36,7 @@ func officeWorkspace(t *testing.T, d *server.Daemon) (id, root string) {
 		}
 		writeTreeFile(t, root, name, string(data))
 	}
+	writeTreeFile(t, root, "empty.docx", "")
 	writeTreeFile(t, root, "broken.docx", "PK\x03\x04\x00 not a document")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -219,6 +220,14 @@ func OfficeDocuments(t *testing.T) {
 	app.WaitFor("text:This document is damaged.", 10*time.Second)
 	app.Press("id:editor-view-source")
 	app.WaitFor("id:office-error", 10*time.Second)
+
+	// 6. An empty one does too, and is no text to write in.
+	app.Press("id:explorer-file-empty.docx")
+	app.WaitFor("id:editor-tab-empty.docx", 10*time.Second)
+	app.WaitFor("text:This document is damaged.", 10*time.Second)
+	if app.Exists("id:code-editor") {
+		t.Fatal("an empty Word document opens as a text")
+	}
 }
 
 // OfficeDocumentAfterRestart covers a document the app opens again with the workspace: it is read as a document, so Save leaves its file alone until there is an edit, and writes the edit then.

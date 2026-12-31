@@ -145,6 +145,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 						When: func() bool { return details() && len(workspaceTabs.Get()) > 1 },
 						Then: func(cx *core.Scope) core.Node {
 							tabs := &core.Ref{}
+							tabRoom := core.NewSignal(cx, core.Points(0))
 							motion.Reflow(cx, tabs, func() { workspaceTabs.Get() })
 							wsTitles := core.NewMemoFunc(cx, func() map[string]string {
 								ws := app.Workspaces.Get()
@@ -157,6 +158,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 							isActiveTab := core.NewSelector(cx, app.SelectedWorkspaceID.Get)
 							return core.Scroll{
 								Horizontal: true,
+								OnLayout:   func(b core.Bounds) { tabRoom.Set(b.Size.Width) },
 								Style: core.Style{
 									Borders:    core.Edges{Bottom: 1},
 									FlexShrink: core.NoShrink,
@@ -183,6 +185,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 													rename := func() { app.RenameWorkspaceID.Set(wsID) }
 													chip := core.View{
 														TestID:     "ws-tab-" + wsID,
+														Ref:        shownTab(cx, tabRoom.Get, active),
 														OnAuxClick: middleCloses(closeTab),
 														Style: core.Style{
 															Direction:    core.Row,
