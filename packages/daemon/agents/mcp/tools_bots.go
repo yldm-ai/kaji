@@ -175,7 +175,7 @@ func (s *Server) registerBotTools(c *catalog) {
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "bot_list",
-		Description: "List all Orca bots on this daemon with their handle, purpose, status, primary flag, and Needs You counts",
+		Description: "List all bots on this daemon with their handle, purpose, status, primary flag, and Needs You counts",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in botListInput) (*sdkmcp.CallToolResult, any, error) {
 		list, err := bs.ListBots()
 		if err != nil {

@@ -94,3 +94,21 @@ func TestCLISessionNamesAgainstADaemon(t *testing.T) {
 		t.Fatalf("awake session = %s", out)
 	}
 }
+
+// TestHelpNamesKajiItself keeps the names of the programs that Kaji took ideas from out of the help.
+func TestHelpNamesKajiItself(t *testing.T) {
+	var walk func(*cobra.Command)
+	walk = func(cmd *cobra.Command) {
+		cmd.InitDefaultHelpFlag()
+		help := cmd.Short + cmd.Long + cmd.Example + cmd.UsageString()
+		for _, name := range []string{"Orca", "Paseo", "Cindy", "Alma"} {
+			if strings.Contains(help, name) {
+				t.Errorf("the help of %s names %s", cmd.CommandPath(), name)
+			}
+		}
+		for _, sub := range cmd.Commands() {
+			walk(sub)
+		}
+	}
+	walk(newRootCmd())
+}

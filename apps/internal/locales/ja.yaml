@@ -6924,7 +6924,7 @@ shellPanes:
 shellParentFolder:
   message: "親フォルダ"
 shellPhoneHint:
-  message: "スマートフォンの Kaji または Paseo でペアリングコードを読み取ると、席を離れてもセッションを確認できます。"
+  message: "スマートフォンの Kaji でペアリングコードを読み取ると、席を離れてもセッションを確認できます。"
 shellPinned:
   message: "ピン留め"
 shellPinWorkspace:
