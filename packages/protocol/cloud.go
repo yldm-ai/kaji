@@ -222,6 +222,10 @@ type CloudNode struct {
 	ReadyAt   *time.Time `json:"readyAt,omitempty"`
 	// IdleSince is when the node was last seen working; nil while it works.
 	IdleSince *time.Time `json:"idleSince,omitempty"`
+	// OverdueSince is when the node should have been destroyed for being idle, while it is still kept; Detail says why.
+	OverdueSince *time.Time `json:"overdueSince,omitempty"`
+	// CostUSD is what the node has cost so far; only in the answer to MsgCloudStatusReq, nil when no price in US dollars is known.
+	CostUSD *float64 `json:"costUsd,omitempty"`
 	CloudSessionCost
 }
 
@@ -265,13 +269,18 @@ type CloudImage struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+// InspectionLabel with the value "true" marks a session that only looks at its host, such as to check a cloud node or to accept work on it. Its turns do not start the idle time of a cloud node over.
+const InspectionLabel = "kaji.inspection"
+
 // CloudActivity is a node's answer to MsgCloudActivityReq.
 type CloudActivity struct {
 	// Working lists what runs or is scheduled to run; empty means nothing does.
 	Working []string `json:"working,omitempty"`
-	// Unsaved lists work that would be lost with the machine: changed files, commits on no remote and stashes.
+	// OnlyInspecting says that all of Working is turns of sessions with InspectionLabel. They keep the node while they run, but its idle time goes on. A daemon that predates it leaves it out.
+	OnlyInspecting bool `json:"onlyInspecting,omitempty"`
+	// Unsaved lists work that would be lost with the machine: changed files, commits whose changes are on no remote and stashes.
 	Unsaved []string `json:"unsaved,omitempty"`
-	// QuietSeconds is how long ago a session last changed, by the node's own clock.
+	// QuietSeconds is how long ago a turn last began or ended, by the node's own clock, without those of sessions with InspectionLabel. Reading, renaming or archiving a session is no work. It is very large when none did since the node's daemon started.
 	QuietSeconds int64 `json:"quietSeconds"`
 	// DiskFull reports less free disk space than placement keeps, so that the node takes no work. A daemon that predates it leaves it out.
 	DiskFull bool `json:"diskFull,omitempty"`

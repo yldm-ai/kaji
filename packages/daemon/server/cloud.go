@@ -13,10 +13,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/cloud"
 	"github.com/yldm-ai/kaji/packages/daemon/release/rollout"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/git"
 	"github.com/yldm-ai/kaji/packages/daemon/repo/gitremote"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
@@ -176,6 +179,10 @@ func (d *Daemon) handleCloudRPC(ctx context.Context, client *wsClient, sm protoc
 	case protocol.MsgCloudStatusReq:
 		serve(protocol.MsgCloudStatusResp, nil, func() (any, error) {
 			st, err := d.cloud.Status()
+			costs := d.cloud.Costs()
+			for i := range st.Nodes {
+				st.Nodes[i].CostUSD = costs[st.Nodes[i].ID]
+			}
 			cfg := d.cfgMgr.Config()
 			_, st.Pool.Settings, _ = cfg.CloudPool.Resolve(cfg.Cloud)
 			return st, err
@@ -221,6 +228,7 @@ func (d *Daemon) handleCloudRPC(ctx context.Context, client *wsClient, sm protoc
 // cloudActivity answers whether this machine could be destroyed without a loss.
 func (d *Daemon) cloudActivity(ctx context.Context) (protocol.CloudActivity, error) {
 	var a protocol.CloudActivity
+	last, inspecting := d.gate.turnActivity()
 	busy := d.daemonBusy()
 	if busy.Busy {
 		a.Working = append(a.Working, busy.Reasons...)
@@ -250,22 +258,53 @@ func (d *Daemon) cloudActivity(ctx context.Context) (protocol.CloudActivity, err
 		}
 	}
 	add(active, "active schedule", "active schedules")
-	// Not since the daemon started: each update of Kaji restarts it, and a node that is updated more often than its idle time would never go.
-	var last time.Time
-	for _, s := range d.sessions.List("", true) {
-		if s.UpdatedAt.After(last) {
-			last = s.UpdatedAt
+	turns := busy.RunningTurns + busy.DetachedTurns
+	reasons := 0
+	for _, n := range []int{busy.RunningTurns, busy.DetachedTurns} {
+		if n > 0 {
+			reasons++
 		}
 	}
+	a.OnlyInspecting = turns > 0 && turns == inspecting && len(a.Working) == reasons
+	// Not since the daemon started: each update of Kaji restarts it, and a node that is updated more often than its idle time would never go. Nor by UpdatedAt of the sessions, which changes when somebody only reads one.
 	a.QuietSeconds = max(int64(time.Since(last).Seconds()), 0)
 	if len(a.Working) > 0 {
 		return a, nil
 	}
 	places, err := d.unsavedPlaces(ctx)
+	if d.freshenRemotes(ctx, places) {
+		places, err = d.unsavedPlaces(ctx)
+	}
 	for _, p := range places {
 		a.Unsaved = append(a.Unsaved, p.what)
 	}
 	return a, err
+}
+
+// freshenRemotes fetches the default branch of the repositories with commits that no remote has, as these may have been merged since the last fetch. It reports whether it fetched any.
+func (d *Daemon) freshenRemotes(ctx context.Context, places []unsavedPlace) bool {
+	var wg sync.WaitGroup
+	var fetched atomic.Bool
+	seen := map[string]bool{}
+	for _, p := range places {
+		if len(p.trees) == 0 || seen[p.trees[0]] || !strings.HasPrefix(p.what, git.UnpushedCommits) {
+			continue
+		}
+		repo := p.trees[0]
+		seen[repo] = true
+		// At once, since the owner of the node waits only so long, and a remote that does not answer takes 10 seconds.
+		wg.Go(func() {
+			ok, err := d.git.FreshenDefaultBranch(ctx, repo)
+			if ok {
+				fetched.Store(true)
+			}
+			if err != nil {
+				d.logger().Info("fetch the default branch to look for unpushed commits in it", "repository", repo, "error", err)
+			}
+		})
+	}
+	wg.Wait()
+	return fetched.Load()
 }
 
 // toolDirs are where agents and tools keep their own settings and caches, which a new machine makes again.

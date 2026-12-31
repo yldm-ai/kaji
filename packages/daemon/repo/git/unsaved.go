@@ -9,7 +9,10 @@ import (
 	"strings"
 )
 
-// UnsavedWork lists what a checkout holds that would be lost with its machine: uncommitted changes, commits on no remote and stashes, and all of these in its submodules. A worktree answers for itself; the main checkout answers for all branches and for the stashes, which worktrees share.
+// UnpushedCommits is what UnsavedWork calls commits whose changes no remote has.
+const UnpushedCommits = "commits on no remote"
+
+// UnsavedWork lists what a checkout holds that would be lost with its machine: uncommitted changes, commits whose changes are on no remote and stashes, and all of these in its submodules. A worktree answers for itself; the main checkout answers for all branches and for the stashes, which worktrees share.
 func (s *Service) UnsavedWork(ctx context.Context, dir, mainCheckout string) ([]string, error) {
 	var out []string
 	dirty, err := s.LosesChanges(ctx, dir, mainCheckout)
@@ -19,22 +22,22 @@ func (s *Service) UnsavedWork(ctx context.Context, dir, mainCheckout string) ([]
 	if dirty {
 		out = append(out, "uncommitted changes")
 	}
-	revs := []string{"rev-list", "--count"}
+	var tips []string
 	// A repository without a commit has no HEAD to count from.
 	if _, err := runGit(ctx, dir, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
-		revs = append(revs, "HEAD")
+		tips = append(tips, "HEAD")
 	} else if dir != mainCheckout {
 		return out, nil
 	}
 	if dir == mainCheckout {
-		revs = append(revs, "--branches")
+		tips = append(tips, "--branches")
 	}
-	count, err := runGit(ctx, dir, append(revs, "--not", "--remotes")...)
+	commits, err := runGit(ctx, dir, append(append([]string{"rev-list"}, tips...), "--not", "--remotes")...)
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(count) != "0" {
-		out = append(out, "commits on no remote")
+	if local := strings.Fields(commits); len(local) > 0 && !s.patchesOnRemote(ctx, dir, mainCheckout, local, tips) {
+		out = append(out, UnpushedCommits)
 	}
 	if dir == mainCheckout {
 		if _, err := runGit(ctx, dir, "rev-parse", "--verify", "--quiet", "refs/stash"); err == nil {

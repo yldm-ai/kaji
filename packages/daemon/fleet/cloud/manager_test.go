@@ -70,6 +70,7 @@ type world struct {
 	nodeConfig          map[string]protocol.DaemonConfig
 	configSets          int
 	activity            protocol.CloudActivity
+	holdErr             error  // refuses to hold new work
 	quiet               int64  // seconds since a session last changed
 	onHold              func() // runs when a node is asked to take no new work
 	held                bool
@@ -322,6 +323,9 @@ func (w *world) Call(_ context.Context, id, msgType string, req, out any) error 
 		a.QuietSeconds = w.quiet
 		*out.(*protocol.CloudActivity) = a
 	case protocol.MsgDaemonPrepareRestartReq:
+		if w.holdErr != nil {
+			return w.holdErr
+		}
 		if w.held = true; w.onHold != nil {
 			w.onHold()
 		}
@@ -674,6 +678,54 @@ func TestShortWorkBetweenChecksCounts(t *testing.T) {
 		pass(20 * time.Minute)
 		onlyNode(t, m, protocol.CloudNodeReady)
 		pass(15 * time.Minute)
+		if nodes := nodesOf(t, m); len(nodes) != 0 {
+			t.Fatalf("nodes = %+v", nodes)
+		}
+	})
+}
+
+// TestInspectionDoesNotKeepAnIdleNode: a session that only looks at the node holds it while it runs, and the node goes right after.
+func TestInspectionDoesNotKeepAnIdleNode(t *testing.T) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		order(t, m, protocol.CloudNodeSpec{}, "")
+		w.set(func() { w.activity = protocol.CloudActivity{Working: []string{"1 running session turn"}} })
+		pass(time.Hour)
+		// The work ends while the inspection already runs.
+		w.set(func() { w.activity.OnlyInspecting = true })
+		pass(41 * time.Minute)
+		n := onlyNode(t, m, protocol.CloudNodeReady)
+		if n.IdleSince == nil || time.Since(*n.IdleSince) < 39*time.Minute || n.OverdueSince == nil || !strings.Contains(n.Detail, "Only looked at") || w.destroys != 0 {
+			t.Fatalf("node = %+v", n)
+		}
+		w.set(func() { w.activity = protocol.CloudActivity{} })
+		pass(3 * time.Minute)
+		if nodes := nodesOf(t, m); len(nodes) != 0 {
+			t.Fatalf("nodes = %+v", nodes)
+		}
+	})
+}
+
+// TestIdleNodeThatCannotBeDestroyedIsReported: what keeps it is in the list with the cost, and is an event once.
+func TestIdleNodeThatCannotBeDestroyedIsReported(t *testing.T) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		order(t, m, protocol.CloudNodeSpec{}, "")
+		w.set(func() { w.holdErr = errors.New("no answer") })
+		pass(2 * time.Hour)
+		n := onlyNode(t, m, protocol.CloudNodeReady)
+		if n.OverdueSince == nil || time.Since(*n.OverdueSince) < 80*time.Minute || m.costOf(n.ID) == nil || *m.costOf(n.ID) <= 0 || !strings.Contains(n.Detail, "could not be destroyed: ") || !strings.Contains(n.Detail, "no answer") {
+			t.Fatalf("node = %+v", n)
+		}
+		told := 0
+		for _, e := range w.events {
+			if e == protocol.HookCloudStepFailed {
+				told++
+			}
+		}
+		if told != 1 || w.last.CostUSD == nil || w.last.Step != "destroy the idle node" {
+			t.Fatalf("told %d times, last = %+v", told, w.last)
+		}
+		w.set(func() { w.holdErr = nil })
+		pass(3 * time.Minute)
 		if nodes := nodesOf(t, m); len(nodes) != 0 {
 			t.Fatalf("nodes = %+v", nodes)
 		}

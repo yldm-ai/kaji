@@ -36,10 +36,10 @@ Which of these made gcp-e15 small is not known: its record and the configuration
 
 ## Consequences
 
-- A session with unsaved work on a full node ends after 30 idle minutes instead of two hours, and its history with it.
+- A session with unsaved work on a full node ends after the idle time of the pool, and its history with it. Since 2026-12-31 every node [goes after 30 idle minutes](2026-12-29-unsaved-work-does-not-keep-a-cloud-node.md), so this differs only for a pool with a shorter time.
 - A copy needs room on the node for the archive. When a disk is too full even for that, the node stays and `kaji cloud list` says why.
-- A node with an older daemon does not say that its disk is full and keeps the two hours.
-- A node of the user's own keeps the two hours too, as nothing makes a new one for it.
+- A node with an older daemon does not say that its disk is full and keeps the 30 minutes.
+- A node of the user's own keeps the 30 minutes too, as nothing makes a new one for it.
 
 ## Verification
 

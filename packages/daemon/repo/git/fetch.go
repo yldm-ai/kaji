@@ -77,6 +77,26 @@ func (s *Service) FetchUpstream(ctx context.Context, cwd string) (protocol.Check
 	return resp, nil
 }
 
+// FreshenDefaultBranch brings origin's copy of the default branch up to date as FetchBranch does, unless that was tried less than upstreamFetchInterval ago, also when it failed. It reports whether it fetched.
+func (s *Service) FreshenDefaultBranch(ctx context.Context, cwd string) (bool, error) {
+	branch := s.DefaultBranch(ctx, cwd)
+	key := s.repoKey(ctx, cwd) + "\x00default"
+	s.fetchedMu.Lock()
+	fresh := time.Since(s.fetchedAt[key]) < upstreamFetchInterval
+	if !fresh {
+		if s.fetchedAt == nil {
+			s.fetchedAt = make(map[string]time.Time)
+		}
+		s.fetchedAt[key] = time.Now()
+	}
+	s.fetchedMu.Unlock()
+	if fresh || branch == "" || s.RemoteURL(ctx, cwd) == "" {
+		return false, nil
+	}
+	err := s.FetchBranch(ctx, cwd, branch)
+	return err == nil, err
+}
+
 // repoKey names the repository of a checkout, the same for all its worktrees.
 func (s *Service) repoKey(ctx context.Context, cwd string) string {
 	if root, ok := s.MainRepoRoot(ctx, cwd); ok {
