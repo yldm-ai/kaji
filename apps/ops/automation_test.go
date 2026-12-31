@@ -78,6 +78,8 @@ func runApproval(t *testing.T, a *focused.Team, prompt, expected string) {
 	a.Press("id:focus-settings")
 	a.WaitForGone("id:automation-build", wait)
 	a.Press("id:btn-settings-back")
+	a.WaitFor("id:screen-schedules", wait)
+	a.Press("id:automation-build")
 	a.WaitFor("id:automation-name", wait)
 	if a.Find("id:automation-name").Text != "" || a.Exists("id:step-2-text") {
 		t.Fatal("saved workflow was restored as an unsent draft")

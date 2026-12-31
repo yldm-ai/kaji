@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fakehost"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -18,7 +20,7 @@ func TestMain(m *testing.M) { nsgotest.Main(m) }
 func TestInboxNamesComputersThatDidNotAnswer(t *testing.T) {
 	r := fakehost.Start(t, func(h *fakehost.Host) {
 		h.Answer(protocol.MsgControlSessionsReq, func(json.RawMessage) (any, string) { return nil, "database is locked" })
-	}, Page)
+	}, func(cx *core.Scope, app *state.AppState) core.Node { return New(cx).Page(cx, app) })
 	r.Press("id:inbox-refresh")
 	r.WaitFor("id:inbox-missing", 10*time.Second)
 }

@@ -34,7 +34,7 @@ func startAway(t *testing.T, view string) *awayApp {
 	client.Layout = func(cx *core.Scope, app *state.AppState) desktop.Surface {
 		board := flow.NewBoard(cx)
 		a.surface = desktop.Views(cx, app, "Team", 0, []*desktop.Tool{
-			{ID: "inbox", Icon: lucide.Inbox, Title: locales.StudioDeskInbox, Home: state.NavHome, Page: inbox.Page},
+			{ID: "inbox", Icon: lucide.Inbox, Title: locales.StudioDeskInbox, Home: state.NavHome, Page: inbox.New(cx).Page},
 			{ID: "chat", Icon: lucide.UsersRound, Title: locales.StudioTeam, Home: state.NavBotHub, Page: chat.Page},
 			{ID: "coordinator", Icon: lucide.MessagesSquare, Title: locales.PluginsChatTitle, Home: state.NavWorkspace, Page: coordinator.Page, Keeps: coordinator.Keeps},
 			{ID: "flow", Icon: lucide.Kanban, Title: locales.FlowBoard, Home: state.NavFleet, Page: board.Page, Keeps: board.Keeps},

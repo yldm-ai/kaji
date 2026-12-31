@@ -28,7 +28,7 @@ func TestFailedSaveIsShownAfterAReconnect(t *testing.T) {
 			<-held
 			return nil, "disk full"
 		})
-	}, func(cx *core.Scope, a *state.AppState) core.Node { return Page(cx, a) })
+	}, func(cx *core.Scope, a *state.AppState) core.Node { return New(cx).Page(cx, a) })
 	r.WaitFor("id:automation-name", wait)
 	r.Type("id:automation-name", "Delivery check")
 	r.Press("id:automation-gate")

@@ -61,20 +61,32 @@ func (d workflowDraft) submission() workflowDraft {
 	return d
 }
 
-func Page(cx *core.Scope, a *state.AppState) core.Node {
+type Automation struct {
+	host string
+	edit *core.Signal[bool]
+}
+
+func New(cx *core.Scope) *Automation {
+	return &Automation{edit: core.NewSignal(cx, true)}
+}
+
+func (v *Automation) Page(cx *core.Scope, a *state.AppState) core.Node {
 	host := core.NewMemo(cx, func() string { return a.ServerInfo.Get().ServerID })
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		id := host.Get()
 		if id == "" {
 			return core.Group{}
 		}
-		return editor(cx, a, id)
+		if v.host != id {
+			v.host = id
+			v.edit.Set(true)
+		}
+		return editor(cx, a, id, v.edit)
 	})
 }
 
-func editor(cx *core.Scope, a *state.AppState, host string) core.Node {
+func editor(cx *core.Scope, a *state.AppState, host string, edit *core.Signal[bool]) core.Node {
 	c := ui.ColorsOf(cx)
-	edit := core.NewSignal(cx, true)
 	saving := core.NewSignal(cx, false)
 	storage := core.NewPersisted(cx, "kaji.automation.draft."+host, workflowDraft{}, core.PersistOptions{})
 	initial := storage.GetUntracked()

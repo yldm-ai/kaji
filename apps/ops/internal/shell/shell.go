@@ -21,8 +21,8 @@ var Client = desktop.Client{
 		query := focus.WorkspaceQuery(cx, app)
 		return desktop.Views(cx, app, "Ops", 0, []*desktop.Tool{
 			{ID: "ops", Icon: lucide.Activity, Title: locales.FocusComputers, Home: state.NavFleet, Page: func(cx *core.Scope, a *state.AppState) core.Node { return ops.Page(cx, a, query) }},
-			{ID: "automation", Icon: lucide.Workflow, Title: locales.NavAutomations, Home: state.NavAutomations, Page: automation.Page},
-			{ID: "pilot", Icon: lucide.Zap, Title: locales.QuickTask, Home: state.NavHome, Page: pilot.Page, BackgroundTasks: true},
+			{ID: "automation", Icon: lucide.Workflow, Title: locales.NavAutomations, Home: state.NavAutomations, Page: automation.New(cx).Page},
+			{ID: "pilot", Icon: lucide.Zap, Title: locales.QuickTask, Home: state.NavHome, Page: pilot.New(cx).Page, BackgroundTasks: true},
 		})
 	},
 }

@@ -2,8 +2,10 @@ package focus
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
+	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"strings"
@@ -47,4 +49,18 @@ func Entry(cx *core.Scope, id string, icon func() *core.SVG, title, note func() 
 			return core.Text{ContentFunc: note, MaxLines: 1, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(c.Muted)}
 		}},
 	}}}}
+}
+
+func ResetSessions(cx *core.Scope, id string, query *core.Signal[string], category *core.Signal[state.SessionCategory]) core.Node {
+	return core.Show{When: func() bool { return query.Get() != "" || category.Get() != state.SessionsAll }, Then: func(cx *core.Scope) core.Node {
+		return motion.IconButton{TestID: id, Icon: lucide.ListRestart, LabelFunc: func() string { return locales.FocusReset(cx) }, OnPress: func() {
+			cx.Batch(func() { query.Set(""); category.Set(state.SessionsAll) })
+		}}
+	}}
+}
+
+func MissingSessions(cx *core.Scope, id string, l *state.SessionList) core.Node {
+	return core.Show{When: func() bool { return len(l.Missing()) > 0 }, Then: func(cx *core.Scope) core.Node {
+		return core.Text{TestID: id, ContentFunc: func() string { return locales.PhSessionsMissing(cx, strings.Join(l.Missing(), ", ")) }, Style: core.Style{FontSize: 13, Padding: core.Symmetric(4, 16)}, StyleFunc: func() core.Style { return core.Style{Color: theme.DotWarning(cx.Dark())} }}
+	}}
 }

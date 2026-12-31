@@ -32,7 +32,7 @@ func openStudioApp(cx *core.Scope, app *state.AppState) {
 func standalone(cx *core.Scope, app *state.AppState) Surface {
 	openStudioApp(cx, app)
 	visible := func() bool { return true }
-	tools := newToolWindow(cx)
+	tools := newToolWindow(cx, app)
 	return Surface{
 		Content: core.Dynamic(func(cx *core.Scope) core.Node {
 			current := tools.active.Get()

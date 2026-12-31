@@ -44,6 +44,10 @@ func TestFocusedArena(t *testing.T) {
 	}
 	a.Settle()
 	a.Screenshot("lanes")
+	a.Press("id:arena-review-" + winner.ID)
+	a.WaitFor("id:diff-file-"+file+" >> id:diff-viewer", wait)
+	a.Press("id:focus-back")
+	a.WaitFor("id:arena-lane-"+winner.ID, wait)
 	fixture.RunGitT(t, winner.Cwd, "add", file)
 	fixture.RunGitT(t, winner.Cwd, "commit", "-m", "Add build check")
 	a.Press("id:arena-adopt-" + winner.ID)

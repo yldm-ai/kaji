@@ -6,6 +6,8 @@ Status: implemented
 
 Kaji Studio and the phone's app are projects of their own ([the phone is a project of its own](2026-12-26-the-phone-is-a-project-of-its-own.md)), but they lay inside `apps/kaji`, the desktop app, because Go lets nobody outside that directory import its `internal`. Everything the clients share was the desktop app's private code, and what belongs to one client only, such as the 3D world, stood among it. Dozens of clients for different uses are to come. Each would have had to go into the desktop app's directory too, and only a test with a list of names kept them out of each other's packages.
 
+Opening a session or another view unmounts the list the user came from. Repeating the search after every visit makes it hard to work through a queue. In Quick Task, the seventh session could disappear from reach as newer work arrived.
+
 ## Decision
 
 - **Five clients ship.** Developers use Desktop to work on code, compare agents and review changes. Teams coordinate work in Muse. Operators manage computers and deployments in Ops. Studio embeds the console in its 3D office. Companion runs on the phone.
@@ -20,6 +22,7 @@ Kaji Studio and the phone's app are projects of their own ([the phone is a proje
 - **Flow follows a project from the board into a task.** The daemon owns the four card statuses, the worktrees and the sessions. Flow shows a request for input or a failure in a fifth column, so another client still sees the original status. Accepting work completes a card. Only the separate Git controls can merge a branch. Unsent feedback stays with the computer, board and card until the reviewer sends it or closes the window.
 - **Muse keeps unfinished publication fields in the window.** Escape, a click outside the form and a visit to another page keep the original record and the exact text, including a partial date, for that host, board and card. The publishing list marks that card as a draft. Exports and counts continue to use saved data. A confirmed save or an explicit discard clears the draft. A save combines independent field edits against the current record and leaves the final comparison to the daemon. Two edits to the same field, a changed link with competing measurements, or concurrent removal require review. Reload takes the latest record and drops the local draft.
 - **Muse keeps publication records on existing cards.** A single card can have a channel, asset links, a planned instant, an actual link, counts and review notes. A deadline cannot authorize a post. A live link is the operator's record that it went out. `BoardPublicationEdit` compares the previous record under the dispatcher lock. This protects a concurrent edit and allows independent changes to task status and instructions. The existing board change event distributes the update. Clients only offer the editor on hosts advertising `BoardPublication`. The visible rows, totals and CSV file use the same search and publication status. The file keeps unreported numbers blank and protects text that a spreadsheet could read as a formula.
+- **The window remembers how to find work.** Muse keeps the inbox category and search. Its counts use all requests and failures matching that search. Ops uses the same shortcut recorder as Settings so that an unassigned key stays distinct from a shortcut taken by another app. It searches reachable, unarchived sessions across computers before it limits the rows, and remembers the automation mode for the current server. Desktop keeps the review scope and workspace picker across visits. A lane opens its working changes with a way back to the comparison. Adoption still requires separate confirmation.
 - **A workspace search belongs to its window and host.** Visiting a deployment or opening a diff can unmount the picker. Its search survives that trip and clears when the host changes. In Ops, a task awaiting input counts only as waiting, even if it still has an active turn. The longest known waits come first.
 - **A proposed task carries only a title and a prompt.** The metadata model splits a goal without tools. The user picks the tasks to create. Existing board settings decide whether those cards start automatically. A daemon without `BoardPlanning` still accepts hand-written tasks.
 - **Phones have the same split as computers.** `apps/internal/ui/phone` holds the controls, the navigation, the pages and the shell, and a client is a value of `shell.Client` in it: its tabs in their order, its theme, and pages of its own by their route. The first tab is where the app starts and where back leads, and whatever leads to a tab that the client leaves out opens the first one. A page that the navigation does not know lies over any other, so a client adds one without a change to the shared code. `apps/companion` is that value and its `main`.
@@ -33,6 +36,8 @@ Kaji Studio and the phone's app are projects of their own ([the phone is a proje
 - **Desktop, Studio, Muse and Ops update independently.** Studio, Muse and Ops each have a bundle ID, a tag prefix and a signed feed. The manual release job accepts those three choices. Desktop keeps the version it shares with the daemon.
 
 ## Alternatives considered
+
+Keeping each hidden view mounted would preserve its scroll position too. It would also leave its session polling and subscriptions active. Saving searches on disk would restore them after a restart, but a forgotten filter could hide new requests on the next launch.
 
 - **Turn publication dates into scheduled tasks.** A task could run before approval or publish twice on retry. A board record keeps planning independent of execution.
 - **Keep campaign details in the card prompt.** Every task run would send results and asset links to the agent, and ordinary prompt edits could erase the plan.
@@ -48,6 +53,8 @@ Kaji Studio and the phone's app are projects of their own ([the phone is a proje
 
 ## Consequences
 
+Only the small view selections live with the window. Returning rebuilds the list against current data and may reset the scroll position. Closing the window clears these filters. Workflow and dispatch drafts keep their own storage rules.
+
 - A new client needs no change in the backend or the Makefile. The tests of the boundaries let it link the console and neither the office nor the phone's layout, and a client that shows those is listed in `linksLayouts` of `apps/clients_test.go`.
 - A computer that runs `kaji rollout watch` checks a new commit by the rules of its own version. One from before `devrelease.IsClient` cannot check or build a commit with this layout, and has to be updated first.
 - An installed app from before this change looks for the program in `apps/kaji` when it builds itself from a local checkout, and refuses a commit with this layout as "expected a Kaji repository". It has to take one normal update first. The code of now builds both layouts.
@@ -55,6 +62,8 @@ Kaji Studio and the phone's app are projects of their own ([the phone is a proje
 - A branch from before the move gets its changes to moved files by Git's rename detection. New files that it added to a moved directory, and imports of `apps/internal` in them, need the new path.
 
 ## Verification
+
+`TestInboxKeepsSearchAcrossChatAndTeam`, `TestPilotFindsAndReopensRequests`, `TestOpsReturnsToRuns` and `TestReviewKeepsScopeAndWorkspaceSearch` exercise round trips through the client windows. `TestFocusedArena` opens a file from a lane and returns before testing adoption.
 
 `TestMusePublicationDraft` reopens a partial date after visiting another card and page. `TestMuseConcurrentPublication` and `TestPublicationMerge` cover independent edits, collisions and reloading. `TestAutomationKeepsChosenWorkspace` adds another project while the workflow is open and checks the target recorded by the daemon.
 
