@@ -29,3 +29,23 @@ func TestAppWordsItsOwnFailures(t *testing.T) {
 	})
 	app.WaitFor("text:この APK は 10 MB を超えています。コンピューターで「kaji simulator install」を使ってインストールしてください。", 5*time.Second)
 }
+
+// TestAMessageShowsAsWaitingAsSoonAsTheConnectionIsLost sends from a new session and from one that exists right after the connection dropped, while the app still tries to get it back.
+func TestAMessageShowsAsWaitingAsSoonAsTheConnectionIsLost(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	app.Post(func() { s.SelectWorkspace("b") })
+	app.Settle()
+	_ = d.Close(0, "")
+	app.WaitUntil(5*time.Second, func() bool { return !s.Client().Connected() })
+	app.Post(func() { s.SendPrompt("Start here") })
+	app.Settle()
+	if got := s.Outbox.Entries(); len(got) != 1 || got[0].Text != "Start here" || got[0].WorkspaceID != "b" {
+		t.Fatalf("the message of a new session waits as %+v", got)
+	}
+	app.Post(func() { s.SelectSession("session-a") })
+	app.Post(func() { s.SendPrompt("Go on") })
+	app.Settle()
+	if got := s.Outbox.Entries(); len(got) != 2 || got[1].Text != "Go on" || got[1].SessionID != "session-a" {
+		t.Fatalf("the message of a session waits as %+v", got)
+	}
+}

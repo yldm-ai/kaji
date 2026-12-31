@@ -1023,6 +1023,15 @@ func (h *HomeState) Starting() bool {
 	return false
 }
 
+// Unreached reports that the active host cannot be reached and never answered, so that empty lists say nothing about what it has (tracked).
+func (h *HomeState) Unreached() bool {
+	switch h.app.ConnStatus.Get() {
+	case "error", "disconnected":
+		return !h.answered.Get() && len(h.app.Projects.Get()) == 0 && len(h.app.Workspaces.Get()) == 0
+	}
+	return false
+}
+
 // DirectoryReady distinguishes a confirmed empty directory from a host still loading its projects (tracked).
 func (h *HomeState) DirectoryReady() bool { return h.directoryReady.Get() }
 

@@ -343,7 +343,7 @@ func (s *AppState) sendSplitPrompt(text string, how sendMode) {
 	}
 	host, messageID := s.ActiveHostID.GetUntracked(), newClientMessageID()
 	send := func(attachments []protocol.SessionAttachment) {
-		if s.ActiveHostID.GetUntracked() != host {
+		if !s.hostAnswers(host) {
 			s.Outbox.Enqueue(host, OutboxEntry{ID: messageID, SessionID: sessionID, Text: text, Attachments: attachments})
 			return
 		}
