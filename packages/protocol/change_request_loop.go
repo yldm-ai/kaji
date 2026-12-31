@@ -218,12 +218,16 @@ func ExtractChangeRequestRefs(text string) []ChangeRequestRef {
 			break
 		}
 		rest = rest[i:]
-		end := len(rest)
+		end, slashes := len(rest), 0
 		for j := 0; j < len(rest); j++ {
 			c := rest[j]
-			if c < 128 && crURLStopByte[c] {
+			// Chinese and Japanese follow a URL without a space. Only the host, between the second slash and the third, can have such characters.
+			if c < 128 && crURLStopByte[c] || c >= 128 && slashes != 2 {
 				end = j
 				break
+			}
+			if c == '/' {
+				slashes++
 			}
 		}
 		candidate := strings.TrimRight(rest[:end], ".,;:!?*_~")
