@@ -35,7 +35,7 @@ func (d *Daemon) wireWorkflowHooks() {
 	d.workflows.RecoverStepRuns()
 
 	var mu sync.Mutex
-	last := map[string]protocol.SessionStatus{}
+	last := d.sessionStatuses()
 	d.unsubHook = d.sessions.Subscribe("daemon-workflow-hooks", session.Listener{
 		OnSessionUpdate: func(snap protocol.SessionSnapshot) {
 			mu.Lock()
@@ -73,6 +73,15 @@ func (d *Daemon) wireWorkflowHooks() {
 			mu.Unlock()
 		},
 	})
+}
+
+// sessionStatuses is what the sessions do now, for whoever follows how that changes from the start of the daemon on. A turn that went on in its worker while the daemon was replaced is running by then, and its end may be the first change that is told.
+func (d *Daemon) sessionStatuses() map[string]protocol.SessionStatus {
+	last := map[string]protocol.SessionStatus{}
+	for _, s := range d.sessions.List("", true) {
+		last[s.ID] = s.Status
+	}
+	return last
 }
 
 // dispatchWorkflowHook starts the workflows triggered by event.
