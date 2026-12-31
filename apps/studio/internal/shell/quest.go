@@ -220,7 +220,8 @@ func (j *journey) guide(d location) visitor {
 				}
 			}
 		}
-		it := items[idx]
+		it, next := items[idx], items[(idx+1)%len(items)].ID
+		v.id = fmt.Sprint(it.ID, it.UpdatedAt.UnixNano(), next)
 		desc := it.Summary
 		if desc == "" {
 			desc = it.WaitReason
@@ -244,14 +245,14 @@ func (j *journey) guide(d location) visitor {
 		}
 		v.line = it.Title + "\n" + desc
 		if len(items) > 1 {
-			add(locales.SkyNext(cx), lucide.ChevronRight, func() { p.report.Set(items[(idx+1)%len(items)].ID) })
+			add(locales.SkyNext(cx), lucide.ChevronRight, func() { p.report.Set(next) })
 		}
 		add(locales.SkyRedo(cx), lucide.Compass, func() { p.reset(); j.travel(state.NavHome) })
 	case state.NavAutomations:
 		list := a.Schedules.Get()
 		if len(list) > 0 {
 			sc := list[p.index.Get()%len(list)]
-			v.line = sc.Name + "\n" + sc.Cron
+			v.id, v.line = fmt.Sprint(sc.ID, len(list)), sc.Name+"\n"+sc.Cron
 			label := locales.SchedulesPause(cx)
 			if sc.Paused {
 				label = locales.SchedulesResume(cx)

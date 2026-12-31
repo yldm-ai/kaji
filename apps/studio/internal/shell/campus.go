@@ -54,8 +54,9 @@ type choice struct {
 	act   func()
 }
 type visitor struct {
-	name, line string
-	choices    []choice
+	// id tells what the choices act on, since two reports or two bots can read the same.
+	id, name, line string
+	choices        []choice
 }
 
 var (
@@ -240,7 +241,8 @@ func (j *journey) visitors() []visitor {
 	cx, a := j.cx, j.app
 	d := place(j.here.Get())
 	cast := []visitor{j.guide(d)}
-	guest := func(name, line string, choices ...choice) { cast = append(cast, visitor{name, line, choices}) }
+	guest := func(name, line string, choices ...choice) { cast = append(cast, visitor{"", name, line, choices}) }
+	on := func(id string) { cast[len(cast)-1].id = id }
 	route := func(nav state.NavSection) choice {
 		dest := place(nav)
 		return choice{dest.title(cx), j.icon(dest), func() { j.travel(nav) }}
@@ -252,6 +254,7 @@ func (j *journey) visitors() []visitor {
 	case state.NavProjects:
 		for _, pr := range a.Projects.Get() {
 			guest(pr.Name, pr.Path, choice{locales.SkyPickBase(cx), lucide.FolderGit2, func() { j.selectBase(pr.ID) }})
+			on(pr.ID)
 			if len(cast) == 4 {
 				break
 			}
@@ -267,6 +270,7 @@ func (j *journey) visitors() []visitor {
 			}
 			options = append(options, choice{label, lucide.Timer, func() { a.Bots.UpdateBot(protocol.BotUpdateRequest{BotID: bot.ID, Paused: &next}) }})
 			guest(bot.Name, bot.Provider+"  ·  "+bot.Model+"\n"+bot.Purpose, options...)
+			on(bot.ID)
 			if len(cast) == 4 {
 				break
 			}
@@ -277,6 +281,7 @@ func (j *journey) visitors() []visitor {
 				continue
 			}
 			guest(r.Workspace.Title, r.Summary(cx), choice{locales.StudioTalk(cx), lucide.MessageCircle, func() { a.Home.OpenRow(r); j.setJournal(true) }})
+			on(r.Key)
 			if len(cast) == 4 {
 				break
 			}
@@ -388,7 +393,7 @@ func visitorsEqual(a, b []visitor) bool {
 		return false
 	}
 	for i := range a {
-		if a[i].name != b[i].name || a[i].line != b[i].line || len(a[i].choices) != len(b[i].choices) {
+		if a[i].id != b[i].id || a[i].name != b[i].name || a[i].line != b[i].line || len(a[i].choices) != len(b[i].choices) {
 			return false
 		}
 		for k := range a[i].choices {
@@ -405,14 +410,14 @@ func (j *journey) world(cx *core.Scope, journal func(*core.Scope) core.Node) cor
 	cast := core.NewMemoFunc(cx, j.visitors, visitorsEqual)
 	// A remote update can reorder the guest list. Never let an open
 	// conversation silently target the new occupant of the same position.
-	var guestName, guestHost string
+	var guestID, guestName, guestHost string
 	cx.Effect(func() {
 		i := j.speaking.Get()
 		if i <= 0 {
 			return
 		}
 		team := cast.Get()
-		if i >= len(team) || guestName != team[i].name || guestHost != a.ActiveHostID.Get() {
+		if i >= len(team) || guestID != team[i].id || guestName != team[i].name || guestHost != a.ActiveHostID.Get() {
 			j.speaking.Set(-1)
 		}
 	})
@@ -436,7 +441,7 @@ func (j *journey) world(cx *core.Scope, journal func(*core.Scope) core.Node) cor
 			return
 		}
 		if i >= 0 && i < len(cast.Get()) {
-			guestName, guestHost = cast.Get()[i].name, a.ActiveHostID.GetUntracked()
+			guestID, guestName, guestHost = cast.Get()[i].id, cast.Get()[i].name, a.ActiveHostID.GetUntracked()
 			j.stamp(room().room)
 			j.speaking.Set(i)
 		}
