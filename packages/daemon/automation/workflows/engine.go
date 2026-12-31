@@ -3,7 +3,6 @@
 package workflows
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -22,6 +21,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/cronwake"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/worktree"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
@@ -1383,7 +1383,7 @@ func shellCommand(ctx context.Context, command, cwd string, env []string) *exec.
 
 // runShell runs a command of shellCommand and returns its output. A process it left in the background does not make it fail.
 func runShell(ctx context.Context, cmd *exec.Cmd) (string, error) {
-	var out bytes.Buffer
+	out := worktree.Accumulator{Limit: stepOutputLimit}
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 	err := cmd.Run()

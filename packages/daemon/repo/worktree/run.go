@@ -23,12 +23,6 @@ const MaxCommandOutputBytes = 64 * 1024
 // TruncationMarker stands for the middle that a long output lost.
 const TruncationMarker = "\n...<output truncated in the middle>...\n"
 
-const (
-	accAvailBytes = MaxCommandOutputBytes - len(TruncationMarker)
-	accHeadBudget = accAvailBytes / 2
-	accTailBudget = accAvailBytes - accHeadBudget
-)
-
 // EventType distinguishes progress events emitted while lifecycle commands run.
 type EventType string
 
@@ -178,8 +172,11 @@ func (w *eventWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Accumulator keeps the first and last bytes of a stream within MaxCommandOutputBytes, Paseo's middle-truncation accumulator.
+// Accumulator keeps the first and last bytes of a stream within Limit, Paseo's middle-truncation accumulator.
 type Accumulator struct {
+	// Limit is how many bytes are kept with the marker, MaxCommandOutputBytes when it is 0. It does not change once something was added.
+	Limit int
+
 	head      []byte
 	tail      []byte // circular buffer of size tailBudget once truncated
 	tailHead  int
@@ -187,19 +184,36 @@ type Accumulator struct {
 	truncated bool
 }
 
+// budgets returns the limit and how much of it the start and the end get once the middle is lost.
+func (a *Accumulator) budgets() (limit, head, tail int) {
+	limit = a.Limit
+	if limit == 0 {
+		limit = MaxCommandOutputBytes
+	}
+	avail := limit - len(TruncationMarker)
+	return limit, avail / 2, avail - avail/2
+}
+
+// Write adds a chunk of output, for a command that writes to a.
+func (a *Accumulator) Write(p []byte) (int, error) {
+	a.Append(string(p))
+	return len(p), nil
+}
+
 // Append adds a chunk of output in O(len(chunk)) time without periodic tail compactions.
 func (a *Accumulator) Append(chunk string) {
 	if chunk == "" {
 		return
 	}
+	limit, headBudget, tailBudget := a.budgets()
 	if !a.truncated {
 		need := len(a.head) + len(chunk)
-		if need <= MaxCommandOutputBytes {
+		if need <= limit {
 			if cap(a.head) < need {
 				nextCap := 1024
 				switch {
 				case need > 16384:
-					nextCap = MaxCommandOutputBytes
+					nextCap = min(max(2*need, MaxCommandOutputBytes), limit)
 				case need > 4096:
 					nextCap = 16384
 				case need > 1024:
@@ -213,60 +227,60 @@ func (a *Accumulator) Append(chunk string) {
 			return
 		}
 		// Transition once from un-truncated to head + fixed-size circular tail.
-		// When oldHead already has backing capacity >= headEnd+accTailBudget (e.g. 64 KiB),
+		// When oldHead already has backing capacity >= headEnd+tailBudget (e.g. 64 KiB),
 		// split it in-place into head and tail with zero extra allocation.
 		oldHead := a.head
-		if len(oldHead) >= accHeadBudget {
-			headEnd := headBytesLen(oldHead, accHeadBudget)
-			if cap(oldHead) >= headEnd+accTailBudget && cap(oldHead) <= MaxCommandOutputBytes {
+		if len(oldHead) >= headBudget {
+			headEnd := headBytesLen(oldHead, headBudget)
+			if cap(oldHead) >= headEnd+tailBudget && cap(oldHead) <= limit {
 				backing := oldHead[:cap(oldHead)]
 				a.head = backing[:headEnd:headEnd]
-				a.tail = backing[headEnd : headEnd+accTailBudget : headEnd+accTailBudget]
+				a.tail = backing[headEnd : headEnd+tailBudget : headEnd+tailBudget]
 			} else {
-				backing := make([]byte, headEnd+accTailBudget)
+				backing := make([]byte, headEnd+tailBudget)
 				copy(backing, oldHead[:headEnd])
 				a.head = backing[:headEnd:headEnd]
-				a.tail = backing[headEnd : headEnd+accTailBudget : headEnd+accTailBudget]
+				a.tail = backing[headEnd : headEnd+tailBudget : headEnd+tailBudget]
 			}
 		} else {
-			backing := make([]byte, accHeadBudget+accTailBudget)
-			n := copy(backing[:accHeadBudget], oldHead)
-			copy(backing[n:accHeadBudget], chunk[:accHeadBudget-n])
-			headEnd := headBytesLen(backing[:accHeadBudget], accHeadBudget)
+			backing := make([]byte, headBudget+tailBudget)
+			n := copy(backing[:headBudget], oldHead)
+			copy(backing[n:headBudget], chunk[:headBudget-n])
+			headEnd := headBytesLen(backing[:headBudget], headBudget)
 			a.head = backing[:headEnd:headEnd]
-			a.tail = backing[headEnd : headEnd+accTailBudget : headEnd+accTailBudget]
+			a.tail = backing[headEnd : headEnd+tailBudget : headEnd+tailBudget]
 		}
-		if accTailBudget > 0 {
-			if len(chunk) >= accTailBudget {
-				copy(a.tail, chunk[len(chunk)-accTailBudget:])
+		if tailBudget > 0 {
+			if len(chunk) >= tailBudget {
+				copy(a.tail, chunk[len(chunk)-tailBudget:])
 			} else {
-				fromHead := accTailBudget - len(chunk)
+				fromHead := tailBudget - len(chunk)
 				copy(a.tail, oldHead[len(oldHead)-fromHead:])
 				copy(a.tail[fromHead:], chunk)
 			}
 			a.tailHead = 0
-			a.tailLen = accTailBudget
+			a.tailLen = tailBudget
 		}
 		a.truncated = true
 		return
 	}
-	if accTailBudget == 0 {
+	if tailBudget == 0 {
 		return
 	}
-	if len(chunk) >= accTailBudget {
-		copy(a.tail, chunk[len(chunk)-accTailBudget:])
+	if len(chunk) >= tailBudget {
+		copy(a.tail, chunk[len(chunk)-tailBudget:])
 		a.tailHead = 0
-		a.tailLen = accTailBudget
+		a.tailLen = tailBudget
 		return
 	}
-	first := min(len(chunk), accTailBudget-a.tailHead)
+	first := min(len(chunk), tailBudget-a.tailHead)
 	copy(a.tail[a.tailHead:], chunk[:first])
 	if rem := len(chunk) - first; rem > 0 {
 		copy(a.tail, chunk[first:])
 	}
 	a.tailHead += len(chunk)
-	if a.tailHead >= accTailBudget {
-		a.tailHead -= accTailBudget
+	if a.tailHead >= tailBudget {
+		a.tailHead -= tailBudget
 	}
 }
 

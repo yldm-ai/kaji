@@ -2,7 +2,10 @@
 
 package server
 
-import "github.com/yldm-ai/kaji/packages/protocol"
+import (
+	"github.com/yldm-ai/kaji/packages/daemon/automation/workflows"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
 
 // handleWorkflowsRPC serves the workflows, their runs and the decisions that runs wait for.
 func (d *Daemon) handleWorkflowsRPC(client *wsClient, sm protocol.SessionMessage) bool {
@@ -54,7 +57,7 @@ func (d *Daemon) handleWorkflowsRPC(client *wsClient, sm protocol.SessionMessage
 		}
 		_ = unmarshalWireJSON(sm.Data, &req)
 		runs, err := d.workflows.ListRuns(req.WorkflowID, req.Limit)
-		d.sendSessionReply(client, protocol.MsgWorkflowRunsResp, sm.RequestID, runs, err)
+		d.sendSessionReply(client, protocol.MsgWorkflowRunsResp, sm.RequestID, workflows.ForList(runs), err)
 		return true
 
 	case protocol.MsgWorkflowCancelReq:
