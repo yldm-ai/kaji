@@ -158,7 +158,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				if draft == saved {
 					showEditor.Set(false)
 				}
-				app.NotifyInfo(wf.Name)
+				app.NotifyInfo(locales.FileSaved(app.Scope, wf.Name))
 			})
 			app.RefreshWorkflows()
 		}()
@@ -185,7 +185,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 	showRuns := func() {
 		history.Measure(func(_, runs core.Bounds, ok bool) {
 			if top, there := content.Bounds(); ok && there {
-				scroll.ScrollTo(core.Point{Y: max(runs.Origin.Y-top.Origin.Y-48, 0)}, !ui.ReduceMotion(cx))
+				scroll.ScrollTo(core.Point{Y: max(runs.Origin.Y-top.Origin.Y-16, 0)}, !ui.ReduceMotion(cx))
 			}
 		})
 	}
@@ -490,10 +490,9 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 									core.Show{
 										When: func() bool { return len(app.WorkflowRuns.Get()) > 0 },
 										Then: func(cx *core.Scope) core.Node {
-											return motion.FormSection{
+											return core.View{Ref: history, Children: []core.Node{motion.FormSection{
 												TitleFunc: func() string { return locales.WorkflowsRunsTitle(cx) },
 												Children: []core.Node{
-													core.View{Ref: history},
 													core.Each(app.WorkflowRuns.Get, func(r protocol.WorkflowRun) string { return r.ID },
 														func(cx *core.Scope, item func() protocol.WorkflowRun, _ func() int) core.Node {
 															gateNote := core.NewSignal(cx, "")
@@ -509,10 +508,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																cx.Untrack(func() { gateNote.Set("") })
 															})
 															return core.View{
-																Style: core.Style{Padding: core.All(12), Borders: core.Edges{Bottom: 1}, Gap: 8},
-																StyleFunc: func() core.Style {
-																	return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-																},
+																Style: core.Style{Padding: core.All(12), Gap: 8},
 																Children: []core.Node{
 																	core.View{
 																		// On a phone the status and Cancel go below the name instead of past the edge.
@@ -528,10 +524,10 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																					core.Show{
 																						When: func() bool { return item().CurrentState != "" && item().FinishedAt == nil },
 																						Then: func(cx *core.Scope) core.Node {
-																							return motion.Badge{TextFunc: func() string { return item().CurrentState }, Variant: ui.BadgeAccent}
+																							return motion.Badge{TextFunc: func() string { return item().CurrentState }, Variant: ui.BadgeAccent, Style: core.Style{AlignSelf: core.AlignCenter}}
 																						},
 																					},
-																					motion.Badge{TextFunc: func() string { return workflowStatus(cx, item().Status) }},
+																					motion.Badge{TestID: "wf-run-status", TextFunc: func() string { return workflowStatus(cx, item().Status) }, Style: core.Style{AlignSelf: core.AlignCenter}},
 																					core.Show{
 																						When: func() bool {
 																							st := item().Status
@@ -696,7 +692,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 															}
 														}),
 												},
-											}
+											}}}
 										},
 									},
 								},

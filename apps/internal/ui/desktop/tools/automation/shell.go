@@ -298,7 +298,7 @@ func editor(cx *core.Scope, a *state.AppState, host string, edit *core.Signal[bo
 					a.NotifyError(err.Error())
 				} else {
 					a.RefreshWorkflows()
-					a.NotifyInfo(saved.Name)
+					a.NotifyInfo(locales.FileSaved(a.Scope, saved.Name))
 				}
 				if err == nil && !cx.Disposed() && initial.ID == saved.ID {
 					finish()
