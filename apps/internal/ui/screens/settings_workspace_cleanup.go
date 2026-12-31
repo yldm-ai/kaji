@@ -77,6 +77,8 @@ func worktreeText(cx *core.Scope, app *state.AppState, id, testID string, title,
 			cx.Untrack(func() { text.Set(v) })
 		}
 	})
+	// What the computer before could not take is not for the next one.
+	onHostChange(cx, app, func() { text.Set(last) })
 	save := func() {
 		v := strings.TrimSpace(text.GetUntracked())
 		text.Set(v)

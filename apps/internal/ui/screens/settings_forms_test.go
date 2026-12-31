@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/mcpview"
 	"github.com/yldm-ai/kaji/apps/internal/ui/secretsview"
@@ -529,6 +530,23 @@ func TestProjectRemovalAsks(t *testing.T) {
 	}
 	if err := json.Unmarshal(r.Host.Got(protocol.MsgProjectRemoveReq)[0], &req); err != nil || req.ProjectID != "two" {
 		t.Errorf("removed %q (%v), want two", req.ProjectID, err)
+	}
+}
+
+// TestWorktreeDefaultsStayWithTheirComputer types a folder that a computer without a connection cannot take, and goes to another computer.
+func TestWorktreeDefaultsStayWithTheirComputer(t *testing.T) {
+	const folder = "id:settings-worktree-folder"
+	r, s := startAway(t, func(cx *core.Scope, s *state.AppState) core.Node {
+		return core.Group{worktreeDefaults(cx, s), ui.Button{TestID: "elsewhere", Text: "Elsewhere"}}
+	})
+	r.WaitFor(folder, 5*time.Second)
+	r.Type(folder, "/one/trees")
+	r.Press("id:elsewhere")
+	r.Settle()
+	r.Post(func() { s.ActiveHostID.Set("second") })
+	r.Settle()
+	if got := r.Find(folder).Text; got != "" {
+		t.Errorf("the second computer shows the folder %q of the first", got)
 	}
 }
 
