@@ -162,7 +162,9 @@ func (s *Store) ListTimelinePrompts(sessionID string) ([]protocol.TimelineRow, e
 	if err != nil {
 		return nil, err
 	}
-	rows, err := scanTimelineRows(sessionID, q, 64)
+	rows, err := s.scanTimelineRows(sessionID, q, 64)
+	// What stands in for a damaged prompt is none that anybody could go back to.
+	rows = slices.DeleteFunc(rows, func(r protocol.TimelineRow) bool { return r.Item.Type != protocol.TimelineUserMessage })
 	if err == nil && s.cache != nil {
 		s.cache.setTimelinePrompts(sessionID, cacheGen, rows)
 	}
@@ -186,7 +188,7 @@ func (s *Store) TurnRows(sessionID, turnID string) ([]protocol.TimelineRow, erro
 	if err != nil {
 		return nil, err
 	}
-	return scanTimelineRows(sessionID, q, 16)
+	return s.scanTimelineRows(sessionID, q, 16)
 }
 
 func (s *Store) activeRowsBefore(sessionID string, beforeSeq int64, limit int) ([]protocol.TimelineRow, error) {
@@ -202,7 +204,7 @@ func (s *Store) activeRowsBefore(sessionID string, beforeSeq int64, limit int) (
 	if err != nil {
 		return nil, err
 	}
-	rows, err := scanTimelineRows(sessionID, q, min(limit, 256))
+	rows, err := s.scanTimelineRows(sessionID, q, min(limit, 256))
 	slices.Reverse(rows)
 	return rows, err
 }
@@ -220,7 +222,7 @@ func (s *Store) activeRowsRange(sessionID string, afterSeq, beforeSeq int64) ([]
 	if err != nil {
 		return nil, err
 	}
-	return scanTimelineRows(sessionID, q, 32)
+	return s.scanTimelineRows(sessionID, q, 32)
 }
 
 // HasTimelineRowsBefore reports whether active rows exist with seq < seq.
@@ -298,7 +300,7 @@ func startsTurn(row protocol.TimelineRow) bool {
 	return row.Item.TurnID == "" && row.Item.Type == protocol.TimelineUserMessage
 }
 
-func scanTimelineRows(sessionID string, q *sql.Rows, capHint int) ([]protocol.TimelineRow, error) {
+func (s *Store) scanTimelineRows(sessionID string, q *sql.Rows, capHint int) ([]protocol.TimelineRow, error) {
 	defer q.Close()
 	bp := getStoreJSONDecScratch()
 	defer putStoreJSONDecScratch(bp)
@@ -326,7 +328,7 @@ func scanTimelineRows(sessionID string, q *sql.Rows, capHint int) ([]protocol.Ti
 			Timestamp: time.Unix(0, tsNano).UTC(),
 		})
 		if err := unmarshalStoreJSONStringWith(bp, itemJSON, &out[len(out)-1].Item); err != nil {
-			return nil, err
+			out[len(out)-1].Item = s.damagedItem("timeline_rows", sessionID, seq, err)
 		}
 	}
 	return out, q.Err()

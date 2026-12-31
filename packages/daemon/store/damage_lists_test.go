@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -122,5 +123,81 @@ func TestFinishSubscriptionOfAnotherVersion(t *testing.T) {
 	}
 	if s := subs[1]; s.LaterTurnID != "t2" || len(s.ToldPermissions) != 1 || s.Remote == nil || s.Remote.SessionID != "b" {
 		t.Errorf("the newer one: %+v", s)
+	}
+}
+
+// TestAConversationStaysReadableWithADamagedRow damages one row of a conversation. It must take neither the others nor a search with it, and a page must still tell where the next one begins.
+func TestAConversationStaysReadableWithADamagedRow(t *testing.T) {
+	home := t.TempDir()
+	st, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SaveSession(protocol.SessionSnapshot{ID: "s", Cwd: "/work"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []protocol.TimelineItem{
+		{Type: protocol.TimelineUserMessage, ID: "p1", TurnID: "t1", Text: "fix the harbour"},
+		{Type: protocol.TimelineAssistantMessage, ID: "a1", TurnID: "t1", Text: "the harbour is fixed"},
+		{Type: protocol.TimelineUserMessage, ID: "p2", TurnID: "t2", Text: "paint the harbour"},
+		{Type: protocol.TimelineAssistantMessage, ID: "a2", TurnID: "t2", Text: "the harbour is painted"},
+	} {
+		if _, err := st.AppendTimelineRow("s", 1, item); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.UpsertProviderSubagentRow("s", "sub", item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, table := range []string{"timeline_rows", "provider_subagent_rows"} {
+		if _, err := st.db.Exec(`UPDATE ` + table + ` SET item_json = '{"type":"user_mess' WHERE seq = 3`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if st, err = Open(home); err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	check := func(what string, rows []protocol.TimelineRow, err error, seqs ...int64) {
+		t.Helper()
+		var got []int64
+		for _, r := range rows {
+			got = append(got, r.Sequence)
+			if damaged := r.Sequence == 3; damaged != (r.Item.Type == protocol.TimelineNotification) || r.Item.Text == "" {
+				t.Errorf("%s: row %d is %+v", what, r.Sequence, r.Item)
+			}
+		}
+		if err != nil || !slices.Equal(got, seqs) {
+			t.Errorf("%s: rows %v, %v, want %v", what, got, err, seqs)
+		}
+	}
+	rows, more, last, err := st.FetchTimeline("s", 0, 200, true)
+	check("all", rows, err, 1, 2, 3, 4)
+	if more || last != 4 {
+		t.Errorf("all: more = %v, last = %d", more, last)
+	}
+	rows, more, _, err = st.FetchTimeline("s", 2, 1, false)
+	if check("a page with nothing else", rows, err, 3); !more {
+		t.Error("the page with the damaged row is taken for the last")
+	}
+	rows, _, err = st.FetchTimelineTail("s", 200, true)
+	check("the end", rows, err, 1, 2, 3, 4)
+	rows, _, _, err = st.FetchProviderSubagentTimeline("s", "sub", 0, 200)
+	check("a subagent", rows, err, 1, 2, 3, 4)
+	if prompts, err := st.ListTimelinePrompts("s"); err != nil || len(prompts) != 1 || prompts[0].Item.ID != "p1" {
+		t.Errorf("prompts = %+v, %v", prompts, err)
+	}
+	if row, _, err := st.FindTimelineRowByItemID("s", "p2"); err == nil {
+		t.Errorf("the damaged row itself was read as %+v", row)
+	}
+	for _, terms := range [][]string{{"harbour"}, {"harbour", "the"}} {
+		hits, _, err := st.SearchText(SearchTextQuery{SessionIDs: []string{"s"}, Terms: terms})
+		if err != nil || len(hits) != 4 {
+			t.Errorf("search for %q: %+v, %v", terms, hits, err)
+		}
 	}
 }

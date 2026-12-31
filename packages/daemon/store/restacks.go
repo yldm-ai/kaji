@@ -5,6 +5,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -127,9 +128,12 @@ func (s *Store) FindTimelineRowByItemID(sessionID, itemID string) (protocol.Time
 	if err != nil {
 		return protocol.TimelineRow{}, false, err
 	}
-	rows, err := scanTimelineRows(sessionID, q, 1)
+	rows, err := s.scanTimelineRows(sessionID, q, 1)
 	if err != nil || len(rows) == 0 {
 		return protocol.TimelineRow{}, false, err
+	}
+	if rows[0].Item.ID != itemID {
+		return protocol.TimelineRow{}, false, fmt.Errorf("entry %s of session %s is damaged and cannot be read", itemID, sessionID)
 	}
 	return rows[0], true, nil
 }
