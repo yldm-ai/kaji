@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -570,6 +571,33 @@ func TestRefreshOutlivesItsCaller(t *testing.T) {
 	if token, err := svc.Token(context.Background(), protocol.ProviderAuthCloudflare); token != "access-2" || err != nil {
 		t.Fatalf("the next caller gets %q, %v: the provider took the refresh token, and its answer is lost", token, err)
 	}
+}
+
+// A provider may leave out how long its token is good for, and the time the old one ran out says nothing about the new one.
+func TestARefreshWithoutALifetimeIsNotRepeated(t *testing.T) {
+	refreshes := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		refreshes++
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": fmt.Sprint("access-", refreshes)})
+	}))
+	t.Cleanup(srv.Close)
+	now := time.Now()
+	svc := New(Options{Store: newMemStore(), ClientID: func(string) string { return "client" }, HTTPClient: srv.Client(), Now: func() time.Time { return now }, Endpoints: map[string]ProviderEndpoints{
+		protocol.ProviderAuthCloudflare: {TokenURL: srv.URL, APIURL: srv.URL},
+	}})
+	if err := svc.save(storedCredential{Provider: protocol.ProviderAuthCloudflare, Method: protocol.ProviderAuthMethodOAuth, AccessToken: "access-0", RefreshToken: "refresh", ExpiresAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(want string) {
+		t.Helper()
+		if token, err := svc.Token(t.Context(), protocol.ProviderAuthCloudflare); token != want || err != nil {
+			t.Fatalf("token %q, %v; want %q", token, err, want)
+		}
+	}
+	ask("access-1")
+	ask("access-1")
+	now = now.Add(assumedLifetime)
+	ask("access-2")
 }
 
 // signingIn returns a service that exchanges the code of a sign-in for a caller that has just gone away. The provider answers once release is closed, and done closes with the end of the request.

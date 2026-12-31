@@ -386,7 +386,8 @@ func (s *Service) Token(ctx context.Context) (string, error) {
 		return "", ErrNotConnected
 	}
 	// The token of an OAuth app does not expire. That of a GitHub App does, and is renewed here.
-	tok, err := s.oauth(v.ClientID).TokenSource(httpContext(ctx), v.Token).Token()
+	// GitHub accepts a refresh token once, so its answer is kept also when the caller goes away meanwhile.
+	tok, err := s.oauth(v.ClientID).TokenSource(httpContext(context.WithoutCancel(ctx)), v.Token).Token()
 	if err != nil {
 		var re *oauth2.RetrieveError
 		if errors.As(err, &re) && re.ErrorCode != "" || v.Token.RefreshToken == "" {
