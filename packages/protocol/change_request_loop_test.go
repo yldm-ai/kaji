@@ -58,6 +58,20 @@ func TestExtractChangeRequestRefs(t *testing.T) {
 	}
 }
 
+// Chinese and Japanese put no space after a URL.
+func TestExtractChangeRequestRefsBeforeCJKText(t *testing.T) {
+	text := "已创建 PR：https://github.com/acme/widgets/pull/42，请查看。参考https://gitlab.com/acme/rocket/-/merge_requests/7。\n" +
+		"https://codeberg.org/o/r/pulls/2を確認。（http）见https://github.com/acme/widgets/pull/43 https://git.例え.jp/o/r/pulls/5"
+	var urls []string
+	for _, r := range ExtractChangeRequestRefs(text) {
+		urls = append(urls, r.URL)
+	}
+	want := []string{"https://github.com/acme/widgets/pull/42", "https://gitlab.com/acme/rocket/-/merge_requests/7", "https://codeberg.org/o/r/pulls/2", "https://github.com/acme/widgets/pull/43", "https://git.例え.jp/o/r/pulls/5"}
+	if !reflect.DeepEqual(urls, want) {
+		t.Fatalf("refs = %v, want %v", urls, want)
+	}
+}
+
 func TestChangeRequestStatusMergeState(t *testing.T) {
 	yes, no := true, false
 	cases := []struct {
