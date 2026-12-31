@@ -255,6 +255,32 @@ func TestDeletedCardsStayDeleted(t *testing.T) {
 	}
 }
 
+// The project is read before it is saved, which takes seconds. A card that is deleted meanwhile is deleted all the same.
+func TestCardDeletedWhileItsProjectIsSetStaysDeleted(t *testing.T) {
+	d, ops, b := newProjectBoard(t)
+	gone := cardOfItem(t, d, b.ID, "todo")
+	ops.project.onRead = func() {
+		ops.project.onRead = nil
+		if err := d.DeleteCard(gone.ID); err != nil {
+			t.Error(err)
+		}
+	}
+	b, err := d.SetProject(context.Background(), protocol.BoardProjectSetRequest{BoardID: b.ID, Project: "acme/7", Statuses: map[protocol.WorkspaceBoardStatus]string{protocol.BoardDone: "Done"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Project.Statuses[protocol.BoardDone] != "Done" {
+		t.Errorf("the statuses are %v", b.Project.Statuses)
+	}
+	if _, cards, _ := d.Cards(b.ID); len(cards) != 2 {
+		t.Errorf("%d cards, want 2: %+v", len(cards), cards)
+	}
+	// Another project knows nothing of it.
+	if b, err = d.SetProject(context.Background(), protocol.BoardProjectSetRequest{BoardID: b.ID, Project: "acme/8"}); err != nil || len(b.Project.Skip) != 0 {
+		t.Errorf("skipped in another project: %v, %v", b.Project.Skip, err)
+	}
+}
+
 func TestCardsAndItemsOfOneIssueMeet(t *testing.T) {
 	d, ops, b := newTestDispatcher(t)
 	ops.project.GitHubProject = git.GitHubProject{Title: "Roadmap", Complete: true, Options: []git.GitHubProjectOption{{ID: "o1", Name: "To do"}, {ID: "o2", Name: "Doing"}, {ID: "o4", Name: "Done"}},
