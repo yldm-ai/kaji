@@ -219,6 +219,22 @@ func TestAnotherMissionClosesTheWing(t *testing.T) {
 	}
 }
 
+// TestTheWingNamesItsFloor opens the wing of a swarm that works on another floor than the second.
+func TestTheWingNamesItsFloor(t *testing.T) {
+	mission := swarmMission("m1", 0)
+	mission.Studio.Level = 3
+	o := startOffice(t, mission, nil)
+	o.openDesk()
+	if !o.Exists("id:studio-swarm-office") {
+		o.Press("id:studio-view-tasks")
+	}
+	o.Press("id:studio-swarm-office")
+	o.WaitFor("id:studio-wing-back", 5*time.Second)
+	if !o.Exists("text:/^4F · /") {
+		t.Errorf("the wing on the fourth floor says %q", o.Texts())
+	}
+}
+
 // TestReportsAfterAReconnect asks for the reports on a connection that goes before the host answers, and again on the next one.
 func TestReportsAfterAReconnect(t *testing.T) {
 	asked := make(chan struct{}, 8)
