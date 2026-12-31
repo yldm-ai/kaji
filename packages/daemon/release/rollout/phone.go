@@ -56,6 +56,8 @@ const (
 	DefaultPhoneTestFlightPoll   = 30 * time.Second
 	DefaultPhoneSimulatorPattern = "TestUnpairedPhone"
 	minScreenshotBytes           = 1000
+	// phoneWorkPrefix starts the name of the directory with the clone of a rollout.
+	phoneWorkPrefix = ".phone-work-"
 )
 
 // PhoneState is persisted in phone-state.json so restarts continue where the last watch stopped.
@@ -306,7 +308,7 @@ func (s *PhoneSource) checkSpace() error {
 }
 
 func (s *PhoneSource) checkoutWorktree(ctx context.Context, commit string) (string, func(), error) {
-	tmp, err := os.MkdirTemp(s.Dir, ".phone-work-")
+	tmp, err := os.MkdirTemp(s.Dir, phoneWorkPrefix)
 	if err != nil {
 		return "", nil, err
 	}
@@ -886,6 +888,11 @@ func (r *PhoneRunner) fetch(ctx context.Context) error {
 }
 
 func (r *PhoneRunner) load() (err error) {
+	// The clones, with their builds, of a runner that was killed. The caller holds PhoneLock.
+	left, _ := fs.Glob(os.DirFS(r.Dir), phoneWorkPrefix+"*")
+	for _, name := range left {
+		_ = os.RemoveAll(filepath.Join(r.Dir, name))
+	}
 	r.state, err = LoadPhoneState(r.Dir)
 	r.kept = r.state
 	return err
