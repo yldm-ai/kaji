@@ -4,6 +4,8 @@ package nettunnel
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"net"
 	"testing"
 	"time"
@@ -116,6 +118,58 @@ func TestSessionCreditsDataNobodyTakes(t *testing.T) {
 		s.pumpIn(st)
 		creditPeer{t, ctx, client}.wantCredit()
 	})
+}
+
+// A browser keeps many connections open over which it sent little. What the daemon wrote out of these has to come back to the shared window before they end, or together they hold all of it and every upload stops.
+func TestSessionCreditsStreamsThatStayOpen(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				_, _ = io.Copy(io.Discard, conn)
+			}()
+		}
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	svc := NewService(Options{})
+	defer svc.Close()
+	client, server := newMemTransportPair()
+	defer client.Close(websocket.StatusNormalClosure, "")
+	go svc.Serve(ctx, server, "test")
+	p := creditPeer{t, ctx, client}
+
+	request := make([]byte, 31<<10)
+	window := protocol.NetTunnelInitialConnWindow
+	credited := func(f protocol.NetTunnelFrame) {
+		if f.Type == protocol.NetTunnelWindowUpdate && f.StreamID == 0 {
+			window += int(f.Window)
+		}
+	}
+	for id := uint32(1); id <= protocol.NetTunnelMaxConcurrentStreams; id++ {
+		p.send(protocol.NetTunnelFrame{Type: protocol.NetTunnelOpen, StreamID: id, Host: "127.0.0.1", Port: uint16(ln.Addr().(*net.TCPAddr).Port)})
+		p.next("opened", func(f protocol.NetTunnelFrame) bool {
+			credited(f)
+			return f.Type == protocol.NetTunnelOpened && f.StreamID == id
+		})
+		if window < len(request) {
+			p.next(fmt.Sprintf("credit for the request of stream %d", id), func(f protocol.NetTunnelFrame) bool {
+				credited(f)
+				return window >= len(request)
+			})
+		}
+		p.send(protocol.NetTunnelFrame{Type: protocol.NetTunnelData, StreamID: id, Data: request})
+		window -= len(request)
+	}
 }
 
 // failingConn is a connection whose other side is gone.
