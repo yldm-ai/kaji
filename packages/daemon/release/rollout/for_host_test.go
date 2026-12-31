@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -73,6 +74,52 @@ func TestForHostTakesTheBuildOfARollout(t *testing.T) {
 	}
 	if got, err := fetch(t.Context(), linux); err != nil || got.Path != complete.Binaries[linux.String()].Path {
 		t.Fatalf("the publication gave %+v, %v", got, err)
+	}
+}
+
+// A build has no build.json until its tests passed, but it can run on this computer before. Its hosts then need the files beside the program that runs, and nobody else gets them.
+func TestForHostTakesTheBuildThatRuns(t *testing.T) {
+	const version = "0.2.0.1-dev.1"
+	home, linux := t.TempDir(), sshtunnel.Platform{OS: "linux", Arch: "amd64"}
+	write := func(path, content string) string {
+		t.Helper()
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, []byte(content), 0o700)); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	build := func(name, content string) string {
+		dir := filepath.Join(DirIn(home), "builds", name)
+		write(devrelease.PlatformFile(dir, runtime.GOOS, runtime.GOARCH), content)
+		if runtime.GOOS+"/"+runtime.GOARCH != linux.String() {
+			write(devrelease.PlatformFile(dir, linux.OS, linux.Arch), "linux of "+content)
+		}
+		return dir
+	}
+	build("other-release", "build A")
+	exe := write(filepath.Join(home, "installed", "kaji-cli"), "build B")
+	if forHost(home, version, exe) != nil {
+		t.Fatal("another build of the same size is a source")
+	}
+
+	dir := build("mine-release", "build B")
+	want := devrelease.PlatformFile(dir, linux.OS, linux.Arch)
+	fetch := forHost(home, version, exe)
+	if fetch == nil {
+		t.Fatal("no source for the build that runs")
+	}
+	got, err := fetch(t.Context(), linux)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum, err := devrelease.Digest(want); err != nil || got.Path != want || got.SHA256 != sum || got.Version != version || got.Platform != linux {
+		t.Fatalf("got %+v, %v; want %s", got, err, want)
+	}
+
+	// While it compiles, a file may be incomplete.
+	write(filepath.Join(dir, ".temp-1", "x"), "")
+	if forHost(home, version, exe) != nil {
+		t.Fatal("a build that is not done is a source")
 	}
 }
 

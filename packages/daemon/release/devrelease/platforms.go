@@ -47,6 +47,20 @@ type PlatformBuild struct {
 // MinBuildProcs is how many processors the build of a rollout uses however busy the host is. Whether it starts at all then is decided before.
 const MinBuildProcs = 2
 
+// PlatformFile is where BuildPlatforms puts the CLI of a platform in out.
+func PlatformFile(out, goos, arch string) string {
+	return filepath.Join(out, goos+"-"+arch, "kaji-cli")
+}
+
+// Building reports whether BuildPlatforms still works in out, or was cut off there, so that a file may be incomplete.
+func Building(out string) bool {
+	left, _ := filepath.Glob(filepath.Join(out, tempPrefix+"*"))
+	return len(left) > 0
+}
+
+// tempPrefix starts the name of the directory that BuildPlatforms has in out while it works.
+const tempPrefix = ".temp-"
+
 // BuildPlatforms builds the kaji CLI of commit rev for each platform below out, from a snapshot of the commit. repo may be bare. A development build gets the version that localVersion counts; a release is built as backend-release.yml does it. It returns the version they share, or fails without a usable set when one platform does not build.
 func BuildPlatforms(ctx context.Context, repo, rev, out string, o PlatformBuild) (version string, built map[string]PlatformBinary, err error) {
 	if version = o.Release; version == "" {
@@ -80,7 +94,7 @@ func BuildPlatforms(ctx context.Context, repo, rev, out string, o PlatformBuild)
 		return "", nil, err
 	}
 	// The go command and the linker write gigabytes of temporary files, and the temporary directory of the system can be in memory.
-	temp, err := os.MkdirTemp(out, ".temp-")
+	temp, err := os.MkdirTemp(out, tempPrefix)
 	if err != nil {
 		return "", nil, err
 	}
@@ -144,7 +158,7 @@ func BuildPlatforms(ctx context.Context, repo, rev, out string, o PlatformBuild)
 			if !ok {
 				return fmt.Errorf("%q is not a platform such as linux/amd64", platform)
 			}
-			path := filepath.Join(out, goos+"-"+arch, "kaji-cli")
+			path := PlatformFile(out, goos, arch)
 			if err := build(append(env[:len(env):len(env)], "GOOS="+goos, "GOARCH="+arch), "-ldflags", ld, "-o", path, "./apps/cli"); err != nil {
 				return fmt.Errorf("build for %s: %w", platform, err)
 			}
