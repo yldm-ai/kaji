@@ -280,7 +280,12 @@ func (w *Watcher) conflictsLaterLocked(r *repo, base string) {
 		w.insist(r, func(ctx context.Context, cl *github.Client) (bool, error) {
 			states, err := w.mergeStates(ctx, cl, r.Name, base)
 			if err != nil {
-				return false, err
+				if _, ok := errors.AsType[*git.RateLimitError](err); ok {
+					states, err = w.mergeStatesREST(ctx, cl, r, base)
+				}
+				if err != nil {
+					return false, err
+				}
 			}
 			reads++
 			settled := true

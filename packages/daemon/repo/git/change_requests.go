@@ -22,6 +22,7 @@ import (
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/gitbin"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/githubtokens"
 	"github.com/yldm-ai/kaji/packages/daemon/repo/gitremote"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/sync/semaphore"
@@ -74,6 +75,9 @@ func runGHTimeout(ctx context.Context, cwd string, timeout time.Duration, args .
 	if errors.Is(err, errNoGitHubCLI) {
 		return nil, err
 	}
+	if rl, ok := errors.AsType[*RateLimitError](err); ok {
+		return stdout, rl
+	}
 	if err != nil {
 		if msg == "" || errors.Is(err, gitbin.ErrLongAnswer) {
 			msg = err.Error()
@@ -87,6 +91,11 @@ func runGHTimeout(ctx context.Context, cwd string, timeout time.Duration, args .
 func (s *Service) GitHubRepo(ctx context.Context, cwd string) (string, string, error) {
 	out, err := runGHTimeout(ctx, cwd, 10*time.Second, "repo", "view", "--json", "owner,name")
 	if err != nil {
+		if isForgeRateLimit(err) {
+			if _, owner, name, ok := s.githubRepoFromRemote(ctx, cwd); ok {
+				return owner, name, nil
+			}
+		}
 		return "", "", err
 	}
 	var raw struct {
@@ -118,12 +127,26 @@ const prCheckoutTargetQuery = `query($owner: String!, $name: String!, $number: I
 func (s *Service) PRCheckoutTarget(ctx context.Context, repoRoot string, number int) (PullRequestCheckoutTarget, error) {
 	owner, name, err := s.GitHubRepo(ctx, repoRoot)
 	if err != nil {
+		if isForgeRateLimit(err) {
+			if target, restErr := s.prCheckoutTargetREST(ctx, repoRoot, number); restErr == nil {
+				return target, nil
+			} else if !errors.Is(restErr, errNoGitHubRemote) {
+				return PullRequestCheckoutTarget{}, restErr
+			}
+		}
 		return PullRequestCheckoutTarget{}, err
 	}
 	out, err := runGHTimeout(ctx, repoRoot, 15*time.Second, "api", "graphql",
 		"-f", "query="+prCheckoutTargetQuery,
 		"-f", "owner="+owner, "-f", "name="+name, "-F", "number="+strconv.Itoa(number))
 	if err != nil {
+		if isForgeRateLimit(err) {
+			if target, restErr := s.prCheckoutTargetREST(ctx, repoRoot, number); restErr == nil {
+				return target, nil
+			} else if !errors.Is(restErr, errNoGitHubRemote) {
+				return PullRequestCheckoutTarget{}, restErr
+			}
+		}
 		return PullRequestCheckoutTarget{}, err
 	}
 	var raw struct {
@@ -934,10 +957,20 @@ func jsonAt(v any, keys ...string) any {
 
 // PRActivity reads a pull request's reviews, conversation comments and inline review threads. number 0 means the PR of the branch checked out at cwd.
 func (s *Service) PRActivity(ctx context.Context, cwd string, number int) (protocol.PRTimeline, error) {
+	fallback := func(origErr error) (protocol.PRTimeline, error) {
+		if isForgeRateLimit(origErr) {
+			if tl, restErr := s.prActivityREST(ctx, cwd, number); restErr == nil {
+				return tl, nil
+			} else if !errors.Is(restErr, errNoGitHubRemote) {
+				return protocol.PRTimeline{}, restErr
+			}
+		}
+		return protocol.PRTimeline{}, origErr
+	}
 	if number <= 0 {
 		out, err := runGHTimeout(ctx, cwd, 10*time.Second, "pr", "view", "--json", "number")
 		if err != nil {
-			return protocol.PRTimeline{}, err
+			return fallback(err)
 		}
 		var raw struct {
 			Number int `json:"number"`
@@ -949,7 +982,7 @@ func (s *Service) PRActivity(ctx context.Context, cwd string, number int) (proto
 	}
 	owner, name, err := s.GitHubRepo(ctx, cwd)
 	if err != nil {
-		return protocol.PRTimeline{}, err
+		return fallback(err)
 	}
 	var tl protocol.PRTimeline
 	var pages reviewPages
@@ -960,14 +993,14 @@ func (s *Service) PRActivity(ctx context.Context, cwd string, number int) (proto
 		args := []string{"-f", "query=" + prTimelineQuery, "-f", "owner=" + owner, "-f", "name=" + name, "-F", "number=" + strconv.Itoa(number)}
 		out, err := query(append(args, pages.args()...)...)
 		if err != nil {
-			return protocol.PRTimeline{}, err
+			return fallback(err)
 		}
 		if out, err = completeThreads(out, query); err != nil {
-			return protocol.PRTimeline{}, err
+			return fallback(err)
 		}
 		page, err := parsePRActivity(out, number)
 		if err != nil {
-			return protocol.PRTimeline{}, err
+			return fallback(err)
 		}
 		if first {
 			tl = page
@@ -1299,10 +1332,27 @@ func (s *Service) ReadGitHubChangeRequest(ctx context.Context, canonical string)
 		if status >= 400 {
 			return nil, fmt.Errorf("GitHub responded %d for %s", status, canonical)
 		}
+		if errType := gjson.Get(body, "errors.0.type").String(); strings.EqualFold(errType, "RATE_LIMITED") || isForgeRateLimit(errors.New(gjson.Get(body, "errors.0.message").String())) {
+			resetAt, _ := RetryAfter(headers, now, true)
+			return nil, &RateLimitError{Host: host, ResetAt: resetAt}
+		}
 		if resetAt, ok := RetryAfter(headers, now, false); ok && !spareGitHubToken(host) {
 			spent = &RateLimitError{Host: host, ResetAt: resetAt}
 		}
 		return []byte(body), nil
+	}
+	fallbackREST := func(origErr error) (protocol.ChangeRequestSnapshot, error) {
+		if spent == nil && isForgeRateLimit(origErr) {
+			restSnap, restErr := s.readGitHubChangeRequestREST(ctx, host, owner, repo, number)
+			if restErr == nil {
+				return restSnap, nil
+			}
+			if _, ok := errors.AsType[*RateLimitError](restErr); ok {
+				return protocol.ChangeRequestSnapshot{}, restErr
+			}
+			return protocol.ChangeRequestSnapshot{}, asRateLimitError(host, origErr)
+		}
+		return protocol.ChangeRequestSnapshot{}, origErr
 	}
 	args := []string{"-f", "query=" + changeRequestSnapshotQuery, "-f", "owner=" + owner, "-f", "name=" + repo, "-F", "number=" + strconv.Itoa(number)}
 	var snap protocol.ChangeRequestSnapshot
@@ -1310,14 +1360,14 @@ func (s *Service) ReadGitHubChangeRequest(ctx context.Context, canonical string)
 	for first := true; ; first = false {
 		body, err := query(slices.Concat(args, pages.args())...)
 		if err != nil {
-			return protocol.ChangeRequestSnapshot{}, err
+			return fallbackREST(err)
 		}
 		if body, err = completeThreads(body, query); err != nil {
-			return protocol.ChangeRequestSnapshot{}, err
+			return fallbackREST(err)
 		}
 		page, err := ParseGitHubChangeRequestSnapshot(body)
 		if err != nil {
-			return protocol.ChangeRequestSnapshot{}, err
+			return fallbackREST(err)
 		}
 		if first {
 			snap = page
@@ -1343,7 +1393,13 @@ func (s *Service) ReadGitHubChangeRequest(ctx context.Context, canonical string)
 
 // spareGitHubToken reports whether requests to host go on with another token of the pool when the one in use has none left. gh takes the tokens of the pool for github.com alone.
 func spareGitHubToken(host string) bool {
-	return host == "github.com" && forgeGitHubTokenPool != nil && forgeGitHubTokenPool.Spare()
+	if host != "github.com" || forgeGitHubTokenPool == nil {
+		return false
+	}
+	if rp, ok := forgeGitHubTokenPool.(resourceGitHubTokenPool); ok {
+		return rp.SpareFor(githubtokens.ResourceGraphQL)
+	}
+	return forgeGitHubTokenPool.Spare()
 }
 
 // ParseGitHubChangeRequestSnapshot converts the snapshot GraphQL response into a ChangeRequestSnapshot.
@@ -1490,6 +1546,10 @@ func (s *Service) PullRequestForCheckout(ctx context.Context, cwd string) (*prot
 		branch := s.CurrentBranch(ctx, cwd)
 		switch {
 		case isForgeRateLimit(err):
+			if pr, restErr := s.lookupGitHubPRREST(ctx, cwd); restErr == nil {
+				s.noteFoundPR(cwd, branch, pr)
+				return pr, nil
+			}
 			s.noteForgeFailed(cwd, branch, err)
 			host := "github.com"
 			if remote := s.RemoteURL(ctx, cwd); remote != "" {

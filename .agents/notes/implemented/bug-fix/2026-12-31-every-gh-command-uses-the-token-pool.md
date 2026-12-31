@@ -10,10 +10,10 @@ The pool also took the limit for that of the token it had put first, whichever t
 
 ## Decision
 
-- **`withGitHubTokens` in `packages/daemon/repo/git/forge_registry.go` is the only place that chooses the token for `gh`.** `runForgeCLIInput` and `runGitHubCLI` call it, and nothing else in the package starts `gh` except for `gh repo clone`, which signs in as the `git` commands do.
+- **`withGitHubTokens` / `withGitHubTokensFor` in `packages/daemon/repo/git/forge_registry.go` is the only place that chooses the token for `gh`.** `runForgeCLIInput` and `runGitHubCLI` call it, and nothing else in the package starts `gh` except for `gh repo clone`, which signs in as the `git` commands do. GraphQL and REST rate-limit buckets are tracked separately, and GraphQL rate limits fall back to REST (see [GitHub reads fall back to REST when GraphQL is rate-limited](2026-12-31-github-graphql-rate-limit-rest-fallback.md)).
 - **A token of the pool goes before the sign-in of the host**, as it did for the commands of `forgeCLI` and as it does in sessions (`addGitHubTokenEnv`).
-- **A command names the token it used** (`Pool.Use`, `Pool.Report`), by its ID and not by its value.
-- **When all tokens are used up, `gh` runs with the sign-in of the host**, and the user reads what GitHub says to that. The error "GitHub token pool exhausted" is gone, since it hid the reason and was not known as a limit by `isForgeRateLimit`.
+- **A command names the token it used** (`Pool.Use` / `Pool.UseFor`, `Pool.Report` / `Pool.ReportFor`), by its ID and not by its value.
+- **When all tokens are used up (including in a single-token pool), `gh` runs with the sign-in of the host**, and the user reads what GitHub says to that. The error "GitHub token pool exhausted" is gone, since it hid the reason and was not known as a limit by `isForgeRateLimit`.
 
 ## Alternatives considered
 

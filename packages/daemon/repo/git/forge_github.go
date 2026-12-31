@@ -4,6 +4,7 @@ package git
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -54,7 +55,7 @@ func (g githubForge) ListIssues(ctx context.Context, cwd, state string, limit in
 	return g.svc.ListGitHubIssues(ctx, cwd, state, limit)
 }
 
-func (githubForge) GetIssue(ctx context.Context, cwd string, number int) (*protocol.ForgeIssue, error) {
+func (g githubForge) GetIssue(ctx context.Context, cwd string, number int) (*protocol.ForgeIssue, error) {
 	var raw struct {
 		Number    int       `json:"number"`
 		Title     string    `json:"title"`
@@ -70,6 +71,13 @@ func (githubForge) GetIssue(ctx context.Context, cwd string, number int) (*proto
 		} `json:"labels"`
 	}
 	if err := forgeCLIJSON(ctx, cwd, "gh", &raw, "issue", "view", strconv.Itoa(number), "--json", "number,title,body,state,url,author,labels,updatedAt"); err != nil {
+		if isForgeRateLimit(err) && g.svc != nil {
+			if is, restErr := g.readIssue(ctx, cwd, number); restErr == nil {
+				return &is, nil
+			} else if !errors.Is(restErr, errNoGitHubRemote) {
+				return nil, restErr
+			}
+		}
 		return nil, err
 	}
 	is := &protocol.ForgeIssue{Provider: "github", Number: raw.Number, Identifier: "#" + strconv.Itoa(raw.Number), Title: raw.Title, Body: raw.Body, State: strings.ToLower(raw.State), URL: raw.URL, Author: raw.Author.Login, UpdatedAt: raw.UpdatedAt}

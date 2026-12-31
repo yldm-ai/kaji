@@ -3,6 +3,7 @@
 package repowatch
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -321,6 +322,44 @@ func (w *Watcher) mergeable(ctx context.Context, cl *github.Client, repo string,
 		return nil, etag, err
 	}
 	return pr.Mergeable, resp.Header.Get("ETag"), nil
+}
+
+// mergeStatesREST checks mergeability of open pull requests into base over REST when GraphQL is rate-limited.
+func (w *Watcher) mergeStatesREST(ctx context.Context, cl *github.Client, r *repo, base string) ([]mergeState, error) {
+	type target struct {
+		number  int
+		headSHA string
+	}
+	w.mu.Lock()
+	var targets []target
+	for _, p := range r.Pulls {
+		if p.State == stateOpen && (base == "" || p.BaseBranch == base) {
+			targets = append(targets, target{number: p.Number, headSHA: p.HeadSHA})
+		}
+	}
+	w.mu.Unlock()
+	out := make([]mergeState, 0, len(targets))
+	for _, t := range targets {
+		var pr github.PullRequest
+		_, _, err := w.get(ctx, cl, fmt.Sprintf("repos/%s/pulls/%d", r.Name, t.number), "", &pr)
+		if err != nil {
+			return nil, err
+		}
+		state := "UNKNOWN"
+		if pr.Mergeable != nil {
+			if *pr.Mergeable {
+				state = "MERGEABLE"
+			} else {
+				state = "CONFLICTING"
+			}
+		}
+		out = append(out, mergeState{
+			Number:     t.number,
+			HeadRefOid: cmp.Or(pr.GetHead().GetSHA(), t.headSHA),
+			Mergeable:  state,
+		})
+	}
+	return out, nil
 }
 
 // webURL drops the address of a check that a browser should not open, since whoever reports a status chooses it.

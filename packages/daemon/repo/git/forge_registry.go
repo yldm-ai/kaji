@@ -23,6 +23,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/daemon/internal/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/githubtokens"
 	"github.com/yldm-ai/kaji/packages/daemon/repo/gitremote"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -98,24 +99,113 @@ type GitHubTokenPool interface {
 	Spare() bool
 }
 
+// resourceGitHubTokenPool is implemented by *githubtokens.Pool to track GraphQL and REST limits separately.
+type resourceGitHubTokenPool interface {
+	UseFor(ctx context.Context, resource string) (id string, env []string)
+	ReportFor(ctx context.Context, resource, id, output string, err error) bool
+	SpareFor(resource string) bool
+	LimitedFor(resource string) (time.Time, bool)
+}
+
 var forgeGitHubTokenPool GitHubTokenPool
 
 func SetGitHubTokenPool(pool GitHubTokenPool) { forgeGitHubTokenPool = pool }
 
+// ghCommandResource classifies which GitHub rate-limit bucket a gh invocation consumes.
+func ghCommandResource(args []string) string {
+	if len(args) == 0 {
+		return githubtokens.ResourceAny
+	}
+	switch args[0] {
+	case "api":
+		for i := 1; i < len(args); i++ {
+			a := args[i]
+			switch a {
+			case "-X", "--method", "--hostname", "-H", "--header", "-f", "-F", "--field", "--raw-field", "--input", "-q", "--jq", "-t", "--template", "--cache":
+				i++
+				continue
+			}
+			if strings.HasPrefix(a, "-") {
+				continue
+			}
+			if a == "graphql" {
+				return githubtokens.ResourceGraphQL
+			}
+			return githubtokens.ResourceREST
+		}
+		return githubtokens.ResourceAny
+	case "pr", "issue", "repo":
+		return githubtokens.ResourceGraphQL
+	default:
+		return githubtokens.ResourceAny
+	}
+}
+
 // withGitHubTokens calls run, which runs gh, with the environment of a token of the pool, and again with the next one for as long as GitHub says that the token is out of requests. Without a token that is left gh works with the sign-in of the host. run returns what gh said beside its error.
 func withGitHubTokens(ctx context.Context, run func(env []string) (said string, err error)) (err error) {
-	for range 8 {
+	return withGitHubTokensFor(ctx, githubtokens.ResourceAny, run)
+}
+
+func looksUnauthenticatedGH(said string, err error) bool {
+	s := strings.ToLower(said + " " + fmt.Sprint(err))
+	return strings.Contains(s, "gh auth login") ||
+		strings.Contains(s, "not logged into any github hosts") ||
+		strings.Contains(s, "to get started with github cli")
+}
+
+func withGitHubTokensFor(ctx context.Context, resource string, run func(env []string) (said string, err error)) (err error) {
+	var (
+		tried       map[string]bool
+		lastLimited error
+	)
+	for range 32 {
 		var (
 			id   string
 			env  []string
 			said string
 		)
 		if forgeGitHubTokenPool != nil {
-			id, env = forgeGitHubTokenPool.Use(ctx)
+			if rp, ok := forgeGitHubTokenPool.(resourceGitHubTokenPool); ok {
+				id, env = rp.UseFor(ctx, resource)
+			} else {
+				id, env = forgeGitHubTokenPool.Use(ctx)
+			}
+			if id != "" {
+				if tried[id] {
+					return err
+				}
+				if tried == nil {
+					tried = make(map[string]bool)
+				}
+				tried[id] = true
+			}
 		}
-		if said, err = run(env); err == nil || id == "" || ctx.Err() != nil || !forgeGitHubTokenPool.Report(ctx, id, said, err) {
+		if said, err = run(env); err == nil || ctx.Err() != nil {
 			return err
 		}
+		if id == "" {
+			if looksUnauthenticatedGH(said, err) {
+				if lastLimited != nil {
+					return lastLimited
+				}
+				if rp, ok := forgeGitHubTokenPool.(resourceGitHubTokenPool); ok {
+					if until, limited := rp.LimitedFor(resource); limited {
+						return &RateLimitError{Host: "github.com", ResetAt: until}
+					}
+				}
+			}
+			return err
+		}
+		rotated := false
+		if rp, ok := forgeGitHubTokenPool.(resourceGitHubTokenPool); ok {
+			rotated = rp.ReportFor(ctx, resource, id, said, err)
+		} else {
+			rotated = forgeGitHubTokenPool.Report(ctx, id, said, err)
+		}
+		if !rotated {
+			return err
+		}
+		lastLimited = err
 	}
 	return err
 }
@@ -128,22 +218,38 @@ func runGitHubCLI(ctx context.Context, cwd string, args ...string) (stdout []byt
 	if err != nil {
 		return nil, "", errNoGitHubCLI
 	}
-	err = withGitHubTokens(ctx, func(env []string) (string, error) {
+	hadPool := false
+	err = withGitHubTokensFor(ctx, ghCommandResource(args), func(env []string) (string, error) {
 		cmd := forgeCommand(ctx, path, args...)
 		cmd.Dir = cwd
 		cmd.Env = append(append(os.Environ(), "GH_PROMPT_DISABLED=1"), env...)
 		out, messages := gitbin.NewAnswer(maxForgeAnswer), &gitbin.Messages{}
 		cmd.Stdout, cmd.Stderr = out, messages
 		err := out.Err(runForgeCommand(ctx, cmd))
-		stdout, stderr = out.Bytes(), strings.TrimSpace(messages.String())
-		said := stderr
-		if bytes.HasPrefix(stdout, []byte("HTTP/")) {
+		curOut, curErr := out.Bytes(), strings.TrimSpace(messages.String())
+		said := curErr
+		if bytes.HasPrefix(curOut, []byte("HTTP/")) {
 			// gh api --include: the head of the answer has when the token gets new requests.
-			head, _, _ := strings.Cut(strings.ReplaceAll(string(stdout), "\r\n", "\n"), "\n\n")
+			head, body, _ := strings.Cut(strings.ReplaceAll(string(curOut), "\r\n", "\n"), "\n\n")
 			said = head + "\n" + said
+			if err != nil && len(body) > 0 {
+				said += "\n" + body[:min(len(body), 4096)]
+			}
+		} else if err != nil && len(curOut) > 0 && said == "" {
+			s := string(curOut)
+			said = s[:min(len(s), 4096)]
+		}
+		if len(env) > 0 {
+			hadPool = true
+		}
+		if err == nil || len(env) > 0 || !hadPool || !looksUnauthenticatedGH(said, err) {
+			stdout, stderr = curOut, curErr
 		}
 		return said, err
 	})
+	if rl, ok := errors.AsType[*RateLimitError](err); ok {
+		return nil, rl.Error(), rl
+	}
 	return stdout, stderr, err
 }
 
@@ -206,7 +312,7 @@ func runForgeCLIInput(ctx context.Context, cwd, bin string, stdin []byte, args .
 		return msg, fmt.Errorf("%s %s: %s", bin, redactForgeArgs(args), msg)
 	}
 	if bin == "gh" {
-		err = withGitHubTokens(ctx, run)
+		err = withGitHubTokensFor(ctx, ghCommandResource(args), run)
 	} else {
 		_, err = run(nil)
 	}

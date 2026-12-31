@@ -175,3 +175,108 @@ func TestAFailedReadLosesNoTokens(t *testing.T) {
 		t.Fatalf("saved tokens = %v, %v; want both", list, err)
 	}
 }
+
+func TestSingleTokenPoolRecordsLimitAndFallsBackToHost(t *testing.T) {
+	p := New(&memoryStore{values: map[string]string{}})
+	tok, err := p.Add("solo", "ghp_dummy_solo_secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, env := p.UseFor(t.Context(), ResourceGraphQL)
+	if id != tok.ID || !strings.Contains(strings.Join(env, " "), "ghp_dummy_solo_secret") {
+		t.Fatalf("UseFor(graphql) = (%q, %v)", id, env)
+	}
+	if !p.ReportFor(t.Context(), ResourceGraphQL, id, "HTTP/2 429\nx-ratelimit-remaining: 0\nx-ratelimit-reset: 4102444800", nil) {
+		t.Fatal("single-token pool should report limited so caller can fall back to host login")
+	}
+	list, err := p.List()
+	if err != nil || len(list) != 1 {
+		t.Fatalf("List() = %+v, %v", list, err)
+	}
+	if list[0].LimitedUntil == nil || list[0].Remaining == nil || *list[0].Remaining != 0 {
+		t.Fatalf("single-token limit metadata missing: %+v", list[0])
+	}
+	if nextID, nextEnv := p.UseFor(t.Context(), ResourceGraphQL); nextID != "" || len(nextEnv) != 0 {
+		t.Fatalf("exhausted single-token pool should fall back to host for GraphQL, got (%q, %v)", nextID, nextEnv)
+	}
+	// REST (core) quota is separate from GraphQL and should still use the pool token.
+	if restID, restEnv := p.UseFor(t.Context(), ResourceREST); restID != tok.ID || !strings.Contains(strings.Join(restEnv, " "), "ghp_dummy_solo_secret") {
+		t.Fatalf("GraphQL limit should not block REST quota, got (%q, %v)", restID, restEnv)
+	}
+}
+
+func TestGraphQLAndRESTLimitsTrackedSeparately(t *testing.T) {
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	p := New(&memoryStore{values: map[string]string{}})
+	p.now = func() time.Time { return now }
+
+	one, err := p.Add("one", "ghp_dummy_one_secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := p.Add("two", "ghp_dummy_two_secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	graphqlLimit := "HTTP/2 403\nx-ratelimit-resource: graphql\nx-ratelimit-remaining: 0\nx-ratelimit-reset: 4102444800"
+	restLimit := "HTTP/2 403\nx-ratelimit-resource: core\nx-ratelimit-remaining: 0\nx-ratelimit-reset: 4102444800"
+
+	// Exhaust GraphQL on both tokens.
+	id1, _ := p.UseFor(t.Context(), ResourceGraphQL)
+	if id1 != one.ID {
+		t.Fatalf("first graphql token = %q, want %q", id1, one.ID)
+	}
+	if !p.ReportFor(t.Context(), ResourceGraphQL, id1, graphqlLimit, nil) {
+		t.Fatal("first graphql 403 with remaining=0 did not rotate")
+	}
+	id2, _ := p.UseFor(t.Context(), ResourceGraphQL)
+	if id2 != two.ID {
+		t.Fatalf("second graphql token = %q, want %q", id2, two.ID)
+	}
+	if !p.ReportFor(t.Context(), ResourceGraphQL, id2, graphqlLimit, nil) {
+		t.Fatal("second graphql 403 with remaining=0 did not rotate")
+	}
+	if id3, _ := p.UseFor(t.Context(), ResourceGraphQL); id3 != "" {
+		t.Fatalf("all GraphQL tokens exhausted, expected host fallback, got %q", id3)
+	}
+	if p.SpareFor(ResourceGraphQL) {
+		t.Fatal("SpareFor(graphql) should be false when all tokens exhausted GraphQL")
+	}
+
+	// REST quota is still untouched on both tokens.
+	if !p.SpareFor(ResourceREST) {
+		t.Fatal("SpareFor(core) should be true while REST quota is untouched")
+	}
+	if got := p.Token(t.Context()); got != "ghp_dummy_one_secret" {
+		t.Fatalf("Token() = %q, want first token for REST/git", got)
+	}
+	rid1, _ := p.UseFor(t.Context(), ResourceREST)
+	if rid1 != one.ID {
+		t.Fatalf("first REST token = %q, want %q", rid1, one.ID)
+	}
+	if !p.ReportFor(t.Context(), ResourceREST, rid1, restLimit, nil) {
+		t.Fatal("first REST limit did not rotate")
+	}
+	rid2, _ := p.UseFor(t.Context(), ResourceREST)
+	if rid2 != two.ID {
+		t.Fatalf("second REST token = %q, want %q", rid2, two.ID)
+	}
+	if p.SpareFor(ResourceREST) {
+		t.Fatal("SpareFor(core) should be false with only one REST token left")
+	}
+	if !p.ReportFor(t.Context(), ResourceREST, rid2, restLimit, nil) {
+		t.Fatal("second REST limit did not rotate")
+	}
+	if rid3, _ := p.UseFor(t.Context(), ResourceREST); rid3 != "" {
+		t.Fatalf("all REST tokens exhausted, expected host fallback, got %q", rid3)
+	}
+
+	// Once reset passes, both buckets recover automatically.
+	now = time.Unix(4102444801, 0).UTC()
+	if id, _ := p.UseFor(t.Context(), ResourceGraphQL); id == "" {
+		t.Fatal("GraphQL pool did not recover after reset")
+	}
+	if id, _ := p.UseFor(t.Context(), ResourceREST); id == "" {
+		t.Fatal("REST pool did not recover after reset")
+	}
+}

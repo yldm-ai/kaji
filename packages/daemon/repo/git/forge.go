@@ -224,6 +224,13 @@ func (s *Service) ListGitHubPRs(ctx context.Context, cwd, state string, limit in
 	out, err := runGHTimeout(ctx, cwd, 10*time.Second, "pr", "list", "--state", state, "--limit", strconv.Itoa(pageLimit(limit, 30, 100)),
 		"--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,author,updatedAt,statusCheckRollup,mergeable,mergeStateStatus,"+ghReviewFields)
 	if err != nil {
+		if isForgeRateLimit(err) {
+			if prs, restErr := s.listGitHubPRsREST(ctx, cwd, state, limit); restErr == nil {
+				return prs, nil
+			} else if !errors.Is(restErr, errNoGitHubRemote) {
+				return nil, restErr
+			}
+		}
 		return nil, err
 	}
 	var raw []struct {
@@ -324,6 +331,13 @@ func (s *Service) PRChecks(ctx context.Context, cwd string, number int) (*protoc
 	args = append(args, "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,autoMergeRequest,author,statusCheckRollup,mergedAt,updatedAt,"+ghReviewFields)
 	out, err := runGHTimeout(ctx, cwd, 8*time.Second, args...)
 	if err != nil {
+		if isForgeRateLimit(err) {
+			if pr, restErr := s.prChecksREST(ctx, cwd, number); restErr == nil {
+				return pr, nil
+			} else if !errors.Is(restErr, errNoGitHubRemote) {
+				return nil, restErr
+			}
+		}
 		return nil, err
 	}
 	var raw struct {
