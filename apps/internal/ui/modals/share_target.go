@@ -75,6 +75,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 			switching.Set(true)
 			sessionID.Set("")
 			workspaceID.Set(app.SelectedWorkspaceID.GetUntracked())
+			provider.Set("")
 		})
 	})
 	cx.Effect(func() {
