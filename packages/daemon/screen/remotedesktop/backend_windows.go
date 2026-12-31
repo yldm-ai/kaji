@@ -41,7 +41,7 @@ func (winBackend) RequestGrant(string) error { return nil }
 // MoveTo moves the pointer; Windows turns a move with a button down into a drag itself.
 func (winBackend) MoveTo(x, y int, _ string) error { return win.Move(x, y) }
 
-func (winBackend) Button(button string, down bool) error {
+func (winBackend) Button(button string, down bool, _ int) error {
 	if down {
 		return win.MouseDown(robotgoButton(button))
 	}

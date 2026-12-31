@@ -201,8 +201,11 @@ func (*macBackend) MoveTo(x, y int, held string) error {
 	return nil
 }
 
-func (*macBackend) Button(button string, down bool) error {
-	if down {
+func (*macBackend) Button(button string, down bool, n int) error {
+	switch {
+	case n > 1:
+		return countedButton(button, down, n)
+	case down:
 		return darwin.MouseDown(robotgoButton(button))
 	}
 	return darwin.MouseUp(robotgoButton(button))
@@ -223,30 +226,42 @@ func (*macBackend) Click(button string, first, last int) error {
 	return nil
 }
 
-// multiClick posts the clicks from the first on, and countedClick only the n-th. Tests replace them, so that they do not click on this computer.
+// multiClick posts the clicks from the first on, countedClick only the n-th, and countedButton only one half of that. Tests replace them, so that they do not click on this computer.
 var (
-	multiClick   = darwin.MultiClick
-	countedClick = postCountedClick
+	multiClick    = darwin.MultiClick
+	countedClick  = postCountedClick
+	countedButton = postCountedButton
 )
 
 // postCountedClick makes the n-th click of a gesture, whose events carry n: macOS does not count clicks by their time. robotgo's MultiClick always begins with the first.
 func postCountedClick(button string, n int) error {
-	down, up, number := uint32(cgEventLeftMouseDown), uint32(cgEventLeftMouseUp), uint32(0)
+	for _, down := range []bool{true, false} {
+		if err := postCountedButton(button, down, n); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func postCountedButton(button string, down bool, n int) error {
+	press, release, number := uint32(cgEventLeftMouseDown), uint32(cgEventLeftMouseUp), uint32(0)
 	switch button {
 	case protocol.RemoteButtonRight:
-		down, up, number = cgEventRightMouseDown, cgEventRightMouseUp, 1
+		press, release, number = cgEventRightMouseDown, cgEventRightMouseUp, 1
 	case protocol.RemoteButtonMiddle:
-		down, up, number = cgEventOtherMouseDown, cgEventOtherMouseUp, 2
+		press, release, number = cgEventOtherMouseDown, cgEventOtherMouseUp, 2
+	}
+	typ := release
+	if down {
+		typ = press
 	}
 	x, y := darwin.Location()
-	for _, typ := range []uint32{down, up} {
-		ev := newClickEvent(typ, cgPoint{X: float64(x), Y: float64(y)}, number, n)
-		if ev == 0 {
-			return errors.New("macOS made no mouse event")
-		}
-		cg.post(cgHIDEventTap, ev)
-		cg.release(ev)
+	ev := newClickEvent(typ, cgPoint{X: float64(x), Y: float64(y)}, number, n)
+	if ev == 0 {
+		return errors.New("macOS made no mouse event")
 	}
+	cg.post(cgHIDEventTap, ev)
+	cg.release(ev)
 	return nil
 }
 

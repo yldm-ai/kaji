@@ -23,7 +23,8 @@ type Backend interface {
 	RequestGrant(grant string) error
 	// MoveTo moves the pointer, dragging with held pressed when it is not empty.
 	MoveTo(x, y int, held string) error
-	Button(button string, down bool) error
+	// Button presses or releases a button. n is the press of a gesture it is, 2 for the second of a double click.
+	Button(button string, down bool, n int) error
 	// Click makes the clicks from first to last of one gesture: 1 and 2 are a double click, and 2 and 2 is the second click of one whose first was made already.
 	Click(button string, first, last int) error
 	// Scroll scrolls by wheel lines, positive to the right and down.
@@ -47,7 +48,7 @@ func (unsupported) Permissions() (string, string) {
 }
 func (u unsupported) RequestGrant(string) error              { return errUnsupported(u.reason) }
 func (u unsupported) MoveTo(int, int, string) error          { return errUnsupported(u.reason) }
-func (u unsupported) Button(string, bool) error              { return errUnsupported(u.reason) }
+func (u unsupported) Button(string, bool, int) error         { return errUnsupported(u.reason) }
 func (u unsupported) Click(string, int, int) error           { return errUnsupported(u.reason) }
 func (u unsupported) Scroll(int, int) error                  { return errUnsupported(u.reason) }
 func (u unsupported) Key(string, []string, bool, bool) error { return errUnsupported(u.reason) }
