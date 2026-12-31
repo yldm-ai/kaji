@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -232,10 +233,27 @@ func (st *acpSessionState) applyConfigOptions(raw json.RawMessage) {
 }
 
 const (
-	// acpModelsWait bounds the wait for models that an agent sends after it opened the session.
+	// acpModelsWait bounds the wait for a chosen model that an agent sends after it opened the session. Another one runs without it.
 	acpModelsWait = 10 * time.Second
 	acpModelsPoll = 20 * time.Millisecond
+	// acpReadyWait bounds how long session/new is tried again while the agent starts up.
+	acpReadyWait = time.Minute
 )
+
+// newSession opens a session with open, again while the agent says that it is not ready yet.
+func (p *ACPProvider) newSession(ctx context.Context, open func() (json.RawMessage, error)) (json.RawMessage, error) {
+	for deadline := time.Now().Add(acpReadyWait); ; {
+		raw, err := open()
+		if err == nil || p.notReady == nil || !p.notReady(err) || time.Now().After(deadline) {
+			return raw, err
+		}
+		select {
+		case <-time.After(time.Second):
+		case <-ctx.Done():
+			return nil, err
+		}
+	}
+}
 
 // settledModels returns the state of a session once its models are those of the launch. ended is closed when the agent is gone.
 // Note: see .agents/notes/implemented/bug-fix/2026-12-30-opencode-waits-for-the-models-of-everyapi.md.
@@ -244,23 +262,23 @@ func (p *ACPProvider) settledModels(ctx context.Context, launch LaunchOverride, 
 	if p.awaitModels == nil {
 		return st, nil
 	}
-	deadline := time.Now().Add(acpModelsWait)
+	began := time.Now()
 	tick := time.NewTicker(acpModelsPoll)
 	defer tick.Stop()
-	for late := false; ; {
+	for waited := time.Duration(0); ; {
 		// An agent without a list of models has nothing to wait for.
 		opt := st.selectOption("model")
 		if opt == nil {
 			return st, nil
 		}
-		if ready, err := p.awaitModels(launch, model, opt, late); ready || err != nil || late {
+		if ready, err := p.awaitModels(launch, model, opt, waited); ready || err != nil || waited == math.MaxInt64 {
 			return st, err
 		}
 		select {
 		case <-tick.C:
-			late = time.Now().After(deadline)
+			waited = time.Since(began)
 		case <-ended:
-			late = true
+			waited = math.MaxInt64
 		case <-ctx.Done():
 			return st, ctx.Err()
 		}
@@ -570,7 +588,9 @@ func (p *ACPProvider) FetchCatalogIn(ctx context.Context, launch LaunchOverride,
 			return ProviderCatalog{}, err
 		}
 	}
-	raw, err := rpc.Call(ctx, "session/new", map[string]any{"cwd": dir, "mcpServers": []any{}})
+	raw, err := p.newSession(ctx, func() (json.RawMessage, error) {
+		return rpc.Call(ctx, "session/new", map[string]any{"cwd": dir, "mcpServers": []any{}})
+	})
 	if err != nil {
 		return ProviderCatalog{}, err
 	}

@@ -817,6 +817,15 @@ func TestEveryAPIOpenCodeWaitsForItsModels(t *testing.T) {
 			}
 		})
 	}
+	t.Run("after it was not ready", func(t *testing.T) {
+		t.Setenv("FAKE_MODELS", models)
+		t.Setenv("FAKE_NOT_READY", "1")
+		p, _ := everyAPIRegistry(t, nil).Get(protocol.EveryAPIOpenCodeProviderID)
+		res, err := p.RunTurn(t.Context(), TurnRequest{Cwd: t.TempDir(), Prompt: "hi", Mode: protocol.SessionModeFullAccess}, newRecordingSink())
+		if err != nil || res.LastText != "model="+everyAPIRouter+"|hi|" {
+			t.Fatalf("reply = %q, %v", res.LastText, err)
+		}
+	})
 	t.Run("the catalog", func(t *testing.T) {
 		t.Setenv("FAKE_MODELS", models)
 		cat, err := NewOpenCodeProvider(protocol.ProviderUserConf{}).FetchCatalog(t.Context(), LaunchOverride{Command: []string{"everyapi", "use", "opencode", "--"}})
@@ -831,12 +840,38 @@ func TestEveryAPIOpenCodeWaitsForItsModels(t *testing.T) {
 	})
 	t.Run("never a model outside EveryAPI", func(t *testing.T) {
 		t.Setenv("FAKE_MODELS", "none")
+		defer func(d time.Duration) { everyAPIModelsWait = d }(everyAPIModelsWait)
+		everyAPIModelsWait = 300 * time.Millisecond
 		p, _ := everyAPIRegistry(t, nil).Get(protocol.EveryAPIOpenCodeProviderID)
 		res, err := p.RunTurn(t.Context(), TurnRequest{Cwd: t.TempDir(), Prompt: "hi", Mode: protocol.SessionModeFullAccess}, newRecordingSink())
 		if !errors.Is(err, errEveryAPIModelsMissing) || res.LastText != "" {
 			t.Fatalf("reply = %q, %v", res.LastText, err)
 		}
 	})
+}
+
+func TestOpenCodeWaitsLongerForEveryAPIThanForAChoice(t *testing.T) {
+	routed := LaunchOverride{Command: []string{"everyapi", "use", "opencode", "--", "acp"}}
+	free, all := []acpConfigChoice{{Value: "opencode/free"}}, []acpConfigChoice{{Value: "opencode/free"}, {Value: everyAPIRouter}}
+	for _, c := range []struct {
+		name    string
+		launch  LaunchOverride
+		model   string
+		options []acpConfigChoice
+		waited  time.Duration
+		ready   bool
+		err     error
+	}{
+		{"a busy computer", routed, "", free, 30 * time.Second, false, nil},
+		{"no EveryAPI at all", routed, "", free, everyAPIModelsWait, false, errEveryAPIModelsMissing},
+		{"a model that is gone", routed, "everyapi/gone", all, time.Second, false, nil},
+		{"a model that stays away", routed, "everyapi/gone", all, acpModelsWait, true, nil},
+		{"OpenCode itself", LaunchOverride{}, "", free, 0, true, nil},
+	} {
+		if ready, err := openCodeModelsReady(c.launch, c.model, &acpConfigOption{Options: c.options}, c.waited); ready != c.ready || !errors.Is(err, c.err) {
+			t.Errorf("%s: ready = %v, %v", c.name, ready, err)
+		}
+	}
 }
 
 func TestOpenCodeModelKeepsAChoice(t *testing.T) {

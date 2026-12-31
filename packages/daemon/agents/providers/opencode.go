@@ -39,25 +39,31 @@ func NewOpenCodeProvider(conf protocol.ProviderUserConf) *OpenCodeProvider {
 		DocsURL:        "https://opencode.ai",
 		InstallCommand: "curl -fsSL https://opencode.ai/install | bash",
 	}, conf)
-	acp.awaitModels, acp.chooseModel = openCodeModelsReady, openCodeModel
+	acp.awaitModels, acp.chooseModel, acp.notReady = openCodeModelsReady, openCodeModel, openCodeNotReady
 	return &OpenCodeProvider{ACPProvider: acp, majors: make(map[string]int)}
 }
 
 // everyAPIRouter is the model with which EveryAPI itself picks one for each request.
 const everyAPIRouter = "everyapi/smart-everyapi"
 
+// everyAPIModelsWait bounds the wait for the models of EveryAPI. Without them the turn fails, so it is long enough for a computer that is busy with builds.
+var everyAPIModelsWait = time.Minute
+
 var errEveryAPIModelsMissing = errors.New("OpenCode did not load the models of EveryAPI, and its own would not run through EveryAPI")
 
 // openCodeModelsReady waits for the providers of OpenCode's configuration. A session lists only OpenCode's free models until they are read, and through EveryAPI none of those may answer.
-func openCodeModelsReady(launch LaunchOverride, model string, opt *acpConfigOption, late bool) (bool, error) {
+func openCodeModelsReady(launch LaunchOverride, model string, opt *acpConfigOption, waited time.Duration) (bool, error) {
 	if everyAPITool(launch.Command) == "opencode" && !slices.ContainsFunc(opt.Options, func(c acpConfigChoice) bool { return strings.HasPrefix(c.Value, everyAPICommand) }) {
-		if late {
+		if waited >= everyAPIModelsWait {
 			return false, errEveryAPIModelsMissing
 		}
 		return false, nil
 	}
-	return model == "" || model == "default" || opt.hasValue(model), nil
+	return model == "" || model == "default" || opt.hasValue(model) || waited >= acpModelsWait, nil
 }
+
+// openCodeNotReady reports that OpenCode refused a session because it still reads its providers.
+func openCodeNotReady(err error) bool { return strings.Contains(err.Error(), "CatalogNotReady") }
 
 // openCodeModel takes EveryAPI's router where OpenCode merely took the first model of the list, because EveryAPI names none in a launch without a terminal. A model from the user's configuration stays.
 func openCodeModel(launch LaunchOverride, opt *acpConfigOption) string {
