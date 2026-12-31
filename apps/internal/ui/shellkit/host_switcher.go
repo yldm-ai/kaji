@@ -140,7 +140,9 @@ func HostSwitcher(cx *core.Scope, app *state.AppState, testID string, trigger ui
 				func(cx *core.Scope, item func() protocol.ConnectedHost, _ func() int) core.Node {
 					h := item()
 					return motion.MenuItem{
-						TextFunc: func() string { return hostview.LinkedLabel(app, item()) + " (" + item().Status + ")" },
+						TextFunc: func() string {
+							return hostview.LinkedLabel(app, item()) + " (" + hostview.LinkedWords(cx, item()) + ")"
+						},
 						Trailing: waits(h.ID),
 						Checked:  active(h.ID),
 						OnSelect: connect(h.ID, func() { app.ConnectToHubHost(h) }),
