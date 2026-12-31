@@ -181,7 +181,10 @@ func TestAWorkerWaitsForItsHome(t *testing.T) {
 			if err := os.WriteFile(b.meta, meta, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			for until := time.Now().Add(20 * time.Second); missing(os.Lstat(b.socket)); time.Sleep(checkEvery) {
+			for until := time.Now().Add(20 * time.Second); ; time.Sleep(checkEvery) {
+				if _, err := os.Lstat(b.socket); err == nil {
+					break
+				}
 				if time.Now().After(until) || !b.lives() {
 					t.Fatal("the worker does not listen in the new home")
 				}

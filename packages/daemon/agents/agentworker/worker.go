@@ -24,6 +24,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/agents/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/usage"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/stdiorpc"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/workerfiles"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -49,6 +50,8 @@ type Options struct {
 	Build string
 	// IdleExit overrides how long an idle worker stays; zero keeps the default.
 	IdleExit time.Duration
+	// CheckInterval overrides how often the worker looks whether a daemon can still find it; zero keeps the default.
+	CheckInterval time.Duration
 }
 
 // workerMeta is the file that lets a later daemon find the worker.
@@ -103,7 +106,7 @@ type workerTurn struct {
 	kills uint64
 }
 
-// Run hosts one session's provider session until it has nothing left to do.
+// Run hosts one session's provider session until it has nothing left to do or no daemon can find it any more (workerfiles).
 func Run(opts Options) error {
 	if opts.SessionID == "" || opts.SocketPath == "" || opts.MetaPath == "" {
 		return errors.New("session, socket and meta are required")
@@ -111,16 +114,27 @@ func Run(opts Options) error {
 	if opts.IdleExit <= 0 {
 		opts.IdleExit = idleExit
 	}
+	if opts.CheckInterval <= 0 {
+		opts.CheckInterval = workerfiles.CheckInterval
+	}
 	lowerSession()
-	ln, err := net.Listen("unix", opts.SocketPath)
+	ln, err := workerfiles.Listen(opts.SocketPath)
 	if err != nil {
 		return err
 	}
 	defer removeFiles(opts.SocketPath, opts.MetaPath)
-	defer ln.Close()
-	if err := os.Chmod(opts.SocketPath, 0o600); err != nil {
+	var lnMu sync.Mutex // guards ln
+	defer func() {
+		lnMu.Lock()
+		defer lnMu.Unlock()
+		_ = ln.Close()
+	}()
+	// Opened before a daemon can find the worker, after which the home may go at any time.
+	files, err := workerfiles.Open(opts.SocketPath, opts.MetaPath)
+	if err != nil {
 		return err
 	}
+	defer files.Close()
 	meta, err := json.Marshal(workerMeta{SessionID: opts.SessionID, SocketPath: opts.SocketPath, Build: opts.Build, PID: os.Getpid()})
 	if err != nil {
 		return err
@@ -148,7 +162,7 @@ func Run(opts Options) error {
 		}
 	}()
 	go w.watch()
-	go func() {
+	accept := func(ln net.Listener) {
 		for {
 			c, err := ln.Accept()
 			if err != nil {
@@ -156,7 +170,19 @@ func Run(opts Options) error {
 			}
 			w.serve(c)
 		}
-	}()
+	}
+	go accept(ln)
+	go files.Watch(opts.CheckInterval, w.exit, w.connected, func() {
+		lnMu.Lock()
+		defer lnMu.Unlock()
+		// Its file is gone already, and closing it must not remove the next one.
+		ln.SetUnlinkOnClose(false)
+		_ = ln.Close()
+		if next, err := workerfiles.Listen(opts.SocketPath); err == nil {
+			ln = next
+			go accept(next)
+		}
+	}, w.stop)
 	<-w.exit
 	w.mu.Lock()
 	prov := w.prov
@@ -188,6 +214,12 @@ func closeSession(prov providers.Provider, sessionID string) {
 	if c, ok := prov.(providers.SessionCloser); ok {
 		c.CloseSession(sessionID)
 	}
+}
+
+func (w *worker) connected() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.conn != nil
 }
 
 // stop ends the worker. No turn can start any more.
