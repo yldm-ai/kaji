@@ -60,7 +60,9 @@ const (
 	CheckoutErrCommitHookFailed CheckoutErrorCode = "COMMIT_HOOK_FAILED"
 	// CheckoutErrPushRejected is a push the remote rejected (non-fast-forward, pre-receive) or a pre-push hook stopped (Orca's push failure recovery).
 	CheckoutErrPushRejected CheckoutErrorCode = "PUSH_REJECTED"
-	CheckoutErrUnknown      CheckoutErrorCode = "UNKNOWN"
+	// CheckoutErrDiverged is a pull that only moves forward, on a branch that has commits its upstream lacks and lacks commits of it.
+	CheckoutErrDiverged CheckoutErrorCode = "BRANCH_DIVERGED"
+	CheckoutErrUnknown  CheckoutErrorCode = "UNKNOWN"
 	// The reasons why the winner of an arena is not adopted. CheckoutErrNotAllowed and CheckoutErrNoTargetBranch are about the checkout that it is merged into, the others about its own.
 	CheckoutErrFolderGone     CheckoutErrorCode = "FOLDER_GONE"
 	CheckoutErrUncommitted    CheckoutErrorCode = "UNCOMMITTED_CHANGES"

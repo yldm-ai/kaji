@@ -4413,6 +4413,16 @@ gitRecoveryCherryPickStopped:
   message: Cherry-pick stopped on conflicts
 gitRecoveryConflicts:
   message: Unresolved conflicts
+gitRecoveryMergeWaits:
+  message: Merge not finished
+gitRecoveryRebaseWaits:
+  message: Rebase not finished
+gitRecoveryCherryPickWaits:
+  message: Cherry-pick not finished
+gitRecoveryWaitsDetails:
+  message: "The conflicts are resolved, but some commits may still be missing until this is finished.\n{resume}\n{abort}"
+gitPullDiverged:
+  message: "Not pulled: this branch and its remote branch both have new commits. Rebase, or merge the remote branch."
 gitRecoveryMergeAborted:
   message: "Merging with {base} hit conflicts"
 gitRecoveryConflictCount:

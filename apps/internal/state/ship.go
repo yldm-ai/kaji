@@ -148,6 +148,11 @@ type GitState struct {
 	Unreviewed bool
 }
 
+// GitStopped reports that st's checkout waits in a merge, rebase or cherry-pick that a commit in Kaji would not finish. A merge or cherry-pick whose conflicts are resolved ends with a commit; a rebase never does, its next commits come with git rebase --continue.
+func GitStopped(st *protocol.CheckoutStatus) bool {
+	return len(st.ConflictFiles) > 0 || st.Operation == protocol.GitOperationRebase || st.Operation != "" && st.StagedCount+st.ModifiedCount == 0
+}
+
 // NewGitState reads st; hasRemote adds what the status does not carry, such as the project's origin URL, and unreviewed the Review state of the session's latest turn.
 func NewGitState(st *protocol.CheckoutStatus, hasRemote, unreviewed bool) GitState {
 	if st == nil {
@@ -165,7 +170,7 @@ func NewGitState(st *protocol.CheckoutStatus, hasRemote, unreviewed bool) GitSta
 		Ahead:      st.Ahead,
 		Behind:     st.Behind,
 		Dirty:      st.Dirty,
-		Conflicted: len(st.ConflictFiles) > 0 || st.Operation != "",
+		Conflicted: GitStopped(st),
 		Unreviewed: unreviewed,
 	}
 }

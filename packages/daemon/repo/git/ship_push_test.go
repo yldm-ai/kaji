@@ -40,8 +40,8 @@ func TestPullRebaseReplaysLocalCommits(t *testing.T) {
 	r.commitAll("local change")
 	r.git("fetch", "-q")
 
-	if err := r.svc.Pull(r.ctx, r.dir); err == nil {
-		t.Fatal("a fast-forward-only pull of a diverged branch should fail")
+	if err := r.svc.Pull(r.ctx, r.dir); checkoutCode(err) != protocol.CheckoutErrDiverged || !strings.Contains(err.Error(), "1 only here, 1 only there") || strings.Contains(err.Error(), "hint:") {
+		t.Fatalf("a fast-forward-only pull of a diverged branch = %v, want it to say what differs", err)
 	}
 	if err := r.svc.PullRebase(r.ctx, r.dir); err != nil {
 		t.Fatalf("pull --rebase: %v", err)

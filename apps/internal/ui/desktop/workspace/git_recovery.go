@@ -60,23 +60,18 @@ func gitRecoveryCard(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 			core.Show{
-				When: func() bool { f := failure(); return f.Output != "" || len(f.ConflictFiles) > 0 },
+				When: func() bool { return workspace.GitRecoveryDetails(cx, failure()) != "" },
 				Then: func(cx *core.Scope) core.Node {
 					return core.Scroll{
 						Style:     core.Style{MaxHeight: core.Pt(140), CornerRadius: 6, BorderWidth: 1},
 						StyleFunc: func() core.Style { return core.Style{Background: colors.Surface(), BorderColor: colors.Line()} },
 						Children: []core.Node{
 							core.Text{
-								TestID: "git-recovery-details",
-								ContentFunc: func() string {
-									if f := failure(); f.Output != "" {
-										return f.Output
-									}
-									return strings.Join(failure().ConflictFiles, "\n")
-								},
-								Selectable: core.SelectableOn,
-								Style:      core.Style{Padding: core.All(8), FontFamily: ui.Mono, FontSize: 11},
-								StyleFunc:  func() core.Style { return core.Style{Color: colors.Muted()} },
+								TestID:      "git-recovery-details",
+								ContentFunc: func() string { return workspace.GitRecoveryDetails(cx, failure()) },
+								Selectable:  core.SelectableOn,
+								Style:       core.Style{Padding: core.All(8), FontFamily: ui.Mono, FontSize: 11},
+								StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 							},
 						},
 					}

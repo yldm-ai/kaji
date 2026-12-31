@@ -183,3 +183,25 @@ func TestNewGitAndPRState(t *testing.T) {
 		t.Fatal("nil is no change request; merged is merged")
 	}
 }
+
+// A commit ends a merge or cherry-pick whose conflicts are resolved, so that one stays the next step. A rebase goes on only with git rebase --continue.
+func TestGitStopped(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		st   protocol.CheckoutStatus
+		want bool
+	}{
+		{"nothing waits", protocol.CheckoutStatus{Dirty: true, StagedCount: 1}, false},
+		{"stash in conflict", protocol.CheckoutStatus{ConflictFiles: []string{"a.go"}}, true},
+		{"merge in conflict", protocol.CheckoutStatus{Operation: protocol.GitOperationMerge, ConflictFiles: []string{"a.go"}, StagedCount: 1}, true},
+		{"merge to commit", protocol.CheckoutStatus{Operation: protocol.GitOperationMerge, StagedCount: 1}, false},
+		{"cherry-pick to commit", protocol.CheckoutStatus{Operation: protocol.GitOperationCherryPick, StagedCount: 1}, false},
+		{"cherry-pick with commits left", protocol.CheckoutStatus{Operation: protocol.GitOperationCherryPick, Dirty: true, Untracked: 1}, true},
+		{"rebase resolved", protocol.CheckoutStatus{Operation: protocol.GitOperationRebase, StagedCount: 1}, true},
+		{"rebase committed", protocol.CheckoutStatus{Operation: protocol.GitOperationRebase}, true},
+	} {
+		if got := GitStopped(&c.st); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
