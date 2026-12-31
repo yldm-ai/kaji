@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// runFakeOpenCode2 emulates OpenCode 2: it reports its version and speaks ACP. session/load streams the earlier conversation again and session/resume does not; FAKE_NO_RESUME hides session/resume. With FAKE_MODELS, a list with commas, session/new offers only a free model of OpenCode, and the list follows in an update; "none" never sends one. A prompt answers with the MCP servers the session was opened with, and every method called is appended to FAKE_CALLS.
+// runFakeOpenCode2 emulates OpenCode 2: it reports its version and speaks ACP. session/load streams the earlier conversation again and session/resume does not; FAKE_NO_RESUME hides session/resume. With FAKE_MODELS, a list with commas, session/new offers only a free model of OpenCode, and the list follows in an update; "none" never sends one. FAKE_NOT_READY refuses the first session/new, as OpenCode does while it reads its providers. A prompt answers with the MCP servers the session was opened with, and every method called is appended to FAKE_CALLS.
 func runFakeOpenCode2() {
 	if slices.Contains(os.Args, "--version") {
 		version := os.Getenv("FAKE_VERSION")
@@ -42,6 +42,7 @@ func runFakeOpenCode2() {
 	}
 	late := os.Getenv("FAKE_MODELS")
 	noResume := os.Getenv("FAKE_NO_RESUME") != ""
+	notReady := os.Getenv("FAKE_NOT_READY") != ""
 	servers := ""
 	sc := bufio.NewScanner(os.Stdin)
 	for sc.Scan() {
@@ -79,6 +80,11 @@ func runFakeOpenCode2() {
 			}
 			reply(msg.ID, map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"loadSession": true, "sessionCapabilities": caps}})
 		case "session/new":
+			if notReady {
+				notReady = false
+				_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "error": map[string]any{"code": -32603, "message": "Internal error: No models are available", "data": map[string]any{"errorName": "CatalogNotReady"}}})
+				continue
+			}
 			res := map[string]any{"sessionId": "ses_2"}
 			if os.Getenv("FAKE_ACP_MODES") != "" {
 				res["modes"] = map[string]any{

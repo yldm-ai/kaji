@@ -61,8 +61,10 @@ type ACPProvider struct {
 	conf          protocol.ProviderUserConf
 	vendor        acpVendor
 	defaultModels []protocol.AgentModelDefinition
-	// awaitModels is set for an agent that answers session/new before it has read all its models and sends the rest in a config_option_update. It gets the options so far and whether time is up, and says whether to go on, or why the session cannot be used.
-	awaitModels func(launch LaunchOverride, model string, opt *acpConfigOption, late bool) (ready bool, err error)
+	// awaitModels is set for an agent that answers session/new before it has read all its models and sends the rest in a config_option_update. It gets the options so far and how long they were waited for, and says whether to go on, or why the session cannot be used.
+	awaitModels func(launch LaunchOverride, model string, opt *acpConfigOption, waited time.Duration) (ready bool, err error)
+	// notReady reports an error of session/new that goes away by itself once the agent has started up.
+	notReady func(error) bool
 	// chooseModel names the model of a turn for which nobody chose one; "" leaves it to the agent.
 	chooseModel func(launch LaunchOverride, opt *acpConfigOption) string
 
@@ -335,10 +337,12 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 		}
 	}
 	if providerSessionID == "" {
-		raw, err := call("session/new", inFolders(map[string]any{
-			"cwd":        req.Cwd,
-			"mcpServers": mcpList,
-		}))
+		raw, err := p.newSession(ctx, func() (json.RawMessage, error) {
+			return call("session/new", inFolders(map[string]any{
+				"cwd":        req.Cwd,
+				"mcpServers": mcpList,
+			}))
+		})
 		if err != nil {
 			err = exitError(err)
 			stop()
