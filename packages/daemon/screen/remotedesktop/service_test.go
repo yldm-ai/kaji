@@ -66,7 +66,12 @@ func (f *fakeBackend) Button(b string, down bool) error {
 	}
 	return f.record("up " + b)
 }
-func (f *fakeBackend) Click(b string, n int) error { return f.record("click " + b + " " + itoa(n)) }
+func (f *fakeBackend) Click(b string, first, last int) error {
+	if first > 1 {
+		return f.record("click " + b + " " + itoa(first) + "-" + itoa(last))
+	}
+	return f.record("click " + b + " " + itoa(last))
+}
 func (f *fakeBackend) Scroll(dx, dy int) error {
 	return f.record("scroll " + itoa(dx) + "," + itoa(dy))
 }

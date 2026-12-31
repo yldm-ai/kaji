@@ -57,8 +57,8 @@ func (x11Backend) Button(button string, down bool) error {
 	return x11.MouseUp(robotgoButton(button))
 }
 
-func (x11Backend) Click(button string, clicks int) error {
-	return x11.Click(robotgoButton(button), clicks > 1)
+func (x11Backend) Click(button string, first, last int) error {
+	return clickTimes(last-first+1, func(double bool) error { return x11.Click(robotgoButton(button), double) })
 }
 
 func (x11Backend) Scroll(dx, dy int) error { return x11.Scroll(-dx, -dy) }

@@ -262,7 +262,7 @@ func (s *Service) SessionInput(a Controller, displayID int, ins ...protocol.Remo
 	}
 	s.touchSession(a)
 	for _, in := range ins {
-		if err := s.apply(d, in); err != nil {
+		if err := s.apply(d, in, 1); err != nil {
 			return err
 		}
 	}

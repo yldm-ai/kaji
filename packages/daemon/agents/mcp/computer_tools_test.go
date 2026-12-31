@@ -54,8 +54,10 @@ func (f *fakeScreen) Button(b string, down bool) error {
 	}
 	return f.rec("up " + b)
 }
-func (f *fakeScreen) Click(b string, n int) error { return f.rec("click " + b + " " + itoa(n)) }
-func (f *fakeScreen) Scroll(dx, dy int) error     { return f.rec("scroll " + itoa(dx) + "," + itoa(dy)) }
+func (f *fakeScreen) Click(b string, _, last int) error {
+	return f.rec("click " + b + " " + itoa(last))
+}
+func (f *fakeScreen) Scroll(dx, dy int) error { return f.rec("scroll " + itoa(dx) + "," + itoa(dy)) }
 func (f *fakeScreen) Key(k string, m []string, _, _ bool) error {
 	return f.rec("key " + strings.Join(append(append([]string{}, m...), k), "+"))
 }

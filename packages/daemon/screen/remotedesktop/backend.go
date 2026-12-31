@@ -3,6 +3,7 @@ package remotedesktop
 
 import (
 	"image"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -23,7 +24,8 @@ type Backend interface {
 	// MoveTo moves the pointer, dragging with held pressed when it is not empty.
 	MoveTo(x, y int, held string) error
 	Button(button string, down bool) error
-	Click(button string, clicks int) error
+	// Click makes the clicks from first to last of one gesture: 1 and 2 are a double click, and 2 and 2 is the second click of one whose first was made already.
+	Click(button string, first, last int) error
 	// Scroll scrolls by wheel lines, positive to the right and down.
 	Scroll(dx, dy int) error
 	// Key presses (down), releases (up) or taps (neither) key with modifiers held.
@@ -46,7 +48,7 @@ func (unsupported) Permissions() (string, string) {
 func (u unsupported) RequestGrant(string) error              { return errUnsupported(u.reason) }
 func (u unsupported) MoveTo(int, int, string) error          { return errUnsupported(u.reason) }
 func (u unsupported) Button(string, bool) error              { return errUnsupported(u.reason) }
-func (u unsupported) Click(string, int) error                { return errUnsupported(u.reason) }
+func (u unsupported) Click(string, int, int) error           { return errUnsupported(u.reason) }
 func (u unsupported) Scroll(int, int) error                  { return errUnsupported(u.reason) }
 func (u unsupported) Key(string, []string, bool, bool) error { return errUnsupported(u.reason) }
 func (u unsupported) Type(string) error                      { return errUnsupported(u.reason) }
@@ -54,6 +56,22 @@ func (u unsupported) Type(string) error                      { return errUnsuppo
 type errUnsupported string
 
 func (e errUnsupported) Error() string { return "remote desktop is not supported here: " + string(e) }
+
+// clickPause is the time between two clicks of one gesture, the same as robotgo leaves between those of a double click.
+const clickPause = 50 * time.Millisecond
+
+// clickTimes makes clicks clicks with click, which makes one or a double click, as robotgo's does on X11 and Windows. Programs there count the clicks by the time between them.
+func clickTimes(clicks int, click func(double bool) error) error {
+	for clicks > 0 {
+		if err := click(clicks > 1); err != nil {
+			return err
+		}
+		if clicks -= 2; clicks > 0 {
+			time.Sleep(clickPause)
+		}
+	}
+	return nil
+}
 
 // robotgoModifiers maps protocol modifiers to robotgo's key names.
 func robotgoModifiers(mods []string) []any {
