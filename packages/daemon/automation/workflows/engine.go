@@ -470,6 +470,11 @@ func (e *Engine) Save(wf protocol.WorkflowSpec) (protocol.WorkflowSpec, error) {
 		return protocol.WorkflowSpec{}, err
 	}
 	trig := strings.TrimSpace(wf.Trigger)
+	if expr, ok := cutPrefixFold(trig, "cron:"); ok {
+		if _, err := cronwake.Parse(strings.TrimSpace(expr), ""); err != nil {
+			return protocol.WorkflowSpec{}, fmt.Errorf("invalid workflow trigger: %w", err)
+		}
+	}
 	preset, _, isWebhook := protocol.ParseWorkflowWebhookTrigger(trig)
 	if !isWebhook && strings.HasPrefix(strings.ToLower(trig), protocol.WorkflowWebhookTriggerPrefix) {
 		return protocol.WorkflowSpec{}, fmt.Errorf("invalid webhook trigger %q (expected webhook:<%s>[:<event>,...])", trig, strings.Join(protocol.WebhookPresets, "|"))

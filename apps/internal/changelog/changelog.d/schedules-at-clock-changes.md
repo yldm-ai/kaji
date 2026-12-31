@@ -1,3 +1,3 @@
 ### Bots and automation
 
-- Schedules and workflows keep all their runs when the clock moves forward by half an hour or repeats an hour covered by `0-23`.
+- Schedules and workflows keep their runs across clock changes, and saving an invalid cron trigger leaves the previous workflow schedule in place.
