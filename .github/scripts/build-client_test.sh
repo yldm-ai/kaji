@@ -65,11 +65,17 @@ tool gh <<'G'
 #!/usr/bin/env bash
 case "$1 $2" in
   'api repos/yldm-ai/kaji/releases/latest') echo "$LATEST" ;;
-  'release view') [[ -f "$DATA/feed" ]] ;;
+  'release view') if [[ "$3" == *-feed ]]; then [[ -f "$DATA/feed" ]]; else cat "$DATA/draft"; fi ;;
   *)
     # Each line of the file refuses one command that holds it.
     if [[ -s "$DATA/refused" && "$*" == *"$(sed -n 1p "$DATA/refused")"* ]]; then sed -i.old 1d "$DATA/refused"; exit 1; fi
-    echo "gh $1 $2 $3 $(printf '%s\n' "${@:4}" | grep -E '^apps/|^--(prerelease|latest=false)$' | sed 's|.*/||' | paste -sd' ' -)" >> "$DATA/calls"
+    echo "gh $1 $2 $3 $(printf '%s\n' "${@:4}" | grep -E '^apps/|^--(prerelease|draft|draft=false|latest=false)$' | sed 's|.*/||' | paste -sd' ' -)" >> "$DATA/calls"
+    # An upload that breaks off leaves the draft behind.
+    case "$* " in
+      'release create '*' --draft '*) echo true > "$DATA/draft"; if [[ -s "$DATA/broken-off" ]]; then rm "$DATA/broken-off"; exit 1; fi ;;
+      'release delete '*) rm "$DATA/draft" ;;
+      'release edit '*' --draft=false '*) echo false > "$DATA/draft" ;;
+    esac
     ;;
 esac
 G
@@ -146,31 +152,49 @@ has 'attach apps/ade/dist/releases v0.2.4.114'
 BEHIND='' $publish ade 0.2.4.113
 hasnt 'v0.2.4.114'
 
-# Another client carries the daemon of the release, and is published to its feed before it gets its tag.
+# Another client carries the daemon of the release. Its release is ready before its feed offers the version, and gets its tag after that.
 : > "$dir/calls"
 KAJI_NOTARY_PROFILE=kaji $build studio 0.1.1.100 > "$dir/out" 2>&1 || { cat "$dir/out" >&2; exit 1; }
 has '-notarize kaji -target macos_arm64 -ldflags -X github.com/yldm-ai/kaji/apps/internal/system/localdaemon.backendVersion=0.2.4.113'
 hasnt 'linux'
 : > "$dir/calls"
-printf 'release upload\nrelease create studio-v\n' > "$dir/refused"
+printf 'release create studio-v\nrelease upload\nrelease edit\n' > "$dir/refused"
 $publish studio 0.1.1.100
 diff - "$dir/calls" <<'C'
 gh release create studio-feed --prerelease --latest=false
+gh release create studio-v0.1.1.100 --draft --latest=false kaji-studio-0.1.1.100-macos-arm64.dmg nsgo-update.yaml
 gh release upload studio-feed kaji-studio-0.1.1.100-macos-arm64.dmg
 gh release upload studio-feed nsgo-update.yaml
-gh release create studio-v0.1.1.100 --latest=false kaji-studio-0.1.1.100-macos-arm64.dmg nsgo-update.yaml
+gh release edit studio-v0.1.1.100 --draft=false --latest=false
 C
 touch "$dir/feed"
+rm "$dir/draft"
 : > "$dir/calls"
 $publish studio 0.1.1.100
 hasnt 'create studio-feed'
+# A feed offers no version whose release GitHub refuses.
+rm "$dir/draft"
+: > "$dir/calls"
+for _ in 1 2 3 4; do echo 'release create studio-v'; done > "$dir/refused"
+if $publish studio 0.1.1.100; then echo 'published without a release' >&2; exit 1; fi
+hasnt 'upload studio-feed'
+# A draft that did not get all its files makes way for a whole one.
+: > "$dir/calls"
+echo once > "$dir/broken-off"
+$publish studio 0.1.1.100
+[[ "$(grep -c 'create studio-v' "$dir/calls")" == 2 && "$(grep -c 'delete studio-v' "$dir/calls")" == 1 ]]
+# A version that another computer published meanwhile keeps its files.
+: > "$dir/calls"
+refused 'studio-v0.1.1.100 is already out' $publish studio 0.1.1.100
+hasnt 'studio-feed'
 # A feed that did not get its list leaves the commit without a tag, so that the next run publishes it.
+rm "$dir/draft"
 : > "$dir/calls"
 for _ in 1 2 3 4; do echo 'studio-feed apps/studio/dist/releases/nsgo-update.yaml'; done > "$dir/refused"
 if $publish studio 0.1.1.100; then echo 'published without a list in the feed' >&2; exit 1; fi
-hasnt 'create studio-v'
+hasnt 'edit studio-v'
 $publish studio 0.1.1.100
-has 'create studio-v0.1.1.100'
+has 'edit studio-v0.1.1.100 --draft=false --latest=false'
 
 SIGNED_BY=OTHER67890 refused 'is not signed by the team LXCL4Z68GU' $build studio 0.1.1.100
 printf 'a\nb\nc\n' > "$dir/broken"

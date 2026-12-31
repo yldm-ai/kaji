@@ -39,8 +39,17 @@ feed="$client-feed"
 if ! gh release view "$feed" >/dev/null; then
   gh release create "$feed" --target "$commit" --title "$name updates" --prerelease --latest=false --notes "Signed update feed for $name."
 fi
+# The release waits as a draft, which makes no tag, until the feed has the version. When GitHub refuses it, the feed still offers the version before.
+draft() {
+  case "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)" in
+    true) gh release delete "$tag" --yes || return ;;
+    false) echo "$tag is already out" >&2; return 1 ;;
+  esac
+  gh release create "$tag" --draft --target "$commit" --title "$name $version" --latest=false --generate-notes "${installers[0]}" "$releases/nsgo-update.yaml"
+}
+again draft
 again gh release upload "$feed" "${installers[0]}" --clobber
 # The list comes after the disk image, because an app that reads it asks for that next.
 again gh release upload "$feed" "$releases/nsgo-update.yaml" --clobber
 # The tag comes last: a commit that has it counts as released, so nothing would try again to fill the feed.
-again gh release create "$tag" --target "$commit" --title "$name $version" --latest=false --generate-notes "${installers[0]}" "$releases/nsgo-update.yaml"
+again gh release edit "$tag" --draft=false --latest=false
