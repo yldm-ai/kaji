@@ -266,3 +266,37 @@ func TestSurvivingTurnIsNotSettled(t *testing.T) {
 		t.Fatalf("status %s, rows %+v", snap.Status, rows)
 	}
 }
+
+// Whoever waits for a session in the next daemon hears that its last turn was cut, not an empty answer.
+func TestWaitTellsOfACutTurnInTheNextDaemon(t *testing.T) {
+	mgr, st := newRewindTestManager(t, &recordingProvider{id: "alpha"})
+	cut := runTurns(t, mgr, "alpha", "one")
+	whole := runTurns(t, mgr, "alpha", "one")
+	for _, item := range []protocol.TimelineItem{{Type: protocol.TimelineUserMessage, ID: "msg-2", TurnID: "turn-2", Text: "two"}, interruptedItem("turn-2", protocol.TurnInterruptedDaemonExit, 0)} {
+		if _, err := st.AppendTimelineRow(cut.ID, cut.Epoch, item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next, err := NewManager(st, mgr.registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]bool{cut.ID: true, whole.ID: false} {
+		if res, err := next.WaitForQueuedMessage(t.Context(), id, ""); err != nil || res.Canceled != want || want && res.LastMessage != "" {
+			t.Errorf("canceled %v with %q, %v; want %v", res.Canceled, res.LastMessage, err, want)
+		}
+	}
+}
+
+// A wait that runs out before the next daemon goes on with the turn is no answer: the session only looks idle.
+func TestWaitThatEndsBeforeTheTurnGoesOn(t *testing.T) {
+	mgr, _ := newRewindTestManager(t, &recordingProvider{id: "alpha"})
+	ag := runTurns(t, mgr, "alpha", "one")
+	la, _ := mgr.lookup(ag.ID)
+	la.continues = &continuation{done: make(chan struct{})}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if res, err := mgr.WaitForQueuedMessage(ctx, ag.ID, ""); err != nil || !res.TimedOut || res.Session.ID != ag.ID {
+		t.Errorf("timed out %v for %q, %v", res.TimedOut, res.Session.ID, err)
+	}
+}

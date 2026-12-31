@@ -3,6 +3,7 @@
 package session
 
 import (
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -60,6 +61,23 @@ func interruptedItem(turnID, reason string, took time.Duration) protocol.Timelin
 		text = protocol.TurnCutByExitText
 	}
 	return protocol.TimelineItem{Type: protocol.TimelineTurnInterrupted, ID: "end-" + uuid.NewString()[:8], TurnID: turnID, Text: text, Interrupted: reason, TurnDurationMs: took.Milliseconds()}
+}
+
+// lastTurnCut reports whether the last turn in the conversation was stopped, or ended with its daemon.
+func (m *Manager) lastTurnCut(sessionID string) bool {
+	rows, _, err := m.store.FetchTimelineTail(sessionID, turnStallToolScan, false)
+	if err != nil {
+		return false
+	}
+	for _, row := range slices.Backward(rows) {
+		switch {
+		case row.Item.Type == protocol.TimelineTurnInterrupted:
+			return true
+		case row.Item.Type == protocol.TimelineAssistantMessage, row.Item.Type == protocol.TimelineCompaction, opensTurn(row.Item):
+			return false
+		}
+	}
+	return false
 }
 
 // recordStopped closes the transcript of a turn someone stopped.

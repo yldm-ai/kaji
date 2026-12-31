@@ -6,11 +6,92 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+// Every update replaces the daemon, and a session goes on in the next one. What waits for it goes on too.
+func TestWaitingForASessionGoesOnWithTheNextDaemon(t *testing.T) {
+	ws := protocol.Workspace{ID: "ws-1", Cwd: t.TempDir()}
+	session := protocol.SessionSnapshot{ID: "se-1", Cwd: ws.Cwd, WorkspaceID: ws.ID, Status: protocol.SessionStatusRunning}
+	for _, args := range [][]string{
+		{"wait", "se-1"},
+		{"wait", "se-1", "se-1"},
+		{"send", "se-1", "go on"},
+		{"session", "side-chat", "se-1", "Is it done?"},
+		{"run", "--provider", "demo", "--workspace", "ws-1", "review"},
+	} {
+		var asked atomic.Int32
+		addr := startScriptedDaemon(t, "", map[string]any{
+			protocol.MsgFetchWorkspacesReq:       []protocol.Workspace{ws},
+			protocol.MsgProvidersListReq:         []protocol.ProviderSnapshotEntry{{Provider: "demo", Status: "ready", Enabled: true}},
+			protocol.MsgFetchSessionReq:          session,
+			protocol.MsgFetchTimelineReq:         protocol.FetchTimelineResponse{SessionID: "se-1"},
+			protocol.MsgCreateSessionReq:         session,
+			protocol.MsgSendSessionMsgReq:        session,
+			protocol.MsgSessionSideChatCreateReq: protocol.SideChatCreateResponse{Session: session},
+			protocol.MsgWaitForFinishReq: scriptedReply(func(json.RawMessage) (any, error) {
+				if asked.Add(1) == 1 {
+					return noReply{}, nil
+				}
+				return protocol.WaitForFinishResponse{Session: session, LastMessage: "all done"}, nil
+			}),
+		})
+		if out := runCLICapture(t, addr, args...); !strings.Contains(out, "all done") && !strings.Contains(out, "completed") || asked.Load() < 2 {
+			t.Errorf("kaji %v = %q", args, out)
+		}
+	}
+}
+
+// What the session wrote while there was no daemon is printed once, and a text that goes on is not begun again.
+func TestFollowingASessionShowsWhatItWroteMeanwhile(t *testing.T) {
+	row := func(seq int64, typ protocol.TimelineItemType, text string) protocol.TimelineRow {
+		return protocol.TimelineRow{Sequence: seq, Item: protocol.TimelineItem{Type: typ, Text: text}}
+	}
+	for _, args := range [][]string{{"logs", "--follow", "se-1"}, {"attach", "--plain", "se-1"}} {
+		var asked, read atomic.Int32
+		addr := startScriptedDaemon(t, protocol.MsgFetchTimelineReq, map[string]any{
+			protocol.MsgFetchSessionReq: scriptedReply(func(json.RawMessage) (any, error) {
+				if asked.Add(1) == 3 {
+					return nil, errors.New("session was deleted")
+				}
+				return protocol.SessionSnapshot{ID: "se-1", Status: protocol.SessionStatusRunning}, nil
+			}),
+			protocol.MsgFetchTimelineReq: scriptedReply(func(json.RawMessage) (any, error) {
+				rows := []protocol.TimelineRow{row(1, protocol.TimelineUserMessage, "begin"), row(2, protocol.TimelineAssistantMessage, "one, ")}
+				if read.Add(1) > 1 {
+					rows = []protocol.TimelineRow{rows[0], row(2, protocol.TimelineAssistantMessage, "one, two"), row(3, protocol.TimelineUserMessage, "go on")}
+				}
+				return protocol.FetchTimelineResponse{SessionID: "se-1", Rows: rows}, nil
+			}),
+		})
+		t.Setenv("KAJI_HOST", addr)
+		cmdutil.FlagHost, cmdutil.FlagHome, cmdutil.FlagFormat, cmdutil.FlagJSONOut = "", "", cmdutil.FormatTable, false
+		out, err := runCLI(t, args...)
+		if err == nil || !strings.Contains(err.Error(), "session was deleted") {
+			t.Errorf("kaji %v ended with %v", args, err)
+		}
+		for _, once := range []string{"begin", "one,", "two", "go on"} {
+			if strings.Count(out, once) != 1 {
+				t.Errorf("kaji %v has %q %d times:\n%s", args, once, strings.Count(out, once), out)
+			}
+		}
+	}
+}
+
+// A command with a time limit keeps it while there is no daemon.
+func TestWaitEndsAtItsTimeoutWithoutADaemon(t *testing.T) {
+	addr := startScriptedDaemon(t, "", map[string]any{protocol.MsgFetchSessionReq: protocol.SessionSnapshot{ID: "se-1", Status: protocol.SessionStatusRunning}, protocol.MsgWaitForFinishReq: noReply{}})
+	cmdutil.DaemonReturn = time.Hour
+	start := time.Now()
+	if err := runCLIError(addr, "wait", "se-1", "--timeout", "2s"); err == nil || time.Since(start) > 30*time.Second {
+		t.Errorf("wait ended with %v after %s", err, time.Since(start))
+	}
+}
 
 // A command that waits for the daemon's events must fail when the daemon goes away. It used to wait for events that could no longer come, and file watch ended as if it had been interrupted.
 func TestWaitingCommandsFailWhenTheDaemonIsLost(t *testing.T) {

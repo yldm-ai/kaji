@@ -2542,6 +2542,15 @@ func (m *Manager) WaitForFinish(ctx context.Context, sessionID string) (protocol
 
 // WaitForQueuedMessage is WaitForFinish for the sender of a message that waits in the session's queue: it also ends once that message is withdrawn, or at once when it already was. Whoever calls it goes on waiting at the other host when the session was moved there in the middle of its turn (Canceled, with a link to the new session).
 func (m *Manager) WaitForQueuedMessage(ctx context.Context, sessionID, messageID string) (protocol.WaitForFinishResponse, error) {
+	// Right after a restart the session may not have the turn yet that goes on with the one the previous daemon had to cut.
+	if err := m.WaitForRestart(ctx, sessionID); err != nil {
+		if ctx.Err() == nil {
+			return protocol.WaitForFinishResponse{}, err
+		}
+		// It looks idle until that turn begins, which is no end of it.
+		snap, _ := m.Get(sessionID)
+		return protocol.WaitForFinishResponse{Session: snap, TimedOut: true}, nil
+	}
 	la, ok := m.lookup(sessionID)
 	if messageID == "" || !ok {
 		res, _, err := m.waitForFinish(ctx, sessionID, true)
@@ -2624,6 +2633,10 @@ func (m *Manager) waitForFinish(ctx context.Context, sessionID string, follows b
 		if canceled && compacted {
 			// The stopped turn is over and done with: what ended last is the compaction asked for after it, which has no reply.
 			return protocol.WaitForFinishResponse{Session: snap}, "", nil
+		}
+		if follows && turnID == "" && !canceled {
+			// This daemon has run no turn of the session, so only the conversation tells how the last one ended.
+			canceled = m.lastTurnCut(sessionID)
 		}
 		res := protocol.WaitForFinishResponse{Session: snap, LastMessage: m.lastTurnReply(sessionID, turnID), Canceled: canceled}
 		res.TurnID = turnID

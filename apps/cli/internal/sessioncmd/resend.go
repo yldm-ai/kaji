@@ -11,20 +11,21 @@ import (
 
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 const (
-	// daemonReturn is how long a run waits for a daemon that went away, for example because an update replaces it.
-	daemonReturn = 2 * time.Minute
 	daemonRedial = time.Second
+	// steadyConnection is how long a connection has to last before the next one that ends counts as a new outage.
+	steadyConnection = 30 * time.Second
 )
 
-// runConn is the connection of a run. Its requests carry the key of the run, so that they can be sent again when the daemon is replaced before it answers.
+// runConn is the connection of a command that outlives the daemon it began with: every update replaces the daemon, and its sessions go on in the next one. The requests of a run carry its key, so that they can be sent again when the daemon is replaced before it answers.
 type runConn struct {
 	*client.Client
 	key   string
 	watch *sessionWatch
-	// more adds handlers to those of the watch.
+	// more, when set, adds handlers to those of the watch.
 	more func(*client.EventHandlers)
 }
 
@@ -32,7 +33,9 @@ type runConn struct {
 func (c *runConn) dial(ctx context.Context) error {
 	watch := newSessionWatch()
 	handlers := watch.handlers()
-	c.more(&handlers)
+	if c.more != nil {
+		c.more(&handlers)
+	}
 	ctx, cancel := context.WithTimeout(ctx, cmdutil.RequestTimeout)
 	defer cancel()
 	cl, err := cmdutil.DialClient(ctx, handlers)
@@ -64,8 +67,44 @@ func (c *runConn) resend(ctx context.Context, fn func() error) error {
 	}
 }
 
+// goOn runs follow, and again over a new connection each time the connection ends under it. follow is told whether it goes on after such a gap, in which it heard of nothing. With a deadline it does not wait longer than that for the daemon.
+func (c *runConn) goOn(ctx context.Context, deadline time.Time, follow func(again bool) error) error {
+	var goneSince time.Time
+	for again := false; ; again = true {
+		began := time.Now()
+		err := follow(again)
+		// With an answer it does not matter whether the connection has ended since.
+		if err == nil || ctx.Err() != nil || !waitBroke(c.Client, err) {
+			return err
+		}
+		if goneSince.IsZero() || time.Since(began) >= steadyConnection {
+			goneSince = time.Now()
+		} else if time.Since(goneSince) >= cmdutil.DaemonReturn || !deadline.IsZero() && !time.Now().Before(deadline) {
+			return fmt.Errorf("%w: %w", client.ErrConnectionLost, err)
+		}
+		fmt.Fprintln(os.Stderr, "The daemon went away, perhaps for an update. Waiting for it to come back; the session goes on.")
+		if err := c.comeBack(ctx, deadline); err != nil {
+			return fmt.Errorf("%w: %w", client.ErrConnectionLost, err)
+		}
+	}
+}
+
+// redial is comeBack for a run, which can be continued by its key.
 func (c *runConn) redial(ctx context.Context) error {
-	deadline := time.Now().Add(daemonReturn)
+	err := c.comeBack(ctx, time.Time{})
+	if err != nil && ctx.Err() == nil {
+		err = fmt.Errorf("%w\nRun the same command with --idempotency-key %s to continue this run instead of starting another one", err, c.key)
+	}
+	return err
+}
+
+// comeBack connects again once the daemon is there again. It gives up after DaemonReturn, or at the deadline when there is one before that.
+func (c *runConn) comeBack(ctx context.Context, deadline time.Time) error {
+	wait := cmdutil.DaemonReturn
+	if !deadline.IsZero() {
+		wait = min(wait, max(time.Until(deadline), 0))
+	}
+	deadline = time.Now().Add(wait)
 	for {
 		select {
 		case <-ctx.Done():
@@ -76,8 +115,11 @@ func (c *runConn) redial(ctx context.Context) error {
 		if err == nil {
 			return nil
 		}
+		if errors.As(err, new(*protocol.ProtocolMismatchError)) {
+			return err
+		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("the daemon did not come back within %s: %w\nRun the same command with --idempotency-key %s to continue this run instead of starting another one", daemonReturn, err, c.key)
+			return fmt.Errorf("the daemon did not come back within %s: %w", wait.Round(time.Second), err)
 		}
 	}
 }

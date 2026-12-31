@@ -63,6 +63,9 @@ func ShownWSURL() string {
 	return url
 }
 
+// DaemonReturn is how long a command that waits for a session waits for a daemon that went away, for example because an update replaces it. Tests shorten it.
+var DaemonReturn = 2 * time.Minute
+
 // connectTimeout bounds how long any command waits for a connection to its daemon, also one that then follows events for as long as it runs.
 var connectTimeout = RequestTimeout
 

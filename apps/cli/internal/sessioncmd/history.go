@@ -289,14 +289,14 @@ func newSessionSideChatCmd() *cobra.Command {
 			}
 			ctx, stop := cmdutil.SignalContext()
 			defer stop()
-			watch := newSessionWatch()
+			conn := &runConn{}
 			dctx, dcancel := context.WithTimeout(ctx, cmdutil.RequestTimeout+cmdutil.UploadTimeout(files))
 			defer dcancel()
-			cl, err := cmdutil.DialClient(dctx, watch.handlers())
-			if err != nil {
+			if err := conn.dial(dctx); err != nil {
 				return err
 			}
-			defer cl.Close()
+			defer func() { conn.close() }()
+			cl := conn.Client
 			a, err := cmdutil.ResolveSession(dctx, cl, args[0])
 			if err != nil {
 				return err
@@ -321,9 +321,9 @@ func newSessionSideChatCmd() *cobra.Command {
 				cmdutil.PrintOutput(WaitResult{SessionID: side.ID, Status: "sent"}, func() { fmt.Printf("Asked in side chat %s\n", side.ID) })
 				return nil
 			}
-			out, err := waitForSentMessage(ctx, cl, watch, side.ID, queuedMessageID(side, "", question), timeout, nil)
+			out, err := conn.waitForMessage(ctx, side.ID, queuedMessageID(side, "", question), timeout, nil)
 			if err != nil {
-				return waitFailed(cl, err, side.ID)
+				return waitFailed(conn.Client, err, side.ID)
 			}
 			return finishWait(describeWait(out, side.ID, timeout))
 		},

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -186,6 +187,53 @@ func waitForSession(ctx context.Context, cl *client.Client, w *sessionWatch, ses
 			return waitOutcome{}, ctx.Err()
 		}
 	}
+}
+
+// waitForMessage is waitForSentMessage over a connection that comes back when the daemon does. print, when set, writes what the session says meanwhile, also what it said while the connection was gone.
+func (c *runConn) waitForMessage(ctx context.Context, sessionID, queuedID string, timeout time.Duration, print *timelineWriter) (out waitOutcome, err error) {
+	var deadline time.Time
+	if timeout > 0 {
+		deadline = time.Now().Add(timeout)
+	}
+	var onEvent func(protocol.SessionStreamEvent)
+	if print != nil {
+		onEvent = print.handle
+	}
+	err = c.goOn(ctx, deadline, func(again bool) error {
+		left := timeout
+		if again {
+			if !deadline.IsZero() {
+				left = max(time.Until(deadline), time.Millisecond)
+			}
+			snap, err := c.sinceGap(ctx, sessionID, print)
+			if err != nil {
+				return err
+			}
+			if status := blockedOn(snap); status != "" {
+				out = waitOutcome{Status: status, Session: snap}
+				return nil
+			}
+		}
+		out, err = waitForSentMessage(ctx, c.Client, c.watch, sessionID, queuedID, left, onEvent)
+		return err
+	})
+	return out, err
+}
+
+// sinceGap returns the session as it is after a time without a connection and has print write the rows of that time.
+func (c *runConn) sinceGap(ctx context.Context, sessionID string, print *timelineWriter) (protocol.SessionSnapshot, error) {
+	ctx, cancel := context.WithTimeout(ctx, cmdutil.RequestTimeout)
+	defer cancel()
+	snap, err := c.GetSession(ctx, sessionID)
+	if err != nil || print == nil {
+		return snap, err
+	}
+	rows, err := fetchAllTimeline(ctx, c.Client, sessionID)
+	if err != nil {
+		return snap, err
+	}
+	print.catchUp(rows)
+	return snap, nil
 }
 
 func flushWatch(w *sessionWatch, sessionID string, onEvent func(protocol.SessionStreamEvent)) {

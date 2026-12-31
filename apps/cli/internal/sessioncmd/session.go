@@ -400,7 +400,7 @@ func NewRunCmd() *cobra.Command {
 						}
 						queuedID = queuedMessageID(sessionSnap, req.ClientMessageID, p)
 					}
-					out, err := waitForSentMessage(cctx, cl.Client, cl.watch, sessionSnap.ID, queuedID, waitTimeout, nil)
+					out, err := cl.waitForMessage(cctx, sessionSnap.ID, queuedID, waitTimeout, nil)
 					if err != nil {
 						if waitBroke(cl.Client, err) {
 							err = fmt.Errorf("%w\nThe session has the message. Run the same command with --idempotency-key %s to go on from there instead of starting another run", err, key)
@@ -453,11 +453,7 @@ func NewRunCmd() *cobra.Command {
 					}
 				}
 			}
-			out, err := waitForSentMessage(ctx, cl.Client, cl.watch, ag.ID, queuedMessageID(ag, "", prompt), waitTimeout, func(ev protocol.SessionStreamEvent) {
-				if tw != nil {
-					tw.handle(ev)
-				}
-			})
+			out, err := cl.waitForMessage(ctx, ag.ID, queuedMessageID(ag, "", prompt), waitTimeout, tw)
 			if tw != nil {
 				tw.closeChain()
 			}
@@ -901,6 +897,9 @@ func describeWait(out waitOutcome, sessionID string, timeout time.Duration) Wait
 		r.Message = cmdutil.OrDash(out.Session.LastError)
 	case "canceled":
 		r.Message = "The session was stopped before it finished."
+		if out.Session.LastError == protocol.TurnCutByExitText {
+			r.Message = out.Session.LastError
+		}
 	case "queued":
 		r.Message = fmt.Sprintf("The session has not run the message, which is still in its queue. Run it with `kaji session queue send-now %s %s`.", sessionID, out.QueuedID)
 		if out.Session.Status == protocol.SessionStatusError && out.Session.LastError != "" {
@@ -1035,14 +1034,14 @@ func NewSendCmd() *cobra.Command {
 			}
 			ctx, stop := cmdutil.SignalContext()
 			defer stop()
-			watch := newSessionWatch()
 			dctx, dcancel := context.WithTimeout(ctx, cmdutil.RequestTimeout+cmdutil.UploadTimeout(files))
-			cl, err := cmdutil.DialClient(dctx, watch.handlers())
-			if err != nil {
+			conn := &runConn{}
+			if err := conn.dial(dctx); err != nil {
 				dcancel()
 				return err
 			}
-			defer cl.Close()
+			defer func() { conn.close() }()
+			cl := conn.Client
 			ag, err := cmdutil.ResolveSession(dctx, cl, args[0])
 			if err != nil {
 				dcancel()
@@ -1079,9 +1078,9 @@ func NewSendCmd() *cobra.Command {
 				cmdutil.PrintOutput(r, func() { fmt.Printf("Sent to %s (%s)\n", sent.ID, status) })
 				return nil
 			}
-			out, err := waitForSentMessage(ctx, cl, watch, ag.ID, queuedID, timeout, nil)
+			out, err := conn.waitForMessage(ctx, ag.ID, queuedID, timeout, nil)
 			if err != nil {
-				return waitFailed(cl, err, ag.ID)
+				return waitFailed(conn.Client, err, ag.ID)
 			}
 			return finishWait(describeWait(out, ag.ID, timeout))
 		},
@@ -1193,22 +1192,42 @@ func NewWaitCmd() *cobra.Command {
 			ctx, stop := cmdutil.SignalContext()
 			defer stop()
 			watches := make([]*sessionWatch, len(args))
-			for i := range watches {
-				watches[i] = newSessionWatch()
-			}
+			conn := &runConn{more: func(h *client.EventHandlers) {
+				for i := range watches {
+					watches[i] = newSessionWatch()
+				}
+				*h = watchEach(watches)
+			}}
 			dctx, dcancel := context.WithTimeout(ctx, cmdutil.RequestTimeout)
 			defer dcancel()
-			cl, err := cmdutil.DialClient(dctx, watchEach(watches))
+			if err := conn.dial(dctx); err != nil {
+				return err
+			}
+			defer func() { conn.close() }()
+			sessions, err := resolveSessions(dctx, conn.Client, args)
 			if err != nil {
 				return err
 			}
-			defer cl.Close()
-			sessions, err := resolveSessions(dctx, cl, args)
-			if err != nil {
-				return err
+			var deadline time.Time
+			if timeout > 0 {
+				deadline = time.Now().Add(timeout)
 			}
-			results, err := waitForSessions(ctx, cl, watches, sessions, timeout)
-			if err != nil {
+			var results []WaitResult
+			if err := conn.goOn(ctx, deadline, func(again bool) error {
+				left := timeout
+				if again {
+					if !deadline.IsZero() {
+						left = max(time.Until(deadline), time.Millisecond)
+					}
+					for i := range sessions {
+						if sessions[i], err = conn.sinceGap(ctx, sessions[i].ID, nil); err != nil {
+							return err
+						}
+					}
+				}
+				results, err = waitForSessions(ctx, conn.Client, watches, sessions, left, timeout)
+				return err
+			}); err != nil {
 				return err
 			}
 			if len(args) == 1 {
@@ -1236,8 +1255,8 @@ func resolveSessions(ctx context.Context, cl *client.Client, args []string) ([]p
 	return out, nil
 }
 
-// waitForSessions waits for all sessions at the same time, each with a watch of its own, and says how each wait ended. One whose wait breaks off, as when the connection is lost, ends the others.
-func waitForSessions(ctx context.Context, cl *client.Client, watches []*sessionWatch, sessions []protocol.SessionSnapshot, timeout time.Duration) ([]WaitResult, error) {
+// waitForSessions waits for all sessions at the same time, each with a watch of its own, and says how each wait ended. The waits end after left, which is what is left of timeout. One whose wait breaks off, as when the connection is lost, ends the others.
+func waitForSessions(ctx context.Context, cl *client.Client, watches []*sessionWatch, sessions []protocol.SessionSnapshot, left, timeout time.Duration) ([]WaitResult, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	results := make([]WaitResult, len(sessions))
@@ -1247,7 +1266,7 @@ func waitForSessions(ctx context.Context, cl *client.Client, watches []*sessionW
 			out := waitOutcome{Status: blockedOn(a), Session: a}
 			if out.Status == "" {
 				var err error
-				if out, err = waitForSession(ctx, cl, watches[i], a.ID, "", timeout, nil); err != nil {
+				if out, err = waitForSession(ctx, cl, watches[i], a.ID, "", left, nil); err != nil {
 					cancel(err)
 					return
 				}
@@ -1309,21 +1328,21 @@ func NewLogsCmd() *cobra.Command {
 			}
 			ctx, stop := cmdutil.SignalContext()
 			defer stop()
-			watch := newSessionWatch()
-			handlers := client.EventHandlers{}
+			conn := &runConn{}
 			if follow {
 				if err := cmdutil.ValidateStreamFormat("logs --follow"); err != nil {
 					return err
 				}
-				handlers = watch.handlers()
+			} else {
+				conn.more = func(h *client.EventHandlers) { *h = client.EventHandlers{} }
 			}
 			dctx, dcancel := context.WithTimeout(ctx, cmdutil.RequestTimeout)
-			cl, err := cmdutil.DialClient(dctx, handlers)
-			if err != nil {
+			if err := conn.dial(dctx); err != nil {
 				dcancel()
 				return err
 			}
-			defer cl.Close()
+			defer func() { conn.close() }()
+			cl := conn.Client
 			ag, err := cmdutil.ResolveSession(dctx, cl, args[0])
 			if err != nil {
 				dcancel()
@@ -1366,12 +1385,12 @@ func NewLogsCmd() *cobra.Command {
 				notice = os.Stderr
 			}
 			fmt.Fprintf(notice, "\n--- Following logs (last %d entries; Ctrl+C to stop) ---\n\n", tail)
-			return followSession(ctx, watch, ag.ID, func(ev protocol.SessionStreamEvent) {
+			return conn.follow(ctx, ag.ID, tw, func(ev protocol.SessionStreamEvent) {
 				if ev.Type == protocol.StreamTimeline && !since.IsZero() && ev.Timestamp.Before(since) {
 					return
 				}
 				tw.handle(ev)
-			}, tw.closeChain)
+			})
 		},
 	}
 	cmd.Flags().BoolVarP(&follow, "follow", "f", false, "Follow log output (streaming)")
@@ -1379,6 +1398,18 @@ func NewLogsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&filter, "filter", "", "Filter by type: tools, text, errors, permissions, or an item type")
 	cmd.Flags().StringVar(&sinceFlag, "since", "", "Show entries since an RFC 3339 timestamp")
 	return cmd
+}
+
+// follow has onEvent take the session's stream events until Ctrl+C, also from the daemon that comes after the present one. tw writes the rows of the time between the two.
+func (c *runConn) follow(ctx context.Context, sessionID string, tw *timelineWriter, onEvent func(protocol.SessionStreamEvent)) error {
+	return c.goOn(ctx, time.Time{}, func(again bool) error {
+		if again {
+			if _, err := c.sinceGap(ctx, sessionID, tw); err != nil {
+				return err
+			}
+		}
+		return followSession(ctx, c.watch, sessionID, onEvent, tw.closeChain)
+	})
 }
 
 // followSession forwards the session's stream events until Ctrl+C or disconnect.
@@ -1419,14 +1450,14 @@ func NewAttachCmd() *cobra.Command {
 			}
 			ctx, stop := cmdutil.SignalContext()
 			defer stop()
-			watch := newSessionWatch()
+			conn := &runConn{}
 			dctx, dcancel := context.WithTimeout(ctx, cmdutil.RequestTimeout)
-			cl, err := cmdutil.DialClient(dctx, watch.handlers())
-			if err != nil {
+			if err := conn.dial(dctx); err != nil {
 				dcancel()
 				return err
 			}
-			defer cl.Close()
+			defer func() { conn.close() }()
+			cl := conn.Client
 			ag, err := cmdutil.ResolveSession(dctx, cl, args[0])
 			if err != nil {
 				dcancel()
@@ -1438,7 +1469,7 @@ func NewAttachCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return runChat(ctx, cl, watch, ag, rows)
+				return runChat(ctx, cl, conn.watch, ag, rows)
 			}
 			// With --json stdout carries one timeline row per line, as in logs --follow.
 			jsonMode := cmdutil.OutputFormat() == cmdutil.FormatJSON
@@ -1456,7 +1487,7 @@ func NewAttachCmd() *cobra.Command {
 				tw.writeHistory(rows)
 			}
 			fmt.Fprintf(notice, "\nAttached to session %s.\n", ag.ID)
-			err = followSession(ctx, watch, ag.ID, tw.handle, tw.closeChain)
+			err = conn.follow(ctx, ag.ID, tw, tw.handle)
 			fmt.Fprintln(notice, "\nDetaching from session...")
 			return err
 		},

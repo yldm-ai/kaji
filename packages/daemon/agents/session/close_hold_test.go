@@ -344,3 +344,30 @@ func TestClosingDaemonLeavesATurnThatHasNotBegun(t *testing.T) {
 		t.Fatalf("the turn was stopped before its agent had the prompt: %v", h.stopped)
 	}
 }
+
+// A command that waits for a session asks the next daemon again before that one has started the turn which goes on.
+func TestWaitInTheNextDaemonIsForTheTurnThatGoesOn(t *testing.T) {
+	mgr, id := interruptTurn(t, protocol.TimelineItem{Type: protocol.TimelineUserMessage, ID: "msg-1", TurnID: "turn-1", Text: "first"})
+	done := make(chan protocol.WaitForFinishResponse, 1)
+	go func() {
+		res, err := mgr.WaitForQueuedMessage(t.Context(), id, "")
+		if err != nil {
+			t.Error(err)
+		}
+		done <- res
+	}()
+	select {
+	case res := <-done:
+		t.Fatalf("the wait was over before the session went on: %+v", res)
+	case <-time.After(200 * time.Millisecond):
+	}
+	mgr.ResumeRecoveredSessions("")
+	select {
+	case res := <-done:
+		if res.LastMessage != "reply" || res.Canceled {
+			t.Errorf("answer %q, canceled %v", res.LastMessage, res.Canceled)
+		}
+	case <-time.After(time.Minute):
+		t.Fatal("the wait never ended")
+	}
+}
