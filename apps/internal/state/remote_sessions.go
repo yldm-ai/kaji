@@ -460,8 +460,11 @@ func (s *AppState) pollRemoteHost(id string) {
 					h.Bots, h.BotsFetched = botsResp.Bots, now
 				}
 			})
-			if err == nil && (was.Fetched.IsZero() || was.Status != RemoteOnline) {
-				s.Home.hostLoaded(id)
+			if err == nil {
+				s.tellOfLinkedHost(was, sessions, workspaces)
+				if was.Fetched.IsZero() || was.Status != RemoteOnline {
+					s.Home.hostLoaded(id)
+				}
 			}
 			if err == nil && slices.ContainsFunc(answers, (*remoteAnswer).isThrough) {
 				s.pollRemoteHost(id)

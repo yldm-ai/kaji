@@ -10113,6 +10113,8 @@ phoneNewBranch:
   message: "新しいブランチ"
 phoneOffline:
   message: "{host} はオフラインです"
+hostOfflineReason:
+  message: "{host} はオフラインです: {reason}"
 phoneReconnect:
   message: "再接続"
 phoneUnreached:

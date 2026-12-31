@@ -295,3 +295,30 @@ func TestANoticeSaysWhyInTheAppsWords(t *testing.T) {
 		t.Errorf("a repository that was not read says %+v", f)
 	}
 }
+
+// TestAComputerThatIsAwayIsToldInTheUsersLanguage has a daemon refuse something for a linked computer it does not reach.
+func TestAComputerThatIsAwayIsToldInTheUsersLanguage(t *testing.T) {
+	app, s, _ := startSurfaceApp(t)
+	app.SetEnvironment(core.Environment{Locale: "ja", Idiom: core.IdiomDesktop})
+	s.RemoteSessions.Set(map[string]RemoteHost{
+		"box":   {ID: "box", ServerID: "box", Name: "Box", Status: RemoteOffline},
+		"box-2": {ID: "box-2", ServerID: "box-2", Name: "Box: 海", Status: RemoteOffline},
+	})
+	app.Settle()
+	active := core.Untracked(s.Scope, s.ActiveHostName)
+	words := locales.In("ja")
+	refused := "no daemon listens at 10.0.0.2:6767 (connection refused)"
+	for raw, want := range map[string]string{
+		"connected host is not online: Box":                                  words.PhoneOffline("Box"),
+		"connected host is not online: Box: " + refused:                      words.HostOfflineReason("Box", refused),
+		"connected host is not online: Box: 海":                               words.PhoneOffline("Box: 海"),
+		"connected host is not online: Box: 海: " + refused:                   words.HostOfflineReason("Box: 海", refused),
+		"connected host is not online: " + active + ": " + refused:           words.HostOfflineReason(active, refused),
+		"connected host is not online: only the control computer reaches it": "connected host is not online: only the control computer reaches it",
+		"fetch: connected host is not online: Box":                           "fetch: connected host is not online: Box",
+	} {
+		if got := s.UserError(errors.New(raw)); got != want {
+			t.Errorf("%q reads %q, want %q", raw, got, want)
+		}
+	}
+}

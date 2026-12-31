@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -121,13 +122,12 @@ func (r *BackgroundRefreshState) look(ctx context.Context) {
 		return
 	}
 	var hosts []string
+	var linked []RemoteHost
 	known := map[string]time.Time{}
 	if !r.onUI(ctx, func() {
 		note := func(list []protocol.SessionSnapshot) {
 			for i := range list {
-				if at := list[i].AttentionTimestamp; list[i].AttentionRequired && at != nil {
-					known[list[i].ID] = *at
-				}
+				known[list[i].ID] = waitsForUserSince(&list[i])
 			}
 		}
 		note(s.Sessions.GetUntracked())
@@ -140,6 +140,11 @@ func (r *BackgroundRefreshState) look(ctx context.Context) {
 				hosts = append(hosts, h.ID)
 			}
 		}
+		for _, h := range core.Untracked(s.Scope, s.RemoteHosts) {
+			if h.Hub && h.Status != RemoteOffline {
+				linked = append(linked, h)
+			}
+		}
 		s.checkConnections(false)
 	}) {
 		return
@@ -148,41 +153,72 @@ func (r *BackgroundRefreshState) look(ctx context.Context) {
 	for _, id := range hosts {
 		wg.Go(func() {
 			sessions, workspaces, ok := r.ask(ctx, id)
-			if !ok {
-				return
+			if ok && r.tellAndWait(ctx, func(shown *sync.WaitGroup) { r.tell("", sessions, workspaces, known, shown) }) {
+				r.awaitLists(ctx, id, sessions)
 			}
-			var shown sync.WaitGroup
-			if !r.onUI(ctx, func() { r.tell(sessions, workspaces, known, &shown) }) {
-				return
+		})
+	}
+	// The computers that only a daemon of the app is linked to know nothing of this phone, so this look is all it hears of them.
+	for _, h := range linked {
+		wg.Go(func() {
+			sessions, workspaces, ok := r.askOver(ctx, func() *client.Client { return s.linkClient(h) }, func(ctx context.Context, cl *client.Client) (sessions []protocol.SessionSnapshot, workspaces []protocol.Workspace, err error) {
+				if err = cl.RouteCall(ctx, h.ID, protocol.MsgFetchWorkspacesReq, map[string]any{"includeArchived": false}, &workspaces); err == nil {
+					err = cl.RouteCall(ctx, h.ID, protocol.MsgFetchSessionsReq, map[string]any{"includeArchived": false}, &sessions)
+				}
+				return sessions, workspaces, err
+			})
+			if ok {
+				r.tellAndWait(ctx, func(shown *sync.WaitGroup) {
+					r.tell(h.Name, sessions, workspaces, known, shown)
+					// Nothing lists these while the app is out of sight, and the widget and the badge follow the lists.
+					s.updateRemoteHost(h.ID, func(at *RemoteHost) { at.Sessions, at.Workspaces = sessions, workspaces })
+				})
 			}
-			answered := make(chan struct{})
-			go func() {
-				shown.Wait()
-				close(answered)
-			}()
-			select {
-			case <-answered:
-			case <-ctx.Done():
-				return
-			}
-			r.awaitLists(ctx, id, sessions)
 		})
 	}
 	wg.Wait()
 }
 
+// tellAndWait runs tell on the UI goroutine and waits until the system has taken the notifications it shows, which reports whether there was time for that.
+func (r *BackgroundRefreshState) tellAndWait(ctx context.Context, tell func(shown *sync.WaitGroup)) bool {
+	var shown sync.WaitGroup
+	if !r.onUI(ctx, func() { tell(&shown) }) {
+		return false
+	}
+	answered := make(chan struct{})
+	go func() {
+		shown.Wait()
+		close(answered)
+	}()
+	select {
+	case <-answered:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
 // ask reads the sessions and workspaces of computer id, over whichever connection to it answers before ctx ends.
 func (r *BackgroundRefreshState) ask(ctx context.Context, id string) (sessions []protocol.SessionSnapshot, workspaces []protocol.Workspace, ok bool) {
+	return r.askOver(ctx, func() *client.Client { return r.app.hostClient(id) }, func(ctx context.Context, cl *client.Client) ([]protocol.SessionSnapshot, []protocol.Workspace, error) {
+		sessions, err := cl.ListSessions(ctx, "", false)
+		if err != nil {
+			return nil, nil, err
+		}
+		workspaces, err := cl.ListWorkspaces(ctx, false)
+		return sessions, workspaces, err
+	})
+}
+
+// askOver reads the sessions and workspaces of a computer with list, over whichever connection answers before ctx ends.
+func (r *BackgroundRefreshState) askOver(ctx context.Context, connection func() *client.Client, list func(context.Context, *client.Client) ([]protocol.SessionSnapshot, []protocol.Workspace, error)) (sessions []protocol.SessionSnapshot, workspaces []protocol.Workspace, ok bool) {
 	for ; ctx.Err() == nil; r.pause(ctx) {
-		cl := r.app.hostClient(id)
+		cl := connection()
 		if cl == nil {
 			continue
 		}
 		actx, cancel := context.WithTimeout(ctx, refreshAsk)
-		sessions, err := cl.ListSessions(actx, "", false)
-		if err == nil {
-			workspaces, err = cl.ListWorkspaces(actx, false)
-		}
+		sessions, workspaces, err := list(actx, cl)
 		cancel()
 		if err == nil {
 			return sessions, workspaces, true
@@ -198,24 +234,17 @@ func (r *BackgroundRefreshState) pause(ctx context.Context) {
 	}
 }
 
-// tell shows a notification for each of sessions that waits for the user since a later time than known says, as the notification settings take it. It names what a notification of the computer names in its title and nothing of the request: that is read in the app.
-func (r *BackgroundRefreshState) tell(sessions []protocol.SessionSnapshot, workspaces []protocol.Workspace, known map[string]time.Time, shown *sync.WaitGroup) {
-	s, now := r.app, r.app.Scope.WallTime()
+// tell shows a notification for each of sessions that waits for the user since a later time than known says, as the notification settings take it. It names what a notification of the computer names in its title and nothing of the request: that is read in the app. host is the name of a computer that the app only knows through another one.
+func (r *BackgroundRefreshState) tell(host string, sessions []protocol.SessionSnapshot, workspaces []protocol.Workspace, known map[string]time.Time, shown *sync.WaitGroup) {
+	s := r.app
 	for i := range sessions {
 		a := &sessions[i]
-		if !a.AttentionRequired || a.Archived || a.AttentionTimestamp == nil || !a.AttentionTimestamp.After(known[a.ID]) || !a.AttentionTimestamp.After(r.told[a.ID]) {
+		title, due := s.newAttention(a, workspaces, known[a.ID])
+		if since := waitsForUserSince(a); !due || !since.After(r.told[a.ID]) {
 			continue
 		}
-		var ws protocol.Workspace
-		if at := slices.IndexFunc(workspaces, func(w protocol.Workspace) bool { return w.ID == a.WorkspaceID }); at >= 0 {
-			ws = workspaces[at]
-		}
-		kind := protocol.NotificationKind{Kind: "session", Reason: a.AttentionReason, Muted: a.IsMuted(now) || ws.IsMuted(now)}
-		if ws.IsSnoozed(now) || kind.Muted && !kind.NotificationUrgent() || !s.NotificationPreferences().ShouldDeliver(kind) {
-			continue
-		}
-		r.told[a.ID] = *a.AttentionTimestamp
-		n := core.Notification{ID: protocol.SessionNotificationID(a.ID), Title: s.attentionTitle(a.AttentionReason, a.Title, ws.Title)}
+		r.told[a.ID] = waitsForUserSince(a)
+		n := core.Notification{ID: protocol.SessionNotificationID(a.ID), Title: linkedTitle(host, title)}
 		if a.AttentionReason == protocol.AttentionFinished && s.NotifyFinishedEvery.GetUntracked() > 0 {
 			s.notifyFinished(n)
 			continue

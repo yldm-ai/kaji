@@ -146,6 +146,15 @@ esac
 	app.ScrollIntoView("id:hub-host-row-Backup Server >> label:Delete")
 	fixture.ExpireToasts(app)
 	app.Press("id:hub-host-row-Backup Server >> label:Delete")
+	app.WaitFor("id:hub-host-remove-ask >> text:Backup Server", 3*time.Second)
+	app.Press("id:hub-host-remove-ask-cancel")
+	app.WaitForGone("id:hub-host-remove-ask", 3*time.Second)
+	if app.Exists("text:have permission to change settings on Build Server") {
+		t.Fatal("a linked computer was removed although the question was called off")
+	}
+	app.Press("id:hub-host-row-Backup Server >> label:Delete")
+	app.WaitFor("id:hub-host-remove-ask >> text:Backup Server", 3*time.Second)
+	app.Press("id:hub-host-remove-ask-go")
 	app.WaitFor("text:have permission to change settings on Build Server", 5*time.Second)
 	fixture.ExpireToasts(app)
 

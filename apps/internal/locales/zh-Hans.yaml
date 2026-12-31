@@ -10113,6 +10113,8 @@ phoneNewBranch:
   message: "新分支"
 phoneOffline:
   message: "{host} 已离线"
+hostOfflineReason:
+  message: "{host} 已离线：{reason}"
 phoneReconnect:
   message: "重新连接"
 phoneUnreached:

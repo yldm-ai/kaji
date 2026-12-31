@@ -109,6 +109,21 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 
+	// A computer that is gone from the list takes the credential of its pairing with it.
+	removing := core.NewSignal[*settingsQuestion](cx, nil)
+	removeHubHost := func(h protocol.ConnectedHost) {
+		q := settingsQuestion{Title: locales.HostRemoveTitle(cx, h.Name), Text: locales.HostRemovePairedText(cx), Action: locales.HostRemove(cx), Go: func() {
+			ask("remove "+h.ID, 8*time.Second, func(ctx context.Context, cl *client.Client) error {
+				defer app.RefreshTunnelsAndHub()
+				return cl.RemoveHubHost(ctx, h.ID)
+			}, nil)
+		}}
+		if strings.HasPrefix(h.URL, "ssh://") {
+			q.Text = locales.HostRemoveText(cx)
+		}
+		removing.Set(&q)
+	}
+
 	return core.Group{
 		motion.FormSection{
 			TitleFunc: func() string { return locales.TunnelsTitle(cx) },
@@ -270,12 +285,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 														Size:      24,
 														LabelFunc: func() string { return locales.ActionDelete(cx) },
 														Disabled:  waits("remove " + id),
-														OnPress: func() {
-															ask("remove "+id, 8*time.Second, func(ctx context.Context, cl *client.Client) error {
-																defer app.RefreshTunnelsAndHub()
-																return cl.RemoveHubHost(ctx, id)
-															}, nil)
-														},
+														OnPress:   func() { removeHubHost(core.Untracked(cx, item)) },
 													},
 												},
 											},
@@ -287,6 +297,8 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 		},
+
+		settingsAsk(cx, "hub-host-remove-ask", removing),
 
 		// Directory sync controls
 		settingsAtComputer(cx, motion.FormSection{
