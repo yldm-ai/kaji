@@ -128,15 +128,53 @@ func (sh *ShellUIState) FoldHost(id string, fold bool) {
 	})
 }
 
-// OtherHosts are the saved hosts besides the active one, by name, with the workspaces query leaves of each (tracked). A host in reach is there without workspaces too, so that one can start on it, but not while query narrows the list.
+// savedAgain are the saved hosts of sessions that are only another way to a computer: to the active one, or to one that another saved host stands for, chosen as RemoteHosts does (tracked). It is nil while every computer is saved once.
+func (s *AppState) savedAgain(sessions map[string]RemoteHost) map[string]bool {
+	self := ""
+	if s.ServerInfo != nil {
+		self = s.ServerInfo.Get().ServerID
+	}
+	shown := make(map[string]RemoteHost, len(sessions))
+	var again map[string]bool
+	leave := func(id string) {
+		if again == nil {
+			again = map[string]bool{}
+		}
+		again[id] = true
+	}
+	for id, h := range sessions {
+		if h.Hub || h.ServerID == "" {
+			continue
+		}
+		other, ok := shown[h.ServerID]
+		switch {
+		case h.ServerID == self:
+			leave(id)
+		case !ok:
+			shown[h.ServerID] = h
+		case h.showsBefore(other):
+			leave(other.ID)
+			shown[h.ServerID] = h
+		default:
+			leave(id)
+		}
+	}
+	return again
+}
+
+// OtherHosts are the saved hosts besides the active one, by name, with the workspaces query leaves of each (tracked). A computer that is saved twice is there once. A host in reach is there without workspaces too, so that one can start on it, but not while query narrows the list.
 func (s *AppState) OtherHosts(query string) []HostGroup {
 	sessions := s.RemoteSessions.Get()
 	matcher := NewSearchMatcher(query)
 	all := s.RemoteWorkspaces.Get()
+	again := s.savedAgain(sessions)
 	var out []HostGroup
 	index := map[string]int{}
 	for i := range all {
 		hw := &all[i]
+		if again[hw.HostID] {
+			continue
+		}
 		if !matcher.Empty() && !matcher.Matches3(hw.Workspace.Title, hw.Workspace.Branch, hw.HostName) {
 			continue
 		}
@@ -173,9 +211,12 @@ func (s *AppState) countFleetHosts() int {
 	remoteSessions := s.RemoteSessions.Get()
 	all := s.RemoteWorkspaces.Get()
 	remoteHosts := s.RemoteHosts()
+	again := s.savedAgain(remoteSessions)
 	groups := make(map[string]struct{}, len(remoteHosts)+4)
 	for i := range all {
-		groups[all[i].HostID] = struct{}{}
+		if !again[all[i].HostID] {
+			groups[all[i].HostID] = struct{}{}
+		}
 	}
 	for i := range remoteHosts {
 		h := &remoteHosts[i]
