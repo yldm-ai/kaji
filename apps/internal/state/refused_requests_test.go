@@ -1,6 +1,7 @@
 package state
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ func TestRefusedCommandsKeepWhatWasWritten(t *testing.T) {
 	for text, kind := range map[string]string{
 		"/compact keep the API notes": protocol.MsgSessionCompactReq,
 		"/review the error paths":     protocol.MsgReviewRunReq,
+		"/goal make the tests pass":   protocol.MsgSessionGoalSetReq,
 		"/deploy to staging":          protocol.MsgPluginExecCommandReq,
 	} {
 		t.Run(text, func(t *testing.T) {
@@ -153,4 +155,29 @@ func TestRecoveryTextStaysWithItsWorkspace(t *testing.T) {
 	if got := core.Untracked(s.Scope, g.Instruction); got != "only for a" {
 		t.Errorf("back at a the card shows %q", got)
 	}
+}
+
+// The places picked on a page stay picked while another message waits for its files, and go into the composer with their notes and pictures when the daemon refuses them.
+func TestRefusedPicksKeepTheirNotes(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	s.SelectWorkspace("a")
+	waitSurface(t, app, s, surfaceOf("a"))
+	settleAnswers(app)
+	s.SelectSession("session-a")
+	app.Settle()
+	s.NoteBrowserPick(s.AddBrowserPick(BrowserElementPick{Selector: "#save", Tag: "button", ScreenshotData: "aGk="}), "make it larger")
+	key := s.Chat.SessionDraftKey("session-a")
+	s.Chat.setHeld(key, &HeldMessage{ComposerDraftEntry: ComposerDraftEntry{Text: "fix this layout"}})
+	if s.SendBrowserPicks() || len(s.BrowserSelectedPicks.GetUntracked()) != 1 || len(s.PendingAttachments.GetUntracked()) != 0 {
+		t.Fatalf("behind a message that waits %d picks and %d attachments are left", len(s.BrowserSelectedPicks.GetUntracked()), len(s.PendingAttachments.GetUntracked()))
+	}
+	s.Chat.setHeld(key, nil)
+
+	d.fail("busy", protocol.MsgSendSessionMsgReq)
+	if !s.SendBrowserPicks() {
+		t.Fatal("nothing went out")
+	}
+	app.WaitUntil(5*time.Second, func() bool {
+		return strings.Contains(s.ComposerDraft.GetUntracked(), "Requested change: make it larger") && len(s.PendingAttachments.GetUntracked()) == 1
+	})
 }
