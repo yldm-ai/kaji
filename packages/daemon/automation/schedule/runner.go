@@ -1581,7 +1581,12 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 		})
 		defer t.Stop()
 	}
-	waitRes, err := r.sessions.WaitForWork(r.ctx, run.SessionID)
+	wait := r.sessions.WaitForWork
+	if sc.TargetsSession() || sc.BotID != "" {
+		// The session has other work too. Its subagents may be about that, and the next round may be there to ask how far they are.
+		wait = r.sessions.WaitForTurn
+	}
+	waitRes, err := wait(r.ctx, run.SessionID)
 	if r.ctx.Err() != nil {
 		return
 	}

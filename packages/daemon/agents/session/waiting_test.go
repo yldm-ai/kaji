@@ -294,3 +294,56 @@ func TestWaitingChildIsNotArchivedAsFinished(t *testing.T) {
 		t.Fatal("a session that waits for a lock counts as finished")
 	}
 }
+
+// Whoever started a lead hears of its work once the sessions that it waits for are done and it took up their results.
+func TestWaitForWorkIncludesWhatALeadWaitsFor(t *testing.T) {
+	mgr, sp, _ := newOrchestrationManager(t)
+	mgr.orch.waitCheckInterval = 200 * time.Millisecond
+	lead := createChild(t, mgr, "", "Lead")
+	child := startWorker(t, mgr, sp, lead.ID, "Alpha")
+	endLeadTurn(t, mgr, lead.ID)
+	waitsForSessions(t, mgr, lead.ID, child)
+	if !mgr.GoesOn(lead.ID) {
+		t.Fatal("a lead that waits does not count as going on")
+	}
+	if res, err := mgr.WaitForTurn(t.Context(), lead.ID); err != nil || res.Session.WaitingOn == nil {
+		t.Fatalf("the turn alone = %+v, %v", res, err)
+	}
+	done := make(chan protocol.WaitForFinishResponse, 1)
+	go func() {
+		res, _ := mgr.WaitForWork(t.Context(), lead.ID)
+		done <- res
+	}()
+	select {
+	case res := <-done:
+		t.Fatalf("over while its worker works: %+v", res)
+	case <-time.After(500 * time.Millisecond):
+	}
+	sp.release(child)
+	res := <-done
+	if len(sp.requestsFor(lead.ID)) != 2 || res.Canceled || res.Session.WaitingOn != nil || res.Session.Status != protocol.SessionStatusIdle {
+		t.Fatalf("after %d turns: %+v", len(sp.requestsFor(lead.ID)), res)
+	}
+	if mgr.GoesOn(lead.ID) {
+		t.Fatal("the lead still counts as going on")
+	}
+}
+
+func TestStoppedWaitIsCanceledWork(t *testing.T) {
+	mgr, sp, _ := newOrchestrationManager(t)
+	mgr.orch.waitCheckInterval = 200 * time.Millisecond
+	lead := createChild(t, mgr, "", "Lead")
+	child := startWorker(t, mgr, sp, lead.ID, "Alpha")
+	endLeadTurn(t, mgr, lead.ID)
+	waitsForSessions(t, mgr, lead.ID, child)
+	done := make(chan protocol.WaitForFinishResponse, 1)
+	go func() {
+		res, _ := mgr.WaitForWork(t.Context(), lead.ID)
+		done <- res
+	}()
+	time.Sleep(50 * time.Millisecond)
+	mgr.StopWork(lead.ID)
+	if res := <-done; !res.Canceled {
+		t.Fatalf("%+v", res)
+	}
+}
