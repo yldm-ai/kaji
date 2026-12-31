@@ -357,7 +357,7 @@ func newPluginRunCmd() *cobra.Command {
 				}
 				cmdutil.PrintOutput(res, func() {
 					if res.Stderr != "" {
-						fmt.Fprintln(os.Stderr, strings.TrimRight(res.Stderr, "\n"))
+						fmt.Fprintln(os.Stderr, cmdutil.ProgramErrors(strings.TrimRight(res.Stderr, "\n")))
 					}
 					if out := cmdutil.FirstNonEmpty(res.Stdout, res.Prompt); out != "" {
 						fmt.Println(strings.TrimRight(out, "\n"))
