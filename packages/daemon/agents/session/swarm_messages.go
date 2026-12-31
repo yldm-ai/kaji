@@ -358,7 +358,7 @@ func (m *Manager) tellInSwarm(sessionID, text string, src *protocol.SessionMessa
 	req := protocol.SendSessionMessageRequest{SessionID: sessionID, Text: text}
 	if src == nil {
 		// The user speaks to the swarm and takes over none of its sessions, which still stop with the lead.
-		req.SentFor = protocol.SentForDaemon
+		req.SentFor = protocol.SentForSwarm
 	}
 	_, err := m.withReceipt(req, func(messageID string) (protocol.SessionSnapshot, error) {
 		if target.Status == protocol.SessionStatusRunning && m.providerCanSteer(target.Provider) {

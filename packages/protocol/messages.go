@@ -323,6 +323,8 @@ type CreateSessionRequest struct {
 const (
 	// SentForDaemon is SendSessionMessageRequest.SentFor of a message that the daemon sends by itself.
 	SentForDaemon = "daemon"
+	// SentForSwarm is SendSessionMessageRequest.SentFor of what the user says to a whole swarm, for each session of it.
+	SentForSwarm = "swarm"
 	// StartedByUser is SessionConfig.StartedBy of a session that the user started for another one.
 	StartedByUser = "user"
 	// scheduleRunSource is what ScheduleRunSource begins with.
@@ -335,6 +337,11 @@ func ScheduleRunSource(runID string) string { return scheduleRunSource + runID }
 // IsScheduleRunSource reports whether source is a ScheduleRunSource.
 func IsScheduleRunSource(source string) bool { return strings.HasPrefix(source, scheduleRunSource) }
 
+// ScheduleRunOf returns the ID of the run that source names, if it is a ScheduleRunSource.
+func ScheduleRunOf(source string) (runID string, ok bool) {
+	return strings.CutPrefix(source, scheduleRunSource)
+}
+
 type SendSessionMessageRequest struct {
 	SessionID       string              `json:"sessionId"`
 	Text            string              `json:"text"`
@@ -343,7 +350,7 @@ type SendSessionMessageRequest struct {
 	Queue           bool                `json:"queue,omitempty"`
 	// SourceSessionID marks the message as sent by another session.
 	SourceSessionID string `json:"sourceSessionId,omitempty"`
-	// SentFor says whose message this is when it is neither the user's nor shown as one of another session: the ID of the session that started the recipient or, on another host, the reference (SessionRef) of the session that sends it, ScheduleRunSource of a run, or SentForDaemon.
+	// SentFor says whose message this is when it is neither the user's nor shown as one of another session: the ID of the session that started the recipient or, on another host, the reference (SessionRef) of the session that sends it, ScheduleRunSource of a run, SentForDaemon or SentForSwarm.
 	SentFor string `json:"sentFor,omitempty"`
 	// ActiveTurnBehavior is queue, steer or interrupt; empty queues.
 	ActiveTurnBehavior string `json:"activeTurnBehavior,omitempty"`

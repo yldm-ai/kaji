@@ -459,7 +459,7 @@ func (m *Manager) senderStoppedLocked(la *liveSession, src *protocol.SessionMess
 	if src != nil {
 		return src.Kind == protocol.SessionMessageKindMessage && m.stops.has(src.SessionID)
 	}
-	if sentFor == "" || sentFor == protocol.SentForDaemon || protocol.IsScheduleRunSource(sentFor) {
+	if sentFor == "" || sentFor == protocol.SentForDaemon || sentFor == protocol.SentForSwarm || protocol.IsScheduleRunSource(sentFor) {
 		return false
 	}
 	if strings.Contains(sentFor, "/") {
@@ -476,7 +476,7 @@ func (m *Manager) takeWorkLocked(la *liveSession, turnID string, src *protocol.S
 	switch {
 	case protocol.IsScheduleRunSource(sentFor):
 		labels[operationLabel] = sentFor
-	case src == nil && sentFor != protocol.SentForDaemon, src != nil && src.Kind == protocol.SessionMessageKindMessage:
+	case src == nil && sentFor != protocol.SentForDaemon && sentFor != protocol.SentForSwarm, src != nil && src.Kind == protocol.SessionMessageKindMessage:
 		labels[operationLabel] = turnID
 	case about != "" && !m.stops.hasEnded(about):
 		labels[operationLabel] = about

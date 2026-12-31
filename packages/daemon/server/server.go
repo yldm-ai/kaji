@@ -3184,12 +3184,14 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgScheduleCreateReq:
 		var sc protocol.Schedule
 		_ = unmarshalWireJSON(sm.Data, &sc)
+		sc.PromptBy = ""
 		saved, err := d.schedules.Create(sc)
 		d.sendSessionReply(client, protocol.MsgScheduleCreateResp, sm.RequestID, saved, err)
 
 	case protocol.MsgScheduleUpdateReq:
 		var sc protocol.Schedule
 		_ = unmarshalWireJSON(sm.Data, &sc)
+		sc.PromptBy = ""
 		saved, err := d.schedules.Update(sc)
 		d.sendSessionReply(client, protocol.MsgScheduleUpdateResp, sm.RequestID, saved, err)
 

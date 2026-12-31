@@ -8,7 +8,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agents/session/prwatch"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -75,7 +74,7 @@ func (m *Manager) noteTodos(la *liveSession, turnID string, todos []protocol.Tod
 }
 
 // resumeProgressLocked brings the progress in line with a message that starts or reaches a turn. The caller holds la.mu and saves the session. A turn that only goes on with the same work, such as a goal's, changes nothing.
-func (la *liveSession) resumeProgressLocked(src *protocol.SessionMessageSource, text string) {
+func (la *liveSession) resumeProgressLocked(src *protocol.SessionMessageSource, sentFor string) {
 	if src != nil {
 		switch src.Kind {
 		case protocol.SessionMessageKindGoal, protocol.SessionMessageKindUsageResume, protocol.SessionMessageKindModelBackup, protocol.SessionMessageKindCompactRetry, protocol.SessionMessageKindCompaction:
@@ -85,14 +84,14 @@ func (la *liveSession) resumeProgressLocked(src *protocol.SessionMessageSource, 
 			return
 		}
 	}
-	la.snap.Progress = la.snap.Progress.Resumed(answersNeeds(src, text))
+	la.snap.Progress = la.snap.Progress.Resumed(answersNeeds(src, sentFor))
 }
 
-// answersNeeds reports whether a message is from a person or another session, which answers what the session said it needs.
-func answersNeeds(src *protocol.SessionMessageSource, text string) bool {
+// answersNeeds reports whether a message is from a person or another session, which answers what the session said it needs. sentFor is SendSessionMessageRequest.SentFor.
+func answersNeeds(src *protocol.SessionMessageSource, sentFor string) bool {
 	if src == nil {
-		// The digests of a watched pull request look like a user's message.
-		return !prwatch.IsDigest(text)
+		// News of a pull request, a heartbeat or the word to go on after a restart looks like a user's message.
+		return sentFor != protocol.SentForDaemon && !protocol.IsScheduleRunSource(sentFor)
 	}
 	switch src.Kind {
 	case protocol.SessionMessageKindMessage, protocol.SessionMessageKindReply, protocol.SessionMessageKindPolicy:

@@ -725,6 +725,9 @@ func (r *Runner) Update(sc protocol.Schedule) (protocol.Schedule, error) {
 		return sc, err
 	}
 	sc.CreatedAt = cur.CreatedAt
+	if sc.Prompt == cur.Prompt && sc.Until == cur.Until {
+		sc.PromptBy = cur.PromptBy
+	}
 	sc.RunCount = cur.RunCount
 	sc.LastRunAt = cur.LastRunAt
 	sc.LastStatus = cur.LastStatus

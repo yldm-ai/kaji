@@ -330,6 +330,7 @@ func (s *Server) registerScheduleTools(c *catalog) {
 		sc := protocol.Schedule{
 			Name:            strings.TrimSpace(in.Name),
 			Prompt:          in.Prompt,
+			PromptBy:        c.caller,
 			Provider:        provider,
 			Model:           model,
 			Mode:            mode,
@@ -423,7 +424,7 @@ func (s *Server) registerScheduleTools(c *catalog) {
 		if err := c.checkSessionMode(s.sessions, target); err != nil {
 			return nil, nil, err
 		}
-		sc := protocol.Schedule{Name: strings.TrimSpace(in.Name), Prompt: in.Prompt, TargetSessionID: target, MaxRuns: in.MaxRuns, Until: in.Until}
+		sc := protocol.Schedule{Name: strings.TrimSpace(in.Name), Prompt: in.Prompt, PromptBy: c.caller, TargetSessionID: target, MaxRuns: in.MaxRuns, Until: in.Until}
 		if sc.Name == "" {
 			sc.Name = "Heartbeat"
 		}
@@ -524,6 +525,9 @@ func (s *Server) registerScheduleTools(c *catalog) {
 		}
 		if err := applyTimeLimit(&sc, derefString(in.TimeLimit)); err != nil {
 			return nil, nil, err
+		}
+		if in.Prompt != nil && *in.Prompt != sc.Prompt || in.Until != nil && *in.Until != sc.Until {
+			sc.PromptBy = c.caller
 		}
 		if in.Prompt != nil {
 			sc.Prompt = *in.Prompt

@@ -782,10 +782,21 @@ func (m *Manager) ArchiveFinishedSubagents(parentSessionID string) (protocol.Arc
 		return protocol.ArchiveFinishedSubagentsResponse{}, fmt.Errorf("session %q not found", parentSessionID)
 	}
 	resp := protocol.ArchiveFinishedSubagentsResponse{ParentSessionID: parentSessionID}
+	schedules, err := m.store.ListSchedules()
+	if err != nil {
+		return resp, err
+	}
+	// A loop or a heartbeat comes back to its session, also while it is paused.
+	awaited := map[string]bool{}
+	for _, sc := range schedules {
+		if !sc.Completed {
+			awaited[sc.SessionInUse()] = true
+		}
+	}
 	children := m.List(parent.WorkspaceID, false)
 	sort.Slice(children, func(i, j int) bool { return children[i].CreatedAt.Before(children[j].CreatedAt) })
 	for _, child := range children {
-		if child.ParentSessionID != parentSessionID || child.SideChatOf != "" || !isFinishedChild(child) {
+		if child.ParentSessionID != parentSessionID || child.SideChatOf != "" || awaited[child.ID] || !isFinishedChild(child) {
 			continue
 		}
 		if _, err := m.Archive(child.ID, true); err != nil {

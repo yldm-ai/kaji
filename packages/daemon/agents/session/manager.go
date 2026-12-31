@@ -947,7 +947,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 			GoOn:             req.GoOn,
 			Automation:       automation,
 		}
-		if answersNeeds(src, req.Text) {
+		if answersNeeds(src, req.SentFor) {
 			// The answer is given, also when the running turn takes long to end and the session reads it only then.
 			la.snap.Progress = la.snap.Progress.Answered()
 		}
@@ -1018,7 +1018,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	la.endRelocationLocked()
 	la.snap.TurnStartedAt = new(time.Now().UTC())
 	la.snap.LastError = ""
-	la.resumeProgressLocked(src, req.Text)
+	la.resumeProgressLocked(src, req.SentFor)
 	if preview := protocol.PreviewText(req.Text); src == nil && !req.GoOn && preview != "" {
 		la.snap.LastUserText = preview
 	}
@@ -1048,6 +1048,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		Attachments:   req.Attachments,
 		CheckpointRef: cpRef,
 		GoOn:          req.GoOn && src == nil,
+		SentFor:       req.SentFor,
 	}
 	in := turnInput{text: req.Text, attachments: req.Attachments, source: source}
 	switch {
@@ -1144,7 +1145,7 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 
 	m.followMessage(req, src)
 	la.snap.MoveProposal = nil
-	la.resumeProgressLocked(src, text)
+	la.resumeProgressLocked(src, req.SentFor)
 	m.arriveLocked(la, src, req.SentFor, about)
 	msg := protocol.QueuedMessage{
 		ID:               "q-" + uuid.NewString()[:8],
@@ -1170,10 +1171,11 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 
 	// The lock is held until the message is in the channel, so the turn cannot end in between, and only this function writes to it, so there is room.
 	item := protocol.TimelineItem{
-		Type:   protocol.TimelineUserMessage,
-		ID:     "steer-" + cmp.Or(messageID, uuid.NewString()[:8]),
-		TurnID: la.snap.ActiveTurnID,
-		Text:   steerRowPrefix + text,
+		Type:    protocol.TimelineUserMessage,
+		ID:      "steer-" + cmp.Or(messageID, uuid.NewString()[:8]),
+		TurnID:  la.snap.ActiveTurnID,
+		Text:    steerRowPrefix + text,
+		SentFor: req.SentFor,
 	}
 	if src != nil {
 		item.Text = text

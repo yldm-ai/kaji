@@ -53,6 +53,21 @@ func TestScheduleToolsPreRunAndSilent(t *testing.T) {
 		t.Fatalf("update did not clear the gate and silence: %+v", updated)
 	}
 
+	// What a session writes is marked as its own, also over the words of the user, and other changes leave the mark as it is.
+	if sc.PromptBy != ag.ID {
+		t.Errorf("the prompt of a session is by %q", sc.PromptBy)
+	}
+	ops.schedules[0].PromptBy = ""
+	updated = protocol.Schedule{}
+	call(t, cs, "update_schedule", map[string]any{"id": sc.ID, "name": "CI", "prompt": sc.Prompt}, &updated)
+	if updated.PromptBy != "" {
+		t.Errorf("a new name makes the prompt that of %q", updated.PromptBy)
+	}
+	call(t, cs, "update_schedule", map[string]any{"id": sc.ID, "prompt": "Publish it"}, &updated)
+	if updated.PromptBy != ag.ID {
+		t.Errorf("the new prompt of a session is by %q", updated.PromptBy)
+	}
+
 	ops.schedules = nil
 	var explicit protocol.Schedule
 	call(t, cs, "create_schedule", map[string]any{"every": "1h", "prompt": "Report", "silent": true}, &explicit)
@@ -61,7 +76,7 @@ func TestScheduleToolsPreRunAndSilent(t *testing.T) {
 	}
 	var beat protocol.Schedule
 	call(t, cs, "create_heartbeat", map[string]any{"every": "15m", "prompt": "Review new comments", "preRun": "./has-comments.sh"}, &beat)
-	if beat.TargetSessionID != ag.ID || beat.PreRun == nil || beat.PreRun.Command != "./has-comments.sh" || !beat.Silent {
+	if beat.TargetSessionID != ag.ID || beat.PromptBy != ag.ID || beat.PreRun == nil || beat.PreRun.Command != "./has-comments.sh" || !beat.Silent {
 		t.Fatalf("a gated heartbeat should default to silent: %+v %+v", beat, beat.PreRun)
 	}
 	res, err := cs.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: "create_schedule", Arguments: map[string]any{"every": "1h", "prompt": "x", "preRunTimeout": "2m"}})

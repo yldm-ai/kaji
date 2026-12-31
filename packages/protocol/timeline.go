@@ -164,6 +164,8 @@ type TimelineItem struct {
 	Streaming bool `json:"streaming,omitempty"`
 	// GoOn marks a TimelineUserMessage row whose text is the daemon's: it told the session to go on with work that was cut short. Clients say so in place of the text.
 	GoOn bool `json:"goOn,omitempty"`
+	// SentFor is SendSessionMessageRequest.SentFor of a TimelineUserMessage row, empty when the user wrote it.
+	SentFor string `json:"sentFor,omitempty"`
 	// Plugin card fields (Type == TimelinePlugin)
 	PluginID   string         `json:"pluginId,omitempty"`
 	Title      string         `json:"title,omitempty"`

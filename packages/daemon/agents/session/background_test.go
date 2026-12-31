@@ -5,6 +5,7 @@ package session
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -335,5 +336,29 @@ func TestAutonomousTurnRunsWhenIdleOnly(t *testing.T) {
 	tl, _ := mgr.FetchTimeline(protocol.FetchTimelineRequest{SessionID: ag.ID})
 	if len(tl.Rows) != 1 || tl.Rows[0].Item.Text != "background task finished" {
 		t.Fatalf("autonomous output not recorded: %+v", tl.Rows)
+	}
+}
+
+// A loop or a heartbeat ends with its session, so a child that has one is not finished.
+func TestArchiveFinishedKeepsTheChildrenOfALoop(t *testing.T) {
+	mgr, _, st := newOrchestrationManager(t)
+	parent := createChild(t, mgr, "", "Lead")
+	var ids []string
+	for _, title := range []string{"looping", "paused", "completed", "none"} {
+		child := createChild(t, mgr, parent.ID, title)
+		ids = append(ids, child.ID)
+		if title == "none" {
+			continue
+		}
+		if _, err := st.SaveSchedule(protocol.Schedule{ID: "sched-" + title, Prompt: "look again", EveryMs: 60000, TargetSessionID: child.ID, Paused: title == "paused", Completed: title == "completed"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := mgr.ArchiveFinishedSubagents(parent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(res.ArchivedSessionIDs, ids[2:]) {
+		t.Fatalf("archived %v of %v", res.ArchivedSessionIDs, ids)
 	}
 }

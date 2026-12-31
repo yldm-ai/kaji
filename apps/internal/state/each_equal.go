@@ -746,6 +746,7 @@ func EqualSchedule(a, b protocol.Schedule) bool {
 		a.Model == b.Model &&
 		a.Mode == b.Mode &&
 		a.Prompt == b.Prompt &&
+		a.PromptBy == b.PromptBy &&
 		a.Paused == b.Paused &&
 		a.IsHeartbeat == b.IsHeartbeat &&
 		EqualTimePtr(a.LastRunAt, b.LastRunAt) &&
@@ -1151,6 +1152,7 @@ func EqualTimelineItem(a, b protocol.TimelineItem) bool {
 		EqualPtr(a.TurnUsage, b.TurnUsage) &&
 		a.Streaming == b.Streaming &&
 		a.GoOn == b.GoOn &&
+		a.SentFor == b.SentFor &&
 		a.PluginID == b.PluginID &&
 		a.Title == b.Title &&
 		equalAnyMap(a.PluginData, b.PluginData) &&
