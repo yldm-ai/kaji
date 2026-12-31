@@ -229,7 +229,7 @@ func TestALostConnectionIsToldInTheUsersLanguage(t *testing.T) {
 		s.mu.Lock()
 		s.client = ended
 		s.mu.Unlock()
-		s.Shell.AddProjects([]string{"/shop"}, func(failed map[string]string) { projects <- failed })
+		s.Shell.AddProjects([]string{"/shop"}, func(_ []protocol.Project, failed map[string]string) { projects <- failed })
 		s.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: "codex", Label: "Codex", Enabled: true, UpdateAvailable: true}})
 		s.UpdateAllProviders(func(string) {}, func(out ProviderUpdates) { updates <- out })
 	})

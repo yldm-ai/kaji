@@ -299,7 +299,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			adding = true
 			busy.Set(true)
-			sh.AddProjects([]string{p}, func(failed map[string]string) {
+			sh.AddProjects([]string{p}, func(added []protocol.Project, failed map[string]string) {
 				if msg, bad := failed[p]; bad {
 					finish(waiting(), errorString(msg), listed)
 					return
@@ -307,7 +307,10 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 				if !sh.OnboardingOpen.GetUntracked() {
 					app.Home.PickProject(p)
 				}
-				finish(waiting(), nil, listed)
+				finish(waiting(), nil, func() {
+					app.SelectedProjID.Set(added[0].ID)
+					listed()
+				})
 			})
 		}
 	}

@@ -618,3 +618,28 @@ func TestPhoneSaysThatATaskDidNotStart(t *testing.T) {
 	}
 	app.Find("text:Not connected to a daemon")
 }
+
+// What keeps a task from a host is said while it waits, and not any more once it has one.
+func TestDispatchSaysWhatItWaitsFor(t *testing.T) {
+	h := dispatchHome(t, mapBackend{})
+	h.app.Projects.Set([]protocol.Project{{ID: "a", Name: "Atlas", Path: "/a", IsGitRepo: true}})
+	h.SetProject("a")
+	h.SetDraft("Say hello")
+	r, ok := h.takeDispatch()
+	if !ok {
+		t.Fatal("nothing to dispatch")
+	}
+	h.placing(r.Key, "Queued until a host has room")
+	if got := h.DispatchWait(r.Key); got != "" {
+		t.Fatalf("a task that is not on its way waits for %q", got)
+	}
+	h.running.Set(map[string]bool{r.Key: true})
+	h.placing(r.Key, "Queued until a host has room")
+	if got := h.DispatchWait(r.Key); got != "Queued until a host has room" {
+		t.Fatalf("the task waits for %q", got)
+	}
+	h.progress(protocol.CreationSnapshot{IdempotencyKey: r.Key, Kind: protocol.CreationKindWorkspace, Revision: 1, Phase: protocol.CreationWorkspaceReady})
+	if got := h.DispatchWait(r.Key); got != "" {
+		t.Fatalf("the task has a host and still waits for %q", got)
+	}
+}

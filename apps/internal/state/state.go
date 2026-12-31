@@ -1975,6 +1975,13 @@ func (s *AppState) newHostClient(host HostEntry, dialURL string, dialer func(con
 		OnCreationUpdate: func(snap protocol.CreationSnapshot) {
 			s.Scope.Post(func() { s.applyCreationUpdate(snap) })
 		},
+		OnPlacementUpdate: func(up protocol.PlacementUpdate) {
+			s.Scope.Post(func() {
+				if s.Home != nil {
+					s.Home.placing(up.IdempotencyKey, up.Message)
+				}
+			})
+		},
 		OnSessionAttention: func(ev protocol.SessionAttentionEvent) {
 			s.Scope.Post(func() { s.handleSessionAttention(ev) })
 		},
@@ -3832,6 +3839,10 @@ func (s *AppState) OpenFile(relPath string) {
 			s.ViewedFiles.PutRead(host, cwd, res)
 			// The tab is one of the files of the workspace on screen, and saving it writes there.
 			if s.workspaceSelected(cwd) && s.showOpenFileTab(openFileTabFrom(res)) {
+				// An empty file, such as one just made, has nothing to preview, and is opened to write in it. A table is written in its preview.
+				if !res.Binary && res.Content == "" && PreviewKind(res.Path, res.Kind) != "table" {
+					s.setSourceView(res.Path, true)
+				}
 				s.subscribeOpenFile(cl, cwd, res.Path)
 			}
 		})

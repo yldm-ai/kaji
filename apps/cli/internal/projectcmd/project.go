@@ -168,7 +168,7 @@ func printWorkspaces(list []protocol.Workspace) {
 	cmdutil.PrintOutput(list, func() {
 		rows := make([][]string, len(list))
 		for i, w := range list {
-			rows[i] = []string{w.ID, w.Title, cmdutil.OrDash(w.Branch), w.Cwd}
+			rows[i] = []string{w.ID, w.Title, cmdutil.OrDash(w.CurrentBranch()), w.Cwd}
 		}
 		cmdutil.PrintTable([]string{"WORKSPACE ID", "TITLE", "BRANCH", "CWD"}, rows)
 		for _, w := range list {

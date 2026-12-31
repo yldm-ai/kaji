@@ -1062,7 +1062,7 @@ func IsSuggestionPreselected(s protocol.ProjectSuggestion, now time.Time) bool {
 }
 
 // AddProjects registers each folder in turn as a project and reports the ones that failed.
-func (sh *ShellUIState) AddProjects(paths []string, done func(failed map[string]string)) {
+func (sh *ShellUIState) AddProjects(paths []string, done func(added []protocol.Project, failed map[string]string)) {
 	app := sh.app
 	cl := app.Client()
 	disconnected := func() {
@@ -1071,7 +1071,7 @@ func (sh *ShellUIState) AddProjects(paths []string, done func(failed map[string]
 			for _, path := range paths {
 				failed[path] = locales.DaemonNotConnected(app.Scope)
 			}
-			done(failed)
+			done(nil, failed)
 		}
 	}
 	if cl == nil || len(paths) == 0 {
@@ -1111,7 +1111,7 @@ func (sh *ShellUIState) AddProjects(paths []string, done func(failed map[string]
 				app.NotifyInfo(locales.ShellProjectsAdded(app.Scope, len(added)))
 			}
 			if done != nil {
-				done(failed)
+				done(added, failed)
 			}
 		})
 	}()

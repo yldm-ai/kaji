@@ -71,3 +71,22 @@ func TestLargeTextShowsWhenAskedFor(t *testing.T) {
 		t.Fatalf("%d bytes were loaded", len(got.Content))
 	}
 }
+
+// TestAnEmptyFileOpensToWriteIn opens files whose kind has a preview: a new one has nothing in it yet.
+func TestAnEmptyFileOpensToWriteIn(t *testing.T) {
+	app, s, work := startTrashApp(t)
+	putFile(t, work, "new.md", "")
+	putFile(t, work, "read me.md", "# Read me\n")
+	putFile(t, work, "new.csv", "")
+	for name, want := range map[string]string{"new.md": FileViewerSource, "read me.md": FileViewerPreview, "new.csv": FileViewerPreview} {
+		s.OpenFile(name)
+		app.WaitUntil(10*time.Second, func() bool {
+			app.Settle()
+			tab, ok := s.ActiveOpenFileTab()
+			return ok && tab.Path == name && tab.SubscriptionID != ""
+		})
+		if got := s.FileViewer(name, ""); got != want {
+			t.Errorf("%s opens in %q, want %q", name, got, want)
+		}
+	}
+}

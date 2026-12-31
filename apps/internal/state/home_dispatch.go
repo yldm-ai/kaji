@@ -242,6 +242,23 @@ func (h *HomeState) AllDispatches() []HomeDispatch { return h.dispatches.Get().R
 
 func (h *HomeState) Running(key string) bool { return h.running.Get()[key] }
 
+// DispatchWait is what a task that still looks for a host waits for, "" when it does not (tracked).
+func (h *HomeState) DispatchWait(key string) string { return h.waits.Get()[key] }
+
+// placing keeps what the dispatch of key waits for, "" for nothing any more.
+func (h *HomeState) placing(key, message string) {
+	if h.waits.GetUntracked()[key] == message || message != "" && !h.running.GetUntracked()[key] {
+		return
+	}
+	next := maps.Clone(h.waits.GetUntracked())
+	if message == "" {
+		delete(next, key)
+	} else {
+		next[key] = message
+	}
+	h.waits.Set(next)
+}
+
 // DispatchStatus is the status of a conversation whose workspace is not there yet, one of the protocol.Task constants: it is being made, or could not be.
 func (h *HomeState) DispatchStatus(r HomeDispatch) string {
 	if h.Running(r.Key) {
@@ -403,6 +420,7 @@ func (h *HomeState) progress(snap protocol.CreationSnapshot) {
 	}
 	r := &b.Records[i]
 	r.Revision = snap.Revision
+	h.placing(snap.IdempotencyKey, "")
 	switch snap.Phase {
 	case protocol.CreationWorkspaceReady:
 		r.Stage = protocol.CreationStageSession
@@ -476,6 +494,7 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 			active := maps.Clone(h.running.GetUntracked())
 			delete(active, r.Key)
 			h.running.Set(active)
+			h.placing(r.Key, "")
 			quick := h.quick.GetUntracked().Key == r.Key
 			if quick {
 				h.quick.Set(QuickAnswer{})

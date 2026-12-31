@@ -21,6 +21,9 @@ func DispatchStatus(cx *core.Scope, h *state.HomeState, r state.HomeDispatch) st
 	}
 	switch {
 	case h.Running(r.Key):
+		if wait := h.DispatchWait(r.Key); wait != "" {
+			return step + " · " + wait
+		}
 		return step
 	case r.Error != "":
 		return step + " · " + h.DispatchError(r)

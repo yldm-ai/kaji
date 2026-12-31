@@ -20,6 +20,7 @@ import (
 
 	// Kanban boards that dispatch work (Alma's boards with session chats): the Fleet board's columns hold the current board's cards first and the workspaces not started from one of them after. A card dragged onto In progress, or started, gets its own worktree and session; its finished session puts it in review with its last words, where it is sent back or accepted. Arrow buttons move cards and workspaces for keyboard and touch.
 	companydata "github.com/yldm-ai/kaji/apps/internal/ui/screens/company"
+	"github.com/yldm-ai/kaji/apps/internal/ui/sidebar"
 )
 
 // FleetBoardColumn is one column of the Fleet board.
@@ -1418,18 +1419,10 @@ func fleetWorkspaceKanbanCard(cx *core.Scope, app *state.AppState, item func() f
 					},
 				},
 				core.Text{
-					ContentFunc: func() string {
-						if branch := item().Workspace.Branch; branch != "" {
-							return branch
-						}
-						if item().Workspace.Kind == protocol.WorkspaceKindWorktree {
-							return locales.WorkspaceKindWorktree(cx)
-						}
-						return locales.WorkspaceKindDirectory(cx)
-					},
-					MaxLines:  1,
-					Style:     core.Style{FontSize: 11},
-					StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+					ContentFunc: func() string { return sidebar.BranchOrKind(cx, item().Workspace) },
+					MaxLines:    1,
+					Style:       core.Style{FontSize: 11},
+					StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 				},
 				core.View{
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, AlignItems: core.AlignCenter, Gap: 4},
