@@ -187,6 +187,12 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		// The menu is rebuilt when a shortcut is rebound, so its key equivalents (which take the key before the window's bindings) follow the user's overrides.
 		key := app.Shell.ShortcutCombo
 		mac := cx.Env().OS() == core.OSMacOS
+		// What an item acts on has to be on screen, else it is dimmed.
+		inWorkspace := core.NewMemo(cx, func() bool {
+			return app.ActiveNav.Get() == state.NavWorkspace && app.SelectedWorkspaceID.Get() != ""
+		})
+		stoppable := core.NewMemo(cx, func() bool { return inWorkspace.Get() && app.SelectedSessionRunning() })
+		saveable := core.NewMemo(cx, func() bool { return app.OpenFilePath.Get() != "" })
 		cx.Effect(func() {
 			var panes []desktop.MenuItem
 			for _, k := range shellkit.WorkspacePanes {
@@ -235,7 +241,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 						{Label: locales.ShellAddProject(cx), OnSelect: showing(func() { app.Shell.AddProjectTab.Set(state.AddProjectFolder); app.Shell.AddProjectOpen.Set(true) })},
 						{Label: locales.WelcomeStartDemo(cx), OnSelect: showing(func() { app.CreateDemoWorkspace() })},
 						{Separator: true},
-						{Label: locales.EditorSave(cx), Shortcut: key("file.save"), OnSelect: func() { app.SaveOpenFile() }},
+						{Label: locales.EditorSave(cx), Shortcut: key("file.save"), Disabled: !saveable.Get(), OnSelect: func() { app.SaveOpenFile() }},
 						{Separator: true},
 						{Label: locales.MenuCloseWindow(cx), Role: core.MenuClose, Shortcut: "mod+w"},
 					},
@@ -263,14 +269,14 @@ func (r Root) Render(cx *core.Scope) core.Node {
 						{Label: locales.NavigationBack(cx), Shortcut: key("nav.back"), Disabled: !app.Shell.CanGoBack.Get(), OnSelect: showing(func() { app.Shell.Navigate(-1) })},
 						{Label: locales.NavigationForward(cx), Shortcut: key("nav.forward"), Disabled: !app.Shell.CanGoForward.Get(), OnSelect: showing(func() { app.Shell.Navigate(1) })},
 						{Label: locales.ShellGroupPanes(cx), Items: panes},
-						{Label: locales.WorkspaceSplitMenu(cx), Disabled: app.ActiveNav.Get() != state.NavWorkspace || app.SelectedWorkspaceID.Get() == "", Items: []desktop.MenuItem{
+						{Label: locales.WorkspaceSplitMenu(cx), Disabled: !inWorkspace.Get(), Items: []desktop.MenuItem{
 							{Label: locales.PaneSplitReview(cx), Shortcut: key("split.review"), Checkable: true, Checked: app.SplitPane.Get() == state.PaneDiff, OnSelect: showing(func() { app.ToggleReviewSplit() })},
 							{Label: locales.SessionSplitToggle(cx), Shortcut: key("session.split.toggle"), Checkable: true, Checked: app.SplitPane.Get() == state.PaneSessionChat, OnSelect: showing(app.ToggleSessionSplit)},
 							{Label: locales.PaneSplitClose(cx), Shortcut: key("split.close"), Disabled: !app.SplitOpen(), OnSelect: showing(func() { app.CloseSplit() })},
 						}},
 						{Label: locales.TerminalToolWindow(cx), Shortcut: key("terminal.dock"), Disabled: !app.DockAvailable(), Checkable: true, Checked: app.DockVisible(), OnSelect: showing(func() { app.Shell.ToggleTerminalDock() })},
 						{Label: locales.SidebarToggle(cx), Shortcut: key("sidebar.toggle.left"), OnSelect: app.ToggleTasks},
-						{Label: locales.ExplorerToggle(cx), Shortcut: key("sidebar.toggle.right"), OnSelect: func() { app.ExplorerOpen.Update(func(v bool) bool { return !v }) }},
+						{Label: locales.ExplorerToggle(cx), Shortcut: key("sidebar.toggle.right"), Disabled: !inWorkspace.Get(), OnSelect: func() { app.ExplorerOpen.Update(func(v bool) bool { return !v }) }},
 						{Label: locales.ShellFocusMode(cx), OnSelect: func() { app.Shell.ToggleFocusMode() }},
 						{Label: locales.ShellCycleTheme(cx), OnSelect: func() { app.Shell.CycleTheme() }},
 						{Separator: true},
@@ -289,7 +295,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 							bringBack(window)
 							dispatchAction("session.new")
 						}},
-						{Label: locales.SessionStop(cx), OnSelect: func() { app.StopActiveSession() }},
+						{Label: locales.SessionStop(cx), Disabled: !stoppable.Get(), OnSelect: func() { app.StopActiveSession() }},
 						{Separator: true},
 						{Label: locales.HostPair(cx), OnSelect: func() {
 							bringBack(window)

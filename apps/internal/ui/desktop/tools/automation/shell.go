@@ -317,7 +317,7 @@ func editor(cx *core.Scope, a *state.AppState, host string, edit *core.Signal[bo
 							out = append(out, ui.Option[string]{Value: w.ID, Label: a.WorkspaceChoice(w)})
 						}
 						return out
-					}, Value: func() string { return current().ID }, OnChange: wsID.Set, LabelFunc: func() string { return locales.FocusChooseWorkspace(cx) }, Style: core.Style{Width: core.Pt(240)}},
+					}, Value: func() string { return current().ID }, OnChange: wsID.Set, LabelFunc: func() string { return locales.FocusChooseWorkspace(cx) }, PlaceholderFunc: func() string { return locales.FocusChooseWorkspace(cx) }, Style: core.Style{Width: core.Pt(240)}},
 					motion.IconButton{TestID: "automation-add-workspace", Icon: lucide.FolderPlus, Size: 26, LabelFunc: func() string { return locales.FlowProjects(cx) }, OnPress: func() { a.NewWorkspaceOpen.Set(true) }},
 				}},
 				core.Each(nodes.Get, func(v step) string { return strconv.Itoa(v.Key) }, func(cx *core.Scope, item func() step, index func() int) core.Node {

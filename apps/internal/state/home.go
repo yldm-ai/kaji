@@ -1418,10 +1418,10 @@ func (h *HomeState) SnoozeTargets(wsID string) []string {
 	return []string{wsID}
 }
 
-// Unread marks the selected workspace unread.
+// Unread marks the selected workspace unread, unless nothing in it was read yet.
 func (h *HomeState) Unread() bool {
 	r, ok := h.selectedUntracked()
-	if !ok || r.HostID != "" {
+	if !ok || r.HostID != "" || len(core.Untracked(h.app.Scope, func() []string { return h.app.workspacesWith([]protocol.Workspace{r.Workspace}, readSession) })) == 0 {
 		return false
 	}
 	h.app.MarkWorkspaceUnread(r.Workspace.ID)

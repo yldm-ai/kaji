@@ -52,7 +52,7 @@ Do not deploy anything. I check the plan and apply it myself.`
 
 // DeployPaneAvailable reports whether the open workspace has a Deploy tab (tracked): its daemon deploys, and lets this client change the workspace.
 func (s *AppState) DeployPaneAvailable() bool {
-	return s.SelectedWorkspaceID.Get() != "" && s.DeployAllowed()
+	return s.SelectedWorkspaceID.Get() != "" && s.DeployAllowed() && !s.selectedArchived()
 }
 
 // DeployAllowed is DeployPaneAvailable for any workspace of the host (tracked).

@@ -20,7 +20,13 @@ func (s *AppState) RepositoryPaneAvailable() bool {
 		return false
 	}
 	checkout := s.CheckoutStatus.Get()
-	return checkout != nil && checkout.IsGitRepo
+	return checkout != nil && checkout.IsGitRepo && !s.selectedArchived()
+}
+
+// selectedArchived reports whether the open workspace is archived (tracked): its files can be read, but the daemon runs nothing in it.
+func (s *AppState) selectedArchived() bool {
+	ws := s.SelectedWorkspace()
+	return ws != nil && ws.Archived
 }
 
 // repositoryPaneOpen reports whether the repository view has a tab in the workspace or shows (tracked).

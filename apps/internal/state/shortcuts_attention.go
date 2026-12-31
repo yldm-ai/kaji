@@ -4,7 +4,7 @@ import "strconv"
 
 // attentionShortcuts focus the attention slot and, while it has the focus, decide its card (AttentionSlotState) and step through its cards.
 var attentionShortcuts = append([]ShortcutAction{
-	{ID: "attention.focus", Default: "mod+shift+a", Group: ShortcutGroupSession, Run: func(app *AppState) bool {
+	{ID: "attention.focus", Default: "mod+shift+a", Group: ShortcutGroupSession, Live: func(app *AppState) bool { return len(app.Slot.Cards.Get()) > 0 || app.Slot.Open.Get() }, Run: func(app *AppState) bool {
 		if len(app.Slot.Cards.GetUntracked()) == 0 && !app.Slot.Open.GetUntracked() {
 			return false
 		}
