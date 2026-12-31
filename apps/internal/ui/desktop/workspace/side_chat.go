@@ -22,7 +22,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 	draft := func() string { return app.SideChatText(app.SideChatID.Get()) }
 	composerFocused := core.NewSignal(cx, false)
 	dock := &core.Ref{}
-	reserve := reserveToastRoom(cx, app, "side", dock, nil)
+	reserve := reserveToastRoom(cx, app, state.ChatPaneSide, dock, nil)
 
 	rows := core.NewMemoFunc(cx, func() []protocol.TimelineRow {
 		if id := app.SideChatID.Get(); id != "" {
@@ -55,7 +55,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 		TestID: "pane-side-chat",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			findKey(app, pane, convState),
+			findKey(app, state.ChatPaneSide, pane, convState),
 			core.View{
 				Style: core.Style{
 					Direction:  core.Row,
@@ -183,7 +183,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 					},
 					chat.Composer{
 						TestID:             "side-chat-composer",
-						OnFocus:            func() { composerFocused.Set(true) },
+						OnFocus:            func() { composerFocused.Set(true); app.FocusedChatPane.Set(state.ChatPaneSide) },
 						OnBlur:             func() { composerFocused.Set(false) },
 						State:              convState,
 						Draft:              draft,

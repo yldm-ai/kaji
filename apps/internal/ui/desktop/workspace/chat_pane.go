@@ -63,7 +63,7 @@ func chatPane(cx *core.Scope, app *state.AppState, conversation *workspace.Sessi
 			}
 		},
 		Children: []core.Node{
-			findKey(app, pane, conversation.Conv),
+			findKey(app, state.ChatPaneMain, pane, conversation.Conv),
 			// File Drop Overlay (shown while dragging files over the Chat pane)
 			core.Show{
 				When: dropActive.Get,
@@ -212,7 +212,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 				When: func() bool {
 					return app.ActivePane.Get() == state.PaneChat || app.SplitPane.Get() == state.PaneChat
 				},
-				Then: func(*core.Scope) core.Node { return findKey(app, dock, conv) },
+				Then: func(*core.Scope) core.Node { return shortcuts.BindWithin(app, "pane.find", dock, conv.OpenSearch) },
 			},
 			core.Show{When: slotShown, Then: func(cx *core.Scope) core.Node { return AttentionSlot(cx, app) }},
 			composerTray(cx, app, dock, timeline.Get),
@@ -662,9 +662,12 @@ func archivedConversations(cx *core.Scope, app *state.AppState) core.Node {
 	}}
 }
 
-// findKey opens the find bar of conv with the app's find key while the keyboard is in the view of ref. The other chat of a split and the pane beside the chat take the same key wherever the keyboard is, so without it the last of them would get the key.
-func findKey(app *state.AppState, ref *core.Ref, conv *chat.ConversationState) core.Node {
-	return shortcuts.BindWithin(app, "pane.find", ref, conv.OpenSearch)
+// findKey opens the find bar of conv, the conversation of the chat pane named pane, with the app's find key while the keyboard is in the view of ref, and when "Find in pane" runs for it from elsewhere, as from the command center. The other chat of a split and the pane beside the chat take the same key wherever the keyboard is, so without the binding of its own the last of them would get the key.
+func findKey(app *state.AppState, pane string, ref *core.Ref, conv *chat.ConversationState) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		cx.Cleanup(app.Chat.OnFind(pane, conv.OpenSearch))
+		return shortcuts.BindWithin(app, "pane.find", ref, conv.OpenSearch)
+	})
 }
 
 // ConversationColumn presents the shared transcript and composer without the workbench's pane controls.

@@ -16,6 +16,8 @@ import (
 const (
 	ChatPaneMain  = "main"
 	ChatPaneSplit = "split"
+	// ChatPaneSide is the side chat beside a pane.
+	ChatPaneSide = "side"
 )
 
 // recentSessionsMax bounds the sessions the split toggle remembers.

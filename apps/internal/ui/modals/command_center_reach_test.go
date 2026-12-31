@@ -52,11 +52,13 @@ func TestThePaletteDimsWhatHasNothingToActOn(t *testing.T) {
 		app.ActiveNav.Set(state.NavWorkspace)
 		app.SelectedWorkspaceID.Set("ws-1")
 		app.SelectedSessionID.Set("session-1")
-		// A chat finds with the key by itself. The command is for a pane with a file or a page.
 		app.ActivePane.Set(state.PaneEditor)
 	})
 	ui.Settle()
 	check("workspace", false)
+	ui.Post(func() { app.ActivePane.Set(state.PaneChat) })
+	ui.Settle()
+	check("chat", false)
 }
 
 // TestThePaletteDimsWhatHasNoOtherTab has the workspace on screen as the only open one, as the first of two and as the last.
