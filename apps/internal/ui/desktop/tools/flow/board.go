@@ -80,9 +80,23 @@ func (f *flow) overview(cx *core.Scope) core.Node {
 		}
 		return out
 	}, equalCards)
+	// Use the same live session state for counts and columns. Publication planning only shares the text search.
+	grouped := core.NewMemoFunc(cx, func() map[string][]protocol.BoardCard {
+		groups := make(map[string][]protocol.BoardCard, len(lanes))
+		for _, c := range filtered.Get() {
+			id := laneOf(c, f.Session(c.SessionID))
+			groups[id] = append(groups[id], c)
+		}
+		return groups
+	}, nil)
 	columns := []core.Node{}
 	for _, l := range lanes {
-		columns = append(columns, f.column(cx, l, filtered.Get))
+		columns = append(columns, core.Show{
+			When: func() bool { return f.lane.Get() == "" || f.lane.Get() == l.id },
+			Then: func(cx *core.Scope) core.Node {
+				return f.column(cx, l, func() []protocol.BoardCard { return grouped.Get()[l.id] })
+			},
+		})
 	}
 	return core.View{Style: ui.FillRest, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(14, 22), Gap: 12}, Children: []core.Node{
@@ -105,7 +119,18 @@ func (f *flow) overview(cx *core.Scope) core.Node {
 						return theme.Textf(func() string { return locales.FlowTasks(cx) }, 18, ui.Semibold, colors.Text)
 					}},
 					core.Show{When: func() bool { return !publishing() }, Then: func(cx *core.Scope) core.Node {
-						return theme.Textf(func() string { return strconv.Itoa(len(filtered.Get())) }, 14, ui.Medium, colors.Muted)
+						return motion.Select[string]{
+							TestID: "flow-lane-filter", Value: f.lane.Get, OnChange: f.lane.Set,
+							LabelFunc: func() string { return locales.FlowTasks(cx) },
+							Style:     core.Style{Width: core.Pt(146), FlexShrink: core.Shrink(1)},
+							OptionsFunc: func() []ui.Option[string] {
+								options := []ui.Option[string]{{TestID: "flow-only-all", Label: locales.FocusAll(cx) + "   " + strconv.Itoa(len(filtered.Get()))}}
+								for _, l := range lanes {
+									options = append(options, ui.Option[string]{TestID: "flow-only-" + l.id, Value: l.id, Label: l.label(cx) + "   " + strconv.Itoa(len(grouped.Get()[l.id]))})
+								}
+								return options
+							},
+						}
 					}},
 					core.View{Style: ui.FillRest},
 					motion.Input{TestID: "flow-search", Value: f.query.Get, OnChange: f.query.Set, PlaceholderFunc: search, LabelFunc: search, Style: core.Style{Width: core.Pt(210), Height: core.Pt(32)}},
@@ -119,8 +144,16 @@ func (f *flow) overview(cx *core.Scope) core.Node {
 						motion.Action{TestID: "flow-reload", TextFunc: func() string { return locales.FlowTryAgain(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, OnPress: f.Boards.Refresh},
 					}}
 				}},
-				core.Show{When: func() bool { return !publishing() && q.Get() != "" && len(filtered.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
-					return center(theme.Textf(func() string { return locales.FlowNoMatch(cx) }, 15, ui.Medium, colors.Muted))
+				core.Show{When: func() bool {
+					if publishing() {
+						return false
+					}
+					if id := f.lane.Get(); id != "" {
+						return len(grouped.Get()[id]) == 0
+					}
+					return q.Get() != "" && len(filtered.Get()) == 0
+				}, Then: func(cx *core.Scope) core.Node {
+					return center(core.Text{TestID: "flow-no-matches", ContentFunc: func() string { return locales.FlowNoMatch(cx) }, Style: core.Style{FontSize: 15, FontWeight: ui.Medium}, StyleFunc: theme.Colored(colors.Muted)})
 				}, Else: func(cx *core.Scope) core.Node {
 					return core.Show{When: publishing, Then: func(cx *core.Scope) core.Node { return f.agenda(cx, filtered.Get) }, Else: func(*core.Scope) core.Node {
 						return core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0), Padding: core.Edges{Left: 16, Right: 16, Bottom: 16}, Gap: 12}, Children: columns}
@@ -147,15 +180,7 @@ func divider(cx *core.Scope) core.Node {
 
 func (f *flow) column(cx *core.Scope, l lane, cards func() []protocol.BoardCard) core.Node {
 	colors := ui.ColorsOf(cx)
-	list := core.NewMemoFunc(cx, func() []protocol.BoardCard {
-		var result []protocol.BoardCard
-		for _, c := range cards() {
-			if laneOf(c, f.Session(c.SessionID)) == l.id {
-				result = append(result, c)
-			}
-		}
-		return result
-	}, equalCards)
+	list := core.NewMemoFunc(cx, cards, equalCards)
 	return core.View{TestID: "flow-lane-" + l.id, Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), MinHeight: core.Pt(0), CornerRadius: 12, Padding: core.All(9), Gap: 8}, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} }, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(32), Gap: 8, Padding: core.Symmetric(0, 5)}, Children: []core.Node{
 			theme.Icon(l.icon, 15, func() core.Color { return l.color }),

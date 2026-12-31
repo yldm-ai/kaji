@@ -107,8 +107,20 @@ func TestFlowDelivery(t *testing.T) {
 	second := add("Document the config flags", "Document every config flag in the README")
 	app.Settle()
 	app.Screenshot("flow/backlog")
+	app.Press("id:flow-lane-filter")
+	app.Press("id:flow-only-todo")
+	app.WaitForGone("id:flow-lane-in_review", wait)
 	app.Type("id:flow-search", "healthz")
 	app.WaitForGone("id:flow-card-"+second.ID, wait)
+	app.Press("id:flow-lane-filter")
+	app.Press("id:flow-only-in_review")
+	app.WaitFor("id:flow-no-matches", wait)
+	app.Press("id:flow-lane-filter")
+	app.Press("id:flow-only-all")
+	app.WaitFor("id:flow-card-"+first.ID, wait)
+	if app.Exists("id:flow-card-" + second.ID) {
+		t.Fatal("changing lanes cleared the search")
+	}
 	app.Press("id:flow-open-" + first.ID)
 	app.WaitFor("id:board-card-save", wait)
 	app.Press("id:board-card-save")
@@ -125,6 +137,13 @@ func TestFlowDelivery(t *testing.T) {
 		return result
 	}
 	first = run(first)
+	app.Press("id:flow-lane-filter")
+	app.Press("id:flow-only-in_review")
+	app.WaitFor("id:flow-card-"+first.ID, wait)
+	app.WaitForGone("id:flow-card-"+second.ID, wait)
+	app.Press("id:flow-lane-filter")
+	app.Press("id:flow-only-all")
+	app.WaitFor("id:flow-card-"+second.ID, wait)
 	second = run(second)
 	if first.SessionID == second.SessionID || first.WorkspaceID == second.WorkspaceID {
 		t.Fatal("tasks shared a session or workspace")

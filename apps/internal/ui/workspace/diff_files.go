@@ -807,7 +807,7 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 	folders := &core.Ref{}
 	motion.Reflow(cx, folders, func() { closedDirs.Get() })
 	selection := ui.NewSelection(cx, false)
-	// A note picked in the notes list opens its file.
+	// Notes and search results use the same selection as keyboard navigation.
 	if notes.Reveal != nil {
 		cx.Effect(func() {
 			p := notes.Reveal.Get()
@@ -816,7 +816,7 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 			}
 			cx.Untrack(func() {
 				notes.Reveal.Set("")
-				reveal(p)
+				selection.Set("f:" + p)
 			})
 		})
 	}

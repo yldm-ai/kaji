@@ -18,6 +18,9 @@ func TestFocusedReview(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(a.Workspace.Cwd, "README.md"), []byte("# Payments\n\nVerify the build before release.\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(a.Workspace.Cwd, "VERSION"), []byte("1.0.0\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	checkNote(t, a, false)
 }
 
@@ -48,7 +51,30 @@ func checkNote(t *testing.T, a *focused.Team, live bool) {
 		return err == nil && len(reply.Notes) == 1 && reply.Notes[0].File == "README.md"
 	})
 	if !live {
+		a.WaitForGone("id:diff-comment-input", wait)
+		a.Settle()
 		a.Screenshot("changes")
+		a.Press("id:diff-path-picker")
+		a.Type("label:Search", "vers")
+		a.Press("id:diff-path-VERSION")
+		a.WaitForGone("id:diff-path-VERSION", wait)
+		a.Settle()
+		a.Key("c")
+		a.WaitFor("id:diff-comment-input", wait)
+		a.Type("id:diff-comment-input", "Confirm the version.")
+		a.Press("id:diff-comment-save")
+		a.WaitUntil(wait, func() bool {
+			reply, err := a.Client.ListReviewNotes(t.Context(), a.Workspace.ID)
+			if err != nil {
+				return false
+			}
+			for _, note := range reply.Notes {
+				if note.Body == "Confirm the version." {
+					return note.File == "VERSION"
+				}
+			}
+			return false
+		})
 	}
 	a.WaitFor("id:review-pulls", wait)
 	a.Press("id:review-pulls")

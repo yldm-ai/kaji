@@ -16,9 +16,9 @@ func TestFocusedInbox(t *testing.T) {
 	const wait = 15 * time.Second
 	a.WaitFor("id:inbox-needs-input", wait)
 	a.Press("id:inbox-needs-input")
-	a.WaitFor("text:Release checks", wait)
+	a.WaitFor("id:tool-page-inbox >> text:/^Release checks$/", wait)
 	a.Screenshot("inbox")
-	a.Press("text:Release checks")
+	a.Press("id:tool-page-inbox >> text:/^Release checks$/")
 	a.WaitFor("id:perm-allow-once", wait)
 	a.Press("id:focus-settings")
 	a.WaitFor("id:btn-settings-back", wait)
@@ -31,7 +31,7 @@ func TestFocusedInbox(t *testing.T) {
 	a.Press("id:perm-allow-once")
 	a.WaitForGone("id:permission-card", wait)
 	a.Press("id:focus-back")
-	a.WaitForGone("text:Release checks", wait)
+	a.WaitForGone("id:tool-page-inbox >> text:/^Release checks$/", wait)
 }
 
 func TestLiveFailedSession(t *testing.T) {

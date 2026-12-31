@@ -172,7 +172,43 @@ func editor(cx *core.Scope, a *state.AppState, host string) core.Node {
 		next++
 		nodes.Set(append(slices.Clone(nodes.GetUntracked()), step{Key: next, Gate: gate, Previous: true}))
 	}
+	// Keep deleted steps separately so undo never rewinds edits to the remaining steps.
+	type removedStep struct {
+		step  step
+		index int
+	}
+	removed := core.NewSignalFunc(cx, []removedStep(nil), slices.Equal[[]removedStep])
+	duplicate := func(i int) {
+		list := slices.Clone(nodes.GetUntracked())
+		clone := list[i]
+		next++
+		clone.Key = next
+		nodes.Set(slices.Insert(list, i+1, clone))
+	}
+	remove := func(i int) {
+		list := slices.Clone(nodes.GetUntracked())
+		if len(list) <= 1 {
+			return
+		}
+		history := removed.GetUntracked()
+		if len(history) == 32 {
+			history = history[1:]
+		}
+		removed.Set(append(slices.Clone(history), removedStep{step: list[i], index: i}))
+		nodes.Set(slices.Delete(list, i, i+1))
+	}
+	restore := func() {
+		history := removed.GetUntracked()
+		if len(history) == 0 {
+			return
+		}
+		last := history[len(history)-1]
+		list := slices.Clone(nodes.GetUntracked())
+		nodes.Set(slices.Insert(list, min(last.index, len(list)), last.step))
+		removed.Set(history[:len(history)-1])
+	}
 	finish := func() {
+		removed.Set(nil)
 		if timer != nil {
 			timer.Stop()
 			timer = nil
@@ -295,13 +331,20 @@ func editor(cx *core.Scope, a *state.AppState, host string) core.Node {
 								theme.Textf(func() string { return strconv.Itoa(index() + 1) }, 15, ui.Semibold, c.Accent), kind, core.View{Style: ui.FillRest},
 								motion.IconButton{TestID: id + "-up", Icon: lucide.ArrowUp, Size: 24, Disabled: func() bool { return index() == 0 }, LabelFunc: func() string { return locales.FocusEarlier(cx) }, OnPress: func() { move(-1) }},
 								motion.IconButton{TestID: id + "-down", Icon: lucide.ArrowDown, Size: 24, Disabled: func() bool { return index() == len(nodes.Get())-1 }, LabelFunc: func() string { return locales.FocusLater(cx) }, OnPress: func() { move(1) }},
-								motion.IconButton{TestID: id + "-remove", Icon: lucide.X, Size: 24, Disabled: func() bool { return len(nodes.Get()) <= 1 }, LabelFunc: func() string { return locales.FocusRemove(cx) }, OnPress: func() { i := index(); nodes.Set(slices.Delete(slices.Clone(nodes.GetUntracked()), i, i+1)) }},
+								motion.IconButton{TestID: id + "-duplicate", Icon: lucide.CopyPlus, Size: 24, LabelFunc: func() string { return locales.ExplorerDuplicate(cx) }, OnPress: func() { duplicate(index()) }},
+								motion.IconButton{TestID: id + "-remove", Icon: lucide.X, Size: 24, Disabled: func() bool { return len(nodes.Get()) <= 1 }, LabelFunc: func() string { return locales.FocusRemove(cx) }, OnPress: func() { remove(index()) }},
 							}},
 							motion.Input{TestID: id + "-text", Multiline: true, Value: func() string { return item().Text }, OnChange: func(text string) { change(func(v *step) { v.Text = text }) }, LabelFunc: func() string { return locales.FocusInstructions(cx) }, PlaceholderFunc: func() string { return locales.FocusInstructions(cx) }, Style: core.Style{Height: core.Pt(78)}},
 						}},
 					}}
 				}),
-				focus.Bar(motion.Action{TestID: "automation-bot", Icon: lucide.Bot, TextFunc: func() string { return locales.SchedulesTargetBot(cx) }, OnPress: func() { add(false) }}, motion.Action{TestID: "automation-gate", Icon: lucide.UserCheck, TextFunc: func() string { return locales.FocusApproval(cx) }, OnPress: func() { add(true) }}, core.View{Style: ui.FillRest}, motion.Action{TestID: "automation-save", Variant: ui.ButtonPrimary, TextFunc: func() string { return locales.FocusSave(cx) }, Busy: saving.Get, Disabled: func() bool { return !ready() }, OnPress: save}),
+				focus.Bar(
+					motion.Action{TestID: "automation-bot", Icon: lucide.Bot, TextFunc: func() string { return locales.SchedulesTargetBot(cx) }, OnPress: func() { add(false) }},
+					motion.Action{TestID: "automation-gate", Icon: lucide.UserCheck, TextFunc: func() string { return locales.FocusApproval(cx) }, OnPress: func() { add(true) }},
+					motion.IconButton{TestID: "automation-undo-remove", Icon: lucide.Undo2, Size: 26, LabelFunc: func() string { return locales.ActionUndo(cx) + " · " + locales.FocusRemove(cx) }, Disabled: func() bool { return len(removed.Get()) == 0 }, OnPress: restore},
+					core.View{Style: ui.FillRest},
+					motion.Action{TestID: "automation-save", Variant: ui.ButtonPrimary, TextFunc: func() string { return locales.FocusSave(cx) }, Busy: saving.Get, Disabled: func() bool { return !ready() }, OnPress: save},
+				),
 			}},
 		}}
 	}
