@@ -101,6 +101,10 @@ func (r Root) Render(cx *core.Scope) core.Node {
 
 	surface := r.Client.Layout(cx, app)
 	reveal := func() { app.Cloudflare.Leave(surface.Reveal) }
+	app.Shell.RevealTool = func() {
+		app.ActiveNav.Set(state.NavWorkspace)
+		reveal()
+	}
 	window := desktop.CurrentWindow(cx)
 	// showing is a menu item that shows a place, which a hidden window would not show and the Cloudflare page would cover.
 	showing := func(show func()) func() {

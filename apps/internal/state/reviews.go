@@ -179,6 +179,7 @@ func (r *ReviewsState) OpenInDiff(run protocol.ReviewRun) {
 	if app.SplitPane.GetUntracked() != PaneDiff {
 		app.ShowPane(PaneDiff)
 	}
+	app.revealTool()
 }
 
 // OpenReviewer opens a review's reviewer session.

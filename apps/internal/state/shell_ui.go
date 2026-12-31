@@ -192,6 +192,8 @@ type ShellUIState struct {
 	Parts WindowParts
 	// Pages is supplied by a shell with its own navigation stack.
 	Pages PageNavigation
+	// RevealTool brings the workspace to the front, where the tool shows that the user opened, if something else of the client covers it. Nil in a client that has nothing of that kind.
+	RevealTool func()
 	// DetailOpen shows the selected item in a list and detail view.
 	DetailOpen *core.Signal[bool]
 	Studio     *core.Signal[*StudioState]

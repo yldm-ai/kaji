@@ -18,6 +18,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/desktop/tools/inbox"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/focused"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // awayApp is a product of several views, on a computer that does not answer.
@@ -110,5 +111,38 @@ func TestViewSaysThatItsComputerIsAway(t *testing.T) {
 	app.WaitFor("id:tool-host-problem", 20*time.Second)
 	if !app.Exists("id:tool-host-retry") || !app.Exists("id:inbox-refresh") {
 		t.Error("the notice has no remedy, or it took the place of the view")
+	}
+}
+
+// A file, a page, a change or a terminal that the user opens from the conversation in a view shows in the workspace, which has the way back to the view.
+func TestToolsOpenFromAView(t *testing.T) {
+	const wait = 10 * time.Second
+	for id, page := range map[string]string{"flow": "id:flow", "coordinator": "id:coordinator"} {
+		t.Run(id, func(t *testing.T) {
+			app := startAway(t, id)
+			app.WaitFor(page, wait)
+			app.Post(func() {
+				app.state.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Release", Cwd: "/release"}})
+				app.state.SelectedWorkspaceID.Set("w")
+				app.state.OpenFiles.Set([]state.OpenFileTab{{Path: "README.md", Content: "# Release"}})
+			})
+			for name, open := range map[string]func(){
+				"file":     func() { app.state.OpenFile("README.md") },
+				"change":   func() { app.state.DiffReview.OpenTurn("") },
+				"page":     func() { app.state.OpenURLInBrowser("http://127.0.0.1:1/") },
+				"terminal": func() { app.state.OpenTerminal("w", "t") },
+			} {
+				// The second time, the tool is open already and only the view covers it.
+				for range 2 {
+					app.Post(open)
+					app.Settle()
+					if !app.Exists("id:focus-destination") || app.Exists(page) {
+						t.Fatalf("the view covers the %s", name)
+					}
+					app.Press("id:focus-back")
+					app.WaitFor(page, wait)
+				}
+			}
+		})
 	}
 }
