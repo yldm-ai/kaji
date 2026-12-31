@@ -447,3 +447,31 @@ func TestReviewerSeesTheInputOfATool(t *testing.T) {
 		t.Errorf("an input that is too long to show gives %+v after %d reviews", d.Review, asked)
 	}
 }
+
+// A daemon that runs as root has its workspaces below /root. The paths are given resolved, since only root can look into that folder.
+func TestWritesBelowTheHomeOfRoot(t *testing.T) {
+	const app = "/root/work/app"
+	cases := []struct {
+		name, path, real, root string
+		want                   Outcome
+	}{
+		{"file in the workspace", app + "/a.go", app + "/a.go", app, Allow},
+		{"through a link to the workspace", "/srv/app/a.go", app + "/a.go", app, Allow},
+		{"git internals", app + "/.git/hooks/pre-push", app + "/.git/hooks/pre-push", app, Review},
+		{"agent configuration", app + "/.claude/settings.json", app + "/.claude/settings.json", app, Review},
+		{"credentials in the workspace", app + "/.env", app + "/.env", app, Ask},
+		{"beside the workspace", "/root/.bashrc", "/root/.bashrc", app, Ask},
+		{"a name that only begins the same", app + "2/a.go", app + "2/a.go", app, Ask},
+		{"a link out to the home", app + "/rc", "/root/.bashrc", app, Ask},
+		{"a link out to the system", app + "/hosts", "/etc/hosts", app, Ask},
+		{"a link in the system", "/etc/app/a.go", app + "/a.go", app, Ask},
+		{"the home as the workspace", "/root/.bashrc", "/root/.bashrc", "/root", Ask},
+		{"the whole disk as the workspace", "/root/a.go", "/root/a.go", "/", Ask},
+		{"a workspace in the system", "/etc/app/a.go", "/etc/app/a.go", "/etc/app", Ask},
+	}
+	for _, tc := range cases {
+		if got := classifyWriteResolved(tc.path, tc.real, []string{tc.root}, reasonOutsideWorkspace); got.Outcome != tc.want {
+			t.Errorf("%s: classifyWriteResolved(%q, %q) = %v (%s), want %v", tc.name, tc.path, tc.real, got.Outcome, got.Reason, tc.want)
+		}
+	}
+}

@@ -110,7 +110,7 @@ func classifyWriteResolved(p, real string, resolvedRoots []string, outsideReason
 	switch {
 	case isCredentialPathResolved(p, real):
 		return askVerdict(reasonCredential, protocol.AutoReviewCodeCredentialPath)
-	case isProtectedSystemPathResolved(p, real):
+	case isProtectedSystemPathResolved(p, real), isRootHomePathResolved(p, real, resolvedRoots):
 		return askVerdict(reasonSystemPath, protocol.AutoReviewCodeSystemPath)
 	case !insideResolvedRoots(real, resolvedRoots):
 		return Verdict{Outcome: Review, Reason: outsideReason}

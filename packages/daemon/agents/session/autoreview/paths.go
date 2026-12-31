@@ -16,8 +16,13 @@ import (
 // protectedSystemPrefixes are system directories a write to is a high-impact, host-level change (Cindy's SYSTEM_WRITE_PATH_PATTERNS); /usr/local is deliberately left out because it is the local package prefix.
 var protectedSystemPrefixes = []string{
 	"/etc", "/private/etc", "/System", "/Library", "/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/lib", "/usr/libexec", "/usr/share", "/usr/include",
-	"/boot", "/dev", "/proc", "/sys", "/root", "/lib", "/lib32", "/lib64", "/var/db", "/private/var/db",
+	"/boot", "/dev", "/proc", "/sys", "/lib", "/lib32", "/lib64", "/var/db", "/private/var/db",
 }
+
+// rootHome is the home folder of root. It is as protected as the system directories, except for the workspaces in it: a daemon that runs as root has all of them there.
+//
+// Note: see .agents/notes/implemented/bug-fix/2026-12-31-auto-mode-works-below-root.md.
+const rootHome = "/root"
 
 // agentConfigDirs and agentConfigFiles hold configuration that agents, editors and shells act on by themselves: a workspace .claude/settings.local.json allow rule makes Claude Code run a tool without asking Kaji, hooks and MCP server entries run commands, and direnv runs .envrc on entering the directory. A write there would switch off the review of later actions, so it is never approved statically.
 var (
@@ -211,6 +216,19 @@ func isProtectedSystemPathResolved(p, real string) bool {
 		}
 	}
 	return false
+}
+
+// isRootHomePathResolved reports whether a path, before or after resolving symlinks, lies in the home of root and does not lead into a workspace below it. The home itself, or a folder around it, is no such workspace: that would open the shell and login files of root.
+func isRootHomePathResolved(p, real string, resolvedRoots []string) bool {
+	if !pathWithin(rootHome, folded(p)) && !pathWithin(rootHome, folded(real)) {
+		return false
+	}
+	for _, root := range resolvedRoots {
+		if pathWithin(rootHome, root) && !pathWithin(root, rootHome) && pathWithin(root, real) {
+			return false
+		}
+	}
+	return true
 }
 
 func matchesProtectedPrefix(cleanP string) bool {
