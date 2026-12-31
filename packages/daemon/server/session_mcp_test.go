@@ -6,6 +6,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -202,5 +203,55 @@ func TestSessionMCPGoesOnAfterARestart(t *testing.T) {
 	}
 	if _, err := connectSessionMCP(ctx, base+"?callerSessionId="+ag.ID, "wrong"); err == nil {
 		t.Error("a wrong token was accepted")
+	}
+}
+
+// An agent keeps the stream of its MCP session open for as long as it runs. A closing daemon that waits for it keeps everybody from the next one.
+func TestCloseDoesNotWaitForStreamsOfAgents(t *testing.T) {
+	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ag, err := d.sessions.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	streams := newCutTransport(d.sessions.SessionToken(ag.ID))
+	defer streams.cut()
+	transport := &sdkmcp.StreamableClientTransport{Endpoint: "http://" + d.Addr() + "/mcp/sessions?callerSessionId=" + ag.ID, HTTPClient: &http.Client{Transport: streams}}
+	if _, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, transport, nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-streams.answered:
+	case <-ctx.Done():
+		t.Fatal("the client opened no stream")
+	}
+	start := time.Now()
+	d.Close()
+	if took := time.Since(start); took >= shutdownWait {
+		t.Errorf("the daemon took %s to close", took)
+	}
+}
+
+func TestStreamsUntilLeavesCallsAlone(t *testing.T) {
+	closing, end := context.WithCancel(context.Background())
+	end()
+	for method, ended := range map[string]bool{http.MethodGet: true, http.MethodPost: false} {
+		var got bool
+		h := streamsUntil(closing, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			select {
+			case <-r.Context().Done():
+				got = true
+			case <-time.After(100 * time.Millisecond):
+			}
+		}))
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, "/mcp/sessions", nil))
+		if got != ended {
+			t.Errorf("%s ended with the daemon: %v, want %v", method, got, ended)
+		}
 	}
 }

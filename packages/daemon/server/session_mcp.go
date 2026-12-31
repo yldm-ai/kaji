@@ -37,6 +37,20 @@ func (d *Daemon) sessionMCPHandler() http.Handler {
 	})
 }
 
+// streamsUntil ends the event streams of an MCP endpoint with ctx. An agent keeps one open for as long as it runs, so a closing daemon would wait for it in vain, and every client for the next daemon with it. Calls of tools are not streams of this kind: they still get their answer.
+func streamsUntil(ctx context.Context, h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			h.ServeHTTP(w, r)
+			return
+		}
+		rctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		defer context.AfterFunc(ctx, cancel)()
+		h.ServeHTTP(w, r.WithContext(rctx))
+	})
+}
+
 // configureSessionTools points launched sessions at this daemon's MCP endpoint once the listen address is known.
 func (d *Daemon) configureSessionTools() {
 	d.sessions.SetRuntimeTools(session.RuntimeTools{

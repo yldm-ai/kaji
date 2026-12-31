@@ -865,9 +865,10 @@ func Start(opts Options) (*Daemon, error) {
 	mux.Handle(botWebhookPathPrefix, d.metrics.countWebhooks(webhookToBot, http.HandlerFunc(d.handleBotWebhook)))
 	mux.HandleFunc(terminalActivityPath, d.handleTerminalActivity)
 	d.setupTerminalActivity()
-	mux.Handle("/mcp/sessions", d.sessionMCPHandler())
-	mux.Handle(mcpServersPath+"{scope}/{name}", d.signedInMcpHandler())
-	mux.Handle(plugins.ToolsPathPrefix, d.plugins.ToolsHandler())
+	streams, endStreams := context.WithCancel(context.Background())
+	mux.Handle("/mcp/sessions", streamsUntil(streams, d.sessionMCPHandler()))
+	mux.Handle(mcpServersPath+"{scope}/{name}", streamsUntil(streams, d.signedInMcpHandler()))
+	mux.Handle(plugins.ToolsPathPrefix, streamsUntil(streams, d.plugins.ToolsHandler()))
 	if opts.WebUIHandler != nil {
 		mux.Handle("/", opts.WebUIHandler)
 	} else {
@@ -896,6 +897,7 @@ func Start(opts Options) (*Daemon, error) {
 			return ctx
 		},
 	}
+	d.httpServer.RegisterOnShutdown(endStreams)
 
 	buildSHA, _ := ExecutableSHA256()
 	_ = cfgMgr.WritePID(config.PIDRecord{
@@ -993,6 +995,9 @@ func (d *Daemon) clientsSnapshot() []*wsClient {
 	}
 	return nil
 }
+
+// shutdownWait is how long a closing daemon lets requests over HTTP finish.
+const shutdownWait = 3 * time.Second
 
 // Close gracefully stops the HTTP/WS server, terminals, scripts, schedules, and SQLite database.
 func (d *Daemon) Close() {
@@ -1150,7 +1155,7 @@ func (d *Daemon) Close() {
 		d.terminals.DetachAll()
 	}
 	if d.httpServer != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), shutdownWait)
 		_ = d.httpServer.Shutdown(ctx)
 		cancel()
 	}
