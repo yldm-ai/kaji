@@ -99,6 +99,7 @@ func (l *taskLedger) start() {
 	waiting := l.d.placements.taskIDs()
 	go func() {
 		l.reconcile(waiting)
+		l.settleLost(time.Now())
 		t := time.NewTicker(taskRolloutInterval)
 		defer t.Stop()
 		for {
@@ -607,7 +608,7 @@ func (l *taskLedger) follow(r *protocol.TaskRecord, snap protocol.SessionSnapsho
 			// How it ended shows in what the session was before.
 			was := snap
 			was.Archived = false
-			if s := protocol.TaskStatusOf(protocol.SessionHookState(was)); (s == protocol.TaskDone || s == protocol.TaskFailed) && snap.LastSequence > 0 {
+			if s := protocol.TaskStatusOf(protocol.SessionHookState(was)); s == protocol.TaskFailed || (s == protocol.TaskDone && snap.LastSequence > 0) {
 				r.SetStatus(s, protocol.HookSessionState, "", now)
 				l.fail(r, snap)
 			}
@@ -868,4 +869,35 @@ func (l *taskLedger) update(id string, fn func(r *protocol.TaskRecord, now time.
 	}
 	r.UpdatedAt = now
 	return r, l.save(r)
+}
+
+// archiveFailedTasks archives this daemon's own failed task records that never received a session once they are older than after.
+func (l *taskLedger) archiveFailedTasks(now time.Time, after time.Duration) error {
+	if l == nil || after <= 0 {
+		return nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	records, err := l.d.store.OwnTaskRecords(l.serverID)
+	if err != nil {
+		return err
+	}
+	at := now.UTC()
+	for _, r := range records {
+		if r.Status != protocol.TaskFailed || r.SessionID != "" || r.ContinuedOn != "" || r.MergedInto != "" {
+			continue
+		}
+		if failedAt := taskFailedAt(r); !failedAt.IsZero() && now.Sub(failedAt) < after {
+			continue
+		}
+		if r.Outcome == "" {
+			r.Outcome = protocol.TaskFailed
+		}
+		r.SetStatus(protocol.TaskArchived, protocol.TaskEventArchived, "", at)
+		r.UpdatedAt = at
+		if err := l.save(r); err != nil {
+			l.d.logger().Warn("task ledger: archive failed sessionless task", "task", r.ID, "error", err)
+		}
+	}
+	return nil
 }

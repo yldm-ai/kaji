@@ -109,18 +109,22 @@ func TestTasksOfALostHostEnd(t *testing.T) {
 	}
 }
 
-// Records that an earlier version left behind end as well, those that only the dispatching daemon knows included. Merged work counts as done.
+// Records that an earlier version left behind end as well, those that only the dispatching daemon knows included. Merged work counts as done, and overdue failed tasks on lost hosts archive after archive_failed_after while preserving their original failure reason.
 func TestTasksLeftByLostHostsEnd(t *testing.T) {
 	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
-	at := time.Now().UTC().Add(-48 * time.Hour)
+	now := time.Now().UTC()
+	at := now.Add(-48 * time.Hour)
+	recent := now.Add(-30 * time.Minute)
 	pr := func(state string) protocol.TaskPullRequest { return protocol.TaskPullRequest{URL: state, State: state} }
 	for i, r := range []protocol.TaskRecord{
-		{ID: "waits", Status: protocol.TaskNeedsInput},
-		{ID: "runs", Status: protocol.TaskRunning, PullRequests: []protocol.TaskPullRequest{pr("merged"), pr("open")}},
-		{ID: "merged", Status: protocol.TaskNeedsInput, PullRequests: []protocol.TaskPullRequest{pr("closed"), pr("merged")}},
-		{ID: "failed", Status: protocol.TaskFailed, Failure: "out of quota"},
+		{ID: "waits", Status: protocol.TaskNeedsInput, CreatedAt: at, UpdatedAt: at},
+		{ID: "runs", Status: protocol.TaskRunning, PullRequests: []protocol.TaskPullRequest{pr("merged"), pr("open")}, CreatedAt: at, UpdatedAt: at},
+		{ID: "merged", Status: protocol.TaskNeedsInput, PullRequests: []protocol.TaskPullRequest{pr("closed"), pr("merged")}, CreatedAt: at, UpdatedAt: at},
+		{ID: "done", Status: protocol.TaskDone, Outcome: protocol.TaskDone, CreatedAt: at, UpdatedAt: at},
+		{ID: "failed", Status: protocol.TaskFailed, Failure: "out of quota", CreatedAt: at, UpdatedAt: at},
+		{ID: "failed-recent", Status: protocol.TaskFailed, Failure: "rate limit", CreatedAt: recent, UpdatedAt: recent},
 	} {
-		r.SessionID, r.HostName, r.CreatedAt, r.UpdatedAt = "se-"+r.ID, "node", at, at
+		r.SessionID, r.HostName = "se-"+r.ID, "node"
 		if err := d.store.CopyTaskRecords("srv-gone", []protocol.TaskRecord{r}, []int64{int64(i + 1)}); err != nil {
 			t.Fatal(err)
 		}
@@ -128,16 +132,40 @@ func TestTasksLeftByLostHostsEnd(t *testing.T) {
 	if err := d.tasks.save(protocol.TaskRecord{ID: "sent", SessionID: "se-far", ContinuedOn: "srv-gone", Status: protocol.TaskRunning, CreatedAt: at, UpdatedAt: at}); err != nil {
 		t.Fatal(err)
 	}
-	d.tasks.settleLost(time.Now())
+	d.tasks.settleLost(now)
 	for id, want := range map[string][2]string{
-		"waits":  {protocol.TaskArchived, protocol.TaskFailed},
-		"runs":   {protocol.TaskArchived, protocol.TaskFailed},
-		"merged": {protocol.TaskArchived, protocol.TaskDone},
-		"failed": {protocol.TaskFailed, ""},
-		"sent":   {protocol.TaskArchived, protocol.TaskFailed},
+		"waits":         {protocol.TaskArchived, protocol.TaskFailed},
+		"runs":          {protocol.TaskArchived, protocol.TaskFailed},
+		"merged":        {protocol.TaskArchived, protocol.TaskDone},
+		"done":          {protocol.TaskDone, protocol.TaskDone},
+		"failed":        {protocol.TaskArchived, protocol.TaskFailed},
+		"failed-recent": {protocol.TaskFailed, ""},
+		"sent":          {protocol.TaskArchived, protocol.TaskFailed},
 	} {
-		if r := ledgerTask(t, d, id); r.Status != want[0] || r.Outcome != want[1] || (r.Failure == "") != (id == "merged") {
+		r := ledgerTask(t, d, id)
+		if r.Status != want[0] || r.Outcome != want[1] || (r.Failure == "") != (id == "merged" || id == "done") {
 			t.Errorf("%s: %+v", id, r)
 		}
+	}
+	if r := ledgerTask(t, d, "failed"); r.Failure != "out of quota" {
+		t.Errorf("failed record lost original failure reason: %q", r.Failure)
+	}
+
+	// With archive_failed_after=off, lost-host failed tasks are not auto-archived.
+	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.ArchiveFailedAfter = "off" }); err != nil {
+		t.Fatal(err)
+	}
+	d.tasks.settleLost(now.Add(100 * time.Hour))
+	if r := ledgerTask(t, d, "failed-recent"); r.Status != protocol.TaskFailed {
+		t.Errorf("with archive_failed_after=off, failed-recent became %+v", r)
+	}
+
+	// Once re-enabled and past archive_failed_after, the previously recent failed task archives.
+	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.ArchiveFailedAfter = "2h" }); err != nil {
+		t.Fatal(err)
+	}
+	d.tasks.settleLost(now.Add(3 * time.Hour))
+	if r := ledgerTask(t, d, "failed-recent"); r.Status != protocol.TaskArchived || r.Outcome != protocol.TaskFailed || r.Failure != "rate limit" {
+		t.Errorf("after archive_failed_after, failed-recent = %+v", r)
 	}
 }

@@ -811,7 +811,7 @@ func (d *Daemon) archiveForCleanup(ws protocol.Workspace, row *protocol.Workspac
 
 // reclaimedSnapshotRef is the git ref in the main repository that preserves uncommitted changes or a detached HEAD of a reclaimed failed worktree.
 func reclaimedSnapshotRef(workspaceID string) string {
-	return "refs/kaji/reclaimed/" + workspaceID
+	return git.ReclaimedRefs + workspaceID
 }
 
 // pinReclaimedWorktreeSnapshot records the worktree's tracked and untracked changes in a commit pinned in the main repository before the worktree directory is removed.

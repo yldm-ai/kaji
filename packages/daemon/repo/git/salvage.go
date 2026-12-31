@@ -15,6 +15,9 @@ import (
 // salvageRefs is where a bundle of SalvageBundle has what no branch leads to.
 const salvageRefs = "refs/kaji/salvage/"
 
+// ReclaimedRefs is where reclaimed failed worktree snapshots are pinned so uncommitted work survives worktree removal and cloud salvage.
+const ReclaimedRefs = "refs/kaji/reclaimed/"
+
 // SalvageBundle writes what the repository holds and no remote has to file, as a Git bundle: all branches, and below refs/kaji/salvage the commit of each worktree, its uncommitted and untracked files, what is staged there, and every stash. trees are the worktrees, the main checkout first. It fails when a bundle would leave something of these out, such as the content of LFS files and submodules, and then only a copy of the folders has everything.
 func (s *Service) SalvageBundle(ctx context.Context, trees []string, file string) error {
 	if len(trees) == 0 {
@@ -51,7 +54,7 @@ func (s *Service) SalvageBundle(ctx context.Context, trees []string, file string
 			return err
 		}
 	}
-	if _, err := runGit(ctx, main, "bundle", "create", file, "--branches", "--glob="+salvageRefs+"*", "--not", "--remotes"); err != nil {
+	if _, err := runGit(ctx, main, "bundle", "create", file, "--branches", "--glob="+salvageRefs+"*", "--glob="+ReclaimedRefs+"*", "--not", "--remotes"); err != nil {
 		return err
 	}
 	_, err = runGit(ctx, main, "bundle", "verify", file)
@@ -111,7 +114,7 @@ func (s *Service) SalvageState(ctx context.Context, trees []string, w io.Writer)
 	if len(trees) == 0 {
 		return errors.New("the repository has no checkout")
 	}
-	refs, err := runGit(ctx, trees[0], "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads")
+	refs, err := runGit(ctx, trees[0], "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", strings.TrimSuffix(ReclaimedRefs, "/"))
 	if err != nil {
 		return err
 	}

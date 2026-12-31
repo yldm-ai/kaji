@@ -136,17 +136,25 @@ func (d *Daemon) archiveFinishedSessions(ctx context.Context, now time.Time) err
 			return err
 		}
 		var kept *protocol.SessionKept
-		skip := needed[a.ID] || !archivableSession(a) || (known && !ws.Archived && (ws.Pinned || ws.SnoozedUntil != nil)) || (isFailed && session.SignInRecheckPending(a, recheckDelay))
+		skip := needed[a.ID] || !archivableSession(a) || (known && !ws.Archived && (ws.Pinned || ws.SnoozedUntil != nil)) || (isFailed && (!known || !ws.Archived) && d.sessions.ReadyForChecks(a.ID) && session.SignInRecheckPending(a, recheckDelay))
 		if !skip {
+			var prRefs []protocol.SessionPRRef
+			if isFailed {
+				prRefs, _ = d.store.ListSessionPRRefs(a.ID)
+			}
 			for _, url := range watched[a.ID] {
-				if !slices.ContainsFunc(merged, func(r protocol.SessionPRRef) bool { return r.URL == url }) {
-					number, _ := strconv.Atoi(path.Base(url))
-					kept = &protocol.SessionKept{Cause: protocol.KeepOpenPR, PullRequest: number}
+				if slices.ContainsFunc(merged, func(r protocol.SessionPRRef) bool { return r.URL == url }) {
+					continue
 				}
+				if isFailed && prRefClosedOrMerged(prRefs, url) {
+					continue
+				}
+				number, _ := strconv.Atoi(path.Base(url))
+				kept = &protocol.SessionKept{Cause: protocol.KeepOpenPR, PullRequest: number}
 			}
 			if kept == nil {
 				if isFailed {
-					kept = d.failedSessionOpenPR(a, ws, merged)
+					kept = d.failedSessionOpenPR(a, ws, merged, prRefs)
 				} else {
 					kept = d.sessionKept(ctx, a, ws, merged, seen)
 				}
@@ -177,23 +185,41 @@ func (d *Daemon) archiveFinishedSessions(ctx context.Context, now time.Time) err
 		}
 	}
 	d.cleanUpAfterSessions(left, workspaces)
+	if failedDelay > 0 && d.tasks != nil {
+		if err := d.tasks.archiveFailedTasks(now, failedDelay); err != nil {
+			d.logger().Warn("archive failed sessionless tasks", "error", err)
+		}
+	}
 	if delay > 0 || failedDelay > 0 {
 		return d.cleanUpFinished(ctx, now)
 	}
 	return nil
 }
 
+func prRefClosedOrMerged(refs []protocol.SessionPRRef, url string) bool {
+	if url == "" {
+		return false
+	}
+	for _, r := range refs {
+		if r.URL != url || r.Status == nil {
+			continue
+		}
+		if strings.EqualFold(r.Status.State, "merged") || strings.EqualFold(r.Status.State, "closed") {
+			return true
+		}
+	}
+	return false
+}
+
 // failedSessionOpenPR returns KeepOpenPR when a failed session has an open or draft pull request on its workspace checkout or among the PRs it created.
-func (d *Daemon) failedSessionOpenPR(a protocol.SessionSnapshot, ws protocol.Workspace, merged []protocol.SessionPRRef) *protocol.SessionKept {
+func (d *Daemon) failedSessionOpenPR(a protocol.SessionSnapshot, ws protocol.Workspace, merged, refs []protocol.SessionPRRef) *protocol.SessionKept {
 	if pr := cleanupStoredPR(ws); pr != nil && ws.ID != "" && samePath(a.Cwd, ws.Cwd) {
 		switch strings.ToLower(pr.State) {
 		case "open", "draft":
-			return &protocol.SessionKept{Cause: protocol.KeepOpenPR, PullRequest: pr.Number}
+			if !prRefClosedOrMerged(refs, pr.URL) {
+				return &protocol.SessionKept{Cause: protocol.KeepOpenPR, PullRequest: pr.Number}
+			}
 		}
-	}
-	refs, err := d.store.ListSessionPRRefs(a.ID)
-	if err != nil {
-		return nil
 	}
 	for _, r := range refs {
 		if r.Origin != protocol.SessionPRRefCreated || r.Status == nil {
@@ -440,10 +466,13 @@ func (d *Daemon) recheckWaits(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// archivableSession reports whether a finished session is one that is over once it is done. A side chat goes with the session it is beside, a goal that goes on brings its session back, and bots, their groups and Studio hold on to their sessions between two pieces of work and would start a new one without its memory.
+// archivableSession reports whether a finished session is one that is over once it is done. A side chat goes with the session it is beside, a goal that goes on brings its session back, and standing bot sessions (home, group, incoming, project, studio) hold on to their sessions between pieces of work, whereas one-shot bot workers and ephemeral look-around scans can be archived once finished.
 func archivableSession(a protocol.SessionSnapshot) bool {
 	goesOn := a.Goal != nil && (a.Goal.Status == protocol.GoalActive || a.Goal.Status == protocol.GoalUsageLimited)
-	return a.SideChatOf == "" && !goesOn && a.Labels["kaji.bot_id"] == "" && a.Labels["kaji.bot_role"] == ""
+	role := a.Labels["kaji.bot_role"]
+	ephemeralBot := role == "worker" || role == "look_around"
+	standingBot := !ephemeralBot && (a.Labels["kaji.bot_id"] != "" || role != "")
+	return a.SideChatOf == "" && !goesOn && !standingBot
 }
 
 // sessionsInUse are the sessions something will come back to: another session, a schedule, a workflow run or a side chat that was used after since.

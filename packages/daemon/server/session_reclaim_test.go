@@ -589,3 +589,186 @@ func TestStartupBackfillsAndReclaimsZeroSequenceFailedSession(t *testing.T) {
 		return ok && got.Archived && got.Finish != nil && got.Finish.AutoArchived
 	})
 }
+
+func TestSessionlessFailedTasksAutoArchive(t *testing.T) {
+	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	now := time.Now().UTC()
+	old := now.Add(-6 * time.Hour)
+	recent := now.Add(-30 * time.Minute)
+	for _, r := range []protocol.TaskRecord{
+		{ID: "tk-dispatch-old", Title: "old failed dispatch", Status: protocol.TaskFailed, Outcome: protocol.TaskFailed, Failure: "no host had capacity", CreatedAt: old, UpdatedAt: old, FinishedAt: &old},
+		{ID: "tk-dispatch-recent", Title: "recent failed dispatch", Status: protocol.TaskFailed, Outcome: protocol.TaskFailed, Failure: "host offline", CreatedAt: recent, UpdatedAt: recent, FinishedAt: &recent},
+	} {
+		if err := d.tasks.save(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.ArchiveFailedAfter = "off" }); err != nil {
+		t.Fatal(err)
+	}
+	archivePass(t, d, 0)
+	if r := ledgerTask(t, d, "tk-dispatch-old"); r.Status != protocol.TaskFailed {
+		t.Fatalf("with archive_failed_after=off, old task became %+v", r)
+	}
+
+	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.ArchiveFailedAfter = "2h" }); err != nil {
+		t.Fatal(err)
+	}
+	archivePass(t, d, 0)
+	if r := ledgerTask(t, d, "tk-dispatch-old"); r.Status != protocol.TaskArchived || r.Outcome != protocol.TaskFailed || r.Failure != "no host had capacity" {
+		t.Errorf("old sessionless failed task = %+v", r)
+	}
+	if r := ledgerTask(t, d, "tk-dispatch-recent"); r.Status != protocol.TaskFailed {
+		t.Errorf("recent sessionless failed task archived early: %+v", r)
+	}
+
+	archivePass(t, d, 3*time.Hour)
+	if r := ledgerTask(t, d, "tk-dispatch-recent"); r.Status != protocol.TaskArchived || r.Outcome != protocol.TaskFailed || r.Failure != "host offline" {
+		t.Errorf("recent sessionless failed task after 3h = %+v", r)
+	}
+}
+
+func TestDeadlockedSignInAndEphemeralBotFailedSessionsReclaim(t *testing.T) {
+	home := t.TempDir()
+	st, err := store.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().UTC().Add(-6 * time.Hour)
+	archivedWS, err := st.SaveWorkspace(protocol.Workspace{
+		ID:       "ws-archived-signin",
+		Cwd:      t.TempDir(),
+		Archived: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := func(snap protocol.SessionSnapshot) {
+		t.Helper()
+		snap.Status = protocol.SessionStatusError
+		snap.LastSequence = 2
+		snap.CreatedAt = old
+		snap.UpdatedAt = old
+		snap.Finish = &protocol.SessionFinish{At: old}
+		if _, err := st.SaveFinishedSession(snap); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Sign-in failure in an archived workspace cannot be rechecked by recheckWaits and must not deadlock.
+	seed(protocol.SessionSnapshot{
+		ID:          "se-signin-archived-ws",
+		Title:       "signin in archived workspace",
+		WorkspaceID: archivedWS.ID,
+		Cwd:         archivedWS.Cwd,
+		LastError:   "authentication failed: please sign in again (401 unauthorized)",
+	})
+	// Sign-in failure held by a session limit fails ReadyForChecks and must not deadlock.
+	seed(protocol.SessionSnapshot{
+		ID:        "se-signin-limit-held",
+		Title:     "signin held by limit",
+		Cwd:       t.TempDir(),
+		LastError: "authentication failed: please sign in again (401 unauthorized)",
+		Limits: &protocol.SessionLimits{
+			Stop: &protocol.TurnLimit{Kind: protocol.LimitCostCap, Limit: 1, Used: 2},
+		},
+	})
+	// One-shot bot worker and look-around sessions archive once failed and past archive_failed_after.
+	seed(protocol.SessionSnapshot{
+		ID:        "se-bot-worker-failed",
+		Title:     "failed bot worker",
+		Cwd:       t.TempDir(),
+		LastError: "worker crashed",
+		Labels:    map[string]string{"kaji.bot_id": "bot-1", "kaji.bot_role": "worker"},
+	})
+	seed(protocol.SessionSnapshot{
+		ID:        "se-bot-lookaround-failed",
+		Title:     "failed bot look_around",
+		Cwd:       t.TempDir(),
+		LastError: "scan timed out",
+		Labels:    map[string]string{"kaji.bot_id": "bot-1", "kaji.bot_role": "look_around"},
+	})
+	// Standing bot home session stays protected even if its last turn failed.
+	seed(protocol.SessionSnapshot{
+		ID:        "se-bot-home-failed",
+		Title:     "failed bot home",
+		Cwd:       t.TempDir(),
+		LastError: "transient outage",
+		Labels:    map[string]string{"kaji.bot_id": "bot-1", "kaji.bot_role": "home"},
+	})
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	d := startMockDaemon(t, home, "127.0.0.1:0")
+	for _, id := range []string{"se-signin-archived-ws", "se-signin-limit-held", "se-bot-worker-failed", "se-bot-lookaround-failed"} {
+		waitFor(t, 15*time.Second, id+" to auto-archive on startup", func() bool {
+			got, ok := d.sessions.Get(id)
+			return ok && got.Archived && got.Finish != nil && got.Finish.AutoArchived
+		})
+	}
+	if got, _ := d.sessions.Get("se-bot-home-failed"); got.Archived {
+		t.Errorf("standing bot home session was archived: %+v", got.Finish)
+	}
+}
+
+func TestFailedSessionWithClosedOrMergedWatchedPRReclaims(t *testing.T) {
+	b := newMergeBench(t)
+	d := b.d
+	bin := t.TempDir()
+	gh := `#!/bin/sh
+case "$1 $2" in
+"api graphql") printf 'HTTP/2.0 200 OK\r\n\r\n{"data":{"repository":{"pullRequest":{"state":"CLOSED","headRefOid":"abc","reviewDecision":null,"statusCheckRollup":null,"comments":{"nodes":[]},"reviews":{"nodes":[]},"reviewThreads":{"nodes":[]}}}}}\n' ;;
+*) echo "unsupported: $*" >&2; exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(gh), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	setup := func(branch, prURL, refState string) (protocol.Workspace, protocol.SessionSnapshot) {
+		ws := b.worktree(branch)
+		a := failedIn(t, d, ws.Cwd, func(r *protocol.CreateSessionRequest) { r.WorkspaceID = ws.ID })
+		if _, err := d.sessions.ReportProgress(protocol.SessionProgressReport{
+			SessionID: a.ID,
+			Phase:     protocol.PhaseBlocked,
+			Activity:  "failed mid-run",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		linkPR(t, d, a.ID, prURL, refState, "")
+		if _, _, err := d.store.UpdateWorkspace(ws.ID, func(w *protocol.Workspace) bool {
+			w.CheckoutStatus = &protocol.CheckoutStatus{
+				Cwd:       w.Cwd,
+				IsGitRepo: true,
+				PullRequest: &protocol.PullRequestInfo{
+					Number: 99,
+					State:  "open", // stale checkout status
+					URL:    prURL,
+				},
+			}
+			return true
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.cr.watches.Subscribe(t.Context(), a.ID, prURL); err != nil {
+			t.Fatal(err)
+		}
+		return ws, a
+	}
+
+	_, closedSession := setup("feat/failed-closed-pr", "https://github.com/o/r/pull/99", "closed")
+	_, mergedSession := setup("feat/failed-merged-pr", "https://github.com/o/r/pull/100", "merged")
+	_, openSession := setup("feat/failed-still-open", "https://github.com/o/r/pull/101", "open")
+
+	archivePass(t, d, 3*time.Hour)
+	for name, id := range map[string]string{"closed PR": closedSession.ID, "merged PR": mergedSession.ID} {
+		if got, _ := d.sessions.Get(id); !got.Archived || !got.Finish.AutoArchived {
+			t.Errorf("failed session with %s was not archived: archived=%v finish=%+v", name, got.Archived, got.Finish)
+		}
+	}
+	if got, _ := d.sessions.Get(openSession.ID); got.Archived || got.Finish == nil || got.Finish.Kept == nil || got.Finish.Kept.Cause != protocol.KeepOpenPR {
+		t.Errorf("failed session with actually open PR should stay: archived=%v finish=%+v", got.Archived, got.Finish)
+	}
+}
