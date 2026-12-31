@@ -140,6 +140,29 @@ func TestHeartbeatDefersWhileSessionBusy(t *testing.T) {
 	}
 }
 
+// Events that arrive while the session works are no retries: the schedule looks again when it was going to, however many there are.
+func TestEventsWhileDeferredDoNotDelayTheRetry(t *testing.T) {
+	f := newFixture(t)
+	clk := f.useClock(t)
+	ag := f.busySession(t)
+	sc, err := f.runner.Create(protocol.Schedule{Name: "Check in", Cron: "0 0 1 1 *", Prompt: "status?", TargetSessionID: ag.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := clk.Now()
+	for range 6 {
+		f.runner.fire(sc.ID)
+		clk.Advance(5 * time.Second)
+	}
+	got, _ := f.runner.Get(sc.ID)
+	if d := got.Deferred; d == nil || d.Count != 1 || !d.RetryAt.Equal(start.Add(time.Minute)) {
+		t.Fatalf("after six events in half a minute: %+v, want the retry a minute after the first", got.Deferred)
+	}
+	f.abortAndWait(t, ag.ID)
+	f.runner.reconcile(clk.Advance(30*time.Second), false)
+	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 && s.Deferred == nil })
+}
+
 // Someone who just messaged the session keeps its heartbeats away for a minute; a manual run is the user's own request and goes through.
 func TestHeartbeatYieldsToRecentUserInput(t *testing.T) {
 	f := newFixture(t)
