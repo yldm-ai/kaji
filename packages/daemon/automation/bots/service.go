@@ -171,7 +171,7 @@ func (s *Service) Start() {
 	s.recoverWorkers()
 	s.recoverStudio()
 	s.recordReports(time.Now().In(cronwake.Zone()))
-	go s.backgroundLoop()
+	go s.backgroundLoop(time.Tick(10 * time.Minute))
 	s.wakeQueue()
 	s.PluginsChanged()
 }
@@ -205,7 +205,8 @@ func (s *Service) Close() {
 	<-s.doneCh
 }
 
-func (s *Service) backgroundLoop() {
+// backgroundLoop serves the queue of the studio, the reports and the chats, and beside them the checks of the bots whenever checks says so.
+func (s *Service) backgroundLoop(checks <-chan time.Time) {
 	defer close(s.doneCh)
 	// A check that waits for its session must not hold up the end of the daemon.
 	ctx, cancel := context.WithCancel(context.Background())
@@ -214,8 +215,19 @@ func (s *Service) backgroundLoop() {
 		<-s.stopCh
 		cancel()
 	}()
-	ticker := time.NewTicker(10 * time.Minute)
-	defer ticker.Stop()
+	// The checks wait for sessions, for the better part of a minute per bot, and nothing else here can wait that long.
+	var checking sync.WaitGroup
+	defer checking.Wait()
+	checking.Go(func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-checks:
+				s.runPeriodicChecks(ctx, now.In(cronwake.Zone()))
+			}
+		}
+	})
 	sweep := time.NewTicker(30 * time.Second)
 	defer sweep.Stop()
 	var practice func(error)
@@ -245,8 +257,6 @@ func (s *Service) backgroundLoop() {
 			s.watchStep(now)
 			// The settings can switch bots off as a whole.
 			s.syncChats()
-		case now := <-ticker.C:
-			s.runPeriodicChecks(ctx, now.In(cronwake.Zone()))
 		}
 	}
 }
