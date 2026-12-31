@@ -131,7 +131,7 @@ func printPreferences(prefs protocol.SessionPreferences) {
 	if _, ok := prefs.ProviderPreferences[prefs.Provider]; !ok && prefs.Provider != "" {
 		rows = append(rows, []string{prefs.Provider + " *", "default", "default", "default"})
 	}
-	cmdutil.PrintTable([]string{"PROVIDER", "MODEL", "MODE", "THINKING"}, rows)
+	cmdutil.PrintList([]string{"PROVIDER", "MODEL", "MODE", "THINKING"}, rows, "No defaults set.")
 	if len(prefs.WorktreeByProject) > 0 {
 		fmt.Println()
 		rows = nil

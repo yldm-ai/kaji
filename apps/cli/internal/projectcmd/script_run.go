@@ -326,7 +326,7 @@ func newScriptRunningCmd() *cobra.Command {
 						}
 						rows[i] = []string{cmdutil.OrDash(cmdutil.FirstNonEmpty(s.WorkspaceID, s.Cwd)), s.ScriptID, scriptState(s), started, cmdutil.OneLine(s.Command, 60)}
 					}
-					cmdutil.PrintTable([]string{"WORKSPACE", "SCRIPT", "STATE", "STARTED AT", "COMMAND"}, rows)
+					cmdutil.PrintList([]string{"WORKSPACE", "SCRIPT", "STATE", "STARTED AT", "COMMAND"}, rows, "No running scripts.")
 				})
 				return nil
 			})

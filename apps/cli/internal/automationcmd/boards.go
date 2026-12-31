@@ -104,7 +104,7 @@ func newBoardLsCmd() *cobra.Command {
 					for i, b := range list {
 						rows[i] = []string{b.ID, b.Name, cmdutil.OrDash(b.Provider), boardAutoRunLabel(b)}
 					}
-					cmdutil.PrintTable([]string{"BOARD ID", "NAME", "PROVIDER", "AUTO-RUN"}, rows)
+					cmdutil.PrintList([]string{"BOARD ID", "NAME", "PROVIDER", "AUTO-RUN"}, rows, "No boards.")
 				})
 				return nil
 			})
@@ -425,6 +425,6 @@ func printBoardCards(cards []protocol.BoardCard) {
 			}
 			rows[i] = []string{c.ID, state, title, cmdutil.OrDash(c.WorkspaceID), cmdutil.OrDash(note)}
 		}
-		cmdutil.PrintTable([]string{"CARD ID", "STATUS", "TITLE", "WORKSPACE", "NOTE"}, rows)
+		cmdutil.PrintList([]string{"CARD ID", "STATUS", "TITLE", "WORKSPACE", "NOTE"}, rows, "No cards.")
 	})
 }

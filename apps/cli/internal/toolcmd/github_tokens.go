@@ -50,7 +50,7 @@ func NewGitHubTokenCmd() *cobra.Command {
 					}
 					rows = append(rows, []string{t.ID, t.Label, remaining})
 				}
-				cmdutil.PrintTable([]string{"ID", "LABEL", "REMAINING"}, rows)
+				cmdutil.PrintList([]string{"ID", "LABEL", "REMAINING"}, rows, "No tokens.")
 			})
 			return nil
 		})

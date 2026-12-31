@@ -219,7 +219,7 @@ func newReposCmd() *cobra.Command {
 						}
 						rows[i] = []string{r.FullName, access, cmdutil.OrDash(r.Description)}
 					}
-					cmdutil.PrintTable([]string{"REPOSITORY", "ACCESS", "DESCRIPTION"}, rows)
+					cmdutil.PrintList([]string{"REPOSITORY", "ACCESS", "DESCRIPTION"}, rows, "No repositories.")
 				})
 				if n := resp.Total - len(resp.Repos); n > 0 {
 					fmt.Fprintf(os.Stderr, "%d more: search for a word, or raise --limit\n", n)

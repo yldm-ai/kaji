@@ -99,7 +99,7 @@ func newDeployTargetsCmd() *cobra.Command {
 						fmt.Println("This workspace has no " + protocol.DeployFile + " at its root")
 						return
 					}
-					cmdutil.PrintTable([]string{"TARGET", "APP", "PLATFORM", "DEPLOYS TO"}, rows)
+					cmdutil.PrintList([]string{"TARGET", "APP", "PLATFORM", "DEPLOYS TO"}, rows, "No targets.")
 				})
 				return nil
 			})
@@ -479,7 +479,7 @@ func newDeployReleasesCmd() *cobra.Command {
 						}
 						rows[i] = []string{r.ID, r.Time.Local().Format(time.DateTime), cmdutil.OrDash(r.Image), strings.Join(notes, ", ")}
 					}
-					cmdutil.PrintTable([]string{"RELEASE", "TIME", "IMAGE", "NOTES"}, rows)
+					cmdutil.PrintList([]string{"RELEASE", "TIME", "IMAGE", "NOTES"}, rows, "No releases yet.")
 				})
 				return nil
 			})

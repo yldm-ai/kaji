@@ -324,7 +324,7 @@ func newPRRefsCmd() *cobra.Command {
 						}
 						rows[i] = []string{r.SessionID, r.Origin, r.Label(), state, checks, cmdutil.OrDash(prRefNote(r)), r.URL}
 					}
-					cmdutil.PrintTable([]string{"SESSION", "ORIGIN", "PULL REQUEST", "STATE", "CHECKS", "NOTE", "URL"}, rows)
+					cmdutil.PrintList([]string{"SESSION", "ORIGIN", "PULL REQUEST", "STATE", "CHECKS", "NOTE", "URL"}, rows, "No pull requests.")
 				})
 				return nil
 			})
@@ -464,7 +464,7 @@ func newForgeReposCmd() *cobra.Command {
 						}
 						rows[i] = []string{r.FullName, visibility, strconv.Itoa(r.Stars), cmdutil.OneLine(r.Description, 80)}
 					}
-					cmdutil.PrintTable([]string{"REPOSITORY", "VISIBILITY", "STARS", "DESCRIPTION"}, rows)
+					cmdutil.PrintList([]string{"REPOSITORY", "VISIBILITY", "STARS", "DESCRIPTION"}, rows, "No repositories.")
 				})
 				return nil
 			})

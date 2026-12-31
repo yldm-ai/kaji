@@ -74,7 +74,7 @@ func NewSecretCmd() *cobra.Command {
 					for _, s := range list {
 						rows = append(rows, []string{s.Name, string(s.Scope), cmdutil.OrDash(s.ScopeID), s.UpdatedAt.Local().Format("2006-01-02 15:04")})
 					}
-					cmdutil.PrintTable([]string{"NAME", "SCOPE", "SCOPE ID", "UPDATED"}, rows)
+					cmdutil.PrintList([]string{"NAME", "SCOPE", "SCOPE ID", "UPDATED"}, rows, "No secrets.")
 				})
 				return nil
 			})

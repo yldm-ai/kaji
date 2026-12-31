@@ -90,7 +90,7 @@ func newMcpLsCmd() *cobra.Command {
 						}
 						rows[i] = []string{s.Name, state, s.Config.Type, cmdutil.OneLine(mcpTarget(s.Config), 80)}
 					}
-					cmdutil.PrintTable([]string{"NAME", "STATE", "TYPE", "COMMAND OR URL"}, rows)
+					cmdutil.PrintList([]string{"NAME", "STATE", "TYPE", "COMMAND OR URL"}, rows, "No MCP servers.")
 				})
 				return nil
 			})
@@ -133,7 +133,7 @@ func newMcpSearchCmd() *cobra.Command {
 							rows = append(rows, []string{e.Name, version, cmdutil.OneLine(mcpTarget(o.Config), 120)})
 						}
 					}
-					cmdutil.PrintTable([]string{"SERVER", "VERSION", "COMMAND OR URL"}, rows)
+					cmdutil.PrintList([]string{"SERVER", "VERSION", "COMMAND OR URL"}, rows, "No servers match.")
 					if res.NextCursor != "" {
 						fmt.Println("There are more servers: search for a longer part of the name")
 					}

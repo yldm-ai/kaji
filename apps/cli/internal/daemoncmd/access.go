@@ -266,7 +266,7 @@ func newAccessLogCmd() *cobra.Command {
 						}
 						rows[i] = []string{fmt.Sprint(e.ID), e.At.Local().Format("2006-01-02 15:04:05"), string(e.Action), e.By.Text(), cmdutil.OrDash(on), cmdutil.OrDash(strings.Join(strings.Fields(e.Subject), " "))}
 					}
-					cmdutil.PrintTable([]string{"ID", "TIME", "ACTION", "BY", "ON", "ABOUT"}, rows)
+					cmdutil.PrintList([]string{"ID", "TIME", "ACTION", "BY", "ON", "ABOUT"}, rows, "Nothing recorded.")
 				})
 				return nil
 			})

@@ -137,7 +137,7 @@ func newRuleLsCmd() *cobra.Command {
 					ids[i], rows[i] = r.ID, []string{r.ID, state, where, cmdutil.OrDash(r.Author), cmdutil.OneLine(r.Body, 100)}
 				}
 				cmdutil.PrintOutputIDs(list, ids, func() {
-					cmdutil.PrintTable([]string{"ID", "STATE", "FOR", "AUTHOR", "RULE"}, rows)
+					cmdutil.PrintList([]string{"ID", "STATE", "FOR", "AUTHOR", "RULE"}, rows, "No rules.")
 				})
 				return nil
 			})

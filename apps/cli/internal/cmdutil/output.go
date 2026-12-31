@@ -901,6 +901,15 @@ func PrintTable(headers []string, rows [][]string) {
 	writeTable(Stdout, headers, rows)
 }
 
+// PrintList prints the table of a list, or none, a sentence such as "No boards.", when it has no rows.
+func PrintList(headers []string, rows [][]string, none string) {
+	if len(rows) == 0 {
+		fmt.Fprintln(Stdout, none)
+		return
+	}
+	PrintTable(headers, rows)
+}
+
 var (
 	tableBufPool = sync.Pool{
 		New: func() any {

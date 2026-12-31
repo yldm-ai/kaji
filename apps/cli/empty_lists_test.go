@@ -1,0 +1,19 @@
+//go:build !js
+
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+// A list without entries says so, as an empty table is only a row of headers.
+func TestEmptyListsSaySo(t *testing.T) {
+	d := startCLIDaemon(t)
+	for _, args := range []string{"bot ls", "bot group ls", "lock ls", "mcp ls", "mirror ls", "project ls", "push ls", "rule ls", "script running", "secret ls", "workspace label ls", "workspace ls"} {
+		out := strings.TrimSpace(runCLICapture(t, d.Addr(), append(strings.Fields(args), "-o", "table")...))
+		if !strings.HasPrefix(out, "No ") || strings.Contains(out, "\n") {
+			t.Errorf("kaji %s = %q", args, out)
+		}
+	}
+}

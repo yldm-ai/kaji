@@ -33,7 +33,7 @@ func listTrackerIssues(tracker, state string, limit int) error {
 			for i, is := range issues {
 				rows[i] = []string{is.Identifier, cmdutil.OrDash(is.State), is.Title, is.URL}
 			}
-			cmdutil.PrintTable([]string{"ISSUE", "STATE", "TITLE", "URL"}, rows)
+			cmdutil.PrintList([]string{"ISSUE", "STATE", "TITLE", "URL"}, rows, "No issues.")
 		})
 		return nil
 	})

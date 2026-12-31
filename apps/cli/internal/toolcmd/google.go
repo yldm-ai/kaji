@@ -127,7 +127,7 @@ func NewGoogleCmd() *cobra.Command {
 					for i, it := range res.Items {
 						rows[i] = []string{cmdutil.OneLine(cmdutil.OrDash(it.Title), 60), cmdutil.OneLine(cmdutil.OrDash(it.Detail), 40), cmdutil.OrDash(it.URL)}
 					}
-					cmdutil.PrintTable([]string{"TITLE", "DETAIL", "URL"}, rows)
+					cmdutil.PrintList([]string{"TITLE", "DETAIL", "URL"}, rows, "Nothing recent.")
 				})
 				return nil
 			})

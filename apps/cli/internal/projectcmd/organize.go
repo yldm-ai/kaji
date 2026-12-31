@@ -492,7 +492,7 @@ func newLabelListCmd() *cobra.Command {
 					for i, l := range list {
 						rows[i] = []string{l.ID, l.Name, cmdutil.OrDash(l.Color), fmt.Sprint(counts[l.ID])}
 					}
-					cmdutil.PrintTable([]string{"LABEL ID", "NAME", "COLOR", "WORKSPACES"}, rows)
+					cmdutil.PrintList([]string{"LABEL ID", "NAME", "COLOR", "WORKSPACES"}, rows, "No labels.")
 				})
 				return nil
 			})

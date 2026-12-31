@@ -58,7 +58,7 @@ func newWorkspaceRestacksCmd() *cobra.Command {
 						}
 						rows[i] = []string{r.ID, string(r.Status), r.Branch, fmt.Sprintf("%d -> %d", r.OldCommits, r.NewCommits), cmdutil.OrDash(strings.Join(files, ", "))}
 					}
-					cmdutil.PrintTable([]string{"RESTACK", "STATUS", "BRANCH", "COMMITS", "CHANGED FILES"}, rows)
+					cmdutil.PrintList([]string{"RESTACK", "STATUS", "BRANCH", "COMMITS", "CHANGED FILES"}, rows, "No restacks.")
 				})
 				return nil
 			})
@@ -305,7 +305,7 @@ func newCleanupKeptBranchesCmd() *cobra.Command {
 					for i, b := range list {
 						rows[i] = []string{b.WorkspaceID, b.Branch, cmdutil.OrDash(cmdutil.ShortRev(b.Commit)), cmdutil.OrDash(b.Title), cmdutil.OrDash(cmdutil.OneLine(b.Reason, 100))}
 					}
-					cmdutil.PrintTable([]string{"WORKSPACE", "BRANCH", "COMMIT", "TITLE", "REASON"}, rows)
+					cmdutil.PrintList([]string{"WORKSPACE", "BRANCH", "COMMIT", "TITLE", "REASON"}, rows, "No kept branches.")
 				})
 				return nil
 			})

@@ -70,7 +70,7 @@ func newBoardProjectLsCmd() *cobra.Command {
 						}
 						rows[i] = []string{p.Ref(), p.Title, p.URL, on}
 					}
-					cmdutil.PrintTable([]string{"PROJECT", "TITLE", "URL", "IN STEP WITH"}, rows)
+					cmdutil.PrintList([]string{"PROJECT", "TITLE", "URL", "IN STEP WITH"}, rows, "No projects.")
 				})
 				return nil
 			})

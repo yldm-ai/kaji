@@ -145,7 +145,7 @@ func newMirrorListCmd() *cobra.Command {
 				for _, m := range list {
 					rows = append(rows, []string{m.ID, mirrorWorkspaceName(m), m.SourceHostName, m.TargetDir, m.Mode, mirrorStateText(m)})
 				}
-				cmdutil.PrintTable([]string{"ID", "WORKSPACE", "HOST", "CHECKOUT", "MODE", "STATE"}, rows)
+				cmdutil.PrintList([]string{"ID", "WORKSPACE", "HOST", "CHECKOUT", "MODE", "STATE"}, rows, "No mirrors.")
 			})
 			return nil
 		},

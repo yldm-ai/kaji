@@ -1454,7 +1454,7 @@ func NewLogsCmd() *cobra.Command {
 
 // follow has onEvent take the session's stream events until Ctrl+C, also from the daemon that comes after the present one. tw writes the rows of the time between the two.
 func (c *runConn) follow(ctx context.Context, sessionID string, tw *timelineWriter, onEvent func(protocol.SessionStreamEvent)) error {
-	return c.goOn(ctx, time.Time{}, func(again bool) error {
+	err := c.goOn(ctx, time.Time{}, func(again bool) error {
 		if again {
 			if _, err := c.sinceGap(ctx, sessionID, tw); err != nil {
 				return err
@@ -1462,6 +1462,11 @@ func (c *runConn) follow(ctx context.Context, sessionID string, tw *timelineWrit
 		}
 		return followSession(ctx, c.watch, sessionID, onEvent, tw.closeChain)
 	})
+	if ctx.Err() != nil {
+		// Ctrl+C is how it is meant to end, also while the daemon is away.
+		return nil
+	}
+	return err
 }
 
 // followSession forwards the session's stream events until Ctrl+C or disconnect.
@@ -1988,7 +1993,7 @@ func newModeCmd() *cobra.Command {
 						}
 						rows[i] = []string{id, m.Label, cmdutil.OrDash(m.Description)}
 					}
-					cmdutil.PrintTable([]string{"MODE", "LABEL", "DESCRIPTION"}, rows)
+					cmdutil.PrintList([]string{"MODE", "LABEL", "DESCRIPTION"}, rows, "This provider has no modes.")
 				})
 				return nil
 			}

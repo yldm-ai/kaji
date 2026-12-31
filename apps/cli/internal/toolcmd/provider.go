@@ -228,7 +228,7 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 					for _, c := range checks {
 						rows = append(rows, []string{c.Provider, c.Status, c.InstalledVersion, c.LatestVersion, c.Message})
 					}
-					cmdutil.PrintTable([]string{"PROVIDER", "STATUS", "INSTALLED", "LATEST", "MESSAGE"}, rows)
+					cmdutil.PrintList([]string{"PROVIDER", "STATUS", "INSTALLED", "LATEST", "MESSAGE"}, rows, "No installed providers.")
 				})
 				return nil
 			})
@@ -291,7 +291,7 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 					for _, c := range cmds {
 						rows = append(rows, []string{c.Name, c.ArgsHint, c.Description})
 					}
-					cmdutil.PrintTable([]string{"NAME", "ARGUMENTS", "DESCRIPTION"}, rows)
+					cmdutil.PrintList([]string{"NAME", "ARGUMENTS", "DESCRIPTION"}, rows, "No commands.")
 				})
 				return nil
 			})
@@ -319,7 +319,7 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 					for _, a := range list {
 						rows = append(rows, []string{a.Mention, a.Source, a.Description})
 					}
-					cmdutil.PrintTable([]string{"NAME", "SOURCE", "DESCRIPTION"}, rows)
+					cmdutil.PrintList([]string{"NAME", "SOURCE", "DESCRIPTION"}, rows, "No subagents.")
 				})
 				return nil
 			})
@@ -348,7 +348,7 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 						}
 						rows = append(rows, []string{e.ID, e.Title, state, strings.Join(e.Command, " ")})
 					}
-					cmdutil.PrintTable([]string{"ID", "TITLE", "STATE", "COMMAND"}, rows)
+					cmdutil.PrintList([]string{"ID", "TITLE", "STATE", "COMMAND"}, rows, "No agents.")
 				})
 				return nil
 			})
