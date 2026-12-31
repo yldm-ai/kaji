@@ -1040,9 +1040,9 @@ func BoardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 				Data:    func() any { return item() },
 				Preview: func(any) core.Node { return boardDragPreview(cx, item().Title) },
 				View: core.View{
-					TestID: "board-card-" + id,
-					Label:  item().Title,
-					Style:  card,
+					TestID:    "board-card-" + id,
+					LabelFunc: func() string { return item().Title },
+					Style:     card,
 					StyleFunc: func() core.Style {
 						border := colors.Border()
 						if item().Error != "" {

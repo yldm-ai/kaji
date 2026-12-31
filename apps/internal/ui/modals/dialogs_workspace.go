@@ -248,8 +248,9 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Children: []core.Node{
 											core.Each(filtered.Get, func(s protocol.ProviderSessionSummary) string { return s.Provider + ":" + s.ProviderSessionID },
 												func(cx *core.Scope, item func() protocol.ProviderSessionSummary, _ func() int) core.Node {
-													s := item()
-													key := s.Provider + ":" + s.ProviderSessionID
+													// The provider goes on with a session while the list is open, and lists it with another title and time.
+													provider := item().Provider
+													key := provider + ":" + item().ProviderSessionID
 													return core.View{
 														Style: core.Style{
 															Direction:      core.Row,
@@ -264,12 +265,14 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 															return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 														},
 														Children: []core.Node{
-															theme.ProviderMark{Provider: s.Provider, Extends: app.ProviderExtends(s.Provider), Size: 18},
+															theme.ProviderMark{Provider: provider, Extends: app.ProviderExtends(provider), Size: 18},
 															core.View{
 																Style: core.Style{Gap: 2, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 																Children: []core.Node{
-																	theme.Text(s.Title, 12.5, ui.Semibold, colors.Text),
-																	theme.Text(s.Provider+" · "+s.UpdatedAt.Local().Format("2006-01-02 15:04")+" · "+s.Cwd, 11, ui.Regular, colors.Muted),
+																	theme.Textf(func() string { return item().Title }, 12.5, ui.Semibold, colors.Text),
+																	theme.Textf(func() string {
+																		return provider + " · " + item().UpdatedAt.Local().Format("2006-01-02 15:04") + " · " + item().Cwd
+																	}, 11, ui.Regular, colors.Muted),
 																},
 															},
 															motion.Action{
@@ -281,7 +284,7 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 																Disabled: func() bool { return importing.Get() != "" },
 																OnPress: func() {
 																	importing.Set(key)
-																	formdata.ImportProviderSession(app, s, func() { importing.Set("") })
+																	formdata.ImportProviderSession(app, core.Untracked(cx, item), func() { importing.Set("") })
 																},
 															},
 														},
