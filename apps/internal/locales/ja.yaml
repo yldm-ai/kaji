@@ -4447,6 +4447,8 @@ shipResultMerged:
   message: "{ref} をマージ済み"
 shipResultCommitted:
   message: コミット済み
+shipResultAmended:
+  message: 修正済み
 shipResultPulled:
   message: プル済み
 shipResultRebased:
@@ -4463,6 +4465,12 @@ shipOutputTitle:
   message: 出力
 shipCommitTitle:
   message: 変更をコミット
+shipAmend:
+  message: 前回のコミットを修正
+shipAmendShared:
+  message: "{branch} に含まれています"
+shipAmendUnfinished:
+  message: 未完了の操作があります
 shipCommitFileToggle:
   message: "{path} を含める"
 gitRestack:

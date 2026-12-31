@@ -22,7 +22,7 @@ import (
 // commitRequestTimeout covers a commit or message generation whose model turn runs up to the daemon's five minute deadline.
 const commitRequestTimeout = 6 * time.Minute
 
-// commitDialog is Ship's Commit…: the working tree's changed files, each of which can be left out of the commit, and the message, which is generated from the chosen files when left blank. The commit runs on the Ship button, which shows its progress and result.
+// commitDialog is Ship's Commit…: the working tree's changed files, each of which can be left out of the commit, and the message, which is generated from the chosen files when left blank. On computers it can also write the last commit anew with them, or only its message. The commit runs on the Ship button, which shows its progress and result.
 func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	open := app.Ship.CommitOpen
@@ -31,6 +31,9 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 	message := core.NewSignal(cx, "")
 	loading := core.NewSignal(cx, false)
 	generating := core.NewSignal(cx, false)
+	last := core.NewSignalFunc[*protocol.CheckoutLastCommit](cx, nil, nil)
+	amend := core.NewSignal(cx, false)
+	sheet := sheetViews.Use(cx)
 
 	// at is the checkout the dialog opened in: its files, its message and the commit stay there.
 	var at protocol.Workspace
@@ -40,6 +43,17 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 	var refused struct {
 		workspace, cwd, message string
 		excluded                map[string]bool
+		amend                   bool
+	}
+	setAmend := func(on bool) {
+		amend.Set(on)
+		commit, written := last.GetUntracked(), strings.TrimSpace(message.GetUntracked())
+		switch {
+		case on && written == "":
+			message.Set(commit.Message)
+		case !on && written == commit.Message:
+			message.Set("")
+		}
 	}
 
 	// Opening the dialog lists the working tree's changes, all of them chosen.
@@ -55,6 +69,8 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 			message.Set("")
 			loading.Set(false)
 			generating.Set(false)
+			last.Set(nil)
+			amend.Set(false)
 			cl := app.Client()
 			ws := app.GitWorkspace()
 			if cl == nil || ws == nil {
@@ -67,20 +83,32 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 				message.Set(refused.message)
 			}
 			loading.Set(true)
+			again, amends := refused.amend && refused.workspace == at.ID && refused.cwd == cwd, sheet == nil && app.CanAmend()
 			go func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 				defer cancel()
+				var commit *protocol.CheckoutLastCommit
+				if amends {
+					// Without it the window only commits.
+					if got, err := cl.LastCommit(ctx, cwd); err == nil && got.Hash != "" {
+						commit = &got
+					}
+				}
 				resp, err := cl.CheckoutDiff(ctx, protocol.CheckoutDiffRequest{Cwd: cwd, Mode: protocol.DiffModeWorkingTree})
 				app.Scope.Post(func() {
 					if visit != now {
 						return
 					}
 					loading.Set(false)
+					last.Set(commit)
 					if err != nil {
 						app.NotifyError(err.Error())
 						return
 					}
 					files.Set(commitFiles(resp.Files))
+					if commit != nil && commit.Refused == nil && (again || len(resp.Files) == 0) {
+						setAmend(true)
+					}
 				})
 			}()
 		})
@@ -115,6 +143,13 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		}
 		return n
+	}
+	// ready reports that there is something to commit: files, or the last commit with its message.
+	ready := func() bool {
+		if amend.Get() {
+			return strings.TrimSpace(message.Get()) != ""
+		}
+		return chosen() > 0
 	}
 	include := func(path string, on bool) {
 		excluded.Update(func(m map[string]bool) map[string]bool {
@@ -162,10 +197,17 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}()
 	}
 	commit := func() {
-		if chosen() == 0 {
+		if !core.Untracked(cx, ready) {
 			return
 		}
 		sel, msg, left := selection(), strings.TrimSpace(message.GetUntracked()), excluded.GetUntracked()
+		hash := ""
+		if amend.GetUntracked() {
+			hash = last.GetUntracked().Hash
+			if len(files.GetUntracked()) == 0 {
+				sel = state.CommitSelection{}
+			}
+		}
 		kind, push := state.ShipCommitDialog, core.Untracked(cx, app.Ship.PushesAfterCommit)
 		if push {
 			kind = state.ShipCommitPush
@@ -173,16 +215,21 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 		open.Set(false)
 		app.Ship.RunIn(at, kind, commitRequestTimeout, func(ctx context.Context, cl *client.Client, ws protocol.Workspace, stage func(state.ShipStage)) (state.ShipResult, error) {
 			stage(state.ShipStageCommit)
-			err := state.CommitChanges(ctx, cl, ws.Cwd, sel, msg)
+			var err error
+			if hash != "" {
+				err = state.AmendChanges(ctx, cl, ws.Cwd, sel, hash, msg)
+			} else {
+				err = state.CommitChanges(ctx, cl, ws.Cwd, sel, msg)
+			}
 			app.Scope.Post(func() {
 				if err != nil {
-					refused.workspace, refused.cwd, refused.message, refused.excluded = ws.ID, ws.Cwd, msg, left
+					refused.workspace, refused.cwd, refused.message, refused.excluded, refused.amend = ws.ID, ws.Cwd, msg, left, hash != ""
 				} else if refused.workspace == ws.ID && refused.cwd == ws.Cwd {
 					refused.workspace = ""
 				}
 			})
 			if err != nil || !push {
-				return state.ShipResult{Stage: state.ShipStageCommit, CommitMessage: msg}, err
+				return state.ShipResult{Stage: state.ShipStageCommit, CommitMessage: msg, Amended: hash != ""}, err
 			}
 			stage(state.ShipStagePush)
 			n, err := workspace.ShipPush(ctx, cl, ws)
@@ -190,8 +237,8 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 
-	if s := sheetViews.Use(cx); s != nil {
-		return s.Commit(cx, app, formdata.CommitForm{Files: files, Message: message, Loading: loading, Generating: generating, Included: func(path string) bool { return !excluded.Get()[path] }, Include: include, Chosen: chosen, Generate: generate, Commit: commit, Pushes: app.Ship.PushesAfterCommit})
+	if sheet != nil {
+		return sheet.Commit(cx, app, formdata.CommitForm{Files: files, Message: message, Loading: loading, Generating: generating, Included: func(path string) bool { return !excluded.Get()[path] }, Include: include, Chosen: chosen, Generate: generate, Commit: commit, Pushes: app.Ship.PushesAfterCommit})
 	}
 	return motion.Dialog{
 		TestID:    "ship-commit-dialog",
@@ -272,9 +319,28 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 								Size:      ui.SizeSmall,
 								LabelFunc: func() string { return locales.MetadataGenerateCommit(cx) },
 								Busy:      generating.Get,
-								Disabled:  func() bool { return chosen() == 0 },
-								OnPress:   generate,
+								// The model sees only the staged changes, not the rest of the commit.
+								Disabled: func() bool { return chosen() == 0 || amend.Get() },
+								OnPress:  generate,
 							},
+						},
+					},
+					core.Show{
+						When: func() bool { return last.Get() != nil },
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+								Children: []core.Node{
+									motion.Checkbox{
+										TestID:   "ship-commit-amend",
+										TextFunc: func() string { return locales.ShipAmend(cx) },
+										Checked:  amend.Get,
+										Disabled: func() bool { return amendRefused(cx, last.Get()) != "" || generating.Get() },
+										OnChange: setAmend,
+									},
+									theme.Textf(func() string { return amendRefused(cx, last.Get()) }, 12, ui.Regular, colors.Muted),
+								},
+							}
 						},
 					},
 				},
@@ -285,15 +351,35 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 			motion.Action{
 				TestID: "ship-commit-submit",
 				TextFunc: func() string {
-					return formdata.CommitLabel(cx, app.Ship.PushesAfterCommit()) + " · " + locales.GitCommitFiles(cx, chosen())
+					label := formdata.CommitLabel(cx, app.Ship.PushesAfterCommit())
+					if amend.Get() && !app.Ship.PushesAfterCommit() {
+						label = locales.ShipAmend(cx)
+					}
+					if chosen() == 0 && amend.Get() {
+						return label
+					}
+					return label + " · " + locales.GitCommitFiles(cx, chosen())
 				},
 				Icon:     lucide.GitCommitHorizontal,
 				Variant:  ui.ButtonPrimary,
-				Disabled: func() bool { return chosen() == 0 || generating.Get() },
+				Disabled: func() bool { return !ready() || generating.Get() },
 				OnPress:  commit,
 			},
 		},
 	}
+}
+
+// amendRefused says why the last commit cannot be amended, "" when it can be.
+func amendRefused(cx *core.Scope, last *protocol.CheckoutLastCommit) string {
+	switch {
+	case last == nil || last.Refused == nil:
+		return ""
+	case last.Refused.Code == protocol.CheckoutErrCommitShared:
+		return locales.ShipAmendShared(cx, last.Refused.Branch)
+	case last.Refused.Code == protocol.CheckoutErrUnfinished:
+		return locales.ShipAmendUnfinished(cx)
+	}
+	return last.Refused.Message
 }
 
 // commitFiles lists each changed path once: the working tree diff gives a partly staged file a staged and an unstaged entry, which the commit takes or leaves together, so they merge into one row, staged, with both entries' line counts.

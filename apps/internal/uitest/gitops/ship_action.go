@@ -206,6 +206,52 @@ func ShipPrimaryAction(t *testing.T) {
 		t.Fatalf("status after the commit = %q", got)
 	}
 
+	// The same window writes that commit anew, here only its message, and also when nothing else changed.
+	openAmend := func() {
+		t.Helper()
+		app.Press("id:ship-menu")
+		app.WaitUntil(15*time.Second, func() bool { return app.Exists("id:ship-menu-commit") && app.Enabled("id:ship-menu-commit") })
+		app.Press("id:ship-menu-commit")
+		app.WaitFor("id:ship-commit-amend", 8*time.Second)
+	}
+	message := func() string { return app.Find("id:ship-commit-msg").Text }
+	openAmend()
+	app.Press("id:ship-commit-file-later.txt")
+	if app.Enabled("id:ship-commit-submit") {
+		t.Fatal("a commit of nothing is offered")
+	}
+	app.Press("id:ship-commit-amend")
+	app.WaitUntil(3*time.Second, func() bool { return message() == "docs: keep a note" })
+	if app.Enabled("id:ship-commit-generate") || !app.Exists("id:ship-commit-submit >> text:Amend last commit") {
+		t.Fatal("the window does not say what it does")
+	}
+	app.Settle()
+	app.Screenshot("ship/after-amend-dialog")
+	app.Clear("id:ship-commit-msg")
+	app.Type("id:ship-commit-msg", "docs: keep the note")
+	app.Press("id:ship-commit-submit")
+	app.WaitForGone("id:ship-commit-dialog", 3*time.Second)
+	app.WaitFor("id:ship-result >> text:Amended", 15*time.Second)
+	if got := fixture.ShipGitOutput(t, cwd, "log", "-2", "--format=%s"); !strings.HasPrefix(got, "docs: keep the note\n") || strings.Contains(got, "keep a note") {
+		t.Fatalf("last commits = %q", got)
+	}
+	if got := fixture.ShipGitOutput(t, cwd, "show", "--name-only", "--format=", "HEAD") + fixture.ShipGitOutput(t, cwd, "status", "--porcelain"); got != "keep.txt?? later.txt" {
+		t.Fatalf("after the amend: %q", got)
+	}
+	if err := os.Remove(filepath.Join(cwd, "later.txt")); err != nil {
+		t.Fatal(err)
+	}
+	fixture.ShowDocument(app, "diff")
+	fixture.ShowDocument(app, "git")
+	app.WaitFor("id:ship-primary >> text:Push", 15*time.Second)
+	openAmend()
+	app.WaitUntil(5*time.Second, func() bool { return message() == "docs: keep the note" && app.Enabled("id:ship-commit-submit") })
+	app.Key("escape")
+	app.WaitForGone("id:ship-commit-dialog", 3*time.Second)
+	if err := os.WriteFile(filepath.Join(cwd, "later.txt"), []byte("not yet\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
 	// 5. With "Push after each commit" the window pushes too, except on the default branch.
 	fixture.OpenSettingsSection(app, state.SettingsWorktrees)
 	app.Press("id:settings-push-after-commit")
@@ -234,5 +280,15 @@ func ShipPrimaryAction(t *testing.T) {
 	app.WaitFor("id:ship-result >> text:Pushed", 20*time.Second)
 	if got, want := fixture.ShipGitOutput(t, cwd, "rev-parse", "origin/feat/later"), fixture.ShipGitOutput(t, cwd, "rev-parse", "HEAD"); got != want || fixture.ShipGitOutput(t, cwd, "log", "-1", "--format=%s") != "docs: add the rest" {
 		t.Fatalf("origin/feat/later = %s, HEAD = %s", got, want)
+	}
+
+	// 6. What is pushed is not amended, and the window says where it is.
+	if err := os.WriteFile(filepath.Join(cwd, "later.txt"), []byte("more\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	openCommit("Commit & push")
+	app.WaitFor("id:ship-commit-dialog >> text:Already on origin/feat/later", 5*time.Second)
+	if app.Enabled("id:ship-commit-amend") {
+		t.Fatal("a pushed commit can be amended")
 	}
 }

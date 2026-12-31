@@ -242,6 +242,9 @@ func shipResultText(cx *core.Scope, r state.ShipRun) string {
 		}
 		return locales.ShipResultPushedBranch(cx)
 	case state.ShipStageCommit:
+		if res.Amended {
+			return locales.ShipResultAmended(cx)
+		}
 		return locales.ShipResultCommitted(cx)
 	case state.ShipStagePull:
 		return locales.ShipResultPulled(cx)
@@ -316,6 +319,10 @@ func shipMenu(cx *core.Scope, app *state.AppState, view *core.Memo[shipActionVie
 	step := func(kind state.ShipStepKind) state.ShipStep {
 		for _, s := range view.Get().menu {
 			if s.Kind == kind {
+				if kind == state.ShipCommitDialog && s.DisabledReason == state.ShipBlockNoChanges && app.CanAmend() && app.Ship.HasOwnCommit() {
+					// The window can still change the message of the last commit.
+					s.DisabledReason = state.ShipBlockNone
+				}
 				return s
 			}
 		}

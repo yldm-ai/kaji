@@ -4447,6 +4447,8 @@ shipResultMerged:
   message: "已合并 {ref}"
 shipResultCommitted:
   message: 已提交
+shipResultAmended:
+  message: 已修改
 shipResultPulled:
   message: 已拉取
 shipResultRebased:
@@ -4463,6 +4465,12 @@ shipOutputTitle:
   message: 输出
 shipCommitTitle:
   message: 提交改动
+shipAmend:
+  message: 修改上一次提交
+shipAmendShared:
+  message: "已在 {branch} 上"
+shipAmendUnfinished:
+  message: 有未完成的操作
 shipCommitFileToggle:
   message: "包含 {path}"
 gitRestack:

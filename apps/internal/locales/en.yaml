@@ -4583,6 +4583,8 @@ shipResultMerged:
   message: "Merged {ref}"
 shipResultCommitted:
   message: Committed
+shipResultAmended:
+  message: Amended
 shipResultPulled:
   message: Pulled
 shipResultRebased:
@@ -4599,6 +4601,12 @@ shipOutputTitle:
   message: Output
 shipCommitTitle:
   message: Commit changes
+shipAmend:
+  message: Amend last commit
+shipAmendShared:
+  message: "Already on {branch}"
+shipAmendUnfinished:
+  message: An operation is unfinished
 shipCommitFileToggle:
   message: "Include {path}"
 gitRestack:

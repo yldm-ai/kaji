@@ -100,6 +100,8 @@ type CheckoutError struct {
 	ConflictFiles []string          `json:"conflictFiles,omitempty"`
 	// Operation is the merge, rebase or cherry-pick a MERGE_CONFLICT came from.
 	Operation GitOperation `json:"operation,omitempty"`
+	// Branch is the branch a COMMIT_SHARED is about.
+	Branch string `json:"branch,omitempty"`
 	// Output is the tail of git's output (hook output included) for COMMIT_HOOK_FAILED and PUSH_REJECTED, cut like a CI log tail.
 	Output          string `json:"output,omitempty"`
 	OutputTruncated bool   `json:"outputTruncated,omitempty"`

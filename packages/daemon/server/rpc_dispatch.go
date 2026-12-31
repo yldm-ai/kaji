@@ -312,6 +312,8 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgCheckoutMergeToBaseReq,
 		protocol.MsgCheckoutMergeFromBaseReq,
+		protocol.MsgCheckoutLastCommitReq,
+		protocol.MsgCheckoutAmendReq,
 		protocol.MsgCheckoutRenameBranchReq,
 		protocol.MsgCheckoutFetchUpstreamReq,
 		protocol.MsgCheckoutInitReq,

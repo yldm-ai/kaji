@@ -1784,6 +1784,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			WorkspaceFolders:         true,
 			WorkflowBots:             true,
 			BoardPlanning:            true,
+			AmendCommit:              true,
 			ImprovePrompts:           true,
 			StartRepository:          true,
 			CheckoutOperation:        true,
