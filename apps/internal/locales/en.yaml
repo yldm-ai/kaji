@@ -4010,8 +4010,8 @@ spokenWaiting:
   message: "{count, plural, one {One conversation is waiting for you.} other {# conversations are waiting for you.}}"
   description: "Siri says it; the conversations follow"
 spokenConversation:
-  message: "{title}: {state}"
-  description: "One conversation that waits; state is such as Waiting for approval"
+  message: "{title}: {state}."
+  description: "One conversation that waits; state is such as Waiting for approval. Siri shows the sentences in one line, so each has an end"
 spokenNothing:
   message: "Nothing is waiting for you."
 spokenSilent:
