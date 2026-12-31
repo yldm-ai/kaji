@@ -613,16 +613,18 @@ func (t workTeam) byOrder() func(a, b string) int {
 
 // member is the row of the one with id in room. Holding a bot of no department opens the places it can go to.
 func (t workTeam) member(cx *core.Scope, id string, room func() teamRoom) core.Node {
-	bot := core.Untracked(cx, func() string { return t.desk.ByID()[id].BotID })
-	if core.Untracked(cx, room).Key != teamBots || bot == "" {
+	who := core.Untracked(cx, func() companydata.ControlEmployee { return t.desk.ByID()[id] })
+	bot := who.BotID
+	// The order is the one of this computer's bots.
+	if core.Untracked(cx, room).Key != teamBots || bot == "" || who.HostID != "" {
 		return t.person(cx, id)
 	}
 	return handorder.PhoneBot(cx, t.app, "team-bots", func() protocol.Bot { return botNamed(t.app, bot) }, func() []string {
 		var ids []string
 		byID := t.desk.ByID()
 		for _, id := range room().People {
-			if b := byID[id].BotID; b != "" {
-				ids = append(ids, b)
+			if b := byID[id]; b.BotID != "" && b.HostID == "" {
+				ids = append(ids, b.BotID)
 			}
 		}
 		return ids
@@ -687,11 +689,20 @@ func (t workTeam) line(cx *core.Scope, e companydata.ControlEmployee) teamLine {
 	default:
 		out.Text = locales.PhWorkFree(cx)
 	}
+	// Every computer has its own bots, often under the same names.
+	if e.HostID != "" && e.HostName != "" {
+		out.Text = e.HostName + " · " + out.Text
+	}
 	return out
 }
 
 // open goes to e's conversation when there is one, else to the page about them.
 func (t workTeam) open(e companydata.ControlEmployee) {
+	if e.HostID != "" && e.BotID != "" {
+		t.app.Bots.ActiveTab.Set(state.BotTabMessages)
+		t.app.Bots.OpenHostBot(e.HostID, e.BotID)
+		return
+	}
 	r, ok := t.row(e)
 	// A bot's own conversation is on its page: its workspace is not one the phone shows, so opening it as
 	// work lands on Activity. The page keeps the tab it had, which a tap in Team must not.
@@ -716,7 +727,7 @@ func (t workTeam) person(cx *core.Scope, id string) core.Node {
 	line := core.NewMemo(cx, func() teamLine { return t.line(cx, emp()) }).Get
 	first := core.Untracked(cx, emp)
 	testID := "team-person-" + id
-	if first.StaffRecord == nil && first.BotID != "" {
+	if first.StaffRecord == nil && first.BotID != "" && first.HostID == "" {
 		testID = "bots-hub-row-" + botNamed(t.app, first.BotID).Handle
 	}
 	return orderui.WorkRow{

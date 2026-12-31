@@ -8,6 +8,9 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,6 +44,30 @@ func TestTeamTapOpensTheBotsConversation(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A bot of another computer is not known to the one the phone shows, so the tap goes to its computer first.
+func TestTeamTapOpensTheBotOfAnotherComputer(t *testing.T) {
+	bots := func(h *phoneHost, b protocol.Bot) {
+		h.always(protocol.MsgBotListReq, map[string]any{"bots": []protocol.Bot{b}})
+	}
+	far := protocol.Bot{ID: "far", Name: "Luna", Handle: "luna", Provider: "codex"}
+	other := &phoneHost{t: t, answers: map[string]func(json.RawMessage) (any, string){}, asked: map[string][]json.RawMessage{}}
+	bots(other, far)
+	srv := httptest.NewServer(http.HandlerFunc(other.serve))
+	t.Cleanup(srv.Close)
+	address := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws"
+	r := startPhoneHost(t, nil, func(h *phoneHost) { bots(h, protocol.Bot{ID: "near", Name: "Luna", Handle: "luna", Provider: "codex"}) }, PhoneTeam)
+	r.Post(func() {
+		r.s.Hosts.Set(append(r.s.Hosts.GetUntracked(), state.HostEntry{ID: "studio", Name: "Studio", URL: address}))
+		r.s.RemoteSessions.Set(map[string]state.RemoteHost{"studio": {ID: "studio", Name: "Studio", Status: state.RemoteOnline, Bots: []protocol.Bot{far}}})
+	})
+	row := "id:team-person-" + state.RemoteHostKey("studio", "far")
+	r.WaitFor(row+" >> text:Studio · Free", 5*time.Second)
+	r.Press(row)
+	r.WaitUntil(10*time.Second, func() bool {
+		return r.s.ActiveHostID.GetUntracked() == "studio" && r.s.Bots.SelectedBotID.GetUntracked() == "far"
+	})
 }
 
 // The numbers on a project's card and on its page follow the work in it.
