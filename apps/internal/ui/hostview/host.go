@@ -173,6 +173,19 @@ func Words(cx *core.Scope, app *state.AppState, h state.HostEntry, now time.Time
 	return locales.HomeHostOffline(cx)
 }
 
+// LinkedWords says how the current computer reaches h, one of those it is linked to.
+func LinkedWords(cx *core.Scope, h protocol.ConnectedHost) string {
+	switch h.Status {
+	case "online", "busy":
+		return locales.HostConnected(cx)
+	case "connecting":
+		return locales.HostConnecting(cx)
+	case "unknown", "":
+		return locales.NodeChecking(cx)
+	}
+	return locales.HomeHostOffline(cx)
+}
+
 // Since is at as a time of day, yesterday's time or a date, whichever says enough at now.
 func Since(cx *core.Scope, at, now time.Time) string {
 	at = at.In(now.Location())
