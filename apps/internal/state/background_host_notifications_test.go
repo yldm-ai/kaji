@@ -310,6 +310,22 @@ func TestAutomationNoticeOpensItsComputer(t *testing.T) {
 	}
 }
 
+// A notification stays on screen when the app is started again, and then only the alerts of the computers tell where it came from.
+func TestAutomationNoticeOfAnEarlierStartOpensItsComputer(t *testing.T) {
+	s, app, _, _ := startTwoComputers(t)
+	opened := false
+	app.Post(func() {
+		s.updateRemoteHost("build", func(h *RemoteHost) {
+			h.Alerts = []protocol.AutomationAlert{{Automation: protocol.AutomationSchedule, ID: "nightly", Name: "Nightly", Reason: protocol.AttentionError}}
+		})
+		s.OpenNotificationTarget(protocol.AutomationNotificationID(protocol.AutomationSchedule, "nightly"), func() { opened = true })
+	})
+	app.WaitUntil(20*time.Second, func() bool { return opened })
+	if host, nav := s.ActiveHostID.GetUntracked(), s.ActiveNav.GetUntracked(); host != "build" || nav != NavAutomations {
+		t.Fatalf("the notification opened %q on %q", nav, host)
+	}
+}
+
 // The app may be started by a press on the notification of a terminal, before the computer of the terminal has answered.
 func TestPressedTerminalWaitsForItsComputer(t *testing.T) {
 	s, app, _, _ := startTwoComputers(t)
