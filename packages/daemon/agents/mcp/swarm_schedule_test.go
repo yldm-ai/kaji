@@ -272,6 +272,18 @@ func TestSwarmGrowsAndShrinksWithWorkAndLoad(t *testing.T) {
 	configure(func() { cfg.SwarmMaxWorkers = 3 })
 	g.finish(11)
 	settle("the user lowered it", 3)
+
+	// Of the 33 tasks, 11 are done, 3 run and the others wait. A new plan for those counts instead of them.
+	refused("update_swarm", map[string]any{"add": tasks(133, 153)}, "this one would have 53")
+	refused("update_swarm", map[string]any{"cancelQueue": true, "add": tasks(133, 160)}, "this one would have 41")
+	call(t, cs, "update_swarm", map[string]any{}, &now)
+	if now.Queued != 19 {
+		t.Fatalf("a refused plan took tasks out of the queue: %+v", now)
+	}
+	call(t, cs, "update_swarm", map[string]any{"cancelQueue": true, "add": tasks(133, 153)}, &now)
+	if now.Canceled != 19 || now.Queued != 20 {
+		t.Fatalf("%+v", now)
+	}
 }
 
 // endingOps ends the swarm of lead while the worktree of its first worker is created.
