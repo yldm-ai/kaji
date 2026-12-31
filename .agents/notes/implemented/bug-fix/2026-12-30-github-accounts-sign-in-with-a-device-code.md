@@ -12,6 +12,7 @@ GitHub on the Connected accounts page uses the daemon's one GitHub sign-in, `pac
 
 - `providerauth.Options.GitHub` is that service. It keeps the token; `providerauth` keeps only a token the user pasted. A sign-in that has just succeeded deletes the pasted one, because a pasted token wins in `git.GitHubToken`.
 - `ProviderAuthStartResponse.Device` and `ProviderAuthStatus.Device` carry the code. No callback follows: `githubauth.Options.OnChanged` leads to `provider_auth.changed`.
+- Only a client that may start this sign-in, with `daemon.manage` or `workspace.manage`, gets the code of one that waits. Whoever enters it decides which account the daemon signs in to, so a client that only reads learns that a sign-in waits and nothing more (`maySignIn`).
 - The client must send `showsDeviceCode`. Without it the daemon refuses with the advice to update, because an older app would open GitHub's page and never show the code. A newer app refuses the web flow of an older daemon for the same reason.
 - The page shows the code first and opens the browser when the user asks for it, with the code on the clipboard. Pasting a token stays under Advanced.
 - Both dialogs share one client ID: `projects.github_client_id`, then `provider_oauth.github_client_id`, `KAJI_GITHUB_CLIENT_ID` and, for github.com only, `githubauth.DefaultClientID`. One the user enters is kept only after GitHub took it, since the field disappears once there is an ID.

@@ -10,6 +10,8 @@ import (
 	"os"
 	"strings"
 
+	"github.com/coder/websocket"
+
 	"github.com/yldm-ai/kaji/packages/daemon/automation/googlework"
 	"github.com/yldm-ai/kaji/packages/daemon/repo/githubauth"
 	"github.com/yldm-ai/kaji/packages/daemon/system/providerauth"
@@ -114,7 +116,7 @@ func (d *Daemon) newProviderAuth() *providerauth.Service {
 			return nil
 		},
 		OnChanged: func(st protocol.ProviderAuthStatus) {
-			d.broadcastSessionEvent(protocol.MsgProviderAuthChangedEvent, protocol.ProviderAuthChangedEvent{Status: st})
+			d.broadcastProviderAuthChanged(st)
 		},
 		Log: d.logger(),
 	}
@@ -145,6 +147,39 @@ func (d *Daemon) newProviderAuth() *providerauth.Service {
 	return svc
 }
 
+// maySignIn reports whether a session with perms may start the GitHub sign-in, on the Connected accounts page or in Add project. The code of one that waits is only for these sessions: whoever enters it on GitHub decides which account the daemon signs in to.
+func maySignIn(perms sessionPermissions) bool {
+	return perms.has(protocol.PermDaemonManage) || perms.has(protocol.PermWorkspaceManage)
+}
+
+func (d *Daemon) broadcastProviderAuthChanged(st protocol.ProviderAuthStatus) {
+	if st.Device == nil {
+		d.broadcastSessionEvent(protocol.MsgProviderAuthChangedEvent, protocol.ProviderAuthChangedEvent{Status: st})
+		return
+	}
+	withCode, err := marshalSessionEvent(protocol.MsgProviderAuthChangedEvent, protocol.ProviderAuthChangedEvent{Status: st})
+	if err != nil {
+		return
+	}
+	st.Device = nil
+	without, err := marshalSessionEvent(protocol.MsgProviderAuthChangedEvent, protocol.ProviderAuthChangedEvent{Status: st})
+	if err != nil {
+		return
+	}
+	outMask := outboundPermMask(protocol.MsgProviderAuthChangedEvent)
+	for _, c := range d.clientsSnapshot() {
+		perms := c.permissions()
+		if !perms.allowsMask(outMask) {
+			continue
+		}
+		if maySignIn(perms) {
+			c.enqueue(websocket.MessageText, withCode)
+		} else {
+			c.enqueue(websocket.MessageText, without)
+		}
+	}
+}
+
 func (d *Daemon) handleProviderAuthRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	decode := func(req any) error {
 		if len(sm.Data) == 0 {
@@ -155,6 +190,11 @@ func (d *Daemon) handleProviderAuthRPC(ctx context.Context, client *wsClient, sm
 	switch sm.Type {
 	case protocol.MsgProviderAuthListReq:
 		list, err := d.providerAuth.List()
+		if !maySignIn(client.permissions()) {
+			for i := range list {
+				list[i].Device = nil
+			}
+		}
 		d.sendSessionReply(client, protocol.MsgProviderAuthListResp, sm.RequestID, protocol.ProviderAuthListResponse{Providers: list}, err)
 	case protocol.MsgProviderAuthStartReq:
 		if d.restartHeld() {

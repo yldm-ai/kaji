@@ -32,7 +32,7 @@ type GitHubStatus struct {
 	Login     string `json:"login,omitempty"`
 	// ClientID is the OAuth app that signs in; without one GitHub sign-in is not set up.
 	ClientID string `json:"clientId,omitempty"`
-	// Pending is the sign-in that waits for the user to enter its code.
+	// Pending is the sign-in that waits for the user to enter its code. Only clients that may start one get it.
 	Pending *GitHubDeviceCode `json:"pending,omitempty"`
 	// Error is why the last sign-in did not finish.
 	Error string `json:"error,omitempty"`
