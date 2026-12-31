@@ -233,7 +233,7 @@ func AcceptBots(t *testing.T) {
 	if err != nil || len(sugs) == 0 {
 		t.Fatalf("look around produced no suggestions: %v", err)
 	}
-	app.Settle()
+	app.WaitFor("id:bot-suggestion-accept-"+sugs[0].ID, 5*time.Second)
 	app.Screenshot("accept-bots/06-bot-home-suggestions")
 	app.Press("id:bot-suggestion-accept-" + sugs[0].ID)
 	app.WaitForGone("id:bot-suggestion-"+sugs[0].ID, 5*time.Second)
@@ -511,6 +511,8 @@ func AcceptBots(t *testing.T) {
 	app.WaitFor("id:bot-group-work-tab", 5*time.Second)
 	app.Press("id:bot-group-tab-memory")
 	app.WaitFor("id:bot-group-memory-tab", 5*time.Second)
+	// It takes no input before the memory is read.
+	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:bot-group-memory-editor") })
 	app.Type("id:bot-group-memory-editor", "Release train every Tuesday.")
 	app.Press("id:bot-group-memory-save")
 	acceptBotsWait(t, app, "group memory saved", func(ctx context.Context) bool {
