@@ -38,9 +38,22 @@ func (l *taskLedger) settleLost(now time.Time) {
 		l.d.logger().Warn("task ledger: read records", "error", err)
 		return
 	}
+	failedDelay, err := l.d.cfgMgr.Config().ArchiveFailedDelay()
+	if err != nil {
+		l.d.logger().Warn("task ledger: archive_failed_after", "error", err)
+		failedDelay = 0
+	}
 	for _, r := range records {
-		if !r.HostOffline || protocol.TaskStatusEnded(r.Status) {
+		if !r.HostOffline {
 			continue
+		}
+		if protocol.TaskStatusEnded(r.Status) {
+			if r.Status != protocol.TaskFailed || failedDelay == 0 {
+				continue
+			}
+			if at := taskFailedAt(r); !at.IsZero() && now.Sub(at) < failedDelay {
+				continue
+			}
 		}
 		why := l.lostBecause(r, hosts, now)
 		if why == "" {
@@ -52,6 +65,17 @@ func (l *taskLedger) settleLost(now time.Time) {
 		}
 		l.d.logger().Info("task ledger: ended the task of a lost host", "task", r.ID, "was", r.Status, "reason", why)
 	}
+}
+
+// taskFailedAt returns when a failed task ended, falling back to its last update or creation time.
+func taskFailedAt(r protocol.TaskRecord) time.Time {
+	if r.FinishedAt != nil && !r.FinishedAt.IsZero() {
+		return *r.FinishedAt
+	}
+	if !r.UpdatedAt.IsZero() {
+		return r.UpdatedAt
+	}
+	return r.CreatedAt
 }
 
 // taskServer is the daemon that has the task now.
@@ -94,6 +118,17 @@ func (l *taskLedger) endLost(r protocol.TaskRecord, why string) (protocol.TaskRe
 			if r.Outcome = protocol.TaskFailed; r.Merged() {
 				r.Outcome = protocol.TaskDone
 			} else {
+				r.Failure = protocol.TaskSummary(why)
+			}
+		} else if r.Status == protocol.TaskFailed {
+			if r.Outcome == "" {
+				if r.Merged() {
+					r.Outcome = protocol.TaskDone
+				} else {
+					r.Outcome = protocol.TaskFailed
+				}
+			}
+			if r.Failure == "" && r.Outcome == protocol.TaskFailed {
 				r.Failure = protocol.TaskSummary(why)
 			}
 		}

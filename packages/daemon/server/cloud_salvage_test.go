@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/repo/git"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -204,5 +205,72 @@ func TestCloudSalvageFindsRepositoriesThatGitIgnores(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
 	if err := there.cl.Call(ctx, protocol.MsgCloudSalvageReq, nil, nil); err == nil || !strings.Contains(err.Error(), "could not be searched for repositories") {
 		t.Errorf("packed although a folder cannot be read: %v", err)
+	}
+}
+
+// Reclaimed failed worktree snapshots pinned under refs/kaji/reclaimed/* count as unsaved work and are bundled into cloud salvage archives so destroying a cloud node does not lose them.
+func TestCloudSalvagePreservesReclaimedSnapshots(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	_, there, _ := newPlacedHosts(t, ctx, 4)
+	gitT(t, there.repo, "pull", "--quiet", "origin", "main")
+
+	// Create a temporary worktree, make uncommitted changes, pin a reclaimed snapshot, then remove the worktree so only refs/kaji/reclaimed/<ws> holds the work.
+	wt := filepath.Join(t.TempDir(), "failed-wt")
+	gitT(t, there.repo, "worktree", "add", "--quiet", "--detach", wt)
+	if err := os.WriteFile(filepath.Join(wt, "recovered-work.txt"), []byte("saved from failed worktree\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ref := git.ReclaimedRefs + "ws-failed-1"
+	if _, err := git.PinSnapshot(ctx, wt, ref); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, there.repo, "worktree", "remove", "--force", wt)
+
+	places, err := there.unsavedPlaces(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(places) != 1 || !strings.Contains(places[0].what, "reclaimed worktree snapshots") {
+		t.Fatalf("unsaved places = %+v, want reclaimed worktree snapshots", places)
+	}
+
+	var packed, before, after protocol.CloudSalvage
+	if err := there.cl.Call(ctx, protocol.MsgCloudSalvageReq, nil, &packed); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(packed.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := salvagedFiles(t, raw)
+	bundle := filepath.Join(t.TempDir(), "reclaimed.bundle")
+	if err := os.WriteFile(bundle, []byte(files[filepath.Base(there.repo)+".bundle"]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Fetch the incremental bundle into a fresh clone of origin (matching how an owner restores a cloud salvage bundle).
+	origin := strings.TrimSpace(gitT(t, there.repo, "remote", "get-url", "origin"))
+	clone := filepath.Join(t.TempDir(), "clone")
+	gitT(t, there.repo, "clone", "--quiet", origin, clone)
+	gitT(t, clone, "fetch", "--quiet", bundle, "refs/*:refs/salvaged/*")
+	if got := gitT(t, clone, "show", "refs/salvaged/kaji/reclaimed/ws-failed-1:recovered-work.txt"); got != "saved from failed worktree" {
+		t.Fatalf("salvaged snapshot file = %q, want %q", got, "saved from failed worktree")
+	}
+
+	if err := there.cl.Call(ctx, protocol.MsgCloudSalvageStateReq, nil, &before); err != nil {
+		t.Fatal(err)
+	}
+	if before.State != packed.State {
+		t.Errorf("salvage state changed without edits: %q vs %q", before.State, packed.State)
+	}
+	// Pinning a second reclaimed snapshot must change SalvageState.
+	if _, err := git.PinSnapshot(ctx, there.repo, git.ReclaimedRefs+"ws-failed-2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := there.cl.Call(ctx, protocol.MsgCloudSalvageStateReq, nil, &after); err != nil {
+		t.Fatal(err)
+	}
+	if after.State == before.State {
+		t.Errorf("salvage state did not change after adding reclaimed snapshot")
 	}
 }

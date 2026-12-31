@@ -40,6 +40,13 @@ func (s *Service) UnsavedWork(ctx context.Context, dir, mainCheckout string) ([]
 		if _, err := runGit(ctx, dir, "rev-parse", "--verify", "--quiet", "refs/stash"); err == nil {
 			out = append(out, "a stash")
 		}
+		reclaimed, err := runGit(ctx, dir, "for-each-ref", "--count=1", "--format=%(refname)", strings.TrimSuffix(ReclaimedRefs, "/"))
+		if err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(reclaimed) != "" {
+			out = append(out, "reclaimed worktree snapshots")
+		}
 	}
 	inside, err := unsavedSubmodules(ctx, dir)
 	if err != nil {
