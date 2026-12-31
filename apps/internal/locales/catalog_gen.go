@@ -4455,6 +4455,9 @@ const (
 	textBrowserCopyHostName
 	textSettingsBrowserTools
 	textSettingsBrowserToolsDetail
+	textSettingsBrowserOnHost
+	textSettingsBrowserOnHostDetail
+	textSettingsBrowserOnHostMissing
 	textSettingsUsageLimitAutoResume
 	textSettingsUsageLimitAutoResumeDetail
 	textSettingsArchiveFinished
@@ -9401,6 +9404,9 @@ var keyOfText = [numTexts]string{
 	"browserCopyHostName",
 	"settingsBrowserTools",
 	"settingsBrowserToolsDetail",
+	"settingsBrowserOnHost",
+	"settingsBrowserOnHostDetail",
+	"settingsBrowserOnHostMissing",
 	"settingsUsageLimitAutoResume",
 	"settingsUsageLimitAutoResumeDetail",
 	"settingsArchiveFinished",
@@ -14345,6 +14351,9 @@ Its tabs close, and its cookies and site data are deleted from this device. The 
 Copy browser host name
 Session browser tools
 Let sessions open, read and control browser tabs
+Browser of this host
+While no app that shows web pages is connected, sessions use the Chrome or Chromium installed here
+Install Google Chrome or Chromium on this host first. Chromium from a snap does not work
 Continue after usage limits reset
 When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets
 Archive finished conversations
@@ -19289,6 +19298,9 @@ Kaji のブラウザーで開く
 ブラウザーホスト名をコピー
 セッション用ブラウザーツール
 セッションがブラウザーのタブを開き、読み取り、操作できるようにします
+このホストのブラウザー
+ウェブページを表示できるアプリが接続されていない間、セッションはここにインストールされた Chrome または Chromium を使います
+先にこのホストへ Google Chrome または Chromium をインストールしてください。snap 版の Chromium は使えません
 使用量上限のリセット後に自動で再開
 Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開します
 終わった会話をアーカイブ
@@ -24233,6 +24245,9 @@ SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置
 复制浏览器主机名
 会话浏览器工具
 允许会话打开、读取和操作浏览器标签页
+此主机的浏览器
+没有连接能显示网页的应用时，会话使用安装在这里的 Chrome 或 Chromium
+请先在此主机上安装 Google Chrome 或 Chromium。snap 版的 Chromium 无法使用
 用量上限重置后自动继续
 Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续
 归档已完成的对话
@@ -73498,6 +73513,35 @@ func SettingsBrowserToolsDetail(cx *core.Scope) string {
 // SettingsBrowserToolsDetail is the package's SettingsBrowserToolsDetail in the language of msgs.
 func (msgs Messages) SettingsBrowserToolsDetail() string {
 	return msgs.text(textSettingsBrowserToolsDetail)
+}
+
+// SettingsBrowserOnHost says "Browser of this host"
+// in the language the app shows under cx.
+func SettingsBrowserOnHost(cx *core.Scope) string { return textFor(cx, textSettingsBrowserOnHost) }
+
+// SettingsBrowserOnHost is the package's SettingsBrowserOnHost in the language of msgs.
+func (msgs Messages) SettingsBrowserOnHost() string { return msgs.text(textSettingsBrowserOnHost) }
+
+// SettingsBrowserOnHostDetail says "While no app that shows web pages is connected, sessions use the Chrome or Chromium installed here"
+// in the language the app shows under cx.
+func SettingsBrowserOnHostDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsBrowserOnHostDetail)
+}
+
+// SettingsBrowserOnHostDetail is the package's SettingsBrowserOnHostDetail in the language of msgs.
+func (msgs Messages) SettingsBrowserOnHostDetail() string {
+	return msgs.text(textSettingsBrowserOnHostDetail)
+}
+
+// SettingsBrowserOnHostMissing says "Install Google Chrome or Chromium on this host first. Chromium from a snap does not work"
+// in the language the app shows under cx.
+func SettingsBrowserOnHostMissing(cx *core.Scope) string {
+	return textFor(cx, textSettingsBrowserOnHostMissing)
+}
+
+// SettingsBrowserOnHostMissing is the package's SettingsBrowserOnHostMissing in the language of msgs.
+func (msgs Messages) SettingsBrowserOnHostMissing() string {
+	return msgs.text(textSettingsBrowserOnHostMissing)
 }
 
 // SettingsUsageLimitAutoResume says "Continue after usage limits reset"

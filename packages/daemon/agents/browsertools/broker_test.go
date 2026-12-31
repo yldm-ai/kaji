@@ -420,3 +420,75 @@ func TestNormalizeBrowserHTTPURL(t *testing.T) {
 		}
 	}
 }
+
+// The daemon's own browser stands in while no app shows web pages, and only then.
+func TestSpareBrowserStandsInForAnApp(t *testing.T) {
+	b := NewBroker(time.Second)
+	answer := func(tab string) func(protocol.BrowserAutomationRequest) (protocol.BrowserAutomationResponse, bool) {
+		return func(req protocol.BrowserAutomationRequest) (protocol.BrowserAutomationResponse, bool) {
+			if req.Command.Command == protocol.BrowserCmdListTabs {
+				return okFor(req, protocol.BrowserAutomationResult{Tabs: []protocol.BrowserTabInfo{{BrowserID: tab}}})
+			}
+			return okFor(req, protocol.BrowserAutomationResult{BrowserID: tab})
+		}
+	}
+	run := func(c protocol.BrowserAutomationCommand, host string) protocol.BrowserAutomationResponse {
+		return b.Execute(context.Background(), ExecuteInput{Command: c, BrowserHostID: host})
+	}
+	open := protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdNewTab, URL: "http://example.com"}
+
+	spare := &fakeHost{conn: "own", broker: b, answer: answer(tabA)}
+	client := spare.client("browser of the host")
+	client.Spare, client.Label = true, "Browser of this host"
+	own, _ := b.Register(client)
+	if resp := run(open, ""); !resp.OK || resp.Result.BrowserHost.BrowserHostID != own.BrowserHostID {
+		t.Fatalf("alone: %+v", resp)
+	}
+	// An app that cannot show the page, as on a phone, leaves the work to it.
+	blind := &fakeHost{conn: "phone", broker: b, answer: answer(tabB)}
+	_, gone := b.Register(blind.client("phone", protocol.BrowserCmdListTabs, protocol.BrowserCmdNewTab, protocol.BrowserCmdCloseTab))
+	if resp := run(open, ""); !resp.OK || resp.Result.BrowserID != tabA {
+		t.Fatalf("beside an app without a web view: %+v", resp)
+	}
+	gone()
+
+	app := &fakeHost{conn: "app", broker: b, answer: answer(tabB)}
+	target, _ := b.Register(app.client("Kaji"))
+	if resp := run(open, ""); !resp.OK || resp.Result.BrowserID != tabB {
+		t.Fatalf("beside an app: %+v", resp)
+	}
+	if resp := run(open, own.BrowserHostID); resp.OK || resp.Error.Code != protocol.BrowserErrNoHost {
+		t.Fatalf("asked for by its name beside an app: %+v", resp)
+	}
+	if hosts := b.ListHosts(); len(hosts) != 1 || hosts[0].BrowserHostID != target.BrowserHostID {
+		t.Fatalf("hosts %+v", hosts)
+	}
+	// Its tabs stay in reach, and a tab nobody named is looked for in the app, as without it.
+	if resp := run(protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdSnapshot, BrowserID: tabA}, ""); !resp.OK || resp.Result.BrowserID != tabA {
+		t.Fatalf("a tab it has: %+v", resp)
+	}
+	before := len(app.requests())
+	run(protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdSnapshot, BrowserID: "44444444-4444-4444-8444-444444444444"}, "")
+	if len(app.requests()) != before+1 {
+		t.Fatal("an unknown tab was not looked for in the app")
+	}
+	if resp := run(protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdListTabs}, ""); !resp.OK || len(resp.Result.Tabs) != 2 {
+		t.Fatalf("tabs %+v", resp)
+	}
+}
+
+func TestHostMayTakeLongerThanTheBroker(t *testing.T) {
+	b := NewBroker(20 * time.Millisecond)
+	h := &fakeHost{conn: "own", broker: b, answer: func(req protocol.BrowserAutomationRequest) (protocol.BrowserAutomationResponse, bool) {
+		time.Sleep(80 * time.Millisecond)
+		return okFor(req, protocol.BrowserAutomationResult{BrowserID: tabA})
+	}}
+	client := h.client("browser of the host")
+	client.Timeout = 10 * time.Second
+	answer := client.Send
+	client.Send = func(req protocol.BrowserAutomationRequest) error { go func() { _ = answer(req) }(); return nil }
+	b.Register(client)
+	if resp := b.Execute(context.Background(), ExecuteInput{Command: protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdNewTab}}); !resp.OK {
+		t.Fatalf("%+v", *resp.Error)
+	}
+}

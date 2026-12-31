@@ -5885,6 +5885,12 @@ settingsBrowserTools:
   message: 会话浏览器工具
 settingsBrowserToolsDetail:
   message: 允许会话打开、读取和操作浏览器标签页
+settingsBrowserOnHost:
+  message: 此主机的浏览器
+settingsBrowserOnHostDetail:
+  message: 没有连接能显示网页的应用时，会话使用安装在这里的 Chrome 或 Chromium
+settingsBrowserOnHostMissing:
+  message: 请先在此主机上安装 Google Chrome 或 Chromium。snap 版的 Chromium 无法使用
 settingsUsageLimitAutoResume:
   message: 用量上限重置后自动继续
 settingsUsageLimitAutoResumeDetail:

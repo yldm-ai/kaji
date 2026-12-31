@@ -694,9 +694,9 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						}
 					}),
 				settingsOptions(cx, app, "settings-control", lucide.ShieldCheck, locales.SettingsComputerAccess,
-					[]string{"general.browser-tools", "general.remote-desktop", "general.remote-desktop-locks-again", "general.session-computer-use", "general.computer-use-asks"},
+					[]string{"general.browser-tools", "general.browser-on-host", "general.remote-desktop", "general.remote-desktop-locks-again", "general.session-computer-use", "general.computer-use-asks"},
 					func(cfg protocol.DaemonConfig) []bool {
-						return []bool{cfg.BrowserTools, cfg.RemoteDesktop, cfg.SessionComputerUse, cfg.ComputerUseAsks}
+						return []bool{cfg.BrowserTools, cfg.BrowserTools && cfg.BrowserOnHost, cfg.RemoteDesktop, cfg.SessionComputerUse, cfg.ComputerUseAsks}
 					},
 					func(cx *core.Scope) core.Node {
 						return core.Group{
@@ -714,6 +714,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 									},
 								},
 							}),
+							hostBrowserSettings(cx, app),
 							remoteDesktopSettings(cx, app),
 						}
 					}),

@@ -926,6 +926,11 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgProjectSyncReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleOwnBrowserRPC(c, sm)
+	},
+		protocol.MsgHostBrowserStatusReq,
+	)
+	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleCanvasRPC(c, sm)
 	},
 		protocol.MsgCanvasWatchReq,

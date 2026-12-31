@@ -6067,6 +6067,12 @@ settingsBrowserTools:
   message: Session browser tools
 settingsBrowserToolsDetail:
   message: Let sessions open, read and control browser tabs
+settingsBrowserOnHost:
+  message: Browser of this host
+settingsBrowserOnHostDetail:
+  message: While no app that shows web pages is connected, sessions use the Chrome or Chromium installed here
+settingsBrowserOnHostMissing:
+  message: Install Google Chrome or Chromium on this host first. Chromium from a snap does not work
 settingsUsageLimitAutoResume:
   message: Continue after usage limits reset
 settingsUsageLimitAutoResumeDetail:

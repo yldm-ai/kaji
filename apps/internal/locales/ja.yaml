@@ -5885,6 +5885,12 @@ settingsBrowserTools:
   message: セッション用ブラウザーツール
 settingsBrowserToolsDetail:
   message: セッションがブラウザーのタブを開き、読み取り、操作できるようにします
+settingsBrowserOnHost:
+  message: このホストのブラウザー
+settingsBrowserOnHostDetail:
+  message: ウェブページを表示できるアプリが接続されていない間、セッションはここにインストールされた Chrome または Chromium を使います
+settingsBrowserOnHostMissing:
+  message: 先にこのホストへ Google Chrome または Chromium をインストールしてください。snap 版の Chromium は使えません
 settingsUsageLimitAutoResume:
   message: 使用量上限のリセット後に自動で再開
 settingsUsageLimitAutoResumeDetail:
