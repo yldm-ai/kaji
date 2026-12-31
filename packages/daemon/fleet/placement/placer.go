@@ -343,18 +343,24 @@ func (p *Placer) orderLocked(now time.Time, rules protocol.HostRules) []Candidat
 	return out
 }
 
-// tieRankLocked starts just after the host that most recently accepted a
-// reservation. Before the first reservation it preserves the source order.
-func (p *Placer) tieRankLocked(id string) int {
-	start := 0
+// tieStartLocked returns the index in p.hosts just after the host that most
+// recently accepted a reservation, or 0 before the first reservation or when
+// that host is no longer listed.
+func (p *Placer) tieStartLocked() int {
 	if p.lastChosen != nil {
 		for i, h := range p.hosts {
 			if h.ID == *p.lastChosen {
-				start = (i + 1) % max(len(p.hosts), 1)
-				break
+				return (i + 1) % max(len(p.hosts), 1)
 			}
 		}
 	}
+	return 0
+}
+
+// tieRankLocked starts just after the host that most recently accepted a
+// reservation. Before the first reservation it preserves the source order.
+func (p *Placer) tieRankLocked(id string) int {
+	start := p.tieStartLocked()
 	for i, h := range p.hosts {
 		if h.ID == id {
 			return (i - start + len(p.hosts)) % len(p.hosts)
@@ -410,7 +416,8 @@ func (p *Placer) StatusFor(rules protocol.HostRules) protocol.PlacementStatus {
 func (p *Placer) statusLocked(now time.Time, rules protocol.HostRules) protocol.PlacementStatus {
 	st := protocol.PlacementStatus{Hosts: make([]protocol.PlacementHost, len(p.hosts))}
 	loads := make([]protocol.HostLoad, 0, len(p.hosts))
-	next := -1
+	next, nextRank := -1, 0
+	start := p.tieStartLocked()
 	for i, h := range p.hosts {
 		r := p.hostReadings[i]
 		out := protocol.PlacementHost{ID: h.ID, ServerID: h.ServerID, Name: h.Name, Reason: reasonFor(h, r, now, rules)}
@@ -422,12 +429,13 @@ func (p *Placer) statusLocked(now time.Time, rules protocol.HostRules) protocol.
 		if out.Reason != "" {
 			continue
 		}
+		rank := (i - start + len(p.hosts)) % len(p.hosts)
 		if next >= 0 {
-			if c, _ := Compare(out.Load, st.Hosts[next].Load); c >= 0 {
+			if c, _ := Compare(out.Load, st.Hosts[next].Load); c > 0 || c == 0 && rank >= nextRank {
 				continue
 			}
 		}
-		next = i
+		next, nextRank = i, rank
 	}
 	if next >= 0 {
 		st.Hosts[next].Next = true
