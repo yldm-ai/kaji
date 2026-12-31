@@ -11,6 +11,7 @@ The page listed the workspaces of the current computer and `OtherHosts`, which a
 ## Decision
 
 - The phone's page lists `FleetHosts`: `OtherHosts` and the linked computers, each once by `serverId`. The count beside the Workspaces title includes them.
+- A computer that is saved twice, by its pairing and by its address, is once in `OtherHosts` too, and not at all while it is the current one (`savedAgain`). The entry that stands for it is the one that `RemoteHosts` shows, so Workspaces, Activity and the badge count the same work.
 - A press on a workspace there, and the + beside the name, go to the linked computer through the one that leads to it, as Control does.
 - With more than two other computers, a group starts open where a session works, waits for the user or has news, and folded elsewhere. What the user folded or opened stays so.
 
@@ -37,4 +38,5 @@ The page listed the workspaces of the current computer and `OtherHosts`, which a
 - The phone list tests cover generated and explicit titles, opening Sessions without changing the selected conversation, and returning from Board, Compare and Archived.
 
 - `TestFleetHostsListsLinkedComputersOnce`: a computer that is saved and linked, one that is only linked, one without workspaces and one that is away.
+- `TestAComputerSavedTwiceHasOneGroup`: both entries answer, one does not, and the computer is the current one.
 - `TestKajiLinkedHostsPhone` and `TestKajiLinkedHostNewSessionPhone` use real daemons: the groups, the count, folding, opening a workspace and starting a session on a linked computer. Both fail with the former list.

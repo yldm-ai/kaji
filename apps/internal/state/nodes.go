@@ -539,9 +539,8 @@ func (n *NodesState) read(id string, call nodeCall) {
 	defer cancel()
 	var r nodeReading
 	var status protocol.DaemonStatus
-	if err := call(ctx, protocol.MsgDaemonStatusReq, nil, &status); err != nil {
-		r.err = err.Error()
-	} else {
+	failed := call(ctx, protocol.MsgDaemonStatusReq, nil, &status)
+	if failed == nil {
 		r.status = &status
 		// A daemon that predates machine.status is still active; it only has no load to show.
 		var raw json.RawMessage
@@ -555,6 +554,7 @@ func (n *NodesState) read(id string, call nodeCall) {
 	}
 	n.app.Scope.Post(func() {
 		delete(n.inFlight, id)
+		r.err = n.app.UserError(failed)
 		next := maps.Clone(n.readings.GetUntracked())
 		next[id] = r.follow(next[id])
 		n.readings.Set(next)

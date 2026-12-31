@@ -1,11 +1,13 @@
 package state
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -226,4 +228,30 @@ func TestNodesRefreshDoesNotFailLinkedOrRegainingHostsWithoutClient(t *testing.T
 			t.Errorf("%s lost cached readings during reconnect: cpu=%v", id, n.CPU)
 		}
 	}
+}
+
+// The page of a computer says why it does not answer as every other message does, and not in the words of the request.
+func TestAComputerSaysInPlainWordsWhyItFailed(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	var s *AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = NewAppState(cx, BootOptions{SkipFirstRun: true})
+		return core.View{}
+	}, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Post(func() {
+		s.Hosts.Set([]HostEntry{{ID: "studio", Name: "Studio", URL: "ws://192.168.1.20:6767/ws"}})
+		s.ActiveHostID.Set("studio")
+		s.ConnStatus.Set("connected")
+	})
+	app.Settle()
+	for range nodeFailures {
+		s.Nodes.read("studio", func(context.Context, string, any, any) error { return client.ErrConnectionLost })
+		app.Settle()
+	}
+	s.Scope.Untrack(func() {
+		n, ok := s.Nodes.Node("studio")
+		if want := "The connection was lost before the computer answered."; !ok || n.Phase != NodeFailed || n.Error != want {
+			t.Fatalf("the computer is %s and says %q, want %q", n.Phase, n.Error, want)
+		}
+	})
 }
