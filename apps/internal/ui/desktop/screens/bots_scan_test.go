@@ -100,3 +100,36 @@ func TestFeishuByQRCode(t *testing.T) {
 		t.Errorf("asked = %+v", asked)
 	}
 }
+
+// The button is far down the page. The code and what to do with it come into sight by themselves.
+func TestTheScannedCodeIsInSight(t *testing.T) {
+	r, _ := startBotPages(t)
+	r.Resize(1100, 620)
+	r.Host.Always(protocol.MsgBotAppScanStartReq, protocol.BotConnectorScanStartResponse{ID: "scan", URL: "https://open.example.com/page/launcher?user_code=ABCD", ExpiresIn: 600})
+	scanned := make(chan struct{})
+	t.Cleanup(func() { close(scanned) })
+	r.Host.Answer(protocol.MsgBotAppScanFinishReq, func(json.RawMessage) (any, string) {
+		<-scanned
+		return nil, "the test is over"
+	})
+	r.Post(func() {
+		info := r.State.ServerInfo.GetUntracked()
+		info.Features.ChatBots, info.Features.ChatApps = true, true
+		r.State.ServerInfo.Set(info)
+		r.State.Bots.SelectBot("luna")
+		r.State.Bots.ActiveTab.Set(state.BotTabAccess)
+	})
+	r.WaitFor("id:bot-connector-kind", 5*time.Second)
+	r.ScrollIntoView("id:bot-connector-kind")
+	r.Press("id:bot-connector-kind")
+	r.Press("role:option >> text:Feishu")
+	r.Press("id:bot-scan-btn")
+	r.WaitFor("id:bot-scan-code", 5*time.Second)
+	r.Settle()
+	r.Screenshot("bots/scan-code-in-sight")
+	for _, id := range []string{"id:bot-scan-code", "id:bot-scan-cancel"} {
+		if at := r.Find(id).WindowFrame(); at.Origin.Y < 0 || at.Origin.Y+at.Size.Height > 620 {
+			t.Errorf("%s is out of sight at %+v", id, at)
+		}
+	}
+}
