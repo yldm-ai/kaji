@@ -29,6 +29,7 @@ func TestNodePhase(t *testing.T) {
 		{"gone while it updates", nodeFacts{updating: true}, nodeReading{}, false, NodeUpdating, ""},
 		{"update failed", nodeFacts{reachable: true, updateFailed: true, updateError: "no space"}, ok, true, NodeFailed, "no space"},
 		{"answers with an error", nodeFacts{reachable: true}, nodeReading{err: "refused"}, true, NodeFailed, "refused"},
+		{"stopped answering", nodeFacts{reachable: true}, nodeReading{err: "no answer", silent: true}, true, NodeChecking, "no answer"},
 		{"link is tried again", nodeFacts{connecting: true, linkTrouble: "no answer"}, nodeReading{}, false, NodeChecking, "no answer"},
 		{"link does not come back", nodeFacts{linkTrouble: "no answer"}, nodeReading{}, false, NodeOffline, "no answer"},
 		{"link is back", nodeFacts{reachable: true, linkTrouble: "no answer"}, ok, true, NodeActive, ""},
@@ -231,7 +232,7 @@ func TestNodesRefreshDoesNotFailLinkedOrRegainingHostsWithoutClient(t *testing.T
 }
 
 // The page of a computer says why it does not answer as every other message does, and not in the words of the request.
-func TestAComputerSaysInPlainWordsWhyItFailed(t *testing.T) {
+func TestAComputerSaysInPlainWordsWhyItDoesNotAnswer(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	var s *AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
@@ -250,7 +251,7 @@ func TestAComputerSaysInPlainWordsWhyItFailed(t *testing.T) {
 	}
 	s.Scope.Untrack(func() {
 		n, ok := s.Nodes.Node("studio")
-		if want := "The connection was lost before the computer answered."; !ok || n.Phase != NodeFailed || n.Error != want {
+		if want := "The connection was lost before the computer answered."; !ok || n.Phase != NodeChecking || !n.Online || n.Error != want {
 			t.Fatalf("the computer is %s and says %q, want %q", n.Phase, n.Error, want)
 		}
 	})

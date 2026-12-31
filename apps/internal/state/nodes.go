@@ -21,7 +21,7 @@ import (
 type NodePhase string
 
 const (
-	// NodeChecking is a daemon that has not answered yet since the app began to ask.
+	// NodeChecking is a daemon that has not answered yet since the app began to ask, or that stopped to answer while its connection still stands.
 	NodeChecking NodePhase = "checking"
 	NodeActive   NodePhase = "active"
 	// NodeDraining holds new work to settle before a restart.
@@ -65,7 +65,7 @@ type Node struct {
 	Versions *protocol.DaemonVersions
 	// CanManage is whether the app may replace the daemon.
 	CanManage bool
-	// Error says why the phase is NodeFailed, or why a linked daemon could not be reached so far, "" when the app does not know.
+	// Error says why the phase is NodeFailed, or why a daemon did not answer or could not be reached so far, "" when the app does not know.
 	Error string
 }
 
@@ -79,6 +79,8 @@ type nodeReading struct {
 	// failures counts the requests in a row without an answer; err is set once they are nodeFailures.
 	failures int
 	err      string
+	// silent says that err is that no answer came, and not one the daemon gave.
+	silent bool
 }
 
 // NodeHistory is how many readings the charts keep, about a minute's worth.
@@ -92,7 +94,7 @@ func (r nodeReading) follow(prev nodeReading) nodeReading {
 	if r.err != "" {
 		prev.failures++
 		if prev.failures >= nodeFailures {
-			prev.err = r.err
+			prev.err, prev.silent = r.err, r.silent
 		}
 		return prev
 	}
@@ -161,6 +163,9 @@ func nodePhase(f nodeFacts, r nodeReading, answered bool) (NodePhase, string) {
 		return NodeChecking, f.linkTrouble
 	case !f.reachable:
 		return NodeOffline, f.linkTrouble
+	case r.err != "" && r.silent:
+		// It counts as online until its connection is lost, so it is asked again and has not failed.
+		return NodeChecking, r.err
 	case r.err != "":
 		return NodeFailed, r.err
 	case r.status != nil && r.status.Draining:
@@ -230,7 +235,7 @@ func (n *NodesState) entries() (out []Node, own Node) {
 	if unsaved := s.unsavedHosts(); len(unsaved) > 0 {
 		hosts = append(slices.Clone(hosts), unsaved...)
 	}
-	hubs := s.fleetHosts()
+	hubs, carrying := s.fleetHosts(), s.carrying()
 	out = make([]Node, 0, len(hosts)+len(hubs))
 	var seen map[string]bool
 	if len(hubs) > 0 {
@@ -320,6 +325,8 @@ func (n *NodesState) entries() (out []Node, own Node) {
 			// A link that just dropped has regainGrace to come back, as a session of the app's own has.
 			rh, ok := remote[h.ID]
 			f.reachable = ok && rh.Hub && rh.Status != RemoteOffline
+			// Nobody opens a link known from before while the computer that has it is away.
+			f.connecting = f.connecting && !(carrying && (conn == "error" || conn == "disconnected"))
 		}
 		name := nodeDisplayName(HostEntry{ID: h.ID, Name: h.Name, URL: h.URL}, active, "", locales.HostUnnamed(s.Scope))
 		add(Node{ID: h.ID, Name: name, ServerID: h.ServerID, Hub: true, Through: h.through, URL: h.URL, Version: h.Version}, f)
@@ -562,7 +569,7 @@ func (n *NodesState) read(id string, call nodeCall) {
 	}
 	n.app.Scope.Post(func() {
 		delete(n.inFlight, id)
-		r.err = n.app.UserError(failed)
+		r.err, r.silent = n.app.UserError(failed), failed != nil && n.app.noAnswerText(failed.Error()) != ""
 		next := maps.Clone(n.readings.GetUntracked())
 		next[id] = r.follow(next[id])
 		n.readings.Set(next)

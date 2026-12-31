@@ -38,6 +38,18 @@ type copiedList struct {
 	Projects   []protocol.Project         `json:"projects,omitempty"`
 	Workspaces []protocol.Workspace       `json:"workspaces,omitempty"`
 	Sessions   []protocol.SessionSnapshot `json:"sessions,omitempty"`
+	// Linked are the computers that this one is linked to and that the app reaches only through it.
+	Linked []copiedLinked `json:"linked,omitempty"`
+}
+
+// copiedLinked is the list of a computer that the app reaches only through another one, in whose file it is and with which it is deleted. ID is the one that computer has for it.
+type copiedLinked struct {
+	ID         string                     `json:"id"`
+	Name       string                     `json:"name"`
+	ServerID   string                     `json:"serverId"`
+	At         time.Time                  `json:"at"`
+	Workspaces []protocol.Workspace       `json:"workspaces,omitempty"`
+	Sessions   []protocol.SessionSnapshot `json:"sessions,omitempty"`
 }
 
 // copiedChat is the file with the last messages of one conversation.
@@ -79,6 +91,10 @@ type PhoneCopyState struct {
 	// The rest up to mu is the UI goroutine's. landed are the computers that sent their lists since the app started, and saved what was written of their conversations.
 	landed map[string]bool
 	saved  map[string]chatMark
+	// parted are the computers whose last lists were written after their connection dropped. Nothing new comes of them until they are back.
+	parted map[string]bool
+	// links are the kept lists of the computers that each computer is linked to, for the writes before it has said which ones those are.
+	links map[string][]copiedLinked
 	// due says that a write is planned.
 	due bool
 
@@ -101,6 +117,8 @@ func newPhoneCopyState(cx *core.Scope, s *AppState, dir string) *PhoneCopyState 
 		chats:  core.NewSignalFunc(cx, map[string]shownChat(nil), nil),
 		landed: map[string]bool{},
 		saved:  map[string]chatMark{},
+		parted: map[string]bool{},
+		links:  map[string][]copiedLinked{},
 		epochs: map[string]int{},
 	}
 	k.on = core.NewPersisted(cx, "kaji.keepConversations", true, core.PersistOptions{})
@@ -132,12 +150,14 @@ func (k *PhoneCopyState) SetOn(on bool) error {
 	}
 	err := k.wipe(k.app.Hosts.GetUntracked())
 	clear(k.saved)
+	clear(k.links)
 	for host := range k.lists.GetUntracked() {
 		k.unshow(host)
 	}
 	for _, c := range k.chats.GetUntracked() {
 		k.unshow(c.host)
 	}
+	k.unshowLinked()
 	return err
 }
 
@@ -173,6 +193,7 @@ func (k *PhoneCopyState) start(cx *core.Scope) {
 	} else {
 		active := k.app.ActiveHostID.GetUntracked()
 		if l, ok := k.readList(active); ok {
+			k.links[active] = l.Linked
 			k.showList(l)
 		}
 		go func() {
@@ -185,6 +206,7 @@ func (k *PhoneCopyState) start(cx *core.Scope) {
 				if l, ok := k.readList(h.ID); ok {
 					k.app.Scope.Post(func() {
 						if k.epoch(h.ID) == epoch {
+							k.links[h.ID] = l.Linked
 							k.showList(l)
 						}
 					})
@@ -210,14 +232,14 @@ func (k *PhoneCopyState) start(cx *core.Scope) {
 func (k *PhoneCopyState) showList(l copiedList) {
 	s := k.app
 	saved, ok := s.savedHost(l.Host)
-	if !ok || !k.enabled() || k.landed[l.Host] || len(l.Workspaces) == 0 {
+	if !ok || !k.enabled() || k.landed[l.Host] || len(l.Workspaces) == 0 && len(l.Linked) == 0 {
 		return
 	}
 	// In one step, so that nothing takes the copy for a list its computer sent.
 	s.Scope.Batch(func() {
 		switch {
 		case l.Host != s.ActiveHostID.GetUntracked():
-			if _, known := s.RemoteSessions.GetUntracked()[l.Host]; known || !saved.listedInBackground() {
+			if _, known := s.RemoteSessions.GetUntracked()[l.Host]; known || !saved.listedInBackground() || len(l.Workspaces) == 0 {
 				return
 			}
 			s.setHostWorkspaces(l.Host, saved, l.Workspaces)
@@ -233,6 +255,7 @@ func (k *PhoneCopyState) showList(l copiedList) {
 			s.Projects.Set(l.Projects)
 			s.Workspaces.Set(l.Workspaces)
 			s.Sessions.Set(l.Sessions)
+			k.showLinked(l.Linked)
 		}
 		lists := maps.Clone(k.lists.GetUntracked())
 		if lists == nil {
@@ -241,6 +264,55 @@ func (k *PhoneCopyState) showList(l copiedList) {
 		lists[l.Host] = l.At
 		k.lists.Set(lists)
 	})
+}
+
+// showLinked puts the kept lists of the computers that the active one is linked to on screen, until it lists its links itself (fleetHosts). They count as offline until then, as nothing was heard of them.
+func (k *PhoneCopyState) showLinked(list []copiedLinked) {
+	s := k.app
+	if len(list) == 0 || s.HubHosts.GetUntracked() != nil {
+		return
+	}
+	hosts, links := cloneRemoteHosts(s.RemoteSessions.GetUntracked()), make([]linkedHost, 0, len(list))
+	for _, l := range list {
+		hosts[l.ID] = RemoteHost{ID: l.ID, Name: l.Name, ServerID: l.ServerID, Hub: true, Status: RemoteOffline, Workspaces: l.Workspaces, Sessions: l.Sessions, Lost: l.At}
+		links = append(links, linkedHost{ConnectedHost: protocol.ConnectedHost{ID: l.ID, Name: l.Name, ServerID: l.ServerID, Status: "connecting"}})
+	}
+	s.RemoteSessions.Set(hosts)
+	s.carried.Set(links)
+}
+
+// unshowLinked takes the copies of showLinked from the screen. A computer that sent its own lists since has a time when that was.
+func (k *PhoneCopyState) unshowLinked() {
+	s := k.app
+	hosts := cloneRemoteHosts(s.RemoteSessions.GetUntracked())
+	for id, h := range hosts {
+		if h.Hub && h.Fetched.IsZero() {
+			h.Workspaces, h.Sessions = nil, nil
+			hosts[id] = h
+		}
+	}
+	s.RemoteSessions.Set(hosts)
+}
+
+// keepLinked are the lists of the computers that the active one is linked to, also of those that are away.
+func (k *PhoneCopyState) keepLinked(now time.Time) (out []copiedLinked) {
+	for id, h := range k.app.RemoteSessions.GetUntracked() {
+		if !h.Hub || h.Through != "" || len(h.Workspaces) == 0 {
+			continue
+		}
+		at := now
+		if h.Status != RemoteOnline {
+			// Only what came from a copy has no time of its own list.
+			if at = h.Fetched; at.IsZero() {
+				at = h.Lost
+			}
+		}
+		l := copiedLinked{ID: id, Name: h.Name, ServerID: h.ServerID, At: at}
+		l.Workspaces, l.Sessions = keepLists(h.Workspaces, h.Sessions)
+		out = append(out, l)
+	}
+	slices.SortFunc(out, func(a, b copiedLinked) int { return strings.Compare(a.ID, b.ID) })
+	return out
 }
 
 // land records that the lists on screen of host are its own.
@@ -334,8 +406,12 @@ func (k *PhoneCopyState) forget(host string) {
 		k.app.NotifyError(err.Error())
 	}
 	delete(k.landed, host)
+	delete(k.links, host)
 	clear(k.saved)
 	k.unshow(host)
+	if host == k.app.ActiveHostID.GetUntracked() {
+		k.unshowLinked()
+	}
 }
 
 // unshow takes the copies of host from the screen. What the computer sent itself stays.
@@ -396,52 +472,58 @@ type copiedWrite struct {
 	epoch int
 }
 
-// write keeps what the computers that answer sent.
+// write keeps what the computers sent that answer, and once more what those sent last whose connection dropped since the last write.
 func (k *PhoneCopyState) write() {
 	if !k.enabled() {
 		return
 	}
 	s, now := k.app, k.app.Scope.WallTime()
 	var out []copiedWrite
-	add := func(host string, projects []protocol.Project, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, chats bool) {
+	// lost is when the connection to host dropped, zero while it is up.
+	add := func(host string, lost time.Time, projects []protocol.Project, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, active bool) {
 		if _, ok := s.savedHost(host); !ok || host == demohost.ID || !k.landed[host] {
 			return
 		}
-		w, listed := copiedWrite{list: copiedList{Version: copiedVersion, Host: host, At: now}}, make(map[string]bool, len(sessions))
+		at := now
+		if !lost.IsZero() {
+			if k.parted[host] || len(workspaces) == 0 && !active {
+				return
+			}
+			k.parted[host], at = true, lost
+		} else {
+			delete(k.parted, host)
+		}
+		w, listed := copiedWrite{list: copiedList{Version: copiedVersion, Host: host, At: at}}, make(map[string]bool, len(sessions))
 		for _, p := range projects {
 			w.list.Projects = append(w.list.Projects, keepProject(p))
 		}
-		for _, ws := range workspaces {
-			if !ws.Archived {
-				w.list.Workspaces = append(w.list.Workspaces, keepWorkspace(ws))
-			}
-		}
-		for i := range sessions {
-			if sessions[i].Archived {
+		w.list.Workspaces, w.list.Sessions = keepLists(workspaces, sessions)
+		for i := range w.list.Sessions {
+			id := w.list.Sessions[i].ID
+			listed[id] = true
+			if !active {
 				continue
 			}
-			w.list.Sessions = append(w.list.Sessions, keepSession(&sessions[i]))
-			listed[sessions[i].ID] = true
-			if !chats {
-				continue
-			}
-			if c, ok := k.changedChat(host, sessions[i].ID, now); ok {
+			if c, ok := k.changedChat(host, id, at); ok {
 				w.chats = append(w.chats, c)
 			}
 		}
-		if chats {
+		if active {
+			if s.HubHosts.GetUntracked() != nil {
+				k.links[host] = k.keepLinked(now)
+			}
 			// store deletes the messages of a conversation that is not listed, so they are written anew once it is listed again, as when its archive is undone.
 			maps.DeleteFunc(k.saved, func(id string, _ chatMark) bool { return !listed[id] })
 		}
-		w.epoch = k.epoch(host)
+		w.list.Linked, w.epoch = k.links[host], k.epoch(host)
 		out = append(out, w)
 	}
-	if s.ConnStatus.GetUntracked() == "connected" {
-		add(s.ActiveHostID.GetUntracked(), s.Projects.GetUntracked(), s.Workspaces.GetUntracked(), s.Sessions.GetUntracked(), true)
+	if lost := s.LostAt.GetUntracked(); s.ConnStatus.GetUntracked() == "connected" || !lost.IsZero() {
+		add(s.ActiveHostID.GetUntracked(), lost, s.Projects.GetUntracked(), s.Workspaces.GetUntracked(), s.Sessions.GetUntracked(), true)
 	}
 	for id, h := range s.RemoteSessions.GetUntracked() {
-		if !h.Hub && h.Status == RemoteOnline {
-			add(id, nil, h.Workspaces, h.Sessions, false)
+		if !h.Hub && (h.Status == RemoteOnline || !h.Lost.IsZero()) {
+			add(id, h.Lost, nil, h.Workspaces, h.Sessions, false)
 		}
 	}
 	if len(out) == 0 {
@@ -672,6 +754,21 @@ func (k *PhoneCopyState) read(path string, v any) bool {
 	return err == nil && unmarshalJSON(data, v) == nil
 }
 
+// keepLists are the workspaces and sessions of one computer as a copy holds them, without the archived ones.
+func keepLists(workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot) (ws []protocol.Workspace, as []protocol.SessionSnapshot) {
+	for _, w := range workspaces {
+		if !w.Archived {
+			ws = append(ws, keepWorkspace(w))
+		}
+	}
+	for i := range sessions {
+		if !sessions[i].Archived {
+			as = append(as, keepSession(&sessions[i]))
+		}
+	}
+	return ws, as
+}
+
 func keepProject(p protocol.Project) protocol.Project {
 	return protocol.Project{ID: p.ID, Name: p.Name, Path: p.Path, IsGitRepo: p.IsGitRepo, IconColor: p.IconColor, Sequence: p.Sequence, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
 }
@@ -685,18 +782,25 @@ func keepWorkspace(w protocol.Workspace) protocol.Workspace {
 	}
 }
 
-// keepSession is a session as a copy shows it: it says that the session waited for the user, whose notification stays that way, but not for what, and never that it runs.
+// keepSession is a session as a copy shows it: it says that the session waited for the user, whose notification and place in the counts stay that way, and never that it runs. Of an open question or permission it does not say what it asks. What a session reported to need is a sentence like its last one, and is kept while the session waits for it.
 func keepSession(a *protocol.SessionSnapshot) protocol.SessionSnapshot {
 	status := a.Status
 	if status == protocol.SessionStatusRunning || status == protocol.SessionStatusInitializing {
 		status = protocol.SessionStatusIdle
+	}
+	var progress *protocol.SessionProgress
+	if !protocol.SessionNeedsInput(*a) && protocol.SessionHookState(*a) == protocol.HookStateNeedsInput {
+		progress = &protocol.SessionProgress{}
+		for _, n := range a.Progress.Needs {
+			progress.Needs = append(progress.Needs, protocol.SessionNeed{Kind: n.Kind, Text: n.Text, Since: n.Since})
+		}
 	}
 	return protocol.SessionSnapshot{
 		ID: a.ID, WorkspaceID: a.WorkspaceID, ProjectID: a.ProjectID, Cwd: a.Cwd, Title: a.Title, TitleSource: a.TitleSource,
 		Provider: a.Provider, Model: a.Model, Status: status, ParentSessionID: a.ParentSessionID, SideChatOf: a.SideChatOf, ReadOnly: a.ReadOnly,
 		AttentionRequired: a.AttentionRequired, AttentionReason: a.AttentionReason, AttentionTimestamp: a.AttentionTimestamp,
 		Epoch: a.Epoch, LastSequence: a.LastSequence, Sequence: a.Sequence, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
-		LastUserText: a.LastUserText, LastAssistantText: a.LastAssistantText, Muted: a.Muted, MutedUntil: a.MutedUntil,
+		LastUserText: a.LastUserText, LastAssistantText: a.LastAssistantText, Muted: a.Muted, MutedUntil: a.MutedUntil, Progress: progress,
 	}
 }
 
