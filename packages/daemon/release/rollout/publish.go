@@ -24,6 +24,8 @@ type Publication struct {
 	Canary *time.Time `json:"canary,omitempty"`
 	// Acceptance is how the canary did, as far as it was tried.
 	Acceptance *Acceptance `json:"acceptance,omitempty"`
+	// HostTries is how often no cloud host came up for the canary.
+	HostTries int `json:"hostTries,omitempty"`
 	// Released is when the build became an official release.
 	Released *time.Time `json:"released,omitempty"`
 	// Since is the commit that was released before.
@@ -64,7 +66,7 @@ func LoadPublication(dir string) (*Publication, error) {
 	return &p, nil
 }
 
-// release brings b through the canary channel into the release channel and reports whether the nodes may get it. A canary that is not accepted ends the rollout. An upload that fails says nothing about the build and is an error, after which it is tried again.
+// release brings b through the canary channel into the release channel and reports whether the nodes may get it. A canary that is not accepted ends the rollout. An upload that fails, or a cloud host that does not come up, says nothing about the build and is an error, after which it is tried again.
 //
 // Nothing passes a Promoter by: also a rollout that goes on after a restart gets here before its nodes do.
 func (r *Runner) release(ctx context.Context, b Build) (bool, error) {
@@ -90,12 +92,12 @@ func (r *Runner) release(ctx context.Context, b Build) (bool, error) {
 		pub = next
 	}
 	save := func() error { return devrelease.WriteJSON(publicationPath(r.Dir), pub) }
-	// again keeps the build for another try.
-	again := func(what string, err error) error {
+	// again keeps the build for another try after wait.
+	again := func(what string, err error, wait time.Duration) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		r.uploadAt = time.Now().Add(r.Retry)
+		r.uploadAt = time.Now().Add(wait)
 		r.next = r.uploadAt
 		pub.Error = err.Error()
 		ro.Error = fmt.Sprintf("%s: %v", what, err)
@@ -117,7 +119,7 @@ func (r *Runner) release(ctx context.Context, b Build) (bool, error) {
 			err = r.Target.Upload(uctx, full)
 		}
 		if err != nil {
-			return false, again("the publication of the canary", err)
+			return false, again("the publication of the canary", err, r.Retry)
 		}
 		now := time.Now()
 		pub.Canary, pub.Error, ro.Error = &now, "", ""
@@ -156,6 +158,11 @@ func (r *Runner) release(ctx context.Context, b Build) (bool, error) {
 			return false, ctx.Err()
 		}
 		pub.Acceptance = &a
+		if a.hostMissing() {
+			if pub.HostTries++; pub.HostTries < hostTries {
+				return false, again("the cloud host for the canary", errors.New(a.Checks[0].Detail), hostRetry)
+			}
+		}
 		if err := save(); err != nil {
 			return false, err
 		}
@@ -167,7 +174,7 @@ func (r *Runner) release(ctx context.Context, b Build) (bool, error) {
 	uctx, cancel := context.WithTimeout(ctx, uploadTimeout)
 	defer cancel()
 	if err := promoter.Promote(uctx, pub.Build); err != nil {
-		return false, again("the promotion of the canary to a release", err)
+		return false, again("the promotion of the canary to a release", err, r.Retry)
 	}
 	now := time.Now()
 	pub.Released, pub.Error, ro.Error = &now, "", ""

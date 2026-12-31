@@ -391,6 +391,8 @@ func (r *Runner) observe(head string) error {
 		}
 	}
 	r.state.Head = head
+	// What failed for the last commit does not hold up the next one.
+	r.uploadAt = time.Time{}
 	return r.save()
 }
 

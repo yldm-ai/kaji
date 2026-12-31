@@ -61,6 +61,11 @@ func (a *Acceptance) Accepts(version string) bool {
 	})
 }
 
+// hostMissing reports whether there was no cloud host to try the canary on, which says nothing about the canary: the host did not get it yet.
+func (a *Acceptance) hostMissing() bool {
+	return a != nil && len(a.Checks) == 1 && a.Checks[0].Name == CheckHost && !a.Checks[0].Passed
+}
+
 // Failure names the check that failed and why.
 func (a *Acceptance) Failure() string {
 	if a != nil {
@@ -97,6 +102,9 @@ const (
 	settleTimeout  = 5 * time.Minute
 	askTimeout     = 10 * time.Minute
 	hookTimeout    = 2 * time.Minute
+	// A canary whose cloud host did not come up gets another one after hostRetry, hostTries times in all, which outlasts most outages of a provider or gateway. Each host costs money while it starts.
+	hostRetry      = 20 * time.Minute
+	hostTries      = 18
 	destroyTimeout = 2 * time.Minute
 )
 
@@ -204,7 +212,10 @@ func (t *trialRun) create(ctx context.Context) (string, error) {
 		switch n.Phase {
 		case protocol.CloudNodeReady:
 			return true, "", nil
-		case protocol.CloudNodeFailed, protocol.CloudNodeDestroying, protocol.CloudNodePaused:
+		case protocol.CloudNodeDestroying:
+			// Its error can be that something of it could not be removed.
+			return false, "", fmt.Errorf("the node is %s: %s", n.Phase, cmp.Or(n.Detail, n.Error, "no reason given"))
+		case protocol.CloudNodeFailed, protocol.CloudNodePaused:
 			return false, "", fmt.Errorf("the node is %s: %s", n.Phase, cmp.Or(n.Error, n.Detail, "no reason given"))
 		}
 		return false, string(n.Phase) + ": " + n.Detail, nil

@@ -898,6 +898,18 @@ func TestFailedNodeCostsNothing(t *testing.T) {
 	}
 }
 
+// Whoever waits for a node, such as the acceptance of a canary, sees it only for the moment before its machine is gone.
+func TestAFailedNodeSaysWhyWhileItIsDestroyed(t *testing.T) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		w.set(func() { w.runErr, w.destroyErr = errors.New("connection refused"), errors.New("denied") })
+		order(t, m, protocol.CloudNodeSpec{}, "")
+		pass(time.Hour)
+		if n := onlyNode(t, m, protocol.CloudNodeDestroying); !strings.Contains(n.Detail, "connection refused") || n.Error != "denied" {
+			t.Fatalf("detail = %q, error = %q", n.Detail, n.Error)
+		}
+	})
+}
+
 func TestDestroyAsksTheNodeFirst(t *testing.T) {
 	bubble(t, func(t *testing.T, w *world, m *Manager) {
 		order(t, m, protocol.CloudNodeSpec{Name: "builder"}, "")

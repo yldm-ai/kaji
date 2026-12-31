@@ -1669,6 +1669,10 @@ func (m *Manager) destroy(n *node) {
 			return
 		}
 		waiting := "Waiting for the provider to delete the machine"
+		if rec.Failure != "" {
+			// Error is for what keeps it from being destroyed.
+			waiting += ", because " + rec.Failure
+		}
 		if err == nil && gone {
 			waiting = "The machine is gone"
 			// Without a request there is no machine, so nothing is counted or looked for any more while the keys cannot be revoked.
