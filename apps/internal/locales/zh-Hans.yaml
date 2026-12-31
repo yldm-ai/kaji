@@ -6529,6 +6529,8 @@ usageLimitDetails:
   message: 详情
 usageLimitResumed:
   message: 用量已恢复，已自动继续
+usageLimitResumedByUser:
+  message: "用量受限后已继续"
 wentOn:
   message: 中断后已继续
 goalStatusActive:

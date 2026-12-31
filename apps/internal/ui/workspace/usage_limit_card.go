@@ -9,11 +9,20 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// usageLimitResumedRow is the activity row for a continuation the daemon sent once the usage limit reset; it is an automatic action, not a user message.
-func usageLimitResumedRow(cx *core.Scope) core.Node {
-	return goOnRow(cx, "usage-limit-resumed-row", lucide.TimerReset, func() string { return locales.UsageLimitResumed(cx) })
+// usageLimitResumedRow is the activity row for the continuation of a turn that a usage limit stopped; its prompt is the daemon's, not a user message.
+func usageLimitResumedRow(cx *core.Scope, item func() protocol.TimelineItem) core.Node {
+	return goOnRow(cx, "usage-limit-resumed-row", lucide.TimerReset, func() string { return UsageLimitResumedText(cx, item()) })
+}
+
+// UsageLimitResumedText says who continued the turn of item, a TimelineUsageResumed row: Kaji once the limit was reset, or the user. Phones say the same.
+func UsageLimitResumedText(cx *core.Scope, item protocol.TimelineItem) string {
+	if item.ByUser {
+		return locales.UsageLimitResumedByUser(cx)
+	}
+	return locales.UsageLimitResumed(cx)
 }
 
 // wentOnRow stands for a prompt with which the daemon told the session to go on with work that was cut short (TimelineItem.GoOn).

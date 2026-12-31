@@ -67,6 +67,7 @@ func TestPass17TimelineDigestCoversAllFields(t *testing.T) {
 		"VisualHeight":      true,
 		"Interrupted":       true,
 		"SentFor":           true,
+		"ByUser":            true,
 	}
 	rt := reflect.TypeFor[protocol.TimelineItem]()
 	for i := 0; i < rt.NumField(); i++ {

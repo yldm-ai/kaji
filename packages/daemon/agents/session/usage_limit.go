@@ -354,7 +354,11 @@ func (m *Manager) resumeAfterUsageLimit(sessionID, runID string, now bool) error
 	la.usage.waiters = nil
 	la.mu.Unlock()
 
-	_, err := m.sendMessage(req, &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindUsageResume, SessionID: sessionID})
+	src := &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindUsageResume, SessionID: sessionID}
+	if now {
+		src.Event = protocol.SessionNotificationResumeNow
+	}
+	_, err := m.sendMessage(req, src)
 	if err != nil && m.keepUsageResume(la, *lim, waiters) {
 		return err
 	}
@@ -400,9 +404,10 @@ func (m *Manager) turnPrompt(sessionID, turnID string) (string, []protocol.Sessi
 	return "", nil, false
 }
 
-// usageResumedItem is the activity row recorded for a continuation the daemon sent after a usage limit reset.
-func usageResumedItem(item protocol.TimelineItem) protocol.TimelineItem {
+// usageResumedItem is the activity row recorded for the continuation src of a turn that a usage limit stopped.
+func usageResumedItem(item protocol.TimelineItem, src *protocol.SessionMessageSource) protocol.TimelineItem {
 	item.Type = protocol.TimelineUsageResumed
+	item.ByUser = src.Event == protocol.SessionNotificationResumeNow
 	return item
 }
 

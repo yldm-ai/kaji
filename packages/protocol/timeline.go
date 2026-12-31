@@ -16,7 +16,7 @@ const (
 	TimelineCompaction       TimelineItemType = "compaction"
 	TimelinePlugin           TimelineItemType = "plugin"
 	TimelineProviderSwitch   TimelineItemType = "provider_switch"
-	// TimelineUsageResumed records the prompt the daemon sent to continue a turn after its account usage limit reset.
+	// TimelineUsageResumed records the prompt the daemon sent to continue a turn that its account usage limit stopped, at the reset or when the user said so (TimelineItem.ByUser).
 	TimelineUsageResumed TimelineItemType = "usage_resumed"
 	// TimelineModelBackup opens the turn a backup model runs in place of the model that failed (Handover).
 	TimelineModelBackup TimelineItemType = "model_backup"
@@ -167,6 +167,8 @@ type TimelineItem struct {
 	Streaming bool `json:"streaming,omitempty"`
 	// GoOn marks a TimelineUserMessage row whose text is the daemon's: it told the session to go on with work that was cut short. Clients say so in place of the text.
 	GoOn bool `json:"goOn,omitempty"`
+	// ByUser marks a TimelineUsageResumed row of a turn that somebody continued with "Resume now". Without it Kaji continued the turn at the reset, or the daemon is an older one.
+	ByUser bool `json:"byUser,omitempty"`
 	// SentFor is SendSessionMessageRequest.SentFor of a TimelineUserMessage row, empty when the user wrote it.
 	SentFor string `json:"sentFor,omitempty"`
 	// Plugin card fields (Type == TimelinePlugin)

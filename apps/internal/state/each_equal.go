@@ -1153,6 +1153,7 @@ func EqualTimelineItem(a, b protocol.TimelineItem) bool {
 		EqualPtr(a.TurnUsage, b.TurnUsage) &&
 		a.Streaming == b.Streaming &&
 		a.GoOn == b.GoOn &&
+		a.ByUser == b.ByUser &&
 		a.SentFor == b.SentFor &&
 		a.PluginID == b.PluginID &&
 		a.Title == b.Title &&

@@ -62,6 +62,8 @@ const (
 	// SessionNotificationChecksFailed and SessionNotificationChecksGivenUp are the events of a checks source. The second starts no turn: it notes that Kaji stopped sending the failures.
 	SessionNotificationChecksFailed  = "checks-failed"
 	SessionNotificationChecksGivenUp = "checks-given-up"
+	// SessionNotificationResumeNow is the event of a usage-resume source when the user continued the turn and not the daemon at the reset.
+	SessionNotificationResumeNow = "resume-now"
 )
 
 // SessionMessageSource marks a prompt that was sent by another session or by the daemon on a session's behalf (for example a child session's finish notification).

@@ -1068,7 +1068,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	in := turnInput{text: req.Text, attachments: req.Attachments, source: source}
 	switch {
 	case src != nil && src.Kind == protocol.SessionMessageKindUsageResume:
-		item = usageResumedItem(item)
+		item = usageResumedItem(item, src)
 	case src != nil && src.Kind == protocol.SessionMessageKindGoal:
 		item = goalTurnItem(item, goalRow)
 		in = goalTurnInput(in, req.Text)

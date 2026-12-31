@@ -203,7 +203,11 @@ func appendTimelineText(dst []byte, item *protocol.TimelineItem) []byte {
 		dst = append(dst, "[Backup model] "...)
 		return append(dst, text...)
 	case protocol.TimelineUsageResumed:
-		dst = append(dst, "[Usage restored] "...)
+		if item.ByUser {
+			dst = append(dst, "[Resumed] "...)
+		} else {
+			dst = append(dst, "[Usage restored] "...)
+		}
 		return append(dst, text...)
 	case protocol.TimelineQuestion:
 		dst = append(dst, "[Question] "...)
@@ -431,6 +435,10 @@ func digestTimelineItemFastStream(item *protocol.TimelineItem) renderedDigest {
 	hashTaggedInt64(&h1, &h2, 27, int64(item.VisualHeight))
 	hashTaggedStr(&h1, &h2, 28, item.Interrupted)
 	hashTaggedStr(&h1, &h2, 30, item.SentFor)
+	if item.ByUser {
+		_ = h1.WriteByte(31)
+		_ = h2.WriteByte(31)
+	}
 	return renderedDigest{
 		h1: h1.Sum64(),
 		h2: h2.Sum64(),
@@ -504,6 +512,9 @@ func digestTimelineItemFast(item *protocol.TimelineItem) (renderedDigest, bool) 
 	buf = appendTaggedInt64(buf, 27, int64(item.VisualHeight))
 	buf = appendTaggedStr(buf, 28, item.Interrupted)
 	buf = appendTaggedStr(buf, 30, item.SentFor)
+	if item.ByUser {
+		buf = append(buf, 31)
+	}
 	// Use negative n (-1) so fast digests never collide with byte-length JSON digests (n >= 0).
 	return renderedDigest{
 		h1: maphash.Bytes(digestSeed1, buf),

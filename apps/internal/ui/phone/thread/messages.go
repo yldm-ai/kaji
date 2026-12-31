@@ -350,7 +350,7 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 	case protocol.TimelineError:
 		return t.failure(cx, row)
 	case protocol.TimelineUsageResumed:
-		return phoneNote(cx, lucide.TimerReset, colors.Faint, func() string { return locales.UsageLimitResumed(cx) })
+		return phoneNote(cx, lucide.TimerReset, colors.Faint, func() string { return workspace.UsageLimitResumedText(cx, item()) })
 	case protocol.TimelineCompaction:
 		return t.compaction(cx, row, func() string {
 			d := protocol.CompactionDetail{Trigger: protocol.CompactionManual}
