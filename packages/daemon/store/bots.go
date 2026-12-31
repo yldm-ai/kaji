@@ -3,6 +3,7 @@
 package store
 
 import (
+	"cmp"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -174,7 +175,9 @@ func (s *Store) getBot(db *sql.DB, idOrHandle string) (protocol.Bot, bool, error
 			return b, true, nil
 		}
 		if hasBot {
-			s.populateBotCounts(db, &b)
+			if err := s.populateBotCounts(db, &b); err != nil {
+				return protocol.Bot{}, false, err
+			}
 			s.cache.cacheBotCounts(cg, b.ID, botCounts{
 				needsYou:        b.NeedsYouCount,
 				openItems:       b.OpenItemsCount,
@@ -205,7 +208,9 @@ func (s *Store) getBot(db *sql.DB, idOrHandle string) (protocol.Bot, bool, error
 	if err := unmarshalStoreJSONString(raw, &b); err != nil {
 		return protocol.Bot{}, false, err
 	}
-	s.populateBotCounts(db, &b)
+	if err := s.populateBotCounts(db, &b); err != nil {
+		return protocol.Bot{}, false, err
+	}
 	if s.cache != nil {
 		s.cache.cacheBotRead(botGen, countGen, b, botCounts{
 			needsYou:        b.NeedsYouCount,
@@ -276,15 +281,20 @@ func (s *Store) ListBots() ([]protocol.Bot, error) {
 	} else {
 		itemRows, err = db.Query(`SELECT bot_id, SUM(CASE WHEN status = 'needs_you' THEN 1 ELSE 0 END), COUNT(*) FROM bot_items WHERE status != 'closed' GROUP BY bot_id`)
 	}
-	if err == nil {
-		for itemRows.Next() {
-			var botID string
-			var c itemCounts
-			if itemRows.Scan(&botID, &c.needs, &c.open) == nil {
-				itemsByBot[botID] = c
-			}
+	if err != nil {
+		return nil, err
+	}
+	defer itemRows.Close()
+	for itemRows.Next() {
+		var botID string
+		var c itemCounts
+		if err := itemRows.Scan(&botID, &c.needs, &c.open); err != nil {
+			return nil, err
 		}
-		itemRows.Close()
+		itemsByBot[botID] = c
+	}
+	if err := itemRows.Err(); err != nil {
+		return nil, err
 	}
 	sugByBot := make(map[string]int, len(out))
 	var sugRows *sql.Rows
@@ -293,15 +303,20 @@ func (s *Store) ListBots() ([]protocol.Bot, error) {
 	} else {
 		sugRows, err = db.Query(`SELECT bot_id, COUNT(*) FROM bot_suggestions WHERE status = 'open' GROUP BY bot_id`)
 	}
-	if err == nil {
-		for sugRows.Next() {
-			var botID string
-			var cnt int
-			if sugRows.Scan(&botID, &cnt) == nil {
-				sugByBot[botID] = cnt
-			}
+	if err != nil {
+		return nil, err
+	}
+	defer sugRows.Close()
+	for sugRows.Next() {
+		var botID string
+		var cnt int
+		if err := sugRows.Scan(&botID, &cnt); err != nil {
+			return nil, err
 		}
-		sugRows.Close()
+		sugByBot[botID] = cnt
+	}
+	if err := sugRows.Err(); err != nil {
+		return nil, err
 	}
 	for i := range out {
 		c := itemsByBot[out[i].ID]
@@ -315,21 +330,23 @@ func (s *Store) ListBots() ([]protocol.Bot, error) {
 	return out, nil
 }
 
-func (s *Store) populateBotCounts(db *sql.DB, b *protocol.Bot) {
+func (s *Store) populateBotCounts(db *sql.DB, b *protocol.Bot) error {
 	var needs, openItems, openSug int
+	var itemErr, sugErr error
 	if db == s.roDB() && s.stmts != nil && s.stmts.botItemCountsByBot != nil && s.stmts.botSugCountByBot != nil {
-		_ = s.stmts.botItemCountsByBot.QueryRow(b.ID).Scan(&needs, &openItems)
-		_ = s.stmts.botSugCountByBot.QueryRow(b.ID).Scan(&openSug)
+		itemErr = s.stmts.botItemCountsByBot.QueryRow(b.ID).Scan(&needs, &openItems)
+		sugErr = s.stmts.botSugCountByBot.QueryRow(b.ID).Scan(&openSug)
 	} else {
-		_ = db.QueryRow(
+		itemErr = db.QueryRow(
 			`SELECT COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0), COUNT(*) FROM bot_items WHERE bot_id = ? AND status != ?`,
 			string(protocol.BotItemNeedsYou), b.ID, string(protocol.BotItemClosed),
 		).Scan(&needs, &openItems)
-		_ = db.QueryRow(`SELECT COUNT(*) FROM bot_suggestions WHERE bot_id = ? AND status = ?`, b.ID, string(protocol.BotSuggestionOpen)).Scan(&openSug)
+		sugErr = db.QueryRow(`SELECT COUNT(*) FROM bot_suggestions WHERE bot_id = ? AND status = ?`, b.ID, string(protocol.BotSuggestionOpen)).Scan(&openSug)
 	}
 	b.NeedsYouCount = needs
 	b.OpenItemsCount = openItems
 	b.OpenSuggestions = openSug
+	return cmp.Or(itemErr, sugErr)
 }
 
 func (s *Store) DeleteBot(id string) error {

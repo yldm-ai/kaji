@@ -285,6 +285,33 @@ func TestASharedPageIsChangedAndStopped(t *testing.T) {
 	}
 }
 
+// TestAPageThatIsNotKeptIsNotShared loses the database while the server makes a page public. The person hears of an error, so the page must not stay public.
+func TestAPageThatIsNotKeptIsNotShared(t *testing.T) {
+	srv := newFakeServer(t)
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := sharedpages.New(st, secrets.NewService(st, ""))
+	closing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			_ = st.Close()
+		}
+		srv.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer closing.Close()
+	if err := s.SetServer(t.Context(), protocol.SharedPageServerRequest{Address: closing.URL, Key: key}); err != nil {
+		t.Fatal(err)
+	}
+	v := visual("<p>first</p>")
+	if p, err := s.Share(t.Context(), v, share(v)); err == nil || strings.Contains(err.Error(), "public") {
+		t.Fatalf("shared without a record: %+v, %v", p, err)
+	}
+	if len(srv.pages) != 0 {
+		t.Errorf("still public: %+v", srv.pages)
+	}
+}
+
 func TestTheListShowsWhatAnotherComputerShared(t *testing.T) {
 	s, srv := connected(t)
 	srv.pages = append(srv.pages, map[string]any{"id": "other", "address": srv.URL + "/p/other", "views": 1, "expiresAt": time.Now().Add(time.Hour)})
