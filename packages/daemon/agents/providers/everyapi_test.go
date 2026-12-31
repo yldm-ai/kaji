@@ -220,6 +220,7 @@ func TestEveryAPICommandPrecedence(t *testing.T) {
 func TestEveryAPIClaudeTurn(t *testing.T) {
 	dir := useEveryAPI(t, true)
 	argsFile := fakeTool(t, dir, "claude", "claude")
+	t.Setenv("IS_SANDBOX", "1") // The tests may run as root, see TestFullAccessAsRootDoesNotAsk.
 	p, _ := everyAPIRegistry(t, nil).Get(protocol.EveryAPIClaudeProviderID)
 	for mode, want := range map[string]string{"": "default", "default": "default", autoMode.ID: "default", "plan": "plan", "full-access": "bypassPermissions"} {
 		sink := newRecordingSink()
@@ -581,8 +582,12 @@ func TestEveryAPISessionsDoNotAskByDefault(t *testing.T) {
 			}
 		}
 	}
-	t.Setenv("IS_SANDBOX", "1") // Claude Code refuses full access to root otherwise.
 	check("no choice made", nil, "full-access", ids...)
+	old := claudeEUID
+	claudeEUID = func() int { return 0 }
+	t.Cleanup(func() { claudeEUID = old })
+	t.Setenv("IS_SANDBOX", "")
+	check("as root", nil, "full-access", ids...)
 	check("command written by hand", map[string]protocol.ProviderUserConf{"claude": {Command: []string{"everyapi", "use", "claude", "--"}}}, "full-access", "claude")
 	check("without EveryAPI", nil, "default", "claude", "codex")
 	check("mode of the user's own", map[string]protocol.ProviderUserConf{ids[0]: {DefaultModeID: "default"}}, "default", ids[0])
