@@ -86,7 +86,7 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	})
 
-	// selection is the chosen files: every change when none is left out, else the chosen paths, unstaging the staged ones left out.
+	// selection is the chosen files: every change when none is left out, else the chosen paths, with the ones left out unstaged.
 	selection := func() state.CommitSelection {
 		out := excluded.GetUntracked()
 		var sel state.CommitSelection
@@ -95,11 +95,11 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 			if f.OldPath != "" && f.OldPath != f.Path {
 				paths = append(paths, app.CheckoutPath(f.OldPath))
 			}
-			switch {
-			case !out[f.Path]:
-				sel.Paths = append(sel.Paths, paths...)
-			case f.Staged:
+			if out[f.Path] {
+				// Also when the diff the dialog opened with had it unstaged: writing a message stages what was chosen then, and an agent may stage files at any time.
 				sel.Exclude = append(sel.Exclude, paths...)
+			} else {
+				sel.Paths = append(sel.Paths, paths...)
 			}
 		}
 		if !anyExcluded(out) {
