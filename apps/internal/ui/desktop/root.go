@@ -72,34 +72,11 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	motion.Flat.Provide(cx, func() bool { return !r.Client.World })
 	motion.Typed.Provide(cx, app.AppUpdate.Typed)
 
-	// Update desktop window title to reflect active workspace.
-	cx.Effect(func() {
-		nav := app.ActiveNav.Get()
-		var prefix string
-		switch nav {
-		case state.NavWorkspace:
-			if ws := app.SelectedWorkspace(); ws != nil {
-				prefix = ws.Title
-			}
-		case state.NavBotHub:
-			if bot := app.Bots.SelectedBot(); bot != nil {
-				prefix = bot.Name
-			} else if grp := app.Bots.SelectedGroup(); grp != nil {
-				prefix = grp.Name
-			} else {
-				prefix = locales.BotsSectionTitle(cx)
-			}
-		}
-		cx.Untrack(func() {
-			title := r.Client.Title
-			if prefix != "" {
-				title = prefix + " — " + title
-			}
-			desktop.SetTitle(cx, title)
-		})
-	})
-
 	surface := r.Client.Layout(cx, app)
+	cx.Effect(func() {
+		title := windowTitle(cx, app, r.Client.Title, surface.Visible)
+		cx.Untrack(func() { desktop.SetTitle(cx, title) })
+	})
 	reveal := func() { app.Cloudflare.Leave(surface.Reveal) }
 	app.Shell.RevealTool = func() {
 		app.ActiveNav.Set(state.NavWorkspace)
@@ -433,4 +410,28 @@ func (r Root) Render(cx *core.Scope) core.Node {
 // TrayIcon returns a clean SVG icon for the desktop menu bar / system tray.
 func TrayIcon() *core.SVG {
 	return theme.KajiMarkMonoSVG()
+}
+
+// windowTitle puts the name of the open workspace, bot or group before that of the client. A client that covers its console, as Kaji Studio does with the world, has only its own name then.
+func windowTitle(cx *core.Scope, app *state.AppState, client string, visible func() bool) string {
+	var name string
+	switch nav := app.ActiveNav.Get(); {
+	case visible != nil && !visible():
+	case nav == state.NavWorkspace:
+		if ws := app.SelectedWorkspace(); ws != nil {
+			name = ws.Title
+		}
+	case nav == state.NavBotHub:
+		if bot := app.Bots.SelectedBot(); bot != nil {
+			name = bot.Name
+		} else if grp := app.Bots.SelectedGroup(); grp != nil {
+			name = grp.Name
+		} else {
+			name = locales.BotsSectionTitle(cx)
+		}
+	}
+	if name == "" {
+		return client
+	}
+	return name + " — " + client
 }
