@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/tunnels"
@@ -37,6 +38,13 @@ func TestNoTunnelStaysForAScriptThatEnded(t *testing.T) {
 			if err := d.scripts.Stop(ws.ID, cwd, "web"); err != nil {
 				t.Error(err)
 			}
+			// Stop only asks the script to end. Until it has, a tunnel to it is allowed.
+			for deadline := time.Now().Add(5 * time.Second); len(d.scripts.Running()) != 0; time.Sleep(5 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Error("the script does not end")
+					break
+				}
+			}
 		}
 		return nil
 	}}); err != nil {
@@ -63,4 +71,8 @@ func TestNoTunnelStaysForAScriptThatEnded(t *testing.T) {
 	if e, err := cl.OpenScriptTunnel(t.Context(), req); err != nil || e.URL != "https://web.example.test" {
 		t.Errorf("the tunnel of a running script: %+v, %v", e, err)
 	}
+	if err := d.scripts.Stop(ws.ID, cwd, "web"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the tunnel closes with its script", func() bool { return len(d.tunnels.List()) == 0 })
 }
