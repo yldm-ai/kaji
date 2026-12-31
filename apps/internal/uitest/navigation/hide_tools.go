@@ -86,10 +86,8 @@ func hideTools(t *testing.T, studio bool) {
 		app.WaitFor("id:nav-fleet", 3*time.Second)
 		return
 	}
-	if app.Exists("id:tool-check-focus-mode") {
-		t.Error("Settings offers to hide a button that Kaji Desktop does not have")
-	}
-	// The panels of the title bar.
+	// The buttons of the title bar.
+	app.Press("id:tool-check-focus-mode")
 	app.Press("id:tool-check-terminal-dock")
 	app.Press("id:tool-check-pane.diff")
 	app.Key("escape")
@@ -97,8 +95,8 @@ func hideTools(t *testing.T, studio bool) {
 	app.WaitFor("id:nav-fleet", 3*time.Second)
 	app.Press("id:ws-row-" + ws.Workspace.ID)
 	app.WaitFor("id:workbench-files", 3*time.Second)
-	if app.Exists("id:workbench-terminal") || app.Exists("id:workbench-review") {
-		t.Error("the title bar shows a hidden panel")
+	if app.Exists("id:workbench-terminal") || app.Exists("id:workbench-review") || app.Exists("id:workbench-focus") {
+		t.Error("the title bar shows a hidden button")
 	}
 	fixture.ShowToolPane(app, "terminal")
 	app.WaitFor("id:workbench-terminal", 5*time.Second)
