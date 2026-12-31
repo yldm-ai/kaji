@@ -299,7 +299,7 @@ func (d *Daemon) reserve(ctx context.Context, req protocol.HostReserveRequest) (
 		if proj == nil {
 			return refuse(protocol.PlacementNoProject)
 		}
-		if req.ChangeRequest <= 0 && (req.BaseCommit == "" || d.git.WorktreeStartCommit(ctx, proj.Path, req.BaseBranch) != req.BaseCommit) {
+		if req.ChangeRequest <= 0 && !d.startsFrom(ctx, proj.Path, req.BaseBranch, req.BaseCommit) {
 			return refuse(protocol.PlacementOtherBase)
 		}
 		res.ProjectID = proj.ID
@@ -310,6 +310,15 @@ func (d *Daemon) reserve(ctx context.Context, req protocol.HostReserveRequest) (
 		res.Reason = ""
 	}
 	return res, nil
+}
+
+// startsFrom reports whether a new worktree on base has commit here. The start may be newer, as the branch can move on origin while work waits for a host, but only by commits that origin has: those of this host alone are not part of the work.
+func (d *Daemon) startsFrom(ctx context.Context, repo, base, commit string) bool {
+	if commit == "" {
+		return false
+	}
+	start := d.git.WorktreeStartCommit(ctx, repo, base)
+	return start == commit || start != "" && d.git.IsAncestor(ctx, repo, commit, start) && d.git.IsPushed(ctx, repo, start)
 }
 
 // createWorkspaceHere creates a workspace on this host and uses up its reservation.
