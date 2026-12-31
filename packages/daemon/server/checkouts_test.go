@@ -293,6 +293,7 @@ func countingGit(t *testing.T) (asked func() []string) {
 
 // The app lists the workspaces of other computers every few seconds. Those in which nothing happened must not start git each time, and those in which something did must not be told as they were.
 func TestListOfUnchangedWorkspacesStartsNoGit(t *testing.T) {
+	started := time.Now()
 	repo := initRepo(t)
 	runGitCmd(t, repo, "remote", "add", "origin", "https://example.com/a/b.git")
 	asked := countingGit(t)
@@ -333,10 +334,18 @@ func TestListOfUnchangedWorkspacesStartsNoGit(t *testing.T) {
 	}
 	settled()
 	asked()
+	listed := time.Now()
+	var read time.Time
 	for range 3 {
-		if st := list(); st.Dirty || !st.HasOrigin || st.Cwd != repo {
+		st := list()
+		if st.Dirty || !st.HasOrigin || st.Cwd != repo {
 			t.Fatalf("an unchanged workspace: %+v", st)
 		}
+		// An app keeps the newest status by the time at which it was read, and nothing is older than one without a time.
+		if st.UpdatedAt.Before(started) || st.UpdatedAt.After(listed) || !read.IsZero() && !st.UpdatedAt.Equal(read) {
+			t.Fatalf("the status says that it was read at %v, between %v and %v", st.UpdatedAt, started, listed)
+		}
+		read = st.UpdatedAt
 	}
 	if got := asked(); len(got) != 0 {
 		t.Errorf("three lists of an unchanged workspace ran %q", got)
@@ -347,7 +356,7 @@ func TestListOfUnchangedWorkspacesStartsNoGit(t *testing.T) {
 	}
 	rec.waitFor(t, repo, func(st protocol.CheckoutStatus) bool { return st.Dirty })
 	settled()
-	if st := list(); st.Untracked != 1 {
+	if st := list(); st.Untracked != 1 || !st.UpdatedAt.After(read) {
 		t.Errorf("after a new file: %+v", st)
 	}
 	// Without waiting for the watcher.
