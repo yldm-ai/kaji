@@ -605,6 +605,31 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 		issuesBefore.Follow, issuesBefore.Label, issuesBefore.Write = true, bd.Issues.Label, bd.Issues.Write
 	}
 	followIssues, writeIssues, issueLabel := core.NewSignal(cx, issuesBefore.Follow), core.NewSignal(cx, issuesBefore.Write), core.NewSignal(cx, issuesBefore.Label)
+	saving := core.NewSignal(cx, false)
+	// send makes the changes one after the other. The panel closes once the computer has them all, and stays with what was typed when it refuses one.
+	send := func(changes []func(done func(ok bool))) {
+		if saving.GetUntracked() {
+			return
+		}
+		saving.Set(true)
+		var next func(ok bool)
+		next = func(ok bool) {
+			if ok && len(changes) > 0 {
+				change := changes[0]
+				changes = changes[1:]
+				change(next)
+				return
+			}
+			// Dropped when the settings of another board are shown by then.
+			cx.Post(func() {
+				saving.Set(false)
+				if ok {
+					done()
+				}
+			})
+		}
+		next(true)
+	}
 	return core.View{
 		TestID: "board-settings-panel",
 		Style:  core.Style{Padding: core.All(12), CornerRadius: 10, BorderWidth: 1, Gap: 8},
@@ -660,30 +685,31 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 						Variant:  ui.ButtonPrimary,
 						Size:     ui.SizeSmall,
 						Disabled: pauseWrong.Get,
+						Busy:     saving.Get,
 						OnPress: func() {
 							next := bd
 							next.Name, next.BaseBranch, next.ArchiveOnAccept = name.GetUntracked(), baseBranch.GetUntracked(), archive.GetUntracked()
 							next.Provider, next.Model = session.provider.GetUntracked(), session.model.GetUntracked()
 							next.ModeID, next.ThinkingOptionID = session.mode.GetUntracked(), session.thinking.GetUntracked()
-							app.Boards.SaveBoard(next)
+							changes := []func(func(bool)){func(done func(bool)) { app.Boards.SaveBoard(next, done) }}
 							if hours := pause.GetUntracked(); hours != bd.AutoRun.Pause {
-								app.Boards.SetPause(bd.ID, hours)
+								changes = append(changes, func(done func(bool)) { app.Boards.SetPause(bd.ID, hours, done) })
 							}
 							ref := project.GetUntracked()
 							if ref == otherProject {
 								ref = companydata.NonEmptyStr(strings.TrimSpace(otherRef.GetUntracked()), projectBefore)
 							}
 							if ref != projectBefore {
-								app.Boards.SetProject(bd.ID, ref)
+								changes = append(changes, func(done func(bool)) { app.Boards.SetProject(bd.ID, ref, done) })
 							}
 							issues := protocol.BoardIssuesSetRequest{BoardID: bd.ID, Follow: followIssues.GetUntracked()}
 							if issues.Follow {
 								issues.Label, issues.Write = strings.TrimSpace(issueLabel.GetUntracked()), writeIssues.GetUntracked()
 							}
 							if issues != issuesBefore {
-								app.Boards.SetIssues(issues)
+								changes = append(changes, func(done func(bool)) { app.Boards.SetIssues(issues, done) })
 							}
-							done()
+							send(changes)
 						},
 					},
 				},
