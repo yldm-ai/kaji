@@ -870,3 +870,49 @@ func TestServiceOnIPv6LoopbackIsHealthy(t *testing.T) {
 		t.Fatal("a service that answers on http://localhost counts as unhealthy")
 	}
 }
+
+// TestScriptsOfAnArchivedWorkspaceAreForgotten stops the scripts of a workspace, one that ended before and one that runs, and expects the output of neither to stay in memory.
+func TestScriptsOfAnArchivedWorkspaceAreForgotten(t *testing.T) {
+	dir, other := t.TempDir(), t.TempDir()
+	yaml := "scripts:\n  - id: once\n    command: echo done\n  - id: dev\n    command: sleep 30\n"
+	writeKajiYAML(t, dir, yaml)
+	writeKajiYAML(t, other, yaml)
+	var ended atomic.Int32
+	m := NewManager(func(st protocol.ScriptStatus) {
+		if st.WorkspaceID == "ws-1" && !st.Running {
+			ended.Add(1)
+		}
+	})
+	defer m.Close()
+	for ws, in := range map[string]string{"ws-1": dir, "ws-2": other} {
+		for _, id := range []string{"once", "dev"} {
+			if _, err := m.Start(ws, in, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	waitFor(t, 5*time.Second, func() bool { return ended.Load() == 1 })
+	m.StopWorkspace("ws-1")
+	kept := func() []string {
+		m.mu.RLock()
+		defer m.mu.RUnlock()
+		var keys []string
+		for key := range m.running {
+			keys = append(keys, key)
+		}
+		slices.Sort(keys)
+		return keys
+	}
+	waitFor(t, 5*time.Second, func() bool { return slices.Equal(kept(), []string{"ws-2:dev", "ws-2:once"}) })
+	if ended.Load() != 2 {
+		t.Errorf("%d ends were told, want both", ended.Load())
+	}
+	// A workspace that comes back starts its scripts as before.
+	if st, err := m.Start("ws-1", dir, "dev"); err != nil || !st.Running {
+		t.Fatalf("start again: %+v %v", st, err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if !slices.Contains(kept(), "ws-1:dev") {
+		t.Error("a script that runs again was forgotten")
+	}
+}

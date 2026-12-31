@@ -235,6 +235,12 @@ func (r *attentionRouter) clearTerminalAttention(terminalID string) bool {
 	return true
 }
 
+func (r *attentionRouter) forgetTerminal(terminalID string) {
+	r.mu.Lock()
+	delete(r.terminals, terminalID)
+	r.mu.Unlock()
+}
+
 // --- Session RPCs ---
 
 // applyClientHeartbeat updates a client's presence and triggers recap/terminal-attention updates.
@@ -776,7 +782,8 @@ func marshalSessionAttentionFrames(base *protocol.SessionAttentionEvent, needNot
 
 // handleTerminalHookActivity turns an agent CLI's hook report into terminal attention when its activity changes to needs-input or finished.
 func (d *Daemon) handleTerminalHookActivity(terminalID, provider, event, state string) {
-	if terminalID == "" {
+	info, ok := d.terminals.Get(terminalID)
+	if !ok || !info.Active {
 		return
 	}
 	activity := resolveHookActivity(provider, event, state)
@@ -785,17 +792,6 @@ func (d *Daemon) handleTerminalHookActivity(terminalID, provider, event, state s
 	}
 	reason := d.attn.applyTerminalActivity(terminalID, activity)
 	if reason == "" {
-		return
-	}
-	var info protocol.TerminalInfo
-	found := false
-	for _, t := range d.terminals.List("") {
-		if t.ID == terminalID {
-			info, found = t, true
-			break
-		}
-	}
-	if !found {
 		return
 	}
 	d.dispatchTerminalAttention(info, reason)

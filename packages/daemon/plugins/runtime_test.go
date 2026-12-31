@@ -757,3 +757,16 @@ func TestSyncProvidersRegistersMuseOverMSP(t *testing.T) {
 		t.Fatal("disabling the plugin must unregister muse")
 	}
 }
+
+// TestATunnelThatDidNotOpenIsForgotten asks a plugin that does not read its input for a tunnel.
+func TestATunnelThatDidNotOpenIsForgotten(t *testing.T) {
+	proc := &pluginProcess{pluginID: "busy", logs: &logRing{}, writeSlot: make(chan struct{}), tunnels: map[string]chan tunnelEvent{}, done: make(chan struct{})}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := proc.openTunnel(ctx, "tunnel", "exp-1", "http://127.0.0.1:3000"); err == nil {
+		t.Fatal("the tunnel opened")
+	}
+	if len(proc.tunnels) != 0 {
+		t.Errorf("%d tunnels are still waited for", len(proc.tunnels))
+	}
+}

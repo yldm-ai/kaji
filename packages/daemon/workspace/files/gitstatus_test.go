@@ -297,3 +297,26 @@ func TestLongStatusShowsNoMarks(t *testing.T) {
 		t.Errorf("with a status that is too long the tree shows %q", got)
 	}
 }
+
+// TestReadStatusesAreForgotten lists a workspace once: nobody uses the status after its time, so it does not stay in memory for every workspace that was ever opened.
+func TestReadStatusesAreForgotten(t *testing.T) {
+	repo := commitFiles(t, "a.txt")
+	writeFile(t, filepath.Join(repo, "a.txt"), "changed\n")
+	svc := NewService()
+	if got := marks(t, svc, repo, ""); got != "a.txt=M" {
+		t.Fatal(got)
+	}
+	left := func() int {
+		svc.gitMu.RLock()
+		defer svc.gitMu.RUnlock()
+		return len(svc.gitRuns)
+	}
+	for deadline := time.Now().Add(gitStatusMaxAge + 5*time.Second); left() != 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d statuses stay in memory", left())
+		}
+	}
+	if got := marks(t, svc, repo, ""); got != "a.txt=M" {
+		t.Errorf("read again: %s", got)
+	}
+}

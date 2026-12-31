@@ -616,6 +616,10 @@ func Start(opts Options) (*Daemon, error) {
 	d.tidyProjectRemotes()
 	d.terminals = terminal.NewManager(func(info protocol.TerminalInfo) {
 		d.keepAwakeTerminal(info.ID)
+		if !info.Active {
+			d.attn.forgetTerminal(info.ID)
+			d.retireTerminalPush(info.ID)
+		}
 		d.broadcastSessionEvent(protocol.MsgTerminalUpdateEvent, info)
 	})
 	d.terminals.SetLogger(d.logger())
@@ -744,6 +748,7 @@ func Start(opts Options) (*Daemon, error) {
 			d.canvases.Forget(sessionID)
 			d.canvases.Drop(sessionID)
 			_ = d.store.DeleteCanvas(sessionID)
+			d.plugins.DropSessionTools(sessionID)
 			d.retireSessionPush(protocol.SessionSnapshot{ID: sessionID})
 			d.broadcastSessionEvent(protocol.MsgSessionDeletedEvent, map[string]string{"sessionId": sessionID})
 		},

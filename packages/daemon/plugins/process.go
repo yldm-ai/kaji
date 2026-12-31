@@ -805,7 +805,14 @@ func (p *pluginProcess) deliverTunnel(exposureID string, ev tunnelEvent) {
 }
 
 // openTunnel asks the plugin to expose target and waits for the first URL event.
-func (p *pluginProcess) openTunnel(ctx context.Context, providerID, exposureID, target string) (string, error) {
+func (p *pluginProcess) openTunnel(ctx context.Context, providerID, exposureID, target string) (url string, err error) {
+	defer func() {
+		if err != nil {
+			p.mu.Lock()
+			delete(p.tunnels, exposureID)
+			p.mu.Unlock()
+		}
+	}()
 	ch := make(chan tunnelEvent, 4)
 	p.mu.Lock()
 	p.tunnels[exposureID] = ch
