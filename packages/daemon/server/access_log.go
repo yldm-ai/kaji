@@ -101,6 +101,10 @@ func deviceEntry(action protocol.AccessAction, p protocol.AccessPrincipal) proto
 	return protocol.AccessLogEntry{Action: action, Target: p.ID, Subject: joinSubject(p.Name, grantsText(p.Permissions))}
 }
 
+func invitationEntry(action protocol.AccessAction, inv protocol.PairingInvitation) protocol.AccessLogEntry {
+	return protocol.AccessLogEntry{Action: action, Target: inv.ID, Subject: joinSubject(inv.Label, grantsText(inv.Permissions))}
+}
+
 // grantsText is the preset that perms are, or their names.
 func grantsText(perms []protocol.DaemonPermission) string {
 	return cmp.Or(string(protocol.PresetFor(perms)), strings.Join(permissionStrings(perms), ","))

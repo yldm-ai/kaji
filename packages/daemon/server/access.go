@@ -387,7 +387,7 @@ func (d *Daemon) handleAccessSessionRPC(client *wsClient, sm protocol.SessionMes
 			}
 		}
 		res, err := d.createInvitation(client, req)
-		d.recordAccess(client.actor(), protocol.AccessLogEntry{Action: protocol.AccessInvited, Target: res.Invitation.ID, Subject: joinSubject(res.Invitation.Label, grantsText(res.Invitation.Permissions))})(err)
+		d.recordAccess(client.actor(), invitationEntry(protocol.AccessInvited, res.Invitation))(err)
 		d.sendSessionReply(client, protocol.MsgAccessInviteCreateResp, sm.RequestID, res, err)
 
 	case protocol.MsgAccessMCPClientCreateReq:
@@ -396,9 +396,18 @@ func (d *Daemon) handleAccessSessionRPC(client *wsClient, sm protocol.SessionMes
 	case protocol.MsgAccessInviteRevokeReq:
 		var req protocol.AccessIDRequest
 		_ = json.Unmarshal(sm.Data, &req)
+		// Its label is gone with it.
+		invitations, _ := d.store.ListInvitations(time.Now().UTC())
+		revoked := protocol.PairingInvitation{ID: req.ID}
+		if i := slices.IndexFunc(invitations, func(inv protocol.PairingInvitation) bool { return inv.ID == req.ID }); i >= 0 {
+			revoked = invitations[i]
+		}
 		ok, err := d.store.RevokeInvitation(req.ID)
 		if err == nil && !ok {
 			err = errors.New("invitation not found")
+		}
+		if err == nil {
+			d.recordAccess(client.actor(), invitationEntry(protocol.AccessInvitationRevoked, revoked))(nil)
 		}
 		d.sendSessionReply(client, protocol.MsgAccessInviteRevokeResp, sm.RequestID, map[string]bool{"revoked": err == nil}, err)
 

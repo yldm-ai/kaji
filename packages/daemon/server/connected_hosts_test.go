@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -609,6 +610,75 @@ func TestHostLinkKeepsItsPairing(t *testing.T) {
 	a.Close()
 	a = startTestDaemon(t, home)
 	waitFor(t, 10*time.Second, "link online after a restart", online(dialTestClient(t, ctx, client.Options{URL: a.WSURL()}, client.EventHandlers{})))
+}
+
+// A computer that gives another one the rights of an operator does not exchange the fleet with it. The other one says so once for each link and does not ask, so that this one has nothing to refuse, until it gets the right.
+func TestARefusedExchangeIsLoggedOncePerLink(t *testing.T) {
+	a, b := startTestDaemon(t, t.TempDir()), startTestDaemon(t, t.TempDir())
+	inv, err := b.CreateInvitation(protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl := dialTestClient(t, t.Context(), client.Options{URL: a.WSURL()}, client.EventHandlers{})
+	h, err := cl.AddHubHost(t.Context(), protocol.ConnectedHost{Name: "B", URL: b.WSURL(), AuthToken: inv.Offer.AuthToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func(d *Daemon, what string) int {
+		log, err := os.ReadFile(d.cfgMgr.LogPath())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Count(string(log), what)
+	}
+	warnings := func() int { return count(a, "exchange the fleet") }
+	linked := func() bool { return slices.Contains(a.conn.links.Online(), h.ID) }
+	waitFor(t, 10*time.Second, "the link", linked)
+	for range 3 {
+		a.conn.fleet.Exchange()
+	}
+	if n := warnings(); n != 1 {
+		t.Fatalf("%d warnings about one link", n)
+	}
+	for _, off := range []bool{true, false} {
+		if _, err := cl.UpdateHubHost(t.Context(), protocol.UpdateConnectedHostRequest{ID: h.ID, Disabled: &off}); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, 10*time.Second, "the link to follow", func() bool { return linked() != off })
+	}
+	for range 3 {
+		a.conn.fleet.Exchange()
+	}
+	if n := warnings(); n != 2 {
+		t.Fatalf("%d warnings about two links", n)
+	}
+	if n := count(b, "rpc failed"); n != 0 {
+		t.Fatalf("the computer at the other end refused %d requests", n)
+	}
+
+	knows := func() bool {
+		members, err := b.store.FleetMembers()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, ok := members[a.ServerID()]
+		return ok
+	}
+	if knows() {
+		t.Fatal("the fleet was exchanged without the right to it")
+	}
+	owner := dialTestClient(t, t.Context(), client.Options{URL: b.WSURL()}, client.EventHandlers{})
+	devices, err := owner.ListPrincipals(t.Context())
+	if err != nil || len(devices) != 1 {
+		t.Fatalf("principals = %+v, %v", devices, err)
+	}
+	if _, err := owner.UpdatePrincipal(t.Context(), protocol.UpdatePrincipalRequest{PrincipalID: devices[0].ID, Permissions: protocol.AllDaemonPermissions}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, "the exchange once the right is there", knows)
+	if n := warnings(); n != 2 {
+		t.Fatalf("%d warnings after the right was given", n)
+	}
 }
 
 func TestRouteEndsWithItsGrant(t *testing.T) {

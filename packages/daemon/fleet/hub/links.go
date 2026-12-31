@@ -676,7 +676,9 @@ func (m *LinkManager) connect(ctx context.Context, h protocol.ConnectedHost, onD
 		AuthToken:  h.AuthToken,
 	}, client.EventHandlers{
 		OnDisconnect: onDisconnect,
-		OnEvent:      func(sm protocol.SessionMessage) { m.dispatchEvent(h.ID, sm) },
+		// With other rights the fleet can be exchanged that could not be before.
+		OnAccess: func(protocol.ServerInfoPayload) { m.notify() },
+		OnEvent:  func(sm protocol.SessionMessage) { m.dispatchEvent(h.ID, sm) },
 		// The client keeps what has a handler of its own from OnEvent.
 		OnPlacementUpdate: func(up protocol.PlacementUpdate) {
 			if raw, err := jsonv2.Marshal(up); err == nil {
