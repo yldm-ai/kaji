@@ -42,6 +42,9 @@ func TestPhoneEndsAnOperation(t *testing.T) {
 	s.state.ServerInfo.Set(info)
 	s.Settle()
 	fitsPhone(t, s, 390)
+	if card, send := s.Find("id:git-recovery-card").WindowFrame(), s.Find("id:git-recovery-send").WindowFrame(); send.Origin.Y+send.Size.Height > card.Origin.Y+card.Size.Height-14 {
+		t.Errorf("the last button at %v does not stay inside the card at %v", send, card)
+	}
 	if s.Enabled("id:git-recovery-continue") {
 		t.Fatal("it goes on over a conflict")
 	}

@@ -42,10 +42,10 @@ func RuleSheet(cx *core.Scope, f *reviewdata.RuleForm, open func() bool) core.No
 				return phone.Label(reviewdata.Saying(cx, locales.TaskRuleChanged), phone.TypeBody, colors.Danger, 0)
 			}},
 			phone.Button{TestID: "rule-adopt", Kind: phone.Primary, Text: reviewdata.Saying(cx, locales.TaskRuleAdopt), Disabled: f.Incomplete, OnPress: f.Adopt},
-			core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{phone.Halves(cx,
+			phone.Halves(cx,
 				phone.Button{TestID: "rule-reject", Text: reviewdata.Saying(cx, locales.TaskRuleReject), OnPress: f.Reject},
 				phone.Button{TestID: "rule-later", Text: reviewdata.Saying(cx, locales.TaskRuleLater), OnPress: f.Save},
-			)}},
+			),
 		}},
 	}}
 }

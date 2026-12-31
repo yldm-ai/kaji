@@ -630,7 +630,7 @@ func (t *phoneThread) reply(cx *core.Scope, row func() protocol.TimelineRow) cor
 func (t *phoneThread) took(cx *core.Scope, row func() protocol.TimelineRow) core.Node {
 	text := core.NewMemo(cx, func() string { return workspace.TurnSummary(cx, row().Item) }).Get
 	return core.Show{When: func() bool { return text() != "" }, Then: func(*core.Scope) core.Node {
-		return core.View{TestID: "turn-summary", Children: []core.Node{phone.Label(text, phone.TypeMeta, t.colors.Faint, 2)}}
+		return core.View{TestID: "turn-summary", Style: core.Style{Padding: core.Edges{Top: 6}}, Children: []core.Node{phone.Label(text, phone.TypeMeta, t.colors.Faint, 2)}}
 	}}
 }
 

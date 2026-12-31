@@ -34,6 +34,9 @@ func TestReplySumsUpItsTurn(t *testing.T) {
 			if !s.Exists("id:turn-summary >> text:" + c.want) {
 				t.Fatalf("the reply does not say %q", c.want)
 			}
+			if gap := s.Find("text:"+c.want).WindowFrame().Origin.Y - s.Find("id:turn-summary").WindowFrame().Origin.Y; gap < 6 {
+				t.Errorf("the line stands %v under what the reply ends with, which may be the box of some code", gap)
+			}
 		})
 	}
 }
