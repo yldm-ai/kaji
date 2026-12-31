@@ -51,6 +51,22 @@ func TestNodeDisplayNameUsesServerNameForAddressEntry(t *testing.T) {
 	}
 }
 
+func TestUniqueNodesKeepsOneCardPerDaemon(t *testing.T) {
+	nodes := []Node{
+		{ID: "address", ServerID: "server-studio", Name: "Computer", Online: false},
+		{ID: "paired", ServerID: "server-studio", Name: "Studio", Online: true, Reachable: true},
+		{ID: "build", ServerID: "server-build", Name: "Build", Online: true},
+	}
+
+	got := uniqueNodes(nodes, "paired")
+	if len(got) != 2 {
+		t.Fatalf("got %d host cards, want 2: %+v", len(got), got)
+	}
+	if got[0].ID != "paired" || got[0].Name != "Studio" {
+		t.Fatalf("kept stale alias %+v, want the live paired host", got[0])
+	}
+}
+
 // Only a daemon that nobody but the app on its computer can update is told apart as behind, and only a release counts as newer.
 func TestNodesBehind(t *testing.T) {
 	app, service := &protocol.DaemonStatus{DesktopManaged: true}, &protocol.DaemonStatus{}
