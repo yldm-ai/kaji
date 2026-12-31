@@ -288,7 +288,7 @@ func newScriptLogsCmd() *cobra.Command {
 					cmdutil.PrintOutput(st, nil)
 				} else {
 					// The text is what was asked for, with --quiet too.
-					fmt.Print(st.OutputTail)
+					fmt.Print(cmdutil.ProgramOutput(st.OutputTail))
 				}
 				return nil
 			})
