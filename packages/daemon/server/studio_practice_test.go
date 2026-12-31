@@ -168,3 +168,38 @@ func TestPracticeLANNeedsInvitation(t *testing.T) {
 		t.Fatal("an invitation paired twice")
 	}
 }
+
+// A practice host has only the demo agent, so a card that names no agent starts with it, also in a home that an earlier version made.
+func TestPracticeCardStartsWithoutAnAgent(t *testing.T) {
+	home := t.TempDir()
+	opts := Options{HomeDir: home, ListenAddr: "127.0.0.1:0", StudioPractice: true}
+	d, err := Start(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.cfgMgr.UpdateConfig(func(cfg *protocol.DaemonConfig) { cfg.DefaultProvider, cfg.DefaultModel = "claude", "opus" }); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	if d, err = Start(opts); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	cl := dialTestClient(t, t.Context(), client.Options{URL: d.WSURL(), ClientType: protocol.ClientMobile, ClientName: "Phone"}, client.EventHandlers{})
+	project := boardTestRepo(t, t.Context(), cl)
+	boards, err := cl.ListBoards(t.Context(), project.ID)
+	if err != nil || len(boards) != 1 {
+		t.Fatalf("default board: %+v %v", boards, err)
+	}
+	card, err := cl.UpsertBoardCard(t.Context(), protocol.BoardCard{BoardID: boards[0].ID, Title: "Summarize readme", Prompt: "Summarize the readme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, err := cl.StartBoardCard(t.Context(), protocol.BoardCardStartRequest{CardID: card.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, err := cl.GetSession(t.Context(), started.SessionID); err != nil || s.Provider != "demo" {
+		t.Fatalf("the card runs with %q: %v", s.Provider, err)
+	}
+}

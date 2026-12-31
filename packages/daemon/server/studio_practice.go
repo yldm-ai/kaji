@@ -10,6 +10,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/daemon/agents/agentworker"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -23,6 +24,16 @@ func (opts Options) providerRegistry(cfg protocol.DaemonConfig, home string, wor
 		return providers.NewRegistryWithSessions(cfg, home, nil)
 	}
 	return providers.NewRegistryWithSessions(cfg, home, workers)
+}
+
+// usePracticeAgent has work that names no agent, such as a card of a board, go to the only one a practice host has.
+func usePracticeAgent(cfgMgr *config.Manager) error {
+	const demo = "demo"
+	if cfgMgr.Config().DefaultProvider == demo {
+		return nil
+	}
+	_, err := cfgMgr.UpdateConfig(func(cfg *protocol.DaemonConfig) { cfg.DefaultProvider, cfg.DefaultModel = demo, "" })
+	return err
 }
 
 // Require a fresh home on first launch. Never enroll a pre-existing daemon by enabling a flag.
