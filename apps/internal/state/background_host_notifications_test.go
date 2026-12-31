@@ -3,8 +3,12 @@
 package state
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -411,4 +415,78 @@ func TestMoveOnAComputerThatIsAwaySaysSo(t *testing.T) {
 		s.mu.Unlock()
 	})
 	app.Settle()
+}
+
+// An agent in a terminal of another computer asks, and is answered there: its notification has nothing left to say.
+func TestTerminalNoticeOfAnotherComputerGoesOnceAnswered(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	s, app, _, build := startTwoComputers(t)
+	app.Post(func() { s.UpdateNotifications(func(p *protocol.NotificationPreferences) { p.Enabled = true }) })
+	app.Settle()
+	info, err := build.CreateTerminal(t.Context(), protocol.CreateTerminalRequest{Cwd: t.TempDir(), Rows: 24, Cols: 80})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := terminalReporter(t, build, info.ID)
+	report(protocol.HookActivityNeedsInput)
+	id := protocol.TerminalNotificationID(info.WorkspaceID, info.ID)
+	app.WaitUntil(20*time.Second, func() bool { return slices.Contains(noticeIDs(app.Notifications), id) })
+	report(protocol.HookActivityRunning)
+	app.WaitUntil(20*time.Second, func() bool { return !slices.Contains(noticeIDs(app.Notifications), id) })
+}
+
+// terminalReporter returns a function that reports activity as the hooks of an agent in the terminal do.
+func terminalReporter(t *testing.T, cl *client.Client, terminalID string) func(state string) {
+	t.Helper()
+	env := filepath.Join(t.TempDir(), "env")
+	var token, url string
+	for try := 0; url == ""; try++ {
+		if try > 600 {
+			t.Fatal("the terminal did not write its environment")
+		}
+		// A shell that is slow to start can drop what was typed before its first prompt.
+		if try%100 == 0 {
+			if err := cl.SendTerminalInput(t.Context(), terminalID, "printf '%s %s ' \"$KAJI_ACTIVITY_TOKEN\" \"$KAJI_TERMINAL_ACTIVITY_URL\" > '"+env+"'\r"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b, _ := os.ReadFile(env)
+		if fields := strings.Fields(string(b)); len(fields) == 2 && strings.HasSuffix(string(b), " ") {
+			token, url = fields[0], fields[1]
+			break
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	return func(state string) {
+		t.Helper()
+		body, _ := json.Marshal(protocol.TerminalActivityReport{TerminalID: terminalID, Token: token, State: state})
+		resp, err := http.Post(url, "application/json", bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _ = resp.Body.Close(); resp.StatusCode != http.StatusNoContent {
+			t.Fatalf("report %s: %s", state, resp.Status)
+		}
+	}
+}
+
+// What was answered while the computer was away shows in its list. A terminal that never told of its activity says nothing about its notification.
+func TestTerminalNoticesFollowTheListOfTheirComputer(t *testing.T) {
+	app, s := startNoticeApp(t, 0, false)
+	terminal := func(id, reason string) protocol.TerminalInfo {
+		return protocol.TerminalInfo{ID: id, WorkspaceID: "w", Active: true, Activity: &protocol.TerminalActivity{AttentionReason: reason}}
+	}
+	notices := remoteTerminalNotices{}
+	for _, id := range []string{"answered", "ended", "waiting", "untold"} {
+		if id != "untold" {
+			notices.note(s, terminal(id, protocol.TerminalAttentionNeedsInput))
+		}
+		s.handleTerminalAttentionOn("build", protocol.TerminalAttentionEvent{WorkspaceID: "w", TerminalID: id, Reason: protocol.TerminalAttentionNeedsInput, ShouldNotify: true})
+	}
+	app.Settle()
+	notices.list(s, []protocol.TerminalInfo{terminal("answered", ""), terminal("waiting", protocol.TerminalAttentionNeedsInput), {ID: "untold", WorkspaceID: "w", Active: true}})
+	app.Settle()
+	if ids := noticeIDs(app.Notifications); !slices.Equal(ids, []string{"terminal:w:waiting", "terminal:w:untold"}) {
+		t.Errorf("the notifications are %v, want those of the terminals that wait", ids)
+	}
 }

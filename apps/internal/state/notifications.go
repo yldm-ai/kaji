@@ -206,6 +206,52 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 	})
 }
 
+// remoteTerminalNotices are the terminals of another computer that ask for attention, by the ID of their notification, with the reason. It is used on the graph goroutine only.
+type remoteTerminalNotices map[string]string
+
+// note takes the notification of a terminal away once what it was about is over. A terminal that ends can no longer be answered, while its finish stays news.
+func (r remoteTerminalNotices) note(s *AppState, t protocol.TerminalInfo) {
+	id := protocol.TerminalNotificationID(t.WorkspaceID, t.ID)
+	reason := ""
+	if t.Activity != nil {
+		reason = t.Activity.AttentionReason
+	}
+	was := r[id]
+	if !t.Active {
+		delete(r, id)
+		if was == protocol.TerminalAttentionNeedsInput {
+			s.retireNotification(id)
+		}
+		return
+	}
+	if was != "" && was != reason {
+		s.retireNotification(id)
+	}
+	if reason == "" {
+		delete(r, id)
+	} else {
+		r[id] = reason
+	}
+}
+
+// list applies all terminals of the computer, which tells what happened while there was no connection to it.
+func (r remoteTerminalNotices) list(s *AppState, terminals []protocol.TerminalInfo) {
+	listed := make(map[string]bool, len(terminals))
+	for _, t := range terminals {
+		listed[protocol.TerminalNotificationID(t.WorkspaceID, t.ID)] = true
+		r.note(s, t)
+	}
+	for id, was := range r {
+		if listed[id] {
+			continue
+		}
+		delete(r, id)
+		if was == protocol.TerminalAttentionNeedsInput {
+			s.retireNotification(id)
+		}
+	}
+}
+
 // waitsElsewhere reports whether session id waits for the user on a computer besides the active one.
 func (s *AppState) waitsElsewhere(id string) bool {
 	h, ok := s.remoteHostOf(id)
