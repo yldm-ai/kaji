@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"hash"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -177,9 +178,7 @@ func reconcilePhaseBudget(cwd string, files []protocol.CheckoutDiffFile, isWorkt
 			f.Deferred = true
 			f.Patch, f.OldContent, f.NewContent = "", "", ""
 			if isWorktree && f.Status != diffStatusDeleted && f.NewBlob == "" {
-				if raw, err := readWorkingFile(cwd, f.Path); err == nil {
-					f.NewBlob = blobID(raw)
-				}
+				f.NewBlob = workingBlobID(cwd, f.Path)
 			}
 			continue
 		}
@@ -722,7 +721,7 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 	}
 
 	// Process active files in chunks, batching git diff and git cat-file --batch in parallel.
-	worktreeRaw := map[int][]byte{}
+	worktreeRaw := map[int]*workingFile{}
 	for start := 0; start < len(activeIdx); start += diffBatchChunkSize {
 		end := min(start+diffBatchChunkSize, len(activeIdx))
 		chunk := activeIdx[start:end]
@@ -768,7 +767,7 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 		var (
 			blobs   map[string]batchedBlob
 			patches map[string]string
-			wtBytes [][]byte
+			wtBytes []*workingFile
 			cwg     sync.WaitGroup
 		)
 		if len(blobSpecs) > 0 {
@@ -786,7 +785,7 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 			}()
 		}
 		if spec.newRef == diffRefWorktree {
-			wtBytes = make([][]byte, len(chunk))
+			wtBytes = make([]*workingFile, len(chunk))
 			cwg.Add(1)
 			go func() {
 				defer cwg.Done()
@@ -798,8 +797,8 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 				for ci, idx := range chunk {
 					f := &kept[idx]
 					if f.Status != diffStatusDeleted {
-						if raw, err := readWorkingFileFromRoot(wtRoot, f.Path); err == nil {
-							wtBytes[ci] = raw
+						if w, err := readDiffedFile(wtRoot, f.Path); err == nil {
+							wtBytes[ci] = &w
 						}
 					}
 				}
@@ -861,8 +860,9 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 			}
 			if f.Status != diffStatusDeleted {
 				if spec.newRef == diffRefWorktree {
-					if raw := wtBytes[ci]; raw != nil {
-						if len(raw) > fileContentMaxBytes {
+					if w := wtBytes[ci]; w != nil {
+						raw := w.raw
+						if w.cut || len(raw) > fileContentMaxBytes {
 							tooLarge = true
 							headerCheckContent = string(raw[:min(len(raw), generatedHeaderSniff)])
 						} else {
@@ -932,10 +932,10 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 			}
 		} else if spec.newRef == diffRefWorktree && f.Status != diffStatusDeleted {
 			f.NewBlob = ""
-			if raw, ok := worktreeRaw[i]; ok {
-				f.NewBlob = blobID(raw)
-			} else if raw, err := readWorkingFile(cwd, f.Path); err == nil {
-				f.NewBlob = blobID(raw)
+			if w, ok := worktreeRaw[i]; ok {
+				f.NewBlob = w.id()
+			} else {
+				f.NewBlob = workingBlobID(cwd, f.Path)
 			}
 		}
 	}
@@ -949,7 +949,7 @@ func refObjectSpec(ref, path string) string {
 	return ref + ":" + path
 }
 
-// readSingleFilePatch returns the patch of f, and whether it is too long to read.
+// readSingleFilePatch returns the patch of f, and whether it is too long to show.
 func (s *Service) readSingleFilePatch(ctx context.Context, cwd string, f *protocol.CheckoutDiffFile, spec diffSpec, ignoreWhitespace bool) (string, bool) {
 	patchArgs := append([]string{"--no-optional-locks"}, spec.args...)
 	if ignoreWhitespace {
@@ -960,8 +960,8 @@ func (s *Service) readSingleFilePatch(ctx context.Context, cwd string, f *protoc
 		patchArgs = append(patchArgs, rootPath(f.OldPath))
 	}
 	patchArgs = append(patchArgs, rootPath(f.Path))
-	patch, err := runGit(ctx, cwd, patchArgs...)
-	return patch, errors.Is(err, gitbin.ErrLongAnswer)
+	patch, long, _ := runGitBounded(ctx, cwd, min(perFileDiffMaxBytes, maxGitAnswer), patchArgs...)
+	return patch, long
 }
 
 func (s *Service) readRefFile(ctx context.Context, cwd, ref, path string) string {
@@ -1066,6 +1066,80 @@ func blobID(content []byte) string {
 	return string(hexBuf[:])
 }
 
+// workingFile is what a diff needs of a file in the working tree: its content, or only the start of one that is larger than a diff shows.
+type workingFile struct {
+	raw []byte
+	cut bool
+	// blob is the blob ID of a file that was cut, once hashWhole has read it.
+	blob string
+}
+
+// id is the ID git gives the file as a blob.
+func (w workingFile) id() string {
+	if w.cut {
+		return w.blob
+	}
+	return blobID(w.raw)
+}
+
+// readDiffedFile reads the file rel below root for a diff. A large one, such as a dump or a video that nobody ignored, never goes into memory as a whole.
+func readDiffedFile(root *os.Root, rel string) (workingFile, error) {
+	w, err := readStartOfFile(root, rel)
+	if err != nil || !w.cut {
+		return w, err
+	}
+	return w, w.hashWhole(root, rel)
+}
+
+// readStartOfFile is readDiffedFile without the blob ID of a large file.
+func readStartOfFile(root *os.Root, rel string) (workingFile, error) {
+	info, err := root.Lstat(rel)
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || info.Size() <= perFileDiffMaxBytes {
+		raw, err := readWorkingFileFromRoot(root, rel)
+		return workingFile{raw: raw}, err
+	}
+	f, err := root.Open(rel)
+	if err != nil {
+		return workingFile{}, err
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, max(binarySniffBytes, generatedHeaderSniff)))
+	return workingFile{raw: raw, cut: true}, err
+}
+
+func (w *workingFile) hashWhole(root *os.Root, rel string) error {
+	f, err := root.Open(rel)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	h := sha1.New()
+	fmt.Fprintf(h, "blob %d\x00", info.Size())
+	if _, err := io.Copy(h, f); err != nil {
+		return err
+	}
+	w.blob = hex.EncodeToString(h.Sum(nil))
+	return nil
+}
+
+// workingBlobID is the blob ID of the file rel in the checkout at top, or "" when it cannot be read.
+func workingBlobID(top, rel string) string {
+	root, err := os.OpenRoot(top)
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
+	w, err := readDiffedFile(root, rel)
+	if err != nil {
+		return ""
+	}
+	return w.id()
+}
+
 // untrackedFiles lists the files git does not track and .gitignore does not exclude, narrowed to opts.Paths when set, with their contents as additions.
 func (s *Service) untrackedFiles(ctx context.Context, cwd string, opts DiffOptions, budget *diffBudget) []protocol.CheckoutDiffFile {
 	layout, _ := s.repoLayout(ctx, cwd)
@@ -1097,71 +1171,71 @@ func (s *Service) untrackedFiles(ctx context.Context, cwd string, opts DiffOptio
 			if hf.isOwn(filepath.Join(cwd, f.Path)) {
 				continue
 			}
-			raw, err := readWorkingFileFromRoot(wtRoot, f.Path)
+			w, err := readStartOfFile(wtRoot, f.Path)
 			if err != nil {
 				continue
 			}
-			if isBinaryContent(raw) {
+			if isBinaryContent(w.raw) {
 				f.Binary = true
 				continue
 			}
-			if len(raw) > perFileDiffMaxBytes {
+			if w.cut {
 				f.TooLarge = true
 				continue
 			}
-			f.Additions = countLines(raw)
+			f.Additions = countLines(w.raw)
 		}
 		return listed
 	}
-	var (
-		gen      *generatedIndex
-		rawFiles = make([][]byte, len(listed))
-		readErrs = make([]error, len(listed))
-		uwg      sync.WaitGroup
-	)
-	uwg.Add(2)
+	// The files are read ahead while git reads the attributes, but only so many of them: there may be thousands, and most go into the diff without their contents.
+	type readFile struct {
+		workingFile
+		err error
+	}
+	contents := make(chan readFile, 16)
 	go func() {
-		defer uwg.Done()
-		gen = newGeneratedIndexWithLayout(ctx, cwd, layout, listed, opts.LoadGenerated)
-	}()
-	go func() {
-		defer uwg.Done()
-		wtRoot, rerr := os.OpenRoot(cwd)
-		if rerr != nil {
-			for i := range readErrs {
-				readErrs[i] = rerr
-			}
-			return
+		defer close(contents)
+		wtRoot, err := os.OpenRoot(cwd)
+		if err == nil {
+			defer wtRoot.Close()
 		}
-		defer wtRoot.Close()
 		hf := s.newHomeFilter(cwd)
-		for i := range listed {
-			if hf.isOwn(filepath.Join(cwd, listed[i].Path)) {
-				readErrs[i] = errOwnFile
-				continue
+		for _, rel := range paths {
+			r := readFile{err: cmp.Or(err, ctx.Err())}
+			switch {
+			case r.err != nil:
+			case hf.isOwn(filepath.Join(cwd, rel)):
+				r.err = errOwnFile
+			default:
+				r.workingFile, r.err = readStartOfFile(wtRoot, rel)
+				// Nothing asks for a version of a binary file that is no image.
+				if r.err == nil && r.cut && (!isBinaryContent(r.raw) || protocol.IsImagePath(rel)) {
+					r.err = r.hashWhole(wtRoot, rel)
+				}
 			}
-			rawFiles[i], readErrs[i] = readWorkingFileFromRoot(wtRoot, listed[i].Path)
+			contents <- r
 		}
 	}()
-	uwg.Wait()
+	gen := newGeneratedIndexWithLayout(ctx, cwd, layout, listed, opts.LoadGenerated)
 	files := make([]protocol.CheckoutDiffFile, 0, len(listed))
-	for i, f := range listed {
+	for _, f := range listed {
 		gen.markByPath(&f)
-		raw, err := rawFiles[i], readErrs[i]
-		if err != nil {
+		file := <-contents
+		if file.err != nil {
 			files = append(files, f)
 			continue
 		}
+		raw := file.raw
 		if isBinaryContent(raw) {
 			f.Binary = true
 			if isBinaryImage(&f) {
-				f.NewBlob = blobID(raw)
+				f.NewBlob = file.id()
 			}
 			files = append(files, f)
 			continue
 		}
-		if len(raw) > perFileDiffMaxBytes {
-			f.TooLarge, f.NewBlob = true, blobID(raw)
+		if file.cut {
+			f.TooLarge, f.NewBlob = true, file.id()
 			files = append(files, f)
 			continue
 		}
