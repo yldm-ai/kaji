@@ -1204,17 +1204,15 @@ func (m *Manager) tellPermission(sub store.FinishSubscription, child protocol.Se
 
 func (m *Manager) editToldPermissions(subID string, edit func(told []string) []string) {
 	m.orch.mu.Lock()
+	defer m.orch.mu.Unlock()
 	sub, ok := m.orch.subs[subID]
 	if !ok {
-		m.orch.mu.Unlock()
 		return
 	}
 	was := len(sub.ToldPermissions)
 	sub.ToldPermissions = edit(slices.Clone(sub.ToldPermissions))
-	changed := len(sub.ToldPermissions) != was
 	m.orch.subs[subID] = sub
-	m.orch.mu.Unlock()
-	if changed {
+	if len(sub.ToldPermissions) != was {
 		_ = m.store.SaveFinishSubscription(sub)
 	}
 }
