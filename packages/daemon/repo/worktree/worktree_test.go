@@ -7,8 +7,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -212,5 +214,40 @@ func TestPortScriptThatLeavesAProcessBehindIsNotWaitedFor(t *testing.T) {
 	}
 	if took := time.Since(started); took > 15*time.Second {
 		t.Fatalf("the port came after %v, with the process the script left behind", took)
+	}
+}
+
+func TestAPortScriptThatHangsLeavesNothingRunning(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the script is one of a shell")
+	}
+	dir := t.TempDir()
+	script := filepath.Join(dir, "port.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nsleep 300 &\necho $! > child\nwait\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	limit := portScriptTimeout
+	portScriptTimeout = 5 * time.Second
+	defer func() { portScriptTimeout = limit }()
+	if port, err := AllocateServicePort(PortRequest{Allocation: &ServicePortAllocation{PortScript: script}, Cwd: dir, ScriptName: "web"}); err == nil {
+		t.Fatalf("a script that hangs gave port %d", port)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "child"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := os.FindProcess(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer child.Kill()
+	for end := time.Now().Add(10 * time.Second); child.Signal(syscall.Signal(0)) == nil; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("what the script started goes on after the script was given up")
+		}
 	}
 }

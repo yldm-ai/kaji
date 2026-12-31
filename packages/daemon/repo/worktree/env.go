@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 )
 
 // RuntimeEnv is the environment Paseo exports to worktree lifecycle commands, terminals, and scripts, with KAJI_* aliases.
@@ -168,7 +170,8 @@ type PortRequest struct {
 	Reserved    map[int]bool
 }
 
-const portScriptTimeout = 10 * time.Second
+// portScriptTimeout is replaced by tests.
+var portScriptTimeout = 10 * time.Second
 
 // AllocateServicePort picks a port from portScript, else from the configured range, else any free port (Paseo allocateWorkspaceServicePort).
 func AllocateServicePort(req PortRequest) (int, error) {
@@ -218,6 +221,7 @@ func portFromScript(req PortRequest) (int, error) {
 		"PASEO_BRANCH_NAME="+req.Branch,
 		"PASEO_WORKTREE_PATH="+req.Cwd,
 	)
+	procgroup.KillOnCancel(cmd)
 	// What the script left running in the background may hold its output for good.
 	cmd.WaitDelay = 2 * time.Second
 	out, err := cmd.Output()

@@ -225,3 +225,34 @@ func TestPluginThatRunsGetsItsWholeRepository(t *testing.T) {
 		t.Fatalf("%+v", pv)
 	}
 }
+
+func TestAFolderTakesThePlaceOfACheckout(t *testing.T) {
+	mgr, _ := newTestManager(t)
+	commit := folderRepo(t, "https://github.com/ann/tools.git")
+	commit(map[string]string{"plugins/review/kaji-plugin.yaml": textPlugin("1.0.0")})
+	p, err := mgr.InstallSource(t.Context(), protocol.PluginSourceInstallRequest{Source: "git:ann/tools:plugins/review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkout := p.Installation.Root
+	// The checkout itself, installed as a folder, stays.
+	if _, err := mgr.InstallFromDirectory(p.Path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(p.Path); err != nil {
+		t.Fatalf("the installed folder is gone: %v", err)
+	}
+	if _, err := mgr.InstallSource(t.Context(), protocol.PluginSourceInstallRequest{Source: "git:ann/tools:plugins/review"}); err != nil {
+		t.Fatal(err)
+	}
+	folder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(folder, "kaji-plugin.yaml"), []byte(textPlugin("2.0.0")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if p, err = mgr.InstallFromDirectory(folder); err != nil || p.Version != "2.0.0" {
+		t.Fatalf("installed %s, %v", p.Version, err)
+	}
+	if _, err := os.Stat(checkout); !os.IsNotExist(err) {
+		t.Errorf("the checkout that the folder replaced is still there: %v", err)
+	}
+}

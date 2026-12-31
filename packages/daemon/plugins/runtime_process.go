@@ -445,14 +445,17 @@ func (m *Manager) subscriptionEvent(pluginID, subID string, event json.RawMessag
 	host.PluginRPCEvent(s.owner, protocol.PluginRPCEventPayload{SubscriptionID: subID, PluginID: pluginID, Event: event})
 }
 
-func (m *Manager) subscriptionClosed(subID, errMsg string) {
+func (m *Manager) subscriptionClosed(pluginID, subID, errMsg string) {
 	m.mu.Lock()
 	s, ok := m.subs[subID]
-	delete(m.subs, subID)
+	ok = ok && s.pluginID == pluginID
+	if ok {
+		delete(m.subs, subID)
+	}
 	host := m.host
 	m.mu.Unlock()
 	if ok && host != nil {
-		host.PluginRPCClosed(s.owner, protocol.PluginRPCClosedPayload{SubscriptionID: subID, PluginID: s.pluginID, Error: errMsg})
+		host.PluginRPCClosed(s.owner, protocol.PluginRPCClosedPayload{SubscriptionID: subID, PluginID: pluginID, Error: errMsg})
 	}
 }
 
