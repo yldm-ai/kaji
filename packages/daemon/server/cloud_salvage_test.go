@@ -208,6 +208,71 @@ func TestCloudSalvageFindsRepositoriesThatGitIgnores(t *testing.T) {
 	}
 }
 
+// A session that ran in /tmp makes it a place with unsaved work, and systemd and snapd always have folders there that only root reads. They must not keep the node for good, but whatever else cannot be read does.
+func TestSalvageOfASharedFolder(t *testing.T) {
+	if os.Getuid() <= 0 {
+		t.Skip("needs folders that this user cannot read")
+	}
+	for _, tt := range []struct {
+		name           string
+		sticky, theirs bool
+		locked         string
+		fails          bool
+	}{
+		{"a folder of root", true, true, "systemd-private", false},
+		{"below a folder of root", true, true, "snap/private", false},
+		{"a folder of the session", true, false, "work", true},
+		{"a folder that is not shared", false, true, "work", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			shared := t.TempDir()
+			locked := filepath.Join(shared, filepath.FromSlash(tt.locked))
+			if err := os.MkdirAll(locked, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(shared, "zz-notes.txt"), []byte("work"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(locked, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+			if tt.sticky {
+				if err := os.Chmod(shared, 0o777|os.ModeSticky); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Only root can give a file to somebody else, so the reader is another user instead.
+			uid := os.Getuid()
+			if tt.theirs {
+				uid++
+			}
+			var raw bytes.Buffer
+			zw := gzip.NewWriter(&raw)
+			tw := tar.NewWriter(zw)
+			left, err := addSalvageFolder(t.Context(), tw, shared, "1-tmp/0", t.TempDir(), uid)
+			if tt.fails {
+				if !errors.Is(err, os.ErrPermission) {
+					t.Fatalf("err = %v, left out %q", err, left)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(left) != 1 || left[0] != locked {
+				t.Errorf("left out %q, want %s", left, locked)
+			}
+			if err := errors.Join(tw.Close(), zw.Close()); err != nil {
+				t.Fatal(err)
+			}
+			if got := salvagedFiles(t, raw.Bytes())["tmp/0/zz-notes.txt"]; got != "work" {
+				t.Errorf("the file after it = %q", got)
+			}
+		})
+	}
+}
+
 // Reclaimed failed worktree snapshots pinned under refs/kaji/reclaimed/* count as unsaved work and are bundled into cloud salvage archives so destroying a cloud node does not lose them.
 func TestCloudSalvagePreservesReclaimedSnapshots(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)

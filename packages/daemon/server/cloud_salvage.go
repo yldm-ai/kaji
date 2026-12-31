@@ -121,12 +121,8 @@ func (d *Daemon) stateOfPlaces(ctx context.Context, places []unsavedPlace) (stri
 
 // writeFolderState writes to w the names, sizes and times of the files that addSalvageFolder copies. In a repository it leaves out what Git keeps for itself, which looking at it can change.
 func writeFolderState(ctx context.Context, w io.Writer, folder, daemonHome string, repository bool) error {
-	daemonHome = realPath(daemonHome)
-	return filepath.WalkDir(folder, func(path string, e fs.DirEntry, err error) error {
-		if err = errors.Join(err, ctx.Err()); err != nil {
-			return err
-		}
-		if e.IsDir() && (path == daemonHome || repository && e.Name() == ".git") {
+	_, err := walkSalvage(ctx, folder, daemonHome, os.Getuid(), func(path string, e fs.DirEntry) error {
+		if e.IsDir() && repository && e.Name() == ".git" {
 			return filepath.SkipDir
 		}
 		info, err := e.Info()
@@ -141,6 +137,7 @@ func writeFolderState(ctx context.Context, w io.Writer, folder, daemonHome strin
 		}
 		return err
 	})
+	return err
 }
 
 func (d *Daemon) packSalvage(ctx context.Context, places []unsavedPlace, dir, path string) (sum string, size int64, err error) {
@@ -191,10 +188,14 @@ func (d *Daemon) packSalvage(ctx context.Context, places []unsavedPlace, dir, pa
 		}
 		for i, folder := range folders {
 			to := fmt.Sprintf("%s/%d", name, i)
-			if err := addSalvageFolder(ctx, tw, folder, to, d.cfgMgr.HomeDir()); err != nil {
+			left, err := addSalvageFolder(ctx, tw, folder, to, d.cfgMgr.HomeDir(), os.Getuid())
+			if err != nil {
 				return "", 0, fmt.Errorf("copy %s: %w", folder, err)
 			}
 			fmt.Fprintf(&readme, "  %s is a copy of %s\n", to, folder)
+			for _, path := range left {
+				fmt.Fprintf(&readme, "  %s is not in it: it belongs to another user of the machine, who lets nobody read it\n", path)
+			}
 		}
 	}
 	note := []byte(readme.String())
@@ -276,16 +277,58 @@ func addSalvageFile(tw *tar.Writer, path, name string) error {
 	return err
 }
 
-// addSalvageFolder copies a folder without following its links, and leaves out the daemon's own home, where the archive grows.
-func addSalvageFolder(ctx context.Context, tw *tar.Writer, folder, to, daemonHome string) error {
+// walkSalvage calls visit for everything in a folder but the daemon's own home, where the archive grows. In a folder that all users share, such as /tmp, it goes past what other users than uid own and let nobody read, below an entry that is not uid's either, and returns those paths: systemd and snapd always have some there, and they are no work of a session. Anything else that cannot be read is an error.
+func walkSalvage(ctx context.Context, folder, daemonHome string, uid int, visit func(path string, e fs.DirEntry) error) (left []string, err error) {
 	daemonHome = realPath(daemonHome)
-	return filepath.WalkDir(folder, func(path string, e fs.DirEntry, err error) error {
-		if err = errors.Join(err, ctx.Err()); err != nil {
-			return err
+	info, err := os.Stat(folder)
+	if err != nil {
+		return nil, err
+	}
+	shared := info.IsDir() && info.Mode()&fs.ModeSticky != 0
+	err = filepath.WalkDir(folder, func(path string, e fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
-		if e.IsDir() && path == daemonHome {
-			return filepath.SkipDir
+		if err == nil {
+			if e.IsDir() && path == daemonHome {
+				return filepath.SkipDir
+			}
+			err = visit(path, e)
 		}
+		if shared && errors.Is(err, fs.ErrPermission) && ofAnotherUser(folder, path, uid) {
+			left = append(left, path)
+			if e.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		return err
+	})
+	return left, err
+}
+
+// ofAnotherUser reports whether both path and the entry of folder that holds it belong to other users than uid.
+func ofAnotherUser(folder, path string, uid int) bool {
+	rel, err := filepath.Rel(folder, path)
+	if err != nil || rel == "." {
+		return false
+	}
+	top, _, _ := strings.Cut(rel, string(filepath.Separator))
+	for _, p := range []string{filepath.Join(folder, top), path} {
+		info, err := os.Lstat(p)
+		if err != nil {
+			return false
+		}
+		if owner, known := ownerUID(info); !known || owner == uid {
+			return false
+		}
+	}
+	return true
+}
+
+// addSalvageFolder copies a folder without following its links and returns what walkSalvage left out.
+func addSalvageFolder(ctx context.Context, tw *tar.Writer, folder, to, daemonHome string, uid int) (left []string, err error) {
+	return walkSalvage(ctx, folder, daemonHome, uid, func(path string, e fs.DirEntry) error {
 		rel, err := filepath.Rel(folder, path)
 		if err != nil {
 			return err
