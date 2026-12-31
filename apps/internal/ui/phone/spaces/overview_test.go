@@ -200,6 +200,24 @@ func TestPhoneSpacesStatusGlanceCountsTheList(t *testing.T) {
 	check("with a label", "1", "w-one")
 }
 
+// The title counts what the list holds without a filter, as the pill for all does: by status that includes the archived ones under Done, and by project it does not.
+func TestPhoneSpacesTitleCountsAsTheListDoes(t *testing.T) {
+	clock := core.NewManualClock(time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC))
+	now := clock.Now()
+	app, s := startSpacesOn(t, clock, false,
+		protocol.Workspace{ID: "w-one", Title: "One", CreatedAt: now, UpdatedAt: now},
+		protocol.Workspace{ID: "w-old", Title: "Old", Archived: true, CreatedAt: now, UpdatedAt: now},
+	)
+	app.Post(func() {
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "s-one", WorkspaceID: "w-one", Provider: "codex", Status: protocol.SessionStatusRunning, UpdatedAt: now}})
+	})
+	for grouping, n := range map[string]string{state.SidebarGroupStatus: "2", state.SidebarGroupProject: "1"} {
+		app.Post(func() { _ = s.Shell.SidebarGrouping.Set(grouping) })
+		app.WaitFor("id:spaces-glance-all >> text:"+n, 3*time.Second)
+		app.WaitFor("text:Workspaces · "+n, 3*time.Second)
+	}
+}
+
 func TestSpacesOverviewHelpersParity(t *testing.T) {
 	pairs := [][4]string{
 		{"a", "b", "a", "b"},

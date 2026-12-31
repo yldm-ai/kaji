@@ -109,9 +109,10 @@ func PhoneView(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	})
 	workspaceTitle := func() string {
-		n := 0
+		// The list by status holds the archived ones too, under Done.
+		n, archived := 0, sh.GroupingNow() == state.SidebarGroupStatus
 		for _, w := range app.Workspaces.Get() {
-			if !w.Archived {
+			if archived || !w.Archived {
 				n++
 			}
 		}
