@@ -1193,6 +1193,8 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 	editingProv := core.NewSignal(cx, "")
 	binOverride := core.NewSignal(cx, "")
 	installLog := core.NewSignal(cx, "")
+	// installing is the agent whose program the host installs now.
+	installing := core.NewSignal(cx, "")
 	detailProv := app.ProviderDetails
 	cx.Cleanup(func() { detailProv.Set("") })
 	compact := compactMemo(cx)
@@ -1200,17 +1202,25 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 	acpCatalogOpen := core.NewSignal(cx, false)
 	actions := providerActions{
 		install: func(pid string) {
-			cl := app.Client()
+			cl, host := app.Client(), app.ActiveHostID.GetUntracked()
 			p := app.ProviderByID(pid)
-			if cl == nil || p == nil {
+			if p == nil || installing.GetUntracked() != "" {
 				return
 			}
+			if cl == nil {
+				app.NotifyError(locales.DaemonNotConnected(cx))
+				return
+			}
+			installing.Set(pid)
 			installLog.Set(locales.ProviderInstallRunning(cx, p.InstallCommand) + "\n")
 			go func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 				defer cancel()
 				out, err := cl.InstallProvider(ctx, pid)
 				app.Scope.Post(func() {
+					if app.ActiveHostID.GetUntracked() == host {
+						installing.Set("")
+					}
 					if err != nil {
 						installLog.Set(out + "\nERROR: " + err.Error())
 						app.NotifyError(err.Error())
@@ -1232,7 +1242,10 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 		},
 	}
 
-	onHostChange(cx, app, func() { editingProv.Set("") })
+	onHostChange(cx, app, func() {
+		editingProv.Set("")
+		installing.Set("")
+	})
 	saveBinaryOverride := func() {
 		pid := editingProv.GetUntracked()
 		if app.Client() == nil || pid == "" {
@@ -1351,6 +1364,8 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 											TextFunc: func() string { return locales.ProviderInstallRun(cx) },
 											Variant:  ui.ButtonOutline,
 											Size:     ui.SizeSmall,
+											Busy:     func() bool { return installing.Get() == p.Provider },
+											Disabled: func() bool { return installing.Get() != "" },
 											OnPress:  func() { actions.install(item().Provider) },
 										}
 									},

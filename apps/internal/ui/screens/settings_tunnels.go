@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
@@ -35,53 +37,75 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 	pushToken := core.NewSignal(cx, "")
 	pushEndpoint := core.NewSignal(cx, "")
 
-	addHubHost := func() {
+	// asked holds what the host was asked for and has not answered yet, so that pressing a button again does not ask twice.
+	asked := core.NewSignalFunc(cx, map[string]bool{}, nil)
+	key := func(what string) string { return app.ActiveHostID.Get() + " " + what }
+	waits := func(what string) func() bool { return func() bool { return asked.Get()[key(what)] } }
+	// ask runs call for the button that waits for what, and then answered. The host tells why it refused.
+	ask := func(what string, timeout time.Duration, call func(context.Context, *client.Client) error, answered func()) {
 		cl := app.Client()
+		if cl == nil {
+			app.NotifyError(locales.DaemonNotConnected(cx))
+			return
+		}
+		what = core.Untracked(cx, func() string { return key(what) })
+		set := func(on bool) {
+			asked.Update(func(m map[string]bool) map[string]bool {
+				m = maps.Clone(m)
+				m[what] = on
+				return m
+			})
+		}
+		set(true)
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), timeout)
+			defer cancel()
+			err := call(ctx, cl)
+			app.Scope.Post(func() {
+				set(false)
+				if err != nil {
+					app.NotifyError(err.Error())
+					return
+				}
+				if answered != nil {
+					answered()
+				}
+			})
+		}()
+	}
+
+	addHubHost := func() {
 		u := strings.TrimSpace(hostURL.GetUntracked())
 		n := strings.TrimSpace(hostName.GetUntracked())
-		if cl == nil || u == "" {
+		if u == "" {
 			return
 		}
 		typed := n
 		if n == "" {
 			n = u
 		}
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-			defer cancel()
-			if _, err := cl.AddHubHost(ctx, protocol.ConnectedHost{Name: n, URL: u}); err != nil {
-				app.Scope.Post(func() { app.NotifyError(err.Error()) })
-				return
-			}
-			app.Scope.Post(func() {
-				emptySent(hostName, typed)
-				emptySent(hostURL, u)
-				app.NotifyInfo(n)
-			})
+		ask("add-host", 8*time.Second, func(ctx context.Context, cl *client.Client) error {
+			_, err := cl.AddHubHost(ctx, protocol.ConnectedHost{Name: n, URL: u})
+			return err
+		}, func() {
+			emptySent(hostName, typed)
+			emptySent(hostURL, u)
+			app.NotifyInfo(n)
 			app.RefreshTunnelsAndHub()
-		}()
+		})
 	}
 
 	probeHubHosts := func() {
-		cl, host := app.Client(), app.ActiveHostID.GetUntracked()
-		if cl == nil {
-			return
-		}
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			hosts, err := cl.ProbeHubHosts(ctx)
-			app.Scope.Post(func() {
-				if app.ActiveHostID.GetUntracked() != host {
-					return
-				}
-				if err != nil {
-					app.NotifyError(err.Error())
-					return
-				}
+		host := app.ActiveHostID.GetUntracked()
+		var hosts []protocol.ConnectedHost
+		ask("probe", 10*time.Second, func(ctx context.Context, cl *client.Client) (err error) {
+			hosts, err = cl.ProbeHubHosts(ctx)
+			return err
+		}, func() {
+			if app.ActiveHostID.GetUntracked() == host {
 				app.HubHosts.Set(hosts)
-			})
-		}()
+			}
+		})
 	}
 
 	return core.Group{
@@ -91,6 +115,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 				core.Each(app.Tunnels.Get, func(t protocol.TunnelStatus) string { return t.Provider },
 					func(cx *core.Scope, item func() protocol.TunnelStatus, _ func() int) core.Node {
 						plain := motion.Look.Use(cx) != nil
+						provider := item().Provider
 						row := motion.FormRow{
 							TitleFunc: func() string { return item().Provider },
 							DetailFunc: func() string {
@@ -119,20 +144,12 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 												TextFunc: func() string { return locales.TunnelsStop(cx) },
 												Variant:  ui.ButtonOutline,
 												Size:     ui.SizeSmall,
+												Busy:     waits("tunnel " + provider),
 												OnPress: func() {
-													cl := app.Client()
-													if cl == nil {
-														return
-													}
-													prov := item().Provider
-													go func() {
-														ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-														defer cancel()
-														if err := cl.StopTunnel(ctx, prov); err != nil {
-															app.Scope.Post(func() { app.NotifyError(err.Error()) })
-														}
-														app.RefreshTunnelsAndHub()
-													}()
+													ask("tunnel "+provider, 10*time.Second, func(ctx context.Context, cl *client.Client) error {
+														defer app.RefreshTunnelsAndHub()
+														return cl.StopTunnel(ctx, provider)
+													}, nil)
 												},
 											}
 										},
@@ -142,25 +159,14 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 												Variant:  ui.ButtonSecondary,
 												Size:     ui.SizeSmall,
 												Disabled: func() bool { return !item().Installed },
+												Busy:     waits("tunnel " + provider),
 												OnPress: func() {
-													cl := app.Client()
-													if cl == nil {
-														return
-													}
-													prov := item().Provider
-													go func() {
-														ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-														defer cancel()
-														st, err := cl.StartTunnel(ctx, prov, "")
-														app.Scope.Post(func() {
-															if err != nil {
-																app.NotifyError(err.Error())
-																return
-															}
-															app.NotifyInfo(st.PublicURL)
-														})
-														app.RefreshTunnelsAndHub()
-													}()
+													var st protocol.TunnelStatus
+													ask("tunnel "+provider, 15*time.Second, func(ctx context.Context, cl *client.Client) (err error) {
+														defer app.RefreshTunnelsAndHub()
+														st, err = cl.StartTunnel(ctx, provider, "")
+														return err
+													}, func() { app.NotifyInfo(st.PublicURL) })
 												},
 											}
 										},
@@ -216,6 +222,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 							Icon:     lucide.RefreshCw,
 							Variant:  ui.ButtonOutline,
 							Size:     ui.SizeSmall,
+							Busy:     waits("probe"),
 							OnPress:  probeHubHosts,
 						},
 						motion.Action{
@@ -224,6 +231,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 							Icon:     lucide.Plus,
 							Variant:  ui.ButtonPrimary,
 							Size:     ui.SizeSmall,
+							Busy:     waits("add-host"),
 							OnPress:  addHubHost,
 						},
 					},
@@ -239,7 +247,8 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 					Else: func(cx *core.Scope) core.Node {
 						return core.Each(app.HubHosts.Get, func(h protocol.ConnectedHost) string { return h.ID },
 							func(cx *core.Scope, item func() protocol.ConnectedHost, _ func() int) core.Node {
-								return settingItem(cx, app, state.HostSettingID(state.SettingsTunnels, item().ID), core.View{
+								id := item().ID
+								return settingItem(cx, app, state.HostSettingID(state.SettingsTunnels, id), core.View{
 									TestID: "hub-host-row-" + item().Name,
 									Children: []core.Node{
 										motion.FormRow{
@@ -259,20 +268,12 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 														Icon:      lucide.Trash,
 														Size:      24,
 														LabelFunc: func() string { return locales.ActionDelete(cx) },
+														Disabled:  waits("remove " + id),
 														OnPress: func() {
-															cl := app.Client()
-															if cl == nil {
-																return
-															}
-															id := item().ID
-															go func() {
-																ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-																defer cancel()
-																if err := cl.RemoveHubHost(ctx, id); err != nil {
-																	app.Scope.Post(func() { app.NotifyError(err.Error()) })
-																}
-																app.RefreshTunnelsAndHub()
-															}()
+															ask("remove "+id, 8*time.Second, func(ctx context.Context, cl *client.Client) error {
+																defer app.RefreshTunnelsAndHub()
+																return cl.RemoveHubHost(ctx, id)
+															}, nil)
 														},
 													},
 												},
@@ -308,29 +309,25 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Padding: core.All(12)},
 					Children: []core.Node{
 						motion.Action{
+							TestID:   "directory-sync-btn",
 							TextFunc: func() string { return locales.DirSyncRun(cx) },
 							Icon:     lucide.RefreshCw,
 							Variant:  ui.ButtonSecondary,
 							Size:     ui.SizeSmall,
+							Busy:     waits("sync"),
 							OnPress: func() {
-								cl := app.Client()
 								src := strings.TrimSpace(syncSrc.GetUntracked())
 								dst := strings.TrimSpace(syncDst.GetUntracked())
-								if cl == nil || src == "" || dst == "" {
+								if src == "" || dst == "" {
 									return
 								}
-								go func() {
-									ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-									defer cancel()
-									res, err := cl.SyncDirectory(ctx, protocol.DirectorySyncRequest{SourceDir: src, TargetDir: dst})
-									app.Scope.Post(func() {
-										if err != nil {
-											app.NotifyError(err.Error())
-											return
-										}
-										app.NotifyInfo(locales.DirSyncDone(cx, strconv.Itoa(len(res.Copied)), strconv.Itoa(len(res.Updated))))
-									})
-								}()
+								var res protocol.DirectorySyncResult
+								ask("sync", 30*time.Second, func(ctx context.Context, cl *client.Client) (err error) {
+									res, err = cl.SyncDirectory(ctx, protocol.DirectorySyncRequest{SourceDir: src, TargetDir: dst})
+									return err
+								}, func() {
+									app.NotifyInfo(locales.DirSyncDone(cx, strconv.Itoa(len(res.Copied)), strconv.Itoa(len(res.Updated))))
+								})
 							},
 						},
 					},
@@ -365,7 +362,11 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 							Size:     ui.SizeSmall,
 							OnPress: func() {
 								tok, endpoint := strings.TrimSpace(pushToken.GetUntracked()), strings.TrimSpace(pushEndpoint.GetUntracked())
-								if app.Client() == nil || tok == "" {
+								if tok == "" {
+									return
+								}
+								if app.Client() == nil {
+									app.NotifyError(locales.DaemonNotConnected(cx))
 									return
 								}
 								app.Push.Register(protocol.PushDevice{Token: tok, EndpointURL: endpoint}, func(err error) {
@@ -386,6 +387,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 							Size:     ui.SizeSmall,
 							OnPress: func() {
 								if app.Client() == nil {
+									app.NotifyError(locales.DaemonNotConnected(cx))
 									return
 								}
 								app.Push.Test(locales.PushTestTitle(cx), locales.PushTestBody(cx), func(sent int, err error) {
