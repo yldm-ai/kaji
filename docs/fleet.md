@@ -16,6 +16,8 @@ If the control computer is gone, sessions go on and every other computer starts 
 
 Every computer opens the whole fleet. An app or phone that is connected to one of them lists the sessions, approvals and hosts of all, and opens and answers them through that one, so it needs no way of its own to the others. It has the same rights on all of them: a device that may only look on the computer it is paired with may only look everywhere.
 
+`kaji pair` prints a QR code for a phone on any computer of the fleet. On one that listens only for itself, the code leads to another computer that the phone can reach, and through it to all of them. The code works once, for 15 minutes, and gives full control unless you add `--preset operator` or `--preset viewer`.
+
 The phone also keeps the fleet when the computer it is paired with goes away: it enters by another one, at any address where that one takes paired devices: at home, over Tailscale, or one you added in Settings. For that, at least one more computer has to take them: one that listens for other devices (`--listen 0.0.0.0:6767`), that is signed in with `kaji tailscale login`, or that is on Tailscale already. There the daemon opens port 6767 on the computer's Tailscale address by itself, for encrypted connections of paired devices and nothing else; `kaji daemon config set tailnet_entry false` closes it. To revoke a device on one computer revokes it on all.
 
 ## Automatic placement

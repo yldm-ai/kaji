@@ -3,22 +3,15 @@
 package main
 
 import (
-	"bufio"
-	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/toolcmd"
-	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/release/selfupdate"
-	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func newDaemonCmd() *cobra.Command {
@@ -51,64 +44,6 @@ func newDaemonCmd() *cobra.Command {
 	_ = runCmd.Flags().MarkHidden("service-managed")
 	runCmd.Flags().BoolVar(&webUI, "web-ui", false, "Serve the web app at the daemon's HTTP origin: the one built in, as in the Docker image, or that of the release, if it has one ($KAJI_WEB_UI_ENABLED)")
 	runCmd.Flags().StringVar(&webUIDir, "web-ui-dir", "", "Serve the web UI from this `nsgo build -target web` directory ($KAJI_WEB_UI_DIR)")
-
-	var anyTLSLink, pairPreset string
-	pairCmd := &cobra.Command{
-		Use:   "pair",
-		Short: "Print a pairing link for mobile or remote clients",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if anyTLSLink == "-" {
-				line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
-				if err != nil && (err != io.EOF || line == "") {
-					return err
-				}
-				anyTLSLink = strings.TrimSpace(line)
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
-			if err != nil {
-				return err
-			}
-			defer cl.Close()
-			preset := protocol.AccessPreset(strings.TrimSpace(pairPreset))
-			if preset == "" {
-				preset = protocol.PresetOwner
-				if access := cl.ServerInfo().Access; access != nil && protocol.PresetFor(access.Permissions) != protocol.PresetOwner {
-					preset = protocol.PresetOperator
-				}
-			}
-			inv, err := cl.CreateInvitation(ctx, protocol.CreateInvitationRequest{Preset: preset})
-			if err != nil {
-				return err
-			}
-			offer, link := inv.Offer, inv.Link
-			if anyTLSLink != "" {
-				if offer, link, err = daemoncmd.OfferThroughAnyTLS(offer, anyTLSLink); err != nil {
-					return err
-				}
-			}
-			cmdutil.PrintOutput(map[string]any{"offer": offer, "url": link, "preset": preset}, func() {
-				if qr, err := cmdutil.TerminalQR(link); err == nil {
-					fmt.Print(qr)
-				}
-				switch preset {
-				case protocol.PresetOwner:
-					fmt.Println("Whoever opens this link gets owner access: full control of this computer and the computers connected to it, with their screens and settings. --preset operator or --preset viewer gives less.")
-				case protocol.PresetOperator:
-					fmt.Println("Whoever opens this link gets operator access: sessions, files, terminals and workspaces, but no screens or settings.")
-				case protocol.PresetViewer:
-					fmt.Println("Whoever opens this link gets viewer access: it reads workspaces and sessions and changes nothing.")
-				}
-				fmt.Println("Pairing link:")
-				fmt.Println(link)
-			})
-			return nil
-		},
-	}
-
-	pairCmd.Flags().StringVar(&anyTLSLink, "anytls", "", "Lead the paired device through an AnyTLS server: anytls://password@server:port/?daemon=<this computer's LAN address>, or - to read the link from standard input. The pairing link then holds the AnyTLS password")
-	pairCmd.Flags().StringVar(&pairPreset, "preset", "", "Access preset for the paired device: owner, operator, or viewer (default owner)")
 
 	var removePassword bool
 	setPassCmd := &cobra.Command{
@@ -172,7 +107,7 @@ func newDaemonCmd() *cobra.Command {
 
 	setPassCmd.Flags().BoolVar(&removePassword, "remove", false, "Remove the password instead of setting one")
 
-	cmd.AddCommand(runCmd, daemoncmd.NewDaemonStatusCmd(), pairCmd, setPassCmd, daemoncmd.NewDaemonDisconnectCmd())
+	cmd.AddCommand(runCmd, daemoncmd.NewDaemonStatusCmd(), daemoncmd.NewDaemonPairCmd(), setPassCmd, daemoncmd.NewDaemonDisconnectCmd())
 	cmd.AddCommand(daemoncmd.NewDaemonAccessCmds()...)
 	cmd.AddCommand(daemoncmd.NewDaemonLifecycleCmds(bundledCLI)...)
 	return cmd

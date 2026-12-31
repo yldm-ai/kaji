@@ -100,14 +100,14 @@ func NewDaemonAccessCmds() []*cobra.Command {
 	var invTTL time.Duration
 	inviteCmd := &cobra.Command{
 		Use:   "invite",
-		Short: "Create a single-use pairing invitation with scoped permissions",
+		Short: "Create a single-use pairing invitation with scoped permissions, as a QR code and a link",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			perms, err := parsePermissionFlags(invPreset, invPerms)
 			if err != nil {
 				return err
 			}
 			return withDaemon(func(ctx context.Context, cl *client.Client) error {
-				res, err := cl.CreateInvitation(ctx, protocol.CreateInvitationRequest{
+				p, err := pairHere(ctx, cl, protocol.CreateInvitationRequest{
 					Label:       invLabel,
 					Permissions: perms,
 					TTLSeconds:  int(invTTL.Seconds()),
@@ -115,9 +115,10 @@ func NewDaemonAccessCmds() []*cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(res, func() {
+				res := p.CreateInvitationResponse
+				cmdutil.PrintOutputIDs(res, []string{res.Link}, func() {
 					fmt.Printf("Invitation %s (%s), expires %s\n", res.Invitation.ID, formatPermissions(res.Invitation.Permissions), res.Invitation.ExpiresAt.Local().Format(time.RFC3339))
-					fmt.Println(res.Link)
+					p.print()
 				})
 				return nil
 			})

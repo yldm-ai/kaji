@@ -73,7 +73,7 @@ kaji project sync <project-id> --to <host>   # clone it on another connected com
 
 ## Pair a phone
 
-Talk to Luna at the Signal house on the computer to start pairing. On the phone, choose a saved computer or tap **Add host** and enter the pairing link. One computer is enough for a fleet: the phone reaches [the others through it](fleet.md#the-control-computer).
+Talk to Luna at the Signal house on the computer to start pairing. On the phone, choose a saved computer or tap **Add host** and enter the pairing link. In a terminal, `kaji pair` prints a QR code and the link. One computer is enough for a fleet: the phone reaches [the others through it](fleet.md#the-control-computer).
 
 The phone opens on **Control**. What waits for you comes first, as cards: allow a command, answer a question or accept an order there. Everything that works for you stands below as conversations, and the chips above the list show only what waits, runs, is new or has failed. Swipe a row to mark it done, put it off or stop it.
 
