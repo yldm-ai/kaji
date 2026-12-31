@@ -50,6 +50,8 @@ func site(t *testing.T) *httptest.Server {
 	page("/ask", `<main><button onclick="out.textContent = confirm('Sure?') ? 'yes' : 'no'">Ask</button><p id=out></p></main>`)
 	page("/late", `<main><p>Late</main><script>setTimeout(() => { alert('hello'); document.querySelector('p').textContent = 'answered' }, 100)</script>`)
 	page("/open", `<main><button onclick="window.open('/child')">Open</button></main>`)
+	page("/open-brief", `<main><button onclick="window.open('/brief', '_blank')">Open</button></main>`)
+	page("/brief", `<main><p>brief</p><button onmousedown="window.close()">Done</button></main>`)
 	page("/child", `<main><p>child</p><button onclick="window.close()">Done</button></main>`)
 	page("/file", `<main><a href="/data">Get</a></main>`)
 	mux.HandleFunc("/data", func(w http.ResponseWriter, r *http.Request) {
@@ -227,6 +229,26 @@ func TestQuestionsAndWindowsOfPages(t *testing.T) {
 	eventually(t, "the window that closed is gone", func() bool {
 		return !slices.ContainsFunc(u.must(protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdListTabs}).Tabs, func(t protocol.BrowserTabInfo) bool { return t.BrowserID == child })
 	})
+}
+
+// The window is gone before the button is let go, and the click still did what it was for.
+func TestAClickThatClosesItsWindow(t *testing.T) {
+	b, srv := realBrowser(t), site(t)
+	u := user{t: t, b: b, workspace: "ws"}
+	u.click(u.open(srv.URL+"/open-brief"), "Open")
+	var brief string
+	eventually(t, "the window is a tab", func() bool {
+		for _, tab := range u.must(protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdListTabs}).Tabs {
+			if strings.HasSuffix(tab.URL, "/brief") {
+				brief = tab.BrowserID
+			}
+		}
+		return brief != ""
+	})
+	u.click(brief, "Done")
+	if resp := u.do(protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdRead, BrowserID: brief}); resp.OK || resp.Error.Code != protocol.BrowserErrTabNotFound {
+		t.Fatalf("the window that closed: %+v", resp)
+	}
 }
 
 // Sessions that work at the same time, also in one workspace, reach neither the pages nor the sign-ins of each other.
