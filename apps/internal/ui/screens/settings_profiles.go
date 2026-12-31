@@ -251,9 +251,12 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 						modelIn.Set("")
 						thinkIn.Set("")
 						optionsIn.Set(nil)
-						if p := app.ProviderByID(id); p != nil && p.DefaultModeID != "" {
-							modeIn.Set(p.DefaultModeID)
+						// An agent without a default gets no mode, because the one of the agent before means nothing to it.
+						mode := ""
+						if p := app.ProviderByID(id); p != nil {
+							mode = p.DefaultModeID
 						}
+						modeIn.Set(mode)
 					},
 					OptionsFunc: func() []ui.Option[string] {
 						var out []ui.Option[string]
