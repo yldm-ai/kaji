@@ -146,4 +146,7 @@ func TestOneTimeRunWhoseEndCannotBeSavedIsNotRepeated(t *testing.T) {
 	if runs := f.runs(t, sc.ID); len(runs) != 1 || runs[0].Status != protocol.ScheduleRunCompleted {
 		t.Fatalf("runs = %+v", runs)
 	}
+	if n := f.runner.EndedRuns()[protocol.ScheduleRunCompleted]; n != 1 {
+		t.Fatalf("a run whose end was saved late counts %d times", n)
+	}
 }

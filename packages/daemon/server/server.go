@@ -352,6 +352,7 @@ type Daemon struct {
 	subHub     subscriptionHub
 	unsubAg    func()
 	unsubHook  func()
+	metrics    *daemonMetrics
 	startedAt  time.Time
 	closed     bool
 	// draining keeps the running scripts when the daemon closes (see Drain).
@@ -725,6 +726,7 @@ func Start(opts Options) (*Daemon, error) {
 		}
 	}
 
+	d.metrics = newDaemonMetrics(d)
 	d.unsubAg = am.Subscribe("daemon-ws-hub", session.Listener{
 		OnSessionUpdate: func(snap protocol.SessionSnapshot) {
 			d.broadcastSessionUpdate(&snap)
@@ -764,6 +766,7 @@ func Start(opts Options) (*Daemon, error) {
 		OnSwarm: func(protocol.SwarmEvent, *protocol.TurnLimit) {
 			d.broadcastSessionEvent(protocol.MsgSwarmsChangedEvent, struct{}{})
 		},
+		OnTurnUse: d.metrics.turnUsed,
 	})
 	d.watchAgentWorkers()
 	d.startLocks()
@@ -858,8 +861,8 @@ func Start(opts Options) (*Daemon, error) {
 	mux.HandleFunc("/health", d.handleHealth)
 	d.handlePages(mux, false)
 	mux.Handle("/hooks/activity", d.authMiddleware(http.HandlerFunc(d.handleHookActivity)))
-	mux.HandleFunc(protocol.WebhookPathPrefix, d.handleScheduleWebhook)
-	mux.HandleFunc(botWebhookPathPrefix, d.handleBotWebhook)
+	mux.Handle(protocol.WebhookPathPrefix, d.metrics.countWebhooks(webhookToAutomation, http.HandlerFunc(d.handleScheduleWebhook)))
+	mux.Handle(botWebhookPathPrefix, d.metrics.countWebhooks(webhookToBot, http.HandlerFunc(d.handleBotWebhook)))
 	mux.HandleFunc(terminalActivityPath, d.handleTerminalActivity)
 	d.setupTerminalActivity()
 	mux.Handle("/mcp/sessions", d.sessionMCPHandler())

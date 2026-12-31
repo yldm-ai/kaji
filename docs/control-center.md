@@ -357,10 +357,46 @@ kaji-cli control status                                         # the addresses,
 kaji-cli daemon devices revoke <id>                             # takes a link back
 ```
 
-- That port serves these two pages and nothing else of the daemon, so leave the daemon's own `listen` address on loopback. Unless the address is a loopback one, every reader needs a link or the token of a paired device that may read the daemon, even on a daemon without a password. The password is not accepted there.
-- A link can read the pages and nothing more. Whoever has it can do so until it expires or is revoked.
+- That port serves these two pages and the [metrics](#metrics-for-prometheus) and nothing else of the daemon, so leave the daemon's own `listen` address on loopback. Unless the address is a loopback one, every reader needs a link or the token of a paired device that may read the daemon, even on a daemon without a password. The password is not accepted there.
+- A link can read the pages and the metrics and nothing more. Whoever has it can do so until it expires or is revoked.
 - Tailscale encrypts the connection. A LAN address is plain HTTP, so others on that network could read the token and the pages; use it only on a network you trust, or put an HTTPS proxy in front and give its address with `--url`.
 - For a proxy on the same computer, such as `tailscale serve`, a loopback address is enough. Add the proxy's name to `hostnames` in `config.yaml`.
+
+### Metrics for Prometheus
+
+Every daemon serves its numbers at `/metrics` in the text format of Prometheus. It is on the same addresses as the pages above and open to the same readers: on the daemon's own port with the password, or without one from the same computer, and on `control_center.listen` with the token of a link. The token is what follows `#token=`:
+
+```bash
+kaji-cli control link --name "Prometheus" --days 365 --json    # "token"; opens the pages and the metrics and nothing else
+curl -H "Authorization: Bearer $TOKEN" http://192.168.1.20:6768/metrics
+```
+
+```yaml
+scrape_configs:
+  - job_name: kaji
+    authorization:
+      credentials_file: /etc/prometheus/kaji-token
+    static_configs:
+      - targets: ["192.168.1.20:6768"]
+```
+
+| Metric | Labels | What it is |
+| --- | --- | --- |
+| `kaji_sessions` | `provider`, `state` | sessions that are not archived; the states are those of [`session.state`](#event-webhook) |
+| `kaji_turns_total` | `provider`, `outcome` | turns that ended: `completed`, `failed`, `canceled`, or `interrupted` by a restart of the daemon |
+| `kaji_turn_duration_seconds` | `provider` | a histogram of how long they took |
+| `kaji_tokens_total` | `provider`, `kind` | tokens used: `input`, `cached_input` and `output` |
+| `kaji_queue_length` | `queue` | what waits: `prompts` behind a turn, `later_messages`, `schedule_runs` without a free slot, `schedule_events` that start schedules, `placements` that look for a host or are being set up, and `webhook_events` |
+| `kaji_schedule_runs_total` | `outcome` | schedule runs that ended: `completed`, `failed`, `skipped` or `interrupted` |
+| `kaji_webhooks_received_total` | `target`, `code` | deliveries to schedules and workflows (`automation`), to bots (`bot`) and from GitHub (`github`), by the status of the answer |
+| `kaji_webhook_events_sent_total` | `outcome` | events of the outgoing webhooks, `delivered` or `failed` |
+| `kaji_connected_clients` | `transport` | apps, command lines and other daemons: `local`, `direct`, `tailscale` or `via` another computer |
+| `kaji_linked_hosts` | `state` | connected computers by the state of the link |
+| `kaji_terminals`, `kaji_agent_workers` | | open terminals and agent processes |
+| `kaji_build_info` | `version`, `channel`, `commit`, `os`, `arch` | always 1 |
+| `go_*`, `process_*` | | memory, goroutines, CPU time and open files of the daemon |
+
+Names ending in `_total` start at zero with the daemon, which `rate()` and `increase()` allow for. No label names a project, a path, a prompt, a person, a host or a model, and agents that you added yourself count together as `custom`.
 
 ## Event webhook
 

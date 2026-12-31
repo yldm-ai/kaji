@@ -432,7 +432,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 		la.mu.Unlock()
 		return
 	}
-	m.recordUsageLocked(la, turnID, res, false, true)
+	m.recordUsageLocked(la, turnID, res, TurnCompacted)
 	la.cancelTurn = nil
 	la.snap.ActiveTurnID = ""
 	la.snap.TurnStartedAt, la.snap.CostBeforeTurn = nil, nil

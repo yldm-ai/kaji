@@ -4,6 +4,8 @@ package session
 
 import (
 	"cmp"
+	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -21,8 +23,47 @@ type turnSpend struct {
 	told, costUnknown bool
 }
 
-// recordUsageLocked writes what turn turnID used to the usage history, and notes on the session when its cost is not known, which it reports. done says that the turn ran to its end, so that its provider had told a cost if it ever did. A turn that was stopped or failed counts with what it last reported. It adds the turn to the session's Work, where a compaction is not a turn of its own. It runs before a staged provider switch, so the turn counts for the provider that ran it. Caller holds la.mu.
-func (m *Manager) recordUsageLocked(la *liveSession, turnID string, res *providers.TurnResult, done, compaction bool) (costUnknown bool) {
+// How a turn ended, in TurnUse.
+const (
+	TurnCompleted = "completed"
+	TurnFailed    = "failed"
+	TurnCanceled  = "canceled"
+	// TurnInterrupted is a turn that its closing daemon cut. The next daemon goes on with the work in another turn.
+	TurnInterrupted = "interrupted"
+	// TurnCompacted is a compaction, which uses tokens but is no turn of its own.
+	TurnCompacted = "compacted"
+)
+
+// TurnUse is what a turn or compaction took. Outcome is one of the constants above.
+type TurnUse struct {
+	Provider, Outcome string
+	Duration          time.Duration
+	Tokens            protocol.SessionUsage
+}
+
+func outcomeOf(err error) string {
+	switch {
+	case err == nil:
+		return TurnCompleted
+	case errors.Is(err, context.Canceled):
+		return TurnCanceled
+	}
+	return TurnFailed
+}
+
+func (m *Manager) broadcastTurnUse(use TurnUse) {
+	ls := m.listenerSnap.Load()
+	if ls == nil {
+		return
+	}
+	for _, fn := range ls.onTurnUse {
+		fn(use)
+	}
+}
+
+// recordUsageLocked writes what turn turnID used to the usage history, and notes on the session when its cost is not known, which it reports. A turn that completed ran to its end, so its provider had told a cost if it ever did. A turn that was stopped or failed counts with what it last reported. It adds the turn to the session's Work, where a compaction is not a turn of its own. It runs before a staged provider switch, so the turn counts for the provider that ran it. Caller holds la.mu.
+func (m *Manager) recordUsageLocked(la *liveSession, turnID string, res *providers.TurnResult, outcome string) (costUnknown bool) {
+	done, compaction := outcome == TurnCompleted, outcome == TurnCompacted
 	spend, model := la.usage.spend, ""
 	la.usage.spend = turnSpend{}
 	if res != nil {
@@ -51,6 +92,11 @@ func (m *Manager) recordUsageLocked(la *liveSession, turnID string, res *provide
 		CostUSD:       spend.cost,
 		CostUnknown:   spend.costUnknown || !spend.told && !la.limits.tellsUnknown,
 	}, compaction)
+	use := TurnUse{Provider: la.snap.Provider, Outcome: outcome, Tokens: u}
+	if at := la.snap.TurnStartedAt; at != nil {
+		use.Duration = max(time.Since(*at), 0)
+	}
+	m.broadcastTurnUse(use)
 	if !used && spend.cost == 0 {
 		return spend.costUnknown
 	}

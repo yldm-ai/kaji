@@ -37,6 +37,8 @@ type Listener struct {
 	OnTurnSettled func(TurnSettled)
 	// OnSwarm hears of every entry of the swarm log, and with stop once of the budget that ends a swarm. The caller can hold the lock of a session, so it must not look at sessions.
 	OnSwarm func(ev protocol.SwarmEvent, stop *protocol.TurnLimit)
+	// OnTurnUse hears once of every turn and compaction that ended, with what it took. The caller holds the lock of the session, so it must not look at sessions.
+	OnTurnUse func(TurnUse)
 }
 
 type liveSession struct {
@@ -384,6 +386,7 @@ type listenerSnapshot struct {
 	onAttention   []func(AttentionSignal)
 	onTurnSettled []func(TurnSettled)
 	onSwarm       []func(protocol.SwarmEvent, *protocol.TurnLimit)
+	onTurnUse     []func(TurnUse)
 }
 
 func (m *Manager) rebuildListenerSnapshotLocked() {
@@ -406,6 +409,9 @@ func (m *Manager) rebuildListenerSnapshotLocked() {
 		}
 		if l.OnSwarm != nil {
 			snap.onSwarm = append(snap.onSwarm, l.OnSwarm)
+		}
+		if l.OnTurnUse != nil {
+			snap.onTurnUse = append(snap.onTurnUse, l.OnTurnUse)
 		}
 	}
 	m.listenerSnap.Store(snap)
@@ -1950,7 +1956,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		// The user stopped the turn or chose another model while the backups were asked whether they are ready, which can take seconds.
 		backup = nil
 	}
-	costUnknown := m.recordUsageLocked(la, turnID, res, turnErr == nil, false)
+	costUnknown := m.recordUsageLocked(la, turnID, res, outcomeOf(turnErr))
 	cut := turnErr != nil
 	if cut {
 		la.cutTurnID = turnID

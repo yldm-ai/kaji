@@ -30,7 +30,7 @@ A log that cannot be written stops no decision; the daemon's own log gets an err
 - A device that reaches a daemon through another computer is entered as that computer, since that is the credential the daemon sees.
 - Everybody who knows the password, and every program of the user on the same computer, is `owner`. The address and the app are all that tells them apart. Separate people need separate paired devices.
 - The apps do not show the log yet.
-- Access per project and an endpoint for metrics, the other two parts of that item of #1851, are not part of this.
+- Access per project, another part of that item of #1851, is not part of this. The third part, the endpoint for metrics, has [a note of its own](2026-12-31-the-daemon-serves-metrics.md).
 
 ## Verification
 

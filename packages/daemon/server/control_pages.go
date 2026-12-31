@@ -20,7 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// The control and status pages, and the ways to reach them. They are on the daemon's own port, and on control_center.listen for the phone on the LAN or the tailnet: opening the daemon's own port to a network would open the whole daemon, which without a password makes everyone its owner.
+// The control and status pages and the metrics, and the ways to reach them. They are on the daemon's own port, and on control_center.listen for the phone on the LAN or the tailnet: opening the daemon's own port to a network would open the whole daemon, which without a password makes everyone its owner.
 
 const (
 	// controlDataMaxAge is how long an answer serves everyone who asks, as fleetMaxAge does.
@@ -41,12 +41,30 @@ func (d *Daemon) handlePages(mux *http.ServeMux, exposed bool) {
 	mux.HandleFunc("GET "+protocol.FleetPath, d.handleFleetPage)
 	mux.HandleFunc("GET "+protocol.FleetPath+"/{file}", d.handleFleetFile)
 	mux.HandleFunc("GET "+protocol.ControlPath, d.handleFleetPage)
+	mux.Handle("GET "+metricsPath, d.forPageReaders(exposed, d.metrics.handler()))
 	mux.Handle("GET "+protocol.FleetDataPath, d.pageData(exposed, func(ctx context.Context) (any, error) { return d.fleetStatus(ctx) }))
 	mux.Handle("GET "+protocol.ControlDataPath, d.pageData(exposed, func(ctx context.Context) (any, error) { return d.pages.controlStatus(ctx) }))
 }
 
-// pageData serves what read returns to those who may see it. Failed attempts are throttled per address; asking without a token is how a page finds out that it needs one.
+// pageData serves what read returns to those who may see it.
 func (d *Daemon) pageData(exposed bool, read func(context.Context) (any, error)) http.Handler {
+	return d.forPageReaders(exposed, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, err := read(r.Context())
+		switch {
+		case errors.Is(err, errNoControlCenter):
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		case err != nil:
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(data)
+	}))
+}
+
+// forPageReaders passes on the requests of those who may read the state of the daemon. Failed attempts are throttled per address; asking without a token is how a page finds out that it needs one.
+func (d *Daemon) forPageReaders(exposed bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -71,17 +89,7 @@ func (d *Daemon) pageData(exposed bool, read func(context.Context) (any, error))
 			http.Error(w, err.Error(), http.StatusUnauthorized)
 			return
 		}
-		data, err := read(r.Context())
-		switch {
-		case errors.Is(err, errNoControlCenter):
-			http.Error(w, err.Error(), http.StatusConflict)
-			return
-		case err != nil:
-			http.Error(w, err.Error(), http.StatusServiceUnavailable)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(data)
+		next.ServeHTTP(w, r)
 	})
 }
 
