@@ -104,6 +104,8 @@ const (
 	settleTimeout  = 5 * time.Minute
 	askTimeout     = 10 * time.Minute
 	hookTimeout    = 2 * time.Minute
+	// clearTimeout is how long the node of an earlier acceptance may take to go. Until then it counts against the quota of its account.
+	clearTimeout = 5 * time.Minute
 	// A canary whose cloud host did not come up gets another one after hostRetry, hostTries times in all, which outlasts most outages of a provider or gateway. Each host costs money while it starts.
 	hostRetry      = 20 * time.Minute
 	hostTries      = 18
@@ -189,12 +191,26 @@ func (t *trialRun) create(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	old := false
 	for _, n := range cloud.Nodes {
-		if canaryNode.MatchString(n.Spec.Name) && n.Phase != protocol.CloudNodeDestroying {
+		if !canaryNode.MatchString(n.Spec.Name) {
+			continue
+		}
+		old = true
+		if n.Phase != protocol.CloudNodeDestroying {
 			if err := t.f.Destroy(ctx, n.ID); err != nil {
 				return "", fmt.Errorf("%s of an earlier acceptance could not be destroyed: %w", n.Spec.Name, err)
 			}
 		}
+	}
+	if old {
+		// One that stays is no reason to give up: the quota may have room for both.
+		_ = until(ctx, clearTimeout, func(ctx context.Context) (bool, string, error) {
+			st, err := t.f.Cloud(ctx)
+			return err == nil && !slices.ContainsFunc(st.Nodes, func(n protocol.CloudNode) bool {
+				return canaryNode.MatchString(n.Spec.Name) && n.Phase != protocol.CloudNodeFailed
+			}), "", nil
+		})
 	}
 	n, err := t.start(ctx, canaryAccounts(cloud))
 	if err != nil {
@@ -236,7 +252,7 @@ func canaryAccounts(st protocol.CloudStatus) []string {
 	return out
 }
 
-// start brings up a node in the first account that can. Only a machine that cannot be had or does not start leads to the next account: what fails on one that runs, such as its agents, would fail there too.
+// start brings up a node in the first account that can. Only a machine that cannot be had, does not start or does not get its tools leads to the next account, which may have an image with them: what else fails on one that runs, such as its agents, would fail there too.
 func (t *trialRun) start(ctx context.Context, accounts []string) (protocol.CloudNode, error) {
 	var failed []error
 	for i, account := range accounts {
@@ -270,7 +286,7 @@ func (t *trialRun) start(ctx context.Context, accounts []string) (protocol.Cloud
 	return protocol.CloudNode{}, errors.New(strings.Join(texts, "; "))
 }
 
-// await waits until a new node is ready. elsewhere reports that its machine did not start.
+// await waits until a new node is ready. elsewhere reports that its machine did not start or did not get its tools.
 func (t *trialRun) await(ctx context.Context, n protocol.CloudNode) (_ protocol.CloudNode, elsewhere bool, err error) {
 	began, elsewhere := time.Now(), true
 	err = until(ctx, createTimeout, func(ctx context.Context) (bool, string, error) {
@@ -283,6 +299,10 @@ func (t *trialRun) await(ctx context.Context, n protocol.CloudNode) (_ protocol.
 			return false, "", errors.New("the node is gone")
 		}
 		n = st.Nodes[i]
+		starting := n.Phase == protocol.CloudNodeCreating || n.Phase == protocol.CloudNodeBooting
+		if starting || n.Phase == protocol.CloudNodeInstalling || n.InstallingTools {
+			elsewhere = starting || n.InstallingTools
+		}
 		switch n.Phase {
 		case protocol.CloudNodeReady:
 			return true, "", nil
@@ -293,8 +313,7 @@ func (t *trialRun) await(ctx context.Context, n protocol.CloudNode) (_ protocol.
 			return false, "", fmt.Errorf("the node is %s: %s", n.Phase, cmp.Or(n.Error, n.Detail, "no reason given"))
 		}
 		waiting := string(n.Phase) + ": " + n.Detail
-		elsewhere = n.Phase == protocol.CloudNodeCreating || n.Phase == protocol.CloudNodeBooting
-		if elsewhere && time.Since(began) >= startTimeout {
+		if starting && time.Since(began) >= startTimeout {
 			return false, "", fmt.Errorf("the machine did not start within %s: %s", startTimeout, waiting)
 		}
 		return false, waiting, nil

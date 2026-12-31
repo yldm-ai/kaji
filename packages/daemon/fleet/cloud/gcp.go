@@ -80,8 +80,43 @@ func (g gcpCloud) Offer(ctx context.Context, s protocol.CloudNodeSpec) (Offer, e
 	}
 	zones := slices.Sorted(maps.Keys(types))
 	s.Zone = zones[0]
+	if err := g.quota(ctx, s, types[s.Zone].GuestCpus); err != nil {
+		return Offer{}, err
+	}
 	arch := ubuntuArch(types[s.Zone].Architecture)
 	return Offer{Spec: s, Arch: arch, Image: "projects/ubuntu-os-cloud/global/images/family/ubuntu-2404-lts-" + arch, Price: g.price(ctx, s, types[s.Zone]), Zones: strings.Join(zones[1:], " ")}, nil
+}
+
+// quota says which quota of the project a machine does not fit into any more, before one is requested: it holds for every zone of the region, so the next account is asked at once. A quota that cannot be read is left to the request.
+func (g gcpCloud) quota(ctx context.Context, s protocol.CloudNodeSpec, cores int64) error {
+	family, _, _ := strings.Cut(s.InstanceType, "-")
+	cpus := strings.ToUpper(family) + "_CPUS"
+	if slices.Contains([]string{"e2", "n1", "f1", "g1"}, family) {
+		cpus = "CPUS" // these share one
+	}
+	disk := "SSD_TOTAL_GB" // counts pd-balanced too
+	if gcpDisk(s.InstanceType) == "hyperdisk-balanced" {
+		disk = "HDB_TOTAL_GB"
+	}
+	need := map[string]float64{cpus: float64(cores), disk: float64(s.DiskGB), "INSTANCES": 1, "IN_USE_ADDRESSES": 1}
+	var short []string
+	check := func(quotas []*compute.Quota, need map[string]float64, where string) {
+		for _, q := range quotas {
+			if n := need[q.Metric]; n > 0 && q.Usage+n > q.Limit {
+				short = append(short, fmt.Sprintf("%s in %s has %g of %g in use, and this machine needs %g", q.Metric, where, q.Usage, q.Limit, n))
+			}
+		}
+	}
+	if region, err := g.compute.Regions.Get(g.project, s.Region).Context(ctx).Do(); err == nil {
+		check(region.Quotas, need, s.Region)
+	}
+	if project, err := g.compute.Projects.Get(g.project).Context(ctx).Do(); err == nil {
+		check(project.Quotas, map[string]float64{"CPUS_ALL_REGIONS": float64(cores)}, "all regions")
+	}
+	if len(short) == 0 {
+		return nil
+	}
+	return errors.New("the quota is used up: " + strings.Join(short, "; ") + "; destroy nodes or ask Google Cloud for a higher quota")
 }
 
 // parseGCPMachineFamily matches ^([a-z]+[0-9]+[a-z]?)-(standard|highmem|highcpu)-[0-9]+$
@@ -198,10 +233,24 @@ func (g gcpCloud) Create(ctx context.Context, r Request) error {
 	if gcpStatus(err) == http.StatusConflict {
 		return nil // the name belongs to this node alone, so an earlier attempt made it
 	}
+	if err != nil && gcpFull(err.Error()) {
+		return noCapacityError{err}
+	}
 	if err != nil {
 		return err
 	}
 	return g.wait(ctx, r.Spec.Zone, op)
+}
+
+// gcpFull reports whether an error says that the zone has no such machine now. Google Cloud refuses either the request with it or, later, the operation, with a code, a reason or only this sentence.
+func gcpFull(text string) bool {
+	text = strings.ToLower(text)
+	for _, sign := range []string{"resource_pool_exhausted", "resourcepoolexhausted", "does not have enough resources available"} {
+		if strings.Contains(text, sign) {
+			return true
+		}
+	}
+	return false
 }
 
 // wait returns once an operation is done, with its error: a zone without capacity accepts the request and fails the operation.
@@ -215,7 +264,7 @@ func (g gcpCloud) wait(ctx context.Context, zone string, op *compute.Operation) 
 	if op.Error != nil && len(op.Error.Errors) > 0 {
 		first := op.Error.Errors[0]
 		err := errors.New(cmp.Or(first.Message, first.Code))
-		if strings.HasPrefix(first.Code, "ZONE_RESOURCE_POOL_EXHAUSTED") {
+		if slices.ContainsFunc(op.Error.Errors, func(e *compute.OperationErrorErrors) bool { return gcpFull(e.Code + " " + e.Message) }) {
 			return noCapacityError{err}
 		}
 		return err

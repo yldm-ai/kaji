@@ -1301,6 +1301,105 @@ func TestMachineThatDoesNotStartIsTriedInAnotherZone(t *testing.T) {
 	}
 }
 
+// provisions has a manager's nodes print through run while they get their tools.
+func provisions(m *Manager, run func(ctx context.Context, line func(string)) error) {
+	m.o.RunLines = func(ctx context.Context, _ sshtunnel.Target, script string, line func(string)) (string, error) {
+		if !strings.HasSuffix(script, " install base </dev/null\n") {
+			return "", nil
+		}
+		return "", run(ctx, line)
+	}
+}
+
+// TestToolsThatHangAreGivenUp: a machine on which the installation hangs is replaced once, in the next zone, and what fails by itself is not.
+func TestToolsThatHangAreGivenUp(t *testing.T) {
+	hangs := func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
+	for name, c := range map[string]struct {
+		bad     string // zones in which run is what happens
+		run     func(ctx context.Context, line func(string)) error
+		asked   string
+		within  time.Duration
+		failure string
+	}{
+		"silent": {"a", func(ctx context.Context, _ func(string)) error { return hangs(ctx) }, "a b", 6 * time.Minute, ""},
+		"silent twice": {"a b", func(ctx context.Context, line func(string)) error {
+			line("provision: codex 1.2.3")
+			line("curl: (28) Connection timed out")
+			return hangs(ctx)
+		}, "a b", 12 * time.Minute, "it printed nothing for 5m0s at codex 1.2.3, after it printed: curl: (28) Connection timed out"},
+		"endless": {"a b", func(ctx context.Context, line func(string)) error {
+			for sleep(ctx, time.Minute) == nil {
+				line("still at it")
+			}
+			return ctx.Err()
+		}, "a b", 26 * time.Minute, "it was not done after 12m0s"},
+		"connection lost": {"a", func(context.Context, func(string)) error { return errors.New("broken pipe") }, "a b", time.Minute, ""},
+		"refused": {"a", func(context.Context, func(string)) error {
+			return &sshtunnel.ScriptError{ExitCode: 1, Output: "provision: no checksum"}
+		}, "a", time.Minute, "no checksum"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bubble(t, func(t *testing.T, w *world, m *Manager) {
+				w.zones = "a b c"
+				provisions(m, func(ctx context.Context, line func(string)) error {
+					w.mu.Lock()
+					zone := w.asked[len(w.asked)-1]
+					w.mu.Unlock()
+					if !strings.Contains(c.bad, zone) {
+						return nil
+					}
+					return c.run(ctx, line)
+				})
+				order(t, m, protocol.CloudNodeSpec{Image: "base"}, "")
+				pass(c.within)
+				if got := strings.Join(w.asked, " "); got != c.asked {
+					t.Fatalf("asked in %s, want %s", got, c.asked)
+				}
+				if c.failure == "" {
+					if n := onlyNode(t, m, protocol.CloudNodeReady); n.Spec.Zone != "b" || n.InstallingTools || w.destroys != 1 {
+						t.Fatalf("node %+v after %d removals", n, w.destroys)
+					}
+					return
+				}
+				pass(5 * time.Minute)
+				if n := onlyNode(t, m, protocol.CloudNodeFailed); !strings.Contains(n.Error, c.failure) || !n.InstallingTools || len(w.machines) != 0 {
+					t.Fatalf("node %+v, machines %v", n, w.machines)
+				}
+			})
+		})
+	}
+}
+
+// TestToolsSayHowFarTheyAre: the node shows the tool, and a restart of the daemon does not start the time again.
+func TestToolsSayHowFarTheyAre(t *testing.T) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		slow := func(ctx context.Context, line func(string)) error {
+			line("provision: codex 1.2.3")
+			for sleep(ctx, time.Minute) == nil {
+				line("still at it")
+			}
+			return ctx.Err()
+		}
+		provisions(m, slow)
+		order(t, m, protocol.CloudNodeSpec{Image: "base"}, "")
+		pass(10 * time.Minute)
+		if n := onlyNode(t, m, protocol.CloudNodeInstalling); n.Detail != "Installing the tools of the image base: codex 1.2.3" || !n.InstallingTools {
+			t.Fatalf("node = %+v", n)
+		}
+		m.Close()
+		again := w.manager(t, m.o.Dir)
+		provisions(again, slow)
+		if err := again.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer again.Close()
+		pass(toolsGrace + 5*time.Minute)
+		if n := onlyNode(t, again, protocol.CloudNodeFailed); !strings.Contains(n.Error, "it was not done after 5m0s at codex 1.2.3") {
+			t.Fatalf("error = %q", n.Error)
+		}
+	})
+}
+
 // TestBootLimitCountsAcrossRestarts: a daemon that is updated while a machine hangs does not wait for it all over again.
 func TestBootLimitCountsAcrossRestarts(t *testing.T) {
 	bubble(t, func(t *testing.T, w *world, m *Manager) {

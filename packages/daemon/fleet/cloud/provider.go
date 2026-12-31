@@ -48,6 +48,9 @@ type noCapacityError struct{ error }
 // notStartedError is a machine that was made and did not start in time or stopped again, while others of its kind do.
 type notStartedError struct{ error }
 
+// stuckError is a machine that runs and did not get its tools because it, its network or the way to it hangs, which says nothing about the next one.
+type stuckError struct{ error }
+
 // typeRefusedError is a refusal of the machine type for this account, which holds in every zone, while another type may be allowed.
 type typeRefusedError struct{ error }
 

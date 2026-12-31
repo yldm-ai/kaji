@@ -204,6 +204,8 @@ type CloudNode struct {
 	// Detail says what the node is doing or waiting for, Error why it failed or could not be destroyed.
 	Detail string `json:"detail,omitempty"`
 	Error  string `json:"error,omitempty"`
+	// InstallingTools is set while the node, which started from plain Ubuntu, gets the tools of its image, and stays set when that fails. Another provider may have an image with them.
+	InstallingTools bool `json:"installingTools,omitempty"`
 	// Missing is what a ready node lacks of what it was meant to have, such as a provider that is not signed in.
 	Missing string `json:"missing,omitempty"`
 	// Pool marks a node that was created within the pool's budget and is stopped when that is used up.

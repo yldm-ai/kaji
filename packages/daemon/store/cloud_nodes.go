@@ -28,7 +28,7 @@ type CloudNodeRecord struct {
 	// RequestedAt is when the machine was last requested; Seen is whether the provider listed it since.
 	RequestedAt time.Time `json:"requestedAt,omitzero"`
 	Seen        bool      `json:"seen,omitempty"`
-	// ZoneLeft is set once a machine that did not start was given up for one in another zone, which happens once.
+	// ZoneLeft is set once a machine that did not start or did not get its tools was given up for one in another zone, which happens once.
 	ZoneLeft  bool `json:"zoneLeft,omitempty"`
 	SetupDone bool `json:"setupDone,omitempty"`
 	// Prepared is set once the node was ready, so that a machine that was only stopped gets its keys and projects once.
@@ -36,6 +36,8 @@ type CloudNodeRecord struct {
 	// Provision is the image layer whose tools have to be installed, because the machine starts from plain Ubuntu.
 	Provision     string `json:"provision,omitempty"`
 	ProvisionDone bool   `json:"provisionDone,omitempty"`
+	// ProvisionAt is when that began on the machine, so that a restart of the daemon does not give it its whole time again.
+	ProvisionAt time.Time `json:"provisionAt,omitzero"`
 	// TokenQuotaUSD limits the node's EveryAPI token, unless it is UnlimitedEveryAPIQuotaUSD; 0 means that it gets none. TokenRequested is saved before the token exists and cleared once it is revoked; TokenDone is whether the node had its one chance to get it.
 	TokenQuotaUSD  float64 `json:"tokenQuotaUsd,omitempty"`
 	TokenRequested bool    `json:"tokenRequested,omitempty"`
