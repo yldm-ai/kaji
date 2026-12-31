@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -541,6 +542,57 @@ func TestWorkspaceWatcherSharesOneBudget(t *testing.T) {
 	}
 	if open := openFiles() - before; watchCountsFiles && open > 2*cost+10 {
 		t.Errorf("%d files are open, want about %d", open, 2*cost)
+	}
+}
+
+// A folder outside Git belongs to the user alone: nothing of the watcher may appear in it, not even for a moment.
+func TestWorkspaceWatcherLeavesNothingInAPlainFolder(t *testing.T) {
+	dir := t.TempDir()
+	var made atomic.Value
+	touched := make(chan struct{}, 16)
+	w, err := newWorkspaceWatcher(git.NewService(), func(string, protocol.CheckoutStatus) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	w.SetOnTouch(func(string) {
+		select {
+		case touched <- struct{}{}:
+		default:
+		}
+	})
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			if entries, _ := os.ReadDir(dir); len(entries) > 0 && strings.HasPrefix(entries[0].Name(), git.WatchCanaryPrefix) {
+				made.Store(entries[0].Name())
+			}
+			select {
+			case <-stop:
+				return
+			default:
+			}
+		}
+	}()
+	w.Watch(dir)
+	waitForCanary(t, w, dir)
+	time.Sleep(4 * watchDebounce)
+	close(stop)
+	<-stopped
+	if name := made.Load(); name != nil {
+		t.Errorf("the watcher put %v into the folder", name)
+	}
+	for len(touched) > 0 {
+		<-touched
+	}
+	if err := os.WriteFile(filepath.Join(dir, "note.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-touched:
+	case <-time.After(10 * time.Second):
+		t.Error("a new file in a folder outside Git was not noticed")
 	}
 }
 
