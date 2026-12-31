@@ -346,19 +346,32 @@ func (s *Store) TaskRevision(serverID string) (rev int64, err error) {
 	return rev, err
 }
 
-// TaskRecordsAfter returns up to limit records of a daemon that changed after rev, in the order they changed, each with its revision.
-func (s *Store) TaskRecordsAfter(serverID string, rev int64, limit int) ([]protocol.TaskRecord, []int64, error) {
-	if s.stmts != nil && s.stmts.taskRecordsAfter != nil {
-		rows, err := s.stmts.taskRecordsAfter.Query(serverID, rev, limit)
+// TaskRecordsAfter returns up to limit records of a daemon that changed after rev, in the order they changed, each with its revision. Fewer than limit are the last ones. It leaves out those that cannot be read.
+func (s *Store) TaskRecordsAfter(serverID string, rev int64, limit int) (records []protocol.TaskRecord, revs []int64, err error) {
+	for {
+		var rows *sql.Rows
+		want := limit - len(records)
+		if s.stmts != nil && s.stmts.taskRecordsAfter != nil {
+			rows, err = s.stmts.taskRecordsAfter.Query(serverID, rev, want)
+		} else {
+			rows, err = s.roDB().Query(`SELECT data, rev, id FROM task_records WHERE server_id = ? AND rev > ? ORDER BY rev LIMIT ?`, serverID, rev, want)
+		}
 		if err != nil {
 			return nil, nil, err
 		}
-		return scanTaskRecords(rows, min(limit, 64))
+		page, err := s.listTaskRecords(rows, min(want, 64))
+		if err != nil {
+			return nil, nil, err
+		}
+		records, revs = append(records, page.records...), append(revs, page.revs...)
+		if page.leftOut == 0 || len(page.records)+page.leftOut < want {
+			return records, revs, nil
+		}
+		rev = page.last
 	}
-	return s.queryTaskRecords(`SELECT data, rev FROM task_records WHERE server_id = ? AND rev > ? ORDER BY rev LIMIT ?`, serverID, rev, limit)
 }
 
-// TaskRecords returns the records of all daemons.
+// TaskRecords returns the records of all daemons, without those that cannot be read.
 func (s *Store) TaskRecords() ([]protocol.TaskRecord, error) {
 	var cacheGen uint64
 	if s.cache != nil {
@@ -369,45 +382,49 @@ func (s *Store) TaskRecords() ([]protocol.TaskRecord, error) {
 		}
 	}
 	var (
-		out  []protocol.TaskRecord
-		revs []int64
+		rows *sql.Rows
 		err  error
 	)
 	if s.stmts != nil && s.stmts.taskRecordsAll != nil {
-		rows, qerr := s.stmts.taskRecordsAll.Query()
-		if qerr != nil {
-			return nil, qerr
-		}
-		out, revs, err = scanTaskRecords(rows, 32)
+		rows, err = s.stmts.taskRecordsAll.Query()
 	} else {
-		out, revs, err = s.queryTaskRecords(`SELECT data, rev FROM task_records`)
+		rows, err = s.roDB().Query(`SELECT data, rev, id FROM task_records`)
 	}
 	if err != nil {
 		return nil, err
 	}
-	if s.cache != nil {
-		s.cache.setAllTaskRecords(cacheGen, out, revs)
+	list, err := s.listTaskRecords(rows, 32)
+	if err != nil {
+		return nil, err
 	}
-	return out, nil
+	// The cache also answers for single records, and must not say of one that cannot be read that there is none.
+	if s.cache != nil && list.leftOut == 0 {
+		s.cache.setAllTaskRecords(cacheGen, list.records, list.revs)
+	}
+	return list.records, nil
 }
 
-// OwnTaskRecords returns the records of one daemon.
+// OwnTaskRecords returns the records of one daemon, without those that cannot be read.
 func (s *Store) OwnTaskRecords(serverID string) ([]protocol.TaskRecord, error) {
 	if s.cache != nil {
 		if out, hit := s.cache.getOwnTaskRecords(serverID); hit {
 			return out, nil
 		}
 	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
 	if s.stmts != nil && s.stmts.ownTaskRecords != nil {
-		rows, err := s.stmts.ownTaskRecords.Query(serverID)
-		if err != nil {
-			return nil, err
-		}
-		out, _, err := scanTaskRecords(rows, 32)
-		return out, err
+		rows, err = s.stmts.ownTaskRecords.Query(serverID)
+	} else {
+		rows, err = s.roDB().Query(`SELECT data, rev, id FROM task_records WHERE server_id = ?`, serverID)
 	}
-	out, _, err := s.queryTaskRecords(`SELECT data, rev FROM task_records WHERE server_id = ?`, serverID)
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.listTaskRecords(rows, 32)
+	return list.records, err
 }
 
 // TaskRecord returns the record of a daemon by its ID.
@@ -418,13 +435,9 @@ func (s *Store) TaskRecord(serverID, id string) (protocol.TaskRecord, bool, erro
 		}
 	}
 	if s.stmts != nil && s.stmts.taskRecordByID != nil {
-		rows, err := s.stmts.taskRecordByID.Query(serverID, id)
-		if err != nil {
-			return protocol.TaskRecord{}, false, err
-		}
-		return first(scanTaskRecords(rows, 1))
+		return oneTaskRecord(s.stmts.taskRecordByID.QueryRow(serverID, id))
 	}
-	return first(s.queryTaskRecords(`SELECT data, rev FROM task_records WHERE server_id = ? AND id = ?`, serverID, id))
+	return oneTaskRecord(s.roDB().QueryRow(`SELECT data FROM task_records WHERE server_id = ? AND id = ?`, serverID, id))
 }
 
 // TaskRecordOfSession returns the record a session of a daemon works on.
@@ -435,48 +448,55 @@ func (s *Store) TaskRecordOfSession(serverID, sessionID string) (protocol.TaskRe
 		}
 	}
 	if s.stmts != nil && s.stmts.taskRecordOfSession != nil {
-		rows, err := s.stmts.taskRecordOfSession.Query(serverID, sessionID)
-		if err != nil {
-			return protocol.TaskRecord{}, false, err
-		}
-		return first(scanTaskRecords(rows, 1))
+		return oneTaskRecord(s.stmts.taskRecordOfSession.QueryRow(serverID, sessionID))
 	}
-	return first(s.queryTaskRecords(`SELECT data, rev FROM task_records WHERE server_id = ? AND session_id = ? ORDER BY rev DESC LIMIT 1`, serverID, sessionID))
+	return oneTaskRecord(s.roDB().QueryRow(`SELECT data FROM task_records WHERE server_id = ? AND session_id = ? ORDER BY rev DESC LIMIT 1`, serverID, sessionID))
 }
 
-func first(records []protocol.TaskRecord, _ []int64, err error) (protocol.TaskRecord, bool, error) {
-	if err != nil || len(records) == 0 {
+// oneTaskRecord reads a single record. One that cannot be read is an error, since a caller that takes it for missing would write a new one over it.
+func oneTaskRecord(row *sql.Row) (r protocol.TaskRecord, ok bool, err error) {
+	var raw string
+	if err := row.Scan(&raw); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			err = nil
+		}
+		return r, false, err
+	}
+	if err := unmarshalStoreJSONString(raw, &r); err != nil {
 		return protocol.TaskRecord{}, false, err
 	}
-	return records[0], true, nil
+	return r, true, nil
 }
 
-func (s *Store) queryTaskRecords(query string, args ...any) ([]protocol.TaskRecord, []int64, error) {
-	rows, err := s.roDB().Query(query, args...)
-	if err != nil {
-		return nil, nil, err
-	}
-	return scanTaskRecords(rows, 8)
+// taskRecordList is what listTaskRecords read: the records with their revisions, how many it left out, and the revision of the last row.
+type taskRecordList struct {
+	records []protocol.TaskRecord
+	revs    []int64
+	leftOut int
+	last    int64
 }
 
-func scanTaskRecords(rows *sql.Rows, capHint int) ([]protocol.TaskRecord, []int64, error) {
+// listTaskRecords reads rows of data, revision and ID, without the records that do not parse, and closes rows.
+func (s *Store) listTaskRecords(rows *sql.Rows, capHint int) (list taskRecordList, err error) {
 	defer func() { _ = rows.Close() }()
 	bp := getStoreJSONDecScratch()
 	defer putStoreJSONDecScratch(bp)
-	out := make([]protocol.TaskRecord, 0, capHint)
-	revs := make([]int64, 0, capHint)
-	var raw string
-	var rev int64
-	scanArgs := []any{&raw, &rev}
+	list.records = make([]protocol.TaskRecord, 0, capHint)
+	list.revs = make([]int64, 0, capHint)
+	var raw, id string
+	scanArgs := []any{&raw, &list.last, &id}
 	for rows.Next() {
 		if err := rows.Scan(scanArgs...); err != nil {
-			return nil, nil, err
+			return taskRecordList{}, err
 		}
-		out = append(out, protocol.TaskRecord{})
-		if err := unmarshalStoreJSONStringWith(bp, raw, &out[len(out)-1]); err != nil {
-			return nil, nil, err
+		list.records = append(list.records, protocol.TaskRecord{})
+		if err := unmarshalStoreJSONStringWith(bp, raw, &list.records[len(list.records)-1]); err != nil {
+			s.tellUnreadable("task_records", id, err)
+			list.records = list.records[:len(list.records)-1]
+			list.leftOut++
+			continue
 		}
-		revs = append(revs, rev)
+		list.revs = append(list.revs, list.last)
 	}
-	return out, revs, rows.Err()
+	return list, rows.Err()
 }

@@ -411,3 +411,57 @@ func TestDamagedDeviceLeavesTheOthersListed(t *testing.T) {
 		t.Errorf("devices left: %v", ids)
 	}
 }
+
+// The task ledger goes on without a damaged record, here and with the daemons that copy it, but the record itself is not taken for one that does not exist.
+func TestLedgerGoesOnWithoutADamagedTask(t *testing.T) {
+	st, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	for _, id := range []string{"a", "bad", "b", "c"} {
+		if err := st.SaveTaskRecord(protocol.TaskRecord{ServerID: "own", ID: id, SessionID: "se-" + id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const broken = `{"id":"bad","title":"cut o`
+	if _, err := st.db.Exec(`UPDATE task_records SET data = ? WHERE id = 'bad'`, broken); err != nil {
+		t.Fatal(err)
+	}
+	st.cache.clearAll()
+	ids := func(records []protocol.TaskRecord) string {
+		var out []string
+		for _, r := range records {
+			out = append(out, r.ID)
+		}
+		slices.Sort(out)
+		return strings.Join(out, " ")
+	}
+	// Twice, as the second reading comes from the cache where there is one.
+	for range 2 {
+		if records, err := st.TaskRecords(); err != nil || ids(records) != "a b c" {
+			t.Errorf("all tasks = %q, %v", ids(records), err)
+		}
+		if records, err := st.OwnTaskRecords("own"); err != nil || ids(records) != "a b c" {
+			t.Errorf("own tasks = %q, %v", ids(records), err)
+		}
+		if _, ok, err := st.TaskRecord("own", "bad"); err == nil {
+			t.Errorf("reading the damaged task itself must fail, found = %v", ok)
+		}
+		if _, ok, err := st.TaskRecordOfSession("own", "se-bad"); err == nil {
+			t.Errorf("reading the task of its session must fail, found = %v", ok)
+		}
+	}
+	// A page shorter than asked for is the last one.
+	page, revs, err := st.TaskRecordsAfter("own", 0, 2)
+	if err != nil || ids(page) != "a b" || len(revs) != 2 {
+		t.Fatalf("first page = %q %v, %v", ids(page), revs, err)
+	}
+	if page, _, err = st.TaskRecordsAfter("own", revs[1], 2); err != nil || ids(page) != "c" {
+		t.Fatalf("second page = %q, %v", ids(page), err)
+	}
+	var raw string
+	if err := st.db.QueryRow(`SELECT data FROM task_records WHERE id = 'bad'`).Scan(&raw); err != nil || raw != broken {
+		t.Errorf("the damaged task became %q, %v", raw, err)
+	}
+}
