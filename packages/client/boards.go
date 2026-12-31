@@ -32,6 +32,13 @@ func (c *Client) ListBoardCards(ctx context.Context, boardID string) (protocol.B
 	return out, err
 }
 
+// BoardOfCard fetches the board that has the card, with all its cards in column order.
+func (c *Client) BoardOfCard(ctx context.Context, cardID string) (protocol.BoardCardListResponse, error) {
+	var out protocol.BoardCardListResponse
+	err := c.Call(ctx, protocol.MsgBoardCardListReq, protocol.BoardCardListRequest{CardID: cardID}, &out)
+	return out, err
+}
+
 // UpsertBoardCard adds a card to To do (no ID) or edits one.
 func (c *Client) UpsertBoardCard(ctx context.Context, card protocol.BoardCard) (protocol.BoardCard, error) {
 	var out protocol.BoardCard
