@@ -55,7 +55,8 @@ func (d *promptDaemon) Write(_ context.Context, kind websocket.MessageType, data
 		d.send(protocol.Envelope{Type: protocol.EnvelopeStatus, Payload: info})
 	case protocol.EnvelopeSession:
 		var sm protocol.SessionMessage
-		if json.Unmarshal(env.Payload, &sm) == nil {
+		// The app reports by itself every now and then whether somebody is there, which nobody answers and is no request of a test.
+		if json.Unmarshal(env.Payload, &sm) == nil && sm.Type != protocol.MsgClientHeartbeat {
 			d.requests <- sm
 		}
 	}
