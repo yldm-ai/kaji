@@ -55,6 +55,26 @@ func TestTaskFamilyKeepsUnsettledWorkVisible(t *testing.T) {
 	}
 }
 
+// A stopped worker is at rest, also when it had not begun or a message still waits for it. One whose turn has yet to end is at work.
+func TestTaskFamilyPutsStoppedWorkersAway(t *testing.T) {
+	stopped := map[string]string{protocol.LabelStopped: "true"}
+	queue := []protocol.QueuedMessage{{ID: "next"}}
+	for _, c := range []struct {
+		worker  protocol.SessionSnapshot
+		working bool
+	}{
+		{worker: protocol.SessionSnapshot{Status: protocol.SessionStatusIdle, LastSequence: 4, QueuedMessages: queue}},
+		{worker: protocol.SessionSnapshot{Status: protocol.SessionStatusIdle}},
+		{worker: protocol.SessionSnapshot{Status: protocol.SessionStatusRunning, ActiveTurnID: "turn", QueuedMessages: queue}, working: true},
+	} {
+		c.worker.ID, c.worker.ParentSessionID, c.worker.Labels = "child", "root", stopped
+		f := BuildTaskFamily([]protocol.SessionSnapshot{{ID: "root"}, c.worker}, "root")
+		if (len(f.Working) == 1) != c.working || !c.working && (len(f.Completed) != 1 || !f.Completed[0].Canceled) {
+			t.Errorf("%+v is shown as %+v", c.worker, f)
+		}
+	}
+}
+
 func TestWorkspaceWaitsForProviderSubagent(t *testing.T) {
 	sessions := []protocol.SessionSnapshot{{ID: "main", WorkspaceID: "ws", Status: protocol.SessionStatusIdle, ProviderSubagents: []protocol.ProviderSubagent{{ID: "survey", Status: protocol.ProviderSubagentRunning}}}}
 	if _, ok := completionStamp("ws", sessions); ok || SessionAttention(sessions[0]) != AttentionWorking {

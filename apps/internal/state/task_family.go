@@ -33,7 +33,12 @@ func taskEntry(a *protocol.SessionSnapshot) TaskEntry {
 		return entry
 	case a.Status == protocol.SessionStatusError:
 		entry.Kind = AttentionFailed
-	case a.ActiveTurnID != "" || len(a.QueuedMessages) > 0 || slices.ContainsFunc(a.BackgroundWork, func(w protocol.BackgroundWorkItem) bool { return !w.Idle }):
+	case a.ActiveTurnID != "" || slices.ContainsFunc(a.BackgroundWork, func(w protocol.BackgroundWorkItem) bool { return !w.Idle }):
+		entry.Kind = AttentionWorking
+	case a.Labels[protocol.LabelStopped] != "" && (entry.Kind == AttentionIdle || entry.Kind == AttentionReady):
+		// What is queued for it waits until somebody speaks to it.
+		entry.Canceled = true
+	case len(a.QueuedMessages) > 0:
 		entry.Kind = AttentionWorking
 	case entry.Kind == AttentionIdle && a.Status == protocol.SessionStatusIdle && a.LastSequence == 0 && a.LastUserText == "" && a.LastAssistantText == "":
 		entry.Waiting = true

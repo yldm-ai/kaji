@@ -507,3 +507,6 @@ type AppliedRule struct {
 	// Author names who wrote the rule, empty for the owner of the host.
 	Author string `json:",omitempty"`
 }
+
+// LabelStopped is on a session that was stopped, until somebody speaks to it. What is queued for it waits until then too.
+const LabelStopped = "kaji.stopped"

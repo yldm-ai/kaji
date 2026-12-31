@@ -109,7 +109,7 @@ func (m *Manager) settleCutTurn(a *protocol.SessionSnapshot) {
 	}
 	quiet := reported
 	switch {
-	case !reported && a.Labels[stoppedLabel] != "":
+	case !reported && a.Labels[protocol.LabelStopped] != "":
 		if row, err := m.store.AppendTimelineRow(a.ID, a.Epoch, interruptedItem(turnID, protocol.TurnInterruptedStopped, took)); err == nil {
 			a.LastSequence = row.Sequence
 		}
