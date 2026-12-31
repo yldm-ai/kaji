@@ -372,6 +372,9 @@ func (s *AppState) SetComposerOption(key string, value any) {
 		next = nil
 	}
 	s.ComposerOptions.Set(next)
+	if s.SelectedSessionID.GetUntracked() == "" {
+		s.draftChosen = true
+	}
 	if ag := s.SelectedSession(); ag != nil {
 		s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: ag.ID, ProviderOptions: map[string]any{key: value}})
 	}
@@ -537,13 +540,18 @@ func (s *AppState) setProviders(list []protocol.ProviderSnapshotEntry, since uin
 			list[i] = cur
 		}
 	}
+	s.showProviders(list)
+}
+
+// showProviders puts the host's agents up and has the new session's draft follow them.
+func (s *AppState) showProviders(list []protocol.ProviderSnapshotEntry) {
 	unchosen := s.modeUnchosen()
 	s.Providers.Set(list)
 	// The preferences may come before the list that says what the provider's default mode is.
 	if id := s.ComposerProvider.GetUntracked(); unchosen && s.Chat.Preferences.GetUntracked().ProviderPreferences[id].Mode == "" {
 		s.ComposerMode.Set(s.defaultModeOf(id))
 	}
-	s.followProjectAgent()
+	s.followStartAgent()
 }
 
 // upsertProvider replaces one provider snapshot in the list.
@@ -557,11 +565,11 @@ func (s *AppState) upsertProvider(p protocol.ProviderSnapshotEntry) {
 	for i := range list {
 		if list[i].Provider == p.Provider {
 			list[i] = p
-			s.Providers.Set(list)
+			s.showProviders(list)
 			return
 		}
 	}
-	s.Providers.Set(append(list, p))
+	s.showProviders(append(list, p))
 }
 
 // RefreshProviderCatalog re-discovers one provider's models and modes; done runs on the UI thread, also without an answer.

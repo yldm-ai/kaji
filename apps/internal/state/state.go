@@ -386,8 +386,12 @@ type AppState struct {
 	ComposerOptions    *core.Signal[map[string]any] // provider option controls (Claude Fast, Codex Speed/Plan, ...)
 	PendingAttachments *core.Signal[[]protocol.SessionAttachment]
 	VoiceRecording     *core.Signal[bool]
-	// draftChosen is set once the user has picked something for the new session's draft, which news from the host then leave alone (followProjectAgent).
+	// draftChosen is set once the user has picked something for the new session's draft, which news from the host then leave alone (followStartAgent).
 	draftChosen bool
+	// draftSettled is set once the new session's draft was set up with all that the host says about the agent it starts with (setUpDraft).
+	draftSettled bool
+	// draftNames is what named the agent of the new session's draft when it was set up, nil when that agent was not ready then (draftAgentAway).
+	draftNames *startNames
 	// Chat holds per-session composer drafts, create-session preferences and chat display settings.
 	Chat         *ChatUXState
 	designs      map[designKey]*DesignDraft
@@ -2625,8 +2629,8 @@ func (s *AppState) SelectWorkspace(wsID string) {
 			}
 		}
 		s.showSession(foundSession)
-		if foundSession == "" && prevWS != wsID {
-			s.draftWithItsAgent()
+		if foundSession == "" && prevWS != wsID && !s.resumeDraft(s.Shell.keptDraft(wsID)) {
+			s.setUpDraft()
 		}
 	})
 	if !hasWS {
@@ -4098,7 +4102,7 @@ func (s *AppState) ToggleScheduleRuns(id string) {
 func (s *AppState) clearHostChoices() {
 	s.Home.configChosen = false
 	s.Home.worktreeChosen = false
-	s.draftChosen = false
+	s.draftChosen, s.draftSettled, s.draftNames = false, false, nil
 	s.Chat.resetPreferences()
 	s.Projects.Set(nil)
 	s.Boards.ProjectID.Set("")
@@ -4531,7 +4535,7 @@ func (s *AppState) removeSession(id string) {
 	}
 	s.Sessions.Set(next)
 	if s.SelectedSessionID.GetUntracked() == id {
-		s.SelectedSessionID.Set("")
+		s.StartNewSessionDraft()
 	}
 	s.releaseSideChatPane(id)
 	s.forgetTimeline(id)

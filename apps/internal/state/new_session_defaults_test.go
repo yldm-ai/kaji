@@ -174,9 +174,9 @@ func TestProjectWorktreePreference(t *testing.T) {
 func TestComposerTakesTheDefaultModeOfItsProvider(t *testing.T) {
 	modes := []protocol.SessionMode{{ID: "default"}, {ID: "plan"}, {ID: "full-access"}}
 	list := []protocol.ProviderSnapshotEntry{
-		{Provider: "claude", DefaultModeID: "default", Modes: modes},
-		{Provider: "everyapi-claude", DefaultModeID: "full-access", Modes: modes},
-		{Provider: "everyapi-codex", DefaultModeID: "full-access", Modes: modes},
+		{Provider: "claude", Enabled: true, Status: protocol.ProviderStatusReady, DefaultModeID: "default", Modes: modes},
+		{Provider: "everyapi-claude", Enabled: true, Status: protocol.ProviderStatusReady, DefaultModeID: "full-access", Modes: modes},
+		{Provider: "everyapi-codex", Enabled: true, Status: protocol.ProviderStatusReady, DefaultModeID: "full-access", Modes: modes},
 	}
 	s := newComposerTestState(mapBackend{})
 	mode := func(what, want string) {
@@ -185,8 +185,8 @@ func TestComposerTakesTheDefaultModeOfItsProvider(t *testing.T) {
 			t.Errorf("%s: the composer is in %q, want %q", what, got, want)
 		}
 	}
-	s.ComposerProvider.Set("everyapi-claude")
-	s.ComposerMode.Set("default") // as the app starts
+	s.Chat.receivePreferences(nil, ComposerPreferences{Provider: "everyapi-claude"})
+	mode("before the host listed its agents", "default")
 	s.setProviders(list, 0)
 	mode("the list came after the provider was chosen", "full-access")
 	s.selectComposerProvider("claude", "")

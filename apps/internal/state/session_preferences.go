@@ -13,6 +13,7 @@ func (u *ChatUXState) resetPreferences() {
 	u.preferenceClient = nil
 	u.pending = nil
 	u.confirmed = ComposerPreferences{}
+	u.heard = false
 	u.Preferences.Set(u.confirmed)
 	u.app.ComposerProvider.Set("demo")
 	u.app.ComposerModel.Set("")
@@ -26,6 +27,7 @@ func (u *ChatUXState) connectPreferences(cl *client.Client) {
 	u.pending = nil
 	u.confirmed = ComposerPreferences{}
 	if !u.app.ServerInfo.GetUntracked().Access.Allows(protocol.PermDaemonRead) {
+		u.heard = true // There is nothing more to come.
 		return
 	}
 	go func() {
@@ -93,17 +95,9 @@ func (u *ChatUXState) receivePreferences(cl *client.Client, prefs ComposerPrefer
 		shown = shown.With(change)
 	}
 	u.Preferences.Set(shown)
-	s := u.app
-	if s.SelectedSessionID.GetUntracked() == "" && s.ComposerDraft.GetUntracked() == "" && len(u.pending) == 0 && !s.followProjectAgent() {
-		id := s.DefaultNewSessionProvider()
-		if id != s.ComposerProvider.GetUntracked() {
-			s.SelectedProfileID.Set("")
-		}
-		s.ComposerProvider.Set(id)
-		s.ComposerModel.Set("")
-		s.ComposerMode.Set("default")
-		s.ComposerThinking.Set("medium")
-		u.applyProviderPreference(id)
+	u.heard = true
+	if len(u.pending) == 0 {
+		u.app.followStartAgent()
 	}
 }
 

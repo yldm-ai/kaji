@@ -472,15 +472,21 @@ func (s *AppState) applyPromptLink(l PromptLink, ws protocol.Workspace) {
 		p := s.ProviderByID(l.Provider)
 		if p == nil || !p.Enabled || p.Status == protocol.ProviderStatusUnavailable {
 			s.Toasts.Show(uiWarning(locales.PromptLinkProviderFallback(s.Scope, l.Provider, s.ComposerProvider.GetUntracked())))
-		} else if p.Provider != s.ComposerProvider.GetUntracked() {
-			s.SelectComposerProvider(p.Provider)
+		} else {
+			if p.Provider != s.ComposerProvider.GetUntracked() {
+				s.SelectComposerProvider(p.Provider)
+			}
+			s.draftChosen = true
 		}
 	}
 	if l.Model != "" {
 		if model := s.findComposerModel(l.Model); model == "" {
 			s.Toasts.Show(uiWarning(locales.PromptLinkModelFallback(s.Scope, l.Model)))
-		} else if model != s.ComposerModel.GetUntracked() {
-			s.SelectComposerModel(model)
+		} else {
+			if model != s.ComposerModel.GetUntracked() {
+				s.SelectComposerModel(model)
+			}
+			s.draftChosen = true
 		}
 	}
 	if l.Prompt != "" {

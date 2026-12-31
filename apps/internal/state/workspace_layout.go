@@ -47,6 +47,7 @@ type workspaceLayoutState struct {
 	attachments     []protocol.SessionAttachment
 	draft           string
 	sessionID       string
+	setup           *draftSetup // of the new session's draft, nil where a session was open
 }
 
 // DirtyCloseRequest asks to confirm closing editor tabs that have unsaved edits.
@@ -201,6 +202,7 @@ func (sh *ShellUIState) saveWorkspaceSession(wsID string) {
 		attachments:     attCopy,
 		draft:           app.ComposerDraft.GetUntracked(),
 		sessionID:       app.SelectedSessionID.GetUntracked(),
+		setup:           app.draftSetup(),
 	}
 	if !sh.pendingRestore[wsID] && (!prevStored || !sameLayout(prevLayout, layout)) {
 		sh.storeLayoutWithKey(prevKey, layout)
@@ -247,6 +249,14 @@ func (sh *ShellUIState) restoreWorkspaceSession(wsID string) {
 	if len(l.OpenFiles) > 0 {
 		sh.reopenFiles(wsID, l)
 	}
+}
+
+// keptDraft is what the new session's draft of workspace wsID was set up with when the user left it, nil where a session was open.
+func (sh *ShellUIState) keptDraft(wsID string) *draftSetup {
+	if sess := sh.sessions[wsID]; sess != nil {
+		return sess.setup
+	}
+	return nil
 }
 
 // updateKeptTab changes the tab of path that workspace wsID, which is not on screen, shows when the user is back.
