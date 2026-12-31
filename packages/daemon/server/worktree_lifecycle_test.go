@@ -3,6 +3,7 @@
 package server_test
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -229,12 +230,26 @@ func TestWorktreeLifecycleSetupGateTeardownAndRestore(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(ws.Cwd, "paseo.json")); err != nil {
 		t.Fatalf("expected worktree recreated: %v", err)
 	}
+	// What setup made went with the old folder, so it runs again, already approved.
+	waitFor(t, "setup of the recreated worktree", func() bool {
+		_, err := os.Stat(filepath.Join(ws.Cwd, "setup-env.txt"))
+		st, serr := cl.WorkspaceSetupStatus(ctx, ws.ID)
+		return err == nil && serr == nil && st.Snapshot != nil && st.Snapshot.Status == protocol.SetupCompleted
+	})
 	sessions, _ = cl.ListSessions(ctx, ws.ID, false)
 	if len(sessions) != 1 || sessions[0].ID != ag.ID {
 		t.Fatalf("expected the archived session restored, got %+v", sessions)
 	}
 
-	// 7. A worktree deleted outside Kaji is recoverable via workspace.recovery.restore.
+	// 7. A worktree deleted outside Kaji is recoverable via workspace.recovery.restore. Commands that nobody approved, here from a commit made in the worktree, wait for approval again.
+	setup, err := os.ReadFile(filepath.Join(second.Workspace.Cwd, "paseo.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(second.Workspace.Cwd, "paseo.json"), bytes.Replace(setup, []byte("echo installing"), []byte("echo installing more"), 1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lifecycleGit(t, second.Workspace.Cwd, "commit", "-qam", "other setup")
 	if err := os.RemoveAll(second.Workspace.Cwd); err != nil {
 		t.Fatal(err)
 	}
@@ -245,6 +260,9 @@ func TestWorktreeLifecycleSetupGateTeardownAndRestore(t *testing.T) {
 	res, err := cl.RestoreWorkspace(ctx, second.Workspace.ID)
 	if err != nil || res.Action != protocol.RecoveryRestore {
 		t.Fatalf("restore failed: %+v err=%v", res, err)
+	}
+	if !res.Workspace.SetupBlocked {
+		t.Fatal("setup commands that nobody approved do not wait after the restore")
 	}
 	if _, err := os.Stat(filepath.Join(second.Workspace.Cwd, "paseo.json")); err != nil {
 		t.Fatalf("expected missing worktree recreated: %v", err)

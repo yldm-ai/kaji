@@ -426,11 +426,14 @@ func TestCLISetupStatusShowsTheFailedLog(t *testing.T) {
 	writeTestFile(t, repo, "paseo.json", `{"worktree": {"setup": ["echo fine", "echo no database; exit 3"]}}`)
 	testGit(t, repo, "add", ".")
 	testGit(t, repo, "commit", "-q", "-m", "Start")
-	res, err := d.cl.CreateWorkspace(d.ctx, protocol.CreateWorkspaceRequest{Cwd: repo, CreateWorktree: true, BranchName: "feat/x"})
-	if err != nil {
-		t.Fatal(err)
+	// The commands of a repository run only once they are approved, and the new workspace says how.
+	var id string
+	said := captureStderr(t, func() {
+		id = cliJSON[[]protocol.Workspace](t, addr, "workspace", "create", "--path", repo, "--new-branch", "feat/x")[0].ID
+	})
+	if !strings.Contains(said, "kaji workspace setup "+id) {
+		t.Fatalf("workspace create said %q, which does not name the setup that waits", said)
 	}
-	id := res.Workspace.ID
 	runCLICapture(t, addr, "workspace", "setup", id)
 	waitUntil(t, "the setup to fail", func() bool {
 		st := cliJSON[protocol.WorkspaceSetupStatusResponse](t, addr, "workspace", "setup-status", id)
