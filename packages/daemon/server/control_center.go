@@ -1480,10 +1480,8 @@ func (c *controlCenter) needsInputLocked(now time.Time) []protocol.ControlNeedsI
 			continue
 		}
 		for _, s := range waitingSessions(h) {
-			// A needs_input state without an open request or a reported need is
-			// stale state, not something the user can answer. Do not publish it
-			// as a digest wait: question ls and permit ls have nothing to show.
-			if s.State == protocol.HookStateNeedsInput && s.NeedsInputSince != nil && len(s.AllNeeds()) == 0 {
+			// Its request was answered and the state is left over, so there is nothing to answer. A host too old to report progress does not say what its sessions ask, and theirs are real.
+			if h.reportsProgress && s.State == protocol.HookStateNeedsInput && len(s.AllNeeds()) == 0 {
 				continue
 			}
 			// The clock of a host can be ahead.
