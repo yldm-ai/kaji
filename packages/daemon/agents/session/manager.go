@@ -331,7 +331,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			reattaching:     live,
 			parked:          a.Archived,
 		}
-		if a.Labels[stoppedLabel] != "" {
+		if a.Labels[protocol.LabelStopped] != "" {
 			m.stops.set(a.ID, true)
 		}
 		if !a.Archived && a.Labels[resumeOnStartupLabel] == "true" && a.Labels["kaji.bot_role"] != "studio" {
@@ -701,7 +701,7 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 		Status:          protocol.SessionStatusIdle,
 		ParentSessionID: req.Config.ParentSessionID,
 		Persistence:     req.ResumeFrom,
-		Labels:          mergeLabels(req.Config.Labels, map[string]string{startedByLabel: startedBy, startedForLabel: operation, operationLabel: "", stoppedLabel: "", stoppedWithLabel: "", protocol.LabelAutomation: m.startedAutomation(req, startedBy)}),
+		Labels:          mergeLabels(req.Config.Labels, map[string]string{startedByLabel: startedBy, startedForLabel: operation, operationLabel: "", protocol.LabelStopped: "", stoppedWithLabel: "", protocol.LabelAutomation: m.startedAutomation(req, startedBy)}),
 		Rules:           append([]protocol.AppliedRule(nil), req.Config.Rules...),
 		ProfileID:       profile.ID,
 		ProfileName:     profile.Name,

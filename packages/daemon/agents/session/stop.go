@@ -25,8 +25,6 @@ const (
 	startedForLabel = "kaji.started-for"
 	// operationLabel is what the session's turns are about: the turn that the user's or another session's last message began, or protocol.ScheduleRunSource of a run. Reports and whatever else the daemon sends belong to the operation they are about.
 	operationLabel = "kaji.operation"
-	// stoppedLabel is set from Stop until somebody speaks to the session.
-	stoppedLabel = "kaji.stopped"
 	// stoppedWithLabel lists the sessions that were stopped with this one, until the model was told.
 	stoppedWithLabel = "kaji.stopped-with"
 )
@@ -36,7 +34,7 @@ var ErrStopped = errors.New("the session was stopped and waits for the user")
 
 var errSenderStopped = errors.New("the user stopped this session and what it started. Start nobody and send nothing until the user speaks to you again")
 
-// stoppedSessions are those with a stoppedLabel, and the operations that were stopped since the daemon began. It has a lock of its own, so that a session can be asked about while the lock of another one is held.
+// stoppedSessions are those with a protocol.LabelStopped, and the operations that were stopped since the daemon began. It has a lock of its own, so that a session can be asked about while the lock of another one is held.
 type stoppedSessions struct {
 	mu    sync.RWMutex
 	ids   map[string]bool
@@ -340,7 +338,7 @@ func (m *Manager) holdStopped(sessionID string, with []string) {
 			ids = append(ids, id)
 		}
 	}
-	la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{stoppedLabel: "true", stoppedWithLabel: strings.Join(ids, ",")})
+	la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{protocol.LabelStopped: "true", stoppedWithLabel: strings.Join(ids, ",")})
 	if saved, err := m.saveLocked(la); err == nil {
 		la.snap = saved
 	}
@@ -372,7 +370,7 @@ func (m *Manager) liftStopLocked(la *liveSession) {
 	if m.stops.has(la.snap.ID) {
 		m.stops.set(la.snap.ID, false)
 		la.spokenAfterTurnID = la.snap.ActiveTurnID
-		la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{stoppedLabel: ""})
+		la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{protocol.LabelStopped: ""})
 	}
 }
 
