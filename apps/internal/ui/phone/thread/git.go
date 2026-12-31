@@ -1,6 +1,7 @@
 package thread
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -558,7 +559,10 @@ func lastLines(s string, n int) string {
 // requestSheet opens a pull request with its own words. What is left blank the host writes from the diff.
 func (g *phoneGit) requestSheet(cx *core.Scope) core.Node {
 	app, open := g.app, g.app.Ship.PRFormOpen
-	title, body, draft := core.NewSignal(cx, ""), core.NewSignal(cx, ""), core.NewSignal(cx, false)
+	// What is written waits for its checkout while another page or workspace is on screen.
+	title := func() state.KeptText { return app.Kept.Of("pr-title") }
+	body := func() state.KeptText { return app.Kept.Of("pr-body") }
+	draft := func() state.KeptText { return app.Kept.Of("pr-draft") }
 	writing, creating := core.NewSignal(cx, false), core.NewSignal(cx, false)
 	// call asks the host for something about the branch and tells what went wrong.
 	call := func(busy *core.Signal[bool], ask func(context.Context, protocol.Workspace) (func(), error)) {
@@ -583,15 +587,17 @@ func (g *phoneGit) requestSheet(cx *core.Scope) core.Node {
 		}()
 	}
 	create := func() {
-		cl, t, b, d, session := app.Client(), strings.TrimSpace(title.GetUntracked()), body.GetUntracked(), draft.GetUntracked(), app.SelectedSessionID.GetUntracked()
+		titleField, bodyField, draftField := core.Untracked(cx, title), core.Untracked(cx, body), core.Untracked(cx, draft)
+		cl, t, b, d, session := app.Client(), strings.TrimSpace(titleField.GetUntracked()), bodyField.GetUntracked(), draftField.GetUntracked() != "", app.SelectedSessionID.GetUntracked()
 		call(creating, func(ctx context.Context, ws protocol.Workspace) (func(), error) {
 			_, err := workspace.ShipCreatePR(ctx, cl, ws, t, b, d, session)
 			return func() {
 				if app.InCheckout(ws) {
 					open.Set(false)
-					title.Set("")
-					body.Set("")
 				}
+				titleField.Set("")
+				bodyField.Set("")
+				draftField.Set("")
 				app.NotifyInfo(locales.GitPRCreated(cx))
 				workspace.RefreshCheckout(app)
 			}, err
@@ -599,12 +605,17 @@ func (g *phoneGit) requestSheet(cx *core.Scope) core.Node {
 	}
 	write := func() {
 		cl := app.Client()
+		titleField, bodyField := core.Untracked(cx, title), core.Untracked(cx, body)
+		titleBefore, bodyBefore := titleField.GetUntracked(), bodyField.GetUntracked()
 		call(writing, func(ctx context.Context, ws protocol.Workspace) (func(), error) {
 			pr, err := cl.GeneratePullRequestText(ctx, ws.Cwd, ws.BaseBranch)
 			return func() {
-				if app.InCheckout(ws) {
-					title.Set(pr.Title)
-					body.Set(pr.Body)
+				// What was typed while the model wrote stays.
+				if titleField.GetUntracked() == titleBefore {
+					titleField.Set(pr.Title)
+				}
+				if bodyField.GetUntracked() == bodyBefore {
+					bodyField.Set(pr.Body)
 				}
 			}, err
 		})
@@ -617,10 +628,16 @@ func (g *phoneGit) requestSheet(cx *core.Scope) core.Node {
 	}
 	return phone.Sheet{TestID: "git-pr-form", Open: open.Get, OnClose: func() { open.Set(false) }, Title: reviewdata.Saying(cx, name), Children: []core.Node{
 		phone.Pad(10,
-			phone.Field{TestID: "git-pr-title", Value: title.Get, OnChange: title.Set, Placeholder: reviewdata.Saying(cx, locales.GitPRTitleLabel), Multiline: true},
-			phone.Editor{TestID: "git-pr-body", Value: body.Get, OnChange: body.Set, Placeholder: reviewdata.Saying(cx, locales.GitPRBodyLabel), Height: 132},
+			phone.Field{TestID: "git-pr-title", Value: func() string { return title().Get() }, OnChange: func(text string) { core.Untracked(cx, title).Set(text) }, Placeholder: reviewdata.Saying(cx, locales.GitPRTitleLabel), Multiline: true},
+			phone.Editor{TestID: "git-pr-body", Value: func() string { return body().Get() }, OnChange: func(text string) { core.Untracked(cx, body).Set(text) }, Placeholder: reviewdata.Saying(cx, locales.GitPRBodyLabel), Height: 132},
 		),
-		switchRow(cx, "git-pr-draft", reviewdata.Saying(cx, locales.GitPRDraftLabel), draft.Get, draft.Set),
+		switchRow(cx, "git-pr-draft", reviewdata.Saying(cx, locales.GitPRDraftLabel), func() bool { return draft().Get() != "" }, func(on bool) {
+			keep := ""
+			if on {
+				keep = "yes"
+			}
+			core.Untracked(cx, draft).Set(keep)
+		}),
 		phone.Pad(0, phone.Halves(cx,
 			phone.Button{TestID: "git-pr-generate", Icon: lucide.Sparkles, Text: reviewdata.Saying(cx, locales.MetadataGenerate), Busy: writing.Get, Disabled: func() bool { return creating.Get() || g.offline() }, OnPress: write},
 			phone.Button{TestID: "git-pr-submit", Kind: phone.Primary, Text: reviewdata.Saying(cx, locales.ActionCreate), Busy: creating.Get, Disabled: func() bool { return writing.Get() || g.offline() }, OnPress: create},
@@ -631,26 +648,35 @@ func (g *phoneGit) requestSheet(cx *core.Scope) core.Node {
 // reviewSheet reviews the pull request.
 func (g *phoneGit) reviewSheet(cx *core.Scope) core.Node {
 	app := g.app
-	body, verdict, busy := core.NewSignal(cx, ""), core.NewSignal(cx, protocol.PRReviewComment), core.NewSignal(cx, false)
+	// What is written waits for its pull request while another page or workspace is on screen.
+	body := func() state.KeptText { return app.Kept.Of(fmt.Sprintf("pr-review:%d", g.request().Number)) }
+	verdict := func() state.KeptText { return app.Kept.Of(fmt.Sprintf("pr-review-event:%d", g.request().Number)) }
+	event := func() string { return cmp.Or(verdict().Get(), protocol.PRReviewComment) }
+	busy := core.NewSignal(cx, false)
 	// An approval needs no words.
-	wordless := func() bool { return verdict.Get() != protocol.PRReviewApprove && strings.TrimSpace(body.Get()) == "" }
-	choice := func(event string, text func(*core.Scope) string) core.Node {
-		return phone.ActionRow{TestID: "pr-review-" + strings.ToLower(event), Text: reviewdata.Saying(cx, text), Checked: func() bool { return verdict.Get() == event }, OnPress: func() { verdict.Set(event) }}
+	wordless := func() bool { return event() != protocol.PRReviewApprove && strings.TrimSpace(body().Get()) == "" }
+	choice := func(kind string, text func(*core.Scope) string) core.Node {
+		return phone.ActionRow{TestID: "pr-review-" + strings.ToLower(kind), Text: reviewdata.Saying(cx, text), Checked: func() bool { return event() == kind }, OnPress: func() { core.Untracked(cx, verdict).Set(kind) }}
 	}
 	return phone.Sheet{TestID: "pr-review-form", Open: g.review.Get, OnClose: func() { g.review.Set(false) }, Title: reviewdata.Saying(cx, locales.GitPRReview), Children: []core.Node{
 		phone.Actions(cx, choice(protocol.PRReviewComment, locales.GitPRReviewEventComment), choice(protocol.PRReviewApprove, locales.GitPRReviewEventApprove), choice(protocol.PRReviewRequestChanges, locales.GitPRReviewEventRequestChanges)),
 		phone.Pad(10,
-			phone.Editor{TestID: "pr-review-body", Value: body.Get, OnChange: body.Set, Placeholder: reviewdata.Saying(cx, locales.GitPRReview), Height: 110},
+			phone.Editor{TestID: "pr-review-body", Value: func() string { return body().Get() }, OnChange: func(text string) { core.Untracked(cx, body).Set(text) }, Placeholder: reviewdata.Saying(cx, locales.GitPRReview), Height: 110},
 			phone.Button{TestID: "btn-pr-review-submit", Kind: phone.Primary, Text: reviewdata.Saying(cx, locales.GitPRReviewSubmit), Busy: busy.Get, Disabled: func() bool { return wordless() || g.offline() }, OnPress: func() {
+				bodyField, verdictField := core.Untracked(cx, body), core.Untracked(cx, verdict)
+				req := protocol.ForgePRReviewRequest{Number: core.Untracked(cx, g.request).Number, Event: core.Untracked(cx, event), Body: bodyField.GetUntracked()}
 				busy.Set(true)
-				app.SubmitPRReview(protocol.ForgePRReviewRequest{Number: core.Untracked(cx, g.request).Number, Event: verdict.GetUntracked(), Body: body.GetUntracked()}, func(err error) {
+				app.SubmitPRReview(req, func(err error) {
 					busy.Set(false)
 					if err != nil {
 						return
 					}
-					g.review.Set(false)
-					body.Set("")
-					verdict.Set(protocol.PRReviewComment)
+					// What was written while the review was on its way is the next one.
+					if bodyField.GetUntracked() == req.Body {
+						g.review.Set(false)
+						bodyField.Set("")
+						verdictField.Set("")
+					}
 					app.NotifyInfo(locales.GitPRReviewSubmitted(cx))
 					app.ReviewNotes.ReloadPR()
 				})
