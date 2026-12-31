@@ -108,6 +108,7 @@ type claudeSession struct {
 	key       string
 	launchEnv map[string]string // what plugins added to the environment of the process
 	command   string            // the binary with its leading arguments, as in claudeSessionStore.noPartial
+	costBase  float64           // where the session's cost counter stood when the process started, which counts its own from zero
 
 	cmd     *exec.Cmd
 	cancel  context.CancelFunc
@@ -208,6 +209,17 @@ func claudeSessionKey(bin string, prefix []string, req TurnRequest, partial bool
 	keyReq.Resume = nil
 	args := strings.Join(claudeInteractiveArgs(prefix, keyReq, partial), "\x00")
 	return strings.Join([]string{bin, req.Cwd, args, string(mcp), string(launchEnv), string(turnEnv), strings.Join(req.Wrap, "\x00"), string(hooks)}, "\x00")
+}
+
+// KeepsSessionCost reports that the session's cost goes on over turns, as every process adds to TurnRequest.CostSoFar.
+func (c *ClaudeProvider) KeepsSessionCost() bool { return true }
+
+// claudeSessionCost is where the session's cost counter stands once its process tells cost, base being where it stood when the process started.
+func claudeSessionCost(base, cost float64) float64 {
+	if cost <= 0 {
+		return cost
+	}
+	return base + cost
 }
 
 func claudeInteractiveArgs(prefix []string, req TurnRequest, partial bool) []string {
@@ -340,6 +352,7 @@ func (c *ClaudeProvider) startSession(bin string, prefix []string, key string, r
 		key:            key,
 		launchEnv:      req.LaunchEnv,
 		command:        claudeCommand(bin, prefix),
+		costBase:       req.CostSoFar,
 		cmd:            cmd,
 		cancel:         cancel,
 		stdin:          stdin,
@@ -913,7 +926,7 @@ func (s *claudeSession) handle(ev map[string]any) {
 			return
 		}
 		if cost, ok := ev["total_cost_usd"].(float64); ok {
-			u := protocol.SessionUsage{TotalCostUSD: cost}
+			u := protocol.SessionUsage{TotalCostUSD: claudeSessionCost(s.costBase, cost)}
 			claudeResultUsage(ev, &u)
 			// A /compact turn's own request says nothing about the compacted context, which the compaction row reports instead.
 			if window := claudeContextWindow(ev); window > 0 && turn.contextTokens > 0 && !turn.compacting {

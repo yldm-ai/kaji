@@ -395,6 +395,9 @@ func (m *Manager) executeCompaction(ctx context.Context, la *liveSession, turnID
 	}
 	sink := m.newSink(la, snap, turnID)
 	req := providers.CompactRequest{TurnRequest: m.turnRequest(la, snap, sysPrompt, sessionEnv, turnID, sink), Instructions: row.Item.Compaction.Instructions}
+	la.mu.Lock()
+	req.CostSoFar = la.limits.lastCost
+	la.mu.Unlock()
 	launch, err := m.openLaunch(ctx, la, snap, prov)
 	if err != nil {
 		m.finishCompaction(la, turnID, row, startedAt, nil, err)
