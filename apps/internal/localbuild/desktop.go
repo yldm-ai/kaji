@@ -72,13 +72,21 @@ func Inspect(ctx context.Context, dir string) (Target, error) {
 	return Target{Repo: repo, Revision: rev}, nil
 }
 
+// withoutFlag leaves the advice to use --force out of a deferred build, as the app has no such flag.
+func withoutFlag(err error) error {
+	if deferred, ok := errors.AsType[devrelease.DeferredError](err); ok {
+		return errors.New(deferred.Plain())
+	}
+	return err
+}
+
 func (m Manager) Build(ctx context.Context, t Target) (Target, error) {
 	if err := os.MkdirAll(m.Root, 0700); err != nil {
 		return Target{}, err
 	}
 	id, err := m.Pack(ctx, t.Repo, t.Revision)
 	if err != nil {
-		return Target{}, err
+		return Target{}, withoutFlag(err)
 	}
 	if err = m.Probe(ctx, id); err != nil {
 		return Target{}, err
@@ -95,7 +103,7 @@ func (m Manager) BuildDaemon(ctx context.Context, t Target) (Target, error) {
 	}
 	id, err := m.daemon.PackDaemon(ctx, t.Repo, t.Revision)
 	if err != nil {
-		return Target{}, err
+		return Target{}, withoutFlag(err)
 	}
 	if err = m.daemon.ProbeDaemon(ctx, id); err != nil {
 		return Target{}, err

@@ -124,3 +124,13 @@ func TestGroupIdentityAndLimits(t *testing.T) {
 		t.Fatal("prepared group accepted work")
 	}
 }
+
+// The message of a build that a busy host defers names --force.
+func TestPackCanBeForced(t *testing.T) {
+	cmd := Command()
+	cmd.SetArgs([]string{"--root", t.TempDir(), "pack", "--force", "no-such-revision"})
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	if err := cmd.ExecuteContext(t.Context()); err == nil || strings.Contains(err.Error(), "unknown flag") {
+		t.Fatalf("pack --force = %v, want an error about the revision", err)
+	}
+}

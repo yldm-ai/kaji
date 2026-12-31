@@ -70,9 +70,11 @@ func Command() *cobra.Command {
 		cmd.AddCommand(sub)
 		return sub
 	}
-	add("pack REVISION", "Build both executables from a local Git commit and return their approval digest", 1, func(ctx context.Context, l *Lab, args []string) (any, error) {
+	var force bool
+	pack := add("pack REVISION", "Build both executables from a local Git commit and return their approval digest", 1, func(ctx context.Context, l *Lab, args []string) (any, error) {
 		// Packing only publishes immutable files and an atomic latest pointer. Leave the task registry available during compilation.
 		l.lock.Release()
+		l.Force = force
 		id, err := l.Pack(ctx, "", args[0])
 		if err != nil {
 			return nil, err
@@ -80,6 +82,7 @@ func Command() *cobra.Command {
 		m, err := l.Verify(id)
 		return map[string]any{"digest": id, "manifest": m}, err
 	})
+	pack.Flags().BoolVar(&force, "force", false, "Build even while a rollout build or a simulator test runs or the host is overloaded")
 	add("activate APPROVED_DIGEST", "Trial the approved build and use it for new groups", 1, func(ctx context.Context, l *Lab, args []string) (any, error) {
 		err := l.activate(ctx, args[0])
 		return l.Active, err
