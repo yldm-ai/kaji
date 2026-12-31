@@ -46,7 +46,6 @@ const (
 type taskLedger struct {
 	d        *Daemon
 	serverID string
-	name     string
 	started  time.Time
 	stopped  context.Context
 	stop     context.CancelFunc
@@ -84,9 +83,8 @@ type taskChange struct {
 }
 
 func newTaskLedger(d *Daemon) *taskLedger {
-	name, _ := os.Hostname() // the name placement gives this host
 	l := &taskLedger{
-		d: d, serverID: d.cfgMgr.ServerID(), name: cmp.Or(name, "this daemon"), started: time.Now(),
+		d: d, serverID: d.cfgMgr.ServerID(), started: time.Now(),
 		queue: map[string]*taskChange{}, watchers: map[*wsClient]struct{}{}, boardWatchers: map[*wsClient]struct{}{}, hosts: map[string]*taskLedgerHost{},
 	}
 	l.stopped, l.stop = context.WithCancel(context.Background())
@@ -427,7 +425,7 @@ func sameJSONTimePtr(a, b *time.Time) bool {
 
 // save logs an error as well as returning it: most records are written in the background, where nobody waits for the answer.
 func (l *taskLedger) save(r protocol.TaskRecord) error {
-	r.ServerID, r.HostName = l.serverID, l.name
+	r.ServerID, r.HostName = l.serverID, l.d.ownName()
 	if err := l.d.store.SaveTaskRecord(r); err != nil {
 		l.d.logger().Warn("task ledger: save record", "task", r.ID, "error", err)
 		return err
@@ -555,7 +553,8 @@ func (l *taskLedger) dispatcher(snap protocol.SessionSnapshot, ws protocol.Works
 	switch {
 	case snap.Labels[protocol.LabelDispatchedBy] != "":
 		by := protocol.ParseTaskDispatcher(snap.Labels[protocol.LabelDispatchedBy])
-		if by.HostName == l.name {
+		// A record from before the fleet named this computer has the name of its system.
+		if host, _ := os.Hostname(); by.HostName == host || by.HostName == l.d.ownName() {
 			by.HostName = ""
 		}
 		return by
@@ -687,7 +686,7 @@ func taskNeeds(snap protocol.SessionSnapshot) []protocol.TaskNeed {
 
 // taskLabels are the labels that tie a session to the record of its dispatch, on whatever host it starts. A request with a key gets the same ID each time, so that one sent again after a restart of the daemon goes on with its record.
 func (l *taskLedger) taskLabels(req protocol.CreateWorkspaceRequest) map[string]string {
-	by := protocol.TaskDispatcher{Kind: string(req.CreatedBy), HostName: l.name}
+	by := protocol.TaskDispatcher{Kind: string(req.CreatedBy), HostName: l.d.ownName()}
 	if req.CallerSessionID != "" {
 		by.Kind, by.SessionID = protocol.TaskBySession, req.CallerSessionID
 	}

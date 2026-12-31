@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"net/netip"
@@ -48,6 +49,12 @@ func (d *Daemon) fleetName() string {
 		return ""
 	}
 	return strings.TrimSpace(self.Name)
+}
+
+// ownName is what lists call this computer: its name in the fleet as on every other computer, or else that of its system.
+func (d *Daemon) ownName() string {
+	host, _ := os.Hostname()
+	return cmp.Or(d.fleetName(), host, "this daemon")
 }
 
 func namesOf(hosts ...string) []string {

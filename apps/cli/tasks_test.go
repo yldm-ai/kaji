@@ -48,9 +48,10 @@ func TestCLITasks(t *testing.T) {
 	if out, err := runCLI(t, "tasks", "list", "--host", addr, "--host", buildServer); err != nil || !strings.Contains(out, "Say hello over there") || strings.Contains(out, "No task") {
 		t.Errorf("the table is\n%s%v", out, err)
 	}
-	// The other daemon answers when it is named, before or after the command.
-	for _, args := range [][]string{{"--host", remote.Addr(), "tasks", "list"}, {"tasks", "list", "--host", remote.Addr()}} {
-		if out, err := runCLI(t, args...); err != nil || !strings.Contains(out, "Say hello over there") || strings.Contains(out, buildServer) {
+	// The other daemon answers when it is named, before or after the command, and has only its own task.
+	for _, args := range [][]string{{"--json", "--host", remote.Addr(), "tasks", "list"}, {"--json", "tasks", "list", "--host", remote.Addr()}} {
+		var res protocol.TaskListResponse
+		if out, err := runCLI(t, args...); err != nil || json.Unmarshal([]byte(out), &res) != nil || len(res.Tasks) != 1 || res.Tasks[0].SessionID != there {
 			t.Errorf("%v is\n%s%v", args, out, err)
 		}
 	}

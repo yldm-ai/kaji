@@ -63,9 +63,8 @@ func (d *Daemon) startPlacement() {
 type placementSource struct{ d *Daemon }
 
 func (s placementSource) Hosts() []placement.Host {
-	name, _ := os.Hostname()
 	self := s.d.cfgMgr.ServerID()
-	out := []placement.Host{{ServerID: self, Name: name, Online: true}}
+	out := []placement.Host{{ServerID: self, Name: s.d.ownName(), Online: true}}
 	if !s.d.isControl() {
 		// The control computer looks after the others.
 		return out

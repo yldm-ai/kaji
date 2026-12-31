@@ -24,7 +24,7 @@ func (c *controlCenter) test(ctx context.Context, eventType string) (protocol.Co
 		return protocol.ControlTestResponse{}, errNoControlWebhook
 	}
 	ev := sampleEvent(eventType, time.Now().UTC())
-	ev.HostName = c.local.name
+	ev.HostName = c.d.ownName()
 	if ev.Session != nil {
 		ev.Needs = protocol.WithCommands(ev.Needs, ev.Session.ID, "")
 	}

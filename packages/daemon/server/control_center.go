@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -186,13 +185,12 @@ func (h *controlHost) stopTimer() {
 }
 
 func newControlCenter(d *Daemon, sessions []protocol.ControlSession) *controlCenter {
-	name, _ := os.Hostname()
 	serverID := d.cfgMgr.ServerID()
 	c := &controlCenter{
 		d:              d,
 		sender:         eventhooks.New(serverID, filepath.Join(d.cfgMgr.HomeDir(), "control-webhook-queue.json"), func() protocol.EventWebhookConfig { return d.cfgMgr.Config().ControlCenter.Webhook() }, d.logger()),
 		journal:        eventhooks.OpenJournal(filepath.Join(d.cfgMgr.HomeDir(), "control-events.jsonl"), d.logger()),
-		local:          &controlHost{serverID: serverID, version: Version, name: cmp.Or(name, "this daemon"), online: true, load: &protocol.HookHost{Level: protocol.PressureNone}, gc: d.gc.lastFreed(), reportsProgress: true, followedSince: time.Now()},
+		local:          &controlHost{serverID: serverID, version: Version, name: d.ownName(), online: true, load: &protocol.HookHost{Level: protocol.PressureNone}, gc: d.gc.lastFreed(), reportsProgress: true, followedSince: time.Now()},
 		hosts:          map[string]*controlHost{},
 		hostByServerID: map[string]*controlHost{},
 		tasks:          map[string]store.ControlTask{},
@@ -283,7 +281,7 @@ func (c *controlCenter) events(ctx context.Context, req protocol.ControlEventsRe
 		// The control moved while the reader waited. It asks the new control computer next.
 		return protocol.ControlEventsResponse{}, c.d.errNotControl()
 	}
-	res.ServerID, res.Name = c.local.serverID, c.local.name
+	res.ServerID, res.Name = c.local.serverID, c.d.ownName()
 	return res, nil
 }
 
@@ -647,7 +645,7 @@ func (c *controlCenter) emitDigest(digest protocol.ControlDigest) {
 		c.stateRev++
 	}
 	c.mu.Unlock()
-	c.emit(protocol.HookEvent{Type: protocol.HookControlDigest, HostName: c.local.name, Digest: &digest})
+	c.emit(protocol.HookEvent{Type: protocol.HookControlDigest, HostName: c.d.ownName(), Digest: &digest})
 }
 
 // digestKeyLocked is what a digest says apart from pull requests, which are news each time, and from what changes all the time: the load, of which only a reported pressure counts, freed disk space, the wording of a connection error, how long a session has waited and what it does at the moment. How far a session is counts.
@@ -1020,7 +1018,7 @@ func (c *controlCenter) hostsChanged() {
 // movedLocked tells the webhook of a computer that was the control computer that nothing more comes, and which one is it now. Whoever reads there would otherwise take the silence for a quiet fleet. Without a webhook, or when the setting was turned off here, nothing is sent.
 func (c *controlCenter) movedLocked() {
 	_, h, _ := c.d.controlLink()
-	c.sender.Emit(protocol.HookEvent{Type: protocol.HookControlMoved, HostName: c.local.name, Control: &protocol.PlacementControl{ServerID: c.d.conn.fleet.Control(), Name: h.Name, Online: h.Status == "online"}})
+	c.sender.Emit(protocol.HookEvent{Type: protocol.HookControlMoved, HostName: c.d.ownName(), Control: &protocol.PlacementControl{ServerID: c.d.conn.fleet.Control(), Name: h.Name, Online: h.Status == "online"}})
 }
 
 func offlineRank(h protocol.ConnectedHost) int {
@@ -1291,8 +1289,9 @@ func (c *controlCenter) takeMerges() {
 	}
 }
 
-// hostsLocked lists this daemon first and then the others by name.
+// hostsLocked lists this daemon first, by the name it has now, and then the others by name.
 func (c *controlCenter) hostsLocked() []*controlHost {
+	c.local.name = c.d.ownName()
 	hosts := slices.SortedFunc(maps.Values(c.hosts), func(a, b *controlHost) int { return cmp.Or(cmp.Compare(a.name, b.name), cmp.Compare(a.id, b.id)) })
 	return append([]*controlHost{c.local}, hosts...)
 }
