@@ -362,7 +362,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgDirSyncReadReq:      reqWorkspaceRead,
 	protocol.MsgDirSyncApplyReq:     reqWorkspaceWrite,
 	protocol.MsgPushRegisterReq:     reqWorkspaceRead,
-	protocol.MsgPushUnregisterReq:   reqWorkspaceRead,
+	protocol.MsgPushUnregisterReq:   reqWorkspaceRead, // its own; that of another needs daemon.manage (unregisterPushDevice)
 	protocol.MsgPushListReq:         reqDaemonRead,
 	protocol.MsgPushTestReq:         reqWorkspaceRead,
 	protocol.MsgSpeechStatusReq:     reqDaemonRead,

@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -29,9 +30,10 @@ func pushStandIn(token string) string {
 	return pushStandInPrefix + hex.EncodeToString(mac.Sum(nil)[:16])
 }
 
-// withoutPushSecrets leaves out of dev what lets others send to the phone or pass for the host: its token and all of its address but the host.
+// withoutPushSecrets leaves out of dev what lets others send to the phone or pass for the host: its token and all of its address but the host. Who registered it is left out too.
 func withoutPushSecrets(dev protocol.PushDevice) protocol.PushDevice {
 	dev.Token = pushStandIn(dev.Token)
+	dev.RegisteredBy = ""
 	if u, err := url.Parse(strings.TrimSpace(dev.EndpointURL)); err == nil && u.Host != "" {
 		dev.EndpointURL = u.Scheme + "://" + u.Host
 	} else {
@@ -40,20 +42,35 @@ func withoutPushSecrets(dev protocol.PushDevice) protocol.PushDevice {
 	return dev
 }
 
-// pushToken is the token that name stands for, or name itself when it is a token.
-func (d *Daemon) pushToken(name string) (string, error) {
+// pushOwner is the principal that a push device of client belongs to, or "" when client cannot be told from others: another computer passes the sessions of all its devices on under its own name.
+func pushOwner(client *wsClient) string {
+	client.mu.Lock()
+	defer client.mu.Unlock()
+	if client.limited {
+		return ""
+	}
+	return client.principalID
+}
+
+// unregisterPushDevice removes the device that name means for client: its token, which only the device itself and those who manage the daemon know, or what the list has in its place. That tells nothing about who asks, so it is enough only for a device that client registered.
+func (d *Daemon) unregisterPushDevice(client *wsClient, name string) error {
 	if !strings.HasPrefix(name, pushStandInPrefix) {
-		return name, nil
+		return d.hub.UnregisterPushDevice(name)
 	}
 	list, err := d.hub.ListPushDevices()
 	if err != nil {
-		return "", err
+		return err
 	}
 	i := slices.IndexFunc(list, func(dev protocol.PushDevice) bool { return dev.Token == name || pushStandIn(dev.Token) == name })
 	if i < 0 {
-		return "", errors.New("push device not found; read the list again")
+		return errors.New("push device not found; read the list again")
 	}
-	return list[i].Token, nil
+	dev := list[i]
+	own := dev.Token == name || dev.RegisteredBy != "" && dev.RegisteredBy == pushOwner(client)
+	if !own && !client.permissions().has(protocol.PermDaemonManage) {
+		return fmt.Errorf("permission denied: removing the push device of another requires %s", protocol.PermDaemonManage)
+	}
+	return d.hub.UnregisterPushDevice(dev.Token)
 }
 
 // handlePushRPC serves the devices that get push notifications.
@@ -62,6 +79,7 @@ func (d *Daemon) handlePushRPC(ctx context.Context, client *wsClient, sm protoco
 	case protocol.MsgPushRegisterReq:
 		var req protocol.PushDevice
 		_ = unmarshalWireJSON(sm.Data, &req)
+		req.RegisteredBy = pushOwner(client)
 		dev, err := d.hub.RegisterPushDevice(req)
 		d.sendSessionReply(client, protocol.MsgPushRegisterResp, sm.RequestID, dev, err)
 		return true
@@ -71,10 +89,7 @@ func (d *Daemon) handlePushRPC(ctx context.Context, client *wsClient, sm protoco
 			Token string `json:"token"`
 		}
 		_ = unmarshalWireJSON(sm.Data, &req)
-		token, err := d.pushToken(req.Token)
-		if err == nil {
-			err = d.hub.UnregisterPushDevice(token)
-		}
+		err := d.unregisterPushDevice(client, req.Token)
 		d.sendSessionReply(client, protocol.MsgPushUnregisterResp, sm.RequestID, rawJSONRemovedTrue, err)
 		return true
 

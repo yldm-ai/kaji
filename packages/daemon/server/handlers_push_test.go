@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -75,11 +76,83 @@ func TestPushTokensAreForManagers(t *testing.T) {
 	if err := phone.UnregisterPushDevice(ctx, seen["Pager"].Token); err == nil {
 		t.Error("removing a device that is gone by the name of the list succeeds")
 	}
-	// A device that knows its own token removes itself as before.
+	// A device that knows its own token removes itself, also after it was paired anew.
 	if err := phone.UnregisterPushDevice(ctx, "ExponentPushToken[owner]"); err != nil {
 		t.Fatal(err)
 	}
 	if left := list(owner); len(left) != 0 {
 		t.Fatalf("left: %+v", left)
+	}
+}
+
+// TestPushDevicesOfOthersNeedDaemonManage lets devices that only read remove what they registered themselves, and nothing else of the list.
+func TestPushDevicesOfOthersNeedDaemonManage(t *testing.T) {
+	d := startTestDaemon(t, t.TempDir())
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	owner := dialTestClient(t, ctx, client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	device := func(limit []protocol.DaemonPermission) *client.Client {
+		t.Helper()
+		inv, err := d.CreateInvitation(protocol.CreateInvitationRequest{Preset: protocol.PresetViewer})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return dialTestClient(t, ctx, client.Options{URL: d.WSURL(), AuthToken: inv.Offer.AuthToken, Permissions: limit}, client.EventHandlers{})
+	}
+	named := func(c *client.Client, name string) protocol.PushDevice {
+		t.Helper()
+		devices, err := c.ListPushDevices(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(devices, func(dev protocol.PushDevice) bool { return dev.DeviceName == name })
+		if i < 0 {
+			t.Fatalf("no %s in %+v", name, devices)
+		}
+		return devices[i]
+	}
+	register := func(c *client.Client, name string) {
+		t.Helper()
+		if _, err := c.RegisterPushDevice(ctx, protocol.PushDevice{Token: "webhook-of-" + name, DeviceName: name, EndpointURL: "https://ntfy.example/" + name, RegisteredBy: "pr-forged"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused := func(c *client.Client, name string) {
+		t.Helper()
+		err := c.UnregisterPushDevice(ctx, named(c, name).Token)
+		if err == nil || !strings.Contains(err.Error(), "permission denied") || !strings.Contains(err.Error(), string(protocol.PermDaemonManage)) {
+			t.Fatalf("removing %s: %v", name, err)
+		}
+		named(owner, name)
+	}
+
+	mine, other := device(nil), device(nil)
+	register(mine, "mine")
+	register(other, "other")
+	register(owner, "owner")
+	refused(mine, "other")
+	refused(mine, "owner")
+	if by := named(mine, "other").RegisteredBy; by != "" {
+		t.Errorf("a reader sees that %s registered the device of another", by)
+	}
+	if by, want := named(owner, "mine").RegisteredBy, mine.ServerInfo().Access.PrincipalID; by != want {
+		t.Errorf("registered by %q, want %q", by, want)
+	}
+
+	// Another computer passes the sessions of several devices on under one name.
+	passedOn := device([]protocol.DaemonPermission{protocol.PermDaemonRead, protocol.PermWorkspaceRead})
+	register(passedOn, "behind")
+	refused(passedOn, "behind")
+
+	if err := mine.UnregisterPushDevice(ctx, named(mine, "mine").Token); err != nil {
+		t.Errorf("a device cannot remove itself: %v", err)
+	}
+	for _, name := range []string{"other", "behind", "owner"} {
+		if err := owner.UnregisterPushDevice(ctx, named(owner, name).Token); err != nil {
+			t.Errorf("who manages the daemon cannot remove %s: %v", name, err)
+		}
+	}
+	if left, err := owner.ListPushDevices(ctx); err != nil || len(left) != 0 {
+		t.Errorf("left: %+v, %v", left, err)
 	}
 }
