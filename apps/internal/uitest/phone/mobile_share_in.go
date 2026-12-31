@@ -265,13 +265,14 @@ func OutboxSendsInOrderOnReconnect(t *testing.T) {
 		}
 		return texts
 	}
-	ui.WaitUntil(20*time.Second, func() bool {
-		rows := userRows()
-		return len(rows) >= 3 && rows[len(rows)-1] == "Third: open a pull request"
-	})
 	want := []string{"First: reproduce the crash", "Second: add a regression test", "Third: open a pull request"}
-	if got := userRows(); strings.Join(got, "|") != strings.Join(want, "|") {
-		t.Fatalf("user messages = %q, want %q", got, want)
+	// A message that leaves the queue between the two readings is in neither, so one look at them proves nothing.
+	var got []string
+	for deadline := time.Now().Add(20 * time.Second); !slices.Equal(got, want); time.Sleep(20 * time.Millisecond) {
+		if got = userRows(); !slices.Equal(got, want) && time.Now().After(deadline) {
+			t.Fatalf("user messages = %q, want %q", got, want)
+		}
+		ui.Settle()
 	}
 	waitApp(t, ui, 5*time.Second, "the outbox to empty", func() bool { return len(app.Outbox.Entries()) == 0 })
 }
