@@ -146,6 +146,34 @@ func TestSenderUnreachableLogsNoURL(t *testing.T) {
 	}
 }
 
+type blockingTransport struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (t blockingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	close(t.started)
+	<-t.release
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(""))}, nil
+}
+
+func TestSenderPersistsBeforeFirstAttempt(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "queue.json")
+	transport := blockingTransport{started: make(chan struct{}), release: make(chan struct{})}
+	s := newSender("srv", file, func() protocol.EventWebhookConfig {
+		return protocol.EventWebhookConfig{URL: "http://receiver.invalid"}
+	}, slog.New(slog.DiscardHandler), 10, time.Millisecond)
+	s.client.Transport = transport
+
+	s.Emit(protocol.HookEvent{ID: "first", Type: protocol.HookSessionIdle, Time: time.Now().UTC()})
+	<-transport.started
+	if _, err := os.Stat(file); err != nil {
+		t.Fatalf("queue was not persisted while the first delivery was in flight: %v", err)
+	}
+	close(transport.release)
+	s.Close(time.Second)
+}
+
 // An event waits for a receiver that is away, however often it was tried, and over a restart of the daemon. It arrives with the ID it had.
 func TestSenderWaitsForAnAbsentReceiver(t *testing.T) {
 	url, got := receiver(t, func(int) int { return 200 })
