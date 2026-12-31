@@ -42,7 +42,7 @@ func startControlDesk(t *testing.T, refused string) (*fakehost.App, *ControlDesk
 	}, func(cx *core.Scope, s *state.AppState) core.Node {
 		game = state.NewStudio(cx, s)
 		d = NewControlDesk(cx, ControlRoomDeps{
-			App: s, Game: game, Items: game.Items, Bots: s.Bots.Bots.Get,
+			App: s, Game: game, Items: game.Items, Bots: s.Bots.Bots.Get, Kind: func() string { return "" }, RoomName: func(room string, _ int) string { return room },
 			Floors: func() int { return 1 }, FloorIndex: core.NewSignal(cx, 0), House: core.NewPersisted(cx, "test.floors", OfficeFloors{}, core.PersistOptions{}),
 			Find: func(id string) protocol.BotItem {
 				items := core.Untracked(cx, game.Items)
@@ -63,6 +63,9 @@ func startControlDesk(t *testing.T, refused string) (*fakehost.App, *ControlDesk
 				}
 				if e.ID == d.Deps.SelectedID.Get() && len(e.Questions) > 0 {
 					return d.Question(cx, e)
+				}
+				if e.ID == d.Deps.SelectedID.Get() {
+					return d.Reassign(cx, e)
 				}
 			}
 			return core.View{}
@@ -142,6 +145,33 @@ func TestRefusedCommandsComeBack(t *testing.T) {
 				t.Error("the app says that what the host refused was sent")
 			}
 		})
+	}
+}
+
+// TestALateMoveLeavesTheRoomOnScreen moves Ada and goes to Mia before the host has answered.
+func TestALateMoveLeavesTheRoomOnScreen(t *testing.T) {
+	for _, leave := range []bool{false, true} {
+		r, d := startControlDesk(t, "")
+		answer := make(chan struct{})
+		r.Host.Answer(protocol.MsgStudioEmployReq, func(raw json.RawMessage) (any, string) {
+			<-answer
+			return raw, ""
+		})
+		d.SelectEmployee(d.employee(t, "ada"))
+		d.MoveRoom.Set("ops")
+		r.Settle()
+		r.Press("id:studio-ctrl-move-apply")
+		want := "ops"
+		if leave {
+			want = "design"
+			d.SelectEmployee(d.employee(t, "mia"))
+		}
+		close(answer)
+		r.WaitUntil(5*time.Second, func() bool { return !d.Deps.Game.Busy.GetUntracked() })
+		r.Settle()
+		if got := d.Deps.FocusRoom.GetUntracked(); got != want {
+			t.Errorf("left for Mia: %v, the control room shows %q, want %q", leave, got, want)
+		}
 	}
 }
 

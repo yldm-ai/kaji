@@ -443,6 +443,41 @@ func TestBoardSettingsFollowTheBoard(t *testing.T) {
 	}
 }
 
+// TestBoardSettingsStayUntilTheyAreSaved changes the name and the pause of a board, which the host first refuses.
+func TestBoardSettingsStayUntilTheyAreSaved(t *testing.T) {
+	board := protocol.Board{ID: "main", ProjectID: "one", Name: "Main"}
+	refuse := make(chan bool, 1)
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Always(protocol.MsgBoardListReq, protocol.BoardListResponse{Boards: []protocol.Board{board}})
+		h.Answer(protocol.MsgBoardUpsertReq, func(raw json.RawMessage) (any, string) {
+			if <-refuse {
+				return nil, "the disk is full"
+			}
+			return board, ""
+		})
+	}, FleetBoardHeader)
+	r.State.Projects.Set([]protocol.Project{{ID: "one", Name: "One", Path: "/one"}})
+	r.State.Boards.ProjectID.Set("one")
+	r.State.Boards.Load("one")
+	r.WaitFor("id:board-settings", 5*time.Second)
+	r.Press("id:board-settings")
+	r.WaitFor("id:board-name", 3*time.Second)
+	r.Clear("id:board-name")
+	r.Type("id:board-name", "Main plan")
+	r.Press("id:board-settings-save")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgBoardUpsertReq)) == 1 })
+	refuse <- true
+	r.WaitFor("text:the disk is full", 5*time.Second)
+	r.Advance(time.Second)
+	r.Settle()
+	if !r.Exists("id:board-name") || r.Find("id:board-name").Text != "Main plan" {
+		t.Fatal("the name that the host refused is gone")
+	}
+	r.Press("id:board-settings-save")
+	refuse <- false
+	r.WaitForGone("id:board-settings-panel", 5*time.Second)
+}
+
 // TestProjectRemovalAsks presses Remove project, thinks better of it, and then goes through with it.
 func TestProjectRemovalAsks(t *testing.T) {
 	r := fakehost.Start(t, func(h *fakehost.Host) {

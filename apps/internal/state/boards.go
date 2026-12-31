@@ -586,15 +586,15 @@ func (b *BoardsState) Starting(card protocol.BoardCard) bool {
 func (b *BoardsState) HasPause() bool { return b.app.ServerInfo.Get().Features.BoardPause }
 
 // SetPause sets the hours in which the auto-run of a board starts nothing.
-func (b *BoardsState) SetPause(boardID, hours string) {
-	b.do(10*time.Second, func(ctx context.Context, cl *client.Client) error {
+func (b *BoardsState) SetPause(boardID, hours string, done func(ok bool)) {
+	b.ask(10*time.Second, func(ctx context.Context, cl *client.Client) error {
 		res, err := cl.ListBoardCards(ctx, boardID)
 		if err != nil {
 			return err
 		}
 		_, err = cl.UpdateBoardAutoRun(ctx, protocol.BoardAutoRunSetRequest{BoardID: boardID, Enabled: res.Board.AutoRun.Enabled, Pause: &hours})
 		return err
-	})
+	}, done)
 }
 
 // NewBoard adds a board named name to the shown project and shows it.
@@ -612,12 +612,12 @@ func (b *BoardsState) NewBoard(name string) {
 	})
 }
 
-// SaveBoard saves the current board's name and agent settings.
-func (b *BoardsState) SaveBoard(bd protocol.Board) {
-	b.do(10*time.Second, func(ctx context.Context, cl *client.Client) error {
+// SaveBoard saves the current board's name and agent settings. done learns on the graph goroutine whether the daemon has them, here and in the other settings of a board.
+func (b *BoardsState) SaveBoard(bd protocol.Board, done func(ok bool)) {
+	b.ask(10*time.Second, func(ctx context.Context, cl *client.Client) error {
 		_, err := cl.UpsertBoard(ctx, bd)
 		return err
-	})
+	}, done)
 }
 
 // DeleteBoard deletes a board with its cards. The workspaces and sessions of the cards stay.
@@ -668,11 +668,11 @@ func (b *BoardsState) ListProjects(boardID string, done func([]protocol.BoardPro
 }
 
 // SetProject puts a board in step with the GitHub project that ref names, or ends that when it is empty.
-func (b *BoardsState) SetProject(boardID, ref string) {
-	b.do(projectSyncTimeout, func(ctx context.Context, cl *client.Client) error {
+func (b *BoardsState) SetProject(boardID, ref string, done func(ok bool)) {
+	b.ask(projectSyncTimeout, func(ctx context.Context, cl *client.Client) error {
 		_, err := cl.SetBoardProject(ctx, protocol.BoardProjectSetRequest{BoardID: boardID, Project: ref})
 		return err
-	})
+	}, done)
 }
 
 // SyncProject syncs a board with its GitHub project now. What goes wrong shows on the board.
@@ -694,11 +694,11 @@ func (b *BoardsState) SyncProject(boardID string, done func()) {
 func (b *BoardsState) HasIssues() bool { return b.app.ServerInfo.Get().Features.BoardIssues }
 
 // SetIssues makes a board follow the issues of its repository, or ends that.
-func (b *BoardsState) SetIssues(req protocol.BoardIssuesSetRequest) {
-	b.do(projectSyncTimeout, func(ctx context.Context, cl *client.Client) error {
+func (b *BoardsState) SetIssues(req protocol.BoardIssuesSetRequest, done func(ok bool)) {
+	b.ask(projectSyncTimeout, func(ctx context.Context, cl *client.Client) error {
 		_, err := cl.SetBoardIssues(ctx, req)
 		return err
-	})
+	}, done)
 }
 
 // SyncIssues looks at the issues a board follows now. What goes wrong shows on the board.

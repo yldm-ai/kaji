@@ -635,13 +635,18 @@ func (d *ControlDesk) Reassign(cx *core.Scope, emp ControlEmployee) core.Node {
 							return
 						}
 						d.Deps.EmitBeam(beam.FromRoom, beam.ToRoom, beam.ToSeat, beam.Kind)
+						floor, chosen := d.Deps.FloorIndex.GetUntracked(), d.Deps.SelectedID.GetUntracked()
 						d.Deps.Game.Employ(updated, func(saved protocol.StudioEmployee) {
+							d.Deps.App.NotifyInfo(locales.StudioControlMoved(cx))
+							// The room follows the employee only while the user still looks at them.
+							if d.Deps.FloorIndex.GetUntracked() != floor || d.Deps.SelectedID.GetUntracked() != chosen {
+								return
+							}
 							if saved.Level != d.Deps.FloorIndex.GetUntracked() {
 								d.Deps.FloorIndex.Set(saved.Level)
 							}
 							d.Deps.FocusRoom.Set(saved.Room)
 							d.Deps.FocusSeat.Set(saved.Seat)
-							d.Deps.App.NotifyInfo(locales.StudioControlMoved(cx))
 						})
 					},
 					Style: core.Style{
