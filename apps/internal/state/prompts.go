@@ -512,7 +512,7 @@ func (p *PromptsState) Save(sp protocol.SavedPrompt, done func(error)) {
 func (p *PromptsState) ConfirmDelete() {
 	sp := p.PendingDelete.GetUntracked()
 	p.PendingDelete.Set(nil)
-	cl := p.app.Client()
+	cl := p.app.askedClient()
 	if sp == nil || cl == nil {
 		return
 	}

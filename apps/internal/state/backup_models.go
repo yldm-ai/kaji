@@ -9,17 +9,11 @@ import (
 
 // SetBackupModels saves the models that go on with a turn whose own model fails.
 func (s *AppState) SetBackupModels(list []protocol.BackupModel) {
-	if s.Client() == nil {
-		return
-	}
 	s.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.BackupModels = list }, nil)
 }
 
 // SetProviderFallback saves whether rate limits (429) and connection failures automatically rotate across providers.
 func (s *AppState) SetProviderFallback(enabled bool) {
-	if s.Client() == nil {
-		return
-	}
 	s.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.ProviderFallback = enabled }, nil)
 }
 

@@ -742,7 +742,7 @@ func (s *AppState) sendSessionMessage(sessionID, text string, attachments []prot
 
 // ArchiveSession archives a session (Paseo /exit) and moves the selection to another session of its workspace, else to a new-session draft. While its toast offers Undo, what was written in the session's composer stays.
 func (s *AppState) ArchiveSession(sessionID string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || sessionID == "" {
 		return
 	}

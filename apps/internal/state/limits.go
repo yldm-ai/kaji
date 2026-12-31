@@ -9,7 +9,7 @@ import (
 
 // SetSessionLimits changes a session's own turn limits, cost cap or budget, or continues it once past the limit it stopped at; the daemon answers with the session after the change.
 func (s *AppState) SetSessionLimits(req protocol.SessionLimitsSetRequest) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || req.SessionID == "" {
 		return
 	}
@@ -29,8 +29,5 @@ func (s *AppState) SetSessionLimits(req protocol.SessionLimitsSetRequest) {
 
 // SetLimitSettings edits the daemon's turn limits, session cost cap and default child budget.
 func (s *AppState) SetLimitSettings(edit func(cfg *protocol.DaemonConfig)) {
-	if s.Client() == nil {
-		return
-	}
 	s.UpdateDaemonConfig(edit, nil)
 }

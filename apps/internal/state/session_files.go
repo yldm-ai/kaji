@@ -38,7 +38,7 @@ func (f *SessionFilesState) Available() bool {
 
 // Open lists the files of sessionID.
 func (f *SessionFilesState) Open(sessionID string) {
-	cl := f.app.Client()
+	cl := f.app.askedClient()
 	if cl == nil || sessionID == "" {
 		return
 	}

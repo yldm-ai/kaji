@@ -67,7 +67,7 @@ func (s *AppState) FollowSwarms(cx *core.Scope) {
 
 // TellSwarm gives a worker of a swarm, or all of them, a message of the user and calls sent once it is on its way.
 func (s *AppState) TellSwarm(swarmID, to, text string, sent func()) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}
@@ -91,7 +91,7 @@ func (s *AppState) TellSwarm(swarmID, to, text string, sent func()) {
 
 // EndSwarm ends a swarm: its waiting tasks are dropped and its workers stopped, which its budget then says until it is over.
 func (s *AppState) EndSwarm(swarmID string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}

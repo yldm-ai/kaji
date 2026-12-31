@@ -139,7 +139,7 @@ func (s *AppState) DeleteSchedule(id string) {
 
 // scheduleCall runs fn against the connected host in the background and refreshes after it, or reports its error.
 func (s *AppState) scheduleCall(fn func(ctx context.Context, cl *client.Client) error) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}

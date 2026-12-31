@@ -51,7 +51,7 @@ func (s *AppState) StartWorkspaceFromPR(pr protocol.PullRequestInfo) {
 
 // TrustWorkspace lifts the untrusted-automation gate of a workspace checked out from a fork's pull request.
 func (s *AppState) TrustWorkspace(workspaceID string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || workspaceID == "" {
 		return
 	}

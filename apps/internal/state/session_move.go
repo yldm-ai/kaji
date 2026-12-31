@@ -145,7 +145,7 @@ func (m *SessionMoveState) CanStart() bool {
 
 // Start runs the move the sheet shows.
 func (m *SessionMoveState) Start() {
-	cl := m.app.Client()
+	cl := m.app.askedClient()
 	if cl == nil || !m.CanStart() {
 		return
 	}
@@ -169,7 +169,7 @@ func (m *SessionMoveState) Start() {
 
 // Cancel stops the running move before the destination starts importing it.
 func (m *SessionMoveState) Cancel() {
-	cl := m.app.Client()
+	cl := m.app.askedClient()
 	mv := m.Move.GetUntracked()
 	if cl == nil || mv == nil || !mv.Cancelable() {
 		return
@@ -196,7 +196,7 @@ func (m *SessionMoveState) Review(sessionID string, p protocol.SessionMovePropos
 
 // DismissProposal declines the move a session proposed.
 func (m *SessionMoveState) DismissProposal(sessionID string) {
-	cl := m.app.Client()
+	cl := m.app.askedClient()
 	if cl == nil {
 		return
 	}

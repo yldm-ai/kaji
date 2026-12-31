@@ -301,7 +301,7 @@ func (s *AppState) RefreshDaemonStatus() {
 
 // RestartDaemon asks the active host's daemon to restart itself, keeping terminals; the client reconnects on its own.
 func (s *AppState) RestartDaemon() {
-	cl := s.Client()
+	cl := s.askedClient()
 	lc := s.Lifecycle
 	if cl == nil || lc.Busy.GetUntracked() != "" {
 		return

@@ -630,7 +630,7 @@ func (r *RemoteDesktopState) stop() {
 
 // StopAll ends every client's control of the active host, from the host's own notice.
 func (r *RemoteDesktopState) StopAll() {
-	cl := r.app.Client()
+	cl := r.app.askedClient()
 	if cl == nil {
 		return
 	}

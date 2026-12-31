@@ -66,7 +66,7 @@ func (r *RemoteDesktopState) NotifyDeviceError(msg string) {
 
 // InstallDeviceAPK installs a debuggable APK onto the currently shown Android/Tinydroid device.
 func (r *RemoteDesktopState) InstallDeviceAPK(file core.File) {
-	cl := r.app.Client()
+	cl := r.app.askedClient()
 	if cl == nil {
 		return
 	}

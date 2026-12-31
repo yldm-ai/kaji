@@ -41,7 +41,7 @@ func (s *AppState) MoveFiles(rels []string, dir string, moved func(paths []strin
 }
 
 func (s *AppState) moveFiles(moves []fileMove, undo bool, moved func(paths []string)) {
-	cl, ws := s.Client(), s.SelectedWorkspace()
+	cl, ws := s.askedClient(), s.SelectedWorkspace()
 	if cl == nil || ws == nil || len(moves) == 0 {
 		return
 	}

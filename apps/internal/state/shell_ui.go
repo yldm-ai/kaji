@@ -940,7 +940,7 @@ func (sh *ShellUIState) SnoozeWorkspaces(ids []string, until time.Time, indefini
 			title = w.Title
 		}
 	}
-	if len(prev) == 0 {
+	if len(prev) == 0 || app.askedClient() == nil {
 		return
 	}
 	for id := range prev {

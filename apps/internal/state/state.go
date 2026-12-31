@@ -3266,7 +3266,7 @@ func (s *AppState) SwitchWorkspaceBranch(branch string, create bool, done func(o
 
 // UnarchiveWorkspace restores an archived workspace back into active view.
 func (s *AppState) UnarchiveWorkspace(id string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || id == "" {
 		return
 	}
@@ -3434,7 +3434,7 @@ func (s *AppState) resolveLocalPermission(req protocol.PermissionResponseRequest
 
 // RemovePermissionRule takes back what the user allowed for the rest of a session, so the agent asks about it again.
 func (s *AppState) RemovePermissionRule(sessionID, ruleID string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || sessionID == "" {
 		return
 	}
@@ -3485,7 +3485,7 @@ func (s *AppState) RewindLastPrompt() bool {
 }
 
 func (s *AppState) RewindSession(sessionID string, toSeq int64) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}
@@ -3502,7 +3502,7 @@ func (s *AppState) RewindSession(sessionID string, toSeq int64) {
 
 // ForkSession forks a session's conversation at atSeq and opens the fork, unless the user has opened something else by the time it is there.
 func (s *AppState) ForkSession(sessionID string, atSeq int64) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}
@@ -3934,7 +3934,7 @@ func (s *AppState) SaveAllOpenFiles() {
 
 // KillTerminal destroys a terminal on the daemon and releases local PTY buffers.
 func (s *AppState) KillTerminal(id string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || id == "" {
 		return
 	}
@@ -4159,7 +4159,7 @@ func (s *AppState) CreateDockTerminal(profileID string) {
 }
 
 func (s *AppState) createTerminal(profileID string, revealDock bool) {
-	cl := s.Client()
+	cl := s.askedClient()
 	ws := s.SelectedWorkspace()
 	if cl == nil || ws == nil {
 		return

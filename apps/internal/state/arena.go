@@ -110,7 +110,7 @@ func (s *AppState) applyArenaLaunch(resp protocol.ArenaLaunchResponse, open bool
 
 // AdoptArenaWinner merges the winning worktree branch back into the base repository and archives losing lanes.
 func (s *AppState) AdoptArenaWinner(winnerWorkspaceID string, archiveLosers bool) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || winnerWorkspaceID == "" {
 		return
 	}
@@ -131,7 +131,7 @@ func (s *AppState) AdoptArenaWinner(winnerWorkspaceID string, archiveLosers bool
 
 // CheckArenaLane runs an arena lane's check again; the workspace shows the outcome.
 func (s *AppState) CheckArenaLane(workspaceID string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}

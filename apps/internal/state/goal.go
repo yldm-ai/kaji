@@ -147,7 +147,7 @@ func (s *AppState) ClearSessionGoal(sessionID string) {
 
 // sessionGoalCall runs one goal request off the UI thread and shows the session it returns, or the error.
 func (s *AppState) sessionGoalCall(call func(ctx context.Context, cl *client.Client) (protocol.SessionSnapshot, error)) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}

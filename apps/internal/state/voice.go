@@ -437,7 +437,7 @@ func (s *AppState) DeleteLocalSpeechModel(id string) {
 
 // SetSpeechKey gives the active host the key of its speech service, or takes it away with an empty one, and then calls done. The app does not keep it.
 func (s *AppState) SetSpeechKey(key string, done func()) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}
@@ -476,7 +476,7 @@ func (s *AppState) LoadSpeechVoices(show func([]protocol.SpeechVoice)) {
 }
 
 func (s *AppState) localModelAction(id string, fn func(context.Context, *client.Client) error) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}

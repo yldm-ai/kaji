@@ -151,7 +151,7 @@ func (sh *ShellUIState) SelectionInTopic(topic string) bool {
 
 // forWorkspaces runs do for each workspace, one after the other, and shows the first error. The daemon's events bring the new state.
 func (s *AppState) forWorkspaces(ids []string, do func(ctx context.Context, cl *client.Client, workspaceID string) error) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || len(ids) == 0 {
 		return
 	}

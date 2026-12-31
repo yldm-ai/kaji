@@ -40,10 +40,11 @@ func (st *DaemonStorage) CanTidy() bool {
 // OpenDaemonStorage shows what the active host's daemon keeps on the disk.
 func (s *AppState) OpenDaemonStorage() {
 	st := s.Lifecycle.Storage
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}
+	host := s.ActiveHostID.GetUntracked()
 	st.Known.Set(false)
 	st.Err.Set("")
 	st.Open.Set(true)
@@ -52,9 +53,10 @@ func (s *AppState) OpenDaemonStorage() {
 		defer cancel()
 		usage, err := cl.StorageUsage(ctx)
 		s.Scope.Post(func() {
-			if s.Client() != cl {
+			if s.ActiveHostID.GetUntracked() != host {
 				return
 			}
+			// Also when the app has connected anew by now, as the dialog would measure for ever.
 			if err != nil {
 				st.Err.Set(err.Error())
 				return
@@ -68,7 +70,7 @@ func (s *AppState) OpenDaemonStorage() {
 // TidyDaemonStorage gives back the room that the active host's database no longer uses.
 func (s *AppState) TidyDaemonStorage() {
 	st := s.Lifecycle.Storage
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil || st.Tidying.GetUntracked() {
 		return
 	}

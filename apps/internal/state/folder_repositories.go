@@ -102,7 +102,7 @@ func (s *AppState) StartsRepository() bool {
 
 // StartRepository makes a repository of the open workspace's folder. Nothing is committed.
 func (s *AppState) StartRepository() {
-	cl, ws := s.Client(), s.SelectedWorkspace()
+	cl, ws := s.askedClient(), s.SelectedWorkspace()
 	if cl == nil || ws == nil || s.StartingRepository.GetUntracked() != "" {
 		return
 	}

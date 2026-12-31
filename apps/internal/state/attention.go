@@ -412,7 +412,7 @@ func (s *AppState) MarkWorkspaceRead(workspaceID string) {
 
 // MarkWorkspaceUnread brings back the unread state of the workspace's latest settled session. The session on screen stays read until the user leaves it and returns, as Paseo ends the view before marking.
 func (s *AppState) MarkWorkspaceUnread(workspaceID string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}

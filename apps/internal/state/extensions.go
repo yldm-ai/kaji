@@ -64,7 +64,7 @@ func (s *AppState) QueueMoving(sessionID string) bool {
 }
 
 func (s *AppState) MoveQueuedMessage(sessionID, source, target string) {
-	cl, ag := s.Client(), s.Session(sessionID)
+	cl, ag := s.askedClient(), s.Session(sessionID)
 	if cl == nil || ag == nil || s.QueueMoving(sessionID) {
 		return
 	}
@@ -172,7 +172,7 @@ func (s *AppState) withdrawQueuedMessage(sessionID string, msg protocol.QueuedMe
 
 // SendQueuedMessageNow aborts any active turn and immediately dispatches a queued message.
 func (s *AppState) SendQueuedMessageNow(sessionID, messageID string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}
@@ -654,7 +654,7 @@ func (s *AppState) CreateOrUpdateLabel(id, name, color string, answered func(sav
 
 // ToggleWorkspaceLabel assigns or removes a label on a workspace. A request names all labels of the workspace, so one toggled while another is on its way builds on that one and goes out after it.
 func (s *AppState) ToggleWorkspaceLabel(workspaceID, labelID string, assigned bool) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}
@@ -712,7 +712,7 @@ func (s *AppState) sendLabels(cl *client.Client, workspaceID string) {
 
 // DeleteLabel removes a workspace label from the daemon.
 func (s *AppState) DeleteLabel(labelID string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}
@@ -783,7 +783,7 @@ func (s *AppState) AnswerQuestion(req protocol.QuestionAnswerRequest) {
 
 // RewindSessionWithMode rewinds conversation, files (via git checkpoint), or both back to toSeq.
 func (s *AppState) RewindSessionWithMode(sessionID string, toSeq int64, mode string) {
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return
 	}
