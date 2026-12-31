@@ -44,6 +44,7 @@ jobs:
       - name: Vet and build the clients
         if: matrix.part == 'builds'
         run: |
+          make catalog
           go vet ./apps/...
           CGO_ENABLED=0 GOOS=js GOARCH=wasm go build -o /dev/null ./apps/ade
           make build TARGET=macos_arm64

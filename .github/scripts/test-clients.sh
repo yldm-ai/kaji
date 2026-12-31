@@ -12,6 +12,8 @@ cd "$(dirname "$0")/../.."
 dir=$(mktemp -d)
 trap 'chmod -R u+w "$dir"; rm -rf "$dir"' EXIT
 go build -o "$dir/kaji-cli" ./apps/cli
+# The tests need the generated functions of the texts, which are not in Git.
+make catalog
 # The CLI and the tools below apps are modules of their own, which other jobs test.
 go list -f '{{if eq .Module.Path "github.com/yldm-ai/kaji/apps"}}{{.ImportPath}}{{end}}' ./apps/... > "$dir/packages"
 case "$part" in

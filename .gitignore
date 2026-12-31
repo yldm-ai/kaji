@@ -14,3 +14,4 @@ node_modules/
 /apps/cli/webui/
 .wrangler/
 .dev.vars
+/apps/internal/locales/catalog_gen.go

@@ -1,4 +1,4 @@
-.PHONY: dev dev-web dev-phone release-desktop build-phone build-phone-store phone-pending test test-app check build cli changelog verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy pages-check pages-test vulnerabilities
+.PHONY: dev dev-web dev-phone release-desktop build-phone build-phone-store phone-pending test test-app catalog check build cli changelog verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy pages-check pages-test vulnerabilities
 
 # A shell may still point Go at a temporary directory on an unmounted volume.
 ifeq ($(origin GOTMPDIR),environment)
@@ -31,7 +31,11 @@ dev-web:
 dev-phone:
 	go tool nsgo dev -target ios apps/companion
 
-test:
+# The functions for the texts in apps/internal/locales, which are not in Git. Plain go commands on the clients need them; nsgo dev, build and test write them by themselves. NSGo is told a client, since only a catalog of an app names the languages of the app.
+catalog:
+	go tool nsgo i18n $(CLIENT)
+
+test: catalog
 	go test ./packages/protocol/...
 	go test ./packages/sshtunnel/...
 	go test ./packages/relay/...
@@ -43,7 +47,7 @@ test:
 test-app:
 	for client in $(CLIENTS); do go tool nsgo test -timeout 30m $$client || exit 1; done
 
-check:
+check: catalog
 	@files=$$(git ls-files -z '*.go' | xargs -0 gofmt -l) || exit 1; if [ -n "$$files" ]; then echo "Run gofmt -w on:"; echo "$$files"; exit 1; fi
 	for client in $(CLIENTS); do go tool nsgo check $$client || exit 1; done
 	go vet ./apps/internal/...
