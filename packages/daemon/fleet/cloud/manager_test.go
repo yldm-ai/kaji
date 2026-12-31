@@ -689,6 +689,39 @@ func TestShortWorkBetweenChecksCounts(t *testing.T) {
 	})
 }
 
+// TestIdleTimeSurvivesAGap: while the owner is away, as in an update of Kaji, a node is not seen to be idle, but what it was idle before still counts.
+func TestIdleTimeSurvivesAGap(t *testing.T) {
+	for name, c := range map[string]struct {
+		quiet      int64 // seconds since a turn, at the first check after the gap
+		kept, gone time.Duration
+	}{
+		"nothing ran":           {1 << 30, 3 * time.Minute, 8 * time.Minute},
+		"a turn ran in the gap": {60, 25 * time.Minute, 32 * time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bubble(t, func(t *testing.T, w *world, m *Manager) {
+				w.set(func() { w.quiet = 1 << 30 })
+				order(t, m, protocol.CloudNodeSpec{}, "")
+				pass(25 * time.Minute)
+				onlyNode(t, m, protocol.CloudNodeReady)
+				m.Close()
+				pass(10 * time.Minute)
+				w.set(func() { w.quiet = c.quiet })
+				again := w.manager(t, m.o.Dir)
+				defer again.Close()
+				pass(90 * time.Second)
+				w.set(func() { w.quiet = 1 << 30 })
+				pass(c.kept - 90*time.Second)
+				onlyNode(t, again, protocol.CloudNodeReady)
+				pass(c.gone - c.kept)
+				if nodes := nodesOf(t, again); len(nodes) != 0 {
+					t.Fatalf("nodes = %+v", nodes)
+				}
+			})
+		})
+	}
+}
+
 // TestInspectionDoesNotKeepAnIdleNode: a session that only looks at the node holds it while it runs, and the node goes right after.
 func TestInspectionDoesNotKeepAnIdleNode(t *testing.T) {
 	bubble(t, func(t *testing.T, w *world, m *Manager) {
