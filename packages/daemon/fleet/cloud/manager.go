@@ -101,6 +101,8 @@ type Secrets interface {
 type Hosts interface {
 	Add(id, name, url string) error
 	Remove(id string) error
+	// CloudHosts are the IDs of the hosts that were added for nodes.
+	CloudHosts() ([]string, error)
 	Call(ctx context.Context, id, msgType string, req, out any) error
 }
 
@@ -255,6 +257,7 @@ func (m *Manager) Start() error {
 	if err != nil {
 		return err
 	}
+	m.removeOrphanHosts(recs)
 	now := time.Now()
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -282,6 +285,25 @@ func (m *Manager) Start() error {
 	}
 	m.wg.Go(m.govern)
 	return nil
+}
+
+// removeOrphanHosts removes the hosts of nodes that are not in recs, before any node is driven. A node is forgotten before its host, so a daemon that ended in between, or could not remove the host, leaves one that is offline for good.
+func (m *Manager) removeOrphanHosts(recs []store.CloudNodeRecord) {
+	hosts, err := m.o.Hosts.CloudHosts()
+	if err != nil {
+		m.o.Logger.Warn("read the hosts of cloud nodes", "error", err)
+		return
+	}
+	for _, id := range hosts {
+		if slices.ContainsFunc(recs, func(r store.CloudNodeRecord) bool { return hostID(r.Node.ID) == id }) {
+			continue
+		}
+		if err := m.o.Hosts.Remove(id); err != nil {
+			m.o.Logger.Warn("remove the host of a missing cloud node", "host", id, "error", err)
+		} else {
+			m.o.Logger.Info("removed the host of a missing cloud node", "host", id)
+		}
+	}
 }
 
 // Close stops driving the nodes and leaves their machines alone.

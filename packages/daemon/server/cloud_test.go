@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -599,6 +600,19 @@ func TestCloudProjectByName(t *testing.T) {
 		if got, err := d.cloudProject(ref, ""); err == nil {
 			t.Errorf("%q = %q", ref, got)
 		}
+	}
+}
+
+func TestCloudHostsAreTheOwnOnes(t *testing.T) {
+	d := startTestDaemon(t, t.TempDir())
+	for _, h := range []protocol.ConnectedHost{{ID: "cloud-own"}, {ID: "cloud-of-another", FromFleet: true}, {ID: "host-1"}} {
+		h.Name, h.URL = h.ID, "ws://127.0.0.1:1/"+h.ID
+		if _, err := d.store.SaveConnectedHost(h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ids, err := (cloudHosts{d}).CloudHosts(); err != nil || !slices.Equal(ids, []string{"cloud-own"}) {
+		t.Fatalf("hosts of nodes = %v %v, want cloud-own only", ids, err)
 	}
 }
 
