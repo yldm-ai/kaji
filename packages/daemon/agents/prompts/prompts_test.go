@@ -455,6 +455,15 @@ func TestFormatFileRoundTrip(t *testing.T) {
 	}
 }
 
+// A file that cannot be read is named, because the daemon and the command line show the error alone.
+func TestAnUnreadablePromptIsNamed(t *testing.T) {
+	for _, content := range []string{"---\nfields: [\n---\nbody\n", "---\ntitle: Empty\n---\n"} {
+		if _, err := ParseFile("careful", []byte(content)); err == nil || !strings.HasPrefix(err.Error(), "prompt careful: ") {
+			t.Errorf("%q fails with %v", content, err)
+		}
+	}
+}
+
 func TestLibraryRefusesUnknownFields(t *testing.T) {
 	lib, st, am := newTestLibrary(t)
 	if _, err := st.SaveWorkspace(protocol.Workspace{ID: "ws-fields", Title: "Fields", Cwd: t.TempDir(), Kind: protocol.WorkspaceKindDirectory, CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {

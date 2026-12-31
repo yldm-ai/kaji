@@ -4,6 +4,7 @@ package prompts
 
 import (
 	"bytes"
+	"cmp"
 	"embed"
 	"errors"
 	"fmt"
@@ -200,14 +201,14 @@ func parsePromptFile(name string, content []byte, scope protocol.PromptScope, so
 	body := content
 	if front, rest, ok := splitFrontMatter(content); ok {
 		if err := yaml.Unmarshal(front, &meta); err != nil {
-			return protocol.SavedPrompt{}, fmt.Errorf("%s: front matter: %w", source, err)
+			return protocol.SavedPrompt{}, fmt.Errorf("%s: front matter: %w", cmp.Or(source, "prompt "+name), err)
 		}
 		body = rest
 	}
 	meta.Name, meta.Body = name, string(body)
 	p := meta.prompt(scope, source)
 	if err := p.Validate(); err != nil {
-		return protocol.SavedPrompt{}, fmt.Errorf("%s: %w", source, err)
+		return protocol.SavedPrompt{}, fmt.Errorf("%s: %w", cmp.Or(source, "prompt "+name), err)
 	}
 	return p, nil
 }

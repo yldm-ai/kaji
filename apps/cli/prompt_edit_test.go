@@ -29,6 +29,9 @@ func TestARefusedPromptKeepsWhatWasWritten(t *testing.T) {
 	if err == nil {
 		t.Fatal("a prompt that cannot be read was saved")
 	}
+	if !strings.HasPrefix(err.Error(), "prompt careful: front matter: ") {
+		t.Errorf("the error does not name the prompt: %v", err)
+	}
 	kept := regexp.MustCompile(`kept in (\S+\.md)`).FindStringSubmatch(err.Error())
 	if kept == nil {
 		t.Fatalf("the error does not say where the text is: %v", err)
@@ -43,6 +46,44 @@ func TestARefusedPromptKeepsWhatWasWritten(t *testing.T) {
 	runCLICapture(t, c.addr, "prompt", "edit", "careful", "--file", kept[1])
 	if out := runCLICapture(t, c.addr, "prompt", "show", "careful"); !strings.Contains(out, "careful wording") {
 		t.Fatalf("saved: %s", out)
+	}
+}
+
+// An editor that ends with an error may have saved before.
+func TestAFailedEditorKeepsWhatWasWritten(t *testing.T) {
+	c, _ := startAreaDaemon(t, "")
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	editor := filepath.Join(t.TempDir(), "editor")
+	t.Setenv("VISUAL", editor)
+	for script, want := range map[string]string{
+		"printf 'half of it' > \"$1\"; exit 3": "half of it",
+		"exit 3":                               "",
+		": > \"$1\"; exit 3":                   "",
+	} {
+		if err := os.WriteFile(editor, []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		err := runCLIError(c.addr, "prompt", "edit", "careful")
+		if err == nil || !strings.Contains(err.Error(), "exit status 3") {
+			t.Fatalf("%s: %v", script, err)
+		}
+		kept := regexp.MustCompile(`kept in (\S+\.md)`).FindStringSubmatch(err.Error())
+		if want == "" {
+			if left, _ := os.ReadDir(tmp); kept != nil || len(left) != 0 {
+				t.Errorf("%s: %v, and %v is left", script, err, left)
+			}
+			continue
+		}
+		if kept == nil {
+			t.Fatalf("%s: the error does not say where the text is: %v", script, err)
+		}
+		if got, err := os.ReadFile(kept[1]); err != nil || string(got) != want {
+			t.Errorf("%s: kept %q, %v", script, got, err)
+		}
+		if err := os.Remove(kept[1]); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
