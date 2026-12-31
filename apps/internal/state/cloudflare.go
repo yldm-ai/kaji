@@ -110,7 +110,7 @@ func (c *CloudflareState) Refresh() {
 				return
 			}
 			if err != nil {
-				c.Error.Set(err.Error())
+				c.Error.Set(c.app.UserError(err))
 				return
 			}
 			cp := ov

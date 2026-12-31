@@ -406,6 +406,16 @@ var Parameters = map[string][]string{
 	"BoardCardClosingIssue":             {"issue"},
 	"ArenaKept":                         {"kept", "entered"},
 	"ArenaLaunched":                     {"count"},
+	"ArenaMerged":                       {"branch", "target"},
+	"ArenaAdopted":                      {"title"},
+	"ArenaFolderGone":                   {"title"},
+	"ArenaUncommitted":                  {"title"},
+	"ArenaNoBranch":                     {"title"},
+	"ArenaBranchBehind":                 {"title", "branch"},
+	"ArenaNothingToMerge":               {"title"},
+	"ArenaNoTargetBranch":               {"target"},
+	"ArenaTargetNotReady":               {"target"},
+	"ArenaNotSettled":                   {"title", "detail"},
 	"BrowserDesignSendAll":              {"count"},
 	"HooksSeconds":                      {"count"},
 	"McpWorks":                          {"count"},
@@ -1299,6 +1309,16 @@ type Translation struct {
 	BoardCardClosingIssue             func(issue string) string
 	ArenaKept                         func(kept string, entered string) string
 	ArenaLaunched                     func(count int) string
+	ArenaMerged                       func(branch string, target string) string
+	ArenaAdopted                      func(title string) string
+	ArenaFolderGone                   func(title string) string
+	ArenaUncommitted                  func(title string) string
+	ArenaNoBranch                     func(title string) string
+	ArenaBranchBehind                 func(title string, branch string) string
+	ArenaNothingToMerge               func(title string) string
+	ArenaNoTargetBranch               func(target string) string
+	ArenaTargetNotReady               func(target string) string
+	ArenaNotSettled                   func(title string, detail string) string
 	BrowserDesignSendAll              func(count int) string
 	HooksSeconds                      func(count int) string
 	McpWorks                          func(count int) string
@@ -1999,6 +2019,8 @@ const (
 	textHostConnecting
 	textHostDisconnected
 	textDaemonNotConnected
+	textRequestNoAnswer
+	textRequestConnectionLost
 	textHostPairedFromLink
 	textHostError
 	textHostAdd
@@ -3304,6 +3326,7 @@ const (
 	textArenaCheckTimedOut
 	textArenaCheckNotStarted
 	textArenaCheckAgain
+	textArenaNeedsGit
 	textWorkspaceEnvSaved
 	textBrowserDesignMode
 	textBrowserDesignHint
@@ -6917,6 +6940,8 @@ var keyOfText = [numTexts]string{
 	"hostConnecting",
 	"hostDisconnected",
 	"daemonNotConnected",
+	"requestNoAnswer",
+	"requestConnectionLost",
 	"hostPairedFromLink",
 	"hostError",
 	"hostAdd",
@@ -8222,6 +8247,7 @@ var keyOfText = [numTexts]string{
 	"arenaCheckTimedOut",
 	"arenaCheckNotStarted",
 	"arenaCheckAgain",
+	"arenaNeedsGit",
 	"workspaceEnvSaved",
 	"browserDesignMode",
 	"browserDesignHint",
@@ -11833,6 +11859,8 @@ Connected
 Connecting...
 Disconnected
 Not connected to a daemon
+The computer did not answer in time.
+The connection was lost before the computer answered.
 Paired a new host from the link
 Connection error
 Add host
@@ -13138,6 +13166,7 @@ Check failed
 Check timed out
 Check did not start
 Check again
+This folder is not a Git repository. An arena gives each session a worktree of its own.
 Saved workspace environment
 Design Mode
 Click an element or draw a frame around an area, as many as you like, and say what to change in each.
@@ -16749,6 +16778,8 @@ Git をインストール
 接続中...
 切断済み
 デーモンに接続されていません
+コンピュータから時間内に応答がありませんでした。
+コンピュータが応答する前に接続が切れました。
 リンクから新しいホストをペアリングしました
 接続エラー
 ホストを追加
@@ -18054,6 +18085,7 @@ CLI で作成されたものを隠す
 チェックがタイムアウト
 チェックを開始できず
 もう一度チェック
+このフォルダは Git リポジトリではありません。アリーナは各セッションに専用のワークツリーを用意します。
 ワークスペースの環境変数を保存しました
 デザインモード
 要素をクリックするか、範囲をドラッグして囲んでください。いくつでも選べ、それぞれに変更内容を書けます。
@@ -21665,6 +21697,8 @@ var textsZhHans = i18n.NewTextLines(`
 连接中...
 已断开
 尚未连接到守护进程
+这台电脑没有及时回应。
+电脑还没回应，连接就断开了。
 已通过链接配对新主机
 连接出错
 添加主机
@@ -22970,6 +23004,7 @@ GitHub 项目
 检查超时
 检查未能启动
 重新检查
+这个文件夹不是 Git 仓库。竞技场要给每个会话一个独立的工作树。
 已保存工作区环境变量
 设计模式
 点击元素，或拖动框选一个区域；可以选多处，并分别写明要改什么。
@@ -26844,6 +26879,16 @@ func init() {
 		i18n.MessageSpec{Key: "boardCardClosingIssue", Params: []i18n.Param{{Name: "issue", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "arenaKept", Params: []i18n.Param{{Name: "kept", Kind: i18n.ParamString}, {Name: "entered", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "arenaLaunched", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "arenaMerged", Params: []i18n.Param{{Name: "branch", Kind: i18n.ParamString}, {Name: "target", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "arenaAdopted", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "arenaFolderGone", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "arenaUncommitted", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "arenaNoBranch", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "arenaBranchBehind", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}, {Name: "branch", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "arenaNothingToMerge", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "arenaNoTargetBranch", Params: []i18n.Param{{Name: "target", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "arenaTargetNotReady", Params: []i18n.Param{{Name: "target", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "arenaNotSettled", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}, {Name: "detail", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDesignSendAll", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "hooksSeconds", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "mcpWorks", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -28225,6 +28270,36 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ArenaLaunched != nil {
 		s.ArenaLaunched = t.ArenaLaunched
+	}
+	if t.ArenaMerged != nil {
+		s.ArenaMerged = t.ArenaMerged
+	}
+	if t.ArenaAdopted != nil {
+		s.ArenaAdopted = t.ArenaAdopted
+	}
+	if t.ArenaFolderGone != nil {
+		s.ArenaFolderGone = t.ArenaFolderGone
+	}
+	if t.ArenaUncommitted != nil {
+		s.ArenaUncommitted = t.ArenaUncommitted
+	}
+	if t.ArenaNoBranch != nil {
+		s.ArenaNoBranch = t.ArenaNoBranch
+	}
+	if t.ArenaBranchBehind != nil {
+		s.ArenaBranchBehind = t.ArenaBranchBehind
+	}
+	if t.ArenaNothingToMerge != nil {
+		s.ArenaNothingToMerge = t.ArenaNothingToMerge
+	}
+	if t.ArenaNoTargetBranch != nil {
+		s.ArenaNoTargetBranch = t.ArenaNoTargetBranch
+	}
+	if t.ArenaTargetNotReady != nil {
+		s.ArenaTargetNotReady = t.ArenaTargetNotReady
+	}
+	if t.ArenaNotSettled != nil {
+		s.ArenaNotSettled = t.ArenaNotSettled
 	}
 	if t.BrowserDesignSendAll != nil {
 		s.BrowserDesignSendAll = t.BrowserDesignSendAll
@@ -30558,6 +30633,20 @@ func DaemonNotConnected(cx *core.Scope) string { return textFor(cx, textDaemonNo
 
 // DaemonNotConnected is the package's DaemonNotConnected in the language of msgs.
 func (msgs Messages) DaemonNotConnected() string { return msgs.text(textDaemonNotConnected) }
+
+// RequestNoAnswer says "The computer did not answer in time."
+// in the language the app shows under cx.
+func RequestNoAnswer(cx *core.Scope) string { return textFor(cx, textRequestNoAnswer) }
+
+// RequestNoAnswer is the package's RequestNoAnswer in the language of msgs.
+func (msgs Messages) RequestNoAnswer() string { return msgs.text(textRequestNoAnswer) }
+
+// RequestConnectionLost says "The connection was lost before the computer answered."
+// in the language the app shows under cx.
+func RequestConnectionLost(cx *core.Scope) string { return textFor(cx, textRequestConnectionLost) }
+
+// RequestConnectionLost is the package's RequestConnectionLost in the language of msgs.
+func (msgs Messages) RequestConnectionLost() string { return msgs.text(textRequestConnectionLost) }
 
 // HostPairedFromLink says "Paired a new host from the link"
 // in the language the app shows under cx.
@@ -51909,6 +51998,475 @@ func (msgs Messages) ArenaLaunched(count int) string {
 				b.WriteString(" 条赛道")
 			}
 			return b.String()
+		}
+	}
+}
+
+// ArenaMerged says "Merged {branch} into {target}"
+// in the language the app shows under cx.
+func ArenaMerged(cx *core.Scope, branch string, target string) string {
+	return For(cx).ArenaMerged(branch, target)
+}
+
+// ArenaMerged is the package's ArenaMerged in the language of msgs.
+func (msgs Messages) ArenaMerged(branch string, target string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ArenaMerged(branch, target))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "arenaMerged", branch, target); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ArenaMerged; f != nil {
+					return f(branch, target)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "arenaMerged", branch, target); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ArenaMerged; f != nil {
+					return f(branch, target)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Merged " + msgs.arg(branch) + " into " + msgs.arg(target)
+		case "ja":
+			return branch + " を " + target + " にマージしました"
+		case "zh-Hans":
+			return "已把 " + branch + " 合并到 " + target
+		}
+	}
+}
+
+// ArenaAdopted says "Adopted {title}"
+// in the language the app shows under cx.
+func ArenaAdopted(cx *core.Scope, title string) string { return For(cx).ArenaAdopted(title) }
+
+// ArenaAdopted is the package's ArenaAdopted in the language of msgs.
+func (msgs Messages) ArenaAdopted(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ArenaAdopted(title))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "arenaAdopted", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ArenaAdopted; f != nil {
+					return f(title)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "arenaAdopted", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ArenaAdopted; f != nil {
+					return f(title)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Adopted " + msgs.arg(title)
+		case "ja":
+			return "「" + title + "」を採用しました"
+		case "zh-Hans":
+			return "已采用“" + title + "”"
+		}
+	}
+}
+
+// ArenaNeedsGit says "This folder is not a Git repository. An arena gives each session a worktree of its own."
+// in the language the app shows under cx.
+func ArenaNeedsGit(cx *core.Scope) string { return textFor(cx, textArenaNeedsGit) }
+
+// ArenaNeedsGit is the package's ArenaNeedsGit in the language of msgs.
+func (msgs Messages) ArenaNeedsGit() string { return msgs.text(textArenaNeedsGit) }
+
+// ArenaFolderGone says "The folder of {title} is gone. Restore the workspace first."
+// in the language the app shows under cx.
+func ArenaFolderGone(cx *core.Scope, title string) string { return For(cx).ArenaFolderGone(title) }
+
+// ArenaFolderGone is the package's ArenaFolderGone in the language of msgs.
+func (msgs Messages) ArenaFolderGone(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ArenaFolderGone(title))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "arenaFolderGone", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ArenaFolderGone; f != nil {
+					return f(title)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "arenaFolderGone", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ArenaFolderGone; f != nil {
+					return f(title)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The folder of " + msgs.arg(title) + " is gone. Restore the workspace first."
+		case "ja":
+			return "「" + title + "」のフォルダがありません。先にワークスペースを復元してください。"
+		case "zh-Hans":
+			return "“" + title + "”的文件夹已经不在了，请先恢复这个工作区。"
+		}
+	}
+}
+
+// ArenaUncommitted says "{title} has uncommitted changes, which would not be merged. Commit them first."
+// in the language the app shows under cx.
+func ArenaUncommitted(cx *core.Scope, title string) string { return For(cx).ArenaUncommitted(title) }
+
+// ArenaUncommitted is the package's ArenaUncommitted in the language of msgs.
+func (msgs Messages) ArenaUncommitted(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ArenaUncommitted(title))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "arenaUncommitted", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ArenaUncommitted; f != nil {
+					return f(title)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "arenaUncommitted", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ArenaUncommitted; f != nil {
+					return f(title)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(title) + " has uncommitted changes, which would not be merged. Commit them first."
+		case "ja":
+			return "「" + title + "」に未コミットの変更があり、マージされません。先にコミットしてください。"
+		case "zh-Hans":
+			return "“" + title + "”有未提交的改动，合并时不会带上，请先提交。"
+		}
+	}
+}
+
+// ArenaNoBranch says "{title} has no branch checked out. Check out the one to merge first."
+// in the language the app shows under cx.
+func ArenaNoBranch(cx *core.Scope, title string) string { return For(cx).ArenaNoBranch(title) }
+
+// ArenaNoBranch is the package's ArenaNoBranch in the language of msgs.
+func (msgs Messages) ArenaNoBranch(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ArenaNoBranch(title))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "arenaNoBranch", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ArenaNoBranch; f != nil {
+					return f(title)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "arenaNoBranch", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ArenaNoBranch; f != nil {
+					return f(title)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(title) + " has no branch checked out. Check out the one to merge first."
+		case "ja":
+			return "「" + title + "」でブランチがチェックアウトされていません。マージするブランチを先にチェックアウトしてください。"
+		case "zh-Hans":
+			return "“" + title + "”没有检出任何分支，请先检出要合并的分支。"
+		}
+	}
+}
+
+// ArenaBranchBehind says "The branch checked out in {title} lacks commits of {branch}. Merge one into the other first."
+// in the language the app shows under cx.
+func ArenaBranchBehind(cx *core.Scope, title string, branch string) string {
+	return For(cx).ArenaBranchBehind(title, branch)
+}
+
+// ArenaBranchBehind is the package's ArenaBranchBehind in the language of msgs.
+func (msgs Messages) ArenaBranchBehind(title string, branch string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ArenaBranchBehind(title, branch))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "arenaBranchBehind", title, branch); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ArenaBranchBehind; f != nil {
+					return f(title, branch)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "arenaBranchBehind", title, branch); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ArenaBranchBehind; f != nil {
+					return f(title, branch)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The branch checked out in " + msgs.arg(title) + " lacks commits of " + msgs.arg(branch) + ". Merge one into the other first."
+		case "ja":
+			return "「" + title + "」でチェックアウト中のブランチに " + branch + " のコミットがありません。先に一方を他方へマージしてください。"
+		case "zh-Hans":
+			return "“" + title + "”检出的分支缺少 " + branch + " 上的提交，请先把两者合并。"
+		}
+	}
+}
+
+// ArenaNothingToMerge says "{title} has nothing to merge."
+// in the language the app shows under cx.
+func ArenaNothingToMerge(cx *core.Scope, title string) string {
+	return For(cx).ArenaNothingToMerge(title)
+}
+
+// ArenaNothingToMerge is the package's ArenaNothingToMerge in the language of msgs.
+func (msgs Messages) ArenaNothingToMerge(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ArenaNothingToMerge(title))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "arenaNothingToMerge", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ArenaNothingToMerge; f != nil {
+					return f(title)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "arenaNothingToMerge", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ArenaNothingToMerge; f != nil {
+					return f(title)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(title) + " has nothing to merge."
+		case "ja":
+			return "「" + title + "」にマージする内容はありません。"
+		case "zh-Hans":
+			return "“" + title + "”没有可合并的内容。"
+		}
+	}
+}
+
+// ArenaNoTargetBranch says "{target} has no branch checked out. Check out the one to merge into first."
+// in the language the app shows under cx.
+func ArenaNoTargetBranch(cx *core.Scope, target string) string {
+	return For(cx).ArenaNoTargetBranch(target)
+}
+
+// ArenaNoTargetBranch is the package's ArenaNoTargetBranch in the language of msgs.
+func (msgs Messages) ArenaNoTargetBranch(target string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ArenaNoTargetBranch(target))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "arenaNoTargetBranch", target); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ArenaNoTargetBranch; f != nil {
+					return f(target)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "arenaNoTargetBranch", target); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ArenaNoTargetBranch; f != nil {
+					return f(target)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(target) + " has no branch checked out. Check out the one to merge into first."
+		case "ja":
+			return target + " でブランチがチェックアウトされていません。マージ先のブランチを先にチェックアウトしてください。"
+		case "zh-Hans":
+			return target + " 没有检出任何分支，请先检出要合并到的分支。"
+		}
+	}
+}
+
+// ArenaTargetNotReady says "{target} cannot take the merge yet. Commit or stash its changes and finish any merge or rebase first."
+// in the language the app shows under cx.
+func ArenaTargetNotReady(cx *core.Scope, target string) string {
+	return For(cx).ArenaTargetNotReady(target)
+}
+
+// ArenaTargetNotReady is the package's ArenaTargetNotReady in the language of msgs.
+func (msgs Messages) ArenaTargetNotReady(target string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ArenaTargetNotReady(target))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "arenaTargetNotReady", target); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ArenaTargetNotReady; f != nil {
+					return f(target)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "arenaTargetNotReady", target); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ArenaTargetNotReady; f != nil {
+					return f(target)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(target) + " cannot take the merge yet. Commit or stash its changes and finish any merge or rebase first."
+		case "ja":
+			return target + " にはまだマージできません。変更をコミットまたはスタッシュし、進行中のマージやリベースを完了してください。"
+		case "zh-Hans":
+			return target + " 现在不能合并。请先提交或暂存其中的改动，并完成进行中的合并或变基。"
+		}
+	}
+}
+
+// ArenaNotSettled says "{title} is adopted, but not everything after it was done: {detail}"
+// in the language the app shows under cx.
+func ArenaNotSettled(cx *core.Scope, title string, detail string) string {
+	return For(cx).ArenaNotSettled(title, detail)
+}
+
+// ArenaNotSettled is the package's ArenaNotSettled in the language of msgs.
+func (msgs Messages) ArenaNotSettled(title string, detail string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ArenaNotSettled(title, detail))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "arenaNotSettled", title, detail); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ArenaNotSettled; f != nil {
+					return f(title, detail)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "arenaNotSettled", title, detail); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ArenaNotSettled; f != nil {
+					return f(title, detail)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(title) + " is adopted, but not everything after it was done: " + msgs.arg(detail)
+		case "ja":
+			return "「" + title + "」を採用しましたが、その後の処理が一部完了していません: " + detail
+		case "zh-Hans":
+			return "已采用“" + title + "”，但后续步骤没有全部完成：" + detail
 		}
 	}
 }

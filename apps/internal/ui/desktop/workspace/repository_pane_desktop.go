@@ -136,7 +136,7 @@ func (p *repositoryPane) start(cx *core.Scope, ws protocol.Workspace) {
 		top, prefix, err := repositoryTop(ctx, r.host, ws.Cwd)
 		cx.Post(func() {
 			if err != nil {
-				p.failed.Set(err.Error())
+				p.failed.Set(app.UserError(err))
 				return
 			}
 			r.top, r.prefix = top, prefix

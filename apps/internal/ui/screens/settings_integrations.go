@@ -110,7 +110,7 @@ func settingsGitHubAccounts(cx *core.Scope, app *state.AppState) core.Node {
 		app.LoadGitHubAccounts(func(a protocol.ForgeAccounts, err error) {
 			failure.Set("")
 			if err != nil {
-				failure.Set(err.Error())
+				failure.Set(app.UserError(err))
 				return
 			}
 			accounts.Set(&a)

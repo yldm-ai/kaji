@@ -54,7 +54,7 @@ func (s *AppState) ExportData(path, password string) {
 			switch {
 			case canceled:
 			case err != nil:
-				f.Err.Set(err.Error())
+				f.Err.Set(s.UserError(err))
 			default:
 				f.Step.Set(DataFileExported)
 			}
@@ -82,7 +82,7 @@ func (s *AppState) CheckDataFile(password string) {
 		s.Scope.Post(func() {
 			f.Busy.Set(false)
 			if err != nil {
-				f.Err.Set(err.Error())
+				f.Err.Set(s.UserError(err))
 				return
 			}
 			f.password = password
@@ -140,7 +140,7 @@ func (s *AppState) withoutDaemon(then DataFileStep, password string, args ...str
 			f.Busy.Set(false)
 			lc.Busy.Set("")
 			if err != nil {
-				f.Err.Set(err.Error())
+				f.Err.Set(s.UserError(err))
 			} else {
 				f.password = ""
 				f.Result.Set(res)

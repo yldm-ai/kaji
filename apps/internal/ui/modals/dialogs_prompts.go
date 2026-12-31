@@ -466,7 +466,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 		app.Prompts.Save(core.Untracked(cx, draft), func(err error) {
 			saving.Set(false)
 			if err != nil {
-				errText.Set(err.Error())
+				errText.Set(app.UserError(err))
 			}
 		})
 	}

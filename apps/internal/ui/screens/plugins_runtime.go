@@ -359,7 +359,7 @@ func pluginPanel(cx *core.Scope, app *state.AppState, pluginID string, panel pro
 					return
 				}
 				if err != nil {
-					errMsg.Set(err.Error())
+					errMsg.Set(app.UserError(err))
 					return
 				}
 				errMsg.Set("")

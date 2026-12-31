@@ -83,7 +83,7 @@ func TailnetPanel(cx *core.Scope, app *state.AppState, host bool, changed func(p
 					return
 				}
 				if err != nil {
-					failure.Set(err.Error())
+					failure.Set(app.UserError(err))
 					return
 				}
 				failure.Set("")

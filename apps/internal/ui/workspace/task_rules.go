@@ -100,7 +100,7 @@ func BriefParts(cx *core.Scope, app *state.AppState, id string) (parts func() []
 			b, err := cl.SessionBrief(ctx, id)
 			cx.Post(func() {
 				if err != nil {
-					failed.Set(err.Error())
+					failed.Set(app.UserError(err))
 				} else {
 					brief.Set(&b)
 				}

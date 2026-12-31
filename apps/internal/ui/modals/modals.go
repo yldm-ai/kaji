@@ -391,7 +391,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 				return
 			}
 			if err != nil {
-				errVal.Set(err.Error())
+				errVal.Set(app.UserError(err))
 				return
 			}
 			if code == nil {
@@ -468,7 +468,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 			return
 		}
 		if err := app.JoinSSHHost(strings.TrimSpace(nameVal.GetUntracked()), sshTarget.GetUntracked(), parsePortField(sshPort.GetUntracked()), parsePortField(daemonPort.GetUntracked()), daemonPassword.GetUntracked()); err != nil {
-			errVal.Set(err.Error())
+			errVal.Set(app.UserError(err))
 			return
 		}
 		joined = true
@@ -511,7 +511,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 			err = app.AddHostFromPairing(input, name)
 		}
 		if err != nil {
-			errVal.Set(err.Error())
+			errVal.Set(app.UserError(err))
 			return
 		}
 		errVal.Set("")

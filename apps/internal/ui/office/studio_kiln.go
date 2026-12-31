@@ -126,7 +126,7 @@ func studioKiln(cx *core.Scope, app *state.AppState, back func(), demo func() bo
 		case errors.Is(err, protocol.ErrKilnModelTooLarge):
 			message.Set(locales.ModelTooLarge(cx))
 		default:
-			message.Set(err.Error())
+			message.Set(app.UserError(err))
 		}
 	}
 

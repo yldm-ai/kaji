@@ -1827,7 +1827,7 @@ func (s *Service) MergeBranch(ctx context.Context, cwd, branch string) (string, 
 		return "", err
 	}
 	if s.CurrentBranch(ctx, cwd) == "" {
-		return "", fmt.Errorf("%s has no branch checked out, so no branch would get the work: check out the one to merge into first", cwd)
+		return "", NewCheckoutError(protocol.CheckoutErrNoTargetBranch, cwd+" has no branch checked out, so no branch would get the work: check out the one to merge into first")
 	}
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()

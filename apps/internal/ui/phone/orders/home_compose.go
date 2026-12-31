@@ -263,7 +263,7 @@ func phoneBranchPicker(cx *core.Scope, app *state.AppState, open *core.Signal[bo
 		branches, loading, failure := core.NewSignalFunc(cx, []string(nil), nil), core.NewSignal(cx, true), core.NewSignal(cx, "")
 		h.LoadBranches(cx, func(list []string, err error) {
 			if err != nil {
-				failure.Set(err.Error())
+				failure.Set(app.UserError(err))
 			}
 			branches.Set(list)
 			loading.Set(false)

@@ -78,6 +78,10 @@ hostDisconnected:
   message: 已断开
 daemonNotConnected:
   message: "尚未连接到守护进程"
+requestNoAnswer:
+  message: "这台电脑没有及时回应。"
+requestConnectionLost:
+  message: "电脑还没回应，连接就断开了。"
 hostPairedFromLink:
   message: "已通过链接配对新主机"
 hostSwitched:
@@ -3151,6 +3155,28 @@ arenaKept:
   message: "参加 {entered} 次，采用 {kept} 次"
 arenaLaunched:
   message: "{count, plural, other {已并发启动 # 条赛道}}"
+arenaMerged:
+  message: "已把 {branch} 合并到 {target}"
+arenaAdopted:
+  message: "已采用“{title}”"
+arenaNeedsGit:
+  message: "这个文件夹不是 Git 仓库。竞技场要给每个会话一个独立的工作树。"
+arenaFolderGone:
+  message: "“{title}”的文件夹已经不在了，请先恢复这个工作区。"
+arenaUncommitted:
+  message: "“{title}”有未提交的改动，合并时不会带上，请先提交。"
+arenaNoBranch:
+  message: "“{title}”没有检出任何分支，请先检出要合并的分支。"
+arenaBranchBehind:
+  message: "“{title}”检出的分支缺少 {branch} 上的提交，请先把两者合并。"
+arenaNothingToMerge:
+  message: "“{title}”没有可合并的内容。"
+arenaNoTargetBranch:
+  message: "{target} 没有检出任何分支，请先检出要合并到的分支。"
+arenaTargetNotReady:
+  message: "{target} 现在不能合并。请先提交或暂存其中的改动，并完成进行中的合并或变基。"
+arenaNotSettled:
+  message: "已采用“{title}”，但后续步骤没有全部完成：{detail}"
 workspaceEnvSaved:
   message: 已保存工作区环境变量
 browserDesignMode:

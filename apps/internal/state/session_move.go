@@ -129,7 +129,7 @@ func (m *SessionMoveState) Refresh() {
 			}
 			m.Estimating.Set(false)
 			if err != nil {
-				m.EstimateErr.Set(err.Error())
+				m.EstimateErr.Set(m.app.UserError(err))
 				return
 			}
 			m.Estimate.Set(&est)

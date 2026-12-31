@@ -274,7 +274,7 @@ func (u *UsageHistoryState) Refresh() {
 			starts, err = protocol.UsageHistoryRange(from, to)
 		}
 		if err != nil {
-			u.Err.Set(err.Error())
+			u.Err.Set(u.app.UserError(err))
 			return
 		}
 		key = "range:" + from.Format(time.DateOnly) + ":" + to.Format(time.DateOnly)
@@ -314,7 +314,7 @@ func (u *UsageHistoryState) Refresh() {
 				alone := waiting == 0 && len(u.answers) == 0
 				u.NeedsUpdate.Set(alone && protocol.IsUnsupportedRPCError(err))
 				if alone && !protocol.IsUnsupportedRPCError(err) {
-					u.Err.Set(err.Error())
+					u.Err.Set(u.app.UserError(err))
 				} else {
 					u.Err.Set("")
 				}

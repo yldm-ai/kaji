@@ -89,7 +89,7 @@ func (g *GitHubImport) Call(do func(context.Context, *client.Client) error) {
 			g.Busy.Set(false)
 			g.Failed.Set("")
 			if err != nil {
-				g.Failed.Set(err.Error())
+				g.Failed.Set(g.App.UserError(err))
 			}
 			if statusErr == nil {
 				g.Status.Set(st)

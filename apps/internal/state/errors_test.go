@@ -92,6 +92,19 @@ func TestUserErrorTranslatesDaemonPermissionDenials(t *testing.T) {
 	if got := userErr(shell); got != shell {
 		t.Fatalf("the error of a shell was rewritten to %q", got)
 	}
+	// A request without an answer is told in words; what a daemon waited for itself is its answer and stays.
+	for raw, want := range map[string]string{
+		"context deadline exceeded":                     "The computer did not answer in time.",
+		"the computer stopped answering":                "The computer did not answer in time.",
+		"connection closed while awaiting RPC response": "The connection was lost before the computer answered.",
+		"not connected":                                 "Not connected to a daemon",
+		"Not connected to daemon":                       "Not connected to a daemon",
+		"git fetch: context deadline exceeded":          "git fetch: context deadline exceeded",
+	} {
+		if got := userErr(raw); got != want {
+			t.Errorf("UserError(%q) = %q, want %q", raw, got, want)
+		}
+	}
 	if got := userErr("connection refused"); got != "connection refused" {
 		t.Fatalf("ordinary error was rewritten to %q", got)
 	}

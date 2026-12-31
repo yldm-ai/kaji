@@ -43,7 +43,7 @@ func (f *SkillForm) Install() {
 	}, func(err error) {
 		f.Busy.Set(false)
 		if err != nil {
-			f.Err.Set(err.Error())
+			f.Err.Set(f.App.UserError(err))
 			return
 		}
 		f.Close()

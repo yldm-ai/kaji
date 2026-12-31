@@ -213,7 +213,7 @@ func (c *CallState) Start(sessionID string) {
 
 	l := &callLine{state: c, offline: errors.New(locales.DaemonNotConnected(s.Scope)), host: s.ActiveHostID.GetUntracked(), session: sessionID, mic: make(chan []int16, 256), done: make(chan struct{}), rate: callRate, channels: 1}
 	l.ctx, l.cancel = context.WithCancel(context.Background())
-	l.voice = newCallVoice(l.synthesize, func(err error) { l.post(func() { c.Problem.Set(err.Error()) }) })
+	l.voice = newCallVoice(l.synthesize, func(err error) { l.post(func() { c.Problem.Set(s.UserError(err)) }) })
 	c.line = l
 	c.reader = replyReader{}
 	c.read = 0

@@ -70,7 +70,7 @@ func (f *finder) ask(cursor string) {
 		}
 		f.busy.Set(false)
 		if err != nil {
-			f.message.Set(err.Error())
+			f.message.Set(f.app.UserError(err))
 			return
 		}
 		prev := f.entries.GetUntracked()

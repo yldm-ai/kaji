@@ -77,7 +77,7 @@ func (p *PromptsState) RunQuick(values map[string]string) {
 			here := p.quick.GetUntracked() == form
 			if err != nil {
 				if here {
-					p.QuickProblem.Set(err.Error())
+					p.QuickProblem.Set(s.UserError(err))
 				} else {
 					s.NotifyError(err.Error())
 				}

@@ -56,7 +56,7 @@ func (f *flow) planner(cx *core.Scope) core.Node {
 					}
 					busy.Set(false)
 					if err != nil {
-						message.Set(err.Error())
+						message.Set(f.UserError(err))
 						return
 					}
 					if len(list) == 0 {

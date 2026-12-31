@@ -85,6 +85,10 @@ hostDisconnected:
   message: Disconnected
 daemonNotConnected:
   message: "Not connected to a daemon"
+requestNoAnswer:
+  message: "The computer did not answer in time."
+requestConnectionLost:
+  message: "The connection was lost before the computer answered."
 hostPairedFromLink:
   message: "Paired a new host from the link"
 hostSwitched:
@@ -3229,6 +3233,28 @@ arenaKept:
   message: "kept {kept} of {entered}"
 arenaLaunched:
   message: "{count, plural, one {Launched # parallel worktree lane} other {Launched # parallel worktree lanes}}"
+arenaMerged:
+  message: "Merged {branch} into {target}"
+arenaAdopted:
+  message: "Adopted {title}"
+arenaNeedsGit:
+  message: "This folder is not a Git repository. An arena gives each session a worktree of its own."
+arenaFolderGone:
+  message: "The folder of {title} is gone. Restore the workspace first."
+arenaUncommitted:
+  message: "{title} has uncommitted changes, which would not be merged. Commit them first."
+arenaNoBranch:
+  message: "{title} has no branch checked out. Check out the one to merge first."
+arenaBranchBehind:
+  message: "The branch checked out in {title} lacks commits of {branch}. Merge one into the other first."
+arenaNothingToMerge:
+  message: "{title} has nothing to merge."
+arenaNoTargetBranch:
+  message: "{target} has no branch checked out. Check out the one to merge into first."
+arenaTargetNotReady:
+  message: "{target} cannot take the merge yet. Commit or stash its changes and finish any merge or rebase first."
+arenaNotSettled:
+  message: "{title} is adopted, but not everything after it was done: {detail}"
 workspaceEnvSaved:
   message: Saved workspace environment
 browserDesignMode:

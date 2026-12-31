@@ -219,7 +219,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 		if err != nil {
 			if waiting {
 				busy.Set(false)
-				errText.Set(err.Error())
+				errText.Set(app.UserError(err))
 			} else {
 				app.NotifyError(err.Error())
 			}
@@ -514,7 +514,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 			switch {
 			case !sh.OnboardingOpen.GetUntracked():
 			case err != nil:
-				failure.Set(err.Error())
+				failure.Set(app.UserError(err))
 			default:
 				then()
 			}
@@ -585,7 +585,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 		app.StartDemoWorkspace(func(err error) {
 			busy.Set(false)
 			if err != nil {
-				failure.Set(err.Error())
+				failure.Set(app.UserError(err))
 				return
 			}
 			complete()
