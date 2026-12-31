@@ -1002,11 +1002,14 @@ func (c *phoneChanges) menuRows(cx *core.Scope) core.Node {
 
 // first writes a comment on the file's first change.
 func (c *phoneChanges) first() {
-	line := 0
+	line, side := 0, workspace.FirstNoteSide(c.file.GetUntracked())
 	if h := c.view.Hunks(); len(h) > 0 {
 		line = max(h[0].NewStart-1, 0)
+		if side == protocol.ReviewNoteSideOld {
+			line = max(h[0].OldStart-1, 0)
+		}
 	}
-	c.start(protocol.ReviewNoteSideNew, line)
+	c.start(side, line)
 }
 
 // commentRows is every comment on the work: the user's own, and the pull request's threads.

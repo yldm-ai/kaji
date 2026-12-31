@@ -125,6 +125,14 @@ func NoteSide(s basediff.Side) protocol.ReviewNoteSide {
 	return protocol.ReviewNoteSideNew
 }
 
+// FirstNoteSide is the side of f that a note on its first change stands on: the old one of a deleted or emptied file, which has no other lines.
+func FirstNoteSide(f protocol.CheckoutDiffFile) protocol.ReviewNoteSide {
+	if f.NewContent == "" && f.OldContent != "" {
+		return protocol.ReviewNoteSideOld
+	}
+	return protocol.ReviewNoteSideNew
+}
+
 // NoteLines names a note's lines, "L4" or "L4–6".
 func NoteLines(start, end int) string {
 	if end > start {
