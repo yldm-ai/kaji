@@ -61,6 +61,8 @@ type OutboxState struct {
 	later map[string]bool
 	// sendLimit is how long the daemon may take to answer a message, and retryDelay the wait before messages that got no answer go out again.
 	sendLimit, retryDelay time.Duration
+	// showDelay is how long a message to a session goes without an answer before it shows as waiting.
+	showDelay time.Duration
 	// cancelled are entries the user withdrew while a flush that may still send them runs.
 	mu        sync.Mutex
 	cancelled map[string]bool
@@ -74,7 +76,7 @@ func newOutboxState(cx *core.Scope, s *AppState) *OutboxState {
 		again:     map[string]bool{},
 		later:     map[string]bool{},
 		cancelled: map[string]bool{},
-		sendLimit: 30 * time.Second, retryDelay: 5 * time.Second,
+		sendLimit: 30 * time.Second, retryDelay: 5 * time.Second, showDelay: 2 * time.Second,
 	}
 }
 
@@ -170,6 +172,62 @@ func (o *OutboxState) Enqueue(hostID string, e OutboxEntry) {
 	o.Flush(hostID)
 }
 
+// hold has e, whose send from the composer is under way, wait in sight once it goes without an answer for a while, as over a connection that is lost and does not know it yet. What is written after it goes behind it, and it outlives the app. The function it returns ends that, on the UI goroutine, with whether e is still to be sent. It reports whether e is still the caller's: the user may have withdrawn one in sight, and a flush may have sent it.
+func (o *OutboxState) hold(hostID string, e OutboxEntry) (settle func(waits bool) (ours bool)) {
+	settled, shown, sending := false, false, false
+	stop := time.AfterFunc(o.showDelay, func() {
+		o.app.Scope.Post(func() {
+			if settled {
+				return
+			}
+			// The send under way is this host's flush, so that no other sends e beside it.
+			if shown, sending = true, !o.flushing[hostID]; sending {
+				o.flushing[hostID] = true
+			}
+			o.Enqueue(hostID, e)
+		})
+	})
+	return func(waits bool) bool {
+		settled = true
+		stop.Stop()
+		if !shown {
+			return true
+		}
+		there := slices.ContainsFunc(o.hostEntries(hostID), func(cur OutboxEntry) bool { return cur.ID == e.ID })
+		if !waits {
+			o.remove(hostID, e.ID)
+		}
+		if sending {
+			delete(o.flushing, hostID)
+			o.Flush(hostID)
+		}
+		return there
+	}
+}
+
+// arrivedAnyway tells the user that the message e, which they withdrew while it was on its way, was sent. It leaves the composer again unless they wrote there since, so it is not sent twice.
+func (o *OutboxState) arrivedAnyway(hostID string, e OutboxEntry) {
+	o.mu.Lock()
+	withdrawn := o.cancelled[e.ID]
+	delete(o.cancelled, e.ID)
+	o.mu.Unlock()
+	if !withdrawn {
+		return
+	}
+	if key := e.draftKey(hostID); o.app.Chat.Draft(key).Text == e.Text {
+		o.app.Chat.clearDraft(key)
+	}
+	o.app.NotifyInfo(locales.OutboxAlreadySent(o.app.Scope))
+}
+
+// draftKey is the key of the composer e was written in.
+func (e OutboxEntry) draftKey(hostID string) string {
+	if e.SessionID == "" {
+		return hostDraftKey(hostID, "new:"+e.WorkspaceID)
+	}
+	return hostDraftKey(hostID, "session:"+e.SessionID)
+}
+
 // remove drops an entry from hostID's outbox; it reports the entry it removed.
 func (o *OutboxState) remove(hostID, id string) (OutboxEntry, bool) {
 	var removed OutboxEntry
@@ -197,12 +255,8 @@ func (o *OutboxState) Cancel(id string) {
 		return
 	}
 	removeOutboxFiles(e.Files)
-	key := hostDraftKey(host, "session:"+e.SessionID)
-	if e.SessionID == "" {
-		key = hostDraftKey(host, "new:"+e.WorkspaceID)
-	}
 	if strings.TrimSpace(e.Text) != "" || len(e.Attachments) > 0 {
-		o.app.Chat.RestoreDraft(key, e.Text, e.Attachments)
+		o.app.Chat.RestoreDraft(e.draftKey(host), e.Text, e.Attachments)
 	}
 }
 
@@ -435,6 +489,7 @@ func outboxRetryable(err error) bool {
 // sent removes a delivered message and shows its session, a new one as showStarted does.
 func (o *OutboxState) sent(host string, e OutboxEntry, ag protocol.SessionSnapshot) {
 	o.remove(host, e.ID)
+	o.arrivedAnyway(host, e)
 	removeOutboxFiles(e.Files)
 	if o.app.ActiveHostID.GetUntracked() != host {
 		return
@@ -461,12 +516,8 @@ func (o *OutboxState) failed(host string, e OutboxEntry, err error) {
 		reason = locales.OutboxTargetGone(o.app.Scope)
 	}
 	o.app.NotifyError(locales.OutboxSendFailed(o.app.Scope, reason))
-	key := hostDraftKey(host, "session:"+e.SessionID)
-	if e.SessionID == "" {
-		key = hostDraftKey(host, "new:"+e.WorkspaceID)
-	}
 	if strings.TrimSpace(e.Text) != "" || len(e.Attachments) > 0 {
-		o.app.Chat.RestoreDraft(key, e.Text, e.Attachments)
+		o.app.Chat.RestoreDraft(e.draftKey(host), e.Text, e.Attachments)
 	}
 }
 

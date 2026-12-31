@@ -346,6 +346,16 @@ func (u *ChatUXState) NewSessionDraftKey(workspaceID string) string {
 	return hostDraftKey(u.app.ActiveHostID.GetUntracked(), "new:"+workspaceID)
 }
 
+// clearDraft empties the composer of key.
+func (u *ChatUXState) clearDraft(key string) {
+	if text, atts := u.live(key); text != nil {
+		text.Set("")
+		atts.Set(nil)
+		return
+	}
+	u.put(key, ComposerDraftEntry{})
+}
+
 // RestoreDraft puts a message that did not reach its session, or was withdrawn to be edited, back into the composer it was sent from, ahead of anything typed there since, so nothing is lost.
 func (u *ChatUXState) RestoreDraft(key, text string, atts []protocol.SessionAttachment) {
 	cur := u.Draft(key)
@@ -704,17 +714,33 @@ func (s *AppState) hostAnswers(host string) bool {
 	return cl != nil && cl.Connected() && s.ActiveHostID.GetUntracked() == host
 }
 
-// sendWritten sends e, a message written in the composer of a session of host, over cl. A connection that drops leaves it to the outbox at once instead of waiting for the next one: there the composer shows it, and it outlives the app. fail gets the error of a send that did not arrive. It runs off the UI thread.
+// sendWritten sends e, a message written in the composer of a session of host, over cl. fail gets the error of a send that did not arrive. It runs off the UI thread.
 func (s *AppState) sendWritten(cl *client.Client, host string, e OutboxEntry, fail func(error)) {
-	ag, err := sendOutboxEntry(cl, e, s.Outbox.sendLimit)
-	if err != nil {
-		fail(err)
-		return
-	}
-	s.Scope.Post(func() {
-		if s.ActiveHostID.GetUntracked() == host {
+	s.sendInSight(cl, host, e, func(ag protocol.SessionSnapshot, err error) {
+		if err != nil {
+			fail(err)
+		} else if s.ActiveHostID.GetUntracked() == host {
 			s.upsertSession(ag)
 		}
+	})
+}
+
+// sendInSight sends e to a session of host over cl, off the UI thread, and hands done the answer on it. A connection that drops ends it at once instead of waiting for the next one, and one that does not answer has e wait in the outbox after a moment: there the composer shows it, and it outlives the app. done does not hear about one that the user withdrew there or that the outbox took over.
+func (s *AppState) sendInSight(cl *client.Client, host string, e OutboxEntry, done func(protocol.SessionSnapshot, error)) {
+	settle := func(bool) bool { return true }
+	// A steer that such a daemon would deliver twice must not go out from there as well.
+	if !e.Steer || cl.ServerInfo().Features.IdempotentSteer {
+		settle = s.Outbox.hold(host, e)
+	}
+	ag, err := sendOutboxEntry(cl, e, s.Outbox.sendLimit)
+	s.Scope.Post(func() {
+		ours := settle(outboxRetryable(err))
+		if err == nil {
+			s.Outbox.arrivedAnyway(host, e)
+		} else if !ours {
+			return
+		}
+		done(ag, err)
 	})
 }
 

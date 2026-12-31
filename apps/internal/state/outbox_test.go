@@ -126,3 +126,65 @@ func TestANewSessionWaitsInSightAsSoonAsTheConnectionDrops(t *testing.T) {
 		})
 	}
 }
+
+// TestAMessageWithoutAnAnswerWaitsInSight sends over a connection that holds and does not answer: the message shows as waiting, the next one goes behind it, and each arrives once.
+func TestAMessageWithoutAnAnswerWaitsInSight(t *testing.T) {
+	start := func(t *testing.T) (*AppState, *promptDaemon, *postQueue, protocol.SessionMessage, protocol.SendSessionMessageRequest) {
+		s, d, q := newPromptTestState(t)
+		s.Outbox.showDelay = 10 * time.Millisecond
+		s.dispatchPrompt("one", nil, true, sendForeground)
+		s.ComposerDraft.Set("")
+		var first protocol.SendSessionMessageRequest
+		sm := d.next(t, &first)
+		q.drainUntil(t, "the message in sight", func() bool { return len(s.Outbox.ForSession("se-1")) == 1 })
+		return s, d, q, sm, first
+	}
+
+	t.Run("and arrives once", func(t *testing.T) {
+		s, d, q, sm, first := start(t)
+		if got := s.Outbox.ForSession("se-1")[0]; got.ID != first.ClientMessageID || got.Text != "one" {
+			t.Fatalf("waiting %+v after %+v", got, first)
+		}
+		s.dispatchPrompt("two", nil, true, sendForeground)
+		q.drain()
+		d.sentNothing(t)
+		d.answer(sm, protocol.SessionSnapshot{ID: "se-1", WorkspaceID: "ws-1"}, "")
+		q.drainUntil(t, "a request", func() bool { return len(d.requests) > 0 })
+		var next protocol.SendSessionMessageRequest
+		if sm = d.next(t, &next); next.Text != "two" {
+			t.Fatalf("sent %+v after the first", next)
+		}
+		d.answer(sm, protocol.SessionSnapshot{ID: "se-1", WorkspaceID: "ws-1"}, "")
+		q.drainUntil(t, "an empty outbox", func() bool { return len(s.Outbox.hostEntries("local")) == 0 })
+		d.sentNothing(t)
+	})
+
+	t.Run("and comes back when it is refused", func(t *testing.T) {
+		s, d, q, sm, _ := start(t)
+		d.answer(sm, protocol.SessionSnapshot{}, "session is archived")
+		q.drainUntil(t, "the draft", func() bool { return s.ComposerDraft.GetUntracked() == "one" })
+		if n := len(s.Outbox.hostEntries("local")); n != 0 {
+			t.Errorf("%d messages still wait", n)
+		}
+	})
+
+	t.Run("and leaves the composer when it arrived although it was withdrawn", func(t *testing.T) {
+		s, d, q, sm, first := start(t)
+		s.Outbox.Cancel(first.ClientMessageID)
+		d.answer(sm, protocol.SessionSnapshot{ID: "se-1", WorkspaceID: "ws-1"}, "")
+		q.drainUntil(t, "an empty composer", func() bool { return s.ComposerDraft.GetUntracked() == "" })
+	})
+
+	t.Run("and stays withdrawn", func(t *testing.T) {
+		s, d, q, _, first := start(t)
+		s.Outbox.Cancel(first.ClientMessageID)
+		if got := s.ComposerDraft.GetUntracked(); got != "one" {
+			t.Fatalf("the composer has %q", got)
+		}
+		_ = d.Close(websocket.StatusNormalClosure, "")
+		q.drainUntil(t, "the end of the send", func() bool { return !s.Outbox.flushing["local"] })
+		if n, draft := len(s.Outbox.hostEntries("local")), s.ComposerDraft.GetUntracked(); n != 0 || draft != "one" {
+			t.Errorf("%d messages wait beside the draft %q", n, draft)
+		}
+	})
+}
