@@ -35,7 +35,7 @@ func nsgoBotForm(cx *core.Scope, app *state.AppState, id string, saving *core.Si
 		return saved()
 	}
 	save := func() {
-		still := opened()
+		still, sent := opened(), edit.GetUntracked()
 		nextAddress, nextCode := strings.TrimSpace(core.Untracked(cx, address)), strings.TrimSpace(code.GetUntracked())
 		failed("")
 		app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) {
@@ -54,8 +54,11 @@ func nsgoBotForm(cx *core.Scope, app *state.AppState, id string, saving *core.Si
 			}
 			cfg.Providers[id] = conf
 		}, func(protocol.DaemonConfig) {
-			edit.Set(nil)
-			code.Set("")
+			// What the user went on to type while the host saved stays to be saved next.
+			if edit.GetUntracked() == sent {
+				edit.Set(nil)
+			}
+			emptySent(code, nextCode)
 			if still() {
 				saving.Set("refresh")
 			}
