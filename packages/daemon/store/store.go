@@ -465,7 +465,10 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateFleetMembers(); err != nil {
 		return err
 	}
-	return s.migrateSharedPages()
+	if err := s.migrateSharedPages(); err != nil {
+		return err
+	}
+	return s.migratePushedNotifications()
 }
 
 func (s *Store) migrateTimelineColumns() error {
