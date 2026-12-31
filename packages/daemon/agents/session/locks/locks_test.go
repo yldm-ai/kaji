@@ -541,3 +541,51 @@ func TestGrantWaitsForAHostOutOfReach(t *testing.T) {
 		t.Errorf("the session still counts as waiting for %s", name)
 	}
 }
+
+// TestLostLockIsToldOnceItsHostAnswers has a lease run out while the host of its session is out of reach.
+func TestLostLockIsToldOnceItsHostAnswers(t *testing.T) {
+	r := newRig("a")
+	tb := r.table(t)
+	var away atomic.Bool
+	tb.deps.LocalServerID = "control"
+	tb.deps.SessionRemote = func(_ context.Context, _, id string) (protocol.SessionSnapshot, bool, bool) {
+		return protocol.SessionSnapshot{ID: id, Status: protocol.SessionStatusRunning}, !away.Load(), !away.Load()
+	}
+	tb.deps.DeliverRemote = func(_ context.Context, _, id, event, name, _ string) error {
+		if away.Load() {
+			return errors.New("connected host is not online")
+		}
+		return tb.deps.Deliver(id, event, name, "")
+	}
+	sent := func() {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+			tb.mu.Lock()
+			done := !tb.draining
+			tb.mu.Unlock()
+			if done {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the message is still being sent")
+			}
+		}
+	}
+	acquire(t, tb, protocol.SessionLockRequest{ServerID: "far", SessionID: "b", Resource: "deploy", TTLSeconds: 60})
+	acquire(t, tb, protocol.SessionLockRequest{ServerID: "far", SessionID: "b", Resource: "phone", TTLSeconds: 60})
+	away.Store(true)
+	tb.sweep(time.Now().Add(2 * time.Minute))
+	sent()
+	if got := holderOf(tb, "deploy"); got != "" {
+		t.Fatalf("the expired lease is still held by %q", got)
+	}
+	tb.sweep(time.Now())
+	away.Store(false)
+	// Acquired again meanwhile, so there is nothing to warn of.
+	acquire(t, tb, protocol.SessionLockRequest{ServerID: "far", SessionID: "b", Resource: "phone"})
+	tb.sweep(time.Now())
+	r.waitSent(t, "b lock-lost deploy")
+	tb.sweep(time.Now())
+	sent()
+	r.waitSent(t, "b lock-lost deploy")
+}

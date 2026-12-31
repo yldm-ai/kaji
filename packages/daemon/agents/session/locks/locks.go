@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -85,6 +86,8 @@ type notice struct {
 	granted string
 }
 
+type lateNotice struct{ serverID, sessionID, name string }
+
 // Table holds every lock of the daemon (or fleet when acting as the control computer). Sessions are never read, nor messages sent, with mu held: both can call back into the table.
 type Table struct {
 	deps Deps
@@ -94,6 +97,8 @@ type Table struct {
 	notices  []notice
 	draining bool
 	closed   bool
+	// late are the messages about a lost lock whose host was out of reach, by its session and lock. They go out once it answers.
+	late map[lateNotice]notice
 	// unread is set while the saved locks could not be read. No lock changes hands until then.
 	unread bool
 	stop   chan struct{}
@@ -114,7 +119,7 @@ func New(deps Deps) *Table {
 	if deps.Logf == nil {
 		deps.Logf = func(string, ...any) {}
 	}
-	return &Table{deps: deps, locks: make(map[string]*lock), stop: make(chan struct{})}
+	return &Table{deps: deps, locks: make(map[string]*lock), late: make(map[lateNotice]notice), stop: make(chan struct{})}
 }
 
 // Start restores the saved locks, dropping the claims of sessions that are gone, and starts checking for idle or expired holders. Locks that cannot be read are read again with each check and before a lock changes hands.
@@ -644,8 +649,32 @@ func working(snap protocol.SessionSnapshot) bool {
 	return snap.Status == protocol.SessionStatusRunning || snap.Status == protocol.SessionStatusInitializing
 }
 
+// tellLate sends the messages whose host answers again, unless the session is gone or got the lock again.
+func (t *Table) tellLate() {
+	t.mu.Lock()
+	late := maps.Clone(t.late)
+	t.mu.Unlock()
+	for key, n := range late {
+		_, active, known := t.sessionState(context.Background(), n.serverID, n.sessionID)
+		if !known {
+			continue
+		}
+		t.mu.Lock()
+		delete(t.late, key)
+		again := false
+		for _, l := range t.locks {
+			again = again || l.Name == n.name && t.sameClaim(l.Holder, n.serverID, n.sessionID)
+		}
+		if active && !again {
+			t.notifyLocked(n)
+		}
+		t.mu.Unlock()
+	}
+}
+
 // sweep moves on the locks whose lease expired, whose holder is gone, or whose holder has been idle for the limit while others wait.
 func (t *Table) sweep(now time.Time) {
+	t.tellLate()
 	type holderInfo struct {
 		serverID  string
 		sessionID string
@@ -887,8 +916,8 @@ func (t *Table) drain() {
 		t.mu.Unlock()
 		err := t.deliver(n)
 		later := false
-		if err != nil && n.granted != "" && !t.isLocalServer(n.serverID) {
-			// The host may be out of reach for a moment only: the session keeps its turn, and sweep tells it once the host answers.
+		if err != nil && !t.isLocalServer(n.serverID) {
+			// The host may be out of reach for a moment only: the session keeps its turn, or goes on with work whose lock it lost, and sweep tells it once the host answers.
 			_, active, known := t.sessionState(context.Background(), n.serverID, n.sessionID)
 			if later = !known; active {
 				err = t.deliver(n)
@@ -897,6 +926,9 @@ func (t *Table) drain() {
 		t.mu.Lock()
 		if err != nil {
 			t.deps.Logf("locks: tell %s about %s: %v", n.sessionID, n.name, err)
+		}
+		if later && n.event == protocol.SessionNotificationLockLost {
+			t.late[lateNotice{t.normServer(n.serverID), n.sessionID, n.name}] = n
 		}
 		l := t.locks[n.granted]
 		if n.granted == "" || l == nil || !t.sameClaim(l.Holder, n.serverID, n.sessionID) {
