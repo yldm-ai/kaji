@@ -140,6 +140,39 @@ func TestTheScreenOfAComputerTheAppNeverGotTo(t *testing.T) {
 	}
 }
 
+// What the computer refused is no reason for a connection that is lost, while why the app cannot reach a computer stays.
+func TestALostConnectionTakesTheRefusalOfTheScreenAlong(t *testing.T) {
+	s, app := startPairingPhone(t)
+	rd := s.RemoteDesktop
+	app.Post(func() {
+		s.become("a")
+		s.ConnStatus.Set("connected")
+	})
+	app.Settle()
+	refuse := func() {
+		rd.Open.Set(true)
+		rd.Status.Set(&protocol.RemoteDesktopStatus{Supported: true, Enabled: true, ScreenPermission: protocol.RemoteDesktopPermDenied})
+		rd.streamEnded("Screen Recording is not allowed", false)
+	}
+	app.Post(refuse)
+	app.Settle()
+	if got := rd.EndReason.GetUntracked(); got == "" {
+		t.Fatal("the refusal is not said while the computer is connected")
+	}
+	app.Post(func() { s.ConnStatus.Set("connecting") })
+	app.Settle()
+	if got, st := rd.EndReason.GetUntracked(), rd.Status.GetUntracked(); got != "" || st != nil {
+		t.Fatalf("after the connection was lost the page says %q, with the status %+v", got, st)
+	}
+	app.Post(func() { rd.streamEnded("Not connected", false) })
+	app.Settle()
+	app.Post(func() { s.ConnStatus.Set("error") })
+	app.Settle()
+	if got := rd.EndReason.GetUntracked(); got != "Not connected" {
+		t.Fatalf("what is said of the lost connection became %q", got)
+	}
+}
+
 // The matches name their computer by its place, so they do not outlast a change of the active one.
 func TestChatMatchesGoWithTheirComputer(t *testing.T) {
 	s, app := startPairingPhone(t)

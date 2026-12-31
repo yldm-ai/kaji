@@ -76,9 +76,20 @@ type RemoteComputersState struct {
 
 func newRemoteComputersState(cx *core.Scope, rd *RemoteDesktopState) *RemoteComputersState {
 	c := &RemoteComputersState{rd: rd, Choosing: core.NewSignal(cx, false), watching: core.NewSignal(cx, false), answers: core.NewSignalFunc(cx, map[string]remoteComputerAnswer{}, nil), asking: map[string]bool{}}
+	connected := ""
 	cx.Effect(func() {
 		id, status := rd.app.ActiveHostID.Get(), rd.app.ConnStatus.Get()
-		cx.Untrack(func() { c.followConnection(id, status) })
+		lost := status != "connected" && id != "" && id == connected
+		connected = ""
+		if status == "connected" {
+			connected = id
+		}
+		cx.Untrack(func() {
+			if lost {
+				rd.connectionLost()
+			}
+			c.followConnection(id, status)
+		})
 	})
 	// A computer that comes in reach is asked at once.
 	reachable := core.NewMemoFunc(cx, func() []string {

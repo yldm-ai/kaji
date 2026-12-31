@@ -782,6 +782,15 @@ func (r *RemoteDesktopState) ControlledBy() []protocol.RemoteDesktopSession {
 	return r.Sessions.Get()
 }
 
+// connectionLost forgets why the host showed no screen: the view says that the connection is gone, and what the host refused before is not the reason for that. A stream that ran says itself how it ended.
+func (r *RemoteDesktopState) connectionLost() {
+	if r.Phase.GetUntracked() != RemoteDesktopEnded {
+		return
+	}
+	r.EndReason.Set("")
+	r.Status.Set(nil)
+}
+
 // afterConnect resets what belongs to the previous host and loads the new one's sessions.
 func (r *RemoteDesktopState) afterConnect(cl *client.Client) {
 	r.app.Scope.Post(func() {
