@@ -519,7 +519,11 @@ func (g *phoneGit) checkSheet(cx *core.Scope) core.Node {
 		}, Else: func(cx *core.Scope) core.Node {
 			return phone.Pad(10,
 				core.Show{When: none, Then: func(cx *core.Scope) core.Node {
-					return phone.Label(reviewdata.Saying(cx, locales.GitCheckNoFailedJobs), phone.TypeBody, colors.Muted, 0)
+					return core.Show{When: func() bool { return ops.CheckErr.Get() != "" }, Then: func(*core.Scope) core.Node {
+						return phone.Label(ops.CheckErr.Get, phone.TypeBody, colors.Danger, 0)
+					}, Else: func(cx *core.Scope) core.Node {
+						return phone.Label(reviewdata.Saying(cx, locales.GitCheckNoFailedJobs), phone.TypeBody, colors.Muted, 0)
+					}}
 				}},
 				core.Each(func() []protocol.CheckFailedJob { return details().FailedJobs }, func(j protocol.CheckFailedJob) int64 { return j.JobID }, func(cx *core.Scope, j func() protocol.CheckFailedJob, _ func() int) core.Node {
 					id := fmt.Sprintf("git-check-job-%d", core.Untracked(cx, j).JobID)
