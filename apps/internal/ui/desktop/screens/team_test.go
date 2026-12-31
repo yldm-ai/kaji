@@ -59,8 +59,9 @@ func TestTeamHasTheProjectsAndThenTheBots(t *testing.T) {
 func TestTeamProjectCardCountsItsWork(t *testing.T) {
 	r := fakehost.Start(t, nil, BotsScreen, nsgotest.Environment(core.Environment{Locale: "ja"}))
 	r.WaitFor("id:team-project-kaji >> text:0 セッション", 5*time.Second)
-	r.State.Workspaces.Set([]protocol.Workspace{{ID: "w", ProjectID: "kaji"}})
-	r.WaitFor("id:team-project-kaji >> text:1 セッション", 5*time.Second)
+	r.State.Workspaces.Set([]protocol.Workspace{{ID: "w", ProjectID: "kaji"}, {ID: "empty", ProjectID: "kaji"}})
+	r.State.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "w"}, {ID: "b", WorkspaceID: "w"}, {ID: "c", WorkspaceID: "w"}, {ID: "old", WorkspaceID: "w", Archived: true}, {ID: "elsewhere", WorkspaceID: "other"}})
+	r.WaitFor("id:team-project-kaji >> text:3 セッション", 5*time.Second)
 	r.WaitFor("id:team-header-import-btn >> text:GitHub からインポート", 5*time.Second)
 }
 

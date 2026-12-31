@@ -674,6 +674,11 @@ func homeTerminalRow(cx *core.Scope, app *state.AppState, w func() state.Waiting
 	}
 }
 
+// homeRowTitle names a workspace's row as the sidebar does: a workspace that is only called after its branch goes by its session.
+func homeRowTitle(r state.HomeRow) string {
+	return companydata.NonEmptyStr(state.WorkTitle(r.Workspace, r.Session.Title), r.Workspace.ID)
+}
+
 // homeRow selects a workspace for the detail pane and offers actions on the row.
 func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, projectNames func() map[string]string, isSelected, snoozeOpen func(string) bool) core.Node {
 	h := app.Home
@@ -689,7 +694,7 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, proj
 		if r.Sub {
 			return companydata.NonEmptyStr(r.Session.Title, r.Session.Provider, r.Session.ID)
 		}
-		return companydata.NonEmptyStr(r.Workspace.Title, r.Workspace.ID)
+		return homeRowTitle(r)
 	}
 	summaryText := core.NewMemo(cx, func() string { return row().Summary(cx) }).Get
 	rowView := core.View{
@@ -1055,7 +1060,7 @@ func homeDetail(cx *core.Scope, app *state.AppState) core.Node {
 												},
 												core.Text{
 													TestID:      "home-detail-title",
-													ContentFunc: func() string { return companydata.NonEmptyStr(row().Workspace.Title, row().Workspace.ID) },
+													ContentFunc: func() string { return homeRowTitle(row()) },
 													MaxLines:    2,
 													Style:       core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 													StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },

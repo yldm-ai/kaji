@@ -127,6 +127,12 @@ func projectTeamHub(cx *core.Scope, app *state.AppState) core.Node {
 			byID[p.ID] = len(out)
 			out = append(out, summary{project: p})
 		}
+		sessions := map[string]int{}
+		for _, x := range app.Sessions.Get() {
+			if !x.Archived {
+				sessions[x.WorkspaceID]++
+			}
+		}
 		for _, w := range app.Workspaces.Get() {
 			if w.Archived || w.ProjectID == "" {
 				continue
@@ -137,7 +143,7 @@ func projectTeamHub(cx *core.Scope, app *state.AppState) core.Node {
 				byID[w.ProjectID] = i
 				out = append(out, summary{project: protocol.Project{ID: w.ProjectID, Name: w.ProjectID, Path: w.Cwd}})
 			}
-			out[i].sessions++
+			out[i].sessions += sessions[w.ID]
 		}
 		for i := range out {
 			id := out[i].project.ID

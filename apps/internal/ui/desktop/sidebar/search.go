@@ -15,7 +15,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -593,7 +592,7 @@ func shortcutRow(cx *core.Scope, app *state.AppState, pins *core.Persisted[[]ses
 						if item().bucket == protocol.BucketRunning || item().updated.IsZero() {
 							return ""
 						}
-						return shellkit.ShortDuration(max(0, app.HostTime(now()).Sub(item().updated)))
+						return minuteAge(app.HostTime(now()).Sub(item().updated))
 					}, MaxLines: 1, Style: core.Style{FontSize: 11, FlexShrink: core.NoShrink}, StyleFunc: theme.Colored(colors.Muted)}
 				}},
 			}},
