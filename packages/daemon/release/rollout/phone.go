@@ -761,6 +761,9 @@ type nsgoASCBuild struct {
 	Version         string `json:"version"`
 	BuildNumber     string `json:"buildNumber"`
 	ProcessingState string `json:"processingState"`
+	// InternalBuildState and ExternalBuildState are the TestFlight states of this build. The testFlight object of the report has those of the newest one.
+	InternalBuildState string `json:"internalBuildState"`
+	ExternalBuildState string `json:"externalBuildState"`
 }
 
 // ParseTestFlightStatus parses `nsgo publish status -json` output for expectedBuild.
@@ -802,7 +805,9 @@ func ParseTestFlightStatus(data []byte, expectedBuild int) (PhoneTestFlightResul
 
 	res.Version = matched.Version
 	res.ProcessingState = strings.ToUpper(strings.TrimSpace(matched.ProcessingState))
-	if report.AppStore.TestFlight != nil {
+	res.TestFlightState = strings.ToUpper(strings.TrimSpace(matched.InternalBuildState))
+	res.ExternalState = strings.ToUpper(strings.TrimSpace(matched.ExternalBuildState))
+	if report.AppStore.TestFlight != nil && matched == report.AppStore.LatestBuild {
 		res.TestFlightState = strings.ToUpper(strings.TrimSpace(report.AppStore.TestFlight.InternalBuildState))
 		res.ExternalState = strings.ToUpper(strings.TrimSpace(report.AppStore.TestFlight.ExternalBuildState))
 		res.BetaReviewState = strings.ToUpper(strings.TrimSpace(report.AppStore.TestFlight.BetaReviewState))
