@@ -595,6 +595,7 @@ func (g *GitOps) RenameForm(cx *core.Scope) core.Node {
 				},
 				Children: []core.Node{
 					motion.Input{
+						NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone,
 						TestID:    "git-rename-branch-input",
 						Value:     g.RenameText.Get,
 						OnChange:  g.RenameText.Set,

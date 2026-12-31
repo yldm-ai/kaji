@@ -170,7 +170,7 @@ func TailnetPanel(cx *core.Scope, app *state.AppState, host bool, changed func(p
 		core.Show{When: func() bool { return status.Get().State == "Off" }, Then: func(cx *core.Scope) core.Node {
 			return core.Group{
 				core.Show{When: custom.Get, Then: func(cx *core.Scope) core.Node {
-					return motion.Input{TestID: id + "-control", Value: control.Get, OnChange: control.Set, LabelFunc: func() string { return locales.TailnetControl(cx) }, Placeholder: "https://headscale.example.com"}
+					return motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, TestID: id + "-control", Value: control.Get, OnChange: control.Set, LabelFunc: func() string { return locales.TailnetControl(cx) }, Placeholder: "https://headscale.example.com"}
 				}},
 				core.View{Style: core.Style{Direction: core.Row, Gap: 6, Wrap: core.Wrap}, Children: []core.Node{
 					motion.Action{TestID: id + "-login", Icon: lucide.LogIn, TextFunc: func() string {

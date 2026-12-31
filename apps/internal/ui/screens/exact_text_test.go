@@ -20,6 +20,7 @@ func TestCommandsAndAddressesAreTakenAsTyped(t *testing.T) {
 		"providers": {settingsProviders, []string{"role:textbox Provider ID", "role:textbox Command"}},
 		"profiles":  {settingsProfilesAndSkills, []string{"id:profile-mcp-input"}},
 		"tunnels":   {settingsTunnelsAndHub, []string{"id:hub-host-url-input"}},
+		"worktrees": {worktreeDefaults, []string{"id:settings-worktree-folder"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := fakehost.Start(t, nil, page.show)

@@ -81,6 +81,7 @@ func daemonPlacementSection(cx *core.Scope, app *state.AppState) core.Node {
 					DetailFunc: func() string { return detail(cx) },
 					Disabled:   func() bool { return caps().Disabled },
 					Control: motion.Input{
+						NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone,
 						TestID:      "settings-placement-" + id,
 						Value:       text.Get,
 						OnChange:    text.Set,
