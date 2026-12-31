@@ -507,8 +507,9 @@ return 'design-mode-disabled';
 	return &BrowserModel{
 		App: app, Bar: bar, Console: console, Find: find, WorkspaceID: wsID, ActiveID: activeID, ActiveTab: activeTab, ActiveRef: activeRef,
 		Navigate: navigate, AddTab: addTab, EvalJS: evalJS, ToggleDesignMode: toggleDesignMode, CaptureActiveElement: captureActiveElement, handleWebMessage: handleWebMessage,
-		Empty:    empty,
-		Selected: func() bool { return !empty() && br.Console.Get()[activeID()].Selected },
+		Empty: empty,
+		// The web view selects the match of a search, which the user did not choose to quote.
+		Selected: func() bool { return !empty() && !find.open.Get() && br.Console.Get()[activeID()].Selected },
 		Quote:    func() { br.QuoteSelection(core.Untracked(cx, activeID)) },
 		loaded: func(id string) {
 			find.loaded(id)

@@ -28,7 +28,8 @@ func (f Find) Render(cx *core.Scope) core.Node {
 	cx.Post(field.Focus)
 	InPage(cx, func() bool { return true }, f.Close)
 	return core.View{TestID: f.ID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Edges{Left: Inset, Right: 4, Top: 6, Bottom: 6}, FlexShrink: core.NoShrink}, StyleFunc: theme.Filled(colors.Background), Children: []core.Node{
-		ui.Input{TestID: f.ID + "-input", Ref: field, Value: f.Value, OnChange: f.OnChange, OnSubmit: func(string) { f.Next() }, PlaceholderFunc: f.Placeholder, LabelFunc: f.Placeholder, Style: Grow.Merge(core.Style{MinHeight: core.Pt(Target), FontSize: 16}).Merge(Rounded(RadiusButton))},
+		// The keyboard would turn the start of a word into another word, and the search looks for that.
+		ui.Input{TestID: f.ID + "-input", NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, Ref: field, Value: f.Value, OnChange: f.OnChange, OnSubmit: func(string) { f.Next() }, PlaceholderFunc: f.Placeholder, LabelFunc: f.Placeholder, Style: Grow.Merge(core.Style{MinHeight: core.Pt(Target), FontSize: 16}).Merge(Rounded(RadiusButton))},
 		core.Show{When: func() bool { return f.Value() != "" }, Then: func(*core.Scope) core.Node {
 			at := Label(f.At, TypeMeta.Merge(core.Style{Padding: core.Edges{Left: 8}, FlexShrink: core.NoShrink}), colors.Muted, 1)
 			at.TestID = f.ID + "-count"

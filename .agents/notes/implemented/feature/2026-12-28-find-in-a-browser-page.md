@@ -14,6 +14,7 @@ Command+F worked in the conversation, files, documents, terminals and the histor
 - The search belongs to its tab: another tab ends it, and so does a page that could not be loaded, whose message covers the page before. A page that loads in the tab is searched again, so the count is that of the page on screen.
 - Without a page to look in the key stays with whatever else takes it, as on the start page. That holds too where web views cannot be asked (`CanFindInPages`): in the web client, whose pages are frames of other sites, and on Android.
 - The bar is the one the documents have (`desktopFindBar`), and the phone's own find bar on an iPhone, opened from the browser's menu.
+- The button that quotes the selected text of a page is away while the search is open, because the engine selects the match. The phone's bar takes the text as typed: its keyboard made another word of the start of one, and the page was searched for that.
 
 ## Alternatives considered
 

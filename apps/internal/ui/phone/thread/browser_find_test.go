@@ -49,9 +49,7 @@ func TestNoFindInAPageOnAndroid(t *testing.T) {
 // startFindablePage shows the browser of a phone with a page, and its menu open.
 func startFindablePage(t *testing.T, os core.OS) *nsgotest.App {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		workspace.FindBar.Provide(cx, func(f workspace.FindControls) core.Node {
-			return phone.Find{ID: f.ID, Value: f.Value, OnChange: f.OnChange, Placeholder: f.Placeholder, At: f.At, None: f.None, Prev: f.Prev, Next: f.Next, Close: f.Close}
-		})
+		providePhoneFind(cx)
 		s := state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
 		s.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Orders", Cwd: "/work", CreatedAt: cx.WallTime()}})
 		s.SelectedWorkspaceID.Set("w")
@@ -64,4 +62,11 @@ func startFindablePage(t *testing.T, os core.OS) *nsgotest.App {
 	app.Press("id:browser-more")
 	app.Settle()
 	return app
+}
+
+// providePhoneFind has the browser show the phone's find bar, as the shell of the phone does.
+func providePhoneFind(cx *core.Scope) {
+	workspace.FindBar.Provide(cx, func(f workspace.FindControls) core.Node {
+		return phone.Find{ID: f.ID, Value: f.Value, OnChange: f.OnChange, Placeholder: f.Placeholder, At: f.At, None: f.None, Prev: f.Prev, Next: f.Next, Close: f.Close}
+	})
 }
