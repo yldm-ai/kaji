@@ -124,6 +124,7 @@ func TestApproveRefusesMovedHead(t *testing.T) {
 	installFakeForgeCLI(t, map[string]string{
 		"glab mr view 7 -F json": strings.Replace(gitlabMRJSON, "%s", head, 1),
 		"glab api":               `[]`,
+		"glab api projects/:fullpath/merge_requests/7/approvals": `{"user_has_approved":false}`,
 	}, nil)
 	f := installFakeForgeInput(t, func(recordedRequest) (string, error) { return `{}`, nil })
 	svc := NewService()

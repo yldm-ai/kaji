@@ -168,7 +168,7 @@ func (gitlabForge) WatchSnapshot(ctx context.Context, ref protocol.ChangeRequest
 	if err := forgeCLIJSON(ctx, "", "glab", &mr, append(base, endpoint)...); err != nil {
 		return protocol.ChangeRequestSnapshot{}, err
 	}
-	discussions, err := gitlabDiscussions[gitlabDiscussion](ctx, "", append(base, endpoint+"/discussions")...)
+	discussions, err := gitlabPages[gitlabDiscussion](ctx, "", append(base, endpoint+"/discussions")...)
 	if err != nil {
 		return protocol.ChangeRequestSnapshot{}, err
 	}

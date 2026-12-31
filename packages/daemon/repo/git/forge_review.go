@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -300,7 +302,7 @@ func (gitlabForge) SetThreadResolved(ctx context.Context, cwd string, number int
 	return glabJSON(ctx, cwd, "PUT", mr+"/discussions/"+id, map[string]any{"resolved": resolved})
 }
 
-// SubmitReview maps a review onto GitLab: inline comments become diff discussions positioned on the MR's diff_refs, the summary a note, and APPROVE an approval, which GitLab refuses with 409 when a pinned head is no longer the merge request's head. GitLab has no REST "request changes".
+// SubmitReview maps a review onto GitLab: inline comments become diff discussions positioned on the MR's diff_refs, APPROVE an approval, which GitLab refuses with 409 when a pinned head is no longer the merge request's head, and the summary a note. GitLab takes these one by one, so a review that is sent again after one of them failed leaves out what is there already. The summary goes last: nothing after it can fail and have it posted twice. GitLab has no REST "request changes".
 func (g gitlabForge) SubmitReview(ctx context.Context, cwd string, number int, in ReviewInput) error {
 	if in.Event == protocol.PRReviewRequestChanges {
 		return unsupportedForgeWrite("gitlab", "requesting changes")
@@ -310,47 +312,161 @@ func (g gitlabForge) SubmitReview(ctx context.Context, cwd string, number int, i
 		return err
 	}
 	if len(in.Comments) > 0 {
-		var detail struct {
-			DiffRefs *struct {
-				BaseSHA  string `json:"base_sha"`
-				HeadSHA  string `json:"head_sha"`
-				StartSHA string `json:"start_sha"`
-			} `json:"diff_refs"`
-		}
-		if err := forgeCLIJSON(ctx, cwd, "glab", &detail, "api", mr); err != nil {
-			return err
-		}
-		if detail.DiffRefs == nil {
-			return errors.New("GitLab did not report the merge request's diff refs")
-		}
-		for _, c := range in.Comments {
-			pos := map[string]any{
-				"position_type": "text",
-				"base_sha":      detail.DiffRefs.BaseSHA,
-				"head_sha":      detail.DiffRefs.HeadSHA,
-				"start_sha":     detail.DiffRefs.StartSHA,
-				"old_path":      c.Path,
-				"new_path":      c.Path,
-				"new_line":      c.Line,
-			}
-			if err := glabJSON(ctx, cwd, "POST", mr+"/discussions", map[string]any{"body": c.Body, "position": pos}); err != nil {
-				return err
-			}
-		}
-	}
-	if in.Body != "" {
-		if err := glabJSON(ctx, cwd, "POST", mr+"/notes", map[string]any{"body": in.Body}); err != nil {
+		if err := gitlabPostComments(ctx, cwd, mr, in.Comments); err != nil {
 			return err
 		}
 	}
 	if in.Event == protocol.PRReviewApprove {
-		if in.HeadSHA != "" {
-			return glabJSON(ctx, cwd, "POST", mr+"/approve", map[string]any{"sha": in.HeadSHA})
+		if err := gitlabApprove(ctx, cwd, mr, in.HeadSHA); err != nil {
+			return err
 		}
-		_, err := forgeCLI(ctx, cwd, "glab", "api", "--method", "POST", mr+"/approve")
-		return err
+	}
+	if in.Body != "" {
+		return glabJSON(ctx, cwd, "POST", mr+"/notes", map[string]any{"body": in.Body})
 	}
 	return nil
+}
+
+// gitlabPostComments posts the inline comments that the user does not have on the merge request's head yet.
+func gitlabPostComments(ctx context.Context, cwd, mr string, comments []protocol.ForgePRReviewComment) error {
+	var detail struct {
+		DiffRefs *struct {
+			BaseSHA  string `json:"base_sha"`
+			HeadSHA  string `json:"head_sha"`
+			StartSHA string `json:"start_sha"`
+		} `json:"diff_refs"`
+	}
+	if err := forgeCLIJSON(ctx, cwd, "glab", &detail, "api", mr); err != nil {
+		return err
+	}
+	if detail.DiffRefs == nil {
+		return errors.New("GitLab did not report the merge request's diff refs")
+	}
+	diffs, err := gitlabPages[gitlabFileDiff](ctx, cwd, "api", mr+"/diffs")
+	if err != nil {
+		return err
+	}
+	discussions, err := gitlabPages[struct {
+		Notes []gitlabThreadNote `json:"notes"`
+	}](ctx, cwd, "api", mr+"/discussions")
+	if err != nil {
+		return err
+	}
+	var me struct {
+		Username string `json:"username"`
+	}
+	posted := func(c protocol.ForgePRReviewComment) (bool, error) {
+		for _, d := range discussions {
+			if len(d.Notes) == 0 {
+				continue
+			}
+			n := d.Notes[0]
+			if p := n.Position; p == nil || p.HeadSHA != detail.DiffRefs.HeadSHA || p.NewPath != c.Path || p.NewLine == nil || *p.NewLine != c.Line || strings.TrimSpace(n.Body) != c.Body {
+				continue
+			}
+			if me.Username == "" {
+				if err := forgeCLIJSON(ctx, cwd, "glab", &me, "api", "user"); err != nil {
+					return false, err
+				}
+			}
+			if n.Author.Username == me.Username {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+	for _, c := range comments {
+		if have, err := posted(c); err != nil {
+			return err
+		} else if have {
+			continue
+		}
+		pos := map[string]any{
+			"position_type": "text",
+			"base_sha":      detail.DiffRefs.BaseSHA,
+			"head_sha":      detail.DiffRefs.HeadSHA,
+			"start_sha":     detail.DiffRefs.StartSHA,
+			"old_path":      c.Path,
+			"new_path":      c.Path,
+			"new_line":      c.Line,
+		}
+		if i := slices.IndexFunc(diffs, func(d gitlabFileDiff) bool { return d.NewPath == c.Path }); i >= 0 {
+			pos["old_path"] = diffs[i].OldPath
+			if old := diffs[i].oldLine(c.Line); old > 0 {
+				pos["old_line"] = old
+			}
+		}
+		if err := glabJSON(ctx, cwd, "POST", mr+"/discussions", map[string]any{"body": c.Body, "position": pos}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// gitlabApprove approves the merge request, pinned to head when there is one. GitLab refuses a second approval of the same user.
+func gitlabApprove(ctx context.Context, cwd, mr, head string) error {
+	var approvals struct {
+		UserHasApproved bool `json:"user_has_approved"`
+	}
+	if err := forgeCLIJSON(ctx, cwd, "glab", &approvals, "api", mr+"/approvals"); err != nil || approvals.UserHasApproved {
+		return err
+	}
+	if head != "" {
+		return glabJSON(ctx, cwd, "POST", mr+"/approve", map[string]any{"sha": head})
+	}
+	_, err := forgeCLI(ctx, cwd, "glab", "api", "--method", "POST", mr+"/approve")
+	return err
+}
+
+// gitlabFileDiff is a changed file of a merge request; Diff has its hunks, and nothing when GitLab leaves out a large one. Not every GitLab says that it did, with Collapsed or TooLarge.
+type gitlabFileDiff struct {
+	OldPath   string `json:"old_path"`
+	NewPath   string `json:"new_path"`
+	OldMode   string `json:"a_mode"`
+	NewMode   string `json:"b_mode"`
+	Diff      string `json:"diff"`
+	NewFile   bool   `json:"new_file"`
+	Renamed   bool   `json:"renamed_file"`
+	Collapsed bool   `json:"collapsed"`
+	TooLarge  bool   `json:"too_large"`
+}
+
+var hunkStart = regexp.MustCompile(`^@@ -(\d+)(?:,\d+)? \+(\d+)`)
+
+// oldLine returns the number that a line of the new side has on the old one, which GitLab wants for an unchanged line, or 0 for an added line and where the diff does not say.
+func (d gitlabFileDiff) oldLine(line int) int {
+	// Without a diff, only a rename or another mode explains why the file is listed; otherwise its changes were left out.
+	if d.NewFile || d.Diff == "" && (d.Collapsed || d.TooLarge || !d.Renamed && d.OldMode == d.NewMode) {
+		return 0
+	}
+	oldNext, newNext := 1, 1
+	for text := range strings.SplitSeq(d.Diff, "\n") {
+		if m := hunkStart.FindStringSubmatch(text); m != nil {
+			start, _ := strconv.Atoi(m[2])
+			if line < start {
+				break
+			}
+			oldNext, _ = strconv.Atoi(m[1])
+			newNext = start
+			continue
+		}
+		switch {
+		case strings.HasPrefix(text, "-"):
+			oldNext++
+		case strings.HasPrefix(text, "+"):
+			if newNext == line {
+				return 0
+			}
+			newNext++
+		case strings.HasPrefix(text, " "):
+			if newNext == line {
+				return oldNext
+			}
+			oldNext++
+			newNext++
+		}
+	}
+	return oldNext + line - newNext
 }
 
 // --- Gitea family: REST through tea api ---
