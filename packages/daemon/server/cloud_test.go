@@ -221,6 +221,21 @@ func TestCloudActivity(t *testing.T) {
 	}
 	unsaved("not a Git repository")
 
+	// A schedule keeps the node for its next run, and one that ran for the last time has none.
+	next := time.Now().Add(time.Hour)
+	for completed, want := range map[bool]int{true: 0, false: 1} {
+		sc := protocol.Schedule{ID: "once", Name: "once", EveryMs: time.Hour.Milliseconds(), NextRunAt: &next, Completed: completed}
+		if _, err := there.store.SaveSchedule(sc); err != nil {
+			t.Fatal(err)
+		}
+		if got := activity().Working; len(got) != want {
+			t.Errorf("completed = %v: the node works on %q", completed, got)
+		}
+		if err := there.store.DeleteSchedule(sc.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	// An update restarts the daemon, which is no work.
 	if quiet := time.Duration(activity().QuietSeconds) * time.Second; quiet < time.Since(there.startedAt)+time.Hour {
 		t.Errorf("a node without sessions was quiet for %v only", quiet)
