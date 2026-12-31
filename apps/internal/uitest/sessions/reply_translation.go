@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,8 +26,11 @@ const (
 	translatedReply = "## What changed\n\nThe sender in `sender.go` now retries **up to five times**, and each wait is twice as long as the one before.\n\n```go\nwait *= 2 // 待ち時間を2倍にする\n```\n\n- `go test ./sender` passes.\n- Should I change the checkout in the same way?"
 )
 
-// interpreter is a session that answers in Japanese, and the model that translates it. A value in answers lets a translation through; an error fails it.
-type interpreter struct{ answers chan error }
+// interpreter is a session that answers in Japanese, and the model that translates it. A value in answers lets a translation through; an error fails it. asked counts the translations that reached the model.
+type interpreter struct {
+	answers chan error
+	asked   *atomic.Int32
+}
 
 func (interpreter) ID() string { return "interpreter" }
 
@@ -51,6 +55,7 @@ func (p interpreter) RunTurn(ctx context.Context, req providers.TurnRequest, sin
 		reply = foreignReply
 	}
 	if strings.Contains(req.Prompt, "Return JSON only with a single field 'translations'.") {
+		p.asked.Add(1)
 		select {
 		case err := <-p.answers:
 			if err != nil {
@@ -81,14 +86,14 @@ func (p interpreter) RunTurn(ctx context.Context, req providers.TurnRequest, sin
 
 // ReplyTranslation covers a reply in another language: it is translated on request, its code stays, the original is one press away, and the conversation keeps what the session wrote.
 func ReplyTranslation(t *testing.T) {
-	answers := make(chan error, 1)
+	answers, asked := make(chan error, 1), &atomic.Int32{}
 	home := seedConversation(t, "interpreter", func(string) []protocol.TimelineItem {
 		return []protocol.TimelineItem{
 			{Type: protocol.TimelineUserMessage, ID: "msg-1", TurnID: "turn-1", Text: "Add a retry with exponential backoff to the webhook sender."},
 			{Type: protocol.TimelineAssistantMessage, ID: "reply-1", TurnID: "turn-1", Text: foreignReply},
 		}
 	})
-	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{interpreter{answers}}})
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{interpreter{answers, asked}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +129,8 @@ func ReplyTranslation(t *testing.T) {
 	if !app.Exists(original) {
 		t.Fatal("the original is gone before its translation is there")
 	}
-	// Stopped, it asks again from the start.
+	// Stopped, it asks again from the start. The first request has to be at the model by then: one that is given up before it is sent takes no answer, and the answer left over would hold up every later one.
+	app.WaitUntil(10*time.Second, func() bool { return asked.Load() == 1 })
 	app.Press("id:reply-translation-toggle")
 	app.WaitForGone("id:reply-translation", 3*time.Second)
 	app.Press("id:reply-translate")
