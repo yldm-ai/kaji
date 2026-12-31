@@ -196,7 +196,7 @@ type SessionLimits struct {
 	TurnMaxCostUSD *float64     `json:"turnMaxCostUsd,omitempty"`
 	MaxCostUSD     *float64     `json:"maxCostUsd,omitempty"`
 	Budget         *ChildBudget `json:"budget,omitempty"`
-	// CostUsedUSD is the session's lifetime cost, summed from the turns whose provider reported cost.
+	// CostUsedUSD is the session's lifetime cost, summed from the turns and compactions whose provider reported cost.
 	CostUsedUSD float64 `json:"costUsedUsd,omitempty"`
 	// CostUnknown says that the session had turns whose cost is not known. CostUsedUSD leaves them out, and a cost limit does not hold for them.
 	CostUnknown bool `json:"costUnknown,omitempty"`

@@ -9,10 +9,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/agents/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -452,5 +454,191 @@ func TestBudgetNote(t *testing.T) {
 		if got := budgetNote(tc.b); got != tc.want {
 			t.Errorf("budgetNote(%+v) = %q, want %q", tc.b, got, tc.want)
 		}
+	}
+}
+
+// compactingProvider is a turn-limit provider that compacts too: each compaction costs $1.50 more than the last cost, which it tells unless silent, once release lets it.
+type compactingProvider struct {
+	*turnLimitProvider
+	silent  bool
+	release chan struct{}
+}
+
+func (*compactingProvider) KeepsSessionCost() bool { return true }
+
+func (*compactingProvider) Capabilities() protocol.AgentCapabilityFlags {
+	return protocol.AgentCapabilityFlags{SupportsCompaction: true}
+}
+
+func (p *compactingProvider) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	res, err := p.turnLimitProvider.RunTurn(ctx, req, sink)
+	res.Persistence = &protocol.SessionPersistenceHandle{Provider: p.ID(), ProviderSessionID: "s1"}
+	return res, err
+}
+
+func (p *compactingProvider) Compact(ctx context.Context, req providers.CompactRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	if p.release != nil {
+		<-p.release
+	}
+	if p.silent {
+		return providers.TurnResult{}, nil
+	}
+	u := protocol.SessionUsage{InputTokens: 20, OutputTokens: 10, TotalCostUSD: req.CostSoFar + 1.5}
+	sink.OnUsage(u)
+	return providers.TurnResult{Usage: &u}, nil
+}
+
+func compactLimitSession(t *testing.T, mgr *Manager, id string) {
+	t.Helper()
+	if resp, err := mgr.Compact(protocol.SessionCompactRequest{SessionID: id}); err != nil || resp.Unsupported {
+		t.Fatalf("compact = %+v, %v", resp, err)
+	}
+}
+
+// requireCost checks that the limits, the session and the usage history agree on what the session cost.
+func requireCost(t *testing.T, mgr *Manager, id string, want float64) protocol.SessionSnapshot {
+	t.Helper()
+	snap, _ := mgr.Get(id)
+	h, err := mgr.store.UsageHistory([]time.Time{time.Now().Add(-time.Hour)})
+	if err != nil || len(h.Rows) != 1 || !near(h.Rows[0].CostUSD, want) || snap.Limits == nil || !near(snap.Limits.CostUsedUSD, want) || snap.Usage == nil || !near(snap.Usage.TotalCostUSD, want) {
+		t.Fatalf("want $%.2f everywhere: history %+v, %v, limits %+v, usage %+v", want, h.Rows, err, snap.Limits, snap.Usage)
+	}
+	return snap
+}
+
+func TestCompactionsCountTowardTheCostCap(t *testing.T) {
+	prov := &compactingProvider{turnLimitProvider: &turnLimitProvider{}}
+	mgr, st := newRewindTestManager(t, prov)
+	mgr.SetLimitConfig(func() protocol.DaemonConfig { return protocol.DaemonConfig{SessionMaxCostUSD: 2} })
+	ag := createLimitSession(t, mgr, protocol.CreateSessionRequest{Prompt: "cost:1"})
+	compactLimitSession(t, mgr, ag.ID)
+	waitTurnFinished(t, mgr, ag.ID)
+	snap := requireCost(t, mgr, ag.ID, 2.5)
+	stop := snap.Limits.Stop
+	if snap.Status != protocol.SessionStatusIdle || stop == nil || stop.Kind != protocol.LimitCostCap || stop.Used != 2.5 || snap.AttentionReason != protocol.AttentionBudget {
+		t.Fatalf("after the compaction: status %s, stop %+v, attention %q", snap.Status, stop, snap.AttentionReason)
+	}
+	if _, stops := limitRows(t, mgr, ag.ID); len(stops) != 1 {
+		t.Fatalf("got %d stop cards, want 1", len(stops))
+	}
+
+	// Neither a message nor another compaction runs past the cap.
+	send(t, mgr, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "cost:5"})
+	compactLimitSession(t, mgr, ag.ID)
+	if snap, _ = mgr.Get(ag.ID); snap.Status != protocol.SessionStatusIdle || len(snap.QueuedMessages) != 2 || snap.CompactionCount != 1 || prov.lastPrompt() != "cost:1" {
+		t.Fatalf("held: status %s, queue %+v, %d compactions, last prompt %q", snap.Status, snap.QueuedMessages, snap.CompactionCount, prov.lastPrompt())
+	}
+
+	// "Continue once" covers the compaction with the turn that follows it.
+	if _, err := mgr.SetLimits(protocol.SessionLimitsSetRequest{SessionID: ag.ID, StopID: stop.StopID, ContinueOnce: true}, ""); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the message", func() bool { return prov.lastPrompt() == "cost:5" })
+	waitTurnFinished(t, mgr, ag.ID)
+	if snap = requireCost(t, mgr, ag.ID, 5); snap.CompactionCount != 2 || !snap.Limits.Stop.Holds() || snap.Limits.Stop.StopID == stop.StopID {
+		t.Fatalf("after continue once: %d compactions, stop %+v", snap.CompactionCount, snap.Limits.Stop)
+	}
+
+	// The next daemon goes on from the same sum.
+	reg := providers.NewRegistry(protocol.DaemonConfig{})
+	reg.Register(prov)
+	next, err := NewManager(st, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compactLimitSession(t, next, ag.ID)
+	waitTurnFinished(t, next, ag.ID)
+	send(t, next, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "cost:7"})
+	waitTurnFinished(t, next, ag.ID)
+	requireCost(t, next, ag.ID, 7)
+}
+
+// A compaction whose agent tells no cost is part of what the next turn's counter grew by.
+func TestACompactionThatTellsNoCostCountsWithTheNextTurn(t *testing.T) {
+	mgr, _ := newRewindTestManager(t, &compactingProvider{turnLimitProvider: &turnLimitProvider{}, silent: true})
+	ag := createLimitSession(t, mgr, protocol.CreateSessionRequest{Prompt: "cost:1"})
+	compactLimitSession(t, mgr, ag.ID)
+	waitTurnFinished(t, mgr, ag.ID)
+	requireCost(t, mgr, ag.ID, 1)
+	send(t, mgr, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "cost:3"})
+	waitTurnFinished(t, mgr, ag.ID)
+	requireCost(t, mgr, ag.ID, 3)
+}
+
+func TestWhatWaitsBehindACompactionIsHeldByTheBudget(t *testing.T) {
+	prov := &compactingProvider{turnLimitProvider: &turnLimitProvider{}, release: make(chan struct{})}
+	mgr, _ := newRewindTestManager(t, prov)
+	lead := createLimitSession(t, mgr, protocol.CreateSessionRequest{})
+	child := createLimitSession(t, mgr, protocol.CreateSessionRequest{CallerSessionID: lead.ID, Prompt: "cost:1", Budget: &protocol.ChildBudget{Turns: 5, Tokens: 1000, CostUSD: 2}})
+	mgr.SubscribeFinish(lead.ID, child.ID)
+	compactLimitSession(t, mgr, child.ID)
+	for _, text := range []string{"first", "second"} {
+		send(t, mgr, protocol.SendSessionMessageRequest{SessionID: child.ID, Text: text})
+	}
+	close(prov.release)
+	waitFor(t, "the lead to hear of it", func() bool { return leadHeard(t, mgr, lead.ID, "stopped: it used up its budget") })
+	snap, _ := mgr.Get(child.ID)
+	if got := queuedTexts(snap); !slices.Equal(got, []string{"first", "second"}) || snap.Status != protocol.SessionStatusIdle || snap.Limits.Stop == nil || snap.Limits.Stop.Kind != protocol.LimitBudget {
+		t.Fatalf("status %s, queue %q, stop %+v", snap.Status, got, snap.Limits.Stop)
+	}
+	// A compaction uses money and tokens, but it is no turn.
+	if b := *snap.Limits.Budget; b.TurnsUsed != 1 || b.TokensUsed != 180 || !near(b.CostUsedUSD, 2.5) {
+		t.Fatalf("budget used = %+v", b)
+	}
+}
+
+// A limit raised in the settings leaves the stop on the session until something runs in it.
+func TestACompactionEndsTheStopOfARaisedCap(t *testing.T) {
+	prov := &compactingProvider{turnLimitProvider: &turnLimitProvider{}, release: make(chan struct{})}
+	var capUSD atomic.Int64
+	capUSD.Store(1)
+	mgr, _ := newRewindTestManager(t, prov)
+	mgr.SetLimitConfig(func() protocol.DaemonConfig {
+		return protocol.DaemonConfig{SessionMaxCostUSD: float64(capUSD.Load())}
+	})
+	ag := createLimitSession(t, mgr, protocol.CreateSessionRequest{Prompt: "cost:1"})
+	if snap, _ := mgr.Get(ag.ID); !snap.Limits.Stop.Holds() {
+		t.Fatalf("limits = %+v", snap.Limits)
+	}
+	capUSD.Store(10)
+	compactLimitSession(t, mgr, ag.ID)
+	send(t, mgr, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "cost:3"})
+	close(prov.release)
+	waitFor(t, "the message", func() bool { return prov.lastPrompt() == "cost:3" })
+	waitTurnFinished(t, mgr, ag.ID)
+	if snap := requireCost(t, mgr, ag.ID, 3); snap.Limits.Stop != nil {
+		t.Fatalf("stop = %+v", snap.Limits.Stop)
+	}
+}
+
+// The worker of a compaction that outlived its daemon tells the next one what it cost from the start again.
+func TestCostOfACompactionThatOutlivesItsDaemon(t *testing.T) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	two := 2.0
+	snap, err := st.SaveSession(protocol.SessionSnapshot{ID: "se-1", WorkspaceID: "ws-1", Cwd: t.TempDir(), Provider: "limit-test", Status: protocol.SessionStatusRunning, ActiveTurnID: compactTurnPrefix + "1", TurnStartedAt: new(time.Now()), CostBeforeTurn: new(1.0), Usage: &protocol.SessionUsage{TotalCostUSD: 1.2}, Limits: &protocol.SessionLimits{MaxCostUSD: &two, CostUsedUSD: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AppendTimelineRow(snap.ID, snap.Epoch, protocol.TimelineItem{Type: protocol.TimelineCompaction, TurnID: snap.ActiveTurnID, Streaming: true, Compaction: &protocol.CompactionDetail{Trigger: protocol.CompactionManual}}); err != nil {
+		t.Fatal(err)
+	}
+	host := survivingTurn{turnID: snap.ActiveTurnID, end: make(chan struct{}), told: []protocol.SessionUsage{{InputTokens: 10, TotalCostUSD: 1.2}, {InputTokens: 10, TotalCostUSD: 2.5}}}
+	host.res.Usage = &host.told[1]
+	reg := providers.NewRegistryWithSessions(protocol.DaemonConfig{}, "", host)
+	reg.Register(&turnLimitProvider{})
+	mgr, err := NewManager(st, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr.ReattachSessions()
+	close(host.end)
+	done := waitSession(t, mgr, snap.ID, func(s protocol.SessionSnapshot) bool { return s.Status != protocol.SessionStatusRunning })
+	h, err := st.UsageHistory([]time.Time{time.Now().Add(-time.Hour)})
+	if err != nil || len(h.Rows) != 1 || !near(h.Rows[0].CostUSD, 1.5) || !near(done.Limits.CostUsedUSD, 2.5) || !done.Limits.Stop.Holds() {
+		t.Fatalf("history %+v, %v, limits %+v, stop %+v", h.Rows, err, done.Limits, done.Limits.Stop)
 	}
 }
