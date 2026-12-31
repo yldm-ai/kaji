@@ -60,7 +60,9 @@ type AccountsListProps struct {
 	ShowHeader bool
 	OnBack     func()
 	OnSelect   func(provider string)
-	TestID     string
+	// Row places the row of a provider. Nil leaves it as it is.
+	Row    func(cx *core.Scope, provider string, row core.Node) core.Node
+	TestID string
 }
 
 // ProviderSummary returns the plain-language one-line description for provider.
@@ -972,12 +974,16 @@ func AccountsListView(cx *core.Scope, p AccountsListProps) core.Node {
 				first := core.Untracked(cx, item)
 				id := first.Provider
 				tint := func() core.Color { return providerTint(id, colors) }
+				place := p.Row
+				if place == nil {
+					place = func(_ *core.Scope, _ string, row core.Node) core.Node { return row }
+				}
 				return core.Group{
 					core.Show{
 						When: func() bool { return idx() > 0 },
 						Then: func(cx *core.Scope) core.Node { return hairline(cx, 62) },
 					},
-					base.Button{
+					place(cx, id, base.Button{
 						TestID: "provider-row-" + id,
 						LabelFunc: func() string {
 							st := item()
@@ -1054,7 +1060,7 @@ func AccountsListView(cx *core.Scope, p AccountsListProps) core.Node {
 								},
 							},
 						},
-					},
+					}),
 				}
 			}),
 		},

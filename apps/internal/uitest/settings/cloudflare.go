@@ -102,8 +102,12 @@ func Cloudflare(t *testing.T) {
 	app.WaitForGone("id:cloudflare-page", 3*time.Second)
 
 	app.Post(func() { st.OpenSetting("integrations.cloudflare") })
-	app.WaitFor("id:settings-item-integrations.cloudflare >> id:settings-cloudflare", 5*time.Second)
-	app.Press("id:settings-cloudflare")
+	const row = "id:settings-item-integrations.cloudflare >> id:provider-row-cloudflare"
+	app.WaitFor(row, 5*time.Second)
+	if n := len(app.Query("id:settings-page-integrations >> text:Cloudflare")); n != 1 {
+		t.Fatalf("the integrations name Cloudflare %d times", n)
+	}
+	app.Press(row)
 	hostSaysSignedOut(app)
 	seedConnectedCloudflare(app, st)
 	app.WaitFor("id:cloudflare-service", 5*time.Second)

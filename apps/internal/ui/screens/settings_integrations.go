@@ -36,10 +36,7 @@ func settingsIntegrations(cx *core.Scope, app *state.AppState) core.Node {
 			}),
 		},
 	}
-	if app.Cloudflare == nil {
-		return core.Group{accounts, tasks}
-	}
-	return core.Group{accounts, tasks, settingsCloudflare(cx, app)}
+	return core.Group{accounts, tasks}
 }
 
 func settingsConnectedAccounts(cx *core.Scope, app *state.AppState) core.Node {
@@ -64,7 +61,14 @@ func settingsConnectedAccounts(cx *core.Scope, app *state.AppState) core.Node {
 		settingItem(cx, app, "integrations.connected-accounts", providerauth.AccountsListView(cx, providerauth.AccountsListProps{
 			Providers: app.ProviderAuth.Providers.Get,
 			OnSelect:  selectProvider,
-			TestID:    "settings-connected-accounts",
+			Row: func(cx *core.Scope, provider string, row core.Node) core.Node {
+				if provider != protocol.ProviderAuthCloudflare {
+					return row
+				}
+				// The search of the settings leads to Cloudflare by itself.
+				return settingItem(cx, app, "integrations.cloudflare", row)
+			},
+			TestID: "settings-connected-accounts",
 		})),
 		core.Show{
 			When: func() bool { return openProvider.Get() != "" },
