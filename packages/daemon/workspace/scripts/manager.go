@@ -185,7 +185,9 @@ type Manager struct {
 	monitorOnce sync.Once
 	closeOnce   sync.Once
 	done        chan struct{}
-	probe       func(ctx context.Context, cfg protocol.ScriptConfig, port int) bool
+	// closing is set, under mu, before Close stops the scripts: one that started after that would outlive the daemon.
+	closing bool
+	probe   func(ctx context.Context, cfg protocol.ScriptConfig, port int) bool
 	// redactor finds what masks a workspace's secrets in script output before it leaves the manager; nil passes output through.
 	redactor func(workspaceID string) *secrets.Redactor
 	// workspaceDir finds a workspace's directory, "" when there is none.
@@ -193,6 +195,8 @@ type Manager struct {
 	// handedOver stops updates and redaction: the next daemon shows the scripts, and the store behind both is closed.
 	handedOver atomic.Bool
 }
+
+var errClosing = errors.New("the daemon is closing; start the script again when it is back")
 
 // notify tells the daemon about a script's new state.
 func (m *Manager) notify(st protocol.ScriptStatus) {
@@ -579,6 +583,12 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 	starting.(*sync.Mutex).Lock()
 	defer starting.(*sync.Mutex).Unlock()
 	<-m.stop(scope, scriptID)
+	m.mu.RLock()
+	closing := m.closing
+	m.mu.RUnlock()
+	if closing {
+		return protocol.ScriptStatus{}, errClosing
+	}
 
 	// Typed services get Paseo's planned ports and PASEO_* peer env first, so the generic port plan below reuses those ports.
 	var paseoEnv map[string]string
@@ -668,6 +678,11 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 	}
 	m.mu.Lock()
 	m.running[key] = rs
+	closing = m.closing
+	if m.handedOver.Load() {
+		// HandOver may have gone through the scripts already, and Handed waits until nothing reads this one.
+		_ = rs.out.SetReadDeadline(time.Now())
+	}
 	m.mu.Unlock()
 	m.notify(rs.status)
 	if rs.status.Health != "" {
@@ -684,6 +699,10 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 		}
 		return &code
 	})
+	if closing {
+		<-rs.terminate()
+		return protocol.ScriptStatus{}, errClosing
+	}
 
 	rs.mu.Lock()
 	st := rs.status
@@ -1060,9 +1079,12 @@ func (m *Manager) StopAll() {
 	}
 }
 
-// Close stops all scripts and the health monitor.
+// Close stops all scripts and the health monitor. No script starts after it.
 func (m *Manager) Close() {
 	m.closeOnce.Do(func() { close(m.done) })
+	m.mu.Lock()
+	m.closing = true
+	m.mu.Unlock()
 	m.StopAll()
 }
 
