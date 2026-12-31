@@ -387,7 +387,8 @@ func (w *workspaceWatcher) setup(wr *watchedRoot) {
 	}
 	w.mu.Lock()
 	wr.ignored, wr.ignoredAt = ignored, time.Now()
-	if w.wholeTrees {
+	// No canary proves the watches of a folder outside Git, so it is read as often as where the system watches folder by folder.
+	if w.wholeTrees && gitDir != "" {
 		wr.rescan = watchTreeRescan
 	}
 	opensFiles := w.opensFiles
@@ -421,13 +422,10 @@ func (w *workspaceWatcher) setup(wr *watchedRoot) {
 	if !ok {
 		w.markDegradedLocked(wr)
 	}
-	canaryDir := wr.gitDir
-	if canaryDir == "" {
-		canaryDir = abs
-	}
-	if !wr.degraded {
+	// A folder outside Git has no place for it that nobody sees: lists would show the file, and tools that want an empty folder would refuse.
+	if !wr.degraded && wr.gitDir != "" {
 		wr.canary = git.WatchCanaryPrefix + uuid.NewString()[:8]
-		wr.canaryPath = filepath.Join(canaryDir, wr.canary)
+		wr.canaryPath = filepath.Join(wr.gitDir, wr.canary)
 		wr.canaryAt = time.Now()
 	}
 	canaryPath := wr.canaryPath
@@ -436,7 +434,7 @@ func (w *workspaceWatcher) setup(wr *watchedRoot) {
 	// What changed while the watches were being installed gave no event.
 	w.scheduleRoot(abs)
 
-	// Verify the watch round-trips: an event for a throwaway file inside the watched Git directory (or root) must arrive, otherwise the platform watcher is not delivering and the root is polled. The file stays until its event arrives or the deadline passes, because kqueue reports a directory entry only if it still exists when the directory is rescanned.
+	// Verify the watch round-trips: an event for a throwaway file inside the watched Git directory must arrive, otherwise the platform watcher is not delivering and the root is polled. The file stays until its event arrives or the deadline passes, because kqueue reports a directory entry only if it still exists when the directory is rescanned.
 	if canaryPath != "" {
 		if err := os.WriteFile(canaryPath, nil, 0o600); err != nil {
 			w.mu.Lock()
