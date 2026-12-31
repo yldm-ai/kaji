@@ -14,8 +14,9 @@ There are exactly two channels, `canary` and `release`. A version is a canary fi
 - **Order**: build, upload as a canary, accept, promote, roll the fleet. Nothing passes the gate by: a rollout that goes on after a restart gets there before its nodes do, and a runner without a way to try canaries refuses them.
 - **Six checks, all required**: a new cloud host, the install from the canary channel, the hosts online (the new one and all that were before, except cloud nodes that are gone, since the pool destroys idle ones at any time), the agents (one at least, and all that worked before), a real session that repeats a random word, and the event of its end at the control computer. A check that did not run did not pass.
 - **A failure is a verdict, an upload error is not**: a failed check ends the rollout with `rollout.failed` and the version stays a canary. An upload or a promotion that fails is tried again.
+- **A cloud host that does not come up is no verdict either**: the canary was not installed yet, so it says nothing about the version. Another host is made after 20 minutes, 18 times at most, since each one costs money while it starts; then the rollout ends as with a failed check. A newer commit does not wait for that. On 2026-12-31 the gateway for the agents was out of reach for hours, and two good versions stayed canaries until the next merge.
 - **The control computer makes the host with its own version**, and the canary is installed over it. That is also the update that every daemon goes through.
-- **Money**: the host is approved with `WithinBudget` only. Without an enabled pool that covers it the check fails; the acceptance never agrees to a price.
+- **Money**: the host is approved with `WithinBudget` only. Without an enabled pool that covers it there is no host; the acceptance never agrees to a price.
 - **The host is always destroyed**, also when the acceptance is cut off. It ends itself after 60 idle minutes, and the next acceptance removes what is left, by the name `canary-X-Y-Z-BUILD`. The rollout leaves such hosts out of the fleet.
 - **The release workflow only makes canaries**. `kaji rollout promote VERSION` runs the same acceptance for them. It has no option that skips a check.
 
@@ -29,6 +30,7 @@ Development builds (`ssh`, `r2`, forks) are not versions of Kaji and are in no c
 - **Try the canary on a host in use**: it costs nothing. It is the risk that this decision removes, and such a host hides what a new one lacks.
 - **Roll the fleet while the acceptance runs**: hosts would have the build sooner, and a failure would find it on all of them.
 - **Keep publishing in the background**: merges would not wait for an upload. The upload is now what the acceptance installs, so it comes first.
+- **Retry every check**: a crash that comes now and then would pass at some point. Only what happens before the install is repeated.
 - **Demote a release when a host of the fleet fails afterwards**: daemons may have installed it by then, and one host can fail for reasons of its own. The rollout stops and reports; `gh release edit vN --prerelease` demotes by hand.
 
 ## Consequences
@@ -43,4 +45,4 @@ Development builds (`ssh`, `r2`, forks) are not versions of Kaji and are in no c
 
 ## Verification
 
-`canary_test.go` runs the acceptance against a fleet in memory, with a failure in each check, and the gate: no node gets a build that was not accepted, a restart goes on with the canary, and an upload is tried again. `TestRelease` covers what counts as a published canary. `TestIndependentReleaseChannels` holds the workflow to prereleases. None of them creates a cloud host or shows that GitHub answers the same; only a rollout from the control computer does.
+`canary_test.go` runs the acceptance against a fleet in memory, with a failure in each check, and the gate: no node gets a build that was not accepted, a restart goes on with the canary, and an upload and a cloud host that did not come up are tried again. `TestRelease` covers what counts as a published canary. `TestIndependentReleaseChannels` holds the workflow to prereleases. None of them creates a cloud host or shows that GitHub answers the same; only a rollout from the control computer does.

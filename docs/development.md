@@ -62,7 +62,7 @@ Every new version starts as a canary. It becomes the release only when a cloud c
 5. **session**: an agent answers a real question in a new session.
 6. **hook**: the event that this session ended reaches the control center.
 
-The cloud computer is removed afterwards, whatever came out. When a check fails, nothing is promoted and no host is touched: the version stays a canary, `kaji rollout status` shows the check and its reason, and the control center sends `rollout.failed`. The next merge brings the next canary.
+The cloud computer is removed afterwards, whatever came out. When a check fails, nothing is promoted and no host is touched: the version stays a canary, `kaji rollout status` shows the check and its reason, and the control center sends `rollout.failed`. The next merge brings the next canary. When no cloud computer comes up, the canary was not tried at all: the rollout makes another one every 20 minutes, up to 18 times, or goes on with the next merge.
 
 `kaji rollout` does all of it by itself. For a canary of the GitHub workflow, run it by hand on a computer that is connected to the control computer:
 

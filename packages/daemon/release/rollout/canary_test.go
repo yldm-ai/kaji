@@ -234,6 +234,7 @@ func (n *stepNode) Roll(ctx context.Context, b Build, retry, watch bool) Result 
 func TestACanaryBecomesAReleaseBeforeAnyHostGetsIt(t *testing.T) {
 	for name, c := range map[string]struct {
 		uploadFails, promoteFails int
+		hostFails                 int
 		refused                   bool
 		noAcceptance              bool
 		want                      string
@@ -242,6 +243,8 @@ func TestACanaryBecomesAReleaseBeforeAnyHostGetsIt(t *testing.T) {
 		"accepted":                  {want: "[canary c1 try c1 release c1 host c1]", events: []string{protocol.HookReleasePublished, protocol.HookRolloutDone}},
 		"GitHub is out of reach":    {uploadFails: 3, want: "[canary c1 try c1 release c1 host c1]", events: []string{protocol.HookReleasePublished, protocol.HookRolloutDone}},
 		"the promotion is repeated": {promoteFails: 3, want: "[canary c1 try c1 release c1 host c1]", events: []string{protocol.HookReleasePublished, protocol.HookRolloutDone}},
+		"no cloud host at first":    {hostFails: 2, want: "[canary c1 try c1 try c1 try c1 release c1 host c1]", events: []string{protocol.HookReleasePublished, protocol.HookRolloutDone}},
+		"never a cloud host":        {hostFails: 1000, want: "[canary c1" + strings.Repeat(" try c1", hostTries) + "]", events: []string{protocol.HookRolloutFailed}},
 		"refused":                   {refused: true, want: "[canary c1 try c1]", events: []string{protocol.HookRolloutFailed}},
 		"nothing can try it":        {noAcceptance: true, want: "[canary c1]", events: []string{protocol.HookRolloutFailed}},
 	} {
@@ -256,6 +259,10 @@ func TestACanaryBecomesAReleaseBeforeAnyHostGetsIt(t *testing.T) {
 					if st := state(t, dir).Rollout; st.Phase != PhaseCanary || publication(t, dir).Channel() != ChannelCanary {
 						t.Errorf("tried in phase %s", st.Phase)
 					}
+					if c.hostFails > 0 {
+						c.hostFails--
+						return Acceptance{Version: b.Version, Checks: []Check{{Name: CheckHost, Detail: "install: no capacity"}}}
+					}
 					if c.refused {
 						return Acceptance{Version: b.Version, Checks: []Check{{Name: CheckHost, Passed: true}, {Name: CheckInstall, Detail: "crashed"}}}
 					}
@@ -267,7 +274,7 @@ func TestACanaryBecomesAReleaseBeforeAnyHostGetsIt(t *testing.T) {
 				watchWith(t, r, func() {
 					pause(time.Second)
 					f.head = "c1"
-					pause(time.Hour)
+					pause(hostTries * hostRetry)
 				})
 				if got := fmt.Sprint(steps); got != c.want {
 					t.Errorf("%s, want %s", got, c.want)
@@ -287,6 +294,32 @@ func TestACanaryBecomesAReleaseBeforeAnyHostGetsIt(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestANewerCommitDoesNotWaitForTheCloudHostOfTheLastOne(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		steps := []string{}
+		f := &fixture{head: "c0", nodes: []Node{&stepNode{steps: &steps}}}
+		r := f.runner(t, t.TempDir())
+		r.Target = &channelTarget{steps: &steps}
+		r.Accept = func(ctx context.Context, b Build, note func(Acceptance)) Acceptance {
+			steps = append(steps, "try "+b.Commit)
+			if b.Commit == "c1" {
+				return Acceptance{Version: b.Version, Checks: []Check{{Name: CheckHost, Detail: "no capacity"}}}
+			}
+			return accepted(ctx, b, note)
+		}
+		watchWith(t, r, func() {
+			pause(time.Second)
+			f.head = "c1"
+			pause(hostRetry / 2)
+			f.head = "c2"
+			pause(hostRetry / 2)
+		})
+		if want := "[canary c1 try c1 canary c2 try c2 release c2 host c2]"; fmt.Sprint(steps) != want {
+			t.Errorf("%v, want %s", steps, want)
+		}
+	})
 }
 
 // A watch that ends while a canary is tried goes on with it, and one that passed is not tried twice.
