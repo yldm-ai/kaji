@@ -251,7 +251,7 @@ func (r *Runner) fillSlots() bool {
 	return r.makeUp() || popped
 }
 
-// deferRun records that a due run was deferred for reason and schedules its retry with exponential backoff (see protocol.ScheduleDeferDelay). It leaves no run record and does not count toward MaxRuns.
+// deferRun records that a due run was deferred for reason and schedules its retry with exponential backoff (see protocol.ScheduleDeferDelay). An event that comes before the retry is due does not put it off. It leaves no run record and does not count toward MaxRuns.
 func (r *Runner) deferRun(scheduleID, reason string) {
 	now := r.now()
 	r.mu.Lock()
@@ -264,11 +264,15 @@ func (r *Runner) deferRun(scheduleID, reason string) {
 	if sc.Deferred != nil {
 		d = *sc.Deferred
 	}
-	d.Count++
+	// The end of the day's budget is no backoff, so a deferral for another reason starts its own.
+	early := now.Before(d.RetryAt) && d.LastReason != protocol.ScheduleDeferDayBudget
 	d.LastReason = reason
-	d.RetryAt = now.Add(protocol.ScheduleDeferDelay(d.Count))
 	if until := r.sessions.AutomationsStoppedUntil(); reason == protocol.ScheduleDeferDayBudget && !until.IsZero() {
+		d.Count++
 		d.RetryAt = until
+	} else if !early {
+		d.Count++
+		d.RetryAt = now.Add(protocol.ScheduleDeferDelay(d.Count))
 	}
 	sc.Deferred = &d
 	saved, err := r.store.SaveSchedule(sc)
