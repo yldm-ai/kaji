@@ -80,6 +80,8 @@ daemonNotConnected:
   message: "デーモンに接続されていません"
 requestNoAnswer:
   message: "コンピュータから時間内に応答がありませんでした。"
+hostBusy:
+  message: "コンピュータは起動していますが、Kaji が時間内に応答しません。CPU が不足している可能性があります。"
 requestConnectionLost:
   message: "コンピュータが応答する前に接続が切れました。"
 hostPairedFromLink:

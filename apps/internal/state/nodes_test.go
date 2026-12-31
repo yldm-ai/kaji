@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -253,6 +254,31 @@ func TestAComputerSaysInPlainWordsWhyItDoesNotAnswer(t *testing.T) {
 		n, ok := s.Nodes.Node("studio")
 		if want := "The connection was lost before the computer answered."; !ok || n.Phase != NodeChecking || !n.Online || n.Error != want {
 			t.Fatalf("the computer is %s and says %q, want %q", n.Phase, n.Error, want)
+		}
+	})
+}
+
+// A linked computer whose daemon answers too late is described in the language of the app, and not in the words of the daemon that is linked to it.
+func TestABusyComputerIsDescribedInTheUsersLanguage(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	var s *AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = NewAppState(cx, BootOptions{SkipFirstRun: true})
+		return core.View{}
+	}, nsgotest.Environment(core.Environment{Locale: "zh-Hans"}))
+	words := locales.In("zh-Hans")
+	app.Post(func() {
+		s.HubHosts.Set([]protocol.ConnectedHost{
+			{ID: "slow", Name: "Slow", ServerID: "s-slow", Status: "busy", Error: "the computer is on, but its daemon does not answer in time; it may be out of CPU"},
+			{ID: "gone", Name: "Gone", ServerID: "s-gone", Status: "offline", Error: "context deadline exceeded"},
+		})
+	})
+	app.Settle()
+	s.Scope.Untrack(func() {
+		for id, want := range map[string]string{"slow": words.HostBusy(), "gone": words.RequestNoAnswer()} {
+			if n, ok := s.Nodes.Node(id); !ok || n.Error != want {
+				t.Errorf("%s says %q, want %q", id, n.Error, want)
+			}
 		}
 	})
 }

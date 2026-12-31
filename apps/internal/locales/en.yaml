@@ -87,6 +87,8 @@ daemonNotConnected:
   message: "Not connected to a daemon"
 requestNoAnswer:
   message: "The computer did not answer in time."
+hostBusy:
+  message: "The computer is on, but Kaji on it does not answer in time. It may be short of CPU."
 requestConnectionLost:
   message: "The connection was lost before the computer answered."
 hostPairedFromLink:

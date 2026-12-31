@@ -80,6 +80,8 @@ daemonNotConnected:
   message: "尚未连接到守护进程"
 requestNoAnswer:
   message: "这台电脑没有及时回应。"
+hostBusy:
+  message: "电脑开着，但上面的 Kaji 没有及时回应，可能是 CPU 不够用。"
 requestConnectionLost:
   message: "电脑还没回应，连接就断开了。"
 hostPairedFromLink:
