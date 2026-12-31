@@ -13,6 +13,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/phone/navigation"
 	orderui "github.com/yldm-ai/kaji/apps/internal/ui/phone/orders"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -122,5 +123,46 @@ func TestTeamProjectCardIsOpaque(t *testing.T) {
 	style := r.Find("id:team-project-kaji").Style
 	if _, _, _, a := style.Background.Components(); style.Glass != core.GlassNone || a != 1 {
 		t.Errorf("the card has the glass %v on the background %v", style.Glass, style.Background)
+	}
+}
+
+// TestALateHireLeavesTheNextPageOpen hires somebody on a slow host and goes on to another page before the answer.
+func TestALateHireLeavesTheNextPageOpen(t *testing.T) {
+	for name, c := range map[string]struct {
+		leaves bool
+		shows  navigation.PhoneRoute
+	}{
+		"on the page":     {false, navigation.PhoneRoute{}},
+		"on another page": {true, navigation.PhoneRoute{Page: navigation.PhoneTeamDetail, ID: teamGroups}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			answer := make(chan struct{})
+			r := startPhoneHost(t, nil, func(h *phoneHost) {
+				h.answer(protocol.MsgStudioEmployReq, func(json.RawMessage) (any, string) {
+					<-answer
+					return protocol.StudioEmployee{ID: "mira", Name: "Mira", Room: "product"}, ""
+				})
+			}, func(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) core.Node {
+				return PhoneTeamDetail(cx, app, s, teamHire)
+			})
+			nav := navigation.Of(r.s.Shell)
+			nav.SelectMobileTab(navigation.MobileTabTeam)
+			nav.OpenPhoneDetail(navigation.PhoneTeamDetail, teamHire)
+			r.Type("id:studio-name", "Mira")
+			r.Type("id:studio-skill", "Research")
+			r.WaitUntil(5*time.Second, func() bool { return r.Enabled("id:studio-save-employee") })
+			r.Press("id:studio-save-employee")
+			r.WaitUntil(5*time.Second, func() bool { return len(r.host.got(protocol.MsgStudioEmployReq)) == 1 })
+			if c.leaves {
+				nav.MobileBack()
+				nav.OpenPhoneDetail(navigation.PhoneTeamDetail, teamGroups)
+			}
+			close(answer)
+			r.WaitUntil(5*time.Second, func() bool { return !r.s.Shell.Studio.GetUntracked().Busy.GetUntracked() })
+			r.Settle()
+			if top := nav.PhoneTop(); !top.Same(c.shows) {
+				t.Errorf("the page on top is %v %q", top.Page, top.ID)
+			}
+		})
 	}
 }

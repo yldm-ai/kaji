@@ -403,6 +403,7 @@ func (s *AppState) SaveWorkspaceDetails(workspaceID string, d WorkspaceDetailsDr
 				s.NotifyError(err.Error())
 				return
 			}
+			// The dialog may show the next workspace by then.
 			if s.RenameWorkspaceID.GetUntracked() == workspaceID {
 				s.RenameWorkspaceID.Set("")
 			}

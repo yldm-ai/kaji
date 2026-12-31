@@ -879,7 +879,10 @@ func (t workTeam) hire(cx *core.Scope) core.Node {
 			at := level.GetUntracked()
 			d.Game.Employ(protocol.StudioEmployee{Level: at, Upper: at > 0, Room: room.GetUntracked(), Look: look.GetUntracked(), Name: strings.TrimSpace(name.GetUntracked()), Skill: strings.TrimSpace(skill.GetUntracked()), Provider: strings.TrimSpace(provider.GetUntracked()), Model: strings.TrimSpace(model.GetUntracked())}, func(protocol.StudioEmployee) {
 				cx.PlayHaptic(core.HapticSuccess)
-				back()
+				// The user may be on another page by then.
+				if core.Untracked(cx, navigation.Of(app.Shell).PhoneTop).Same(navigation.PhoneRoute{Page: navigation.PhoneTeamDetail, ID: teamHire}) {
+					back()
+				}
 			})
 		}})),
 		t.desk.RoomSheet(cx, "team-hire-rooms", choosing, func() string { return locales.PhWorkDepartment(cx) }, level, room, nil),

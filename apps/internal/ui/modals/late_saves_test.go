@@ -81,3 +81,42 @@ func TestALateSaveClosesOnlyItsOwnDialog(t *testing.T) {
 		}
 	}
 }
+
+// TestALateRenameLeavesTheNextWorkspaceOpen renames a workspace on a slow host and is at the name of the next one when the answer comes.
+func TestALateRenameLeavesTheNextWorkspaceOpen(t *testing.T) {
+	answer := make(chan struct{})
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Answer(protocol.MsgRenameWorkspaceReq, func(json.RawMessage) (any, string) {
+			<-answer
+			return protocol.Workspace{ID: "a", ProjectID: "kaji", Title: "Refresh tokens", Sequence: 9}, ""
+		})
+	}, workspaceRenameDialog)
+	const field = "id:workspace-rename-input"
+	r.Post(func() {
+		r.State.Workspaces.Set([]protocol.Workspace{{ID: "a", ProjectID: "kaji", Title: "refresh"}, {ID: "b", ProjectID: "kaji", Title: "login"}})
+		r.State.RenameWorkspaceID.Set("a")
+	})
+	r.WaitFor(field, 5*time.Second)
+	r.Clear(field)
+	r.Type(field, "Refresh tokens")
+	r.Press("id:workspace-rename-save")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgRenameWorkspaceReq)) == 1 })
+	r.Key("escape")
+	r.WaitForGone("id:workspace-rename-dialog", 5*time.Second)
+
+	r.Post(func() { r.State.RenameWorkspaceID.Set("b") })
+	r.WaitFor(field, 5*time.Second)
+	r.Clear(field)
+	r.Type(field, "Fix the login")
+	close(answer)
+	r.WaitUntil(5*time.Second, func() bool { return r.State.Workspaces.GetUntracked()[0].Title == "Refresh tokens" })
+	r.Settle()
+	// A closed dialog is there until it has faded.
+	r.Advance(time.Second)
+	if !r.Exists(field) {
+		t.Fatal("the answer to the first save closed the second dialog")
+	}
+	if got := r.Find(field).Text; got != "Fix the login" {
+		t.Errorf("the field reads %q", got)
+	}
+}
