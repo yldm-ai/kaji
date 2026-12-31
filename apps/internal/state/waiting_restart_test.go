@@ -178,6 +178,40 @@ func TestTheLastWordOfALostComputerIsKept(t *testing.T) {
 			})
 			app.FastForward(copiedDelay + time.Second)
 			app.WaitUntil(10*time.Second, func() bool { l, _ := s.PhoneCopy.readList("far"); return unread(l.Sessions) })
+
+			// It comes back, says something and is lost again before the next write.
+			said := func(list []protocol.SessionSnapshot) bool {
+				return slices.ContainsFunc(list, func(a protocol.SessionSnapshot) bool {
+					return a.ID == ag && strings.Contains(a.LastUserText, "Rename the lexer")
+				})
+			}
+			far.target.Store(new(d.Addr()))
+			app.WaitUntil(60*time.Second, func() bool {
+				// The app may have gone on to the other computer meanwhile.
+				if s.ActiveHostID.GetUntracked() == "far" {
+					return s.LostAt.GetUntracked().IsZero() && s.ConnStatus.GetUntracked() == "connected"
+				}
+				h := s.RemoteSessions.GetUntracked()["far"]
+				return h.Lost.IsZero() && h.Status == RemoteOnline
+			})
+			told(t, owner, ag, "Rename the lexer")
+			app.WaitUntil(10*time.Second, func() bool {
+				return said(s.Sessions.GetUntracked()) || said(s.RemoteSessions.GetUntracked()["far"].Sessions)
+			})
+			if l, _ := s.PhoneCopy.readList("far"); said(l.Sessions) {
+				t.Fatal("it was written before the connection dropped again")
+			}
+			far.target.Store(nil)
+			for _, c := range s.liveClients() {
+				if c != nil {
+					c.Drop()
+				}
+			}
+			app.WaitUntil(10*time.Second, func() bool {
+				return !s.LostAt.GetUntracked().IsZero() || !s.RemoteSessions.GetUntracked()["far"].Lost.IsZero()
+			})
+			app.FastForward(copiedDelay + time.Second)
+			app.WaitUntil(10*time.Second, func() bool { l, _ := s.PhoneCopy.readList("far"); return said(l.Sessions) })
 		})
 	}
 }

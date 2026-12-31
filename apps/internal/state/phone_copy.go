@@ -321,6 +321,8 @@ func (k *PhoneCopyState) land(host string) {
 		return
 	}
 	k.landed[host] = true
+	// A connection that drops again before the next write has said something new.
+	delete(k.parted, host)
 	if _, ok := k.lists.GetUntracked()[host]; ok {
 		lists := maps.Clone(k.lists.GetUntracked())
 		delete(lists, host)
