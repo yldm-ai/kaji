@@ -107,9 +107,10 @@ func runTurns(t *testing.T, mgr *Manager, provider string, prompts ...string) pr
 	return snap
 }
 
+// waitTurnFinished returns as soon as the turn is over. The limit is only for a turn that never ends: one that starts programs takes long on a loaded computer.
 func waitTurnFinished(t *testing.T, mgr *Manager, sessionID string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	res, err := mgr.WaitForFinish(ctx, sessionID)
 	if err != nil || res.TimedOut {
