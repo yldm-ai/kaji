@@ -59,7 +59,7 @@ func lossyLink(t *testing.T, d *server.Daemon, lost func(up bool, sm protocol.Se
 	return "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws"
 }
 
-// The workspaces that did not arrive in time are read again, and what waited for them goes out then, once.
+// The workspaces that did not arrive in time are read again, and what waited for them goes out then, once. Only the reads that get lost have little time: the daemon of the test answers the others however busy the computer is.
 func TestRefreshIsRepeatedUntilTheWorkspacesArrive(t *testing.T) {
 	d, owner := startPairingDaemon(t)
 	made, err := owner.CreateWorkspace(t.Context(), protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Site", InitialSession: &protocol.SessionConfig{Provider: "demo"}})
@@ -71,6 +71,9 @@ func TestRefreshIsRepeatedUntilTheWorkspacesArrive(t *testing.T) {
 		switch {
 		case up && sm.Type == protocol.MsgFetchWorkspacesReq:
 			return reads.Add(1) <= 4
+		case !up && sm.Type == protocol.MsgFetchWorkspacesResp:
+			// As on a busy computer, longer than a lost read is waited for.
+			time.Sleep(400 * time.Millisecond)
 		case up && sm.Type == protocol.MsgSendSessionMsgReq:
 			sends.Add(1)
 		}
@@ -84,13 +87,18 @@ func TestRefreshIsRepeatedUntilTheWorkspacesArrive(t *testing.T) {
 	})
 	app.Settle()
 	go s.ConnectHost(HostEntry{ID: "far", Name: "Build box", URL: link})
-	app.WaitUntil(10*time.Second, func() bool { return reads.Load() > 0 })
+	app.WaitUntil(time.Minute, func() bool { return reads.Load() > 0 })
 	// Refreshes that fail together are repeated together.
 	var done atomic.Int64
 	for range 3 {
 		s.RefreshAllThen(func() { done.Add(1) })
 	}
-	app.WaitUntil(20*time.Second, func() bool {
+	app.WaitUntil(time.Minute, func() bool { return done.Load() == 3 && reads.Load() >= 4 })
+	if reads.Load() == 4 && (len(s.Workspaces.GetUntracked()) != 0 || sends.Load() != 0) {
+		t.Fatalf("%d workspaces are there and %d messages went out while the reads got lost", len(s.Workspaces.GetUntracked()), sends.Load())
+	}
+	s.directoryLimit = time.Minute
+	app.WaitUntil(time.Minute, func() bool {
 		return len(s.Workspaces.GetUntracked()) == 1 && len(s.Outbox.hostEntries("far")) == 0
 	})
 	if done.Load() != 3 || sends.Load() != 1 {
@@ -113,7 +121,8 @@ func TestOneRefreshRepeatsForAConnection(t *testing.T) {
 	app.Post(func() { s.directoryLimit = 100 * time.Millisecond })
 	app.Settle()
 	go s.ConnectHost(HostEntry{ID: "far", Name: "Build box", URL: link})
-	app.WaitUntil(10*time.Second, func() bool { return s.refreshRetry.waiting })
+	app.WaitUntil(time.Minute, func() bool { return s.refreshRetry.waiting })
+	asked, first := reads.Load(), s.refreshRetry.delay
 	app.Post(func() {
 		cl, was := s.Client(), s.refreshRetry
 		for range 5 {
@@ -123,13 +132,14 @@ func TestOneRefreshRepeatsForAConnection(t *testing.T) {
 			t.Errorf("more failures changed the repeat from %+v to %+v", was, s.refreshRetry)
 		}
 	})
-	app.WaitUntil(10*time.Second, func() bool { return reads.Load() >= 2 && s.refreshRetry.waiting })
-	if got := s.refreshRetry.delay; got != 4*time.Second {
-		t.Fatalf("the wait after the second failure is followed by one of %s", got)
+	// The wait can be a later one than the second by the time a busy computer looks, so each is measured by the reads before it.
+	app.WaitUntil(time.Minute, func() bool { return reads.Load() > asked && s.refreshRetry.waiting })
+	if got, want := s.refreshRetry.delay, first<<(reads.Load()-asked); first != 2*time.Second || got != min(want, 30*time.Second) {
+		t.Fatalf("the first wait is followed by one of %s, and after %d more reads by one of %s, want %s", first, reads.Load()-asked, got, want)
 	}
 	_ = s.Client().Close()
 	n := reads.Load()
-	time.Sleep(2500 * time.Millisecond)
+	time.Sleep(s.refreshRetry.delay/2 + 500*time.Millisecond)
 	if got := reads.Load(); got != n {
 		t.Fatalf("read %d more times over a connection that is gone", got-n)
 	}
