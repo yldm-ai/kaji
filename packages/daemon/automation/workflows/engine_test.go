@@ -10,6 +10,45 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+func TestInvalidCronEditKeepsWorkflowScheduled(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	eng := NewEngine(st, nil, nil)
+	defer eng.Close()
+
+	wf, err := eng.Save(protocol.WorkflowSpec{YAMLSource: `
+id: nightly
+name: Nightly
+trigger: "cron:0 3 * * *"
+steps:
+  - id: approval
+    kind: gate
+    prompt: Continue?
+`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, trigger := range []string{"cron:", "Cron:70 3 * * *", "cron:TZ=UTC"} {
+		edit := wf
+		edit.Trigger = trigger
+		if _, err := eng.Save(edit); err == nil {
+			t.Errorf("accepted invalid trigger %q", trigger)
+		}
+	}
+	saved, ok, err := st.GetWorkflow(wf.ID)
+	if err != nil || !ok || saved.Trigger != wf.Trigger {
+		t.Fatalf("stored trigger = %q, found = %v, err = %v", saved.Trigger, ok, err)
+	}
+	eng.mu.Lock()
+	defer eng.mu.Unlock()
+	if !eng.cron.Entry(eng.cronJobs[wf.ID]).Valid() {
+		t.Fatal("lost the original cron job")
+	}
+}
+
 func TestWorkflowGateApproveAndCronRegistration(t *testing.T) {
 	st, err := store.Open(t.TempDir())
 	if err != nil {
