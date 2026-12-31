@@ -204,6 +204,65 @@ func TestMemoryUpkeepAndUndo(t *testing.T) {
 	}
 }
 
+// The nightly upkeep has no model that knows what a line is about, so it only drops a repetition that says nothing new.
+func TestUpkeepKeepsWhatIsSaidOfTwoThings(t *testing.T) {
+	for name, tc := range map[string][2]string{
+		"repeated in one list":  {"- likes tea\n- likes tea\n- likes coffee", "- likes tea\n- likes coffee"},
+		"after a blank line":    {"- likes tea\n\n- Likes tea", "- likes tea\n"},
+		"under two headings":    {"## Staging\n- region: tokyo\n## Production\n- region: tokyo", ""},
+		"below two entries":     {"- api\n  - port: 80\n- web\n  - port: 80", ""},
+		"after two paragraphs":  {"Ana:\n- likes tea\n\nBen:\n- likes tea", ""},
+		"with something below":  {"- api\n  - port: 80\n- web\n- api\n  - port: 81", ""},
+		"in a block of code":    {"```\n- a\n- a\n```", ""},
+		"twice below one entry": {"- api\n  - port: 80\n  - port: 80", "- api\n  - port: 80"},
+	} {
+		want, changed := tc[1], tc[1] != ""
+		if !changed {
+			want = tc[0]
+		}
+		if got, did := dedupeMemoryBullets(tc[0]); got != want || did != changed {
+			t.Errorf("%s: %q, changed %v, want %q", name, got, did, want)
+		}
+	}
+}
+
+func TestUpkeepLeavesOneLineOfATask(t *testing.T) {
+	old := "- [planned] #1 Ship\n## Later\n- [waiting] #1 Ship\n- [x] #1 of the shopping list\n- [planned] #12 Rest"
+	got, changed := refreshMemoryItems(old, []protocol.BotItem{{Number: 1, Title: "Ship\nit", Status: protocol.BotItemClosed}})
+	if want := "- [closed] #1 Ship it\n## Later\n- [x] #1 of the shopping list\n- [planned] #12 Rest"; got != want || !changed {
+		t.Fatalf("%q, changed %v", got, changed)
+	}
+	if again, changed := refreshMemoryItems(got, []protocol.BotItem{{Number: 1, Title: "Ship\nit", Status: protocol.BotItemClosed}}); again != got || changed {
+		t.Fatalf("a second time: %q, changed %v", again, changed)
+	}
+}
+
+func TestUpkeepUpdatesTheStatusOfATask(t *testing.T) {
+	svc, _ := newTestBotsService(t)
+	bot, err := svc.CreateBot(protocol.BotCreateRequest{Name: "Atlas"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	item, err := svc.UpsertItem(protocol.BotItem{BotID: bot.ID, Title: "Fix Safari checkout", Status: protocol.BotItemNeedsYou})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.RunMemoryUpkeep(t.Context(), bot.ID); err != nil {
+		t.Fatal(err)
+	}
+	item.Status = protocol.BotItemClosed
+	if _, err := svc.UpsertItem(item); err != nil {
+		t.Fatal(err)
+	}
+	res, err := svc.RunMemoryUpkeep(t.Context(), bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := res.Snapshot.Memory; strings.Count(m, "Fix Safari checkout") != 1 || !strings.Contains(m, "- [closed] #1 Fix Safari checkout") {
+		t.Fatalf("the memory says:\n%s", m)
+	}
+}
+
 func TestBotItemsReplyReassignAndLookAround(t *testing.T) {
 	svc, _ := newTestBotsService(t)
 	scout, _ := svc.CreateBot(protocol.BotCreateRequest{Name: "Scout"})

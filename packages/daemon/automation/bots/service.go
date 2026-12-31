@@ -1010,19 +1010,20 @@ func (s *Service) RunMemoryUpkeep(ctx context.Context, idOrHandle string) (proto
 
 	// Collect recent closed/active item summaries to consolidate into MEMORY.md without invoking any tools.
 	items, _ := s.deps.Store.ListBotItems(protocol.BotItemListRequest{BotID: b.ID, IncludeClosed: true})
+	updatedMem, changed := refreshMemoryItems(strings.TrimSpace(snap.Memory), items)
+	if changed {
+		updatedMem, _ = RedactSecretLines(updatedMem)
+	}
 	var digestLines []string
 	for _, it := range items {
 		if len(digestLines) >= 6 {
 			break
 		}
-		line := fmt.Sprintf("- [%s] #%d %s", it.Status, it.Number, it.Title)
-		if !strings.Contains(snap.Memory, line) {
+		if line := memoryItemLine(it); !strings.Contains(updatedMem, line) {
 			digestLines = append(digestLines, line)
 		}
 	}
 
-	updatedMem := strings.TrimSpace(snap.Memory)
-	changed := false
 	if deduped, didDedupe := dedupeMemoryBullets(updatedMem); didDedupe {
 		updatedMem = deduped
 		changed = true
@@ -1067,21 +1068,74 @@ func (s *Service) RunMemoryUpkeep(ctx context.Context, idOrHandle string) (proto
 	}, nil
 }
 
-// dedupeMemoryBullets removes repeated markdown bullet lines while preserving headings and order.
+// dedupeMemoryBullets removes a bullet that repeats another one of the same list, and keeps headings and order. The same words under another heading, paragraph or entry are about something else and stay, as does a bullet with more below it.
 func dedupeMemoryBullets(raw string) (string, bool) {
 	lines := strings.Split(raw, "\n")
 	seen := make(map[string]bool, len(lines))
+	type entry struct {
+		indent int
+		key    string
+	}
+	var above []entry
 	out := make([]string, 0, len(lines))
-	changed := false
-	for _, line := range lines {
+	changed, code := false, false
+	indentOf := func(line string) int { return len(line) - len(strings.TrimLeft(line, " \t")) }
+	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "- ") || strings.HasPrefix(trimmed, "* ") {
+		if strings.HasPrefix(trimmed, "```") {
+			code = !code
+		}
+		bullet := !code && (strings.HasPrefix(trimmed, "- ") || strings.HasPrefix(trimmed, "* "))
+		indent := indentOf(line)
+		switch {
+		case bullet:
+			for len(above) > 0 && above[len(above)-1].indent >= indent {
+				above = above[:len(above)-1]
+			}
 			key := strings.ToLower(trimmed)
-			if seen[key] {
+			if len(above) > 0 {
+				key = above[len(above)-1].key + "\n" + key
+			}
+			more := i+1 < len(lines) && strings.TrimSpace(lines[i+1]) != "" && indentOf(lines[i+1]) > indent
+			if seen[key] && !more {
 				changed = true
 				continue
 			}
 			seen[key] = true
+			above = append(above, entry{indent, key})
+		case trimmed != "" && indent == 0:
+			clear(seen)
+			above = above[:0]
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n"), changed
+}
+
+// memoryItemLine is what the upkeep writes about a task.
+func memoryItemLine(it protocol.BotItem) string {
+	return fmt.Sprintf("- [%s] #%d %s", it.Status, it.Number, strings.Join(strings.Fields(it.Title), " "))
+}
+
+// refreshMemoryItems brings the lines that an earlier upkeep wrote about tasks up to date, and leaves one of each task.
+func refreshMemoryItems(raw string, items []protocol.BotItem) (string, bool) {
+	lines := strings.Split(raw, "\n")
+	out := make([]string, 0, len(lines))
+	told := make(map[int]bool, len(items))
+	changed := false
+	for _, line := range lines {
+		i := slices.IndexFunc(items, func(it protocol.BotItem) bool {
+			return slices.ContainsFunc([]protocol.BotItemStatus{protocol.BotItemNeedsYou, protocol.BotItemInProgress, protocol.BotItemWaiting, protocol.BotItemPlanned, protocol.BotItemClosed}, func(status protocol.BotItemStatus) bool {
+				return strings.HasPrefix(line, fmt.Sprintf("- [%s] #%d ", status, it.Number))
+			})
+		})
+		if i >= 0 {
+			now := memoryItemLine(items[i])
+			changed = changed || told[i] || line != now
+			if told[i] {
+				continue
+			}
+			told[i], line = true, now
 		}
 		out = append(out, line)
 	}
