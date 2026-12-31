@@ -25,6 +25,11 @@ func TestJevClientUsesEveryAPISystemOneAndTypedDecision(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Model != jevDefaultModel || req.State == "" || req.Questions["tier"].Type != "choice" || len(req.Questions["tier"].Criteria) != 3 {
 			t.Fatalf("request did not use EveryAPI System One schema: %+v, %v", req, err)
 		}
+		for _, tier := range []TaskTier{TaskTierLight, TaskTierStandard, TaskTierHeavy} {
+			if req.Questions["tier"].Criteria[string(tier)] == "" {
+				t.Errorf("Jev is not told what %s means", tier)
+			}
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"model":"jev-1.14.0","answers":{"tier":{"type":"choice","choice":"heavy","probabilities":{"light":0.01,"standard":0.08,"heavy":0.91},"confidence":0.91}},"usage":{"input_tokens":42,"output_tokens":0}}`))
 	}))
