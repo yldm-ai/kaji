@@ -21,6 +21,8 @@ type Sheet struct {
 	// Fill gives the sheet its full height and leaves scrolling to Children, one of which has to take the room that is left (Fill).
 	Fill     bool
 	Children []core.Node
+	// Foot stays in sight below Children while those scroll: the buttons of a sheet that can be higher than a small phone.
+	Foot core.Node
 }
 
 func (s Sheet) Render(cx *core.Scope) core.Node {
@@ -46,7 +48,11 @@ func (s Sheet) Render(cx *core.Scope) core.Node {
 	} else {
 		content = sheetScroll(cx, kids)
 	}
-	return ui.Sheet{TestID: s.TestID, Open: s.Open, OnClose: s.OnClose, CloseOnSwipe: true, LabelFunc: s.Title, Style: style, StyleFunc: func() core.Style { return SheetStyle(cx, colors) }, Children: []core.Node{content}}
+	parts := []core.Node{content}
+	if s.Foot != nil {
+		parts = append(parts, core.View{Style: core.Style{FlexShrink: core.NoShrink, Margin: core.Symmetric(0, -Inset)}, Children: []core.Node{s.Foot}})
+	}
+	return ui.Sheet{TestID: s.TestID, Open: s.Open, OnClose: s.OnClose, CloseOnSwipe: true, LabelFunc: s.Title, Style: style, StyleFunc: func() core.Style { return SheetStyle(cx, colors) }, Children: parts}
 }
 
 // sheetScroll scrolls what a sheet holds once that is higher than the sheet. While all of it fits, nothing in it moves.
