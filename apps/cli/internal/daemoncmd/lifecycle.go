@@ -3,9 +3,11 @@
 package daemoncmd
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/signal"
@@ -613,7 +615,12 @@ func newDaemonLogsCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return printLocalLog(mgr.LogPath(), lines, follow)
+				if follow {
+					ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGINT, syscall.SIGTERM)
+					defer stop()
+					return followLog(ctx, mgr.LogPath(), lines, os.Stdout)
+				}
+				return printLocalLog(mgr.LogPath(), lines)
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -639,63 +646,102 @@ func newDaemonLogsCmd() *cobra.Command {
 	return cmd
 }
 
-func printLocalLog(path string, lines int, follow bool) error {
-	tail, err := config.TailFile(path, lines, 1024*1024)
+// logTailBytes bounds how far back the last lines of the log are looked for.
+const logTailBytes = 1 << 20
+
+func printLocalLog(path string, lines int) error {
+	tail, err := config.TailFile(path, lines, logTailBytes)
 	if err != nil {
 		return err
 	}
-	if !follow {
-		cmdutil.PrintOutput(protocol.DaemonLogsResponse{Path: path, Lines: tail}, func() {
-			for _, l := range tail {
-				fmt.Println(l)
-			}
-		})
-		return nil
-	}
-	for _, l := range tail {
-		fmt.Println(l)
-	}
+	cmdutil.PrintOutput(protocol.DaemonLogsResponse{Path: path, Lines: tail}, func() {
+		for _, l := range tail {
+			fmt.Println(l)
+		}
+	})
+	return nil
+}
+
+// followLog copies the last lines of the log at path to out and then what the daemon adds, until ctx ends. Everything comes from one open file, so that no line falls between the tail and the rest or into a rotation.
+func followLog(ctx context.Context, path string, lines int, out io.Writer) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	// f is reopened after a rotation, so close whichever file is current on return.
 	defer func() { _ = f.Close() }()
-	offset, err := f.Seek(0, 2)
-	if err != nil {
+	if err := seekLastLines(f, lines); err != nil {
 		return err
 	}
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-	defer signal.Stop(sigCh)
-	buf := make([]byte, 32*1024)
 	ticker := time.NewTicker(300 * time.Millisecond)
 	defer ticker.Stop()
 	for {
+		// Looked at before reading on: the daemon writes nothing more to a file that it has renamed.
+		current, statErr := os.Stat(path)
+		if _, err := io.Copy(out, f); err != nil {
+			return err
+		}
+		if statErr == nil {
+			open, err := f.Stat()
+			if err != nil {
+				return err
+			}
+			if !os.SameFile(open, current) {
+				next, err := os.Open(path)
+				if err == nil {
+					_ = f.Close()
+					f = next
+					continue
+				}
+				if !errors.Is(err, os.ErrNotExist) {
+					return err
+				}
+			} else if at, err := f.Seek(0, io.SeekCurrent); err != nil {
+				return err
+			} else if open.Size() < at {
+				// Emptied in place.
+				if _, err := f.Seek(0, io.SeekStart); err != nil {
+					return err
+				}
+				continue
+			}
+		}
 		select {
-		case <-sigCh:
+		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
 		}
-		if info, err := os.Stat(path); err == nil && info.Size() < offset {
-			// Rotated: continue from the start of the new file.
-			_ = f.Close()
-			if f, err = os.Open(path); err != nil {
-				return err
-			}
-			offset = 0
-		}
-		for {
-			n, err := f.ReadAt(buf, offset)
-			if n > 0 {
-				os.Stdout.Write(buf[:n])
-				offset += int64(n)
-			}
-			if err != nil || n == 0 {
-				break
-			}
-		}
 	}
+}
+
+// seekLastLines moves f to the start of its last lines, not counting empty ones, or of all lines within logTailBytes when lines is not positive.
+func seekLastLines(f *os.File, lines int) error {
+	size, err := f.Seek(0, io.SeekEnd)
+	if err != nil {
+		return err
+	}
+	start := max(size-logTailBytes, 0)
+	tail := make([]byte, size-start)
+	n, err := f.ReadAt(tail, start)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	tail = tail[:n]
+	from := 0
+	if start > 0 {
+		// The first line is cut.
+		from = bytes.IndexByte(tail, '\n') + 1
+	}
+	at := len(tail)
+	for left := lines; at > from && (lines <= 0 || left > 0); {
+		line := max(from, bytes.LastIndexByte(tail[:at-1], '\n')+1)
+		if len(bytes.TrimSpace(tail[line:at])) > 0 {
+			left--
+		}
+		at = line
+	}
+	_, err = f.Seek(start+int64(at), io.SeekStart)
+	return err
 }
 
 func newDaemonDiagnosticsCmd() *cobra.Command {
