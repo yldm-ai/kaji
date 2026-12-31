@@ -220,7 +220,7 @@ When a cloud node is destroyed or a host is removed, its tasks that had not ende
 
 ### Task board
 
-The task board shows the ledger in five columns: Backlog, To Do, Doing, In Review and Done. Kaji Desktop has it in the sidebar, the phone app under Activity, and the command line as `kaji-cli tasks board`. Every task that a session is given enters it by itself. It is in Doing while the session works, waits for an answer or has failed, and goes to In Review when the session ends or its pull request is merged. What failed, is blocked or needs input says so on its card.
+The task board shows the ledger in five columns: Backlog, To Do, Doing, In Review and Done. Kaji Desktop has it in the sidebar, the phone app under Activity, and the command line as `kaji-cli tasks board`. Every task that a session is given enters it by itself. It is in Doing while the session works or waits for an answer, and goes to In Review when the session ends, fails or is archived, or its pull request is merged. A task that failed before it had a session stays in To Do. What failed, is blocked or needs input says so on its card.
 
 ```bash
 kaji-cli tasks create "Fix the login redirect" --body "..." --issue https://github.com/acme/app/issues/7

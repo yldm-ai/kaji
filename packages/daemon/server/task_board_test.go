@@ -99,6 +99,9 @@ func TestTaskBoardFromBacklogToDone(t *testing.T) {
 	waitTask(t, d, task.ID, "the question", func(r protocol.TaskRecord) bool {
 		return inColumn(protocol.TaskColumnDoing)(r) && r.Attention() == protocol.TaskAttentionNeedsInput && r.AttentionText() != ""
 	})
+	if r := ledgerTask(t, d, task.ID); slices.ContainsFunc(r.History[:slices.IndexFunc(r.History, func(ev protocol.TaskEvent) bool { return ev.Status == protocol.TaskRunning })], func(ev protocol.TaskEvent) bool { return ev.Status == protocol.TaskNeedsInput }) {
+		t.Errorf("it needed input before it began: %v", taskEvents(r))
+	}
 	if r := at(task.ID, protocol.TaskColumnDoing); r.SessionID != snap.ID || r.Title != "Fix the login" || r.Key != "LOGIN" || r.HostName == "" {
 		t.Errorf("doing %+v", r)
 	}
@@ -167,6 +170,17 @@ func TestTaskBoardTakesInWhatIsOpen(t *testing.T) {
 	}
 	if r := ledgerTask(t, d, ended); r.Card != nil {
 		t.Errorf("ended %+v", r.Card)
+	}
+	// As a version left it that kept failed tasks in Doing.
+	if _, err := d.tasks.update(ledgerTask(t, d, ended).ID, func(r *protocol.TaskRecord, _ time.Time) error {
+		r.Card = &protocol.TaskCard{Column: protocol.TaskColumnDoing, MovedAt: r.CreatedAt}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d.tasks.reconcile(nil)
+	if r := ledgerTask(t, d, ended); !inColumn(protocol.TaskColumnReview)(r) {
+		t.Errorf("an ended task stays in %+v", r.Card)
 	}
 }
 

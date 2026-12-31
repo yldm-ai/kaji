@@ -51,7 +51,7 @@ func newTasksBoardCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "board",
 		Short:   "Show the task board: Backlog, To Do, Doing, In Review and Done",
-		Long:    "Show the task board. Every task that is given to a session enters it by itself and moves with the session: to Doing while it works, waits for an answer or failed, and to In Review when it ended or its pull request was merged. It is done only once somebody accepted it with evidence (kaji tasks move ID done --evidence ...).",
+		Long:    "Show the task board. Every task that is given to a session enters it by itself and moves with the session: to Doing while it works or waits for an answer, and to In Review when it ended, failed or its pull request was merged. It is done only once somebody accepted it with evidence (kaji tasks move ID done --evidence ...).",
 		Example: "  kaji tasks board\n  kaji tasks board --column doing,review --json",
 		Args:    cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {

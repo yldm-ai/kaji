@@ -215,6 +215,14 @@ func (l *taskLedger) reconcile(waiting map[string]bool) {
 	}
 	known := make(map[string]protocol.TaskRecord, len(records))
 	for _, r := range records {
+		if r.LeaveDoing(time.Now().UTC()) {
+			moved, err := l.update(r.ID, func(r *protocol.TaskRecord, now time.Time) error { r.LeaveDoing(now); return nil })
+			if err != nil {
+				l.d.logger().Warn("task ledger: move an ended task into review", "task", r.ID, "error", err)
+			} else {
+				r = moved
+			}
+		}
 		known[r.SessionID] = r
 	}
 	for _, snap := range l.d.sessions.List("", true) {
@@ -572,7 +580,7 @@ func (l *taskLedger) apply(r *protocol.TaskRecord, ev protocol.HookEvent) {
 	switch ev.Type {
 	case protocol.HookSessionState:
 		status := protocol.TaskStatusOf(ev.State)
-		if (status == protocol.TaskDone || ev.State == protocol.HookStateWaitingInput) && (r.Status == "" || r.Status == protocol.TaskQueued) {
+		if (status == protocol.TaskDone || ev.State == protocol.HookStateWaitingInput) && (r.Status == "" || r.Status == protocol.TaskPlanned || r.Status == protocol.TaskQueued) {
 			return
 		}
 		r.SetStatus(status, ev.Type, "", ev.Time)

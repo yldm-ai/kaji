@@ -33,8 +33,8 @@ const (
 const (
 	TaskColumnBacklog = "backlog" // noted, not decided yet
 	TaskColumnToDo    = "todo"    // to be done next
-	TaskColumnDoing   = "doing"   // a session works on it, waits for an answer, or failed
-	TaskColumnReview  = "review"  // the work ended, was merged or was rolled out, and nobody accepted it yet
+	TaskColumnDoing   = "doing"   // a session works on it or waits for an answer
+	TaskColumnReview  = "review"  // the work ended, failed, was merged or was rolled out, and nobody accepted it yet
 	TaskColumnDone    = "done"    // accepted, with evidence
 	// TaskColumnNone takes a task off the board. Its record stays in the ledger.
 	TaskColumnNone = "none"
@@ -107,7 +107,7 @@ func taskColumnOf(status string) string {
 		return TaskColumnBacklog
 	case TaskQueued:
 		return TaskColumnToDo
-	case TaskDone, TaskArchived:
+	case TaskDone, TaskFailed, TaskArchived:
 		return TaskColumnReview
 	}
 	return TaskColumnDoing
@@ -147,11 +147,26 @@ func (r *TaskRecord) followStatus(at time.Time) {
 		r.moveCard(TaskColumnDoing, at)
 	case TaskDone:
 		r.moveCard(TaskColumnReview, at)
+	case TaskFailed:
+		// A task that failed before it had a session is still to be done.
+		if r.SessionID != "" || r.Card.Column == TaskColumnDoing {
+			r.moveCard(TaskColumnReview, at)
+		}
 	case TaskArchived:
-		if r.Outcome == TaskDone {
+		// What ended before stands where that or somebody put it: a rejected task stays in To Do.
+		if r.Card.Column == TaskColumnDoing {
 			r.moveCard(TaskColumnReview, at)
 		}
 	}
+}
+
+// LeaveDoing moves a task into review that ended while an older version kept it in Doing, and reports whether it did. One that somebody put there after it ended stays.
+func (r *TaskRecord) LeaveDoing(at time.Time) bool {
+	if r.Card == nil || r.Card.Column != TaskColumnDoing || !TaskStatusEnded(r.Status) || r.FinishedAt == nil || r.Card.MovedAt.After(*r.FinishedAt) {
+		return false
+	}
+	r.moveCard(TaskColumnReview, at)
+	return true
 }
 
 // FollowBoard puts the card where the record says that the task is now, after a change that did not move it.
@@ -161,8 +176,11 @@ func (r *TaskRecord) FollowBoard(at time.Time) {
 	r.FollowAcceptance(at)
 }
 
-// FollowMerge moves a task whose pull requests were merged into review: it is not accepted yet.
+// FollowMerge moves a task whose pull requests were merged into review: it is not accepted yet. A rejected one was reviewed with them, and is to be done again.
 func (r *TaskRecord) FollowMerge(at time.Time) {
+	if r.Acceptance != nil && r.Acceptance.Status == TaskRejected {
+		return
+	}
 	if r.Card != nil && r.Merged() && r.Card.Column != TaskColumnDone && r.Card.Column != TaskColumnNone {
 		r.moveCard(TaskColumnReview, at)
 	}
