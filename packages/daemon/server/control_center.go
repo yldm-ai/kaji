@@ -121,6 +121,9 @@ type controlHost struct {
 	// ready is set once the watch was answered; events that overtake the answer wait in pending.
 	ready   bool
 	pending []protocol.ControlEvent
+	// pendingOverflow means events arrived faster than the first watch could be answered.
+	// The next watch must catch up from h.seq instead of treating the snapshot as complete.
+	pendingOverflow bool
 	// offline runs from the loss of the link until the host is reported offline.
 	offline         *time.Timer
 	reportedOffline bool
@@ -1060,8 +1063,10 @@ func (c *controlCenter) watch(h *controlHost, cli *client.Client) {
 		err := cli.Call(ctx, protocol.MsgControlWatchReq, req, &res)
 		cancel()
 		if err == nil {
-			c.watching(h, cli, res)
-			return
+			if !c.watching(h, cli, res) {
+				return
+			}
+			continue
 		}
 		old := protocol.IsUnsupportedRPCError(err)
 		c.mu.Lock()
@@ -1084,12 +1089,12 @@ func (c *controlCenter) watch(h *controlHost, cli *client.Client) {
 }
 
 // watching applies the answer to a watch: the missed events when the daemon still has them all, otherwise what its state differs in. The first contact takes the state over, as nothing is known to have changed, and tells of the sessions that wait already: the control computer before may be gone, and what it told with it.
-func (c *controlCenter) watching(h *controlHost, cli *client.Client, res protocol.ControlWatchResponse) {
+func (c *controlCenter) watching(h *controlHost, cli *client.Client, res protocol.ControlWatchResponse) bool {
 	defer c.takeMerges()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed || h.cli != cli {
-		return
+		return false
 	}
 	first := h.epoch == ""
 	switch {
@@ -1125,6 +1130,12 @@ func (c *controlCenter) watching(h *controlHost, cli *client.Client, res protoco
 	for _, ce := range pending {
 		c.applyLocked(h, ce)
 	}
+	if h.pendingOverflow {
+		h.pendingOverflow = false
+		h.ready = false
+		return true
+	}
+	return false
 }
 
 // longAwayLocked applies the answer of a host whose link was down for longer than an event is worth telling, such as a laptop that slept: what its sessions and its machine are like now is news, and each step on the way there is not. A question that is still open is thus told as a new event, with the time it was asked.
@@ -1226,6 +1237,8 @@ func (c *controlCenter) linkEvent(hostID string, data json.RawMessage) {
 		c.applyLocked(h, ce)
 	case len(h.pending) < eventLogSize:
 		h.pending = append(h.pending, ce)
+	default:
+		h.pendingOverflow = true
 	}
 }
 

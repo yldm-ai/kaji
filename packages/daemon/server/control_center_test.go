@@ -96,6 +96,53 @@ func runTurn(t *testing.T, d *Daemon, prompt string) string {
 	return snap.ID
 }
 
+func TestControlCenterRetriesWatchAfterPendingOverflow(t *testing.T) {
+	b := newFilterBench(t, "[host.pressure]")
+	b.c.mu.Lock()
+	b.h.epoch = "one"
+	b.h.seq = 0
+	b.h.ready = false
+	b.c.mu.Unlock()
+	for i := range eventLogSize + 1 {
+		data, err := json.Marshal(protocol.ControlEvent{
+			Epoch:    "one",
+			Sequence: int64(i + 1),
+			Event:    protocol.HookEvent{Type: protocol.HookHostPressure, Host: &protocol.HookHost{Level: protocol.PressureWarning}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.c.linkEvent(b.h.id, data)
+	}
+
+	if !b.c.watching(b.h, b.h.cli, protocol.ControlWatchResponse{Epoch: "one", Sequence: 0}) {
+		t.Fatal("watch did not request a catch-up after pending overflow")
+	}
+	b.c.mu.Lock()
+	if b.h.ready || b.h.pendingOverflow || b.h.seq != eventLogSize {
+		t.Fatalf("after overflow: ready=%v overflow=%v sequence=%d", b.h.ready, b.h.pendingOverflow, b.h.seq)
+	}
+	b.c.mu.Unlock()
+
+	if b.c.watching(b.h, b.h.cli, protocol.ControlWatchResponse{
+		Epoch:    "one",
+		Sequence: int64(eventLogSize + 1),
+		Resumed:  true,
+		Missed: []protocol.ControlEvent{{
+			Epoch:    "one",
+			Sequence: int64(eventLogSize + 1),
+			Event:    protocol.HookEvent{Type: protocol.HookHostPressure, Host: &protocol.HookHost{Level: protocol.PressureSevere}},
+		}},
+	}) {
+		t.Fatal("watch requested another catch-up without overflow")
+	}
+	b.c.mu.Lock()
+	defer b.c.mu.Unlock()
+	if !b.h.ready || b.h.seq != int64(eventLogSize+1) {
+		t.Fatalf("after catch-up: ready=%v sequence=%d", b.h.ready, b.h.seq)
+	}
+}
+
 // The control center is the only daemon with a webhook, and the others report to it over its links.
 func TestControlCenterMergesDaemons(t *testing.T) {
 	center, cl, events := startControlCenter(t, "[session.started, session.finished, session.idle, host.offline, host.online]")
