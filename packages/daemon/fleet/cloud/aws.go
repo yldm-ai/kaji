@@ -19,6 +19,7 @@ import (
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/aws-sdk-go-v2/service/pricing"
 	pricingtypes "github.com/aws/aws-sdk-go-v2/service/pricing/types"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/aws/smithy-go"
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -48,6 +49,15 @@ func newAWS(c map[string]string, hc *http.Client) (Provider, error) {
 
 func (a awsCloud) ec2(region string) *ec2.Client {
 	return ec2.NewFromConfig(a.cfg, func(o *ec2.Options) { o.Region = region })
+}
+
+// AccountID needs no permission: AWS answers it for every valid key.
+func (a awsCloud) AccountID(ctx context.Context) (string, error) {
+	out, err := sts.NewFromConfig(a.cfg, func(o *sts.Options) { o.Region = protocol.DefaultAWSRegion }).GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
+	if err != nil {
+		return "", err
+	}
+	return aws.ToString(out.Account), nil
 }
 
 func (a awsCloud) Offer(ctx context.Context, s protocol.CloudNodeSpec) (Offer, error) {
@@ -235,7 +245,7 @@ func (a awsCloud) Create(ctx context.Context, r Request) error {
 	}
 	if awsCode(err) == "UnauthorizedOperation" {
 		// Policies often allow some machine types only.
-		return typeRefusedError{err}
+		return typeRefusedError{fmt.Errorf("the policy of the AWS credentials does not let them create %s in %s; packages/daemon/fleet/cloud/aws-nodes.yaml has one that does: %w", r.Spec.InstanceType, r.Spec.Region, err)}
 	}
 	return err
 }

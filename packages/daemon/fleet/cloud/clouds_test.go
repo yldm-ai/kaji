@@ -816,6 +816,7 @@ func TestFullZoneIsNoOtherRefusal(t *testing.T) {
 		{"aws", "MissingInput", "no image", false},
 		{"aws", "VcpuLimitExceeded", "more than your quota", false},
 		{"aws", "UnauthorizedOperation", "not allowed", false},
+		{"aws", "PendingVerification", "the account is being checked", false},
 		{"azure", "SkuNotAvailable", "not in zone 1", true},
 		{"azure", "ZonalAllocationFailed", "none left", true},
 		{"azure", "QuotaExceeded", "more cores than approved", false},

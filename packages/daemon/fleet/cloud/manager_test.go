@@ -146,6 +146,8 @@ type fakeProvider struct {
 	account string
 }
 
+func (p fakeProvider) AccountID(context.Context) (string, error) { return p.account, nil }
+
 func (p fakeProvider) Offer(_ context.Context, s protocol.CloudNodeSpec) (Offer, error) {
 	price := protocol.CloudPrice{Known: true, Hourly: 0.25, Currency: "USD"}
 	if s.InstanceType == "mystery" {

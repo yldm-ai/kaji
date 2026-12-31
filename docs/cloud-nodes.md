@@ -13,7 +13,7 @@ kaji cloud destroy <node>
 - Every [account](#several-cloud-accounts) has its own daily budget, 30 USD per UTC day by default (`daily_budget_usd`), and `kaji cloud list` shows what each one spends. A node you approve yourself has to fit into it for whole days. The budget counts list prices; traffic, what agents use at EveryAPI, and nodes without a price in USD are not in it. Disks and addresses count at AWS, Google Cloud and Azure only.
 - With the pool enabled, the daemon creates nodes by itself from what the budget has left, up to `cloud_pool.hourly_cap_usd` (3) per hour in all accounts together, and shares them between sessions. When the budget is used up it destroys idle nodes, and stops the others until the next day. `kaji cloud pool` shows every setting with its source, and `kaji daemon config set cloud.aws.daily_budget_usd 10` changes one. Without `cloud_pool.accounts` the pool uses Google Cloud, Azure and AWS, each once you signed in to it with `kaji cloud login`, and leaves out one of which `cloud_pool.types` names no machine. To keep a provider that you signed in to out of the pool, list the others: `kaji daemon config set cloud_pool.accounts '[gcp]'`.
 - New nodes go to Google Cloud first, then to Azure, then to AWS, and those for [light work](#machine-size) to Azure first: the next provider gets one when the one before has no budget, credentials or machine. `kaji daemon config set cloud_pool.prefer '[azure, gcp]'` changes the order; providers that are not in it come last. With `'[]'` the account with the most budget left goes first, whatever its provider.
-- When a zone has no machine of the type left, the node is created in the next zone of the region, and only after the last one at the next provider. A zone or subnet that you choose is the only one tried. At AWS the credentials need `ec2:DescribeInstanceTypeOfferings` for that; without it only the zone that AWS chooses is tried.
+- When a zone has no machine of the type left, the node is created in the next zone of the region, and only after the last one at the next provider. A zone or subnet that you choose is the only one tried. At AWS the credentials need `ec2:DescribeInstanceTypeOfferings` for that, which [the policy](#aws) has; without it only the zone that AWS chooses is tried.
 - A node without an [image](#images) installs its tools itself, which takes about 4 minutes. `kaji cloud list` shows the tool it is at. When a download or a step hangs, nothing happens for 5 minutes, or it is not done after 12, the machine is replaced once by one in the next zone. The log of the daemon has what the installation printed.
 - When a provider has none of the machine type in any zone, or its credentials may not create it, the pool asks the next provider, and then tries the other types of `cloud_pool.types` that cost no more, from 0.08 USD per hour. List only one type of a provider to keep to it.
 - `kaji cloud create --repo owner/repo` creates a node now, `--exclusive` one that automatic placement keeps off, for heavy or untrusted work. If the pool does not cover it, the command shows its hourly price and asks. In a script, pass `--max-hourly "0.20 USD"`, or use `kaji cloud quote` and `kaji cloud approve`. Volcengine does not tell its price.
@@ -47,7 +47,7 @@ kaji cloud destroy <node>
 - Unsaved work ends up on the daemon's computer: after two idle hours, or the node's idle time if that is longer or a node of the pool has a full disk, the daemon copies it to `~/.kaji/cloud-salvage/<node>-<time>.tar.gz`, checks the copy and then destroys the node. Nothing is pushed, and nothing deletes the archives. `README.txt` in one says how to get the work back: commits, uncommitted files and stashes are in a Git bundle for `git fetch`, and what no bundle can hold is there as a copy of its folder. When the copy fails, for example because it is larger than 8 GB, the node stays, `kaji cloud list` says why, and a `cloud.step_failed` event tells you once. The daemon tries again after half an hour, and then less and less often, up to every six hours. Files that Git ignores, such as `.env`, are not copied out of a repository, but a repository inside an ignored folder is, when it has work of its own.
 - **Only a running daemon destroys its idle nodes.** While it is off, or cannot reach a node, the machine goes on costing money. `--idle never` turns the automatic destruction off.
 - SSH on the node is open to the internet and accepts only the daemon's key. Alibaba Cloud, Tencent Cloud and Volcengine use a security group of yours (`--security-group`), which has to allow port 22 from the daemon. Alibaba Cloud and Volcengine also need a `--subnet`.
-- Use credentials that may only manage virtual machines; for Azure there is [a role](#azure). Temporary AWS credentials are not supported.
+- Use credentials that may only manage virtual machines; for AWS there is [a policy](#aws), and for Azure [a role](#azure). Temporary AWS credentials are not supported.
 
 Region, machine type, allowed types, budget and images of each provider are set in `config.yaml` on the daemon's computer:
 
@@ -111,6 +111,27 @@ The first four are rules that run on the daemon and send the prompt nowhere. **F
 - `kaji cloud create --tier heavy` makes a node of a tier yourself; `--type` and `--disk` go first. The disk follows the size of the machine.
 - `kaji daemon config set placement.max_sessions 2` on a small host lets it run two sessions again.
 - Larger machines use more of a provider's core quota. When it is used up, the pool goes on with the next provider. At Google Cloud Kaji reads the quotas before it asks for a machine and names the one that is short. With 32 `CPUS` and 500 GB of `SSD_TOTAL_GB` in a region, the disks are the limit: 5 standard nodes of 100 GB fit, or 3 heavy ones of 160 GB.
+
+## AWS
+
+The daemon signs in with the access key of an IAM user. `aws-nodes.yaml` gives this user, `kaji-cloud` unless you name another, a policy with what the daemon calls: it creates the machine types that the pool uses, and stops and destroys only machines with the tag `kaji-node`. With the `aws` command signed in as somebody who may manage IAM:
+
+```sh
+aws sts get-caller-identity --query Account --output text        # has to be the account for the nodes
+aws iam get-user --user-name kaji-cloud                          # if there is none: aws iam create-user --user-name kaji-cloud
+aws cloudformation deploy --region ap-northeast-1 --stack-name kaji-nodes --capabilities CAPABILITY_IAM \
+  --template-file packages/daemon/fleet/cloud/aws-nodes.yaml
+kaji daemon config set cloud.aws.account_id 123456789012         # refuses keys of every other account
+kaji cloud login aws                                             # an access key of kaji-cloud
+kaji cloud quote aws                                             # checks the key and creates nothing
+```
+
+- **Deploy the policy again when Kaji's default machine types change.** With an older policy AWS refuses the new types with `UnauthorizedOperation`, and `kaji cloud list` shows that at the failed node. The policy adds to those that the user has; a `Deny` in another one still wins.
+- Instead of this policy, three that AWS manages also cover what the daemon calls, in all regions and for all machine types: `AmazonEC2FullAccess`, `AmazonSSMReadOnlyAccess` (finds the Ubuntu image) and `AWSPriceListServiceFullAccess` (reads prices). They never have to be deployed again, but let the key create, change and delete every machine and network of the account, so use them only in an account for the nodes alone.
+- `PendingVerification` is no missing permission: AWS is still checking the account for this region, and new machines are refused until it is done. Nodes that run are not affected. The pool leaves the account alone for a while, uses the next one and tries again by itself.
+- The policy is for one region. For another region or other types, deploy a second stack with its own name: `--region eu-west-1 --parameter-overrides User=kaji-cloud InstanceTypes=m7i.xlarge,m7i.2xlarge`.
+- With `cloud.aws.account_id` set, `kaji cloud login`, `kaji cloud quote` and every creation of a node ask AWS which account the key belongs to, and stop when it is another one. Nodes that exist can still be destroyed. Put an ID that starts with 0 in quotes: `'"012345678901"'`. A [named account](#several-cloud-accounts) does not take this setting from its provider: `cloud.aws.accounts.work.account_id`.
+- New AWS accounts may use only a few cores. Ten standard nodes need 40 of the quota "Running On-Demand Standard instances", which you raise in the console under Service Quotas. They cost 2.79 USD per hour with disks and addresses, just below the default `cloud_pool.hourly_cap_usd` of 3.
 
 ## Azure
 

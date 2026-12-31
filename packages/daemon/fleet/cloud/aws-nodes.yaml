@@ -1,0 +1,90 @@
+# What the daemon may do at AWS to run cloud nodes, for the IAM user whose access key `kaji cloud login aws` gets. Someone who may manage IAM in the account deploys it, in the region of the nodes, and again when this file changes; docs/cloud-nodes.md says how.
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Policy with which a Kaji daemon creates, stops and destroys its cloud nodes
+
+Parameters:
+  User:
+    Type: String
+    Default: kaji-cloud
+    Description: Existing IAM user that gets the policy
+  InstanceTypes:
+    Type: CommaDelimitedList
+    # The types that the pool uses unless cloud_pool.types names others.
+    Default: t3.small,t3.medium,t3.large,t3.xlarge,c7i.large,c7i.xlarge,c7i.2xlarge,m7i.xlarge
+    Description: Machine types that may be created
+
+Resources:
+  Policy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Creates, stops and destroys the machines of Kaji cloud nodes
+      Users: [!Ref User]
+      # The account can hold other machines. The user starts, stops and destroys only those with the tag kaji-node.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: Look
+            Effect: Allow
+            Action:
+              - ec2:DescribeImages
+              - ec2:DescribeInstanceTypeOfferings
+              - ec2:DescribeInstanceTypes
+              - ec2:DescribeInstances
+              - ec2:DescribeSecurityGroups
+              - ec2:DescribeSubnets
+              - ec2:DescribeVpcs
+              - pricing:GetProducts
+            Resource: '*'
+          - Sid: FindUbuntu
+            Effect: Allow
+            Action:
+              - ssm:GetParameter
+              - ssm:GetParameters
+            Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}::parameter/aws/service/canonical/ubuntu/*
+          - Sid: CreateNode
+            Effect: Allow
+            Action: ec2:RunInstances
+            Resource: !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*
+            Condition:
+              StringEquals:
+                ec2:InstanceType: !Ref InstanceTypes
+              'Null':
+                aws:RequestTag/kaji-node: 'false'
+          - Sid: CreateNodeWith
+            Effect: Allow
+            Action: ec2:RunInstances
+            Resource:
+              - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}::image/*
+              - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}::snapshot/*
+              - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:network-interface/*
+              - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:security-group/*
+              - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:subnet/*
+              - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:volume/*
+          - Sid: TagNewNode
+            Effect: Allow
+            Action: ec2:CreateTags
+            Resource:
+              - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*
+              - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:volume/*
+            Condition:
+              StringEquals:
+                ec2:CreateAction: RunInstances
+          - Sid: UseNode
+            Effect: Allow
+            Action:
+              - ec2:StartInstances
+              - ec2:StopInstances
+              - ec2:TerminateInstances
+            Resource: !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*
+            Condition:
+              'Null':
+                aws:ResourceTag/kaji-node: 'false'
+          # The group kaji-nodes, which the nodes of a VPC share. AWS cannot limit this to a group by its name.
+          - Sid: OpenSSH
+            Effect: Allow
+            Action:
+              - ec2:AuthorizeSecurityGroupIngress
+              - ec2:CreateSecurityGroup
+            Resource:
+              - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:security-group/*
+              - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:vpc/*

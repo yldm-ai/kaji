@@ -104,6 +104,8 @@ func CloudAccountConfig(clouds map[string]CloudProviderConfig, provider, account
 	if account == "" {
 		return c, true
 	}
+	// A named account is usually another one at the provider.
+	c.AccountID = accounts[account].AccountID
 	a, known := accounts[account]
 	if !known {
 		c.DailyBudgetUSD = new(0.0)
@@ -123,6 +125,8 @@ func CloudAccountConfig(clouds map[string]CloudProviderConfig, provider, account
 
 // CloudProviderConfig replaces a cloud provider's defaults and limits what the daemon may create there. An empty field keeps the built-in default.
 type CloudProviderConfig struct {
+	// AccountID is the AWS account that the credentials have to belong to. Those of another one are refused, and create nothing. Empty takes any.
+	AccountID    string `yaml:"account_id,omitempty"`
 	Region       string `yaml:"region,omitempty"`
 	InstanceType string `yaml:"instance_type,omitempty"`
 	// AllowedTypes are the machine types that may be created; CloudAnyType allows all.
@@ -180,7 +184,7 @@ func ValidateCloudConfig(cfg map[string]CloudProviderConfig) error {
 		if !slices.Contains(CloudProviderIDs, id) {
 			return fmt.Errorf("cloud.%s: unknown cloud provider; choose one of %s", id, strings.Join(CloudProviderIDs, ", "))
 		}
-		if err := c.validate(CloudConfigPath(id, "")); err != nil {
+		if err := c.validate(id, CloudConfigPath(id, "")); err != nil {
 			return err
 		}
 		for name, a := range c.Accounts {
@@ -193,7 +197,7 @@ func ValidateCloudConfig(cfg map[string]CloudProviderConfig) error {
 			}
 			// With what it takes from the provider, such as the images that its image is one of.
 			merged, _ := CloudAccountConfig(cfg, id, name)
-			if err := merged.validate(path); err != nil {
+			if err := merged.validate(id, path); err != nil {
 				return err
 			}
 		}
@@ -201,8 +205,16 @@ func ValidateCloudConfig(cfg map[string]CloudProviderConfig) error {
 	return nil
 }
 
-// validate checks the settings of one account, which are at path.
-func (c CloudProviderConfig) validate(path string) error {
+// validate checks the settings of one account at a provider, which are at path.
+func (c CloudProviderConfig) validate(provider, path string) error {
+	if c.AccountID != "" {
+		if provider != "aws" {
+			return fmt.Errorf("%s.account_id: only AWS accounts can be checked", path)
+		}
+		if len(c.AccountID) != 12 || strings.Trim(c.AccountID, "0123456789") != "" {
+			return fmt.Errorf("%s.account_id must be the 12 digits of an AWS account, in quotes when they start with 0", path)
+		}
+	}
 	if b := c.DailyBudget(); !(b >= 0) || math.IsInf(b, 0) {
 		return fmt.Errorf("%s.daily_budget_usd must be an amount in USD, or 0 to create nothing", path)
 	}

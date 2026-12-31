@@ -411,7 +411,7 @@ func (m *Manager) Login(ctx context.Context, req protocol.CloudLoginRequest) err
 	if err != nil {
 		return err
 	}
-	e, _, known := m.configured(e, req.Account)
+	e, c, known := m.configured(e, req.Account)
 	if !known {
 		return protocol.UnknownCloudAccount(e.ID, req.Account)
 	}
@@ -421,6 +421,9 @@ func (m *Manager) Login(ctx context.Context, req protocol.CloudLoginRequest) err
 	}
 	p, err := m.o.Open(e.ID, credentials)
 	if err != nil {
+		return err
+	}
+	if err := e.checkAccount(ctx, p, c); err != nil {
 		return err
 	}
 	for _, rec := range m.machines(e.Ref()) {
@@ -568,6 +571,9 @@ func (m *Manager) quote(ctx context.Context, pool protocol.CloudPool, req protoc
 	}
 	p, err := m.provider(spec)
 	if err != nil {
+		return protocol.CloudQuote{}, err
+	}
+	if err := e.checkAccount(ctx, p, c); err != nil {
 		return protocol.CloudQuote{}, err
 	}
 	offer, err := p.Offer(ctx, spec)
@@ -1221,11 +1227,20 @@ func (m *Manager) create(ctx context.Context, n *node, p Provider) error {
 		}
 	}
 	if machine == nil {
+		// Again and not only with the quote: the configuration may have changed since.
+		e, err := lookup(rec.Node.Spec.Provider)
+		if err != nil {
+			return err
+		}
+		e, c, _ := m.configured(e, rec.Node.Spec.Account)
+		if err := e.checkAccount(ctx, p, c); err != nil {
+			return err
+		}
 		// Saved first, so that a machine from a request whose answer is lost is looked for and destroyed.
 		if err := m.change(n, func(rec *store.CloudNodeRecord) { rec.RequestedAt = time.Now().UTC() }); err != nil {
 			return err
 		}
-		err := p.Create(ctx, req)
+		err = p.Create(ctx, req)
 		// Again, because the client retries for minutes and its last try can be the one that arrived: the time for which a machine may be missing from the list counts from then. A node that is to be destroyed meanwhile needs it most.
 		saved := m.save(n, func(rec *store.CloudNodeRecord) error {
 			rec.RequestedAt = time.Now().UTC()
