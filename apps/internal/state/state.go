@@ -3342,7 +3342,7 @@ func (s *AppState) failureReason(err error) string {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return locales.HostAnswerTimeout(s.Scope)
 	}
-	return err.Error()
+	return s.UserError(err)
 }
 
 // ResolvePermission answers a session's permission request with dec. An "always" covers only the command when the request names what it does.
@@ -3733,7 +3733,7 @@ func (s *AppState) CreateWorkspaceInBackground(req protocol.CreateWorkspaceReque
 		resp, err := s.requestWorkspace(req)
 		s.Scope.Post(func() {
 			if err != nil {
-				t := ui.ToastContent{Type: ui.ToastError, Title: err.Error()}
+				t := ui.ToastContent{Type: ui.ToastError, Title: s.UserError(err)}
 				if restore != nil && req.InitialPrompt != "" {
 					t.Action = locales.ComposerRestorePrompt(s.Scope)
 					t.OnAction = func() { restore(req.InitialPrompt) }

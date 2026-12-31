@@ -779,7 +779,7 @@ func (p *PullsState) Reload() {
 			d := p.Detail.GetUntracked()
 			d.Loading = false
 			if err := cmp.Or(prErr, tlErr); err != nil {
-				d.Err = err.Error()
+				d.Err = p.app.UserError(err)
 			}
 			if tlErr == nil {
 				d.Timeline = &tl

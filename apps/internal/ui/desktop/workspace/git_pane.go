@@ -85,7 +85,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 			app.Scope.Post(func() {
 				readingPRs.Set(false)
 				if err != nil {
-					openPRsErr.Set(err.Error())
+					openPRsErr.Set(app.UserError(err))
 					return
 				}
 				if app.InCheckout(*ws) {

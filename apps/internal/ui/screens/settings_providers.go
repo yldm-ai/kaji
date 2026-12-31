@@ -239,7 +239,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 															busy.Set("")
 															diagnostic.Set(res.Output)
 															if err != nil {
-																report(err.Error())
+																report(app.UserError(err))
 																return
 															}
 															check.Set(nil)
@@ -346,7 +346,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 											}
 											busy.Set("")
 											if err != nil {
-												report(err.Error())
+												report(app.UserError(err))
 												return
 											}
 											check.Set(&c)
@@ -363,7 +363,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 									}
 									busy.Set("")
 									if err != nil {
-										report(err.Error())
+										report(app.UserError(err))
 										return
 									}
 									diagnostic.Set(d.Text)

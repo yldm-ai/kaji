@@ -245,7 +245,7 @@ func (s *AppState) SaveMcpServers(list []protocol.SharedMcpServer, done func(sav
 	}
 	go func() {
 		var saved, refused []protocol.SharedMcpServer
-		var problems []string
+		var problems []error
 		for _, srv := range list {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			_, err := cl.SaveMcpServer(ctx, srv)
@@ -255,14 +255,14 @@ func (s *AppState) SaveMcpServers(list []protocol.SharedMcpServer, done func(sav
 				continue
 			}
 			refused = append(refused, srv)
-			if problem := err.Error(); len(list) > 1 {
-				problems = append(problems, srv.Name+": "+problem)
-			} else {
-				problems = append(problems, problem)
-			}
+			problems = append(problems, err)
 		}
 		s.Scope.Post(func() {
-			for _, problem := range problems {
+			for i, err := range problems {
+				problem := s.UserError(err)
+				if len(list) > 1 {
+					problem = refused[i].Name + ": " + problem
+				}
 				s.NotifyError(problem)
 			}
 			done(saved, refused)
@@ -302,7 +302,7 @@ type McpOutcome struct {
 func (s *AppState) mcpOutcome(res protocol.McpServerTestResponse, err error) McpOutcome {
 	switch {
 	case err != nil:
-		return McpOutcome{Text: err.Error()}
+		return McpOutcome{Text: s.UserError(err)}
 	case res.NeedsSignIn:
 		return McpOutcome{Text: locales.McpNeedsSignIn(s.Scope), NeedsSignIn: true}
 	case res.Error != "":

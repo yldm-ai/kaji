@@ -326,6 +326,10 @@ func (h *HomeState) Repair(key string) {
 		h.app.OpenSetting(id)
 	}
 }
+
+// Reason is why a dispatch or one of its lanes failed, in the user's words. The record keeps it as it came, as RepairTarget reads it.
+func (h *HomeState) Reason(msg string) string { return h.app.friendlyErrorText(msg) }
+
 func (r HomeDispatch) RepairTarget() string {
 	if r.Error == "" && len(r.Failures) == 0 {
 		return ""

@@ -31,8 +31,6 @@ var terminalSplitKeys = map[workspace.Action]string{
 // TerminalSplitKey is the key of a terminal pane action.
 func TerminalSplitKey(a workspace.Action) string { return terminalSplitKeys[a] }
 
-var errTerminalOffline = errors.New("the daemon is not connected")
-
 // deskKey tells what a desk is for. A desk is made again when it changes.
 type deskKey struct {
 	host, workspace string
@@ -339,7 +337,7 @@ func (d *TerminalDesk) showing(id string) bool {
 func (d *TerminalDesk) open(ctx context.Context, req workspace.OpenRequest) (workspace.Session, error) {
 	cl := d.app.clientOf(d.key.host)
 	if cl == nil {
-		return workspace.Session{}, errTerminalOffline
+		return workspace.Session{}, errors.New(locales.In(d.app.shownLanguage()).DaemonNotConnected())
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()

@@ -672,6 +672,7 @@ func (s *AppState) UpdateAllProviders(working func(label string), done func(Prov
 	outdated := protocol.OutdatedProviders(s.Providers.GetUntracked())
 	go func() {
 		var out ProviderUpdates
+		var refused []error
 		for _, p := range outdated {
 			s.Scope.Post(func() { working(p.Label) })
 			ctx, cancel := context.WithTimeout(context.Background(), 11*time.Minute)
@@ -679,14 +680,19 @@ func (s *AppState) UpdateAllProviders(working func(label string), done func(Prov
 			cancel()
 			switch {
 			case err != nil:
-				out.Failed = append(out.Failed, err.Error())
+				refused = append(refused, err)
 			case res.Busy:
 				out.Busy = append(out.Busy, p.Label)
 			default:
 				out.Updated = append(out.Updated, p.Label)
 			}
 		}
-		s.Scope.Post(func() { done(out) })
+		s.Scope.Post(func() {
+			for _, err := range refused {
+				out.Failed = append(out.Failed, s.UserError(err))
+			}
+			done(out)
+		})
 		s.RefreshProviders()
 	}()
 }

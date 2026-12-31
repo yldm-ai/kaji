@@ -161,7 +161,7 @@ func (p *PromptImprover) Improve() {
 			case err != nil:
 				p.drop(key)
 				if !errors.Is(err, context.Canceled) {
-					s.NotifyError(locales.ImprovePromptFailed(s.Scope, err.Error()))
+					s.NotifyError(locales.ImprovePromptFailed(s.Scope, s.UserError(err)))
 				}
 			case strings.TrimSpace(improved) == strings.TrimSpace(original):
 				p.drop(key)

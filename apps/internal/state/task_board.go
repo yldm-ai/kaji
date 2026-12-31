@@ -520,7 +520,7 @@ func (b *TaskBoardState) refused(err error) {
 		b.Form.refuse(locales.TaskBoardNeedsEvidence(b.app.Scope), true)
 		return
 	}
-	b.Form.refuse(err.Error(), false)
+	b.Form.refuse(b.app.UserError(err), false)
 }
 
 // change sends a change and reads the board after it.

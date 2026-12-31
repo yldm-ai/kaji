@@ -15,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/system/windowshot"
+	companydata "github.com/yldm-ai/kaji/apps/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fakehost"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -675,5 +676,34 @@ func TestWindowPictureIsTakenOnce(t *testing.T) {
 	press(1)
 	if !refused("1") {
 		t.Error("the key does nothing after a refusal")
+	}
+}
+
+// TestALostConnectionReadsInTheUsersLanguage adds an account of an agent without a connection, and has a task that could not be sent for want of one.
+func TestALostConnectionReadsInTheUsersLanguage(t *testing.T) {
+	var provider *core.Signal[string]
+	r, s := startAway(t, func(cx *core.Scope, s *state.AppState) core.Node {
+		provider = core.NewSignal(cx, "")
+		return core.Group{
+			core.Text{TestID: "task", ContentFunc: func() string {
+				return companydata.DispatchStatus(cx, s.Home, state.HomeDispatch{Key: "shop", Error: "Not connected to daemon"})
+			}},
+			providerDetailDialog(cx, s, provider, providerActions{}),
+		}
+	})
+	r.SetEnvironment(core.Environment{Locale: "ja"})
+	r.Settle()
+	words := locales.In("ja")
+	if got, want := r.Find("id:task").Text, words.CreatingWorkspace()+" · "+words.DaemonNotConnected(); got != want {
+		t.Errorf("the task says %q, want %q", got, want)
+	}
+	s.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: "codex", Label: "Codex", Enabled: true}})
+	provider.Set("codex")
+	r.WaitFor("id:agent-account-name", 5*time.Second)
+	r.Type("id:agent-account-name", "Work")
+	r.Press("id:agent-account-add")
+	r.Settle()
+	if r.Exists("text:Not connected") || !r.Exists("text:"+words.DaemonNotConnected()) {
+		t.Error("the refused account is told in English")
 	}
 }

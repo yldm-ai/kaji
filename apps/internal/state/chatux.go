@@ -1137,7 +1137,7 @@ func (s *AppState) trackUpload(key, name, mimeType string, file CardFile, open f
 				}
 				up.key = now.key
 				if err != nil {
-					up.Error = err.Error()
+					up.Error = s.UserError(err)
 					s.NotifyError(locales.ComposerAttachmentFailed(s.Scope, name, up.Error))
 				} else {
 					up.arrived = func(key string) { arrived(key, sent) }
