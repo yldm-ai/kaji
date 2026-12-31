@@ -75,7 +75,7 @@ Call `list_profiles` first and pick the profile whose `description` and `instruc
 
 ```bash
 kaji ls                                  # sessions
-kaji run --provider claude --cwd . "Task" # start a session and wait until its turn ends; --no-wait returns at once
+kaji run --provider claude --cwd . "Task" # start a session and wait until its turn ends; --no-wait returns at once, with --on auto and no free host with a taskId instead of a sessionId: kaji tasks show <task-id> (with --env, --image or --file it waits for a host)
 kaji run --profile "Code Reviewer" "Task" # start a session from a profile
 kaji control register PROJ-42 --provider claude "Task" # start a session for a task key once; the same key again answers with that session (needs a control center)
 kaji control sessions                    # every session on every host: phase, progress, needs, pull request, git; add an ID for all details, --stuck or --needs-input to narrow it

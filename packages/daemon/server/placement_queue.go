@@ -34,12 +34,14 @@ type placementQueue struct {
 // placementRun is one piece of work. resp and err are set once done is closed.
 type placementRun struct {
 	rules protocol.HostRules
-	done  chan struct{}
-	resp  protocol.CreateWorkspaceResponse
-	err   error
+	// task is what the work goes on as without its client, "" when it does not outlive the daemon.
+	task string
+	done chan struct{}
+	resp protocol.CreateWorkspaceResponse
+	err  error
 
 	// said is the last news, for those who come later. Both are guarded by placementQueue.mu.
-	said     string
+	said     protocol.PlacementUpdate
 	watchers map[*wsClient]struct{}
 }
 
@@ -75,7 +77,7 @@ func (q *placementQueue) place(ctx context.Context, client *wsClient, w store.Qu
 		run.watchers[client] = struct{}{}
 		said := run.said
 		q.mu.Unlock()
-		if said != "" {
+		if said.Message != "" {
 			q.d.tellPlacement(client, true, w.Key)(said)
 		}
 		defer func() {
@@ -107,12 +109,14 @@ func (q *placementQueue) join(w store.QueuedPlacement, resumed bool) (*placement
 		return run, nil
 	}
 	// The environment of a session is never written to disk, so such work is lost with the daemon unless its client asks again.
+	task := ""
 	if len(w.Request.InitialSession.Env) == 0 {
 		if err := q.d.store.SaveQueuedPlacement(w); err != nil {
 			return nil, err
 		}
+		task = q.taskID(w)
 	}
-	run := &placementRun{rules: w.Request.Placement.HostRules, done: make(chan struct{}), watchers: map[*wsClient]struct{}{}}
+	run := &placementRun{rules: w.Request.Placement.HostRules, task: task, done: make(chan struct{}), watchers: map[*wsClient]struct{}{}}
 	q.runs[w.Key] = run
 	q.wg.Go(func() {
 		if resumed {
@@ -140,7 +144,7 @@ func (q *placementQueue) awaitControl() {
 func (q *placementQueue) run(run *placementRun, w store.QueuedPlacement) {
 	req := w.Request
 	req.CreatedBy, req.OpenRepos, req.Subscribe = w.CreatedBy, w.OpenRepos, false
-	run.resp, run.err = q.d.placeKeyed(q.ctx, nil, func(msg string) { q.say(run, w.Key, msg) }, req, w.Key)
+	run.resp, run.err = q.d.placeKeyed(q.ctx, nil, func(up protocol.PlacementUpdate) { q.say(run, w.Key, up) }, req, w.Key)
 	// What fails while the daemon stops is for the next one.
 	if run.err == nil || !q.d.stopping() {
 		if err := q.d.store.DeleteQueuedPlacement(w.Key); err != nil {
@@ -154,13 +158,14 @@ func (q *placementQueue) run(run *placementRun, w store.QueuedPlacement) {
 }
 
 // say passes news on to everyone who waits for the run.
-func (q *placementQueue) say(run *placementRun, key, msg string) {
+func (q *placementQueue) say(run *placementRun, key string, up protocol.PlacementUpdate) {
+	up.TaskID = run.task
 	q.mu.Lock()
-	run.said = msg
+	run.said = up
 	watchers := slices.Collect(maps.Keys(run.watchers))
 	q.mu.Unlock()
 	for _, c := range watchers {
-		q.d.tellPlacement(c, true, key)(msg)
+		q.d.tellPlacement(c, true, key)(up)
 	}
 }
 
@@ -187,11 +192,16 @@ func (q *placementQueue) stored() []store.QueuedPlacement {
 func (q *placementQueue) taskIDs() map[string]bool {
 	out := map[string]bool{}
 	for _, w := range q.stored() {
-		req := w.Request
-		req.CreatedBy = w.CreatedBy
-		out[cmp.Or(req.InitialSession.Labels[protocol.LabelTaskID], q.d.tasks.taskLabels(req)[protocol.LabelTaskID])] = true
+		out[q.taskID(w)] = true
 	}
 	return out
+}
+
+// taskID is the task that placeKeyed records w as.
+func (q *placementQueue) taskID(w store.QueuedPlacement) string {
+	req := w.Request
+	req.CreatedBy = w.CreatedBy
+	return cmp.Or(req.InitialSession.Labels[protocol.LabelTaskID], q.d.tasks.taskLabels(req)[protocol.LabelTaskID])
 }
 
 // interrupt ends the search for hosts. The work stays queued for the next daemon.

@@ -34,10 +34,12 @@ import (
 
 type RunResult struct {
 	SessionID string `json:"sessionId"`
-	Status    string `json:"status"`
-	Provider  string `json:"provider"`
-	Cwd       string `json:"cwd"`
-	Title     string `json:"title"`
+	// TaskID is the task that stands for a run without a session yet, whose status is queued.
+	TaskID   string `json:"taskId,omitempty"`
+	Status   string `json:"status"`
+	Provider string `json:"provider"`
+	Cwd      string `json:"cwd"`
+	Title    string `json:"title"`
 	// Host is the connected host the run went to, for --on of later commands; empty for the daemon itself.
 	Host string `json:"host,omitempty"`
 	// Error says why the run did not finish.
@@ -63,6 +65,27 @@ func printRunResult(r RunResult) {
 // onAuto is the --on of a run whose host the daemon chooses.
 const onAuto = "auto"
 
+// createOrLeaveQueued asks for the workspace, and no longer waits for it once the daemon says that the work waits as a task of its own.
+func createOrLeaveQueued(ctx context.Context, cl *client.Client, req protocol.CreateWorkspaceRequest, queued <-chan string) (protocol.CreateWorkspaceResponse, string, error) {
+	type answer struct {
+		resp protocol.CreateWorkspaceResponse
+		err  error
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	got := make(chan answer, 1)
+	go func() {
+		resp, err := cl.CreateWorkspace(ctx, req)
+		got <- answer{resp, err}
+	}()
+	select {
+	case a := <-got:
+		return a.resp, "", a.err
+	case task := <-queued:
+		return protocol.CreateWorkspaceResponse{}, task, nil
+	}
+}
+
 type runOptions struct {
 	provider, model, mode, thinking, title, cwd string
 	profile                                     string
@@ -85,7 +108,7 @@ func NewRunCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run [prompt]",
 		Short: "Create a session with a task and wait for it to finish",
-		Long:  "Create a session with a task and wait for it to finish. The exit code is not zero when the turn failed, was stopped or did not finish within --wait-timeout. A session that asks for permission or an answer ends the wait with exit code 0 and the status permission or question. With --on auto the daemon starts the session in a new worktree on the least loaded host that has room for it, see kaji cluster load. A host without the project clones it first. --node-selector and --toleration narrow down or widen the hosts it chooses from by their labels and taints. The prompt may be left out when --image or --file gives the session something to look at." + stdinPromptHelp,
+		Long:  "Create a session with a task and wait for it to finish. The exit code is not zero when the turn failed, was stopped or did not finish within --wait-timeout. A session that asks for permission or an answer ends the wait with exit code 0 and the status permission or question. With --on auto the daemon starts the session in a new worktree on the least loaded host that has room for it, see kaji cluster load. A host without the project clones it first. With --no-wait, work that has to wait for a host is printed with the status queued and the ID of its task, for kaji tasks show, and starts by itself; only --image, --file and --env keep the command waiting until a host is chosen. --node-selector and --toleration narrow down or widen the hosts it chooses from by their labels and taints. The prompt may be left out when --image or --file gives the session something to look at." + stdinPromptHelp,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			files, err := o.attach.Read()
 			if err != nil {
@@ -191,6 +214,9 @@ func NewRunCmd() *cobra.Command {
 
 			ctx, stop := cmdutil.SignalContext()
 			defer stop()
+			// queued gets the task of a run that waits for a host, which goes on without this command.
+			queued := make(chan string, 1)
+			var sayEnv sync.Once
 			cl := &runConn{key: key, more: func(h *client.EventHandlers) {
 				h.OnCreationUpdate = func(snap protocol.CreationSnapshot) {
 					if o.idempotencyKey != "" && cmdutil.OutputFormat() == cmdutil.FormatTable && !cmdutil.FlagQuiet {
@@ -200,6 +226,17 @@ func NewRunCmd() *cobra.Command {
 				h.OnPlacementUpdate = func(up protocol.PlacementUpdate) {
 					if !cmdutil.FlagQuiet {
 						fmt.Fprintln(os.Stderr, up.Message)
+					}
+					if up.TaskID != "" && !up.Starting {
+						select {
+						case queued <- up.TaskID:
+						default:
+						}
+					}
+					if !wait && len(env) > 0 && !up.Starting && !cmdutil.FlagQuiet {
+						sayEnv.Do(func() {
+							fmt.Fprintln(os.Stderr, "The daemon never writes --env to disk, so the run would be lost if the daemon is replaced now. This command waits until a host is chosen.")
+						})
 					}
 				}
 			}}
@@ -303,11 +340,23 @@ func NewRunCmd() *cobra.Command {
 					}
 				}
 				var resp protocol.CreateWorkspaceResponse
+				task := ""
 				if err := cl.resend(rctx, func() (err error) {
-					resp, err = cl.CreateWorkspace(rctx, wsReq)
+					if wait {
+						resp, err = cl.CreateWorkspace(rctx, wsReq)
+						return err
+					}
+					resp, task, err = createOrLeaveQueued(rctx, cl.Client, wsReq, queued)
 					return err
 				}); err != nil {
 					return err
+				}
+				if task != "" {
+					cmdutil.PrintOutputIDs(RunResult{TaskID: task, Status: "queued", Provider: provider, Title: o.title}, []string{task}, func() {
+						cmdutil.PrintTable([]string{"TASK ID", "STATUS", "PROVIDER", "TITLE"}, [][]string{{task, "queued", provider, cmdutil.OrDash(o.title)}})
+						fmt.Fprintf(os.Stderr, "It starts by itself once a host is ready. kaji tasks show %s says where it runs.\n", task)
+					})
+					return nil
 				}
 				ws, started = resp.Workspace, resp.Session
 				where := ""
@@ -479,7 +528,7 @@ func NewRunCmd() *cobra.Command {
 	f.StringVar(&o.title, "title", "", "Session title")
 	f.BoolVar(&o.noRules, "no-rules", false, "Do not give it your rules (see kaji rule), as for a review that is to judge on its own")
 	f.StringVar(&o.cwd, "cwd", "", "Working directory (default: current, or that of the workspace or session the run belongs to)")
-	f.BoolVar(&o.noWait, "no-wait", false, "Return immediately without waiting for completion")
+	f.BoolVar(&o.noWait, "no-wait", false, "Return as soon as the session has started, or with --on auto as soon as the work is queued as a task (not with --image, --file or --env), without waiting for completion")
 	f.BoolVar(&o.legacyWait, "wait", true, "Wait for completion (default)")
 	_ = f.MarkHidden("wait")
 	f.StringVar(&o.workspace, "workspace", "", "Run in an existing workspace")

@@ -463,7 +463,7 @@ func TestQueuedWorkerWorkGrowsAConfiguredGCPNode(t *testing.T) {
 		movable: true,
 		askedBy: []string{"worker-that-cannot-reach-the-new-node"},
 		pushed:  func() bool { return true },
-		say:     func(string, ...any) {},
+		news:    d.placementNews(func(protocol.PlacementUpdate) {}),
 		work:    d.hostEvents.place(req, want.Provider),
 	}
 	defer job.work.done(protocol.CreateWorkspaceResponse{}, nil, false)

@@ -72,6 +72,10 @@ type PlacementUpdate struct {
 	IdempotencyKey string `json:"idempotencyKey,omitempty"`
 	// Message is a sentence for the user.
 	Message string `json:"message"`
+	// TaskID is set when the work belongs to the daemon and goes on as this task, also when nobody waits for it any more. Work with an environment has none, because the next daemon could not go on with it.
+	TaskID string `json:"taskId,omitempty"`
+	// Starting says that a host was found. Everything else is news about a wait.
+	Starting bool `json:"starting,omitempty"`
 }
 
 // CreationSubscribeRequest reads (and optionally follows) the creation registered under a key.

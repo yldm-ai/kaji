@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"os"
 	"os/exec"
@@ -389,7 +390,7 @@ func sameRules(a, b protocol.HostRules) bool {
 }
 
 // placeKeyed finds the host and creates the workspace there. tell gets the news for whoever waits. While the daemon stops, the record of the task is left as it is: the next daemon goes on with it or says that it was lost.
-func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(string), req protocol.CreateWorkspaceRequest, key string) (resp protocol.CreateWorkspaceResponse, err error) {
+func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(protocol.PlacementUpdate), req protocol.CreateWorkspaceRequest, key string) (resp protocol.CreateWorkspaceResponse, err error) {
 	want := protocol.HostReserveRequest{Provider: req.Placement.Provider, RequiredTools: req.Placement.RequiredTools, RequireKubeconfig: req.Placement.RequireKubeconfig, HostRules: req.Placement.HostRules}
 	if req.InitialSession != nil {
 		want.Provider = cmp.Or(want.Provider, req.InitialSession.Provider)
@@ -427,7 +428,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(str
 		}
 		if ok && r.ByControl {
 			want.Tier = saidTier
-			job := &placeJob{want: want, key: key, say: d.placementNews(tell)}
+			job := &placeJob{want: want, key: key, news: d.placementNews(tell)}
 			ask := protocol.PlacementPlaceRequest{ServerID: d.cfgMgr.ServerID(), Workspace: req, Hosts: d.knownHosts(), OpenRepos: req.OpenRepos}
 			d.describeMove(ctx, &req, &want)
 			ask.Want, ask.Pushed = want, d.isPushed(ctx, req, want)
@@ -458,7 +459,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(str
 		labels[protocol.LabelPlaced] = "true"
 		labelTask(&req, labels)
 	}
-	job := &placeJob{movable: movable, tier: tierTel, key: key, task: task, labels: labels, say: d.placementNews(tell)}
+	job := &placeJob{movable: movable, tier: tierTel, key: key, task: task, labels: labels, news: d.placementNews(tell)}
 	job.want, job.pushed = want, func() bool { return d.isPushed(ctx, req, want) }
 	away := ""
 	if job.movable && !d.isControl() {
@@ -540,31 +541,43 @@ type placeJob struct {
 	// task is its ID in the task ledger, "" for work without a session.
 	task   string
 	labels map[string]string
-	say    func(format string, args ...any)
+	news   *placementNews
 	work   *placementWork
 }
 
 // tellPlacement returns a function that tells the client what work waits for, if that wants to know.
-func (d *Daemon) tellPlacement(client *wsClient, subscribed bool, key string) func(string) {
-	return func(msg string) {
+func (d *Daemon) tellPlacement(client *wsClient, subscribed bool, key string) func(protocol.PlacementUpdate) {
+	return func(up protocol.PlacementUpdate) {
 		if client != nil && subscribed {
-			d.sendClientEvent(client, protocol.MsgPlacementUpdate, protocol.PlacementUpdate{IdempotencyKey: key, Message: msg})
+			up.IdempotencyKey = key
+			d.sendClientEvent(client, protocol.MsgPlacementUpdate, up)
 		}
 	}
 }
 
-// placementNews returns a function that logs what work waits for and passes it to tell.
-func (d *Daemon) placementNews(tell func(string)) func(format string, args ...any) {
-	said := ""
-	return func(format string, args ...any) {
-		msg := fmt.Sprintf(format, args...)
-		if msg == said {
-			return
-		}
-		said = msg
-		d.logger().Info("placing new work", "status", msg)
-		tell(msg)
+// placementNews logs what becomes of work that is placed and passes it to tell.
+type placementNews struct {
+	log  *slog.Logger
+	tell func(protocol.PlacementUpdate)
+	said string
+}
+
+func (d *Daemon) placementNews(tell func(protocol.PlacementUpdate)) *placementNews {
+	return &placementNews{log: d.logger(), tell: tell}
+}
+
+// say is news about what the work waits for.
+func (n *placementNews) say(format string, args ...any) {
+	n.pass(protocol.PlacementUpdate{Message: fmt.Sprintf(format, args...)})
+}
+
+func (n *placementNews) pass(up protocol.PlacementUpdate) {
+	if up.Message == n.said {
+		return
 	}
+	n.said = up.Message
+	n.log.Info("placing new work", "status", up.Message)
+	n.tell(up)
 }
 
 // chooseHost reserves room on the least loaded host that can do the work of job, and waits for one if it has to. An empty receipt.HostID is this host.
@@ -572,7 +585,7 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 	// Host choice and cloud growth are rule-based. Any future task classifier
 	// must be advisory and asynchronous; a cache miss or timeout cannot block
 	// this loop from applying capacity, capability, and budget rules.
-	want, movable, say, work := job.want, job.movable, job.say, job.work
+	want, movable, say, work := job.want, job.movable, job.news.say, job.work
 	fail := func(err error) (placement.Host, store.PlacementReceipt, string, error) {
 		return host, receipt, "", err
 	}
@@ -712,7 +725,7 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 					return fail(err)
 				}
 			}
-			say("Starting on %s", h.Name)
+			job.news.pass(protocol.PlacementUpdate{Message: "Starting on " + h.Name, Starting: true})
 			work.chosen(h.Name, receipt.Why, job.tier)
 			d.conn.lastPlaced.Store(&protocol.PlacementDecision{At: time.Now().UTC(), Host: h.Name, Why: receipt.Why, Tier: job.tier})
 			if job.tier != nil {

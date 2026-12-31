@@ -220,7 +220,7 @@ func TestPlacementKeepsWorkHereThatOthersCannotDo(t *testing.T) {
 	}
 
 	gitT(t, here.repo, "push", "--quiet", "origin", "main")
-	if resp, err := here.placeKeyed(ctx, nil, func(string) {}, here.request("Hello"), ""); err != nil || resp.Host == nil {
+	if resp, err := here.placeKeyed(ctx, nil, func(protocol.PlacementUpdate) {}, here.request("Hello"), ""); err != nil || resp.Host == nil {
 		t.Errorf("the pushed branch was not placed on the idle host: %v", err)
 	}
 	req = here.request("Hello")
@@ -896,7 +896,7 @@ func TestAPlacementKeyConflictLeavesTheTaskAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := protocol.CreateWorkspaceRequest{InitialPrompt: "other", InitialSession: &protocol.SessionConfig{Provider: "demo"}, Placement: &protocol.PlacementRequest{}}
-	_, err := d.placeKeyed(ctx, nil, func(string) {}, req, "key")
+	_, err := d.placeKeyed(ctx, nil, func(protocol.PlacementUpdate) {}, req, "key")
 	var conflict creationKeyConflictError
 	if !errors.As(err, &conflict) {
 		t.Fatalf("got %v, want a conflict of the key", err)
