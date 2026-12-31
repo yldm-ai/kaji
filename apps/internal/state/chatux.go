@@ -9,6 +9,7 @@ import (
 	"maps"
 	"mime"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -955,18 +956,35 @@ func (s *AppState) NewSessionConfig(provider string, own protocol.ProjectAgent) 
 	return protocol.SessionConfig{Provider: provider, Model: model, Mode: pref.Mode, ThinkingOption: pref.ThinkingByModel[model]}
 }
 
+// cleanHostPath is p, a path on the host's computer, spelled as that computer spells it: the host keeps what is stored under it for every client, and this one may run another system.
+func cleanHostPath(p string) string {
+	if !protocol.IsWindowsPath(p) {
+		return path.Clean(p)
+	}
+	p = strings.ReplaceAll(p, `\`, "/")
+	clean := path.Clean(p)
+	switch {
+	case strings.HasPrefix(p, "//"):
+		clean = "/" + clean
+	case len(clean) == 2:
+		// The root of a drive, without its slash the current folder there.
+		clean += "/"
+	}
+	return strings.ReplaceAll(clean, "/", `\`)
+}
+
 // projectPrefKeys are the keys a per-project preference of the folder at dir is stored under on the active host: the root of the known project holding it, then the folder itself, so every folder of a project shares the project's last choice and a folder not yet known as a project keeps its own.
 func (s *AppState) projectPrefKeys(dir string) []string {
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
 		return nil
 	}
-	dir = filepath.Clean(dir)
+	dir = cleanHostPath(dir)
 	p := s.projectHolding(dir)
 	if p == nil {
 		return []string{dir}
 	}
-	root := filepath.Clean(p.Path)
+	root := cleanHostPath(p.Path)
 	if checkoutPath(root) == checkoutPath(dir) {
 		return []string{root}
 	}
@@ -975,12 +993,12 @@ func (s *AppState) projectPrefKeys(dir string) []string {
 
 // projectHolding is the innermost known project of the active host whose folder is dir or holds it, nil without one.
 func (s *AppState) projectHolding(dir string) *protocol.Project {
-	dir = checkoutPath(filepath.Clean(dir))
+	dir = checkoutPath(cleanHostPath(dir))
 	var found *protocol.Project
 	root := ""
 	projects := s.Projects.GetUntracked()
 	for i, p := range projects {
-		pp := checkoutPath(filepath.Clean(p.Path))
+		pp := checkoutPath(cleanHostPath(p.Path))
 		if p.Path != "" && (found == nil || len(pp) > len(root)) && pathWithin(dir, pp) {
 			found, root = &projects[i], pp
 		}
@@ -991,7 +1009,7 @@ func (s *AppState) projectHolding(dir string) *protocol.Project {
 // ProjectWorktreePreference honors the last choice. A Git project with a team starts isolated until its owner chooses otherwise.
 func (s *AppState) ProjectWorktreePreference(dir string) bool {
 	if slices.ContainsFunc(s.Projects.GetUntracked(), func(p protocol.Project) bool {
-		return !p.IsGitRepo && filepath.Clean(p.Path) == filepath.Clean(dir)
+		return !p.IsGitRepo && cleanHostPath(p.Path) == cleanHostPath(dir)
 	}) {
 		return false
 	}
@@ -1002,7 +1020,7 @@ func (s *AppState) ProjectWorktreePreference(dir string) bool {
 		}
 	}
 	for _, p := range s.Projects.GetUntracked() {
-		if p.IsGitRepo && filepath.Clean(p.Path) == filepath.Clean(dir) {
+		if p.IsGitRepo && cleanHostPath(p.Path) == cleanHostPath(dir) {
 			return core.Untracked(s.Scope, func() bool { return s.Bots.BotSessions() && s.Bots.ProjectTeam(p.ID) != nil })
 		}
 	}

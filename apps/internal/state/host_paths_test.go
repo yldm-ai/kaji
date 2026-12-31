@@ -1,6 +1,7 @@
 package state
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -88,5 +89,35 @@ func TestAFolderInAWindowsProjectBelongsToIt(t *testing.T) {
 	s.RememberProjectWorktree(`C:\src\shop`, true)
 	if !s.ProjectWorktreePreference(`C:\src\shop\web`) {
 		t.Error("a folder in the project did not take the project's choice")
+	}
+}
+
+func TestCleanHostPath(t *testing.T) {
+	for p, want := range map[string]string{
+		"/src/shop/": "/src/shop", "/src//shop/../blog": "/src/blog", "/": "/", `/src/a\b`: `/src/a\b`,
+		`C:\src\shop\`: `C:\src\shop`, "C:/src/./shop": `C:\src\shop`, `C:\`: `C:\`, "c:/": `c:\`, `\\nas\src\shop\`: `\\nas\src\shop`,
+	} {
+		if got := cleanHostPath(p); got != want {
+			t.Errorf("%s is %s, want %s", p, got, want)
+		}
+	}
+}
+
+// TestTheWorktreeChoiceIsStoredAsTheHostSpellsIt remembers the choice under the path of the project's host, which gives it to clients on other systems and to the command line.
+func TestTheWorktreeChoiceIsStoredAsTheHostSpellsIt(t *testing.T) {
+	s := newComposerTestState(mapBackend{})
+	s.Projects = core.NewSignalFunc(s.Scope, []protocol.Project{{ID: "p-shop", Path: "/src/shop", IsGitRepo: true}, {ID: "p-win", Path: `D:\work\shop`, IsGitRepo: true}}, nil)
+	for dir, want := range map[string][]string{
+		"/src/shop/web/":    {"/src/shop", "/src/shop/web"},
+		"D:/work/shop/web/": {`D:\work\shop`, `D:\work\shop\web`},
+		"D:/notes":          {`D:\notes`},
+	} {
+		if got := s.projectPrefKeys(dir); !slices.Equal(got, want) {
+			t.Errorf("%s is kept under %q, want %q", dir, got, want)
+		}
+	}
+	s.RememberProjectWorktree("/src/shop", true)
+	if !s.Chat.Preferences.GetUntracked().WorktreeByProject["/src/shop"] {
+		t.Errorf("stored %v", s.Chat.Preferences.GetUntracked().WorktreeByProject)
 	}
 }
