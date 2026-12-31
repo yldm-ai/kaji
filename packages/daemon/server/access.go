@@ -141,6 +141,9 @@ func (d *Daemon) admitHello(client *wsClient, env protocol.Envelope) error {
 		return err
 	}
 	client.applyAdmission(adm, env)
+	if adm.issued != "" {
+		d.recordAccess(client.actor(), deviceEntry(protocol.AccessPaired, protocol.AccessPrincipal{ID: adm.principalID, Name: adm.principalName, Permissions: adm.permissions}))(nil)
+	}
 	return nil
 }
 
@@ -173,6 +176,7 @@ func (c *wsClient) applyAdmission(adm admission, env protocol.Envelope) {
 	c.clientID = env.ClientID
 	c.clientType = env.ClientType
 	c.appVersion = env.AppVersion
+	c.meta.clientInfo = env.ClientInfo
 	c.principalID = adm.principalID
 	c.principalName = adm.principalName
 	if env.Permissions != nil {
@@ -289,6 +293,7 @@ func (d *Daemon) handleAccessSessionRPC(client *wsClient, sm protocol.SessionMes
 			return true
 		}
 		p, err := d.updatePrincipal(client, req)
+		d.recordAccess(client.actor(), deviceEntry(protocol.AccessChanged, p))(err)
 		d.sendSessionReply(client, protocol.MsgAccessPrincipalUpdateResp, sm.RequestID, p, err)
 
 	case protocol.MsgAccessPrincipalRevokeReq:
@@ -311,12 +316,23 @@ func (d *Daemon) handleAccessSessionRPC(client *wsClient, sm protocol.SessionMes
 			d.conn.fleet.Wake()
 			revoked.ID = req.ID
 			d.accessEvent(protocol.HookAuthRevoked, revoked)
+			d.recordAccess(client.actor(), deviceEntry(protocol.AccessRevoked, revoked))(nil)
 		}
 		d.sendSessionReply(client, protocol.MsgAccessPrincipalRevokeResp, sm.RequestID, map[string]bool{"revoked": err == nil}, err)
 
 	case protocol.MsgAccessInvitesListReq:
 		list, err := d.store.ListInvitations(time.Now().UTC())
 		d.sendSessionReply(client, protocol.MsgAccessInvitesListResp, sm.RequestID, list, err)
+
+	case protocol.MsgAccessLogListReq:
+		var req protocol.AccessLogRequest
+		var res protocol.AccessLogResponse
+		// A filter that does not parse must not pass for no filter.
+		err := unmarshalWireJSON(sm.Data, &req)
+		if err == nil {
+			res.Entries, err = d.store.ListAccessLog(req)
+		}
+		d.sendSessionReply(client, protocol.MsgAccessLogListResp, sm.RequestID, res, err)
 
 	case protocol.MsgAccessInviteCreateReq:
 		var req protocol.CreateInvitationRequest
@@ -327,6 +343,7 @@ func (d *Daemon) handleAccessSessionRPC(client *wsClient, sm protocol.SessionMes
 			}
 		}
 		res, err := d.createInvitation(client, req)
+		d.recordAccess(client.actor(), protocol.AccessLogEntry{Action: protocol.AccessInvited, Target: res.Invitation.ID, Subject: joinSubject(res.Invitation.Label, grantsText(res.Invitation.Permissions))})(err)
 		d.sendSessionReply(client, protocol.MsgAccessInviteCreateResp, sm.RequestID, res, err)
 
 	case protocol.MsgAccessMCPClientCreateReq:

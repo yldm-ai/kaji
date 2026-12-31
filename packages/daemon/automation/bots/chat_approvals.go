@@ -679,10 +679,14 @@ func (s *Service) decideInChat(conn protocol.BotConnector, from chatapp.Person, 
 	switch command {
 	case "/approve":
 		note.Decision = protocol.ChatAllowed
+		done := s.record(note, id, ask.request, protocol.AccessAllowedOnce)
 		err = s.deps.Sessions.ResolvePermission(protocol.PermissionResponseRequest{SessionID: id, PermissionID: ask.request, Decision: protocol.PermissionAllowOnce})
+		done(err)
 	case "/deny":
 		note.Decision, said = protocol.ChatDenied, "Refused."
+		done := s.record(note, id, ask.request, protocol.AccessDenied)
 		err = s.deps.Sessions.ResolvePermission(protocol.PermissionResponseRequest{SessionID: id, PermissionID: ask.request, Decision: protocol.PermissionDeny, Message: text})
+		done(err)
 	default:
 		note.Decision, said = protocol.ChatAnswered, "Answered."
 		item := ask.question.Questions[ask.at]
@@ -701,13 +705,23 @@ func (s *Service) decideInChat(conn protocol.BotConnector, from chatapp.Person, 
 			s.chats.mu.Unlock()
 			return said
 		}
+		done := s.record(note, id, ask.request, protocol.AccessAnswered)
 		err = s.deps.Sessions.ResolveQuestion(protocol.QuestionAnswerRequest{SessionID: id, QuestionID: ask.request, Approved: true, Answers: answers})
+		done(err)
 	}
 	if err != nil {
 		return chatAskGone
 	}
 	s.noteDecision(id, note)
 	return said
+}
+
+// record prepares the entry of the access log for what somebody decides in a chat.
+func (s *Service) record(a protocol.ChatAnswer, sessionID, request string, action protocol.AccessAction) func(error) {
+	if s.deps.Record == nil {
+		return func(error) {}
+	}
+	return s.deps.Record(protocol.AccessActor{Person: a.Who(), Service: a.Service}, protocol.AccessLogEntry{Action: action, SessionID: sessionID, Target: request})
 }
 
 // noteDecision writes into the conversation who decided what.

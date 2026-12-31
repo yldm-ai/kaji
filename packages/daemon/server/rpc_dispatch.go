@@ -69,6 +69,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgAccessPrincipalUpdateReq,
 		protocol.MsgAccessPrincipalRevokeReq,
 		protocol.MsgAccessInvitesListReq,
+		protocol.MsgAccessLogListReq,
 		protocol.MsgAccessInviteCreateReq,
 		protocol.MsgAccessMCPClientCreateReq,
 		protocol.MsgAccessInviteRevokeReq,

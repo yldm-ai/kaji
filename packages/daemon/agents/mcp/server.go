@@ -66,6 +66,8 @@ type ExtendedDeps struct {
 	Reviews *review.Runner
 	// Principal re-reads an outside client's access principal at call time; ok is false once it is revoked or expired. Nil trusts the principal fixed at session start.
 	Principal func(id string) (protocol.AccessPrincipal, bool)
+	// Record prepares an entry of the access log and returns what writes it when the error is nil. Nil keeps none.
+	Record func(by protocol.AccessActor, e protocol.AccessLogEntry) func(error)
 	// ReadDir reports why a principal without workspace.write may not read dir. Nil refuses every directory such a principal names.
 	ReadDir func(ctx context.Context, dir string) error
 }

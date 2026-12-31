@@ -27,6 +27,7 @@ func (d *Daemon) botsDeps() bots.Deps {
 		HomeDir:        d.cfgMgr.HomeDir(),
 		Store:          d.store,
 		Sessions:       d.sessions,
+		Record:         d.recordAccess,
 		Config:         d.cfgMgr.Config,
 		SetPrimaryBotID: func(botID string) error {
 			_, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {

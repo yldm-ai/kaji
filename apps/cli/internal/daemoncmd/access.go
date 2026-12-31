@@ -58,7 +58,7 @@ func withDaemon(fn func(ctx context.Context, cl *client.Client) error) error {
 	return fn(ctx, cl)
 }
 
-// NewDaemonAccessCmds returns the `kaji daemon clients|invite|invitations|devices|mcp-client` commands.
+// NewDaemonAccessCmds returns the `kaji daemon clients|invite|invitations|devices|access-log|mcp-client` commands.
 func NewDaemonAccessCmds() []*cobra.Command {
 	var clientsAll bool
 	clientsCmd := &cobra.Command{
@@ -226,7 +226,47 @@ func NewDaemonAccessCmds() []*cobra.Command {
 	setCmd.Flags().StringSliceVar(&setPerms, "permissions", nil, "Explicit permissions (overrides --preset)")
 	devicesCmd.AddCommand(setCmd)
 
-	return []*cobra.Command{clientsCmd, inviteCmd, invitationsCmd, devicesCmd, newMCPClientCmd()}
+	return []*cobra.Command{clientsCmd, inviteCmd, invitationsCmd, devicesCmd, newAccessLogCmd(), newMCPClientCmd()}
+}
+
+func newAccessLogCmd() *cobra.Command {
+	var req protocol.AccessLogRequest
+	cmd := &cobra.Command{
+		Use:   "access-log",
+		Short: "Show who approved, answered or stopped something, and who changed who may reach the daemon",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if req.Limit < 1 || req.Limit > 1000 {
+				return errors.New("--limit goes from 1 to 1000")
+			}
+			return withDaemon(func(ctx context.Context, cl *client.Client) error {
+				list, err := cl.AccessLog(ctx, req)
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(list, func() {
+					rows := make([][]string, len(list))
+					for i, e := range list {
+						on := e.SessionID
+						if on == "" {
+							on = e.Target
+						}
+						if e.SessionTitle != "" {
+							on += " " + e.SessionTitle
+						}
+						rows[i] = []string{fmt.Sprint(e.ID), e.At.Local().Format("2006-01-02 15:04:05"), string(e.Action), e.By.Text(), cmdutil.OrDash(on), cmdutil.OrDash(strings.Join(strings.Fields(e.Subject), " "))}
+					}
+					cmdutil.PrintTable([]string{"ID", "TIME", "ACTION", "BY", "ON", "ABOUT"}, rows)
+				})
+				return nil
+			})
+		},
+	}
+	cmd.Flags().StringVar(&req.SessionID, "session", "", "Only what was done to this session")
+	cmd.Flags().StringVar(&req.PrincipalID, "device", "", "Only what this paired device did, by its ID, or owner")
+	cmd.Flags().Int64Var(&req.Before, "before", 0, "Only entries older than the one with this ID")
+	cmd.Flags().IntVar(&req.Limit, "limit", 50, "How many entries to show, at most 1000")
+	return cmd
 }
 
 // newMCPClientCmd returns `kaji daemon mcp-client create`, which signs in an outside agent (Claude Code, Codex CLI or any MCP client). Revoke it with `kaji daemon devices revoke`.

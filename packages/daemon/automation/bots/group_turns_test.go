@@ -63,6 +63,25 @@ type groupFixture struct {
 	provider *groupProvider
 	messages chan protocol.BotGroupMessage
 	settled  chan session.TurnSettled
+	access   *accessRecord
+}
+
+// accessRecord collects what the bots enter in the access log.
+type accessRecord struct {
+	mu      sync.Mutex
+	entries []protocol.AccessLogEntry
+}
+
+func (r *accessRecord) record(by protocol.AccessActor, e protocol.AccessLogEntry) func(error) {
+	return func(err error) {
+		if err != nil {
+			return
+		}
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		e.By = by
+		r.entries = append(r.entries, e)
+	}
 }
 
 // newGroupFixture runs groups on a real session manager. The replies of the bots arrive on messages, and each turn end on settled.
@@ -101,6 +120,8 @@ func newGroupFixtureAt(t *testing.T, home string, reply func(ctx context.Context
 			}
 		},
 	}
+	f.access = &accessRecord{}
+	f.deps.Record = f.access.record
 	f.svc = NewService(f.deps)
 	f.sessions.Subscribe("group-fixture", session.Listener{OnTurnSettled: func(ev session.TurnSettled) { f.settled <- ev }})
 	return f

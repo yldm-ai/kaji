@@ -41,6 +41,7 @@ func (d *Daemon) handleBackgroundWorkRPC(ctx context.Context, client *wsClient, 
 			return true
 		}
 		err := d.sessions.StopBackgroundWork(ctx, req)
+		d.recordAccess(client.actor(), protocol.AccessLogEntry{Action: protocol.AccessWorkStopped, SessionID: req.SessionID, Target: req.ItemID})(err)
 		d.sendSessionReply(client, protocol.MsgBackgroundWorkStopResp, sm.RequestID, protocol.BackgroundWorkStopResponse{SessionID: req.SessionID, ItemID: req.ItemID, Stopped: err == nil}, err)
 		return true
 

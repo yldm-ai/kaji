@@ -101,6 +101,18 @@ kaji host credentials disable                              # revokes everything,
 - A host where somebody signed in to EveryAPI or GitHub keeps that sign-in and gets no other. Credentials only go over SSH, `wss://`, AnyTLS or Tailscale.
 - Sessions on a host run as the same user as Kaji, so they can read that host's credentials. The limits and the revocation are what bounds them.
 
+## Who approved or stopped something
+
+Each daemon keeps the last 10,000 decisions about its sessions and its access: who allowed or refused a permission, answered a question or a plan, stopped, archived or deleted a session, ended background work, a swarm or a terminal, and who invited, paired, changed or revoked a device. An entry names the paired device with its app and address, the session whose agent did it with a tool of Kaji, or the person who answered in a chat service. It outlives the session and the device.
+
+```bash
+kaji-cli daemon access-log                       # the newest 50
+kaji-cli daemon access-log --session <id>        # what was done to one session
+kaji-cli daemon access-log --device <id>         # what one device did; "owner" for the owner
+```
+
+Reading it needs the permission `access.manage`, which only the preset owner has. A device that reaches this computer through another one is entered as that other computer. Answers to questions are left out because they can be secrets. Decisions that Kaji takes by itself, such as in the auto mode, are not in it, nor is anything from before the update that brought it.
+
 ## Disk space
 
 The daemon removes what Kaji leaves on the disk and nothing needs any more: every 6 hours, and within a minute when a disk it uses has less than 15 GB free, or less than 1.2 times `placement.min_free_disk_gb` if that is more. Old daemon builds and build caches grow faster than that on a busy host, so it looks at those every 30 minutes, every 10 while the disk is low, and after each update of itself. A build cache that grew is also cut to its limit in the first pause between builds; while builds run, it is cut every 5 minutes, but what was used within two hours stays, so it can be larger for that time. None of this has to be set up: without a `gc` section in `config.yaml` the defaults below apply. A collection that an update interrupts is done again by the new daemon.

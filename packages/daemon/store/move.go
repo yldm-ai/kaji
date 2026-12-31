@@ -15,7 +15,7 @@ import (
 
 // hostTables belong to one computer: who may reach it, what it is connected to and what runs on it. They never leave it, and a database that comes from another computer gets those of the computer it comes to.
 var hostTables = []string{
-	"access_principals", "access_credentials", "access_changes", "access_invitations", "push_devices",
+	"access_principals", "access_credentials", "access_changes", "access_invitations", "access_log", "push_devices",
 	"fleet_members", "connected_hosts", "cloud_nodes", "cloud_spend", "node_credentials", "plugins",
 }
 

@@ -28,6 +28,7 @@ func (d *Daemon) handleSwarmRPC(ctx context.Context, client *wsClient, sm protoc
 		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			err = d.sessions.EndSwarm(req.SwarmID)
+			d.recordAccess(client.actor(), protocol.AccessLogEntry{Action: protocol.AccessSwarmEnded, Target: req.SwarmID})(err)
 		}
 		d.sendSessionReply(client, protocol.MsgSwarmEndResp, sm.RequestID, struct{}{}, err)
 	case protocol.MsgSwarmMessageReq:

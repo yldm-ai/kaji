@@ -177,6 +177,7 @@ func (d *Daemon) handleSessionOpsRPC(ctx context.Context, client *wsClient, sm p
 		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			res, err = d.autoAnswer(req.SessionID)
+			d.recordAccess(client.actor(), protocol.AccessLogEntry{Action: protocol.AccessAnswered, SessionID: req.SessionID, Subject: "routine answer"})(err)
 		}
 		d.sendSessionReply(client, protocol.MsgSessionAutoAnswerResp, sm.RequestID, res, err)
 		return true

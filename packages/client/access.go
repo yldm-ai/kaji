@@ -29,6 +29,13 @@ func (c *Client) ListInvitations(ctx context.Context) ([]protocol.PairingInvitat
 	return out, c.Call(ctx, protocol.MsgAccessInvitesListReq, nil, &out)
 }
 
+// AccessLog returns who approved, answered, stopped or shared something on the daemon, newest first.
+func (c *Client) AccessLog(ctx context.Context, req protocol.AccessLogRequest) ([]protocol.AccessLogEntry, error) {
+	var out protocol.AccessLogResponse
+	err := c.Call(ctx, protocol.MsgAccessLogListReq, req, &out)
+	return out.Entries, err
+}
+
 // CreateInvitation issues a single-use pairing invitation and returns its pairing offer and link.
 func (c *Client) CreateInvitation(ctx context.Context, req protocol.CreateInvitationRequest) (protocol.CreateInvitationResponse, error) {
 	var out protocol.CreateInvitationResponse

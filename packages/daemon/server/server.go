@@ -699,6 +699,7 @@ func Start(opts Options) (*Daemon, error) {
 		HostLoad:       d.hostLoad,
 		Config:         cfgMgr.Config,
 		Principal:      d.activePrincipal,
+		Record:         d.recordAccess,
 		ReadDir:        func(ctx context.Context, dir string) error { return d.checkReadable(ctx, dir) },
 	})
 	if w, werr := newWorkspaceWatcher(d.git, func(cwd string, status protocol.CheckoutStatus) {
@@ -1395,9 +1396,6 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 				return
 			}
 			client.subs.setOwned(env.Capabilities != nil && env.Capabilities.OwnedSubscriptions)
-			client.mu.Lock()
-			client.meta.clientInfo = env.ClientInfo
-			client.mu.Unlock()
 			switch client.clientType {
 			case protocol.ClientDesktop, protocol.ClientMobile, protocol.ClientBrowser:
 				d.bots.SetAppLanguage(env.ClientInfo.AppLanguage())
@@ -2652,17 +2650,23 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgAbortSessionReq:
 		var req protocol.SessionAbortRequest
 		_ = unmarshalWireJSON(sm.Data, &req)
-		stop := d.sessions.Stop
+		stop, action := d.sessions.Stop, protocol.AccessSessionStopped
 		if req.TurnOnly {
-			stop = d.sessions.Abort
+			stop, action = d.sessions.Abort, protocol.AccessTurnStopped
 		}
+		done := d.recordAccess(client.actor(), sessionEntry(action, req.SessionID))
 		err := stop(req.SessionID)
+		done(err)
 		d.sendSessionReply(client, protocol.MsgAbortSessionResp, sm.RequestID, rawJSONAbortedTrue, err)
 
 	case protocol.MsgStopStartedReq:
 		var req protocol.StopStartedRequest
 		_ = unmarshalWireJSON(sm.Data, &req)
+		done := d.recordAccess(client.actor(), sessionEntry(protocol.AccessSessionStopped, req.SessionID))
 		left, err := d.sessions.StopStarted(req.SessionID, req.StartedBy)
+		if !left {
+			done(err)
+		}
 		d.sendSessionReply(client, protocol.MsgStopStartedResp, sm.RequestID, protocol.StopStartedResponse{Left: left}, err)
 
 	case protocol.MsgUpdateSessionReq:
@@ -2684,6 +2688,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.returnWorkspace(ctx, a)
 		}
 		ag, err := d.sessions.Archive(req.SessionID, req.Archived)
+		if req.Archived {
+			d.recordAccess(client.actor(), sessionEntry(protocol.AccessSessionArchived, req.SessionID))(err)
+		}
 		d.sendSessionReply(client, protocol.MsgArchiveSessionResp, sm.RequestID, ag, err)
 
 	case protocol.MsgDeleteSessionReq:
@@ -2691,7 +2698,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			SessionID string `json:"sessionId"`
 		}
 		_ = unmarshalWireJSON(sm.Data, &req)
+		done := d.recordAccess(client.actor(), sessionEntry(protocol.AccessSessionDeleted, req.SessionID))
 		err := d.sessions.Delete(req.SessionID)
+		done(err)
 		d.sendSessionReply(client, protocol.MsgDeleteSessionResp, sm.RequestID, rawJSONDeletedTrue, err)
 
 	case protocol.MsgRewindSessionReq:
@@ -2742,7 +2751,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgPermissionRespReq:
 		var req protocol.PermissionResponseRequest
 		_ = unmarshalWireJSON(sm.Data, &req)
+		done := d.recordAccess(client.actor(), permissionEntry(req))
 		err := d.sessions.ResolvePermission(req)
+		done(err)
 		d.sendSessionReply(client, protocol.MsgPermissionRespResp, sm.RequestID, rawJSONResolvedTrue, err)
 
 	case protocol.MsgFetchProviderSessionsReq:
@@ -3096,6 +3107,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.terminals.Kill(req.TerminalID)
+		d.recordAccess(client.actor(), protocol.AccessLogEntry{Action: protocol.AccessTerminalKilled, Target: req.TerminalID})(err)
 		d.sendSessionReply(client, protocol.MsgTerminalKillResp, sm.RequestID, rawJSONKilledTrue, err)
 
 	case protocol.MsgTerminalCaptureReq:

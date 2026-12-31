@@ -593,6 +593,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgAccessPrincipalUpdateReq:        reqAccessManage,
 	protocol.MsgAccessPrincipalRevokeReq:        reqAccessManage,
 	protocol.MsgAccessInvitesListReq:            reqAccessManage,
+	protocol.MsgAccessLogListReq:                reqAccessManage,
 	protocol.MsgAccessInviteCreateReq:           reqAccessManage,
 	protocol.MsgAccessInviteRevokeReq:           reqAccessManage,
 	protocol.MsgToolHooksListReq:                reqAccessManage,
