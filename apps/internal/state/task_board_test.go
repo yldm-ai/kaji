@@ -1,11 +1,13 @@
 package state
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -72,4 +74,38 @@ func TestTaskBoardState(t *testing.T) {
 		}
 	})
 	app.Settle()
+}
+
+// TestTaskBoardChangesInOrder sends the second of two quick changes only when the host has answered the first, even one it refused: the other way round the task would stay where the first put it.
+func TestTaskBoardChangesInOrder(t *testing.T) {
+	var s *AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		return core.Text{}
+	})
+	first, answer, second := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	app.Post(func() {
+		s.TaskBoard.change(nil, func(context.Context, *client.Client) (protocol.TaskRecord, error) {
+			close(first)
+			<-answer
+			return protocol.TaskRecord{}, context.DeadlineExceeded
+		}, func(protocol.TaskRecord, error) {})
+		s.TaskBoard.change(nil, func(context.Context, *client.Client) (protocol.TaskRecord, error) {
+			close(second)
+			return protocol.TaskRecord{}, nil
+		}, func(protocol.TaskRecord, error) {})
+	})
+	app.Settle()
+	<-first
+	select {
+	case <-second:
+		t.Error("the second change was sent before the first had its answer")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(answer)
+	select {
+	case <-second:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second change was not sent after the first")
+	}
 }
