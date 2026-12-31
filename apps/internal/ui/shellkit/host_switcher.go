@@ -2,6 +2,7 @@ package shellkit
 
 import (
 	"cmp"
+	"errors"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -49,7 +50,13 @@ func ConnProblem(cx *core.Scope, app *state.AppState) string {
 	case app.ActiveHostNeedsPairing():
 		return cmp.Or(app.ConnHelp.Get(), locales.PhonePairNeeded(cx, app.ActiveHostName()))
 	}
-	return cmp.Or(app.ConnHelp.Get(), app.ConnError.Get(), locales.HostError(cx))
+	if help := app.ConnHelp.Get(); help != "" {
+		return help
+	}
+	if failed := app.ConnError.Get(); failed != "" {
+		return app.UserError(errors.New(failed))
+	}
+	return locales.HostError(cx)
 }
 
 // ConnRemedy is the label of what may bring the active host back, and runs it: pairing it again when nothing else helps, else dialing it once more (tracked).

@@ -62,6 +62,9 @@ func (s *AppState) noAnswerText(msg string) string {
 	if strings.HasPrefix(msg, client.ErrConnectionLost.Error()+": ") {
 		return locales.RequestConnectionLost(s.Scope)
 	}
+	if text := s.hostAwayText(msg); text != "" {
+		return text
+	}
 	switch msg {
 	case context.DeadlineExceeded.Error(), client.ErrSilent.Error():
 		return locales.RequestNoAnswer(s.Scope)
@@ -71,6 +74,38 @@ func (s *AppState) noAnswerText(msg string) string {
 		return locales.DaemonNotConnected(s.Scope)
 	}
 	return ""
+}
+
+// hostAwayText words the error that linkDown begins, and is empty for every other one. The name of the computer comes first, and what the daemon knows of the reason, which can be the raw words of the system, stays behind it.
+func (s *AppState) hostAwayText(msg string) string {
+	detail, ok := strings.CutPrefix(msg, linkDown+": ")
+	if !ok {
+		return ""
+	}
+	var known []string
+	s.Scope.Untrack(func() {
+		// The active host can be the one that went away, and is not among the others.
+		known = append(known, s.ActiveHostName())
+		for _, h := range s.RemoteHosts() {
+			known = append(known, h.Name)
+		}
+	})
+	// The longest name wins, as "Box" also starts what is said of "Box: garage".
+	name, reason := "", ""
+	for _, n := range known {
+		rest, named := strings.CutPrefix(detail, n)
+		why, explained := strings.CutPrefix(rest, ": ")
+		if named && len(n) > len(name) && (rest == "" || explained) {
+			name, reason = n, why
+		}
+	}
+	switch {
+	case name == "":
+		return ""
+	case reason == "":
+		return locales.PhoneOffline(s.Scope, name)
+	}
+	return locales.HostOfflineReason(s.Scope, name, reason)
 }
 
 // daemonPermissionDetail extracts the detail after "permission denied: " when msg is a daemon authorization denial, either directly or after a "<label>: " prefix. After a prefix it has to name what it requires, because a shell says "zsh: permission denied: ./setup.sh" of a file it may not run, and only that text helps then.

@@ -490,3 +490,83 @@ func TestTerminalNoticesFollowTheListOfTheirComputer(t *testing.T) {
 		t.Errorf("the notifications are %v, want those of the terminals that wait", ids)
 	}
 }
+
+// TestDesktopNotifiesForALinkedHost has a session ask on a computer that only the daemon of the app is linked to. The app lists that computer through its daemon, and nothing there knows the app.
+func TestDesktopNotifiesForALinkedHost(t *testing.T) {
+	control, controlOwner := startPairingDaemon(t)
+	linked, linkedOwner := startPairingDaemon(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	ask := func(title string) string {
+		t.Helper()
+		made, err := linkedOwner.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: title, InitialSession: &protocol.SessionConfig{Provider: "demo", Title: title}, InitialPrompt: "Run shell verification with permission"})
+		if err != nil || made.Session == nil {
+			t.Fatalf("create %s: %v", title, err)
+		}
+		return made.Session.ID
+	}
+	old := ask("Asked before")
+	if _, err := controlOwner.AddHubHost(ctx, protocol.ConnectedHost{Name: "Mill", URL: linked.WSURL()}); err != nil {
+		t.Fatal(err)
+	}
+
+	s, app := startDesktopMultiHost(t, control.WSURL())
+	// lists advances the clock of the app, which asks for the lists again after a while.
+	lists := func(what string, done func() bool) {
+		t.Helper()
+		for end := time.Now().Add(40 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+			app.Advance(time.Second)
+			if done() {
+				return
+			}
+			if time.Now().After(end) {
+				t.Fatalf("no %s: %+v", what, app.Notifications)
+			}
+		}
+	}
+	waits := func(id string) bool {
+		_, ok := s.remoteHostOf(id)
+		return ok && s.waitsElsewhere(id)
+	}
+	noticeOf := func(id string) (core.Notification, bool) {
+		i := slices.IndexFunc(app.Notifications, func(n core.Notification) bool { return n.ID == protocol.SessionNotificationID(id) })
+		if i < 0 {
+			return core.Notification{}, false
+		}
+		return app.Notifications[i], true
+	}
+	lists("list of the linked computer", func() bool { return waits(old) })
+	app.Post(func() {
+		prefs := s.NotificationPreferences()
+		prefs.Enabled, prefs.Events.SessionPermission = true, true
+		s.SetNotificationPreferences(prefs)
+	})
+	app.Settle()
+
+	asked := ask("Grind")
+	lists("notification", func() bool { _, ok := noticeOf(asked); return ok })
+	n, _ := noticeOf(asked)
+	if !strings.HasPrefix(n.Title, "Mill · ") || !strings.HasSuffix(n.Title, "Grind") || n.Body != "" {
+		t.Errorf("the notification reads %q, %q", n.Title, n.Body)
+	}
+	if n, ok := noticeOf(old); ok {
+		t.Errorf("what waited when the app came is told as news: %+v", n)
+	}
+	count := len(app.Notifications)
+	for range 30 {
+		app.Advance(time.Second)
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := len(app.Notifications); got != count {
+		t.Errorf("it is told again with the next lists: %d notifications, want %d", got, count)
+	}
+
+	snap, err := linkedOwner.GetSession(ctx, asked)
+	if err != nil || len(snap.PendingPermissions) == 0 {
+		t.Fatalf("the session asks nothing: %+v, %v", snap, err)
+	}
+	if err := linkedOwner.ResolvePermission(ctx, protocol.PermissionResponseRequest{SessionID: asked, PermissionID: snap.PendingPermissions[0].ID, Decision: protocol.PermissionDeny}); err != nil {
+		t.Fatal(err)
+	}
+	lists("end of the notification once it is answered there", func() bool { _, ok := noticeOf(asked); return !ok })
+}

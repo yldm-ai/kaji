@@ -5,12 +5,14 @@ package state
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -155,5 +157,91 @@ func TestThePhoneLooksInTheBackground(t *testing.T) {
 	defer refreshWindow.Store(window)
 	if err := app.RunBackgroundRefresh(context.Background()); err != nil {
 		t.Fatalf("without a window: %v", err)
+	}
+}
+
+// TestThePhoneIsToldOfRequestsAndLinkedComputers lets the phone look while a session asks for a permission on the computer it is paired with, and another one on a computer that only that one is linked to.
+func TestThePhoneIsToldOfRequestsAndLinkedComputers(t *testing.T) {
+	entry, entryOwner := startPairingDaemon(t)
+	far, farOwner := startPairingDaemon(t)
+	if _, err := entryOwner.AddHubHost(t.Context(), protocol.ConnectedHost{Name: "Mill", URL: far.WSURL()}); err != nil {
+		t.Fatal(err)
+	}
+	talk := func(cl *client.Client, title string) string {
+		t.Helper()
+		made, err := cl.CreateWorkspace(t.Context(), protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: title, InitialSession: &protocol.SessionConfig{Provider: "demo", Title: title}})
+		if err != nil || made.Session == nil {
+			t.Fatalf("create %s: %v", title, err)
+		}
+		return made.Session.ID
+	}
+	near, away := talk(entryOwner, "Near"), talk(farOwner, "Away")
+	link := newSleepyLink(t, entry)
+	hosts, err := json.Marshal([]HostEntry{{ID: "studio", Name: "Studio", URL: link.url}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := json.Marshal(map[string]any{"version": 0, "value": string(hosts)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := core.Environment{Idiom: core.IdiomPhone, Locale: "en"}
+	var s *AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = NewAppState(cx, BootOptions{SkipFirstRun: true})
+		return core.View{}
+	}, nsgotest.Size(390, 844), nsgotest.Environment(env), nsgotest.BackgroundRefresh(), nsgotest.Secrets(map[string]string{}),
+		nsgotest.Storage(map[string]string{"kaji.remoteHosts": string(stored), "kaji.lastHost": `{"version":0,"value":"studio"}`}),
+		func(a *nsgotest.App) { a.NotificationPermission = core.NotificationsGranted })
+	app.Post(func() {
+		prefs := s.NotificationPreferences()
+		prefs.Enabled, prefs.Events.SessionPermission = true, true
+		s.SetNotificationPreferences(prefs)
+	})
+	app.WaitUntil(20*time.Second, func() bool {
+		_, listed := s.remoteHostOf(away)
+		return listed && s.sessionUntracked(near) != nil
+	})
+
+	env.Lifecycle = core.LifecycleBackground
+	app.SetEnvironment(env)
+	link.sleep()
+	for id, cl := range map[string]*client.Client{near: entryOwner, away: farOwner} {
+		if _, err := cl.SendMessage(t.Context(), protocol.SendSessionMessageRequest{SessionID: id, Text: "Run shell verification with permission"}); err != nil {
+			t.Fatal(err)
+		}
+		for asked := false; !asked; time.Sleep(20 * time.Millisecond) {
+			a, err := cl.GetSession(t.Context(), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			asked = len(a.PendingPermissions) > 0
+		}
+	}
+	for range 2 {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			ctx, cancel := context.WithTimeout(t.Context(), refreshDeadline)
+			defer cancel()
+			s.Refresh.look(ctx)
+		}()
+		app.WaitUntil(30*time.Second, func() bool {
+			select {
+			case <-done:
+				return true
+			default:
+				return false
+			}
+		})
+	}
+	titles := map[string]string{}
+	for _, n := range app.Notifications {
+		titles[n.ID] = n.Title
+	}
+	asks := locales.In("en").NotifyTitleSessionPermission()
+	want := map[string]string{protocol.SessionNotificationID(near): asks + " · Near", protocol.SessionNotificationID(away): "Mill · " + asks + " · Away"}
+	if len(app.Notifications) != 2 || !maps.Equal(titles, want) {
+		t.Fatalf("told %q in %d notifications, want %q", titles, len(app.Notifications), want)
 	}
 }

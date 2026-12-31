@@ -1,7 +1,9 @@
 package state
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -542,6 +544,71 @@ func (s *AppState) attentionTitle(reason, sessionTitle, workspaceTitle string) s
 		title += " · " + sessionTitle
 	}
 	return title
+}
+
+// waitsForUserSince is since when session a waits for the user, zero when it does not or its computer does not say. A request carries its own time, as AttentionTimestamp is only set for what ended.
+func waitsForUserSince(a *protocol.SessionSnapshot) time.Time {
+	if !a.AttentionRequired || a.Archived {
+		return time.Time{}
+	}
+	if since := protocol.SessionNeedsInputSince(*a); since != nil {
+		return *since
+	}
+	if a.AttentionTimestamp != nil {
+		return *a.AttentionTimestamp
+	}
+	return time.Time{}
+}
+
+// newAttention is the title of the notification for session a, whose computer sent no event for it, and whether one is due: a waits for the user since a later time than known, and the notification settings take it.
+func (s *AppState) newAttention(a *protocol.SessionSnapshot, workspaces []protocol.Workspace, known time.Time) (title string, due bool) {
+	if !waitsForUserSince(a).After(known) {
+		return "", false
+	}
+	now := s.Scope.WallTime()
+	var ws protocol.Workspace
+	if at := slices.IndexFunc(workspaces, func(w protocol.Workspace) bool { return w.ID == a.WorkspaceID }); at >= 0 {
+		ws = workspaces[at]
+	}
+	// The reason of a request names its tool, which the settings and the title do not know.
+	reason := cmp.Or(protocol.AttentionKind(a.AttentionReason), a.AttentionReason)
+	kind := protocol.NotificationKind{Kind: "session", Reason: reason, Muted: a.IsMuted(now) || ws.IsMuted(now)}
+	if ws.IsSnoozed(now) || kind.Muted && !kind.NotificationUrgent() || !s.NotificationPreferences().ShouldDeliver(kind) {
+		return "", false
+	}
+	return s.attentionTitle(reason, a.Title, ws.Title), true
+}
+
+// linkedTitle puts the name of the computer before the title of a notification about another one than the active host.
+func linkedTitle(host, title string) string {
+	if host = strings.TrimSpace(host); host == "" {
+		return title
+	}
+	return host + " · " + title
+}
+
+// tellOfLinkedHost shows a notification for each session that began to wait for the user on a computer the app only lists through its daemon, since the list was as in was. No event comes from there, as that computer knows nothing of this app. The notification names what waits and nothing of the request, which is read in the app. The first list of a computer is no news, and a phone has means of its own (BackgroundRefreshState).
+func (s *AppState) tellOfLinkedHost(was RemoteHost, sessions []protocol.SessionSnapshot, workspaces []protocol.Workspace) {
+	if was.Fetched.IsZero() || s.isActiveBackgroundHost(was.ID) || core.Untracked(s.Scope, s.Scope.Env().Idiom) != core.IdiomDesktop {
+		return
+	}
+	known := make(map[string]time.Time, len(was.Sessions))
+	for i := range was.Sessions {
+		known[was.Sessions[i].ID] = waitsForUserSince(&was.Sessions[i])
+	}
+	for i := range sessions {
+		a := &sessions[i]
+		title, due := s.newAttention(a, workspaces, known[a.ID])
+		if !due {
+			continue
+		}
+		n := core.Notification{ID: protocol.SessionNotificationID(a.ID), Title: linkedTitle(was.Name, title)}
+		if a.AttentionReason == protocol.AttentionFinished {
+			s.notifyFinished(n)
+		} else {
+			s.notifyNow(n)
+		}
+	}
 }
 
 // handleTerminalAttention shows a terminal's needs-input or finished notification when the daemon picked this client.

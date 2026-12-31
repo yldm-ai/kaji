@@ -211,6 +211,11 @@ func TestRefusedRemovalsSaySo(t *testing.T) {
 			r.State.RefreshWorkflows()
 			r.WaitFor(c.press, 5*time.Second)
 			r.Press(c.press)
+			if c.name == "host" {
+				// Its credential goes with it, so it asks first.
+				r.WaitFor("id:hub-host-remove-ask-go", 5*time.Second)
+				r.Press("id:hub-host-remove-ask-go")
+			}
 			r.WaitFor("text:the host says no", 5*time.Second)
 		})
 	}

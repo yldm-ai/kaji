@@ -10356,6 +10356,8 @@ phoneNewBranch:
   message: "New branch"
 phoneOffline:
   message: "{host} is offline"
+hostOfflineReason:
+  message: "{host} is offline: {reason}"
 phoneReconnect:
   message: "Reconnect"
 phoneUnreached:
