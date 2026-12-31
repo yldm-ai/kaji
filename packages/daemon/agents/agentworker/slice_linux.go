@@ -31,14 +31,14 @@ func cgroupOf(pid int) cgroup { return cgroupIn(fmt.Sprintf("/proc/%d/cgroup", p
 // ownCgroup is the calling worker's.
 func ownCgroup() cgroup { return cgroupIn("/proc/self/cgroup", cgroupRoot) }
 
-// ownSlice moves the worker pid and what it has started into a scope of its own in agentsSlice. Without a systemd that manages the user's programs there is nothing to do, and the worker stays beside the daemon.
+// ownSlice moves the worker pid and what it has started into a scope of its own in agentsSlice. Without a systemd that Kaji may ask there is nothing to do, and the worker stays beside the daemon.
 func ownSlice(pid int, sessionID string) error {
-	if cgroupOf(pid) != "" || !userSystemd() {
+	if cgroupOf(pid) != "" || !hasSystemd() {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), sliceTimeout)
 	defer cancel()
-	conn, err := userConn(ctx)
+	conn, err := systemdConn(ctx)
 	if err != nil {
 		return err
 	}
@@ -70,6 +70,22 @@ func ownSlice(pid int, sessionID string) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// hasSystemd reports whether there is a systemd that Kaji may ask for a slice: the one of the user, or that of the system for a daemon that is a service of root.
+func hasSystemd() bool { return userSystemd() || systemSystemd() }
+
+// systemSystemd reports whether the systemd of the system is the one to ask. A service of root has no runtime directory and no message bus of a user, and root may use the socket of the system's.
+func systemSystemd() bool {
+	return !userSystemd() && os.Geteuid() == 0 && exists("/run/systemd/system") && exists("/run/systemd/private")
+}
+
+// systemdConn connects to the systemd that hasSystemd found.
+func systemdConn(ctx context.Context) (*systemd.Conn, error) {
+	if systemSystemd() {
+		return systemd.NewSystemdConnectionContext(ctx)
+	}
+	return userConn(ctx)
 }
 
 // userSystemd reports whether the user's programs have a systemd that can be asked. The library would start a message bus where there is none.

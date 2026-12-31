@@ -28,6 +28,23 @@ func withoutBus(t *testing.T) {
 	}
 }
 
+// asSystemService leaves root what a service of the system has: no runtime directory and no message bus of a user.
+func asSystemService(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
+	if !systemSystemd() {
+		t.Skip("the systemd of the system takes nothing from this user")
+	}
+}
+
+// systemctl runs a command on the systemd that Kaji asks.
+func systemctl(args ...string) *exec.Cmd {
+	if !systemSystemd() {
+		args = append([]string{"--user"}, args...)
+	}
+	return exec.Command("systemctl", args...)
+}
+
 // TestOwnSliceHoldsAWorkerAndItsPrograms moves a program that has started another one already, and has the kernel end a third for its memory.
 func TestOwnSliceHoldsAWorkerAndItsPrograms(t *testing.T) {
 	t.Run("over the bus", testOwnSlice)
@@ -35,11 +52,15 @@ func TestOwnSliceHoldsAWorkerAndItsPrograms(t *testing.T) {
 		withoutBus(t)
 		testOwnSlice(t)
 	})
+	t.Run("as a service of the system", func(t *testing.T) {
+		asSystemService(t)
+		testOwnSlice(t)
+	})
 }
 
 func testOwnSlice(t *testing.T) {
-	if !userSystemd() {
-		t.Skip("no systemd manages this user's programs")
+	if !hasSystemd() {
+		t.Skip("no systemd takes programs from this user")
 	}
 	// An agent of Kaji that runs this test has a scope already. The program would stay in it, and the limit below would end the agent with everything it runs.
 	if group := ownCgroup(); group != "" {
@@ -85,7 +106,7 @@ func testOwnSlice(t *testing.T) {
 		t.Fatalf("moved again: %v", err)
 	}
 
-	limit := exec.Command("systemctl", "--user", "set-property", "--runtime", filepath.Base(string(group)), "MemoryMax=64M", "MemorySwapMax=0")
+	limit := systemctl("set-property", "--runtime", filepath.Base(string(group)), "MemoryMax=64M", "MemorySwapMax=0")
 	if msg, err := limit.CombinedOutput(); err != nil {
 		t.Fatalf("limit the scope: %v: %s", err, msg)
 	}
