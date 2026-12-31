@@ -688,6 +688,9 @@ func (s *AppState) openFileReveal(r EditorReveal) {
 	s.EditorReveal.Set(r)
 }
 
+// ShowSource makes the file at path show its source, whatever its kind usually opens as.
+func (s *AppState) ShowSource(path string) { s.setSourceView(path, true) }
+
 // setSourceView makes the file at path show its source, or what its kind usually opens as.
 func (s *AppState) setSourceView(path string, on bool) {
 	if s.sourceViews.GetUntracked()[path] == on {

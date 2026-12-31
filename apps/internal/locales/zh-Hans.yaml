@@ -4797,6 +4797,8 @@ editorFileTooLarge:
   message: 此文本过大，无法显示。
 editorTableEmpty:
   message: 这个文件是空的。
+editorTableCut:
+  message: "共 {total} 列，仅显示前 {shown} 列。全部内容可在源码中查看。"
 mediaUnavailable:
   message: "文件所在的电脑当前无法连接，暂时不能显示。"
 mediaHostOutdated:

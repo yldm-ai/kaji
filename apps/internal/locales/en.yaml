@@ -4947,6 +4947,8 @@ editorFileTooLarge:
   message: This text is too large to show.
 editorTableEmpty:
   message: This file is empty.
+editorTableCut:
+  message: "Showing the first {shown} of {total} columns. The source text has all of them."
 mediaUnavailable:
   message: "This file cannot be shown while its computer is out of reach."
 mediaHostOutdated:

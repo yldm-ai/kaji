@@ -4797,6 +4797,8 @@ editorFileTooLarge:
   message: このテキストは大きすぎるため表示できません。
 editorTableEmpty:
   message: このファイルは空です。
+editorTableCut:
+  message: "{total} 列のうち最初の {shown} 列を表示しています。すべての列はソースで確認できます。"
 mediaUnavailable:
   message: "このファイルのあるコンピューターに接続できないため、表示できません。"
 mediaHostOutdated:

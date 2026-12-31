@@ -78,6 +78,8 @@ func Parse(text string, tabs bool) *Table {
 	r := csv.NewReader(br)
 	r.Comma, r.FieldsPerRecord, r.LazyQuotes, r.ReuseRecord = rune(comma), -1, true, true
 
+	// left is how many cells can still come: no more than the separators and line ends allow. A line with many cells beside short ones would otherwise reserve gigabytes for a small file.
+	left := strings.Count(clean, string(rune(comma))) + t.totalLines
 	var (
 		cells   []string
 		lastOff = 0
@@ -100,9 +102,8 @@ func Parse(text string, tabs bool) *Table {
 		n := len(record)
 		var row []string
 		if cells == nil {
-			// As many cells as a table of equal records has, but never more than the separators and line ends allow: a long header above short lines would reserve gigabytes.
-			estCells := max(min((estRows+1)*max(n, 1), strings.Count(clean, string(rune(comma)))+t.totalLines), n)
-			cells = make([]string, n, estCells)
+			// As many cells as a table of equal records has.
+			cells = make([]string, n, max(min((estRows+1)*n, left), n))
 			copy(cells, record)
 			row = cells[:n:n]
 			t.Rows = make([][]string, 0, estRows)
@@ -111,11 +112,11 @@ func Parse(text string, tabs bool) *Table {
 			cells = append(cells, record...)
 			row = cells[off:len(cells):len(cells)]
 		} else {
-			slabCap := max(len(cells)/2, max(n*64, 256))
-			cells = make([]string, n, slabCap)
+			cells = make([]string, n, max(min(max(len(cells)/2, n*64, 256), left), n))
 			copy(cells, record)
 			row = cells[:n:n]
 		}
+		left -= n
 
 		t.starts = append(t.starts, start)
 		t.startLines = append(t.startLines, lineNum)
