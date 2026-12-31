@@ -439,6 +439,9 @@ func (s *AppState) OpenPromptLink(l PromptLink) {
 	}()
 }
 
+// ForgetPromptLink drops the prompt link that waits for its project, when the user does not add that one.
+func (s *AppState) ForgetPromptLink() { s.Chat.pendingLink.Set(nil) }
+
 // WatchPendingPromptLinks opens a prompt link that waits for its project as soon as a workspace of that project appears.
 func (s *AppState) WatchPendingPromptLinks(cx *core.Scope) {
 	cx.Effect(func() {

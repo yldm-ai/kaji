@@ -102,9 +102,12 @@ func (s *SimulatorsState) Open(sim protocol.RemoteSimulator) {
 		}
 		return
 	}
+	list := s.List.GetUntracked()
+	// A connection that is new since the list was read must not forget what is asked over it.
+	s.follow(s.rd.app.Client())
 	s.show = sim.ID
 	if sim.State == protocol.RemoteSimulatorOn {
-		s.apply(s.List.GetUntracked())
+		s.apply(list)
 		return
 	}
 	s.set(protocol.RemoteSimulatorSetRequest{ID: sim.ID, On: true})
@@ -146,6 +149,7 @@ func (s *SimulatorsState) ShutDown(sim protocol.RemoteSimulator, foreign bool) {
 }
 
 func (s *SimulatorsState) set(req protocol.RemoteSimulatorSetRequest) {
+	s.follow(s.rd.app.Client())
 	s.asked[req.ID] = req.On
 	s.call(func(ctx context.Context, cl *client.Client) ([]protocol.RemoteSimulator, error) {
 		return cl.SetRemoteSimulator(ctx, req)
@@ -160,11 +164,7 @@ func (s *SimulatorsState) set(req protocol.RemoteSimulatorSetRequest) {
 
 func (s *SimulatorsState) call(ask func(context.Context, *client.Client) ([]protocol.RemoteSimulator, error), failed func(error)) {
 	cl := s.rd.app.Client()
-	if cl != s.client {
-		s.client, s.show = cl, ""
-		clear(s.asked)
-		s.reset()
-	}
+	s.follow(cl)
 	if cl == nil || !cl.ServerInfo().Features.RemoteSimulators {
 		// A daemon without the feature has nothing to answer.
 		s.Loaded.Set(cl != nil)
@@ -185,6 +185,16 @@ func (s *SimulatorsState) call(ask func(context.Context, *client.Client) ([]prot
 			}
 		})
 	}()
+}
+
+// follow forgets what was listed and asked over the connection before cl.
+func (s *SimulatorsState) follow(cl *client.Client) {
+	if cl == s.client {
+		return
+	}
+	s.client, s.show = cl, ""
+	clear(s.asked)
+	s.reset()
 }
 
 // reset forgets what the host before listed.
