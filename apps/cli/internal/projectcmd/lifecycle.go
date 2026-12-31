@@ -172,6 +172,7 @@ func addWorkspaceLifecycleCommands(cmd *cobra.Command) {
 					return err
 				}
 				cmdutil.PrintOutput(resp, func() { fmt.Printf("%-12s %s\n", resp.WorkspaceID, resp.Action) })
+				cmdutil.WarnUntrusted(resp.Workspace)
 				return nil
 			})
 		},

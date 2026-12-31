@@ -909,6 +909,9 @@ func (d *Daemon) restoreWorkspaceRecovery(ctx context.Context, workspaceID strin
 	if err != nil {
 		return resp, err
 	}
+	if state.Action == protocol.RecoveryRestore {
+		saved = d.setUpRecreatedWorktree(saved)
+	}
 	resp.Workspace = saved
 	return resp, nil
 }
@@ -923,12 +926,34 @@ func (d *Daemon) undoArchiveWorkspace(ctx context.Context, workspaceID string) (
 	if !ws.Archived {
 		return ws, nil
 	}
-	if ws.OwnsWorktree() && (!isDir(ws.Cwd) || partlyRemoved(ws)) {
+	recreate := ws.OwnsWorktree() && (!isDir(ws.Cwd) || partlyRemoved(ws))
+	if recreate {
 		if err := d.recreateWorktree(ctx, ws); err != nil {
 			return ws, err
 		}
 	}
-	return d.unarchiveWorkspaceRecord(ws)
+	saved, err := d.unarchiveWorkspaceRecord(ws)
+	if err == nil && recreate {
+		saved = d.setUpRecreatedWorktree(saved)
+	}
+	return saved, err
+}
+
+// setUpRecreatedWorktree sets up a worktree that git has just written again as it does a new one: what setup installed, linked and generated went away with the old folder. The commands of the repository are asked about again when they are not the ones that were approved.
+func (d *Daemon) setUpRecreatedWorktree(ws protocol.Workspace) protocol.Workspace {
+	if ws.Kind != protocol.WorkspaceKindWorktree || ws.Archived {
+		return ws
+	}
+	if ws.UntrustedSource == nil {
+		if blocked, err := d.reblockChangedSetup(&ws); err != nil {
+			d.logger().Warn("the setup of a recreated worktree did not start", "workspace", ws.ID, "err", err)
+			return ws
+		} else if blocked {
+			return ws
+		}
+	}
+	d.startCreatedWorktreeSetup(ws)
+	return ws
 }
 
 // returnWorkspace brings back the archived workspace of a session that comes back, with its worktree. The conversation is of use without them, so a failure is only logged.

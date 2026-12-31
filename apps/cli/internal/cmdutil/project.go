@@ -83,10 +83,12 @@ func WorkspaceRequest(isolationFlag, modeFlag, cwd, title, isolation, mode, slug
 	return req, nil
 }
 
-// WarnUntrusted says that the setup and scripts of a new workspace wait for `kaji pr trust`, when it is a checkout from outside the repository.
+// WarnUntrusted says what of a new workspace waits for the user: its setup and scripts for `kaji pr trust`, when it is a checkout from outside the repository, or the setup commands of the repository for their first approval.
 func WarnUntrusted(ws protocol.Workspace) {
 	if src := ws.UntrustedSource; src != nil {
 		fmt.Fprintf(os.Stderr, "Scripts are blocked for PR #%d from %s; run `kaji pr trust %s` to allow them\n", src.Number, src.HeadRepository, ws.ID+OnArg())
+	} else if ws.SetupBlocked {
+		fmt.Fprintf(os.Stderr, "Setup has not run: the commands come from the repository and wait for your approval. `kaji workspace setup-status %[1]s` lists them, `kaji workspace setup %[1]s` allows and runs them\n", ws.ID+OnArg())
 	}
 }
 
