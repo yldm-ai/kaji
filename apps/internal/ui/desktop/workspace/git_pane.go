@@ -320,6 +320,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						Children: []core.Node{
 							motion.Input{
 								TestID:      "git-new-branch-input",
+								LabelFunc:   func() string { return locales.GitNewBranch(cx) },
 								Value:       newBranchName.Get,
 								OnChange:    newBranchName.Set,
 								Placeholder: "feat/new-branch",

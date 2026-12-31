@@ -101,15 +101,13 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 
 // row is a row whose words name the switch it ends with and flip it when they are pressed.
 func (r FormRow) row(cx *core.Scope) core.Node {
+	r.Control = Named(r.Control, r.Title, r.TitleFunc)
 	on, ok := r.Control.(Switch)
 	if !ok || r.OnPress != nil {
 		return r.face(cx)
 	}
 	if on.Ref == nil {
 		on.Ref = &core.Ref{}
-	}
-	if on.Label == "" && on.LabelFunc == nil {
-		on.Label, on.LabelFunc = r.Title, r.TitleFunc
 	}
 	r.Control = on
 	node := r.face(cx)
@@ -122,6 +120,27 @@ func (r FormRow) row(cx *core.Scope) core.Node {
 		return v
 	}
 	return node
+}
+
+// Named is control under the name that the words beside it have for assistive technology, when it is a single field, choice or switch without a name of its own.
+func Named(control core.Node, words string, wordsFunc func() string) core.Node {
+	switch c := control.(type) {
+	case Switch:
+		if c.Label == "" && c.LabelFunc == nil {
+			c.Label, c.LabelFunc = words, wordsFunc
+		}
+		return c
+	case Input:
+		if c.Label == "" && c.LabelFunc == nil {
+			c.Label, c.LabelFunc = words, wordsFunc
+		}
+		return c
+	case interface {
+		named(words string, wordsFunc func() string) core.Node
+	}:
+		return c.named(words, wordsFunc)
+	}
+	return control
 }
 
 func (r FormRow) face(cx *core.Scope) core.Node {
@@ -392,6 +411,13 @@ func (t Tabs[T]) Render(cx *core.Scope) core.Node {
 
 // The platform still owns option virtualization, searchable lists, sheet presentation and keyboard traversal.
 type Select[T comparable] ui.Select[T]
+
+func (s Select[T]) named(words string, wordsFunc func() string) core.Node {
+	if s.Label == "" && s.LabelFunc == nil {
+		s.Label, s.LabelFunc = words, wordsFunc
+	}
+	return s
+}
 
 func (s Select[T]) Render(cx *core.Scope) core.Node {
 	s.Disabled = Disabled(cx, s.Disabled)

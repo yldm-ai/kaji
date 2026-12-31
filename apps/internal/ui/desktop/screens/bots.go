@@ -1788,6 +1788,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState, edits botMemoryEdits) cor
 					},
 					motion.Input{
 						TestID:    "bot-soul-editor",
+						LabelFunc: func() string { return locales.BotsSoulTitle(cx) },
 						Value:     soulDraft.Get,
 						OnChange:  soulDraft.Set,
 						Disabled:  func() bool { return saved() == nil },
@@ -1857,6 +1858,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState, edits botMemoryEdits) cor
 					},
 					motion.Input{
 						TestID:    "bot-memory-editor",
+						LabelFunc: func() string { return locales.BotsMemoryTitle(cx) },
 						Value:     memDraft.Get,
 						OnChange:  memDraft.Set,
 						Disabled:  func() bool { return saved() == nil },

@@ -7,6 +7,8 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 )
@@ -54,5 +56,36 @@ func TestSettingWordsFlipTheirSwitch(t *testing.T) {
 	}
 	if got := ui.Find("id:more").Props.Label; got != "With more" {
 		t.Errorf("the switch over more words is called %q", got)
+	}
+}
+
+// A choice or a text field is called what the words beside it say, in a row of the settings and in a dialog, unless it has a name of its own.
+func TestWordsNameTheFieldBesideThem(t *testing.T) {
+	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.SetTheme(theme.CampusTheme(""))
+		words := func() string { return "Branch" }
+		choice := func(id string) motion.Select[string] {
+			return motion.Select[string]{TestID: id, Options: []ui.Option[string]{{Value: "a", Label: "A"}}, Value: func() string { return "a" }}
+		}
+		field := func(id string) motion.Input {
+			return motion.Input{TestID: id, Placeholder: "feat/new-branch", Value: func() string { return "" }}
+		}
+		own := field("row-own")
+		own.Label = "Own name"
+		return core.View{Children: []core.Node{
+			motion.FormRow{Title: "Branch", Control: choice("row-choice")},
+			motion.FormRow{TitleFunc: words, Control: field("row-field")},
+			motion.FormRow{TitleFunc: words, Control: motion.Under{Node: choice("row-under"), Width: 200}},
+			motion.FormRow{Title: "Branch", Control: own},
+			forms.ModalField(cx, words, "", choice("dialog-choice")),
+			forms.ModalField(cx, words, "", field("dialog-field")),
+		}}
+	}, nsgotest.Size(1000, 800), nsgotest.Idiom(core.IdiomDesktop))
+	for id, want := range map[string]string{
+		"row-choice": "Branch", "row-field": "Branch", "row-under": "Branch", "row-own": "Own name", "dialog-choice": "Branch", "dialog-field": "Branch",
+	} {
+		if got := ui.Find("id:" + id).Props.Label; got != want {
+			t.Errorf("%s is called %q, want %q", id, got, want)
+		}
 	}
 }
