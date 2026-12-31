@@ -198,6 +198,22 @@ func TestProjectIconReadsTheIconTheAppDraws(t *testing.T) {
 			t.Fatalf("ProjectIcon = %+v, %v", got, err)
 		}
 	})
+	t.Run("a picture of too many pixels falls back to the next candidate", func(t *testing.T) {
+		// Of one colour, it is a small file.
+		var huge bytes.Buffer
+		if err := png.Encode(&huge, image.NewPaletted(image.Rect(0, 0, 10_000, 10_000), color.Palette{color.Black, color.White})); err != nil {
+			t.Fatal(err)
+		}
+		if huge.Len() > iconMaxBytes {
+			t.Fatalf("the file has %d bytes, which no icon may have anyway", huge.Len())
+		}
+		root := t.TempDir()
+		writeIconTree(t, root, map[string][]byte{"icon.png": huge.Bytes(), "assets/logo.svg": []byte(svgIcon)})
+		got, err := ProjectIcon(context.Background(), root, realpath.Plain)
+		if err != nil || got.Path != "assets/logo.svg" {
+			t.Fatalf("ProjectIcon = %q, %v; want the logo", got.Path, err)
+		}
+	})
 	t.Run("none", func(t *testing.T) {
 		got, err := ProjectIcon(context.Background(), t.TempDir(), realpath.Plain)
 		if err != nil || got.Path != "" {
