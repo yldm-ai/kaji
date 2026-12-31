@@ -956,7 +956,7 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				OnServerInfo: func(info protocol.ServerInfoPayload) { s.noteAddresses(host, info.Addresses) },
 				OnWorkspaceUpdate: func(w protocol.Workspace) {
 					pushed(func() {
-						s.upsertHostWorkspace(host, w)
+						s.upsertHostWorkspace(s.asSaved(host), w)
 						s.upsertRemoteWorkspace(host.ID, w)
 					})
 				},
@@ -1069,8 +1069,9 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 			}
 			if lerr == nil {
 				attempt = 0
-				remote := remoteHostFromSaved(host, cl)
 				post(func() {
+					host := s.asSaved(host)
+					remote := remoteHostFromSaved(host, cl)
 					s.setHostWorkspaces(host.ID, host, list)
 					s.setSavedRemoteHost(remote, list, sessions)
 					if perr == nil {
