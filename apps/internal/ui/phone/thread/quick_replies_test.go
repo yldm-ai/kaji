@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // TestPhoneQuickRepliesSpeakTheLanguage puts the first reply into the draft in each language of the app.
@@ -45,5 +46,34 @@ func TestPhoneQuickRepliesLeadToTheirList(t *testing.T) {
 	s.Settle()
 	if nav, section := s.state.ActiveNav.GetUntracked(), s.state.SettingsSection.GetUntracked(); nav != state.NavSettings || section != state.SettingsPrompts {
 		t.Fatalf("the pencil opened %v, section %v", nav, section)
+	}
+}
+
+// TestPhoneQuickReplyAllowsNoDenial has a request on screen, where the box asks why the user says no: it offers no replies, and one chosen just before the request came goes as a message.
+func TestPhoneQuickReplyAllowsNoDenial(t *testing.T) {
+	s, host := startLive(t, loginTurn(), threadPage)
+	session := protocol.SessionSnapshot{ID: "a", WorkspaceID: "w", Provider: "claude", Status: protocol.SessionStatusRunning, Sequence: 100}
+	host.answer(protocol.MsgSendSessionMsgReq, session)
+	host.answer(protocol.MsgPermissionRespReq, session)
+	s.Focus("id:session-composer-input")
+	s.WaitFor("id:composer-quick-replies >> text:Continue", 3*time.Second)
+
+	session.Sequence++
+	session.PendingPermissions = []protocol.SessionPermissionRequest{{ID: "p", SessionID: "a", ToolName: "Bash", Command: "rm -rf build", CreatedAt: time.Now()}}
+	host.answer(protocol.MsgSendSessionMsgReq, session)
+	s.state.Sessions.Set([]protocol.SessionSnapshot{session})
+	s.Settle()
+	s.Advance(2 * time.Second)
+	if s.Exists("id:composer-quick-replies") {
+		t.Fatal("the box that asks why the user says no offers replies")
+	}
+	s.state.PutComposerDraft("OK, go ahead")
+	s.Settle()
+	s.Press("id:composer-send")
+	s.WaitUntil(5*time.Second, func() bool {
+		return host.count(protocol.MsgSendSessionMsgReq)+host.count(protocol.MsgPermissionRespReq) > 0
+	})
+	if n := host.count(protocol.MsgPermissionRespReq); n != 0 {
+		t.Fatal("the chosen reply denied the request")
 	}
 }
