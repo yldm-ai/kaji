@@ -36,7 +36,7 @@ providers:
 
 Pick **Claude Code (Magpie)** (`magpie-claude`) or **Codex (Magpie)** (`magpie-codex`) to run the installed native agent through Magpie. Their default models are `claude/claude-opus-5-6` and `codex/gpt-6.2-sol`, respectively. The gateway defaults to `http://127.0.0.1:3425` with key `magpie`; no EveryAPI CLI or sign-in is needed. Claude Code uses Magpie's `/v1/messages` API and Codex its `/v1/responses` API. The usual Kaji permission modes apply.
 
-Loopback refers to the computer running the daemon. When Magpie runs on another computer, set an address that the daemon can reach in its `config.yaml`:
+Loopback refers to the computer running the daemon, and the two agents are unavailable there while Magpie does not run. When Magpie runs on another computer, set an address that the daemon can reach in its `config.yaml`:
 
 ```yaml
 providers:

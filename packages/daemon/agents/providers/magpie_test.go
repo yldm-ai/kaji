@@ -4,10 +4,12 @@ package providers
 
 import (
 	"context"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -116,5 +118,50 @@ func TestMagpieDefaultModelOverride(t *testing.T) {
 	s := p.Snapshot(context.Background())
 	if len(s.Models) != 1 || s.Models[0].ID != "claude/custom-opus" || !s.Models[0].IsDefault {
 		t.Fatalf("default model override lost: %+v", s.Models)
+	}
+}
+
+// Every computer has the profiles, and new work starts with the first agent that is ready.
+func TestMagpieIsReadyOnlyWhileItsGatewayRuns(t *testing.T) {
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	for _, tc := range []struct{ id, kind, url, path string }{
+		{"magpie-claude", "claude", "ANTHROPIC_BASE_URL", ""},
+		{"magpie-codex", "codex", "OPENAI_BASE_URL", "/v1"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			dir := t.TempDir()
+			fakeTool(t, dir, tc.kind, tc.kind)
+			gateway, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer gateway.Close()
+			snapshot := func(address string) protocol.ProviderSnapshotEntry {
+				r := NewRegistry(protocol.DaemonConfig{Providers: map[string]protocol.ProviderUserConf{tc.id: {BinaryPath: filepath.Join(dir, tc.kind), Env: map[string]string{tc.url: address + tc.path}}}})
+				t.Cleanup(r.Close)
+				p, _ := r.Get(tc.id)
+				return p.Snapshot(context.Background())
+			}
+			local := "http://" + gateway.Addr().String()
+			if s := snapshot(local); s.Status != protocol.ProviderStatusReady {
+				t.Errorf("with its gateway it is %s: %s", s.Status, s.Error)
+			}
+			gateway.Close()
+			// A program that is just being started has the port open until it runs.
+			for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+				conn, err := net.Dial("tcp", gateway.Addr().String())
+				if err != nil {
+					break
+				}
+				conn.Close()
+			}
+			if s := snapshot(local); s.Status != protocol.ProviderStatusUnavailable || !strings.Contains(s.Error, gateway.Addr().String()) {
+				t.Errorf("without its gateway it is %s: %s", s.Status, s.Error)
+			}
+			// Nothing answers there either, but only a turn can tell, as it can be behind a proxy.
+			if s := snapshot("http://gateway.invalid:3425"); s.Status != protocol.ProviderStatusReady {
+				t.Errorf("with a gateway elsewhere it is %s: %s", s.Status, s.Error)
+			}
+		})
 	}
 }

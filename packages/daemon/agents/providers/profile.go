@@ -36,6 +36,8 @@ type profileProvider struct {
 	launchErr error
 	// builtinProfile keeps a bundled profile's source distinct from user profiles.
 	builtinProfile bool
+	// localGateway is the address of the gateway on this computer that the profile needs, or "".
+	localGateway string
 	// routed marks a built-in EveryAPI profile, which runs the adapter of the provider it extends.
 	routed          bool
 	everyAPIToolStr string
@@ -149,6 +151,12 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 	}
 	if p.routed {
 		p.describeEveryAPI(&snap, launchResolved, launchOK)
+	}
+
+	if snap.Enabled && snap.Status == protocol.ProviderStatusReady {
+		if err := p.gatewayProblem(ctx); err != nil {
+			snap.Status, snap.Error = protocol.ProviderStatusUnavailable, err.Error()
+		}
 	}
 
 	cat, catalogErr := inProject, error(nil)
