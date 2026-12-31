@@ -437,7 +437,7 @@ func (g *GitOps) loadCommitDiff() {
 }
 
 func (g *GitOps) OpenCheckDetails(check protocol.CICheck) {
-	cl := g.app.Client()
+	cl := g.app.AskedClient()
 	ws := g.app.GitWorkspace()
 	if cl == nil || ws == nil {
 		return

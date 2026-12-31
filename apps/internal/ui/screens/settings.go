@@ -974,7 +974,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	runDirSync := func(direction string) {
-		cl := app.Client()
+		cl := app.AskedClient()
 		src := strings.TrimSpace(syncSrc.GetUntracked())
 		dst := strings.TrimSpace(syncDst.GetUntracked())
 		if cl == nil || src == "" || dst == "" {
@@ -1248,7 +1248,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 	})
 	saveBinaryOverride := func() {
 		pid := editingProv.GetUntracked()
-		if app.Client() == nil || pid == "" {
+		if pid == "" {
 			return
 		}
 		binaryPath := strings.TrimSpace(binOverride.GetUntracked())
@@ -1272,7 +1272,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	addCustomACP := func() {
-		cl := app.Client()
+		cl := app.AskedClient()
 		id := strings.TrimSpace(acpID.GetUntracked())
 		cmd := strings.TrimSpace(acpCmd.GetUntracked())
 		if cl == nil || id == "" || cmd == "" {

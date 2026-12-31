@@ -1164,7 +1164,7 @@ func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string
 			Size:       24,
 			LabelFunc:  label,
 			OnPress: func() {
-				cl := app.Client()
+				cl := app.AskedClient()
 				if cl == nil {
 					return
 				}

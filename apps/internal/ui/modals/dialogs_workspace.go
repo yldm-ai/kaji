@@ -590,7 +590,7 @@ func projectEditDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	})
 	save := func() {
-		cl := app.Client()
+		cl := app.AskedClient()
 		pid := app.EditingProjectID.GetUntracked()
 		if cl == nil || pid == "" {
 			return

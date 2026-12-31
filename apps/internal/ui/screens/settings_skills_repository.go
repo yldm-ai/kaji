@@ -55,7 +55,7 @@ func settingsRepositorySkills(cx *core.Scope, app *state.AppState) core.Node {
 
 	// call runs op beside the page and hands its result to done.
 	call := func(op func(ctx context.Context) (func(), error)) {
-		if app.Client() == nil || busy.GetUntracked() {
+		if busy.GetUntracked() || app.AskedClient() == nil {
 			return
 		}
 		busy.Set(true)

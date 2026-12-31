@@ -12,6 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -74,8 +75,8 @@ func (s *shipOps) RestackDisabled() bool {
 }
 
 // call runs op against the selected workspace off the UI thread, then reports a failure.
-func (s *shipOps) call(op func(ctx context.Context, ws protocol.Workspace) error) {
-	cl := s.app.Client()
+func (s *shipOps) call(op func(ctx context.Context, cl *client.Client, ws protocol.Workspace) error) {
+	cl := s.app.AskedClient()
 	ws := s.app.SelectedWorkspace()
 	if cl == nil || ws == nil {
 		return
@@ -85,7 +86,7 @@ func (s *shipOps) call(op func(ctx context.Context, ws protocol.Workspace) error
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		err := op(ctx, w)
+		err := op(ctx, cl, w)
 		s.app.Scope.Post(func() {
 			s.busy.Set(false)
 			if err != nil {
@@ -98,17 +99,13 @@ func (s *shipOps) call(op func(ctx context.Context, ws protocol.Workspace) error
 // start resolves the ship target; a policy that confirms opens the sheet, one that does not ships at once.
 func (s *shipOps) Start(cx *core.Scope) {
 	sessionID := s.sessionID()
-	s.call(func(ctx context.Context, ws protocol.Workspace) error {
-		cl := s.app.Client()
-		if cl == nil {
-			return nil
-		}
+	s.call(func(ctx context.Context, cl *client.Client, ws protocol.Workspace) error {
 		preview, err := cl.ShipWorkspace(ctx, protocol.WorkspaceShipRequest{WorkspaceID: ws.ID, SessionID: sessionID, DryRun: true})
 		if err != nil {
 			return err
 		}
 		if !preview.Confirm {
-			return s.ship(ctx, cx, ws, sessionID)
+			return s.ship(ctx, cx, cl, ws, sessionID)
 		}
 		s.app.Scope.Post(func() { s.Preview.Set(&preview) })
 		return nil
@@ -121,14 +118,12 @@ func (s *shipOps) Confirm(cx *core.Scope) {
 		sessionID = p.Session.ID
 	}
 	s.Preview.Set(nil)
-	s.call(func(ctx context.Context, ws protocol.Workspace) error { return s.ship(ctx, cx, ws, sessionID) })
+	s.call(func(ctx context.Context, cl *client.Client, ws protocol.Workspace) error {
+		return s.ship(ctx, cx, cl, ws, sessionID)
+	})
 }
 
-func (s *shipOps) ship(ctx context.Context, cx *core.Scope, ws protocol.Workspace, sessionID string) error {
-	cl := s.app.Client()
-	if cl == nil {
-		return nil
-	}
+func (s *shipOps) ship(ctx context.Context, cx *core.Scope, cl *client.Client, ws protocol.Workspace, sessionID string) error {
 	resp, err := cl.ShipWorkspace(ctx, protocol.WorkspaceShipRequest{WorkspaceID: ws.ID, SessionID: sessionID})
 	if err != nil {
 		return err
@@ -144,11 +139,7 @@ func (s *shipOps) ship(ctx context.Context, cx *core.Scope, ws protocol.Workspac
 // restack asks the workspace's session to rewrite the branch's commits; the daemon saves the old head first, so no confirmation is needed.
 func (s *shipOps) Restack(cx *core.Scope) {
 	sessionID := s.sessionID()
-	s.call(func(ctx context.Context, ws protocol.Workspace) error {
-		cl := s.app.Client()
-		if cl == nil {
-			return nil
-		}
+	s.call(func(ctx context.Context, cl *client.Client, ws protocol.Workspace) error {
 		resp, err := cl.RestackWorkspace(ctx, protocol.WorkspaceRestackRequest{WorkspaceID: ws.ID, SessionID: sessionID})
 		if err != nil {
 			return err

@@ -276,7 +276,7 @@ func (g *GeneratedLoads) IsLoading(app *state.AppState, f protocol.CheckoutDiffF
 
 // load asks the daemon for one deferred file's full diff in the pane's scope.
 func (g *GeneratedLoads) Load(app *state.AppState, f protocol.CheckoutDiffFile) {
-	cl := app.Client()
+	cl := app.AskedClient()
 	ws := app.GitWorkspace()
 	if cl == nil || ws == nil {
 		return

@@ -165,7 +165,7 @@ func (f *triggerForm) loadEndpoint(app *state.AppState, sc protocol.Schedule) {
 
 // revealSecret asks the daemon for the endpoint's secret: the one reveal it allows, or a new secret when rotating.
 func (f *triggerForm) revealSecret(app *state.AppState, rotate bool) {
-	cl, ep := app.Client(), f.endpoint.GetUntracked()
+	cl, ep := app.AskedClient(), f.endpoint.GetUntracked()
 	if cl == nil || ep == nil {
 		return
 	}

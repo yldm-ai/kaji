@@ -358,7 +358,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		name := strings.TrimSpace(newEntryName.GetUntracked())
 		kind := creatingKind.GetUntracked()
 		parent := creatingParent.GetUntracked()
-		cl := app.Client()
+		cl := app.AskedClient()
 		ws := app.SelectedWorkspace()
 		if name == "" || kind == "" || cl == nil || ws == nil || creating.GetUntracked() {
 			return
@@ -396,7 +396,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 	}
 
 	duplicateEntry := func(e protocol.FileEntry) {
-		cl := app.Client()
+		cl := app.AskedClient()
 		ws := app.SelectedWorkspace()
 		if cl == nil || ws == nil {
 			return
@@ -427,13 +427,16 @@ func (v View) Render(cx *core.Scope) core.Node {
 	submitRename := func() {
 		oldRel := strings.TrimSpace(renamingPath.GetUntracked())
 		newRel := strings.TrimSpace(renameDraft.GetUntracked())
-		cl := app.Client()
 		ws := app.SelectedWorkspace()
 		if renameBusy {
 			return
 		}
-		if oldRel == "" || newRel == "" || oldRel == newRel || cl == nil || ws == nil {
+		if oldRel == "" || newRel == "" || oldRel == newRel || ws == nil {
 			renamingPath.Set("")
+			return
+		}
+		cl := app.AskedClient()
+		if cl == nil {
 			return
 		}
 		renameBusy = true

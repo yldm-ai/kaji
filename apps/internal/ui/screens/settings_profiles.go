@@ -188,7 +188,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 												Size:      26,
 												LabelFunc: func() string { return locales.ActionDelete(cx) },
 												OnPress: func() {
-													cl := app.Client()
+													cl := app.AskedClient()
 													if cl == nil {
 														return
 													}
