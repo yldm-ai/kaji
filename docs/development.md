@@ -109,7 +109,7 @@ It is all of them or none, because the signed list of a release names the packag
 `kaji rollout watch` on a Mac builds the desktop app, Kaji Studio, Muse and Ops from the commit of each signed release, once the canary was promoted. No GitHub runner takes part. For each client it runs the tests (unless they have passed for the commit on GitHub), builds, signs, notarizes, checks and publishes:
 
 - The desktop app has the number of the daemon. It goes into that release and into the latest one, and later releases carry it on.
-- Studio, Muse and Ops have versions and feeds of their own (`studio-feed`, `muse-feed`, `ops-feed`).
+- Studio, Muse and Ops have versions and feeds of their own (`studio-feed`, `muse-feed`, `ops-feed`). A client that has never been released is left out until somebody releases it once by hand with `studio-release.yml`: Muse and Ops are not public yet.
 
 The desktop app comes first, and a client that fails keeps back no other. Releases that come meanwhile share the next build. Each step takes a [build slot](#the-phone-app) of its own, so a new daemon waits for one step at most. A build or an upload that fails is tried three times, a test that fails only for the next release. Installed apps look every hour, and on a Mac they restart into the new version by themselves while nobody is there.
 
