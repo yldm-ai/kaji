@@ -574,9 +574,26 @@ func (c *catalog) checkSessionMode(am *session.Manager, sessionID string) error 
 	if !ok {
 		return nil
 	}
+	return checkMode(p, sessionID, snap.Mode)
+}
+
+// checkRemoteSessionMode is checkSessionMode for a session on another host, which is asked for its mode. One whose mode cannot be learned is refused.
+func (c *catalog) checkRemoteSessionMode(ctx context.Context, hosts RemoteHosts, serverID, sessionID string) error {
+	p, has, err := c.livePrincipal()
+	if err != nil || !has || checkMode(p, sessionID, protocol.SessionModeFullAccess) == nil {
+		return err
+	}
+	var snap protocol.SessionSnapshot
+	if err := hosts.Call(ctx, serverID, protocol.MsgFetchSessionReq, map[string]string{"sessionId": sessionID}, &snap); err != nil {
+		return fmt.Errorf("read the mode of session %s: %w", sessionID, err)
+	}
+	return checkMode(p, sessionID, snap.Mode)
+}
+
+func checkMode(p protocol.AccessPrincipal, sessionID, mode string) error {
 	ceiling := p.SessionModeCeiling()
-	if protocol.ClampSessionMode(snap.Mode, ceiling) != snap.Mode {
-		return fmt.Errorf("session %s runs in %s mode, above this client's maximum (%s)", sessionID, snap.Mode, ceiling)
+	if protocol.ClampSessionMode(mode, ceiling) != mode {
+		return fmt.Errorf("session %s runs in %s mode, above this client's maximum (%s)", sessionID, mode, ceiling)
 	}
 	return nil
 }

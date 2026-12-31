@@ -219,6 +219,52 @@ func TestReadOnlyPrincipalNamesOnlyReadableDirectories(t *testing.T) {
 	}
 }
 
+// farSessions is a connected host whose only session runs in mode.
+type farSessions struct {
+	RemoteHosts
+	mode     string
+	err      error
+	messages []string
+}
+
+func (f *farSessions) IsLocal(id string) bool                       { return id == "" }
+func (f *farSessions) ListHosts() ([]protocol.ConnectedHost, error) { return nil, nil }
+func (f *farSessions) Call(_ context.Context, _, msg string, req, out any) error {
+	switch msg {
+	case protocol.MsgFetchSessionReq:
+		*out.(*protocol.SessionSnapshot) = protocol.SessionSnapshot{ID: "se-far", Mode: f.mode}
+		return f.err
+	case protocol.MsgSendSessionMsgReq:
+		f.messages = append(f.messages, req.(protocol.SendSessionMessageRequest).Text)
+	}
+	return nil
+}
+
+func TestPrincipalSessionModeCeilingOnAnotherHost(t *testing.T) {
+	srv, _, _ := newTestServer(t, protocol.DaemonConfig{})
+	far := &farSessions{}
+	srv.SetRemoteHosts(far)
+	supervised, full := connectPrincipal(t, srv, presetPrincipal(t, protocol.MCPClientSupervised)), connectPrincipal(t, srv, presetPrincipal(t, protocol.MCPClientFull))
+	message := map[string]any{"server_id": "srv-far", "session_id": "se-far", "text": "go on"}
+
+	far.mode = protocol.SessionModeFullAccess
+	if msg := callErr(t, supervised, "send_session_message", message); !strings.Contains(msg, "above this client's maximum") || len(far.messages) != 0 {
+		t.Fatalf("%s, sent %q", msg, far.messages)
+	}
+	// A session nobody can look at is not written to.
+	far.mode, far.err = protocol.SessionModeDefault, errors.New("the host is offline")
+	if msg := callErr(t, supervised, "send_session_message", message); !strings.Contains(msg, "the host is offline") || len(far.messages) != 0 {
+		t.Fatalf("%s, sent %q", msg, far.messages)
+	}
+	far.err = nil
+	call(t, supervised, "send_session_message", message, nil)
+	far.mode = protocol.SessionModeFullAccess
+	call(t, full, "send_session_message", message, nil)
+	if len(far.messages) != 2 {
+		t.Fatalf("sent %q", far.messages)
+	}
+}
+
 // Text reaches a session also through a message that already waits for it, the answer to its question, a heartbeat and the instructions of a compaction. All are held to the client's maximum mode like a prompt.
 func TestPrincipalSessionModeCeilingCoversWaitingWork(t *testing.T) {
 	srv, am, _ := newTestServer(t, protocol.DaemonConfig{})
