@@ -41,12 +41,20 @@ type fleetState struct {
 
 	mu   sync.Mutex
 	last protocol.FleetStatus
+	// at is when last came. Its CollectedAt is from the clock of the control computer, which may be off.
+	at time.Time
+}
+
+func (f *fleetState) keep(st protocol.FleetStatus) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.last, f.at = st, time.Now()
 }
 
 func (f *fleetState) fresh() (protocol.FleetStatus, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.last, time.Since(f.last.CollectedAt) < fleetMaxAge
+	return f.last, !f.at.IsZero() && time.Since(f.at) < fleetMaxAge
 }
 
 // fleetHostStatus is daemon.status with what can take the place of the daemon.
@@ -74,9 +82,7 @@ func (d *Daemon) fleetStatus(ctx context.Context) (protocol.FleetStatus, error) 
 		if d.isControl() || err != nil {
 			st = d.collectFleetStatus()
 		}
-		d.fleet.mu.Lock()
-		d.fleet.last = st
-		d.fleet.mu.Unlock()
+		d.fleet.keep(st)
 		return st, nil
 	})
 	select {
