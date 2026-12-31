@@ -87,8 +87,10 @@ type sessionSource struct {
 	workspace      string
 	serverID, name string
 	offline        bool
-	sessions       []protocol.SessionSnapshot
-	reports        []protocol.ControlSessionReport
+	// unasked marks a host that cannot be asked until the active one has listed it (AppState.asks).
+	unasked  bool
+	sessions []protocol.SessionSnapshot
+	reports  []protocol.ControlSessionReport
 }
 
 type sessionMergeKey struct {
@@ -213,7 +215,7 @@ func NewWorkspaceSessionList(cx *core.Scope, app *AppState, workspace string, sh
 		}
 		var sum uint64
 		for _, s := range l.sources() {
-			if !s.offline {
+			if !s.offline && !s.unasked {
 				sum += fnvPair("host", s.serverID)
 			}
 			for i := range s.sessions {
@@ -257,7 +259,7 @@ func (l *SessionList) sources() []sessionSource {
 		return out
 	}
 	for _, h := range s.RemoteHosts() {
-		out = append(out, sessionSource{serverID: cmp.Or(h.ServerID, h.ID), name: h.Name, offline: h.Status == RemoteOffline, sessions: h.Sessions, reports: reports[h.ID]})
+		out = append(out, sessionSource{serverID: cmp.Or(h.ServerID, h.ID), name: h.Name, offline: h.Status == RemoteOffline, unasked: !s.asks(h), sessions: h.Sessions, reports: reports[h.ID]})
 	}
 	return out
 }
@@ -332,7 +334,7 @@ func (l *SessionList) Refresh(done func()) {
 	for _, h := range hosts {
 		if h.Through != "" || fleet[h.ServerID] && !entries[h.ID] {
 			l.forget(h.ID)
-		} else if h.Status != RemoteOffline {
+		} else if core.Untracked(l.cx, func() bool { return s.asks(h) }) {
 			ask(h.ID, func(ctx context.Context, out *protocol.ControlSessionsResponse) error {
 				return s.callRemoteHost(ctx, h, protocol.MsgControlSessionsReq, req, out)
 			})

@@ -698,6 +698,13 @@ func (s *AppState) swapHostLists(id string) {
 	left.Bots = slices.Clone(s.Bots.Bots.GetUntracked())
 	left.Alerts = protocol.AutomationAlerts(s.Schedules.GetUntracked(), s.WorkflowRuns.GetUntracked(), s.Bots.Bots.GetUntracked())
 
+	kept := saved && from.listedInBackground()
+	if d := s.dialed.GetUntracked(); !saved && d.ID == active && left.ServerID != "" {
+		// Nothing but the links of the next computer leads back to one that is not saved.
+		left.ID, left.Name, left.Color, left.Hub = d.ID, cmp.Or(ReadableHostName(d.Name, d.URL), d.ID), d.Color, true
+	}
+	carried := s.carryFleet(id, left)
+
 	s.leaveWorkspace()
 	// Clones, as an update changes the list of the active host in place.
 	s.Workspaces.Set(slices.Clone(next.Workspaces))
@@ -719,6 +726,8 @@ func (s *AppState) swapHostLists(id string) {
 	// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
 	s.HubHosts.Set(nil)
 	s.entryLinks.Set(nil)
+	s.enteredOnline = carried != nil && s.switchingOnline
+	s.carried.Set(carried)
 	// So do the accounts of Linear and Jira.
 	s.forgetIssues(TaskSourceLinear)
 	s.forgetIssues(TaskSourceJira)
@@ -726,10 +735,12 @@ func (s *AppState) swapHostLists(id string) {
 	s.ServerInfo.Set(protocol.ServerInfoPayload{})
 	s.tsync.switchHost(active, id)
 
-	if saved && from.listedInBackground() && len(left.Workspaces) > 0 {
+	if kept && len(left.Workspaces) > 0 {
 		s.setHostWorkspaces(from.ID, from, left.Workspaces)
+	}
+	if kept && (len(left.Workspaces) > 0 || carried != nil) || left.Hub && carried != nil {
 		hosts := cloneRemoteHosts(s.RemoteSessions.GetUntracked())
-		hosts[from.ID] = left
+		hosts[left.ID] = left
 		s.RemoteSessions.Set(hosts)
 	}
 }

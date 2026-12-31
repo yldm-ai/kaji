@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -66,6 +68,50 @@ func (s *AppState) linkedHosts() []linkedHost {
 		if h.ServerID != "" && !seen[h.ID] && !seen[h.ServerID] {
 			out = append(out, linkedHost{ConnectedHost: h, through: entry})
 		}
+	}
+	return out
+}
+
+// fleetHosts are linkedHosts, and between leaving one computer of the fleet and the list of the next one those that were known before (tracked). No request goes to these (asks): their link is one of the computer that the app has left.
+func (s *AppState) fleetHosts() []linkedHost {
+	if s.carrying() {
+		return s.carried.Get()
+	}
+	return s.linkedHosts()
+}
+
+// carrying reports whether fleetHosts are those known before the app went on to the active computer (tracked).
+func (s *AppState) carrying() bool { return s.HubHosts.Get() == nil && len(s.carried.Get()) > 0 }
+
+// asks reports whether the app can ask h for something by itself (tracked): it is not offline, and the daemon that leads to it has listed it.
+func (s *AppState) asks(h RemoteHost) bool {
+	return h.Status != RemoteOffline && !(h.Hub && s.carrying())
+}
+
+// carryFleet returns what fleetHosts lists while the app goes from the active computer, which is left, on to host id: the other computers, whose links count as being opened again, as nobody has said that they are away. It returns nil when id is not known to be in the same fleet.
+func (s *AppState) carryFleet(id string, left RemoteHost) []linkedHost {
+	if id == "" {
+		return nil
+	}
+	known := core.Untracked(s.Scope, s.fleetHosts)
+	saved, _ := s.savedHost(id)
+	server := cmp.Or(s.RemoteSessions.GetUntracked()[id].ServerID, saved.ServerID, id)
+	is := func(h linkedHost) bool { return h.ID == id || h.ServerID != "" && h.ServerID == server }
+	if !slices.ContainsFunc(known, is) {
+		return nil
+	}
+	out := make([]linkedHost, 0, len(known)+1)
+	for _, h := range known {
+		if is(h) || h.Disabled {
+			continue
+		}
+		if h.Status == "online" {
+			h.Status = "connecting"
+		}
+		out = append(out, h)
+	}
+	if left.Hub {
+		out = append(out, linkedHost{ConnectedHost: protocol.ConnectedHost{ID: left.ID, Name: left.Name, ServerID: left.ServerID, Status: "connecting"}})
 	}
 	return out
 }

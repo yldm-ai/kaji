@@ -208,6 +208,7 @@ func TestAPushedLinkStaysWhileTheListsAreRead(t *testing.T) {
 	s.SpeechStatus = core.NewSignalFunc(s.Scope, protocol.SpeechStatus{}, nil)
 	s.Skills = core.NewSignalFunc(s.Scope, []protocol.AgentSkill(nil), nil)
 	s.entryLinks = core.NewSignalFunc(s.Scope, []protocol.ConnectedHost(nil), nil)
+	s.carried = core.NewSignalFunc(s.Scope, []linkedHost(nil), nil)
 	s.dialed = core.NewSignal(s.Scope, HostEntry{ID: "cloud", Transport: protocol.SessionTransportVia, Via: "entry"})
 	s.ActiveHostID.Set("cloud")
 	// push is what the background session does with a list that host sends by itself.

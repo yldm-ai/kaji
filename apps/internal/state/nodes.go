@@ -228,7 +228,7 @@ func (n *NodesState) entries() (out []Node, own Node) {
 	if unsaved := s.unsavedHosts(); len(unsaved) > 0 {
 		hosts = append(slices.Clone(hosts), unsaved...)
 	}
-	hubs := s.linkedHosts()
+	hubs := s.fleetHosts()
 	out = make([]Node, 0, len(hosts)+len(hubs))
 	var seen map[string]bool
 	if len(hubs) > 0 {
@@ -279,10 +279,9 @@ func (n *NodesState) entries() (out []Node, own Node) {
 		f.updating, f.updateFailed = s.hostUpdateState(h)
 		if h.ID == active {
 			f.reachable, f.connecting = conn == "connected", conn == "connecting"
-			// LostAt tells a connection that dropped from a first dial, which regaining covers as well.
-			f.regaining = !f.reachable && s.regaining.Get() && !s.LostAt.Get().IsZero()
+			f.regaining = !f.reachable && s.activeReturning()
 			// The ID outlasts a drop, or a linked entry of the same daemon would count as one more computer meanwhile.
-			node.ServerID = info.ServerID
+			node.ServerID = cmp.Or(info.ServerID, h.ServerID)
 			if f.reachable {
 				node.Version = info.Version
 			}

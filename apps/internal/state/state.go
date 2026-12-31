@@ -345,6 +345,10 @@ type AppState struct {
 	hubHostsRefreshes, hubHostsRefreshed uint64
 	// entryLinks are the computers that the one the active host is reached through is linked to, nil while the app is connected directly (linkedHosts).
 	entryLinks *core.Signal[[]protocol.ConnectedHost]
+	// carried are the computers of the fleet that the app knew when it went on to another one of it, until that one has listed its own (fleetHosts).
+	carried *core.Signal[[]linkedHost]
+	// enteredOnline is whether the active computer was known to be online when the app went on to it. It is set with carried (UI goroutine).
+	enteredOnline bool
 	// entryLinkPushes counts the lists that computer pushed, as hubHostPushes does for the active one.
 	entryLinkPushes int
 
@@ -951,6 +955,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		Tunnels:              core.NewSignalFunc(cx, []protocol.TunnelStatus(nil), nil),
 		HubHosts:             core.NewSignalFunc(cx, []protocol.ConnectedHost(nil), nil),
 		entryLinks:           core.NewSignalFunc(cx, []protocol.ConnectedHost(nil), nil),
+		carried:              core.NewSignalFunc(cx, []linkedHost(nil), nil),
 		PushDevices:          core.NewSignalFunc(cx, []protocol.PushDevice(nil), nil),
 		SpeechStatus:         core.NewSignalFunc(cx, protocol.SpeechStatus{}, nil),
 		VoiceModeEnabled:     core.NewSignal(cx, false),
