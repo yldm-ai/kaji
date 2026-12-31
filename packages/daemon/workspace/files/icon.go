@@ -36,6 +36,8 @@ const (
 	iconMaxDepth = 4
 	// iconMaxBytes skips files too big to be an icon.
 	iconMaxBytes = 1 << 20
+	// iconMaxPixels skips pictures that would fill the memory when they are opened, which a small file can hold.
+	iconMaxPixels = 32 << 20
 	// IconSide is the longest side, in pixels, of the PNG a raster icon is scaled to: sharp on 3x phone cards and Retina desktop tiles, and small on the wire.
 	IconSide = 128
 )
@@ -388,6 +390,9 @@ func ProjectIcon(ctx context.Context, root string, place realpath.Place) (protoc
 		}
 		if strings.EqualFold(path.Ext(rel), ".svg") {
 			return protocol.ProjectIconResponse{Path: rel, MimeType: protocol.ProjectIconSVG, Data: data}, nil
+		}
+		if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err != nil || cfg.Width < 1 || cfg.Height < 1 || cfg.Width > iconMaxPixels/cfg.Height {
+			continue
 		}
 		img, _, err := image.Decode(bytes.NewReader(data))
 		if err != nil {
