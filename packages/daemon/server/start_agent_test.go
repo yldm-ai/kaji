@@ -282,3 +282,66 @@ func TestUpgradedPrimaryBotWithUnchosenAskFollowsEveryAPIFullAccess(t *testing.T
 		t.Fatalf("ProjectSession on upgraded host = %+v, err=%v; want full-access", cfg, err)
 	}
 }
+
+// Choosing an agent or a model for the primary bot is no choice of its permission mode, which goes on following the agent.
+func TestPrimaryBotKeepsFollowingTheModeOfAChosenAgent(t *testing.T) {
+	cl, agents := startAgentHost(t, "claude", protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID)
+	agents[protocol.EveryAPIClaudeProviderID].defaultMode = protocol.SessionModeFullAccess
+	agents[protocol.EveryAPICodexProviderID].defaultMode = protocol.SessionModeFullAccess
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	bot, err := cl.CreateBot(ctx, protocol.BotCreateRequest{EnsurePrimary: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	proj, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: dir, Name: "Harbor"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	give := func(provider, model string, want protocol.BotPermissionMode) {
+		t.Helper()
+		got, err := cl.UpdateBot(ctx, protocol.BotUpdateRequest{BotID: bot.ID, Provider: &provider, Model: &model})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.PermissionMode != want || got.PermissionModeChosen {
+			t.Errorf("on %s %q the bot is in the mode %q (chosen: %v), want %q", provider, model, got.PermissionMode, got.PermissionModeChosen, want)
+		}
+	}
+	start := func(key, want string, cfg protocol.SessionConfig) {
+		t.Helper()
+		ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{BotID: protocol.PrimaryBotTarget, ProjectID: proj.ID, Cwd: dir, IdempotencyKey: key, InitialSession: &cfg})
+		if err != nil || ws.Session == nil || ws.Session.Mode != want {
+			t.Errorf("%s: session = %+v, err = %v, want the mode %q", key, ws.Session, err, want)
+		}
+	}
+	give("claude", "", protocol.BotPermAsk)
+	start("follows-claude-0001", protocol.SessionModeDefault, protocol.SessionConfig{})
+	start("override-full-0001", protocol.SessionModeFullAccess, protocol.SessionConfig{Provider: protocol.EveryAPICodexProviderID, Mode: protocol.SessionModeFullAccess, BotModelOverride: true})
+	give(protocol.EveryAPIClaudeProviderID, "", protocol.BotPermFull)
+	start("follows-everyapi-0001", protocol.SessionModeFullAccess, protocol.SessionConfig{})
+	give(protocol.EveryAPIClaudeProviderID, "large", protocol.BotPermFull)
+	give("claude", "large", protocol.BotPermAsk)
+	start("override-full-0002", protocol.SessionModeFullAccess, protocol.SessionConfig{Provider: protocol.EveryAPICodexProviderID, Mode: protocol.SessionModeFullAccess, BotModelOverride: true})
+
+	// A mode that the owner chose stays with every agent.
+	ask, everyAPI := protocol.BotPermAsk, protocol.EveryAPIClaudeProviderID
+	if _, err := cl.UpdateBot(ctx, protocol.BotUpdateRequest{BotID: bot.ID, PermissionMode: &ask}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := cl.UpdateBot(ctx, protocol.BotUpdateRequest{BotID: bot.ID, Provider: &everyAPI})
+	if err != nil || got.PermissionMode != protocol.BotPermAsk {
+		t.Errorf("a chosen mode became %q, err = %v", got.PermissionMode, err)
+	}
+	start("chosen-ask-0001", protocol.SessionModeDefault, protocol.SessionConfig{})
+
+	// Nor does a bot that somebody made get more than it was made with.
+	made, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Mira", Provider: "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if made, err = cl.UpdateBot(ctx, protocol.BotUpdateRequest{BotID: made.ID, Provider: &everyAPI}); err != nil || made.PermissionMode != protocol.BotPermAsk {
+		t.Errorf("a bot of the owner is in the mode %q, err = %v, want ask", made.PermissionMode, err)
+	}
+}
