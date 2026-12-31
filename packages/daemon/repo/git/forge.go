@@ -6,17 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/internal/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -214,21 +211,13 @@ func (r ghReview) fill(pr *protocol.PullRequestInfo) {
 
 // ListGitHubPRs lists GitHub pull requests for cwd via `gh pr list`.
 func (s *Service) ListGitHubPRs(ctx context.Context, cwd, state string) ([]protocol.PullRequestInfo, error) {
-	if _, err := exec.LookPath("gh"); err != nil {
-		return nil, errors.New("gh CLI not found on PATH")
-	}
 	if state == "" {
 		state = "open"
 	}
-	tctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	cmd := forgeCommand(tctx, "gh", "pr", "list", "--state", state, "--limit", "30",
+	out, err := runGHTimeout(ctx, cwd, 10*time.Second, "pr", "list", "--state", state, "--limit", "30",
 		"--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,author,updatedAt,statusCheckRollup,mergeable,mergeStateStatus,"+ghReviewFields)
-	cmd.Dir = cwd
-	stdout := gitbin.NewAnswer(maxForgeAnswer)
-	cmd.Stdout = stdout
-	if err := stdout.Err(runForgeCommand(tctx, cmd)); err != nil {
-		return nil, fmt.Errorf("gh pr list: %w", err)
+	if err != nil {
+		return nil, err
 	}
 	var raw []struct {
 		Number      int       `json:"number"`
@@ -249,7 +238,7 @@ func (s *Service) ListGitHubPRs(ctx context.Context, cwd, state string) ([]proto
 		StatusCheckRollup ghStatusRollup `json:"statusCheckRollup"`
 		ghReview
 	}
-	if err := json.Unmarshal(stdout.Bytes(), &raw); err != nil {
+	if err := json.Unmarshal(out, &raw); err != nil {
 		return nil, err
 	}
 	res := make([]protocol.PullRequestInfo, 0, len(raw))

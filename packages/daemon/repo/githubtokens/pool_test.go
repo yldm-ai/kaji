@@ -28,7 +28,8 @@ func TestRotationOnDummyRateLimitNeverExposesToken(t *testing.T) {
 	if got := strings.Join(p.Env(context.Background()), " "); !strings.Contains(got, "ghp_dummy_first_secret") {
 		t.Fatal("first token was not selected")
 	}
-	if !p.Report(context.Background(), "HTTP/2 429\nx-ratelimit-remaining: 0\nx-ratelimit-reset: 4102444800", nil) {
+	id, _ := p.Use(context.Background())
+	if !p.Report(context.Background(), id, "HTTP/2 429\nx-ratelimit-remaining: 0\nx-ratelimit-reset: 4102444800", nil) {
 		t.Fatal("rate limit did not rotate")
 	}
 	if got := strings.Join(p.Env(context.Background()), " "); !strings.Contains(got, "ghp_dummy_second_secret") {
@@ -58,12 +59,13 @@ func TestOnlyALimitRotates(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	id, _ := p.Use(t.Context())
 	for _, out := range []string{
 		"HTTP 403: Resource not accessible by personal access token (https://api.github.com/repos/o/r/pulls)",
 		"GraphQL: Could not resolve to a PullRequest with the number of 1403. (repository.pullRequest)",
 		"HTTP 404: Not Found (https://api.github.com/repos/o/r/issues/429)",
 	} {
-		if p.Report(t.Context(), out, nil) {
+		if p.Report(t.Context(), id, out, nil) {
 			t.Errorf("%q rotated", out)
 		}
 	}
@@ -72,11 +74,11 @@ func TestOnlyALimitRotates(t *testing.T) {
 		"You have exceeded a secondary rate limit.",
 		"gh: Too Many Requests (HTTP 429)",
 	} {
-		if !p.Report(t.Context(), out, nil) {
+		if !p.Report(t.Context(), id, out, nil) {
 			t.Errorf("%q did not rotate", out)
 		}
 	}
-	if !p.Report(t.Context(), "HTTP/2.0 429 Too Many Requests\nX-Ratelimit-Remaining: 7\nX-Ratelimit-Reset: 4102444800", nil) {
+	if !p.Report(t.Context(), id, "HTTP/2.0 429 Too Many Requests\nX-Ratelimit-Remaining: 7\nX-Ratelimit-Reset: 4102444800", nil) {
 		t.Fatal("rate limit did not rotate")
 	}
 	list, err := p.List()
@@ -85,6 +87,34 @@ func TestOnlyALimitRotates(t *testing.T) {
 	}
 	if last := list[len(list)-1]; last.Remaining == nil || *last.Remaining != 7 || last.ResetAt == nil || last.ResetAt.Unix() != 4102444800 {
 		t.Fatalf("the used-up token has %+v", last)
+	}
+}
+
+// Several commands run at once with the same token. When it is used up all of them say so, and the next token must not pay for it.
+func TestALimitIsThatOfTheTokenInUse(t *testing.T) {
+	p := New(&memoryStore{values: map[string]string{}})
+	for _, v := range []string{"ghp_dummy_first_secret", "ghp_dummy_second_secret", "ghp_dummy_third_secret"} {
+		if _, err := p.Add("", v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, _ := p.Use(t.Context())
+	for range 3 {
+		if !p.Report(t.Context(), first, "HTTP 403: API rate limit exceeded for user ID 1.", nil) {
+			t.Error("the command is not run again with another token")
+		}
+	}
+	list, err := p.List()
+	if err != nil || len(list) != 3 {
+		t.Fatalf("tokens = %+v, %v", list, err)
+	}
+	for _, token := range list {
+		if limited := token.LimitedUntil != nil; limited != (token.ID == first) {
+			t.Errorf("token %s: limited = %v, but %s was used up", token.ID, limited, first)
+		}
+	}
+	if _, env := p.Use(t.Context()); !strings.Contains(strings.Join(env, " "), "ghp_dummy_second_secret") {
+		t.Error("the second token does not follow")
 	}
 }
 

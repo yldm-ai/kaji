@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -69,24 +68,19 @@ func (t PullRequestCheckoutTarget) HeadRepository() string {
 }
 
 func runGHTimeout(ctx context.Context, cwd string, timeout time.Duration, args ...string) ([]byte, error) {
-	if _, err := exec.LookPath("gh"); err != nil {
-		return nil, errors.New("gh CLI not found on PATH")
-	}
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := forgeCommand(tctx, "gh", args...)
-	cmd.Dir = cwd
-	stdout, stderr := gitbin.NewAnswer(maxForgeAnswer), &gitbin.Messages{}
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-	if err := stdout.Err(runForgeCommand(tctx, cmd)); err != nil {
-		msg := strings.TrimSpace(stderr.String())
+	stdout, msg, err := runGitHubCLI(tctx, cwd, args...)
+	if errors.Is(err, errNoGitHubCLI) {
+		return nil, err
+	}
+	if err != nil {
 		if msg == "" || errors.Is(err, gitbin.ErrLongAnswer) {
 			msg = err.Error()
 		}
-		return stdout.Bytes(), fmt.Errorf("gh %s: %s", strings.Join(args[:min(2, len(args))], " "), msg)
+		return stdout, fmt.Errorf("gh %s: %s", strings.Join(args[:min(2, len(args))], " "), msg)
 	}
-	return stdout.Bytes(), nil
+	return stdout, nil
 }
 
 // GitHubRepo returns the owner and name of the GitHub repository at cwd.
