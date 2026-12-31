@@ -36,7 +36,7 @@ type Proxy struct {
 
 	mu      sync.Mutex
 	failure string
-	procs   map[*exec.Cmd]struct{}
+	procs   map[*sshCommand]struct{}
 	closed  bool
 }
 
@@ -54,7 +54,7 @@ func Start(t Target) (*Proxy, error) {
 	if err != nil {
 		return nil, fmt.Errorf("allocate SSH proxy port: %w", err)
 	}
-	p := &Proxy{target: t, args: args, ln: ln, sshBin: bin, procs: make(map[*exec.Cmd]struct{})}
+	p := &Proxy{target: t, args: args, ln: ln, sshBin: bin, procs: make(map[*sshCommand]struct{})}
 	go p.accept()
 	return p, nil
 }
@@ -77,7 +77,7 @@ func (p *Proxy) Close() {
 		return
 	}
 	p.closed = true
-	procs := make([]*exec.Cmd, 0, len(p.procs))
+	procs := make([]*sshCommand, 0, len(p.procs))
 	for c := range p.procs {
 		procs = append(procs, c)
 	}
@@ -171,9 +171,7 @@ func copyProxyStream(dst io.Writer, src io.Reader) (int64, error) {
 
 func (p *Proxy) serve(conn net.Conn) {
 	defer conn.Close()
-	cmd := exec.Command(p.sshBin, p.args...)
-	var stderr limitedBuffer
-	cmd.Stderr = &stderr
+	cmd := &sshCommand{Cmd: exec.Command(p.sshBin, p.args...)}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		p.setFailure(err.Error())
@@ -211,7 +209,7 @@ func (p *Proxy) serve(conn net.Conn) {
 	closed := p.closed
 	p.mu.Unlock()
 	if werr != nil && left == nil && !closed {
-		detail := withoutKnownHostsNotices(stderr.String())
+		detail := withoutKnownHostsNotices(cmd.stderr.String())
 		if detail == "" {
 			detail = "ssh exited: " + werr.Error()
 		}

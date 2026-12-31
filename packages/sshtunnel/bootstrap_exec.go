@@ -29,13 +29,11 @@ func runSSH(ctx context.Context, args []string, script io.Reader, stdout io.Writ
 	if err != nil {
 		return "", errors.New("ssh client not found on PATH")
 	}
-	cmd := exec.CommandContext(ctx, bin, args...)
-	var stderr limitedBuffer
+	cmd := &sshCommand{Cmd: exec.CommandContext(ctx, bin, args...)}
 	cmd.Stdin = io.MultiReader(strings.NewReader(enterWSL), script)
 	cmd.Stdout = stdout
-	cmd.Stderr = &stderr
 	err = cmd.Run()
-	return stderr.String(), err
+	return cmd.stderr.String(), err
 }
 
 // sshError turns a failed ssh run into a typed error.
