@@ -1021,6 +1021,39 @@ func TestCheckoutContinueAndAbort(t *testing.T) {
 	}
 }
 
+// TestCheckoutCommitAmend writes the last commit anew with the staged changes or a new message, and stages nothing when it is refused.
+func TestCheckoutCommitAmend(t *testing.T) {
+	c := startGitCLI(t)
+	repo, _ := newGitRepo(t)
+	at := func(args ...string) []string { return append([]string{"checkout", "--cwd", repo, "commit"}, args...) }
+	last := func() string { return testGit(t, repo, "log", "-1", "--format=%s") }
+	testGit(t, repo, "switch", "-q", "-c", "feature")
+	writeRepoFile(t, repo, "note.txt", "one\n")
+	c.refused("on main already. Make a new commit instead", at("--amend", "--all", "-m", "x")...)
+	if got := testGit(t, repo, "status", "--porcelain"); got != "?? note.txt" {
+		t.Fatalf("refused, but the checkout is %q", got)
+	}
+	runCLICapture(t, c.addr, at("--all", "-m", "Add a note")...)
+	count := testGit(t, repo, "rev-list", "--count", "HEAD")
+	c.refused("nothing to amend", at("--amend")...)
+	c.refused("--generate describes only the staged changes", at("--amend", "--generate")...)
+	c.refused("the message is empty", at("--amend", "-m", " ")...)
+
+	writeRepoFile(t, repo, "note.txt", "two\n")
+	testGit(t, repo, "add", "-A")
+	if out := c.table(at("--amend")...); !strings.HasPrefix(out, "Amended ") || !strings.HasSuffix(out, " Add a note\n") {
+		t.Fatalf("amend printed %q", out)
+	}
+	if out := c.table(at("--amend", "-m", "Add the note")...); !strings.HasSuffix(out, " Add the note\n") || last() != "Add the note" {
+		t.Fatalf("amend printed %q", out)
+	}
+	if got := testGit(t, repo, "show", "HEAD:note.txt") + testGit(t, repo, "rev-list", "--count", "HEAD"); got != "two"+count {
+		t.Fatalf("after amending: %q", got)
+	}
+	testGit(t, repo, "push", "-q", "-u", "origin", "feature")
+	c.refused("already. Make a new commit instead", at("--amend", "-m", "x")...)
+}
+
 // The directories of this computer mean nothing to a daemon on another one, so a relative path is refused before anything is sent.
 func TestRelativePathForARemoteDaemon(t *testing.T) {
 	for _, args := range [][]string{

@@ -123,6 +123,21 @@ func (c *Client) CheckoutOperation(ctx context.Context, req protocol.CheckoutOpe
 	return out, checkoutOpError(protocol.CheckoutOpResponse{Success: out.Success, Error: out.Error})
 }
 
+// LastCommit is the last commit of a checkout with its message, and why it cannot be amended.
+func (c *Client) LastCommit(ctx context.Context, cwd string) (protocol.CheckoutLastCommit, error) {
+	var out protocol.CheckoutLastCommit
+	return out, c.Call(ctx, protocol.MsgCheckoutLastCommitReq, protocol.CheckoutLastCommitRequest{Cwd: cwd}, &out)
+}
+
+// Amend writes the last commit of a checkout anew with the staged changes. Failures are *protocol.CheckoutError.
+func (c *Client) Amend(ctx context.Context, req protocol.CheckoutAmendRequest) error {
+	var out protocol.CheckoutOpResponse
+	if err := c.Call(ctx, protocol.MsgCheckoutAmendReq, req, &out); err != nil {
+		return err
+	}
+	return checkoutOpError(out)
+}
+
 func (c *Client) ValidateBranch(ctx context.Context, cwd, name string) (protocol.ValidateBranchResponse, error) {
 	var out protocol.ValidateBranchResponse
 	return out, c.Call(ctx, protocol.MsgValidateBranchReq, protocol.ValidateBranchRequest{Cwd: cwd, BranchName: name}, &out)

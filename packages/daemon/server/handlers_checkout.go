@@ -54,6 +54,27 @@ func (d *Daemon) handleCheckoutOpsRPC(ctx context.Context, client *wsClient, sm 
 		d.sendSessionReply(client, protocol.MsgCheckoutMergeFromBaseResp, sm.RequestID, checkoutOpResponse(req.Cwd, err), nil)
 		return true
 
+	case protocol.MsgCheckoutLastCommitReq:
+		var req protocol.CheckoutLastCommitRequest
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgCheckoutLastCommitResp, sm.RequestID, nil, err)
+			return true
+		}
+		last, err := d.git.LastCommit(ctx, req.Cwd, d.storedBaseRef(req.Cwd))
+		d.sendSessionReply(client, protocol.MsgCheckoutLastCommitResp, sm.RequestID, last, err)
+		return true
+
+	case protocol.MsgCheckoutAmendReq:
+		var req protocol.CheckoutAmendRequest
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgCheckoutAmendResp, sm.RequestID, nil, err)
+			return true
+		}
+		err := d.git.Amend(ctx, req, d.storedBaseRef(req.Cwd))
+		d.notifyCheckoutMutation(req.Cwd)
+		d.sendSessionReply(client, protocol.MsgCheckoutAmendResp, sm.RequestID, checkoutOpResponse(req.Cwd, err), nil)
+		return true
+
 	case protocol.MsgCheckoutRenameBranchReq:
 		var req protocol.RenameBranchRequest
 		if err := unmarshalWireJSON(sm.Data, &req); err != nil {

@@ -21,7 +21,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// startCommit mounts the commit dialog in its form for idiom, on a host with two workspaces, each with a changed file. The host refuses every commit, writes a commit message once written has a value, and says in index which files are staged.
+// startCommit mounts the commit dialog in its form for idiom, on a host with two workspaces, each with a changed file. The host refuses every commit, knows the last one, which is pushed in b, writes a commit message once written has a value, and says in index which files are staged.
 func startCommit(t *testing.T, idiom core.Idiom) (app *nsgotest.App, st *state.AppState, writing chan struct{}, written chan string, index func() []string) {
 	t.Helper()
 	var mu sync.Mutex
@@ -58,7 +58,7 @@ func startCommit(t *testing.T, idiom core.Idiom) (app *nsgotest.App, st *state.A
 				continue
 			}
 			if env.Type == protocol.EnvelopeHello {
-				send(protocol.EnvelopeStatus, protocol.ServerInfoPayload{Status: "server_info", ProtocolVersion: protocol.ProtocolVersion, ServerID: "commit-host"})
+				send(protocol.EnvelopeStatus, protocol.ServerInfoPayload{Status: "server_info", ProtocolVersion: protocol.ProtocolVersion, ServerID: "commit-host", Features: protocol.ServerFeatures{AmendCommit: true}, Access: &protocol.SessionAccess{Permissions: []protocol.DaemonPermission{protocol.PermWorkspaceRead, protocol.PermWorkspaceWrite}}})
 				continue
 			}
 			if env.Type != protocol.EnvelopeSession || json.Unmarshal(env.Payload, &req) != nil {
@@ -81,6 +81,18 @@ func startCommit(t *testing.T, idiom core.Idiom) (app *nsgotest.App, st *state.A
 				}
 				mu.Unlock()
 				answer(req, nil)
+			case protocol.MsgCheckoutLastCommitReq:
+				var in protocol.CheckoutLastCommitRequest
+				_ = json.Unmarshal(req.Data, &in)
+				last := protocol.CheckoutLastCommit{Cwd: in.Cwd, Hash: "abc", Message: "feat: the last\n\nWhy."}
+				if in.Cwd == "/b" {
+					last.Refused = &protocol.CheckoutError{Code: protocol.CheckoutErrCommitShared, Branch: "origin/b", Message: "no"}
+				}
+				answer(req, last)
+			case protocol.MsgCheckoutAmendReq:
+				var in protocol.CheckoutAmendRequest
+				_ = json.Unmarshal(req.Data, &in)
+				answer(req, protocol.CheckoutOpResponse{Error: &protocol.CheckoutError{Code: protocol.CheckoutErrUnknown, Message: "amend " + in.Hash + ": " + in.Message}})
 			case protocol.MsgMetadataCommitMessageReq:
 				writing <- struct{}{}
 				go func() {
@@ -217,5 +229,60 @@ func TestCommitLeavesOutAFileUntickedAfterTheMessage(t *testing.T) {
 				t.Errorf("the commit takes %q, want notes.md alone", got)
 			}
 		})
+	}
+}
+
+// TestCommitWindowAmends writes the last commit anew from the window on computers, starting from its message, which a refusal keeps. A pushed commit cannot be, and phones do not offer it.
+func TestCommitWindowAmends(t *testing.T) {
+	const box = "id:ship-commit-amend"
+	app, st, _, _, _ := startCommit(t, core.IdiomDesktop)
+	st.Ship.CommitOpen.Set(true)
+	app.WaitFor(box, 5*time.Second)
+	app.Press(box)
+	if got := app.Find(commitMsg).Text; got != "feat: the last\n\nWhy." {
+		t.Fatalf("the message reads %q", got)
+	}
+	app.Press(box)
+	if got := app.Find(commitMsg).Text; got != "" {
+		t.Fatalf("without amending the message reads %q", got)
+	}
+	app.Type(commitMsg, "fix: mine")
+	app.Press(box)
+	if got := app.Find(commitMsg).Text; got != "fix: mine" {
+		t.Fatalf("what was written became %q", got)
+	}
+	if app.Enabled("id:ship-commit-generate") {
+		t.Error("a message for the staged changes alone is offered")
+	}
+	app.Press("id:ship-commit-file-main.go")
+	app.WaitFor(commitSubmit+" >> text:Amend last commit · 1 file", 3*time.Second)
+	app.Press("id:ship-commit-file-notes.md")
+	app.WaitFor(commitSubmit+" >> text:Amend last commit", 3*time.Second)
+	app.Press(commitSubmit)
+	app.WaitUntil(5*time.Second, func() bool { return st.Ship.Current().Phase == state.ShipFailed })
+	if got := st.Ship.Current().Err.Error(); got != "amend abc: fix: mine" {
+		t.Fatalf("the host was asked for %q", got)
+	}
+	st.Ship.CommitOpen.Set(true)
+	app.WaitUntil(5*time.Second, func() bool {
+		return app.Exists(commitSubmit+" >> text:Amend last commit") && app.Find(commitMsg).Text == "fix: mine"
+	})
+	st.Ship.CommitOpen.Set(false)
+	app.WaitForGone(commitSubmit, 3*time.Second)
+
+	st.SelectedWorkspaceID.Set("b")
+	app.Settle()
+	st.Ship.CommitOpen.Set(true)
+	app.WaitFor("id:ship-commit-dialog >> text:Already on origin/b", 5*time.Second)
+	if app.Enabled(box) {
+		t.Error("a pushed commit can be amended")
+	}
+
+	app, st, _, _, _ = startCommit(t, core.IdiomPhone)
+	st.Ship.CommitOpen.Set(true)
+	app.WaitFor("id:ship-commit-file-main.go", 5*time.Second)
+	app.Settle()
+	if app.Exists(box) {
+		t.Error("the phone offers to amend")
 	}
 }

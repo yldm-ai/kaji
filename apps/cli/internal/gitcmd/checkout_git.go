@@ -400,11 +400,23 @@ func newCheckoutDiscardCmd(cwd *string) *cobra.Command {
 
 func newCheckoutCommitCmd(cwd *string) *cobra.Command {
 	var message string
-	var all, generate bool
+	var all, generate, amend bool
 	cmd := &cobra.Command{
 		Use:   "commit",
 		Short: "Commit the staged changes",
+		Long:  "Commit the staged changes. --amend writes the last commit anew with them instead, and only its message when nothing is staged. That is refused for a commit that the upstream branch, another branch of a remote or the base branch has already, and while a merge, rebase or cherry-pick is unfinished.",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if amend {
+				if generate {
+					return errors.New("--generate describes only the staged changes, not the whole commit: with --amend pass --message, or neither to keep the message")
+				}
+				if cmd.Flags().Changed("message") && strings.TrimSpace(message) == "" {
+					return errors.New("the message is empty: leave out --message to keep the one the commit has")
+				}
+				return withCheckoutClient(cwd, 5*time.Minute, func(ctx context.Context, cl *client.Client) error {
+					return amendCommit(ctx, cl, *cwd, message, all)
+				})
+			}
 			if generate == (strings.TrimSpace(message) != "") {
 				return errors.New("pass either --message, or --generate to have the metadata generation model write it")
 			}
@@ -433,12 +445,7 @@ func newCheckoutCommitCmd(cwd *string) *cobra.Command {
 				if err := cl.Commit(ctx, *cwd, message); err != nil {
 					return describeCheckoutError(err)
 				}
-				commits, err := cl.CheckoutCommits(ctx, protocol.CheckoutCommitsRequest{Cwd: *cwd, Limit: 1})
-				if err != nil || len(commits) == 0 {
-					cmdutil.PrintDone("committed", "", "Committed")
-					return nil
-				}
-				cmdutil.PrintOutputIDs(commits[0], []string{commits[0].Hash}, func() { fmt.Printf("Committed %s %s\n", commits[0].ShortHash, commits[0].Subject) })
+				printCommitted(ctx, cl, *cwd, "Committed")
 				return nil
 			})
 		},
@@ -446,7 +453,51 @@ func newCheckoutCommitCmd(cwd *string) *cobra.Command {
 	cmd.Flags().StringVarP(&message, "message", "m", "", "Commit message")
 	cmd.Flags().BoolVar(&generate, "generate", false, "Write the message from the staged changes with the metadata generation model")
 	cmd.Flags().BoolVarP(&all, "all", "a", false, "Stage every change first, untracked files too")
+	cmd.Flags().BoolVar(&amend, "amend", false, "Write the last commit anew with the staged changes, keeping its message without --message")
 	return cmd
+}
+
+// amendCommit writes the last commit anew with the staged changes, or with every change. What refuses it is asked first, so that nothing is staged then.
+func amendCommit(ctx context.Context, cl *client.Client, cwd, message string, all bool) error {
+	if !cl.ServerInfo().Features.AmendCommit {
+		return errors.New("this daemon is too old to amend a commit; update it first")
+	}
+	last, err := cl.LastCommit(ctx, cwd)
+	if err != nil {
+		return err
+	}
+	if last.Refused != nil {
+		return last.Refused
+	}
+	if all {
+		if err := cl.StageFiles(ctx, cwd, nil); err != nil {
+			return err
+		}
+	}
+	if message == "" {
+		st, err := cl.CheckoutStatus(ctx, cwd, "")
+		if err != nil {
+			return err
+		}
+		if st.StagedCount == 0 {
+			return errors.New("nothing to amend: nothing is staged, and there is no new --message")
+		}
+	}
+	if err := cl.Amend(ctx, protocol.CheckoutAmendRequest{Cwd: cwd, Hash: last.Hash, Message: message}); err != nil {
+		return describeCheckoutError(err)
+	}
+	printCommitted(ctx, cl, cwd, "Amended")
+	return nil
+}
+
+// printCommitted reports the commit that was just made. done is what happened to it.
+func printCommitted(ctx context.Context, cl *client.Client, cwd, done string) {
+	commits, err := cl.CheckoutCommits(ctx, protocol.CheckoutCommitsRequest{Cwd: cwd, Limit: 1})
+	if err != nil || len(commits) == 0 {
+		cmdutil.PrintDone(strings.ToLower(done), "", done)
+		return
+	}
+	cmdutil.PrintOutputIDs(commits[0], []string{commits[0].Hash}, func() { fmt.Printf("%s %s %s\n", done, commits[0].ShortHash, commits[0].Subject) })
 }
 
 func newCheckoutPushCmd(cwd *string) *cobra.Command {

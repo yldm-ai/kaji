@@ -257,6 +257,8 @@ type ServerFeatures struct {
 	BoardPlanning  bool `json:"boardPlanning,omitempty"`
 	// ImprovePrompts advertises session.metadata.improve_prompt.request.
 	ImprovePrompts bool `json:"improvePrompts,omitempty"`
+	// AmendCommit advertises checkout.last_commit.request and checkout.amend.request.
+	AmendCommit bool `json:"amendCommit,omitempty"`
 	// StartRepository advertises checkout.init.request.
 	StartRepository bool `json:"startRepository,omitempty"`
 	// CheckoutOperation advertises checkout.operation.request.

@@ -40,6 +40,8 @@ type ShipResult struct {
 	PR            *protocol.PullRequestInfo
 	Merged        *protocol.PullRequestInfo
 	CommitMessage string
+	// Amended says that the commit took the place of the last one.
+	Amended bool
 }
 
 // ShipRun is the last delivery run of a workspace: running at Stage, done with Result, or failed with Err and its full Output.
