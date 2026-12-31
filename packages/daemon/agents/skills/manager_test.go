@@ -5,6 +5,7 @@ package skills
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -330,5 +331,35 @@ func TestSaveIsNotUndoneWhenItsBackupStays(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(txnRoot(m.stateDir)); len(entries) != 0 {
 		t.Fatalf("the backup was not discarded: %d left", len(entries))
+	}
+}
+
+// A misspelt name used to read as "only this one": with the removals confirmed it deleted every installed skill.
+func TestSaveRefusesASkillThatIsNotBundled(t *testing.T) {
+	m, roots := newTestManager(t, testBundle())
+	if _, err := m.Reconcile(); err != nil {
+		t.Fatal(err)
+	}
+	misspelt := protocol.AgentSkillSelection{Mode: protocol.SkillSelectionCustom, Skills: []string{"alpa"}}
+	_, err := m.Save(protocol.AgentSkillsSaveRequest{Selection: misspelt, ConfirmedRemovals: []string{"alpha", "beta", "gamma"}})
+	if err == nil || !strings.Contains(err.Error(), "alpa") || !strings.Contains(err.Error(), "alpha, beta, gamma") {
+		t.Fatalf("a misspelt skill: %v", err)
+	}
+	for _, name := range []string{"alpha", "beta", "gamma"} {
+		if _, err := os.Stat(filepath.Join(roots[0], name)); err != nil {
+			t.Errorf("%s was deleted: %v", name, err)
+		}
+	}
+	if st, err := m.Status(); err != nil || st.Selection.Mode != protocol.SkillSelectionAll {
+		t.Fatalf("the selection is now %+v, %v", st.Selection, err)
+	}
+
+	// A selection that an older release saved can hold a skill that is gone since. It must not make every later change fail.
+	if err := m.storeSelection(protocol.AgentSkillSelection{Mode: protocol.SkillSelectionCustom, Skills: []string{"alpha", "beta", "gamma", "retired"}}); err != nil {
+		t.Fatal(err)
+	}
+	kept := protocol.AgentSkillSelection{Mode: protocol.SkillSelectionCustom, Skills: []string{"alpha", "beta", "retired"}}
+	if snap, err := m.Save(protocol.AgentSkillsSaveRequest{Selection: kept, ConfirmedRemovals: []string{"gamma"}}); err != nil || snap.ConfirmationRequired != nil {
+		t.Fatalf("a skill of an older release in the selection: %+v, %v", snap, err)
 	}
 }

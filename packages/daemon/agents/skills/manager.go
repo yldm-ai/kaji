@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -156,6 +157,13 @@ func (m *Manager) Save(req protocol.AgentSkillsSaveRequest) (protocol.AgentSkill
 	}
 	previous := m.loadSelection()
 	next := normalizeSelection(req.Selection)
+	// A misspelt name would otherwise read as "only this one" and delete everything that is installed. A name that the saved selection already holds may be one of an older release, and does not stand in the way.
+	bundled := listBundled(m.bundle)
+	if unknown := slices.DeleteFunc(slices.Clone(next.Skills), func(name string) bool {
+		return slices.Contains(bundled, name) || slices.Contains(previous.Skills, name)
+	}); len(unknown) > 0 {
+		return protocol.AgentSkillsSnapshot{}, fmt.Errorf("Kaji brings no skill called %s; it has %s", strings.Join(unknown, ", "), strings.Join(bundled, ", "))
+	}
 	confirmed := map[string]bool{}
 	for _, name := range req.ConfirmedRemovals {
 		confirmed[strings.TrimSpace(name)] = true

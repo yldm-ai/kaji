@@ -134,9 +134,7 @@ func addPluginRuntimeCommands(cmd *cobra.Command) {
 					if p.Chat != nil {
 						fmt.Printf("It connects bots to chats in %s. No chat gets an answer until you connect a bot with `kaji bots connector add <bot> plugin --plugin %s` and allow the chat.\n", p.Chat.Service, p.ID)
 					}
-					if p.Status == protocol.PluginStatusDisabled {
-						fmt.Println("Plugins are globally disabled; run `kaji plugin global on` to start installed plugins.")
-					}
+					hintPluginsOff(p)
 				})
 				return nil
 			})
@@ -285,7 +283,12 @@ func addPluginRuntimeCommands(cmd *cobra.Command) {
 					if err != nil {
 						return err
 					}
-					cmdutil.PrintOutput(p, func() { printPluginTable([]protocol.PluginManifest{p}) })
+					cmdutil.PrintOutput(p, func() {
+						printPluginTable([]protocol.PluginManifest{p})
+						if enabled {
+							hintPluginsOff(p)
+						}
+					})
 					return nil
 				})
 			},
@@ -336,4 +339,11 @@ func addPluginRuntimeCommands(cmd *cobra.Command) {
 		toggle("enable", "Enable a plugin", true),
 		toggle("disable", "Disable a plugin", false),
 		removeCmd, globalCmd)
+}
+
+// hintPluginsOff says why a plugin that was just installed or enabled does not run.
+func hintPluginsOff(p protocol.PluginManifest) {
+	if p.Status == protocol.PluginStatusDisabled {
+		fmt.Println("Plugins are globally disabled; run `kaji plugin global on` to start installed plugins.")
+	}
 }

@@ -80,6 +80,9 @@ func newPushAddCmd() *cobra.Command {
 					if d.Token == token {
 						return fmt.Errorf("a push device with the token %s exists already", shortToken(token))
 					}
+					if d.EndpointURL == args[0] {
+						return fmt.Errorf("%s gets the notifications already, as %s; it would get each of them twice", args[0], cmdutil.FirstNonEmpty(d.DeviceName, shortToken(d.Token)))
+					}
 				}
 				d, err := cl.RegisterPushDevice(ctx, protocol.PushDevice{Token: token, Platform: "webhook", DeviceName: name, EndpointURL: args[0]})
 				if err != nil {

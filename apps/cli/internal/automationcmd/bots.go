@@ -24,7 +24,7 @@ func NewBotCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "bot",
 		Aliases: []string{"bots"},
-		Short:   "Manage persistent Orca bots, memory, items, groups, access, connectors, and imports",
+		Short:   "Manage persistent bots, memory, items, groups, access, connectors, and imports",
 	}
 	cmd.AddCommand(
 		newBotLsCmd(),
@@ -140,7 +140,7 @@ func newBotTemplatesCmd() *cobra.Command {
 	var category string
 	cmd := &cobra.Command{
 		Use:   "templates",
-		Short: "Browse the 24 built-in Orca bot templates",
+		Short: "Browse the 24 built-in bot templates",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {

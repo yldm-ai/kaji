@@ -1490,6 +1490,8 @@ pushTestBody:
   message: "プッシュ通知は正常に動作しています。"
 pushDeviceRegistered:
   message: プッシュデバイスを登録しました
+pushWebhookTwice:
+  message: "このアドレスには既に通知が送られています。"
 pushDevicesEmpty:
   message: 登録済みのプッシュデバイスはありません。
 pluginsSettingsTitle:
@@ -3305,6 +3307,8 @@ mcpHeaders:
   message: "ヘッダー（1 行に 1 つ）"
 mcpNameHint:
   message: "英数字、-、_ のみ。kaji という名前は使えません"
+mcpNameTaken:
+  message: "{name} という名前のサーバーは既にあります。そのサーバーを編集するか、別の名前を付けてください。"
 mcpTargetHint:
   message: "コマンド、または http:// か https:// で始まる URL を入力してください"
 mcpValuesHint:

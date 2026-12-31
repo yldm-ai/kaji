@@ -790,3 +790,55 @@ func TestAPluginClosesOnlyItsOwnSubscriptions(t *testing.T) {
 		t.Fatalf("the plugin could not close its subscription: %+v", host.closed)
 	}
 }
+
+// What a user reads when a plugin does not do what was asked has to name the reason.
+func TestAPluginSaysWhyItDoesNothing(t *testing.T) {
+	mgr, _ := newTestManager(t)
+	dir := writeFakePluginDir(t)
+	p, err := mgr.InstallFromDirectory(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	invoke := func(method, want string) {
+		t.Helper()
+		if _, err := mgr.InvokeContext(context.Background(), p.ID, method, nil); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", method, err, want)
+		}
+	}
+	invoke("echo", "kaji plugin global on")
+	mgr.SetGlobalEnabled(true)
+	invoke("ecko", `names no method "ecko", only echo, notify: unknown method`)
+	if _, err := mgr.SetEnabled(p.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	invoke("echo", "is disabled")
+	if _, err := mgr.SetEnabled(p.ID, true); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Reload(p.ID); err == nil || !strings.Contains(err.Error(), "does not exist") {
+		t.Errorf("reload of a plugin whose folder is gone: %v", err)
+	}
+	if now, _ := mgr.Get(p.ID); now.Version != p.Version || now.Status != protocol.PluginStatusFailed {
+		t.Errorf("the plugin whose folder is gone is now %+v", now)
+	}
+	invoke("echo", "(failed): plugin directory")
+}
+
+func TestACommandThatDoesNothingIsAnError(t *testing.T) {
+	mgr, _ := newTestManager(t)
+	mgr.SetGlobalEnabled(true)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "kaji-plugin.yaml"), []byte("id: idle\ncommands:\n  - name: rest\n    description: Nothing\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.InstallFromDirectory(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.ExecuteCommand(context.Background(), "/rest", "", dir); err == nil || !strings.Contains(err.Error(), "neither a template nor an exec script") {
+		t.Fatalf("a command without a template or a script: %v", err)
+	}
+}

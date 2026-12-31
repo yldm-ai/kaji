@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -343,33 +344,34 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 					TitleFunc: func() string { return locales.PushTokenLabel(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{motion.Input{Value: pushToken.Get, OnChange: pushToken.Set, Placeholder: "ExponentPushToken[...]", LabelFunc: func() string { return locales.PushTokenLabel(cx) }}},
+						Children:  []core.Node{motion.Input{TestID: "push-token-input", Value: pushToken.Get, OnChange: pushToken.Set, Placeholder: "ExponentPushToken[...]", LabelFunc: func() string { return locales.PushTokenLabel(cx) }}},
 					},
 				}),
 				motion.FormRow{
 					TitleFunc: func() string { return locales.PushWebhookURLLabel(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{motion.Input{Value: pushEndpoint.Get, OnChange: pushEndpoint.Set, Placeholder: "https://hooks.example.com/notify", LabelFunc: func() string { return locales.PushWebhookURLLabel(cx) }}},
+						Children:  []core.Node{motion.Input{TestID: "push-webhook-input", Value: pushEndpoint.Get, OnChange: pushEndpoint.Set, Placeholder: "https://hooks.example.com/notify", LabelFunc: func() string { return locales.PushWebhookURLLabel(cx) }}},
 					},
 				},
 				core.View{
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8, Padding: core.All(12)},
 					Children: []core.Node{
 						motion.Action{
+							TestID:   "push-save",
 							TextFunc: func() string { return locales.ActionSave(cx) },
 							Variant:  ui.ButtonSecondary,
 							Size:     ui.SizeSmall,
+							Disabled: func() bool {
+								return strings.TrimSpace(pushToken.Get()) == "" && strings.TrimSpace(pushEndpoint.Get()) == ""
+							},
 							OnPress: func() {
 								tok, endpoint := strings.TrimSpace(pushToken.GetUntracked()), strings.TrimSpace(pushEndpoint.GetUntracked())
-								if tok == "" {
-									return
-								}
 								if app.Client() == nil {
 									app.NotifyError(locales.DaemonNotConnected(cx))
 									return
 								}
-								app.Push.Register(protocol.PushDevice{Token: tok, EndpointURL: endpoint}, func(err error) {
+								saved := func(err error) {
 									if err != nil {
 										app.NotifyError(err.Error())
 										return
@@ -377,7 +379,13 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 									emptySent(pushToken, tok)
 									emptySent(pushEndpoint, endpoint)
 									app.NotifyInfo(locales.PushDeviceRegistered(cx))
-								})
+								}
+								if endpoint == "" {
+									app.Push.Register(protocol.PushDevice{Token: tok}, saved)
+									return
+								}
+								// A webhook needs no token of the user's: the host sends one of its own with every notification.
+								app.Push.RegisterWebhook(cmp.Or(tok, state.NewWebhookToken()), "", endpoint, saved)
 							},
 						},
 						motion.Action{
@@ -413,7 +421,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 						return core.Each(app.PushDevices.Get, func(d protocol.PushDevice) string { return d.Token },
 							func(cx *core.Scope, item func() protocol.PushDevice, _ func() int) core.Node {
 								return motion.FormRow{
-									TitleFunc:  func() string { return item().Token },
+									TitleFunc:  func() string { return state.PushDeviceName(item()) },
 									DetailFunc: func() string { return item().EndpointURL },
 									Control: motion.IconButton{
 										Icon:      lucide.Trash,
