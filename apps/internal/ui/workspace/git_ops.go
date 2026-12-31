@@ -410,7 +410,7 @@ func (g *GitOps) loadCommitDiff() {
 				return
 			}
 			if err != nil {
-				g.commitErr.Set(err.Error())
+				g.commitErr.Set(g.app.UserError(err))
 				return
 			}
 			g.commitDiff.Set(&resp)

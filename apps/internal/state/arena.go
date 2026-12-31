@@ -1,10 +1,13 @@
 package state
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/yldm-ai/kaji/apps/internal/locales"
@@ -67,7 +70,7 @@ func (s *AppState) LaunchArena(req protocol.ArenaLaunchRequest, finish func() bo
 			same := host == s.ActiveHostID.GetUntracked() && s.Client() == cl
 			if err != nil {
 				if same {
-					s.NotifyError(err.Error())
+					s.NotifyError(s.arenaError(err, protocol.Workspace{}))
 				}
 				return
 			}
@@ -114,19 +117,66 @@ func (s *AppState) AdoptArenaWinner(winnerWorkspaceID string, archiveLosers bool
 	if cl == nil || winnerWorkspaceID == "" {
 		return
 	}
+	var winner protocol.Workspace
+	if ws := s.workspaceByID(winnerWorkspaceID); ws != nil {
+		winner = *ws
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		resp, err := cl.AdoptArenaWinner(ctx, winnerWorkspaceID, archiveLosers)
 		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			s.Scope.Post(func() { s.NotifyError(s.arenaError(err, winner)) })
 			return
 		}
-		s.Scope.Post(func() {
-			s.NotifyInfo(resp.Message)
-		})
+		s.Scope.Post(func() { s.NotifyInfo(arenaAdopted(locales.For(s.Scope), resp, winner)) })
 		s.RefreshAll()
 	}()
+}
+
+// arenaAdopted says what became of an adopted winner.
+func arenaAdopted(m locales.Messages, resp protocol.ArenaAdoptResponse, winner protocol.Workspace) string {
+	if winner.Kind == protocol.WorkspaceKindWorktree && resp.MergedBranch != "" && resp.TargetCwd != "" {
+		return m.ArenaMerged(resp.MergedBranch, baseName(resp.TargetCwd))
+	}
+	return m.ArenaAdopted(winner.Title)
+}
+
+// arenaError says why an arena was not launched or its winner was not adopted. An older daemon gives no code, and its own words are shown.
+func (s *AppState) arenaError(err error, winner protocol.Workspace) string {
+	return cmp.Or(arenaRefusal(locales.For(s.Scope), err, winner), s.UserError(err))
+}
+
+func arenaRefusal(m locales.Messages, err error, winner protocol.Workspace) string {
+	failed, ok := errors.AsType[*protocol.CheckoutError](err)
+	if !ok {
+		return ""
+	}
+	switch failed.Code {
+	case protocol.CheckoutErrNotGitRepo:
+		return m.ArenaNeedsGit()
+	case protocol.CheckoutErrFolderGone:
+		return m.ArenaFolderGone(winner.Title)
+	case protocol.CheckoutErrUncommitted:
+		return m.ArenaUncommitted(winner.Title)
+	case protocol.CheckoutErrNoBranch:
+		return m.ArenaNoBranch(winner.Title)
+	case protocol.CheckoutErrBranchBehind:
+		return m.ArenaBranchBehind(winner.Title, winner.Branch)
+	case protocol.CheckoutErrNothingToMerge:
+		return m.ArenaNothingToMerge(winner.Title)
+	case protocol.CheckoutErrNoTargetBranch:
+		return m.ArenaNoTargetBranch(baseName(winner.OriginalWorkDir))
+	case protocol.CheckoutErrNotAllowed:
+		return m.ArenaTargetNotReady(baseName(winner.OriginalWorkDir))
+	case protocol.CheckoutErrNotSettled:
+		return m.ArenaNotSettled(winner.Title, failed.Message)
+	case protocol.CheckoutErrMergeConflict:
+		if len(failed.ConflictFiles) > 0 {
+			return m.GitMergeConflict(strings.Join(failed.ConflictFiles, ", "))
+		}
+	}
+	return ""
 }
 
 // CheckArenaLane runs an arena lane's check again; the workspace shows the outcome.

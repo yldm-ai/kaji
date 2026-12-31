@@ -41,7 +41,7 @@ func TestFailedSaveIsShownAfterAReconnect(t *testing.T) {
 	lost := r.State.Client()
 	r.Post(r.State.Reconnect)
 	r.WaitUntil(wait, func() bool { now := r.State.Client(); return now != nil && now != lost })
-	r.WaitFor("text:connection closed while awaiting RPC response", wait)
+	r.WaitFor("text:The connection was lost before the computer answered.", wait)
 	if got := r.Find("id:automation-name").Text; got != "Delivery check" {
 		t.Errorf("the draft reads %q", got)
 	}

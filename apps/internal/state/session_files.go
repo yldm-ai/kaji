@@ -56,7 +56,7 @@ func (f *SessionFilesState) Open(sessionID string) {
 			}
 			f.Loading.Set(false)
 			if err != nil {
-				f.Error.Set(err.Error())
+				f.Error.Set(f.app.UserError(err))
 				return
 			}
 			f.Result.Set(res)

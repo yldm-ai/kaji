@@ -452,7 +452,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 				if err != nil {
 					// The name stays to be corrected, unless the field is gone.
 					if asking {
-						renameError.Set(err.Error())
+						renameError.Set(app.UserError(err))
 					} else {
 						app.NotifyError(err.Error())
 					}

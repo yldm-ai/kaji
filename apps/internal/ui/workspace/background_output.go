@@ -26,7 +26,7 @@ func BackgroundOutput(cx *core.Scope, app *state.AppState, sessionID, itemID str
 			text := strings.TrimRight(out.Output, "\n")
 			switch {
 			case err != nil:
-				note.Set(err.Error())
+				note.Set(app.UserError(err))
 			case text == "":
 				note.Set(locales.BackgroundWorkNoOutput(cx))
 			default:

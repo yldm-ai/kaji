@@ -115,7 +115,7 @@ func (cs *ContentSearchState) schedule(delay time.Duration) {
 			}
 			cs.Searching.Set(false)
 			if err != nil {
-				cs.Error.Set(err.Error())
+				cs.Error.Set(cs.app.UserError(err))
 				cs.Result.Set(protocol.FileContentSearchResponse{})
 				return
 			}

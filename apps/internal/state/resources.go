@@ -277,7 +277,7 @@ func (r *ResourcesState) RefreshSnapshot() {
 				return
 			}
 			if err != nil {
-				r.SnapshotErr.Set(err.Error())
+				r.SnapshotErr.Set(r.app.UserError(err))
 				return
 			}
 			r.SnapshotErr.Set("")

@@ -282,7 +282,7 @@ func (m *MirrorState) Check() {
 			}
 			m.Checking.Set(false)
 			if err != nil {
-				m.Err.Set(err.Error())
+				m.Err.Set(m.app.UserError(err))
 				return
 			}
 			m.Plan.Set(&plan)
@@ -331,7 +331,7 @@ func (m *MirrorState) Start() {
 			}
 			m.Starting.Set(false)
 			if err != nil {
-				m.Err.Set(err.Error())
+				m.Err.Set(m.app.UserError(err))
 				return
 			}
 			m.apply(snap)

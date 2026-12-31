@@ -271,7 +271,7 @@ func (r *ReviewNotesState) ReloadPR() {
 		}
 		r.PRLoading.Set(false)
 		if err != nil {
-			r.PRError.Set(err.Error())
+			r.PRError.Set(r.app.UserError(err))
 			return
 		}
 		r.PRError.Set("")

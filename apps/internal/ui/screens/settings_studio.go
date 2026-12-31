@@ -70,7 +70,7 @@ func settingsStudio(cx *core.Scope, app *state.AppState) core.Node {
 		p.Seats = min(p.Seats, p.Hires)
 		p.SwarmParallel = min(p.SwarmParallel, p.SwarmMembers)
 		if err := p.Validate(); err != nil {
-			failure.Set(err.Error())
+			failure.Set(app.UserError(err))
 			return
 		}
 		busy.Set(true)
@@ -78,7 +78,7 @@ func settingsStudio(cx *core.Scope, app *state.AppState) core.Node {
 		company.Save(p, func(_ protocol.StudioProfile, err error) {
 			busy.Set(false)
 			if err != nil {
-				failure.Set(err.Error())
+				failure.Set(app.UserError(err))
 			}
 		})
 	}

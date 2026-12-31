@@ -55,7 +55,7 @@ func dataFileDialog(cx *core.Scope, app *state.AppState) core.Node {
 		cx.ChooseSaveDestination(core.SaveOptions{Name: name, Title: locales.DataFileExport(cx)}, func(path string, err error) {
 			switch {
 			case err != nil:
-				f.Err.Set(err.Error())
+				f.Err.Set(app.UserError(err))
 			case path != "":
 				app.ExportData(path, pw)
 			}

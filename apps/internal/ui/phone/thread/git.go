@@ -816,7 +816,7 @@ func commitPage(cx *core.Scope, app *state.AppState, sha string) core.Node {
 				// The connection went away or the page was left: nothing failed, and it is asked for again once there is a connection.
 				case errors.Is(ctx.Err(), context.Canceled):
 				case err != nil:
-					failed.Set(err.Error())
+					failed.Set(app.UserError(err))
 				default:
 					failed.Set("")
 					got.Set(res)

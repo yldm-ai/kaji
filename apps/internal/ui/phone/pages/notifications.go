@@ -42,7 +42,7 @@ type notifyPage struct {
 // PhoneNotificationsPage is what tells the user that a session waits: this device, and the addresses the host pushes to.
 func PhoneNotificationsPage(cx *core.Scope, app *state.AppState) core.Node {
 	return phone.ListPage(cx, func(cx *core.Scope) core.Node {
-		p := &notifyPage{cx: cx, app: app, colors: phone.ColorsOf(cx), removing: core.NewSignalFunc(cx, protocol.PushDevice{}, nil), remove: newPushSheet(cx), add: newPushSheet(cx), name: core.NewSignal(cx, ""), address: core.NewSignal(cx, ""), tried: core.NewSignal(cx, false), unread: core.NewSignal(cx, "")}
+		p := &notifyPage{cx: cx, app: app, colors: phone.ColorsOf(cx), removing: core.NewSignalFunc(cx, protocol.PushDevice{}, nil), remove: newPushSheet(cx, app.UserError), add: newPushSheet(cx, app.UserError), name: core.NewSignal(cx, ""), address: core.NewSignal(cx, ""), tried: core.NewSignal(cx, false), unread: core.NewSignal(cx, "")}
 		p.notify, p.ask = phone.WatchNotifying(cx, app)
 		// Another client may have changed the push devices since the app connected, and another host has others.
 		cx.Effect(func() {
@@ -75,7 +75,7 @@ func (p *notifyPage) list(cx *core.Scope) core.Scroll {
 func (p *notifyPage) reload() {
 	p.app.Push.Refresh(func(err error) {
 		if err != nil {
-			p.unread.Set(err.Error())
+			p.unread.Set(p.app.UserError(err))
 			return
 		}
 		p.unread.Set("")
@@ -281,12 +281,14 @@ type pushSheet struct {
 	cx         *core.Scope
 	open, busy *core.Signal[bool]
 	failed     *core.Signal[string]
+	// words says an error in the user's language.
+	words func(error) string
 	// shown counts how often the sheet has opened or closed, so that a late answer does not close the one after it.
 	shown int
 }
 
-func newPushSheet(cx *core.Scope) *pushSheet {
-	return &pushSheet{cx: cx, open: core.NewSignal(cx, false), busy: core.NewSignal(cx, false), failed: core.NewSignal(cx, "")}
+func newPushSheet(cx *core.Scope, words func(error) string) *pushSheet {
+	return &pushSheet{cx: cx, words: words, open: core.NewSignal(cx, false), busy: core.NewSignal(cx, false), failed: core.NewSignal(cx, "")}
 }
 
 func (s *pushSheet) set(open bool) {
@@ -317,7 +319,7 @@ func (s *pushSheet) send(call func(done func(error))) {
 		}
 		if err != nil {
 			s.busy.Set(false)
-			s.failed.Set(err.Error())
+			s.failed.Set(s.words(err))
 			return
 		}
 		s.close()

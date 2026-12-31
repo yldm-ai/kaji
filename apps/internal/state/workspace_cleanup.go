@@ -320,7 +320,7 @@ func (c *WorkspaceCleanupState) Load() {
 			}
 			c.Loading.Set(false)
 			if err != nil {
-				c.Err.Set(err.Error())
+				c.Err.Set(c.app.UserError(err))
 				return
 			}
 			c.Err.Set("")

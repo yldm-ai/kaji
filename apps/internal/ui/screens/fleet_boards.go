@@ -534,7 +534,7 @@ func boardProjectPicker(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 	failed := core.NewSignal(cx, "")
 	app.Boards.ListProjects(bd.ID, func(got []protocol.BoardProject, err error) {
 		if err != nil {
-			failed.Set(err.Error())
+			failed.Set(app.UserError(err))
 			return
 		}
 		if bd.Project != nil && !slices.ContainsFunc(got, func(p protocol.BoardProject) bool { return p.Ref() == bd.Project.Ref() }) {

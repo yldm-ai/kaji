@@ -156,7 +156,7 @@ func (b *TaskBoardState) took(board protocol.TaskBoard, err error) {
 	b.app.Scope.Batch(func() {
 		b.Loading.Set(false)
 		if err != nil {
-			b.Failed.Set(err.Error())
+			b.Failed.Set(b.app.UserError(err))
 			return
 		}
 		b.Failed.Set("")

@@ -56,7 +56,7 @@ func (s *AppState) OpenDaemonStorage() {
 				return
 			}
 			if err != nil {
-				st.Err.Set(err.Error())
+				st.Err.Set(s.UserError(err))
 				return
 			}
 			st.Usage.Set(usage)
@@ -82,7 +82,7 @@ func (s *AppState) TidyDaemonStorage() {
 			st.Tidying.Set(false)
 			if err != nil {
 				if st.Open.GetUntracked() {
-					st.Err.Set(err.Error())
+					st.Err.Set(s.UserError(err))
 				} else {
 					s.NotifyError(err.Error())
 				}

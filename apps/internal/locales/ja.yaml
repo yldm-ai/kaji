@@ -78,6 +78,10 @@ hostDisconnected:
   message: 切断済み
 daemonNotConnected:
   message: "デーモンに接続されていません"
+requestNoAnswer:
+  message: "コンピュータから時間内に応答がありませんでした。"
+requestConnectionLost:
+  message: "コンピュータが応答する前に接続が切れました。"
 hostPairedFromLink:
   message: "リンクから新しいホストをペアリングしました"
 hostSwitched:
@@ -3155,6 +3159,28 @@ arenaKept:
   message: "{entered} 回中 {kept} 回採用"
 arenaLaunched:
   message: "{count, plural, other {#本の並列レーンを起動しました}}"
+arenaMerged:
+  message: "{branch} を {target} にマージしました"
+arenaAdopted:
+  message: "「{title}」を採用しました"
+arenaNeedsGit:
+  message: "このフォルダは Git リポジトリではありません。アリーナは各セッションに専用のワークツリーを用意します。"
+arenaFolderGone:
+  message: "「{title}」のフォルダがありません。先にワークスペースを復元してください。"
+arenaUncommitted:
+  message: "「{title}」に未コミットの変更があり、マージされません。先にコミットしてください。"
+arenaNoBranch:
+  message: "「{title}」でブランチがチェックアウトされていません。マージするブランチを先にチェックアウトしてください。"
+arenaBranchBehind:
+  message: "「{title}」でチェックアウト中のブランチに {branch} のコミットがありません。先に一方を他方へマージしてください。"
+arenaNothingToMerge:
+  message: "「{title}」にマージする内容はありません。"
+arenaNoTargetBranch:
+  message: "{target} でブランチがチェックアウトされていません。マージ先のブランチを先にチェックアウトしてください。"
+arenaTargetNotReady:
+  message: "{target} にはまだマージできません。変更をコミットまたはスタッシュし、進行中のマージやリベースを完了してください。"
+arenaNotSettled:
+  message: "「{title}」を採用しましたが、その後の処理が一部完了していません: {detail}"
 workspaceEnvSaved:
   message: ワークスペースの環境変数を保存しました
 browserDesignMode:

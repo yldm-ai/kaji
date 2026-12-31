@@ -204,7 +204,7 @@ func (r *ReviewsState) LoadChecks() {
 				return
 			}
 			if err != nil {
-				r.ChecksError.Set(err.Error())
+				r.ChecksError.Set(r.app.UserError(err))
 				return
 			}
 			r.Checks.Set(resp.Checks)

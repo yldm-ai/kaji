@@ -61,6 +61,15 @@ const (
 	// CheckoutErrPushRejected is a push the remote rejected (non-fast-forward, pre-receive) or a pre-push hook stopped (Orca's push failure recovery).
 	CheckoutErrPushRejected CheckoutErrorCode = "PUSH_REJECTED"
 	CheckoutErrUnknown      CheckoutErrorCode = "UNKNOWN"
+	// The reasons why the winner of an arena is not adopted. CheckoutErrNotAllowed and CheckoutErrNoTargetBranch are about the checkout that it is merged into, the others about its own.
+	CheckoutErrFolderGone     CheckoutErrorCode = "FOLDER_GONE"
+	CheckoutErrUncommitted    CheckoutErrorCode = "UNCOMMITTED_CHANGES"
+	CheckoutErrNoBranch       CheckoutErrorCode = "NO_BRANCH"
+	CheckoutErrBranchBehind   CheckoutErrorCode = "BRANCH_BEHIND"
+	CheckoutErrNothingToMerge CheckoutErrorCode = "NOTHING_TO_MERGE"
+	CheckoutErrNoTargetBranch CheckoutErrorCode = "NO_TARGET_BRANCH"
+	// CheckoutErrNotSettled is a winner that is adopted, while a step after its merge failed.
+	CheckoutErrNotSettled CheckoutErrorCode = "NOT_SETTLED"
 )
 
 // GitOperation names a history operation git pauses on conflicts, detected from MERGE_HEAD, the rebase state directories and CHERRY_PICK_HEAD.

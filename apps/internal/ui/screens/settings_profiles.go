@@ -124,7 +124,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 			saving.Set(false)
 			switch {
 			case err != nil && shown == saved:
-				formErr.Set(err.Error())
+				formErr.Set(app.UserError(err))
 				return
 			case err != nil:
 				app.NotifyError(n + ": " + err.Error())

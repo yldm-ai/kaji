@@ -2,10 +2,12 @@ package state
 
 import (
 	"cmp"
+	"context"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -13,7 +15,8 @@ const daemonPermissionDeniedPrefix = "permission denied: "
 
 // UserError turns a daemon RPC error into plain language suitable for UI notices and toasts.
 // Daemon authorization errors (such as "permission denied: set_daemon_config_request requires daemon.manage")
-// are translated so raw RPC names and permission identifiers never appear in the interface.
+// are translated so raw RPC names and permission identifiers never appear in the interface,
+// and so is a request that got no answer.
 func (s *AppState) UserError(err error) string {
 	if err == nil {
 		return ""
@@ -27,6 +30,9 @@ func (s *AppState) friendlyErrorText(msg string) string {
 	msg = strings.TrimSpace(msg)
 	if msg == "" {
 		return ""
+	}
+	if text := s.noAnswerText(msg); text != "" {
+		return text
 	}
 	detail, ok := daemonPermissionDetail(msg)
 	if !ok {
@@ -45,6 +51,19 @@ func (s *AppState) friendlyErrorText(msg string) string {
 		return locales.PermissionNeedsOwner(s.Scope, host, role)
 	}
 	return locales.PermissionDeniedHost(s.Scope, host)
+}
+
+// noAnswerText words the errors of a request that got no answer from its daemon, and is empty for every other error. Only the whole message counts: "git fetch: context deadline exceeded" is an answer, about what the daemon waited for itself. It names no computer, as the request may have gone to another one than the active host.
+func (s *AppState) noAnswerText(msg string) string {
+	switch msg {
+	case context.DeadlineExceeded.Error(), client.ErrSilent.Error():
+		return locales.RequestNoAnswer(s.Scope)
+	case client.ErrConnectionLost.Error():
+		return locales.RequestConnectionLost(s.Scope)
+	case errNotConnected.Error(), "not connected":
+		return locales.DaemonNotConnected(s.Scope)
+	}
+	return ""
 }
 
 // daemonPermissionDetail extracts the detail after "permission denied: " when msg is a daemon authorization denial, either directly or after a "<label>: " prefix. After a prefix it has to name what it requires, because a shell says "zsh: permission denied: ./setup.sh" of a file it may not run, and only that text helps then.

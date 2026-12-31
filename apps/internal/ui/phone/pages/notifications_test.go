@@ -160,7 +160,7 @@ func TestNotifyPush(t *testing.T) {
 
 func TestPushSheet(t *testing.T) {
 	var s *pushSheet
-	nsgotest.Start(t, func(cx *core.Scope) core.Node { s = newPushSheet(cx); return core.View{} })
+	nsgotest.Start(t, func(cx *core.Scope) core.Node { s = newPushSheet(cx, error.Error); return core.View{} })
 	var answer func(error)
 	send := func() { s.send(func(done func(error)) { answer = done }) }
 	s.show()

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/git"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -57,7 +58,7 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 		repo = proj.Path
 	}
 	if !d.git.IsGitRepo(ctx, repo) {
-		return protocol.ArenaLaunchResponse{}, fmt.Errorf("%s is not a Git repository, and an arena gives each session its own worktree", repo)
+		return protocol.ArenaLaunchResponse{}, arenaRefused(protocol.CheckoutErrNotGitRepo, "%s is not a Git repository, and an arena gives each session its own worktree", repo)
 	}
 	if baseBranch == "" {
 		baseBranch = d.git.BaseBranch(ctx, baseCwd)
@@ -161,6 +162,11 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 	}, nil
 }
 
+// arenaRefused is a refusal with the code by which an app says it in its user's language.
+func arenaRefused(code protocol.CheckoutErrorCode, format string, args ...any) error {
+	return git.NewCheckoutError(code, fmt.Sprintf(format, args...))
+}
+
 func (d *Daemon) handleArenaAdopt(ctx context.Context, req protocol.ArenaAdoptRequest) (protocol.ArenaAdoptResponse, error) {
 	winner, ok, err := d.store.GetWorkspace(req.WinnerWorkspaceID)
 	if err != nil || !ok {
@@ -185,7 +191,7 @@ func (d *Daemon) handleArenaAdopt(ctx context.Context, req protocol.ArenaAdoptRe
 	// If this is a real git worktree with an original repository root, merge the winning branch back.
 	if winner.Kind == protocol.WorkspaceKindWorktree && targetCwd != "" && winner.Branch != "" {
 		if !isDir(winner.Cwd) {
-			return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has no folder any more, %s is gone: recreate it with kaji workspace restore %s first", winner.Title, winner.Cwd, winner.ID)
+			return protocol.ArenaAdoptResponse{}, arenaRefused(protocol.CheckoutErrFolderGone, "%s has no folder any more, %s is gone: recreate it with kaji workspace restore %s first", winner.Title, winner.Cwd, winner.ID)
 		}
 		// Merging takes commits only, and archiving the other lanes leaves nothing to compare with.
 		dirty, err := d.git.WorktreeDirty(ctx, winner.Cwd, targetCwd)
@@ -193,23 +199,23 @@ func (d *Daemon) handleArenaAdopt(ctx context.Context, req protocol.ArenaAdoptRe
 			return protocol.ArenaAdoptResponse{}, err
 		}
 		if dirty {
-			return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has uncommitted changes, which would not be merged: commit them first", winner.Title)
+			return protocol.ArenaAdoptResponse{}, arenaRefused(protocol.CheckoutErrUncommitted, "%s has uncommitted changes, which would not be merged: commit them first", winner.Title)
 		}
 		// The session may have switched to a branch of its own or renamed the lane's, so the branch to merge is the one checked out.
 		branch := d.git.CurrentBranch(ctx, winner.Cwd)
 		if branch == "" {
-			return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has no branch checked out in %s: check out the one to merge first", winner.Title, winner.Cwd)
+			return protocol.ArenaAdoptResponse{}, arenaRefused(protocol.CheckoutErrNoBranch, "%s has no branch checked out in %s: check out the one to merge first", winner.Title, winner.Cwd)
 		}
 		if branch != winner.Branch && d.git.LocalBranchExists(ctx, targetCwd, winner.Branch) && !d.git.IsAncestor(ctx, targetCwd, "refs/heads/"+winner.Branch, "refs/heads/"+branch) {
-			return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has %s checked out, which lacks commits of its branch %s: merge one into the other first", winner.Title, branch, winner.Branch)
+			return protocol.ArenaAdoptResponse{}, arenaRefused(protocol.CheckoutErrBranchBehind, "%s has %s checked out, which lacks commits of its branch %s: merge one into the other first", winner.Title, branch, winner.Branch)
 		}
 		if d.git.IsAncestor(ctx, targetCwd, "refs/heads/"+branch, "HEAD") {
 			// A lane that only took over newer commits of the target has left its start as well.
 			if winner.ArenaStart == "" || d.git.BranchCommit(ctx, targetCwd, branch) == winner.ArenaStart || !d.git.HasOwnWork(ctx, winner.Cwd) {
-				return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has nothing to merge: %s has no commit that %s lacks", winner.Title, branch, targetCwd)
+				return protocol.ArenaAdoptResponse{}, arenaRefused(protocol.CheckoutErrNothingToMerge, "%s has nothing to merge: %s has no commit that %s lacks", winner.Title, branch, targetCwd)
 			}
 			if d.git.CurrentBranch(ctx, targetCwd) == "" {
-				return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has %s merged into a commit, but no branch checked out that would keep it: check out the one to merge into first", targetCwd, branch)
+				return protocol.ArenaAdoptResponse{}, arenaRefused(protocol.CheckoutErrNoTargetBranch, "%s has %s merged into a commit, but no branch checked out that would keep it: check out the one to merge into first", targetCwd, branch)
 			}
 			// Merged before, by an adoption that kept the other lanes or by hand: the rest of the adoption is still to do.
 			resp.Message = fmt.Sprintf("%s was already merged into %s", branch, filepath.Base(targetCwd))
@@ -252,7 +258,7 @@ func (d *Daemon) handleArenaAdopt(ctx context.Context, req protocol.ArenaAdoptRe
 	}
 
 	if len(problems) > 0 {
-		return resp, fmt.Errorf("%s, but %s", resp.Message, strings.Join(problems, "; "))
+		return resp, arenaRefused(protocol.CheckoutErrNotSettled, "%s, but %s", resp.Message, strings.Join(problems, "; "))
 	}
 	return resp, nil
 }
