@@ -467,7 +467,14 @@ func (b *TaskBoardState) MoveCurrent(column string) {
 		f.refuse(locales.TaskBoardNeedsEvidence(b.app.Scope), true)
 		return
 	}
+	session := strings.TrimSpace(f.Session.GetUntracked())
 	b.send(func(ctx context.Context, cl *client.Client) (protocol.TaskRecord, error) {
+		// A session that is refused leaves the task where it is, with all that was typed still in the fields.
+		if session != "" {
+			if _, err := cl.LinkTask(ctx, protocol.TaskLinkRequest{ID: req.ID, SessionID: session, By: taskBoardActor}); err != nil {
+				return protocol.TaskRecord{}, err
+			}
+		}
 		return cl.UpdateTask(ctx, req)
 	}, func(protocol.TaskRecord) {
 		b.Column.Set(column)
