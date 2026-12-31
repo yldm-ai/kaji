@@ -433,7 +433,8 @@ func (m *Manager) DiscoverSkills(workspaceCwd string) []protocol.AgentSkill {
 			return
 		}
 		for _, e := range entries {
-			if !e.IsDir() {
+			// The folder of a skill may be a link, as the agents follow it.
+			if !e.IsDir() && e.Type()&os.ModeSymlink == 0 {
 				continue
 			}
 			dirName := e.Name()
