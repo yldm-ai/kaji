@@ -3941,7 +3941,7 @@ func (s *Store) prepareHotStmts() error {
 	prep(r, &ps.getBotConnector, `SELECT data, webhook_secret FROM bot_connectors WHERE id = ?`)
 	prep(r, &ps.listBotConnectors, `SELECT id, data FROM bot_connectors WHERE bot_id = ? ORDER BY updated_at DESC`)
 	prep(r, &ps.getBotChat, `SELECT data FROM bot_chats WHERE address = ?`)
-	prep(r, &ps.listBotChats, `SELECT data FROM bot_chats WHERE connector_id = ? ORDER BY updated_at DESC LIMIT ?`)
+	prep(r, &ps.listBotChats, `SELECT address, data FROM bot_chats WHERE connector_id = ? ORDER BY updated_at DESC LIMIT ?`)
 	prep(r, &ps.getPlugin, `SELECT data FROM plugins WHERE id = ?`)
 	prep(r, &ps.listPlugins, `SELECT id, data FROM plugins ORDER BY id ASC`)
 	prep(r, &ps.usageMinEnded, `SELECT MIN(ended_at) FROM usage_records`)

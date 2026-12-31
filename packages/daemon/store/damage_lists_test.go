@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -198,6 +199,47 @@ func TestAConversationStaysReadableWithADamagedRow(t *testing.T) {
 		hits, _, err := st.SearchText(SearchTextQuery{SessionIDs: []string{"s"}, Terms: terms})
 		if err != nil || len(hits) != 4 {
 			t.Errorf("search for %q: %+v, %v", terms, hits, err)
+		}
+	}
+}
+
+// One damaged record must leave a bot its other chats, and Kaji Studio its other people and reports.
+func TestDamagedChatEmployeeAndReportLeaveTheOthers(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	day := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	for i, id := range []string{"bad", "good"} {
+		if err := st.SaveBotChat(BotChat{Address: id, ConnectorID: "conn", At: day}); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SaveStudioEmployee(protocol.StudioEmployee{ID: id, Room: "engineering", Seat: i + 1}); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SaveStudioReport(protocol.StudioReport{Period: "morning", At: day.AddDate(0, 0, i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, where := range []string{"bot_chats SET data = '{' WHERE address = 'bad'", "studio_employees SET data = '{' WHERE id = 'bad'", "studio_reports SET data = '{' WHERE id = '2026-12-01/09'"} {
+		if res, err := st.db.Exec("UPDATE " + where); err != nil {
+			t.Fatal(err)
+		} else if n, _ := res.RowsAffected(); n != 1 {
+			t.Fatalf("%s: %d rows", where, n)
+		}
+	}
+	st.cache.clearAll()
+	// Twice, as the second reading may come from the cache.
+	for range 2 {
+		if chats, err := st.ListBotChats("conn", 10); err != nil || len(chats) != 1 || chats[0].Address != "good" {
+			t.Errorf("chats = %+v, %v", chats, err)
+		}
+		if staff, err := st.StudioStaff(); err != nil || len(staff) != 1 || staff[0].ID != "good" {
+			t.Errorf("staff = %+v, %v", staff, err)
+		}
+		if reports, err := st.StudioReports(); err != nil || len(reports) != 1 || !reports[0].At.Equal(day.AddDate(0, 0, 1)) {
+			t.Errorf("reports = %+v, %v", reports, err)
 		}
 	}
 }

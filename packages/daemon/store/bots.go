@@ -1430,21 +1430,22 @@ func (s *Store) ListBotChats(connectorID string, limit int) ([]BotChat, error) {
 	if s.stmts != nil && s.stmts.listBotChats != nil {
 		rows, err = s.stmts.listBotChats.Query(connectorID, limit)
 	} else {
-		rows, err = s.roDB().Query(`SELECT data FROM bot_chats WHERE connector_id = ? ORDER BY updated_at DESC LIMIT ?`, connectorID, limit)
+		rows, err = s.roDB().Query(`SELECT address, data FROM bot_chats WHERE connector_id = ? ORDER BY updated_at DESC LIMIT ?`, connectorID, limit)
 	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []BotChat
-	var raw sql.RawBytes
+	var address, raw sql.RawBytes
 	for rows.Next() {
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(&address, &raw); err != nil {
 			return nil, err
 		}
 		var c BotChat
 		if err := unmarshalStoreJSON(raw, &c); err != nil {
-			return nil, err
+			s.tellUnreadable("bot_chats", string(address), err)
+			continue
 		}
 		out = append(out, c)
 	}
@@ -1508,20 +1509,22 @@ func (s *Store) SaveStudioReport(report protocol.StudioReport) error {
 }
 
 func (s *Store) StudioReports() ([]protocol.StudioReport, error) {
-	rows, err := s.roDB().Query("SELECT data FROM studio_reports ORDER BY id DESC LIMIT 16")
+	rows, err := s.roDB().Query("SELECT id, data FROM studio_reports ORDER BY id DESC LIMIT 16")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var reports []protocol.StudioReport
 	for rows.Next() {
+		var id string
 		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(&id, &raw); err != nil {
 			return nil, err
 		}
 		var r protocol.StudioReport
 		if err := unmarshalStoreJSON(raw, &r); err != nil {
-			return nil, err
+			s.tellUnreadable("studio_reports", id, err)
+			continue
 		}
 		reports = append(reports, r)
 	}
@@ -1529,20 +1532,22 @@ func (s *Store) StudioReports() ([]protocol.StudioReport, error) {
 }
 
 func (s *Store) StudioStaff() ([]protocol.StudioEmployee, error) {
-	rows, err := s.roDB().Query("SELECT data FROM studio_employees ORDER BY room, seat")
+	rows, err := s.roDB().Query("SELECT id, data FROM studio_employees ORDER BY room, seat")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var staff []protocol.StudioEmployee
 	for rows.Next() {
+		var id string
 		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(&id, &raw); err != nil {
 			return nil, err
 		}
 		var employee protocol.StudioEmployee
 		if err := unmarshalStoreJSON(raw, &employee); err != nil {
-			return nil, err
+			s.tellUnreadable("studio_employees", id, err)
+			continue
 		}
 		staff = append(staff, employee)
 	}
