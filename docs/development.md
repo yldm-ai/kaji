@@ -74,7 +74,7 @@ The control computer needs a cloud account and a [pool](control-center.md) whose
 
 ### Ways to a new version
 
-New versions reach daemons in one of two ways. The desktop app [follows them by itself](#the-desktop-app-follows-the-daemon):
+New versions reach daemons in one of two ways. The desktop app [follows them by itself](#the-clients-for-computers-follow-the-daemon):
 
 - **A local build** goes to your own computers with [`kaji rollout`](#rolling-out-merges-without-ci). It builds on your computer and can upload the build to a Cloudflare R2 bucket, from which the hosts download it. No GitHub workflow runs.
 - **A GitHub release** goes to everybody once it is promoted. The maintainers' `kaji rollout watch` makes one of every merge by itself: it builds, tests, publishes, tries and promotes it. After a merge there is nothing to start, and `kaji rollout status` on the control computer shows how far it is.
