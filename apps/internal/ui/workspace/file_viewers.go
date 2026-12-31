@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -150,7 +151,9 @@ func editorModel(cx *core.Scope, app *state.AppState) core.Node {
 // largeText stands in for a text that is too large to edit and offers to show it.
 func largeText(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	loading := core.NewSignal(cx, false)
+	// loading holds the files on their way: the view stays while another large file is opened.
+	loading := core.NewSignalFunc(cx, map[string]bool{}, nil)
+	file := func() string { return app.CheckoutID() + "/" + app.OpenFilePath.Get() }
 	size := func() int64 {
 		t, _ := app.ActiveOpenFileTab()
 		return t.Size
@@ -174,10 +177,16 @@ func largeText(cx *core.Scope, app *state.AppState) core.Node {
 					TextFunc: func() string { return locales.EditorShowAnyway(cx) },
 					Variant:  ui.ButtonOutline,
 					Size:     ui.SizeSmall,
-					Busy:     loading.Get,
+					Busy:     func() bool { return loading.Get()[file()] },
 					OnPress: func() {
-						loading.Set(true)
-						app.ShowLargeText(app.OpenFilePath.GetUntracked(), func() { loading.Set(false) })
+						id := core.Untracked(cx, file)
+						set := func(on bool) {
+							next := maps.Clone(loading.GetUntracked())
+							next[id] = on
+							loading.Set(next)
+						}
+						set(true)
+						app.ShowLargeText(app.OpenFilePath.GetUntracked(), func() { set(false) })
 					},
 				}
 			}},
