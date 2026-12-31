@@ -304,10 +304,17 @@ type Bot struct {
 	Held BotHeldWork `json:"held,omitzero"`
 	// DefaultAgent marks the bot the host made by itself while nobody has chosen Provider and Model for it. They follow what the host starts new work with.
 	DefaultAgent bool `json:"defaultAgent,omitempty"`
-	// PermissionModeChosen says that the owner chose PermissionMode explicitly. While false on a DefaultAgent primary bot, its permission mode follows its provider's default mode.
+	// HostMade marks the bot the host made by itself, also once somebody chose Provider or Model for it. A bot from before this field has it only while DefaultAgent is set.
+	HostMade bool `json:"hostMade,omitempty"`
+	// PermissionModeChosen says that the owner chose PermissionMode explicitly (see FollowsProviderMode).
 	PermissionModeChosen bool `json:"permissionModeChosen,omitempty"`
 	// HadPerson is set once somebody who can be alone with the bot was let in, and stays when they are removed. The first one gets BotReachAll with their rule, nobody after does by themselves.
 	HadPerson bool `json:"hadPerson,omitempty"`
+}
+
+// FollowsProviderMode reports whether the permission mode of b is the default one of its provider: the host made the bot, and nobody chose a mode for it. A bot that somebody made keeps the mode it was made with.
+func (b *Bot) FollowsProviderMode() bool {
+	return (b.HostMade || b.DefaultAgent) && !b.PermissionModeChosen
 }
 
 // BotHeldWork is a connector or a group for which no project is chosen.

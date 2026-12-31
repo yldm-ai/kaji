@@ -328,7 +328,7 @@ func (s *Service) defaultPermissionForProvider(provider string) protocol.BotPerm
 }
 
 func (s *Service) effectivePermissionMode(b protocol.Bot) protocol.BotPermissionMode {
-	if b.DefaultAgent && !b.PermissionModeChosen && b.PermissionMode == protocol.BotPermAsk {
+	if b.FollowsProviderMode() && b.PermissionMode == protocol.BotPermAsk {
 		if def := s.defaultPermissionForProvider(b.Provider); def != protocol.BotPermAsk {
 			return def
 		}
@@ -524,7 +524,7 @@ func (s *Service) ensurePrimary() (protocol.Bot, error) {
 		if err != nil {
 			return protocol.Bot{}, err
 		}
-		if b, err = s.updateBot(b.ID, func(b *protocol.Bot) { b.DefaultAgent = true }); err != nil {
+		if b, err = s.updateBot(b.ID, func(b *protocol.Bot) { b.DefaultAgent, b.HostMade = true, true }); err != nil {
 			return protocol.Bot{}, err
 		}
 		s.pendingPrimary = b.ID
@@ -565,7 +565,7 @@ func (s *Service) FollowDefaultAgent(provider, model string) error {
 	saved, err := s.updateBot(b.ID, func(b *protocol.Bot) {
 		// It may have been edited since.
 		if followed = b.DefaultAgent; followed {
-			b.Provider, b.Model = provider, model
+			b.Provider, b.Model, b.HostMade = provider, model, true
 			if !b.PermissionModeChosen {
 				b.PermissionMode = wantPerm
 			}
@@ -822,8 +822,13 @@ func (s *Service) UpdateBot(req protocol.BotUpdateRequest) (protocol.Bot, error)
 	if err != nil {
 		return protocol.Bot{}, err
 	}
+	var agentMode protocol.BotPermissionMode
+	if req.Provider != nil {
+		agentMode = s.defaultPermissionForProvider(strings.TrimSpace(*req.Provider))
+	}
 	saved, err := s.updateBot(current.ID, func(b *protocol.Bot) {
 		provider, model := b.Provider, b.Model
+		b.HostMade = b.HostMade || b.DefaultAgent
 		if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
 			b.Name = strings.TrimSpace(*req.Name)
 		}
@@ -849,6 +854,9 @@ func (s *Service) UpdateBot(req protocol.BotUpdateRequest) (protocol.Bot, error)
 		}
 		if b.Provider != provider || b.Model != model {
 			b.DefaultAgent = false
+		}
+		if b.Provider != provider && b.FollowsProviderMode() {
+			b.PermissionMode = agentMode
 		}
 		if req.PermissionMode != nil && *req.PermissionMode != "" {
 			b.PermissionMode = *req.PermissionMode
