@@ -78,17 +78,24 @@ func RemoteAddress(repo, proto string) (string, gitremote.Remote, error) {
 	address := cloneAddress(repo, proto)
 	remote, ok := gitremote.Parse(address)
 	if !ok {
-		return "", remote, fmt.Errorf("%s is not the address of a repository", addressLoginRe.ReplaceAllString(repo, "://"))
+		return "", remote, fmt.Errorf("%s is not the address of a repository; give owner/repo, a full address, or the full path of a folder", addressLoginRe.ReplaceAllString(repo, "://"))
 	}
 	return address, remote, nil
 }
 
-// cloneAddress is the address to clone repo from: repo itself unless it is GitHub's owner/repo.
+// gitHubNameRe matches the owner/repo of GitHub, by the letters GitHub allows in each.
+var gitHubNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9._-]+$`)
+
+// cloneAddress is the address to clone repo from: repo itself unless it is GitHub's owner/repo, and "" for what is neither, which would otherwise be asked of GitHub as the name of a repository.
 func cloneAddress(repo, proto string) string {
 	if r, ok := gitremote.Parse(repo); ok && !r.Local() || strings.Contains(repo, "://") || filepath.IsAbs(repo) {
 		return repo
 	}
-	name := strings.TrimSuffix(strings.Trim(repo, "/"), ".git") + ".git"
+	name := strings.TrimSuffix(strings.Trim(repo, "/"), ".git")
+	if !gitHubNameRe.MatchString(name) || strings.HasSuffix(name, "/..") || strings.HasSuffix(name, "/.") {
+		return ""
+	}
+	name += ".git"
 	if strings.EqualFold(proto, "ssh") {
 		return "git@github.com:" + name
 	}

@@ -497,6 +497,15 @@ func TestCLIFiles(t *testing.T) {
 		t.Fatalf("cat = %+v", f)
 	}
 	cliFails(t, addr, "kaji file download", file("cat", "big.bin")...)
+	// A download would refuse this one too.
+	writeTestFile(t, dir, "huge.log", "")
+	if err := os.Truncate(filepath.Join(dir, "huge.log"), protocol.MaxFileDownloadBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	cliFails(t, addr, "too large to print (16.0 MB), and a download may have at most", file("cat", "huge.log")...)
+	if err := os.Remove(filepath.Join(dir, "huge.log")); err != nil {
+		t.Fatal(err)
+	}
 	list := cliJSON[[]protocol.FileEntry](t, addr, file("ls")...)
 	if len(list) != 2 || !slices.ContainsFunc(list, func(e protocol.FileEntry) bool { return e.Path == "assets" && e.IsDir }) {
 		t.Fatalf("ls = %+v", list)
