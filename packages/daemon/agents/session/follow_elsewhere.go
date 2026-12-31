@@ -53,11 +53,11 @@ func (m *Manager) FollowElsewhere(callerID, ref string) {
 		m.orch.deleteSubLocked(id)
 	}
 	m.orch.putSubLocked(sub)
-	m.orch.mu.Unlock()
 	for _, id := range old {
 		_ = m.store.DeleteFinishSubscription(id)
 	}
 	_ = m.store.SaveFinishSubscription(sub)
+	m.orch.mu.Unlock()
 	m.followRemote(sub)
 }
 

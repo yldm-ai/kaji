@@ -622,14 +622,13 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 // noteLaterTurn notes that the child of a subscription goes on by itself after turnID.
 func (m *Manager) noteLaterTurn(subID, turnID string) {
 	m.orch.mu.Lock()
+	defer m.orch.mu.Unlock()
 	sub, ok := m.orch.subs[subID]
 	if !ok || turnID == "" || sub.LaterTurnID == turnID {
-		m.orch.mu.Unlock()
 		return
 	}
 	sub.LaterTurnID = turnID
 	m.orch.subs[subID] = sub
-	m.orch.mu.Unlock()
 	_ = m.store.SaveFinishSubscription(sub)
 }
 
