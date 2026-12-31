@@ -108,7 +108,7 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 			theme.Text(st, 11, ui.Regular, colors.Muted),
 		}
 		if st == "failure" {
-			children = append(children, attachButton("btn-pr-check-attach-"+c.Name, c.Name, fmt.Sprintf("pr:%d:check:%s", pr().Number, c.Name), func() string { return state.PRCheckContext(pr(), c) }))
+			children = append(children, attachButton("btn-pr-check-attach-"+c.Name, c.Name, fmt.Sprintf("pr:%d:check:%s:%s", pr().Number, c.Name, c.URL), func() string { return state.PRCheckContext(pr(), c) }))
 		}
 		if c.URL != "" {
 			children = append(children, motion.IconButton{
@@ -288,7 +288,8 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 										Children: []core.Node{
 											core.Each(entries.Get, func(e protocol.PRTimelineEntry) string { return e.ID },
 												func(cx *core.Scope, eFn func() protocol.PRTimelineEntry, _ func() int) core.Node {
-													return entryView(cx, eFn())
+													// What a person wrote can be edited later under the same ID.
+													return core.Dynamic(func(cx *core.Scope) core.Node { return entryView(cx, eFn()) })
 												}),
 										},
 									}

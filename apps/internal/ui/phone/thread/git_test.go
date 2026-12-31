@@ -3,6 +3,8 @@
 package thread
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +13,24 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+// TestPhoneAddsTheCheckThatIsOpen adds two failed checks of one name to the chat, as one workflow run for the push and for the pull request has them.
+func TestPhoneAddsTheCheckThatIsOpen(t *testing.T) {
+	s, _ := startLive(t, nil, phoneGitPage)
+	urls := []string{"https://example.com/runs/1", "https://example.com/runs/2"}
+	s.state.CheckoutStatus.Set(&protocol.CheckoutStatus{Cwd: "/work", IsGitRepo: true, Branch: "fix", PullRequest: &protocol.PullRequestInfo{Number: 7, Title: "Fix the login", State: "open", Checks: []protocol.CICheck{{Name: "unit", Conclusion: "failure", URL: urls[0]}, {Name: "unit", Conclusion: "failure", URL: urls[1]}}}})
+	for i, url := range urls {
+		row := "id:git-check-unit >> nth=" + strconv.Itoa(i)
+		s.WaitFor(row, 3*time.Second)
+		s.Press(row)
+		s.WaitFor("id:btn-pr-check-attach", 3*time.Second)
+		s.Press("id:btn-pr-check-attach")
+		s.WaitForGone("id:btn-pr-check-attach", 3*time.Second)
+		if added := s.state.PendingAttachments.GetUntracked(); len(added) != i+1 || !strings.Contains(added[i].Data, url) {
+			t.Fatalf("check %d added %+v", i+1, added)
+		}
+	}
+}
 
 // TestPhoneBranchNameOutlivesARefusal has the host refuse a branch from the sheets of the phone, as git does for a name that is taken.
 func TestPhoneBranchNameOutlivesARefusal(t *testing.T) {
