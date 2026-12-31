@@ -3831,6 +3831,8 @@ notifyTerminalNeedsInputDetail:
   message: ターミナル内のエージェントが入力を待っているとき
 notifyTargetNotFound:
   message: "{host} に見つかりません"
+sessionLinkNoHost:
+  message: "このリンクのコンピューターに接続できないか、Kaji に追加されていません"
 notifyTitleTerminalFinished:
   message: ターミナルが完了
 notifyTerminalFinishedDetail:

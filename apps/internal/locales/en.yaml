@@ -3940,6 +3940,8 @@ notifyTerminalNeedsInputDetail:
   message: When an agent in a terminal is waiting for input
 notifyTargetNotFound:
   message: "Not found on {host}"
+sessionLinkNoHost:
+  message: "Kaji cannot reach the computer of this link, or does not know it"
 notifyTitleTerminalFinished:
   message: Terminal finished
 notifyTerminalFinishedDetail:
