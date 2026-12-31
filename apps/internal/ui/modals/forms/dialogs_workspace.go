@@ -299,6 +299,7 @@ func ImportProviderSession(app *state.AppState, s protocol.ProviderSessionSummar
 			wsID, known = w.ID, true
 		}
 	}
+	from := app.Place()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -325,11 +326,13 @@ func ImportProviderSession(app *state.AppState, s protocol.ProviderSessionSummar
 					return o.Provider == s.Provider && o.ProviderSessionID == s.ProviderSessionID
 				})
 			})
-			if wsID != "" {
-				app.SelectWorkspace(wsID)
-			}
-			app.SelectSession(ag.ID)
-			app.ActiveNav.Set(state.NavWorkspace)
+			app.Arrive(from, cmp.Or(ag.Title, s.Title, s.Provider), func() {
+				if wsID != "" {
+					app.SelectWorkspace(wsID)
+				}
+				app.SelectSession(ag.ID)
+				app.ActiveNav.Set(state.NavWorkspace)
+			}, nil)
 		})
 		app.RefreshAll()
 	}()

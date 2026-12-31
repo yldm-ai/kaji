@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -101,19 +103,53 @@ func (s *AppState) applyCreationUpdate(snap protocol.CreationSnapshot) {
 	s.WorkspaceCreation.Set(&snap)
 }
 
-// userPlace is where the user is: the page and, in a workspace, its conversation.
-type userPlace struct {
+// UserPlace is where the user is: the computer, the page and, in a workspace, its conversation, or among the bots the one that is open.
+type UserPlace struct {
+	host               string
 	nav                NavSection
 	workspace, session string
+	bot, group         string
 }
 
-func (s *AppState) place() userPlace {
-	return userPlace{nav: s.ActiveNav.GetUntracked(), workspace: s.SelectedWorkspaceID.GetUntracked(), session: s.SelectedSessionID.GetUntracked()}
+// Place is where the user is now, for something that is ready only later.
+func (s *AppState) Place() UserPlace {
+	return UserPlace{
+		host: s.ActiveHostID.GetUntracked(), nav: s.ActiveNav.GetUntracked(), workspace: s.SelectedWorkspaceID.GetUntracked(), session: s.SelectedSessionID.GetUntracked(),
+		bot: s.Bots.SelectedBotID.GetUntracked(), group: s.Bots.SelectedGroupID.GetUntracked(),
+	}
 }
+
+// On reports whether the user is still on the computer of p, whose lists the app has.
+func (p UserPlace) On(s *AppState) bool { return s.ActiveHostID.GetUntracked() == p.host }
 
 // leaves reports whether the user went from place from to p. A conversation that shows where there was none came by itself.
-func (p userPlace) leaves(from userPlace) bool {
-	return p.nav != from.nav || p.workspace != from.workspace || from.session != "" && p.session != "" && p.session != from.session
+func (p UserPlace) leaves(from UserPlace) bool {
+	return p.host != from.host || p.nav != from.nav || p.workspace != from.workspace || from.session != "" && p.session != "" && p.session != from.session || p.bot != from.bot || p.group != from.group
+}
+
+// Arrive goes to something called name that the user asked for at from and that is there now. When they went elsewhere meanwhile, a notice offers it instead: show opens it on the computer of from, and away, which may be nil, from another one.
+func (s *AppState) Arrive(from UserPlace, name string, show, away func()) {
+	if !s.Place().leaves(from) {
+		show()
+		return
+	}
+	s.offer(from, name, show, away)
+}
+
+// offer is the notice of Arrive.
+func (s *AppState) offer(from UserPlace, name string, show, away func()) {
+	content := ui.ToastContent{Type: ui.ToastSuccess, Title: locales.ShellFolderCreated(s.Scope, name)}
+	if from.On(s) || away != nil {
+		content.Action = locales.ShellOpen(s.Scope)
+		content.OnAction = func() {
+			if from.On(s) {
+				show()
+			} else if away != nil {
+				away()
+			}
+		}
+	}
+	s.Toasts.Show(content)
 }
 
 // finishWorkspaceCreation clears the in-flight creation if it is still the one keyed by key.

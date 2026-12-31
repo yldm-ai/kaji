@@ -31,6 +31,7 @@ func (s *AppState) StartWorkspaceFromPR(pr protocol.PullRequestInfo) {
 		CheckoutSource: &protocol.ChangeRequestCheckoutSource{Kind: "change_request", Forge: "github", Number: pr.Number},
 		IdempotencyKey: newIdempotencyKey(protocol.CreationKindWorkspace),
 	}
+	from := s.Place()
 	go func() {
 		resp, err := s.requestWorkspace(req)
 		if errors.Is(err, errNotConnected) {
@@ -43,8 +44,10 @@ func (s *AppState) StartWorkspaceFromPR(pr protocol.PullRequestInfo) {
 		}
 		// The daemon broadcasts the new workspace; a full RefreshAll here would race a quick trust and restore the untrusted flag from its older ListWorkspaces snapshot.
 		s.Scope.Post(func() {
-			s.upsertWorkspace(resp.Workspace)
-			s.SelectWorkspace(resp.Workspace.ID)
+			if from.On(s) {
+				s.upsertWorkspace(resp.Workspace)
+			}
+			s.Arrive(from, req.Title, func() { s.SelectWorkspace(resp.Workspace.ID) }, func() { s.OpenHostWorkspace(HostWorkspace{HostID: from.host, Workspace: resp.Workspace}) })
 		})
 	}()
 }

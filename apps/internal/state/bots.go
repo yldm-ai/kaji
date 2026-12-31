@@ -807,14 +807,18 @@ func (b *BotsState) joinsGroup() string {
 	return b.newBotGroup
 }
 
-// showNewBot closes the New Bot dialog and opens bot. A bot that joins the group groupID is added to it instead, and the group stays open.
-func (b *BotsState) showNewBot(bot protocol.Bot, groupID string) {
+// showNewBot closes the New Bot dialog and opens bot, unless the user went elsewhere from where they asked for it. A bot that joins the group groupID is added to it instead, and the group stays open.
+func (b *BotsState) showNewBot(bot protocol.Bot, groupID string, from UserPlace) {
+	if !from.On(b.app) {
+		b.app.offer(from, bot.Name, nil, nil)
+		return
+	}
 	b.ApplyBotChanged(protocol.BotChangedEvent{BotID: bot.ID, Bot: &bot})
 	b.NewBotOpen.Set(false)
 	groups := b.Groups.GetUntracked()
 	i := slices.IndexFunc(groups, func(g protocol.BotGroup) bool { return g.ID == groupID })
 	if i < 0 {
-		b.SelectBot(bot.ID)
+		b.app.Arrive(from, bot.Name, func() { b.SelectBot(bot.ID) }, nil)
 		return
 	}
 	g := groups[i]
@@ -1346,11 +1350,11 @@ func (b *BotsState) ApplySuggestionChanged(sug protocol.BotSuggestion) {
 
 // CreateBot creates a new bot (from scratch or template) and shows it (showNewBot).
 func (b *BotsState) CreateBot(req protocol.BotCreateRequest, onDone func(protocol.Bot)) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil {
 		return
 	}
-	group := b.joinsGroup()
+	group, from := b.joinsGroup(), b.app.Place()
 	b.Busy.Set(true)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -1362,7 +1366,7 @@ func (b *BotsState) CreateBot(req protocol.BotCreateRequest, onDone func(protoco
 				b.app.NotifyError(err.Error())
 				return
 			}
-			b.showNewBot(created, group)
+			b.showNewBot(created, group, from)
 			if onDone != nil {
 				onDone(created)
 			}
@@ -1968,10 +1972,11 @@ func (b *BotsState) DeleteGroupFile(groupID, name string) {
 
 // CreateGroup creates or updates a bot group and navigates to it. onDone runs once it is saved.
 func (b *BotsState) CreateGroup(g protocol.BotGroup, onDone func()) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil {
 		return
 	}
+	from := b.app.Place()
 	b.Busy.Set(true)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -1981,6 +1986,10 @@ func (b *BotsState) CreateGroup(g protocol.BotGroup, onDone func()) {
 			b.Busy.Set(false)
 			if err != nil {
 				b.app.NotifyError(err.Error())
+				return
+			}
+			if !from.On(b.app) {
+				b.app.offer(from, saved.Name, nil, nil)
 				return
 			}
 			list := append([]protocol.BotGroup(nil), b.Groups.GetUntracked()...)
@@ -1997,7 +2006,7 @@ func (b *BotsState) CreateGroup(g protocol.BotGroup, onDone func()) {
 			}
 			b.Groups.Set(list)
 			b.NewBotGroupOpen.Set(false)
-			b.SelectGroup(saved.ID)
+			b.app.Arrive(from, saved.Name, func() { b.SelectGroup(saved.ID) }, nil)
 			onDone()
 		})
 	}()
@@ -2365,11 +2374,11 @@ func (b *BotsState) ScanImport(dir, reply string) {
 
 // ApplyImport imports a scanned bot with all schedules paused and shows it (showNewBot).
 func (b *BotsState) ApplyImport(req protocol.BotImportApplyRequest) {
-	cl := b.app.Client()
+	cl := b.app.askedClient()
 	if cl == nil {
 		return
 	}
-	group := b.joinsGroup()
+	group, from := b.joinsGroup(), b.app.Place()
 	b.Busy.Set(true)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -2382,7 +2391,7 @@ func (b *BotsState) ApplyImport(req protocol.BotImportApplyRequest) {
 				return
 			}
 			b.ImportPlan.Set(nil)
-			b.showNewBot(res.Bot, group)
+			b.showNewBot(res.Bot, group, from)
 		})
 	}()
 }
