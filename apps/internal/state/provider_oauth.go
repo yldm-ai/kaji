@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -234,7 +235,7 @@ func (p *ProviderAuthState) StartOAuth(provider, clientID string, done func(erro
 	id := strings.TrimSpace(strings.ToLower(provider))
 	cl := p.app.Client()
 	if cl == nil {
-		err := errors.New("Connect to your computer first to sign in.")
+		err := errors.New(locales.ProviderAuthOfflineHint(p.app.Scope))
 		p.setError(id, err.Error())
 		if done != nil {
 			done(err)
@@ -248,6 +249,7 @@ func (p *ProviderAuthState) StartOAuth(provider, clientID string, done func(erro
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
+		tooOld := false
 		resp, err := cl.ProviderAuthStart(ctx, protocol.ProviderAuthStartRequest{
 			Provider:        id,
 			RedirectURI:     protocol.ProviderAuthCallbackURI,
@@ -257,11 +259,14 @@ func (p *ProviderAuthState) StartOAuth(provider, clientID string, done func(erro
 		if err == nil && id == protocol.ProviderAuthGitHub && resp.Device == nil {
 			// A daemon from before the device code offers the web flow, which GitHub refuses at its end.
 			_ = cl.ProviderAuthCancel(ctx, id)
-			err = errors.New("Update Kaji on your computer to sign in to GitHub.")
+			tooOld = true
 		}
 		p.app.Scope.Post(func() {
 			if p.BusyProvider.GetUntracked() == id {
 				p.BusyProvider.Set("")
+			}
+			if tooOld {
+				err = errors.New(locales.ProviderAuthGitHubNeedsUpdate(p.app.Scope))
 			}
 			if err != nil {
 				p.setError(id, err.Error())
@@ -368,13 +373,18 @@ func (p *ProviderAuthState) CompleteOAuthCallback(link OAuthCallbackLink) {
 				return
 			}
 			p.upsertStatus(st)
-			if st.Account != "" {
-				p.app.NotifyInfo(st.Name + " connected (" + st.Account + ")")
-			} else {
-				p.app.NotifyInfo(st.Name + " connected")
-			}
+			p.sayConnected(st)
 		})
 	}()
+}
+
+// sayConnected tells the user that an account is connected, and which one where the service says so.
+func (p *ProviderAuthState) sayConnected(st protocol.ProviderAuthStatus) {
+	if st.Account != "" {
+		p.app.NotifyInfo(locales.ProviderAuthNowConnectedAs(p.app.Scope, st.Name, st.Account))
+		return
+	}
+	p.app.NotifyInfo(locales.ProviderAuthNowConnected(p.app.Scope, st.Name))
 }
 
 // SaveToken validates and stores a manually pasted API token securely on the daemon (advanced fallback).
@@ -382,7 +392,7 @@ func (p *ProviderAuthState) SaveToken(provider, token string, done func(error)) 
 	id := strings.TrimSpace(strings.ToLower(provider))
 	cl := p.app.Client()
 	if cl == nil {
-		err := errors.New("Connect to your computer first to save a token.")
+		err := errors.New(locales.ProviderAuthOfflineHint(p.app.Scope))
 		p.setError(id, err.Error())
 		if done != nil {
 			done(err)
@@ -407,11 +417,7 @@ func (p *ProviderAuthState) SaveToken(provider, token string, done func(error)) 
 				return
 			}
 			p.upsertStatus(st)
-			if st.Account != "" {
-				p.app.NotifyInfo(st.Name + " connected (" + st.Account + ")")
-			} else {
-				p.app.NotifyInfo(st.Name + " connected")
-			}
+			p.sayConnected(st)
 			if done != nil {
 				done(nil)
 			}

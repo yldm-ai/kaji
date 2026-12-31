@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"net/url"
 	"path/filepath"
@@ -467,7 +466,7 @@ func (s *AppState) RevealDaemonLog() {
 func (s *AppState) FetchDaemonDiagnostics() (string, error) {
 	cl := s.Client()
 	if cl == nil {
-		return "", fmt.Errorf("not connected to a daemon")
+		return "", errNotConnected
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -742,7 +741,7 @@ type ProxyOutcome struct {
 func (s *AppState) TestProxy(done func(ProxyOutcome)) {
 	cl := s.Client()
 	if cl == nil {
-		done(ProxyOutcome{Text: "not connected to a daemon"})
+		done(ProxyOutcome{Text: locales.DaemonNotConnected(s.Scope)})
 		return
 	}
 	go func() {

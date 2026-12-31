@@ -1068,6 +1068,8 @@ pairingNoAddress:
   message: "这个配对链接里没有 Kaji 能连接的地址。请在主机上登录 Tailscale 后重新生成。"
 pairingBadLink:
   message: 这不是 Kaji 的配对链接。
+pairingNeedsApp:
+  message: "{way} 需要使用 Kaji 应用，浏览器中无法使用。"
 pairingInvalidCode:
   message: 请扫描 Kaji 的设备配对二维码。
 settingsPairingScan:
@@ -1440,6 +1442,8 @@ voiceTextToSpeech:
   message: "文字转语音"
 voiceTestTTS:
   message: 测试朗读
+voiceTestPhrase:
+  message: "Kaji 的语音已经可以使用了。"
 voiceStopAudio:
   message: 停止播放
 tunnelsTitle:
@@ -11337,6 +11341,12 @@ providerAuthConnected:
   message: "已连接"
 providerAuthNotConnected:
   message: "未连接"
+providerAuthNowConnected:
+  message: "已连接 {service}"
+providerAuthNowConnectedAs:
+  message: "已连接 {service}（{account}）"
+providerAuthGitHubNeedsUpdate:
+  message: "请先更新电脑上的 Kaji，再登录 GitHub。"
 providerAuthWaitingShort:
   message: "等待浏览器返回…"
 providerAuthSignInTitle:

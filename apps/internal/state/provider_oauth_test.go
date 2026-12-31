@@ -1,6 +1,14 @@
 package state
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
 
 func TestParseOAuthCallbackLink(t *testing.T) {
 	link, ok := ParseOAuthCallbackLink("kaji://oauth/callback?provider=cloudflare&state=st-123&code=cd-456")
@@ -29,4 +37,49 @@ func TestParseOAuthCallbackLink(t *testing.T) {
 			t.Errorf("ParseOAuthCallbackLink(%q) = (%+v, %v), want (nil, false)", other, got, ok)
 		}
 	}
+}
+
+// What Kaji itself says about a sign-in, a pull request and a side chat is in the language of the user.
+func TestSignInMessagesAreInTheLanguageOfTheUser(t *testing.T) {
+	var s *AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.SetLocale("ja")
+		s = NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		return ui.Toasts{Toaster: s.Toasts}
+	})
+	m := locales.In("ja")
+	shown := func(want string) {
+		t.Helper()
+		app.Settle()
+		if app.Find("text:"+want) == nil {
+			t.Errorf("%q is not shown", want)
+		}
+	}
+	s.ProviderAuth.sayConnected(protocol.ProviderAuthStatus{Name: "GitHub", Account: "@octo"})
+	shown(m.ProviderAuthNowConnectedAs("GitHub", "@octo"))
+	s.Toasts.DismissAll()
+	s.ProviderAuth.sayConnected(protocol.ProviderAuthStatus{Name: "Cloudflare"})
+	shown(m.ProviderAuthNowConnected("Cloudflare"))
+	s.Toasts.DismissAll()
+
+	for what, ask := range map[string]func(string, func(error)){
+		"a sign-in": func(id string, done func(error)) { s.ProviderAuth.StartOAuth(id, "", done) },
+		"a token":   func(id string, done func(error)) { s.ProviderAuth.SaveToken(id, "token", done) },
+	} {
+		var got error
+		ask(protocol.ProviderAuthCloudflare, func(err error) { got = err })
+		if want := m.ProviderAuthOfflineHint(); got == nil || got.Error() != want || s.ProviderAuth.Errors.GetUntracked()[protocol.ProviderAuthCloudflare] != want {
+			t.Errorf("%s without a computer says %v, want %q", what, got, want)
+		}
+	}
+	if err := s.AddHostFromPairing(" ", ""); err == nil || err.Error() != m.PairingBadLink() {
+		t.Errorf("an empty link says %v", err)
+	}
+	s.TestProxy(func(got ProxyOutcome) {
+		if got.Text != m.DaemonNotConnected() {
+			t.Errorf("the test of a proxy says %q", got.Text)
+		}
+	})
+	s.StartSideChat("se-1", "why?", nil)
+	shown(m.DaemonNotConnected())
 }

@@ -159,7 +159,7 @@ func (s *AppState) startSideChat(parentID, prompt string, attachments []protocol
 	}
 	cl := s.Client()
 	if cl == nil {
-		restore(errors.New("Not connected to a daemon"))
+		restore(errors.New(locales.DaemonNotConnected(s.Scope)))
 		return
 	}
 	req := s.sideChatRequest(parentID, prompt, attachments, allowChanges)

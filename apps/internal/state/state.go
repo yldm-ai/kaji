@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"math/rand/v2"
 	"path/filepath"
@@ -4229,7 +4228,7 @@ func (s *AppState) OpenAddHost() {
 func (s *AppState) AddHostFromPairing(input, customName string) error {
 	input = strings.TrimSpace(input)
 	if input == "" {
-		return fmt.Errorf("enter a pairing link or WebSocket URL")
+		return errors.New(locales.PairingBadLink(s.Scope))
 	}
 	var host HostEntry
 	if strings.HasPrefix(input, "ws://") || strings.HasPrefix(input, "wss://") {
@@ -4279,10 +4278,10 @@ func (s *AppState) AddHostFromPairing(input, customName string) error {
 		}
 		if offer.TailnetURL != "" {
 			if !tailnet.Supported {
-				return fmt.Errorf("Tailscale requires the native Kaji app")
+				return errors.New(locales.PairingNeedsApp(s.Scope, "Tailscale"))
 			}
 			if !tailnet.ValidEndpoint(offer.TailnetURL) || offer.ServerID == "" || offer.ServerID == "local" || offer.AuthToken == "" || offer.DirectURL != "" {
-				return fmt.Errorf("invalid Tailscale invitation")
+				return errors.New(locales.PairingBadLink(s.Scope))
 			}
 			if _, err := relay.DecodeKeyBase64(offer.DaemonPublicKey); err != nil {
 				return err
