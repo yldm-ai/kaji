@@ -65,4 +65,5 @@ func (s *AppState) ShowReviewPane() {
 	if s.SplitPane.GetUntracked() != PaneDiff {
 		s.ShowPane(PaneDiff)
 	}
+	s.revealTool()
 }

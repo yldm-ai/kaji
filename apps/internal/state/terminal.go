@@ -211,6 +211,7 @@ func (s *AppState) OpenTerminal(workspaceID, id string) {
 	}
 	s.ActiveTerminalID.Set(id)
 	s.FocusTerminal(id)
+	s.revealTool()
 }
 
 // pendingTerminalLaunchTTL bounds how long a terminal launch waits for the terminal pane of its workspace once that exists, so a pane that never opened does not launch it in a later workspace.

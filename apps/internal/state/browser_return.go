@@ -98,6 +98,7 @@ func (s *AppState) OpenSignIn(inKaji bool) {
 	s.BrowserURL.Set(link.URL)
 	s.ActiveNav.Set(NavWorkspace)
 	s.ShowPane(PaneBrowser)
+	s.revealTool()
 }
 
 // openReturn carries the link's port to the computer under the same number, the only one the page returns to.

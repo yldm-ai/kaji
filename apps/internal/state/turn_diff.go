@@ -392,6 +392,7 @@ func (d *DiffReviewState) OpenTurn(turnID string) {
 	if d.app.SplitPane.GetUntracked() != PaneDiff {
 		d.app.ShowPane(PaneDiff)
 	}
+	d.app.revealTool()
 }
 
 // ChooseMode shows mode, the latest turn for DiffModeTurn or turnID's, and remembers it as the selected workspace's choice.

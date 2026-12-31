@@ -69,6 +69,7 @@ func (s *AppState) OpenInBrowserTab(rawURL string) {
 	s.BrowserURL.Set(rawURL)
 	s.ActiveNav.Set(NavWorkspace)
 	s.ShowPane(PaneBrowser)
+	s.revealTool()
 }
 
 // OpenWindow gives a page's request for a new window a tab beside the page's. One the user did not cause waits for them to open it, as browsers hold back pop-ups.
@@ -115,4 +116,5 @@ func (s *AppState) OpenURLInBrowser(rawURL string) {
 	}
 	s.ActiveNav.Set(NavWorkspace)
 	s.ShowPane(PaneBrowser)
+	s.revealTool()
 }

@@ -3780,6 +3780,7 @@ func (s *AppState) OpenFile(relPath string) {
 			if s.ActivePane.GetUntracked() != PaneEditor && s.SplitPane.GetUntracked() != PaneEditor {
 				s.ShowPane(PaneEditor)
 			}
+			s.revealTool()
 			return
 		}
 	}
@@ -3848,6 +3849,7 @@ func (s *AppState) showOpenFileTab(tab OpenFileTab) bool {
 	if s.ActivePane.GetUntracked() != PaneEditor && s.SplitPane.GetUntracked() != PaneEditor {
 		s.ShowPane(PaneEditor)
 	}
+	s.revealTool()
 	return !found
 }
 

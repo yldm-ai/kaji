@@ -148,6 +148,13 @@ func (s *AppState) ShowPane(k PaneKind) {
 	})
 }
 
+// revealTool shows the workspace, whose tool the user opened from somewhere else. A tool that opens by itself, as when a session uses the browser, leaves the user where they are.
+func (s *AppState) revealTool() {
+	if s.Shell != nil && s.Shell.RevealTool != nil {
+		s.Shell.RevealTool()
+	}
+}
+
 // leaveTerminal takes the keyboard from the terminal that has it, as the user opens something else, and reports whether one had it. The dock keeps its terminals on screen, and a terminal with the keyboard takes keys such as Control+K from the app.
 func (s *AppState) leaveTerminal() bool {
 	if !s.workbench || s.FocusedTerminalID.GetUntracked() == "" {
