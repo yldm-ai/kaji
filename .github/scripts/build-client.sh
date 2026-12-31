@@ -19,6 +19,11 @@ team=LXCL4Z68GU
 # codesign refuses a name that several certificates share, so it gets the fingerprint.
 identity=$(security find-identity -v -p codesigning | sed -nE "s/^.* ([0-9A-F]{40}) \"Developer ID Application: .*\\($team\\)\".*/\\1/p" | head -1)
 [[ -n "$identity" ]] || fail "No keychain that is open has the Developer ID Application certificate of the team $team."
+# A session over SSH or of an agent sees the certificate but gets neither its key nor anything else of the login keychain. Without this try the build would find out only after the tests.
+probe=$(mktemp -d)
+trap 'rm -rf "$probe"' EXIT
+cp /usr/bin/true "$probe/program"
+said=$(codesign --force --sign "$identity" "$probe/program" 2>&1) || fail "The keychain does not let this session sign with the certificate of the team $team (${said##*: }). Build from the graphical session of this Mac, in its Terminal or as a LaunchAgent, or unlock the keychain with \`security unlock-keychain\`."
 notarize=()
 if [[ -n "${KAJI_NOTARY_PROFILE:-}" ]]; then
   notarize=(-notarize "$KAJI_NOTARY_PROFILE")
@@ -50,7 +55,7 @@ if [[ "$1" == --check ]]; then exit; fi
 client=$1
 version=$2
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+trap 'rm -rf "$probe" "$work"' EXIT
 commit=$(git rev-parse HEAD)
 server=github.com/yldm-ai/kaji/packages/daemon/server
 if [[ "$client" == ade ]]; then

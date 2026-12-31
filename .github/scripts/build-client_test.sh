@@ -36,7 +36,13 @@ K
 tool sleep <<< $'#!/bin/sh\n'
 tool xcrun <<< $'#!/bin/sh\necho "xcrun $*" >> "$DATA/calls"'
 tool spctl <<< $'#!/bin/sh\necho "spctl $*" >> "$DATA/calls"'
-tool codesign <<< $'#!/bin/sh\n[ "$1" != -dvv ] || echo "TeamIdentifier=$SIGNED_BY" >&2'
+tool codesign <<'S'
+#!/bin/sh
+case "$1" in
+  -dvv) echo "TeamIdentifier=$SIGNED_BY" >&2 ;;
+  --force) if [ -f "$DATA/locked" ]; then echo "$4: errSecInternalComponent" >&2; exit 1; fi ;;
+esac
+S
 tool plutil <<'P'
 #!/bin/sh
 case "$2" in CFBundleIdentifier) cat "$DATA/id" ;; *) cat "$DATA/version" ;; esac
@@ -133,6 +139,10 @@ cp "$dir/identities" "$dir/all"
 grep -vF "$good" "$dir/all" > "$dir/identities"
 refused 'certificate of the team LXCL4Z68GU' $build --check
 cp "$dir/all" "$dir/identities"
+# A session that sees the certificate and cannot use its key, which would also find no issuer.
+touch "$dir/locked"
+refused 'does not let this session sign with the certificate of the team LXCL4Z68GU (errSecInternalComponent)' "${notary[@]}" $build --check
+rm "$dir/locked"
 
 # The desktop app: the certificate of the right team, all targets, the number of the daemon, and another try for the notary.
 : > "$dir/calls"
