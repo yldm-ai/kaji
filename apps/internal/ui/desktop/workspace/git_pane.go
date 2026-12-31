@@ -34,6 +34,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 	showOpenPRs := core.NewSignal(cx, false)
 	showPRActivity := core.NewSignal(cx, false)
 	openPRs := core.NewSignalFunc(cx, []protocol.PullRequestInfo(nil), nil)
+	readingPRs, openPRsErr := core.NewSignal(cx, false), core.NewSignal(cx, "")
 	showNewBranch := core.NewSignal(cx, false)
 	newBranchName := core.NewSignal(cx, "")
 	creatingBranch := core.NewSignal(cx, false)
@@ -68,16 +69,23 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 	loadOpenPRs := func() {
 		cl := app.Client()
 		ws := app.GitWorkspace()
-		if cl == nil || ws == nil {
+		openPRsErr.Set("")
+		if cl == nil {
+			openPRsErr.Set(locales.DaemonNotConnected(cx))
 			return
 		}
+		if ws == nil {
+			return
+		}
+		readingPRs.Set(true)
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 			defer cancel()
 			prs, err := cl.ListGitHubPRs(ctx, ws.Cwd, "open")
 			app.Scope.Post(func() {
+				readingPRs.Set(false)
 				if err != nil {
-					app.NotifyError(err.Error())
+					openPRsErr.Set(err.Error())
 					return
 				}
 				if app.InCheckout(*ws) {
@@ -708,12 +716,14 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 							core.Show{
 								When: func() bool { return len(openPRs.Get()) == 0 },
 								Then: func(cx *core.Scope) core.Node {
-									return theme.Textf(func() string {
-										if isGitLab() {
-											return locales.GitNoOpenMRs(cx)
-										}
-										return locales.GitNoOpenPRs(cx)
-									}, 12, ui.Regular, colors.Muted)
+									return core.Show{When: readingPRs.Get, Then: func(*core.Scope) core.Node { return ui.Spinner{TestID: "git-open-prs-loading", Size: 14} }, Else: func(cx *core.Scope) core.Node {
+										return workspace.ListNote(cx, "git-open-prs-note", openPRsErr.Get, func() string {
+											if isGitLab() {
+												return locales.GitNoOpenMRs(cx)
+											}
+											return locales.GitNoOpenPRs(cx)
+										}, 12)
+									}}
 								},
 								Else: func(cx *core.Scope) core.Node {
 									return core.Scroll{

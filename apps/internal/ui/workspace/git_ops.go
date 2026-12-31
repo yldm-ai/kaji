@@ -37,8 +37,13 @@ type GitOps struct {
 	CheckLoading *core.Signal[bool]
 	CheckName    *core.Signal[string]
 	CheckDetails *core.Signal[*protocol.CheckDetails]
+	// CheckErr is why the details of the check opened could not be read.
+	CheckErr     *core.Signal[string]
 	showTimeline *core.Signal[bool]
 	timeline     *core.Signal[[]protocol.PullRequestTimelineItem]
+	// timelineLoading is the reviews on their way, and timelineErr why they could not be read.
+	timelineLoading *core.Signal[bool]
+	timelineErr     *core.Signal[string]
 	// ship holds the session-driven Ship and Restack actions (see git_ship.go).
 	Ship *shipOps
 	// Renaming is a new branch name on its way to the host.
@@ -55,22 +60,25 @@ type GitOps struct {
 
 func NewGitOps(cx *core.Scope, app *state.AppState, refresh func(), selection *ui.Selection) *GitOps {
 	g := &GitOps{
-		app:          app,
-		Refresh:      refresh,
-		ShowRename:   app.Ship.RenameOpen,
-		RenameText:   core.NewSignal(cx, ""),
-		commit:       core.NewSignal(cx, ""),
-		Renaming:     core.NewSignal(cx, false),
-		commitDiff:   core.NewSignal[*protocol.CommitDiffResponse](cx, nil),
-		commitErr:    core.NewSignal(cx, ""),
-		commitLoads:  core.NewSignalFunc(cx, map[commitFile]bool{}, nil),
-		CheckOpen:    core.NewSignal(cx, false),
-		CheckLoading: core.NewSignal(cx, false),
-		CheckName:    core.NewSignal(cx, ""),
-		CheckDetails: core.NewSignal[*protocol.CheckDetails](cx, nil),
-		showTimeline: core.NewSignal(cx, false),
-		timeline:     core.NewSignalFunc(cx, []protocol.PullRequestTimelineItem(nil), nil),
-		Ship:         newShipOps(cx, app, refresh),
+		app:             app,
+		Refresh:         refresh,
+		ShowRename:      app.Ship.RenameOpen,
+		RenameText:      core.NewSignal(cx, ""),
+		commit:          core.NewSignal(cx, ""),
+		Renaming:        core.NewSignal(cx, false),
+		commitDiff:      core.NewSignal[*protocol.CommitDiffResponse](cx, nil),
+		commitErr:       core.NewSignal(cx, ""),
+		commitLoads:     core.NewSignalFunc(cx, map[commitFile]bool{}, nil),
+		CheckOpen:       core.NewSignal(cx, false),
+		CheckLoading:    core.NewSignal(cx, false),
+		CheckName:       core.NewSignal(cx, ""),
+		CheckDetails:    core.NewSignal[*protocol.CheckDetails](cx, nil),
+		CheckErr:        core.NewSignal(cx, ""),
+		showTimeline:    core.NewSignal(cx, false),
+		timeline:        core.NewSignalFunc(cx, []protocol.PullRequestTimelineItem(nil), nil),
+		timelineLoading: core.NewSignal(cx, false),
+		timelineErr:     core.NewSignal(cx, ""),
+		Ship:            newShipOps(cx, app, refresh),
 	}
 	// Opening the rename form, from the merge menu or Ship's menu, starts from the current branch name.
 	cx.Effect(func() {
@@ -108,6 +116,8 @@ func NewGitOps(cx *core.Scope, app *state.AppState, refresh func(), selection *u
 			g.timelineSeq++
 			g.showTimeline.Set(false)
 			g.timeline.Set(nil)
+			g.timelineLoading.Set(false)
+			g.timelineErr.Set("")
 		})
 	})
 	// Choosing a commit in the graph opens its diff, as Paseo's commit rows open a commit_diff tab. What was read of another commit goes at once.
@@ -428,6 +438,7 @@ func (g *GitOps) OpenCheckDetails(check protocol.CICheck) {
 	cwd, seq := ws.Cwd, g.checkSeq
 	g.CheckName.Set(check.Name)
 	g.CheckDetails.Set(&protocol.CheckDetails{Name: check.Name, URL: check.URL, Conclusion: check.Conclusion})
+	g.CheckErr.Set("")
 	g.CheckLoading.Set(true)
 	g.CheckOpen.Set(true)
 	go func() {
@@ -440,7 +451,7 @@ func (g *GitOps) OpenCheckDetails(check protocol.CICheck) {
 			}
 			g.CheckLoading.Set(false)
 			if err != nil {
-				g.app.NotifyError(err.Error())
+				g.CheckErr.Set(err.Error())
 				return
 			}
 			g.CheckDetails.Set(&details)
@@ -457,12 +468,18 @@ func (g *GitOps) ToggleTimeline() {
 	cl := g.app.Client()
 	ws := g.app.GitWorkspace()
 	st := g.app.CheckoutStatus.GetUntracked()
-	if cl == nil || ws == nil || st == nil || st.PullRequest == nil {
+	g.timelineErr.Set("")
+	if cl == nil {
+		g.timelineErr.Set(cmp.Or(shellkit.ConnProblem(g.app.Scope, g.app), shellkit.HostStatus(g.app.Scope, g.app)))
+		return
+	}
+	if ws == nil || st == nil || st.PullRequest == nil {
 		return
 	}
 	cwd, n := ws.Cwd, st.PullRequest.Number
 	g.timelineSeq++
 	seq := g.timelineSeq
+	g.timelineLoading.Set(true)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
@@ -471,8 +488,9 @@ func (g *GitOps) ToggleTimeline() {
 			if g.timelineSeq != seq {
 				return
 			}
+			g.timelineLoading.Set(false)
 			if err != nil {
-				g.app.NotifyError(err.Error())
+				g.timelineErr.Set(err.Error())
 				return
 			}
 			g.timeline.Set(tl.Items)
@@ -703,7 +721,7 @@ func (g *GitOps) CheckDetailsDialog(cx *core.Scope) core.Node {
 					return core.Show{
 						When: func() bool { d := details(); return d == nil || len(d.FailedJobs) == 0 },
 						Then: func(cx *core.Scope) core.Node {
-							return theme.Textf(func() string { return locales.GitCheckNoFailedJobs(cx) }, 12.5, ui.Regular, colors.Muted)
+							return ListNote(cx, "git-check-note", g.CheckErr.Get, func() string { return locales.GitCheckNoFailedJobs(cx) }, 12.5)
 						},
 						Else: func(cx *core.Scope) core.Node {
 							return core.Scroll{
@@ -782,6 +800,17 @@ func (g *GitOps) CheckDetailsDialog(cx *core.Scope) core.Node {
 	}
 }
 
+// ListNote stands where a list has nothing to show: why it could not be read, else that it is empty.
+func ListNote(cx *core.Scope, testID string, failed, empty func() string, size core.Points) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.Text{TestID: testID, ContentFunc: func() string { return cmp.Or(failed(), empty()) }, Style: core.Style{FontSize: size}, StyleFunc: theme.Colored(func() core.Color {
+		if failed() != "" {
+			return colors.Danger()
+		}
+		return colors.Muted()
+	})}
+}
+
 // TimelineSection lists the pull request's reviews and comments (Paseo's pull_request_timeline) in the view of its card.
 func (g *GitOps) TimelineSection(cx *core.Scope, in *core.Ref) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -792,7 +821,9 @@ func (g *GitOps) TimelineSection(cx *core.Scope, in *core.Ref) core.Node {
 			return core.Show{
 				When: func() bool { return len(g.timeline.Get()) == 0 },
 				Then: func(cx *core.Scope) core.Node {
-					return theme.Textf(func() string { return locales.GitReviewsEmpty(cx) }, 12, ui.Regular, colors.Muted)
+					return core.Show{When: g.timelineLoading.Get, Then: func(*core.Scope) core.Node { return ui.Spinner{TestID: "git-pr-reviews-loading", Size: 14} }, Else: func(cx *core.Scope) core.Node {
+						return ListNote(cx, "git-pr-reviews-note", g.timelineErr.Get, func() string { return locales.GitReviewsEmpty(cx) }, 12)
+					}}
 				},
 				Else: func(cx *core.Scope) core.Node {
 					return core.Scroll{

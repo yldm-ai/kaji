@@ -206,3 +206,42 @@ func TestEveryFailedCheckCanBeFixed(t *testing.T) {
 		}
 	}
 }
+
+// TestListsOfTheForgeSayWhyTheyAreEmpty opens the reviews of a pull request and the open pull requests, which the host refuses first and then takes its time to read.
+func TestListsOfTheForgeSayWhyTheyAreEmpty(t *testing.T) {
+	s, host := startLive(t, gitPage)
+	s.state.CheckoutStatus.Set(&protocol.CheckoutStatus{IsGitRepo: true, Branch: "fix", PullRequest: &protocol.PullRequestInfo{Number: 7, Title: "Fix the login", State: "open"}})
+	s.Settle()
+	for _, c := range []struct{ kind, button, note string }{
+		{protocol.MsgPullRequestTimelineReq, "id:git-pr-reviews-btn", "id:git-pr-reviews-note"},
+		{protocol.MsgForgePRListReq, "id:git-open-prs-btn", "id:git-open-prs-note"},
+	} {
+		s.Press(c.button)
+		s.WaitUntil(3*time.Second, func() bool { return host.count(c.kind) > 0 })
+		s.WaitFor(c.note, 3*time.Second)
+		s.WaitUntil(3*time.Second, func() bool { return s.Exists(c.note) && s.Find(c.note).Text == "refused" })
+		s.Press(c.button)
+		s.WaitForGone(c.note, 3*time.Second)
+
+		before := host.count(c.kind)
+		host.hold(c.kind)
+		s.Press(c.button)
+		s.WaitUntil(3*time.Second, func() bool { return host.count(c.kind) > before })
+		s.Settle()
+		if s.Exists(c.note) {
+			t.Errorf("%s says %q while the host reads the list", c.button, s.Find(c.note).Text)
+		}
+	}
+}
+
+// TestCheckSaysWhyItsLogIsMissing opens a failed check whose log the host cannot read.
+func TestCheckSaysWhyItsLogIsMissing(t *testing.T) {
+	s, _ := startLive(t, gitPage)
+	s.state.CheckoutStatus.Set(&protocol.CheckoutStatus{IsGitRepo: true, Branch: "fix", PullRequest: &protocol.PullRequestInfo{Number: 7, Title: "Fix the login", State: "open", Checks: []protocol.CICheck{{Name: "unit", Conclusion: "failure"}}}})
+	s.Settle()
+	s.Press("text:unit")
+	s.WaitFor("id:git-check-details-dialog >> text:refused", 3*time.Second)
+	if s.Exists("text:No failed job logs are available for this check") {
+		t.Error("the check says that it has no logs after the host refused to read them")
+	}
+}
