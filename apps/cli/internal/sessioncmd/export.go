@@ -384,7 +384,8 @@ func timelineRowNeedsMask(r *protocol.TimelineRow) bool {
 		strNeedsMask(it.PluginID) ||
 		strNeedsMask(it.Title) ||
 		strNeedsMask(it.VisualID) ||
-		strNeedsMask(it.Interrupted) {
+		strNeedsMask(it.Interrupted) ||
+		strNeedsMask(it.SentFor) {
 		return true
 	}
 	if it.Repeat != nil && strNeedsMask(it.Repeat.Tool) {
