@@ -100,7 +100,8 @@ func Parse(text string, tabs bool) *Table {
 		n := len(record)
 		var row []string
 		if cells == nil {
-			estCells := max((estRows+1)*max(n, 1), n)
+			// As many cells as a table of equal records has, but never more than the separators and line ends allow: a long header above short lines would reserve gigabytes.
+			estCells := max(min((estRows+1)*max(n, 1), strings.Count(clean, string(rune(comma)))+t.totalLines), n)
 			cells = make([]string, n, estCells)
 			copy(cells, record)
 			row = cells[:n:n]
