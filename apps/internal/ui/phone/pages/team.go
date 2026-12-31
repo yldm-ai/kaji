@@ -854,6 +854,10 @@ func (t workTeam) hire(cx *core.Scope) core.Node {
 		text := func() string { return label(cx) }
 		return phone.OrderField{TestID: id, Label: text, Value: value.Get, OnChange: value.Set}
 	}
+	// exact is for an ID that the computer reads, which the phone must not capitalize or correct.
+	exact := func(id string, label func(*core.Scope) string, value *core.Signal[string]) core.Node {
+		return phone.OrderField{TestID: id, Mono: true, Label: func() string { return label(cx) }, Value: value.Get, OnChange: value.Set}
+	}
 	faces := make([]core.Node, workLooks)
 	for i := range faces {
 		faces[i] = base.Button{TestID: "team-look-" + strconv.Itoa(i), LabelFunc: func() string { return locales.StudioLook(cx) + " " + strconv.Itoa(i+1) }, Selected: func() bool { return look.Get()%workLooks == i }, OnPress: func(core.PressEvent) { look.Set(i) },
@@ -873,7 +877,7 @@ func (t workTeam) hire(cx *core.Scope) core.Node {
 				core.View{Style: core.Style{Height: core.Pt(18)}},
 				phone.Card(cx, "", phone.ActionRow{TestID: "team-hire-room", Icon: lucide.Building, Text: func() string { return locales.PhWorkDepartment(cx) }, Value: func() string { return t.desk.Place(room.Get(), level.Get()) }, Push: true, OnPress: func() { choosing.Set(true) }}),
 				core.View{Style: core.Style{Height: core.Pt(18)}},
-				phone.Pad(14, field("studio-worker-provider", locales.StudioWorkerProvider, provider), field("studio-worker-model", locales.StudioWorkerModel, model)),
+				phone.Pad(14, exact("studio-worker-provider", locales.StudioWorkerProvider, provider), exact("studio-worker-model", locales.StudioWorkerModel, model)),
 			)
 		}, phone.Dock(cx, phone.Button{TestID: "studio-save-employee", Kind: phone.Primary, Grow: true, Text: func() string { return locales.PhWorkHire(cx) }, Busy: d.Game.Busy.Get, Disabled: off, OnPress: func() {
 			at := level.GetUntracked()

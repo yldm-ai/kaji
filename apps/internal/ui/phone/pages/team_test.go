@@ -148,6 +148,11 @@ func TestALateHireLeavesTheNextPageOpen(t *testing.T) {
 			nav := navigation.Of(r.s.Shell)
 			nav.SelectMobileTab(navigation.MobileTabTeam)
 			nav.OpenPhoneDetail(navigation.PhoneTeamDetail, teamHire)
+			for _, id := range []string{"id:studio-worker-provider", "id:studio-worker-model"} {
+				if !r.Find(id).Input.NoAutoCorrect {
+					t.Errorf("%s corrects the ID that is typed", id)
+				}
+			}
 			r.Type("id:studio-name", "Mira")
 			r.Type("id:studio-skill", "Research")
 			r.WaitUntil(5*time.Second, func() bool { return r.Enabled("id:studio-save-employee") })
