@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -68,4 +69,41 @@ func TestGivenName(t *testing.T) {
 			t.Errorf("givenName(%q) = %v, want %v", name, got, want)
 		}
 	}
+}
+
+// TestRenamedComputerIsCalledSoInItsWork renames a computer whose work is listed, and has that work change over the connection from before.
+func TestRenamedComputerIsCalledSoInItsWork(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	var s *AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = NewAppState(cx, BootOptions{SkipFirstRun: true})
+		return core.View{}
+	})
+	before := HostEntry{ID: "studio", Name: "mac.local", URL: "ws://192.168.1.20:6767/ws"}
+	names := func(when string, want int) {
+		app.Settle()
+		s.Scope.Untrack(func() {
+			work := s.RemoteWorkspaces.Get()
+			if len(work) != want {
+				t.Fatalf("%s: %d workspaces are listed, want %d", when, len(work), want)
+			}
+			for _, w := range work {
+				if w.HostName != "Studio" {
+					t.Errorf("%s: %s is on %q", when, w.Workspace.ID, w.HostName)
+				}
+			}
+			if got := s.RemoteSessions.Get()["studio"].Name; got != "Studio" {
+				t.Errorf("%s: the sessions are on %q", when, got)
+			}
+		})
+	}
+	app.Post(func() {
+		s.Hosts.Set([]HostEntry{before})
+		s.setSavedRemoteHost(RemoteHost{ID: "studio", Name: before.Name}, nil, nil)
+		s.setHostWorkspaces("studio", before, []protocol.Workspace{{ID: "a"}})
+		s.RenameHost("studio", "Studio")
+	})
+	names("after the new name", 1)
+	app.Post(func() { s.upsertHostWorkspace(s.asSaved(before), protocol.Workspace{ID: "b"}) })
+	names("after an update", 2)
 }

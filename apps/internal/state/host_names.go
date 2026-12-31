@@ -185,6 +185,24 @@ func (s *AppState) RenameHost(id, name string) {
 	hosts[i].Name = name
 	s.Hosts.Set(hosts)
 	s.persistRemoteHosts(hosts)
+	// Its work is listed under its name too, and the next answer may be a while away.
+	work := slices.Clone(s.RemoteWorkspaces.GetUntracked())
+	for i := range work {
+		if work[i].HostID == id {
+			work[i].HostName = name
+		}
+	}
+	sortHostWorkspaces(work)
+	s.RemoteWorkspaces.Set(work)
+	s.updateRemoteHost(id, func(h *RemoteHost) { h.Name = name })
+}
+
+// asSaved is host as it is saved now: the user may have renamed it since its connection began.
+func (s *AppState) asSaved(host HostEntry) HostEntry {
+	if h, ok := s.savedHost(host.ID); ok {
+		return h
+	}
+	return host
 }
 
 // OnLAN reports whether the host is reached at an address of the local network.
