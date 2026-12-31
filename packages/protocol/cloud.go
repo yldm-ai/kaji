@@ -19,6 +19,9 @@ const (
 	MsgCloudApproveResp = "cloud.node.approve.response"
 	MsgCloudDestroyReq  = "cloud.node.destroy.request"
 	MsgCloudDestroyResp = "cloud.node.destroy.response"
+	// MsgCloudImagesReq lists the images of Kaji's layers that an account has.
+	MsgCloudImagesReq  = "cloud.images.list.request"
+	MsgCloudImagesResp = "cloud.images.list.response"
 	// MsgCloudActivityReq asks the daemon on a node whether it still works on something or holds work that exists nowhere else.
 	MsgCloudActivityReq  = "cloud.activity.get.request"
 	MsgCloudActivityResp = "cloud.activity.get.response"
@@ -123,6 +126,8 @@ type CloudNodeSpec struct {
 	Repo string `json:"repo,omitempty"`
 	// Exclusive keeps placement away from the node: only work that names it runs there.
 	Exclusive bool `json:"exclusive,omitempty"`
+	// BuildsImage makes the machine build Image, one of CloudImageLayers, instead of becoming a node: it installs the layer, is saved as an image and is destroyed. A daemon that predates it leaves it out of the quote.
+	BuildsImage bool `json:"buildsImage,omitempty"`
 }
 
 // AccountRef names the account that pays for the node; see CloudAccountRef.
@@ -233,6 +238,31 @@ type CloudStatus struct {
 	Providers []CloudProvider `json:"providers"`
 	Nodes     []CloudNode     `json:"nodes"`
 	Pool      CloudPoolStatus `json:"pool"`
+}
+
+// CloudImagesRequest names the account, and the region if it is not the account's own.
+type CloudImagesRequest struct {
+	Provider string `json:"provider"`
+	Account  string `json:"account,omitempty"`
+	Region   string `json:"region,omitempty"`
+}
+
+// The states of a CloudImage. Any other one is a failure, as the provider calls it.
+const (
+	CloudImagePending = "pending"
+	CloudImageReady   = "ready"
+)
+
+// CloudImage is an image of one of Kaji's layers in a cloud account.
+type CloudImage struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Layer     string    `json:"layer"`
+	Arch      string    `json:"arch"`
+	Region    string    `json:"region"`
+	State     string    `json:"state"`
+	Error     string    `json:"error,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // CloudActivity is a node's answer to MsgCloudActivityReq.

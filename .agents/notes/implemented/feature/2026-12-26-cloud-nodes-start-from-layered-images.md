@@ -16,7 +16,8 @@ A cloud node on plain Ubuntu has no agent CLI, no EveryAPI and no compiler, so p
 - **A missing image of Kaji's own layers means plain Ubuntu plus the script.** A configured image that is missing refuses the quote, as before, because only the user knows what was in it.
 - **Each node has an EveryAPI token of its own.** The daemon creates `kaji-node-<id>` with the everyapi CLI of its computer, limited to the node's address, to 90 days and, [only if `everyapi_quota_usd` is set](2026-12-29-node-tokens-have-no-limit-of-their-own.md), to a quota. It goes over SSH once, after the first boot, and is revoked before the machine is destroyed. The node gets the relay key and not the account's access token, so it can use models and cannot manage the account.
 - **At AWS the workflow signs in with a role from `images/aws-role.yaml`.** Someone who may manage IAM deploys this CloudFormation template once and puts the ARN into the variable `KAJI_IMAGES_AWS_ROLE`; without it the workflow skips AWS and still succeeds. Only `main` of this repository may take the role, by the subject with numeric IDs that GitHub sends for it. The role starts only the machine types of `build.sh`, and stops, tags or deletes only what carries a name of `kaji.pkr.hcl`, since other machines can run in the account. A new machine type, name or region therefore changes the template too.
-- **`seal` ends every image build.** It removes the keys, history and identity of the building machine, and fails the build when a home folder has a file in which one of the tools keeps credentials.
+- **At AWS the daemon can make an image itself**, with `kaji cloud image build <layer>` and the credentials it stores. The machine is a cloud node with `buildsImage` in its spec, so it has the budget, the other zones, the restart of the daemon and the certain destruction of a node, and it is never a host and gets no token or deploy key. It installs base and the language in one go, since a new account may start few machines. `Sealed` and `BuiltImage` in the record say where a restarted daemon goes on: a sealed machine lets nobody in. While AWS answers `PendingVerification`, only a build waits, for up to 6 hours; for a node of the pool, another account is the better answer.
+- **`seal` ends every image build.** With the name of an account it removes that as well, because the daemon signs in with the account that the next node makes again from `/etc/skel`. It removes the keys, history and identity of the building machine, and fails the build when a home folder has a file in which one of the tools keeps credentials.
 
 ## Alternatives considered
 
@@ -30,7 +31,13 @@ A cloud node on plain Ubuntu has no agent CLI, no EveryAPI and no compiler, so p
 - **The permissions that Packer's documentation lists, for the image role**: known to be enough. They allow terminating every machine and deleting every image of the account.
 - **An access key as a repository secret**: no identity provider to set up. It never expires, and every workflow of the repository could read it.
 
+- **`build.sh` started by the daemon with its credentials in the environment**: no second way to make an image. The key would be readable for every process of the same user, sessions included, and the daemon's computer would need Packer, jq and the `aws` command.
+- **A command that hands out the stored credentials, or temporary ones made from them**: every tool could use them. A session could too, which is what storing them in the daemon prevents.
+- **An image of a node that is ready already**: no machine has to start. The node holds tokens, deploy keys, repositories and work, and one that is overlooked is copied to every later node.
+
 ## Consequences
+
+- An image of the daemon has no fingerprint, so `build.sh` takes it for outdated and makes the layer again when it runs in the same account.
 
 - The first node of a layer without an image takes some minutes longer and needs the download servers of all its tools; when one does not answer, the node fails with the reason.
 - Two images per layer, architecture and cloud are kept, 20 GB disks of which only the used part is billed.
@@ -47,4 +54,5 @@ A cloud node on plain Ubuntu has no agent CLI, no EveryAPI and no compiler, so p
 - In fresh Ubuntu 24.04 containers, `provision.sh` installed every layer for amd64, and base, Go, Node, Rust and Python for arm64. A new account on the sealed base and Go layers built the CLI with `GOFLAGS=-p=2`, and the daemon of that build reported `everyapi-claude`, `everyapi-codex` and `everyapi-antigravity` as ready, which means installed and not signed in. The installation without an image, as a user with sudo, was run for Rust.
 - `packer validate` accepts the template for both clouds.
 - `cfn-lint` accepts `aws-role.yaml`. Its permissions follow the calls in the source of the Packer plugin and have not been used at AWS.
+- `image_build_test.go` covers the build by the daemon: its steps, a restart after `seal`, the wait for a new account, failures, and the requests to AWS. In an Ubuntu 24.04 container, `seal kaji`, started by that account as the daemon does it, removed the account, its home folder and the user data with the host key.
 - Not run: a build at AWS, a node at a real cloud, and a real token with its limit to an address.

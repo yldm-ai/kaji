@@ -243,6 +243,9 @@ func (a awsCloud) Create(ctx context.Context, r Request) error {
 	if awsZoneFull(err) {
 		return noCapacityError{err}
 	}
+	if awsCode(err) == "PendingVerification" {
+		return notVerifiedError{err}
+	}
 	if awsCode(err) == "UnauthorizedOperation" {
 		// Policies often allow some machine types only.
 		return typeRefusedError{fmt.Errorf("the policy of the AWS credentials does not let them create %s in %s; packages/daemon/fleet/cloud/aws-nodes.yaml has one that does: %w", r.Spec.InstanceType, r.Spec.Region, err)}

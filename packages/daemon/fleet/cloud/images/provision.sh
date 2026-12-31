@@ -3,7 +3,7 @@
 #
 #   provision.sh versions LAYER...   print the current upstream version of every tool, as "tool version" lines
 #   provision.sh install LAYER...    install the layers as root, in this order, and check what each tool reports
-#   provision.sh seal                prepare the disk for an image; fails when it holds credentials
+#   provision.sh seal [ACCOUNT...]   prepare the disk for an image, without these accounts; fails when it holds credentials
 #
 # Layers: base, and on top of it go, node, rust or python. android is Tinydroid with adb, for amd64 only: an image has it in base, and the daemon adds it to nodes that lack it. install takes its versions from the file in KAJI_VERSIONS and asks upstream without one. KAJI_SEED is the home folder that gets what belongs to a user: /etc/skel, from which every new account is copied, unless the account exists already.
 set -euo pipefail
@@ -307,7 +307,13 @@ install_layers() {
 # seal removes what belongs to the machine that built the image. An image is copied to every node and may be shared, so it must not hold anything that signs in anywhere.
 seal() {
   [ "$(id -u)" = 0 ] || fail "seal needs root"
-  local home file
+  local home file account
+  for account in "$@"; do
+    # By force, because the one who seals is signed in with it. The next machine makes the account again, with the home folder of its image.
+    userdel --force --remove "$account" 2>/dev/null || ! id "$account" >/dev/null 2>&1 || fail "the account $account could not be removed"
+    [ ! -e "/home/$account" ] || fail "the home folder of $account is still there"
+    rm -f "/var/lib/systemd/linger/$account" /etc/sudoers.d/90-cloud-init-users
+  done
   apt clean
   rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
   for home in /root /etc/skel /home/*; do
@@ -345,8 +351,8 @@ main() {
       mkdir home
       install_layers "$@"
       ;;
-    seal) seal ;;
-    *) fail "usage: provision.sh versions|install LAYER... | seal" ;;
+    seal) seal "$@" ;;
+    *) fail "usage: provision.sh versions|install LAYER... | seal [ACCOUNT...]" ;;
   esac
 }
 

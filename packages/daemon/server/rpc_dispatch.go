@@ -789,6 +789,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgCloudQuoteReq,
 		protocol.MsgCloudApproveReq,
 		protocol.MsgCloudDestroyReq,
+		protocol.MsgCloudImagesReq,
 		protocol.MsgCloudActivityReq,
 		protocol.MsgCloudSalvageReq,
 		protocol.MsgCloudSalvageStateReq,

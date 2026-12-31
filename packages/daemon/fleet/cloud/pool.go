@@ -563,7 +563,7 @@ func (m *Manager) Coming() string {
 	for _, n := range m.nodes {
 		switch node := n.rec.Node; node.Phase {
 		case protocol.CloudNodeCreating, protocol.CloudNodeBooting, protocol.CloudNodeInstalling:
-			if node.Pool {
+			if node.Pool && !node.Spec.BuildsImage {
 				detail := node.Detail
 				if detail == "" {
 					detail = string(node.Phase)

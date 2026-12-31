@@ -38,6 +38,9 @@ type CloudNodeRecord struct {
 	ProvisionDone bool   `json:"provisionDone,omitempty"`
 	// ProvisionAt is when that began on the machine, so that a restart of the daemon does not give it its whole time again.
 	ProvisionAt time.Time `json:"provisionAt,omitzero"`
+	// Sealed is set once a machine that makes an image has no keys and accounts any more, and BuiltImage is that image.
+	Sealed     bool   `json:"sealed,omitempty"`
+	BuiltImage string `json:"builtImage,omitempty"`
 	// TokenQuotaUSD limits the node's EveryAPI token, unless it is UnlimitedEveryAPIQuotaUSD; 0 means that it gets none. TokenRequested is saved before the token exists and cleared once it is revoked; TokenDone is whether the node had its one chance to get it.
 	TokenQuotaUSD  float64 `json:"tokenQuotaUsd,omitempty"`
 	TokenRequested bool    `json:"tokenRequested,omitempty"`

@@ -169,7 +169,7 @@ kaji cloud pool                                                         # the ac
 - Among the accounts of one provider in `cloud_pool.accounts`, the pool creates each new node in the one that has the most of today's budget left, and goes on with the next one when an account has no budget, credentials or machine. An account that you add to the list while the pool is on is used at once.
 - `cloud_pool.types` replaces the machine types of all providers, so it needs at least one for each provider in the list.
 - Budgets limit spending per day. Kaji does not know how much credit an account has left.
-- Images made with `build.sh` belong to one account. In another one a node starts from plain Ubuntu and installs the tools, unless `images` of that account names an image that it may read.
+- Images belong to the account that they were made in. In another one a node starts from plain Ubuntu and installs the tools, unless `images` of that account names an image that it may read.
 - Before you remove an account from `config.yaml`, destroy its nodes and run `kaji cloud logout gcp/work`. Without its settings an account has a budget of 0.
 
 ## Images
@@ -189,7 +189,17 @@ cloud:
 
 The project is the one of `--repo`, or the one that `--project` names. The quote shows the image and why it was chosen.
 
-`packages/daemon/fleet/cloud/images/build.sh` makes the images in your own account, with the newest version of every tool. It needs [Packer](https://developer.hashicorp.com/packer), jq, and the `aws` or `gcloud` command signed in:
+At AWS the daemon makes an image itself, with the credentials that it stores. Nobody has to sign in, and the key does not leave the daemon:
+
+```sh
+kaji cloud image build go                     # for amd64, in the region of the account
+kaji cloud image build go --type t4g.large    # for arm64
+kaji cloud image list
+```
+
+It starts a machine from plain Ubuntu, installs the newest version of every tool, removes the keys and accounts of the machine, saves the disk as an image and destroys the machine. The machine counts against the budget like a node, and a pool that covers it needs no approval. `kaji cloud list` shows how far it is. The two newest images of a layer are kept. AWS starts no machine while it still checks a new account (`PendingVerification`): the build then asks again every 5 minutes, for up to 6 hours. The credentials need `ec2:CreateImage`, `ec2:CreateTags`, `ec2:DeregisterImage`, `ec2:DeleteSnapshot`, `ec2:DescribeImages` and `ec2:StopInstances` besides what nodes need.
+
+`packages/daemon/fleet/cloud/images/build.sh` makes the images at AWS and Google Cloud without a daemon, each language on a base image. It needs [Packer](https://developer.hashicorp.com/packer), jq, and the `aws` or `gcloud` command signed in:
 
 ```sh
 packages/daemon/fleet/cloud/images/build.sh aws                                    # all layers, in ap-northeast-1

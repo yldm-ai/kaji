@@ -44,3 +44,9 @@ func (c *Client) CloudApprove(ctx context.Context, req protocol.CloudApproveRequ
 func (c *Client) CloudDestroy(ctx context.Context, req protocol.CloudDestroyRequest) error {
 	return c.Call(ctx, protocol.MsgCloudDestroyReq, req, nil)
 }
+
+// CloudImages lists the images of Kaji's layers in a cloud account.
+func (c *Client) CloudImages(ctx context.Context, req protocol.CloudImagesRequest) ([]protocol.CloudImage, error) {
+	var out []protocol.CloudImage
+	return out, c.Call(ctx, protocol.MsgCloudImagesReq, req, &out)
+}
