@@ -248,7 +248,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								Icon:     lucide.ArrowDown,
 								Variant:  ui.ButtonOutline,
 								Size:     ui.SizeSmall,
-								Disabled: app.Ship.Running,
+								Disabled: func() bool { return app.Ship.Running() || app.Ship.Pull().Disabled() },
 								Busy:     func() bool { r := app.Ship.Current(); return r.Phase == state.ShipRunning && r.Kind == state.ShipPull },
 								OnPress:  func() { app.Ship.Run(state.ShipPull, workspace.ShipTimeout, workspace.ShipPullOp(false)) },
 							},

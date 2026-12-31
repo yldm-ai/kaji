@@ -9,6 +9,8 @@ In a repository without a remote the first Git action was Publish. It asked for 
 ## Decision
 
 - `shipPrimary` keeps Publish as the step and disables it with `ShipBlockNoRemote`, as the menu does. Nobody can press what the status already knows cannot work.
+- Pull is off for the same reasons (`shipPull`), and also while the branch follows none, since there is nothing to pull before the first push. The menu on the phone writes the reason beside the item.
+- The daemon refuses to ship in the modes that push, a pull request for a branch and a commit on the trunk, when the repository has no remote (`Service.WithoutRemote`). It started an agent before, which could only find out the same. A project that ships with a saved prompt of the user's own may do without one, so that mode stays.
 - The daemon gives a push that has nowhere to go the code `NO_REMOTE` (`CheckoutErrNoRemote`), for the callers that do not look at the status first: a run of several steps, the agents' tools and a status that is out of date. `DescribeErr` words it in the user's language.
 - The daemon's message stays English, as those of the other codes do, and carries git's output for whoever wants it.
 
@@ -24,4 +26,4 @@ In a repository without a remote the first Git action was Publish. It asked for 
 
 ## Verification
 
-`TestPushWithoutRemote` pushes from real repositories without a remote and without `origin`, `TestClassifyPushOutput` holds git's text, and `TestShipPrimary` the disabled step.
+`TestPushWithoutRemote` pushes from real repositories without a remote and without `origin`, `TestClassifyPushOutput` holds git's text, `TestShipPrimary` the disabled step, `TestPullNeedsAnUpstream` and `TestPhonePullSaysWhyItIsOff` the pull, and `TestShipAndRestackDaemonFlows` the refusal to ship.

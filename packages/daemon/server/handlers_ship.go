@@ -155,11 +155,15 @@ func (d *Daemon) shipPolicy(ws protocol.Workspace) (protocol.ShipPolicy, error) 
 	return protocol.ResolveShipPolicy(repo, proj)
 }
 
-// shipTarget reads the branch, base branch, base remote and open pull request a ship delivers to. Opening a pull request needs a feature branch.
+// shipTarget reads the branch, base branch, base remote and open pull request a ship delivers to. Both ways to deliver need a remote, and opening a pull request a feature branch.
 func (d *Daemon) shipTarget(ctx context.Context, ws protocol.Workspace, policy protocol.ShipPolicy) (protocol.ShipTarget, error) {
 	st := d.git.LocalStatus(ctx, ws.Cwd, ws.BaseBranch)
 	if !st.IsGitRepo {
 		return protocol.ShipTarget{}, git.NewCheckoutError(protocol.CheckoutErrNotGitRepo, "the workspace is not a git repository")
+	}
+	// A saved prompt of the user's own need not push.
+	if (policy.Mode == protocol.ShipBranchPR || policy.Mode == protocol.ShipTrunk) && d.git.WithoutRemote(ctx, ws.Cwd) {
+		return protocol.ShipTarget{}, git.NewCheckoutError(protocol.CheckoutErrNoRemote, "the repository has no remote to ship to")
 	}
 	t := protocol.ShipTarget{Mode: policy.Mode, Prompt: policy.Prompt, Branch: st.Branch, Base: st.BaseBranch, Remote: d.git.BranchRemote(ctx, ws.Cwd, st.BaseBranch)}
 	if policy.Mode == protocol.ShipBranchPR {

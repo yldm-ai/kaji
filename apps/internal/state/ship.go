@@ -297,6 +297,24 @@ func shipPrimary(g GitState, pr PRState, pending PendingKind, running bool) Ship
 	return ShipStep{Kind: ShipPush, DisabledReason: ShipBlockUpToDate}
 }
 
+// shipPull pulls the branch's upstream, without which git only explains how to set one.
+func shipPull(g GitState) ShipStep {
+	step := ShipStep{Kind: ShipPull}
+	switch {
+	case g.Unread:
+		step.DisabledReason = ShipBlockUnread
+	case !g.IsRepo:
+		step.DisabledReason = ShipBlockNotRepo
+	case g.Detached():
+		step.DisabledReason = ShipBlockDetached
+	case !g.HasRemote:
+		step.DisabledReason = ShipBlockNoRemote
+	case g.Upstream == "":
+		step.DisabledReason = ShipBlockNotPushed
+	}
+	return step
+}
+
 // shipPushKind pushes into an open change request, or opens one after the push.
 func shipPushKind(pr PRState) ShipStepKind {
 	if pr.Open() {

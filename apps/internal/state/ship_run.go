@@ -218,6 +218,15 @@ func (sh *ShipState) Action() (ShipStep, []ShipStep) {
 	return sh.ofFolder(primary), menu
 }
 
+// Pull is taking the upstream's commits into the selected workspace's branch, with the reason it cannot run (tracked).
+func (sh *ShipState) Pull() ShipStep {
+	ws, st := sh.app.GitWorkspace(), sh.app.CheckoutStatus.Get()
+	if ws == nil || st == nil || st.Cwd != ws.Cwd {
+		return ShipStep{Kind: ShipPull, DisabledReason: ShipBlockUnread}
+	}
+	return shipPull(NewGitState(st, sh.hasRemote(ws, st), false))
+}
+
 // ofFolder keeps a merged change request of a repository chosen in a folder from offering to archive the workspace, which holds the other repositories too.
 func (sh *ShipState) ofFolder(step ShipStep) ShipStep {
 	if step.Kind == ShipArchive && sh.app.ActiveRepository() != "" {

@@ -205,3 +205,22 @@ func TestGitStopped(t *testing.T) {
 		}
 	}
 }
+
+func TestPullNeedsAnUpstream(t *testing.T) {
+	with := func(f func(*GitState)) GitState { g := feature(); f(&g); return g }
+	for name, c := range map[string]struct {
+		g    GitState
+		want ShipBlock
+	}{
+		"pushed":       {feature(), ShipBlockNone},
+		"never pushed": {with(func(g *GitState) { g.Upstream = "" }), ShipBlockNotPushed},
+		"no remote":    {with(func(g *GitState) { g.HasRemote, g.Upstream = false, "" }), ShipBlockNoRemote},
+		"detached":     {with(func(g *GitState) { g.Branch, g.Upstream = "(detached)", "" }), ShipBlockDetached},
+		"not a repo":   {GitState{}, ShipBlockNotRepo},
+		"not read yet": {GitState{Unread: true}, ShipBlockUnread},
+	} {
+		if got := shipPull(c.g); got.Kind != ShipPull || got.DisabledReason != c.want {
+			t.Errorf("%s: %+v, want %q", name, got, c.want)
+		}
+	}
+}
