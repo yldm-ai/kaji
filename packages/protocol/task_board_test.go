@@ -16,7 +16,7 @@ func boardTask(status string, at time.Time) TaskRecord {
 
 func TestTaskCardFollowsTheStatus(t *testing.T) {
 	now := time.Unix(1000, 0)
-	r := TaskRecord{ID: "tk-1"}
+	r := TaskRecord{ID: "tk-1", SessionID: "se-1"}
 	r.SetStatus(TaskPlanned, TaskEventCreated, "", now)
 	r.PutOnBoard(now)
 	for _, step := range []struct{ status, column string }{
@@ -24,17 +24,57 @@ func TestTaskCardFollowsTheStatus(t *testing.T) {
 		{TaskQueued, TaskColumnToDo},
 		{TaskRunning, TaskColumnDoing},
 		{TaskNeedsInput, TaskColumnDoing},
-		{TaskFailed, TaskColumnDoing},
+		{TaskFailed, TaskColumnReview},
 		{TaskRunning, TaskColumnDoing},
 		{TaskDone, TaskColumnReview},
 		{TaskRunning, TaskColumnDoing},
 		{TaskDone, TaskColumnReview},
+		{TaskArchived, TaskColumnReview},
+		{TaskRunning, TaskColumnDoing},
 		{TaskArchived, TaskColumnReview},
 	} {
 		r.SetStatus(step.status, "test", "", now)
 		if r.Card.Column != step.column {
 			t.Fatalf("%s is in %s, want %s", step.status, r.Card.Column, step.column)
 		}
+	}
+}
+
+// Doing holds only what a session works on or waits with. What is to be done stays in To Do.
+func TestEndedTasksAreNotInDoing(t *testing.T) {
+	now := time.Unix(1000, 0)
+	unplaced := TaskRecord{ID: "tk-1"}
+	unplaced.SetStatus(TaskQueued, "test", "", now)
+	unplaced.PutOnBoard(now)
+	unplaced.SetStatus(TaskFailed, "test", "", now)
+	if unplaced.Card.Column != TaskColumnToDo || unplaced.Attention() != TaskAttentionFailed {
+		t.Errorf("failed without a session: %s, %q", unplaced.Card.Column, unplaced.Attention())
+	}
+	rejected := boardTask(TaskDone, now)
+	rejected.Acceptance = &TaskAcceptance{Status: TaskRejected, By: "QA", At: now}
+	rejected.FollowAcceptance(now)
+	rejected.SetStatus(TaskArchived, "test", "", now)
+	if rejected.Card.Column != TaskColumnToDo {
+		t.Errorf("rejected and archived is in %s", rejected.Card.Column)
+	}
+	rejected.PullRequests = []TaskPullRequest{{State: "merged"}}
+	if rejected.FollowMerge(now); rejected.Card.Column != TaskColumnToDo {
+		t.Errorf("rejected after its merge is in %s", rejected.Card.Column)
+	}
+
+	// As the version before left it, and as somebody can put it there.
+	old := boardTask(TaskRunning, now)
+	old.SetStatus(TaskFailed, "test", "", now.Add(time.Second))
+	old.moveCard(TaskColumnDoing, now)
+	if !old.LeaveDoing(now) || old.Card.Column != TaskColumnReview || old.LeaveDoing(now) {
+		t.Errorf("left in Doing by an older version: %+v", old.Card)
+	}
+	old.moveCard(TaskColumnDoing, now.Add(time.Minute))
+	if old.LeaveDoing(now) {
+		t.Error("a task that somebody moved to Doing was moved back")
+	}
+	if running := boardTask(TaskRunning, now); running.LeaveDoing(now) {
+		t.Error("a running task left Doing")
 	}
 }
 
@@ -123,11 +163,11 @@ func TestTaskOnBoard(t *testing.T) {
 		t.Errorf("taken off: %v", err)
 	}
 	b := NewTaskBoard([]TaskRecord{chat, merged, off, boardTask(TaskFailed, now)})
-	if len(b.Columns) != len(TaskColumns) || b.Column(TaskColumnReview).Total != 1 || b.Column(TaskColumnDoing).Total != 1 || b.Attention[TaskAttentionFailed] != 1 {
+	if len(b.Columns) != len(TaskColumns) || b.Column(TaskColumnReview).Total != 2 || b.Column(TaskColumnDoing).Total != 0 || b.Attention[TaskAttentionFailed] != 1 {
 		t.Errorf("board %+v", b)
 	}
 	s := NewTaskBoardSummary([]TaskRecord{merged, boardTask(TaskFailed, now)})
-	if got := s.describe(); got != ` Task board: Doing 1, In Review 1. "tk-1" is failed in Doing.` {
+	if got := s.describe(); got != ` Task board: In Review 2. "tk-1" is failed in In Review.` {
 		t.Errorf("summary %q", got)
 	}
 }

@@ -10,7 +10,7 @@ The [task ledger](../architecture/2026-12-26-task-ledger.md) says what became of
 
 - **The board is part of the record.** `protocol.TaskRecord` has a `Card` with the column, the order, the words of a person, links and evidence, in the same row of `task_records`. `task.board` sorts the records of the whole fleet into Backlog, To Do, Doing, In Review and Done.
 - **A task without a session is a record with the status `planned`.** `task.link`, `kaji run --task` and the key of a dispatch let a session take it over under the same ID.
-- **The session moves its card**: it goes to Doing while it works, waits or failed, and to In Review when it ended. A merge or a rollout also means In Review.
+- **The session moves its card**: it goes to Doing while it works or waits, and to In Review when it ended, also when it failed or was archived in the middle. Doing would otherwise fill up with work that nobody does. A task that failed before it had a session stays in To Do. A merge or a rollout also means In Review, except for a task that was rejected: that one stays in To Do until a session works on it again. Tasks that an older version left in Doing move when the daemon starts, unless somebody put them there after they ended.
 - **Nothing automatic enters or leaves Done.** Done takes an acceptance, and an acceptance takes evidence: a text or a web address. The daemon refuses the move without it, so no client can go around that. Evidence from before the last rejection does not count, and a rejected task is back in To Do.
 - **Failed, blocked and needs input are not columns.** They are said on the card in words and counted over the board, because such a task still stands somewhere.
 - **What runs is on the board from the start.** On an update the daemon gives a card to every record that has not ended. Those that ended before stay in the ledger only.
@@ -24,6 +24,7 @@ The [task ledger](../architecture/2026-12-26-task-ledger.md) says what became of
 - **Use the Kanban boards of a project**: they exist. Their cards start sessions in one project on one host, and have no place for work that came in another way. Their sessions are tasks, so they are on this board too.
 - **A table of its own for the board**: simpler to write. It would have to follow the sessions, hosts and pull requests a second time, and would disagree with the ledger after a lost link.
 - **Move a merged task to Done**: saves a step. It is what made unchecked work look finished.
+- **Keep failed tasks in Doing**: it was so at first, because a retry goes on there. The column then no longer said what is being worked on, and a retry moves the card back by itself.
 - **Columns for blocked and failed**: visible at once, but a task would lose the place it returns to.
 - **Let other programs read `task.board`**: nothing to add. It leaves out tasks of a long column, which a copy would take for removed, and its fields are those of a record that changes with the app.
 - **Send each change to a copy instead of the whole board**: less to send. A copy that missed one would be wrong until somebody noticed; the whole board repairs itself with the next read.
