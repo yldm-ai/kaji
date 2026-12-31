@@ -271,9 +271,10 @@ func (sh *ShareInState) SelectHost(hostID string) {
 	}
 }
 
-// HostsByRecent lists the saved hosts with the one the last share went to first.
+// HostsByRecent lists the saved hosts, a computer that is saved twice once, with the one the last share went to first (tracked).
 func (sh *ShareInState) HostsByRecent() []HostEntry {
-	hosts := slices.Clone(sh.app.Hosts.Get())
+	active, again := sh.app.ActiveHostID.Get(), sh.app.savedAgain(sh.app.RemoteSessions.Get())
+	hosts := slices.DeleteFunc(slices.Clone(sh.app.Hosts.Get()), func(h HostEntry) bool { return h.ID != active && again[h.ID] })
 	last := sh.LastHost.Get()
 	sort.SliceStable(hosts, func(i, j int) bool { return hosts[i].ID == last && hosts[j].ID != last })
 	return hosts

@@ -71,7 +71,7 @@ func TestAComputerSavedTwiceHasOneGroup(t *testing.T) {
 		address       RemoteHostStatus
 		want          []string
 	}{
-		{"both answer", "s-laptop", RemoteOnline, []string{"address"}},
+		{"both answer", "s-laptop", RemoteOnline, []string{"paired"}},
 		{"one does not answer", "s-laptop", RemoteOffline, []string{"paired"}},
 		{"it is the current one", "s-studio", RemoteOnline, nil},
 	} {

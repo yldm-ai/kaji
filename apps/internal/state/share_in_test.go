@@ -3,6 +3,7 @@ package state
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -67,10 +68,11 @@ func newShareTestState(t *testing.T, backend mapBackend, dir string) (*AppState,
 			{ID: "se-1", WorkspaceID: "ws-1", Title: "Fix the login flow", Cwd: "/repo"},
 			{ID: "se-2", WorkspaceID: "ws-1", Title: "Write release notes", Cwd: "/repo", AttentionRequired: true},
 		}, nil),
-		Workspaces: core.NewSignalFunc(cx, []protocol.Workspace{{ID: "ws-1", Title: "kaji", Cwd: "/repo"}}, nil),
-		Projects:   core.NewSignalFunc(cx, []protocol.Project(nil), nil),
-		Providers:  core.NewSignalFunc(cx, []protocol.ProviderSnapshotEntry(nil), nil),
-		tsync:      newTimelineSync(),
+		Workspaces:     core.NewSignalFunc(cx, []protocol.Workspace{{ID: "ws-1", Title: "kaji", Cwd: "/repo"}}, nil),
+		Projects:       core.NewSignalFunc(cx, []protocol.Project(nil), nil),
+		Providers:      core.NewSignalFunc(cx, []protocol.ProviderSnapshotEntry(nil), nil),
+		RemoteSessions: core.NewSignalFunc(cx, map[string]RemoteHost(nil), nil),
+		tsync:          newTimelineSync(),
 
 		ServerInfo:   core.NewSignal(cx, protocol.ServerInfoPayload{}),
 		DaemonConfig: core.NewSignalFunc(cx, protocol.DaemonConfig{}, nil),
@@ -221,6 +223,24 @@ func TestShareSessionsPutsAttentionFirstAndSearches(t *testing.T) {
 	hosts := core.Untracked(s.Scope, s.Shares.HostsByRecent)
 	if hosts[0].ID != "studio" {
 		t.Fatalf("hosts = %+v, want the last used first", hosts)
+	}
+}
+
+func TestShareListsAComputerThatIsSavedTwiceOnce(t *testing.T) {
+	s, _ := newShareTestState(t, mapBackend{}, t.TempDir())
+	s.Hosts.Set([]HostEntry{{ID: "local", Name: "Local"}, {ID: "studio", Name: "Studio"}, {ID: "address", Name: "ws://localhost:1/ws"}, {ID: "attic", Name: "Attic"}})
+	s.ActiveHostID.Set("local")
+	s.RemoteSessions.Set(map[string]RemoteHost{
+		"studio":  {ID: "studio", Name: "Studio", ServerID: "srv-studio", Status: RemoteOnline},
+		"address": {ID: "address", Name: "ws://localhost:1/ws", ServerID: "srv-studio", Status: RemoteOnline},
+		"attic":   {ID: "attic", Name: "Attic", ServerID: "srv-attic", Status: RemoteOnline},
+	})
+	var got []string
+	for _, h := range core.Untracked(s.Scope, s.Shares.HostsByRecent) {
+		got = append(got, h.ID)
+	}
+	if want := []string{"local", "studio", "attic"}; !slices.Equal(got, want) {
+		t.Fatalf("hosts = %v, want %v", got, want)
 	}
 }
 
