@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -297,7 +298,12 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 										if item().Online {
 											status = locales.AccessOnline(cx)
 										}
-										return presetLabel(item().Permissions) + " · " + status
+										detail := presetLabel(item().Permissions) + " · " + status
+										if seen := item().LastSeenAt; seen != nil && !item().Online {
+											// It tells an old device from one of the same name that is still in use.
+											detail += " · " + locales.AccessLastConnected(cx, hostview.Since(cx, *seen, time.Now()))
+										}
+										return detail
 									},
 									Control: revokeButton(p.ID, name, func() string { return locales.AccessRevokeDeviceText(cx) }),
 								}

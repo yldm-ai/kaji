@@ -3545,6 +3545,8 @@ accessOnline:
   message: Online
 accessOffline:
   message: Offline
+accessLastConnected:
+  message: "Last connected: {when}"
 accessRevokeTitle:
   message: "Revoke access for {name}?"
 accessRevokeDeviceText:

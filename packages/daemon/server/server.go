@@ -1312,6 +1312,9 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 
 	defer func() {
 		d.removeClient(client)
+		if id := client.principalID; id != "" && id != protocol.OwnerPrincipalID {
+			d.sawPrincipal(id, time.Now().UTC())
+		}
 		d.plugins.ReleaseOwner(client.id)
 		d.browserTools.UnregisterConnection(client.id)
 		d.remoteDesktop.StopClient(client.id, "")

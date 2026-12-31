@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -19,8 +20,27 @@ import (
 )
 
 func DaemonSecurityVisual(t *testing.T) {
-	app, _ := fixture.StartTestApp(t, 1280, 820)
+	app, d := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:home-surface", 3*time.Second)
+	// A device that was paired without a name is listed by the one it gives, and by when it was here.
+	inv, err := d.CreateInvitation(protocol.CreateInvitationRequest{Preset: protocol.PresetViewer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tablet := client.New(client.Options{URL: d.WSURL(), ClientName: "Kitchen tablet", AuthToken: inv.Offer.AuthToken}, client.EventHandlers{})
+	if err := tablet.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	device := "id:access-device-" + tablet.ServerInfo().Access.PrincipalID
+	_ = tablet.Close()
+	// The page reads the devices as it opens, so the daemon has to know by then that the tablet has left.
+	owner := fixture.DialTestDaemon(t, d)
+	app.WaitUntil(10*time.Second, func() bool {
+		devices, err := owner.ListPrincipals(t.Context())
+		return err == nil && slices.ContainsFunc(devices, func(p protocol.AccessPrincipal) bool {
+			return "id:access-device-"+p.ID == device && !p.Online
+		})
+	})
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	fixture.SelectSettingsSection(app, "hosts")
@@ -32,6 +52,8 @@ func DaemonSecurityVisual(t *testing.T) {
 	fixture.SelectSettingsSection(app, "access")
 	app.WaitFor("id:access-clients", 3*time.Second)
 	app.WaitFor("id:access-client-current", 3*time.Second)
+	app.WaitFor(device+" >> text:Kitchen tablet", 3*time.Second)
+	app.WaitFor(device+" >> text:/Last connected: /", 3*time.Second)
 	app.Press("id:access-preset-viewer")
 	app.Press("id:access-create-invite")
 	app.WaitFor("id:access-invite-link", 3*time.Second)

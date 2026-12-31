@@ -64,6 +64,8 @@ type HelloClientInfo struct {
 	Platform string `json:"platform,omitempty"`
 	// Language is the BCP 47 tag of the language the app shows, "" from a client without one and from apps older than the field.
 	Language string `json:"language,omitempty"`
+	// Computer names the computer that a link between two daemons comes from. All links have the same Name.
+	Computer string `json:"computer,omitempty"`
 }
 
 // AppLanguage is the language the app shows, "" when i is nil or does not say.

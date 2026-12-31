@@ -54,8 +54,8 @@ func RemoteHost() (string, error) {
 	return effectiveHost(globalFlagChanged("home"), globalFlagChanged("host"))
 }
 
-// isPairingLink reports whether a --host value is a pairing offer (link or raw JSON offer) rather than an address.
-func isPairingLink(host string) bool {
+// IsPairingLink reports whether a --host value is a pairing offer (link or raw JSON offer) rather than an address.
+func IsPairingLink(host string) bool {
 	h := strings.TrimSpace(host)
 	if strings.HasPrefix(h, "{") || strings.HasPrefix(h, "kaji://") || strings.HasPrefix(h, "paseo://") {
 		return true
@@ -82,7 +82,7 @@ func targetFromHost(host, token string) (client.Options, error) {
 			return client.Options{}, err
 		}
 	}
-	if !isPairingLink(host) {
+	if !IsPairingLink(host) {
 		base.URL = hostToWSURL(host)
 		return base, nil
 	}
@@ -94,12 +94,14 @@ func targetFromHost(host, token string) (client.Options, error) {
 		return client.Options{}, errors.New("open this Tailscale invitation in the native Kaji app")
 	}
 	if base.AuthToken == "" {
-		base.AuthToken = offer.AuthToken
+		base.AuthToken = cmp.Or(pairedLinkCredential(offer.AuthToken), offer.AuthToken)
 	}
 	if offer.DirectURL == "" {
 		return client.Options{}, ErrNoPairingAddress
 	}
 	base.URL = offer.DirectURL
+	// The host lists its paired devices by the names they give.
+	base.ClientName, _ = os.Hostname()
 	return base, nil
 }
 
@@ -202,6 +204,9 @@ func dialTarget(ctx context.Context, opts client.Options, handlers client.EventH
 	cl := client.New(opts, handlers)
 	if err := cl.Connect(ctx); err != nil {
 		return nil, err
+	}
+	if credential := cl.ServerInfo().IssuedCredential; credential != "" {
+		keepIssued(opts.AuthToken, credential)
 	}
 	return cl, nil
 }

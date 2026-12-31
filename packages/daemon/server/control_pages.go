@@ -111,7 +111,7 @@ func (d *Daemon) admitPageReader(r *http.Request, exposed bool, now time.Time) e
 	if !d.cfgMgr.PasswordConfigured() && !isLocalRequest(r) {
 		return errPageToken
 	}
-	_, err := d.admit(token, protocol.ClientBrowser, isLocalRequest(r))
+	_, err := d.admit(token, protocol.ClientBrowser, "", isLocalRequest(r))
 	return err
 }
 

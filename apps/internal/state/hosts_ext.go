@@ -28,8 +28,15 @@ func deviceName() string {
 	if n := strings.TrimSpace(os.Getenv("KAJI_DEVICE_NAME")); n != "" {
 		return n
 	}
-	if h, err := os.Hostname(); err == nil && h != "" {
+	// Phones do not tell apps their name.
+	if h, err := os.Hostname(); err == nil && h != "" && h != "localhost" {
 		return strings.TrimSuffix(h, ".local")
+	}
+	switch runtime.GOOS {
+	case "ios":
+		return "iOS"
+	case "android":
+		return "Android"
 	}
 	return "Kaji"
 }

@@ -3,6 +3,7 @@
 package store
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -124,9 +125,7 @@ func (s *Store) RedeemInvitation(token string, principal protocol.AccessPrincipa
 	principal.Permissions = protocol.NormalizePermissions(inv.Permissions)
 	principal.CreatedAt = now
 	principal.InvitedBy = inv.CreatedBy
-	if principal.Name == "" {
-		principal.Name = inv.Label
-	}
+	principal.Name = cmp.Or(inv.Label, principal.Name)
 	pb, b, err := encodePooledJSON(&principal)
 	if err != nil {
 		return principal, err

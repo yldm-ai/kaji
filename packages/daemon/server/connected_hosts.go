@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -117,6 +119,10 @@ func (d *Daemon) startConnectedHosts() {
 		d.conn.fleet.Wake()
 		d.nodeCreds.Wake()
 		d.sessions.HostsOnline(d.conn.links.Online())
+	})
+	d.conn.links.SetSelfName(func() string {
+		name, _ := os.Hostname()
+		return cmp.Or(d.fleetName(), name)
 	})
 	d.conn.fleet = d.newFleet()
 	d.role.Store(d.conn.fleet)

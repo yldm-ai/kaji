@@ -653,3 +653,88 @@ func TestUploadOfNoSizeIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// Whoever wants to revoke a device has to know which one it is, also when the invitation had no label.
+func TestAPairedDeviceIsListedByTheNameItGives(t *testing.T) {
+	home := t.TempDir()
+	setPassword(t, home, "s3cret")
+	d := startTestDaemon(t, home)
+	owner, err := dialAs(t, d, "s3cret", client.EventHandlers{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair := func(label string, opts client.Options) (id, credential string) {
+		t.Helper()
+		inv, err := owner.CreateInvitation(t.Context(), protocol.CreateInvitationRequest{Label: label, Preset: protocol.PresetViewer})
+		if err != nil {
+			t.Fatal(err)
+		}
+		opts.URL, opts.AuthToken = d.WSURL(), inv.Offer.AuthToken
+		info := dialTestClient(t, t.Context(), opts, client.EventHandlers{}).ServerInfo()
+		return info.Access.PrincipalID, info.IssuedCredential
+	}
+	named := func(id string) string {
+		t.Helper()
+		list, err := owner.ListPrincipals(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range list {
+			if p.ID == id {
+				return p.Name
+			}
+		}
+		t.Fatalf("%s is not listed", id)
+		return ""
+	}
+	for name, tc := range map[string]struct {
+		label string
+		opts  client.Options
+		want  string
+	}{
+		"by its own name":          {"", client.Options{ClientName: "studio"}, "studio"},
+		"the label counts more":    {"Demo phone", client.Options{ClientName: "studio"}, "Demo phone"},
+		"a link of another host":   {"", client.Options{ClientName: "Kaji host link", Computer: "lake"}, "lake"},
+		"what all links are named": {"", client.Options{ClientName: "Kaji host link"}, ""},
+		"nothing for a terminal":   {"", client.Options{ClientName: " a\x1b[2J\nb "}, "a[2Jb"},
+		"a long one":               {"", client.Options{ClientName: strings.Repeat("長", 200)}, strings.Repeat("長", maxDeviceName)},
+	} {
+		if id, _ := pair(tc.label, tc.opts); named(id) != tc.want {
+			t.Errorf("%s: the device is called %q, want %q", name, named(id), tc.want)
+		}
+	}
+
+	// A device that was paired by an earlier version tells its name when it comes back. An app that comes with the credential of a daemon does not.
+	id, credential := pair("", client.Options{ClientType: protocol.ClientCLI, ClientName: "Kaji host link"})
+	dialTestClient(t, t.Context(), client.Options{URL: d.WSURL(), AuthToken: credential, ClientType: protocol.ClientDesktop, ClientName: "someone's laptop"}, client.EventHandlers{})
+	if got := named(id); got != "" {
+		t.Errorf("the device took the name %q of an app behind it", got)
+	}
+	for _, computer := range []string{"lake", "sea"} {
+		dialTestClient(t, t.Context(), client.Options{URL: d.WSURL(), AuthToken: credential, ClientType: protocol.ClientCLI, ClientName: "Kaji host link", Computer: computer}, client.EventHandlers{})
+		if got := named(id); got != "lake" {
+			t.Errorf("as %s it is called %q, want lake", computer, got)
+		}
+	}
+}
+
+// A device that was connected for a week was last here when it left, and not when it came.
+func TestADeviceWasLastHereWhenItLeft(t *testing.T) {
+	d := startTestDaemon(t, t.TempDir())
+	inv, err := d.CreateInvitation(protocol.CreateInvitationRequest{Preset: protocol.PresetViewer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	device := client.New(client.Options{URL: d.WSURL(), AuthToken: inv.Offer.AuthToken}, client.EventHandlers{})
+	if err := device.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	id := device.ServerInfo().Access.PrincipalID
+	time.Sleep(20 * time.Millisecond)
+	leaves := time.Now()
+	_ = device.Close()
+	waitFor(t, 10*time.Second, "the time the device left", func() bool {
+		p, ok, err := d.store.GetPrincipal(id)
+		return err == nil && ok && p.LastSeenAt != nil && !p.LastSeenAt.Before(leaves)
+	})
+}

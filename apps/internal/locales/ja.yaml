@@ -3465,6 +3465,8 @@ accessOnline:
   message: オンライン
 accessOffline:
   message: オフライン
+accessLastConnected:
+  message: "最終接続: {when}"
 accessRevokeTitle:
   message: "{name} のアクセスを取り消しますか？"
 accessRevokeDeviceText:

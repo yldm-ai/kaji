@@ -118,13 +118,13 @@ func TestOnlyAnOwnerBringsDevices(t *testing.T) {
 	if len(out.Devices) != 0 {
 		t.Errorf("the answer names the devices %+v", out.Devices)
 	}
-	if _, err := d[0].admit(deviceTokenPrefix+"x", protocol.ClientDesktop, false); !errors.Is(err, errUnknownDevice) {
+	if _, err := d[0].admit(deviceTokenPrefix+"x", protocol.ClientDesktop, "", false); !errors.Is(err, errUnknownDevice) {
 		t.Fatalf("the device of a guest is let in: %v", err)
 	}
 	if err := d[0].cl.Call(t.Context(), protocol.MsgHubFleetSyncReq, in, &out); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d[0].admit(deviceTokenPrefix+"x", protocol.ClientDesktop, false); err != nil {
+	if _, err := d[0].admit(deviceTokenPrefix+"x", protocol.ClientDesktop, "", false); err != nil {
 		t.Fatalf("the device of the owner is not let in: %v", err)
 	}
 
@@ -133,7 +133,7 @@ func TestOnlyAnOwnerBringsDevices(t *testing.T) {
 	if err := d[0].cl.Call(t.Context(), protocol.MsgHubFleetSyncReq, in, &out); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d[0].admit(deviceTokenPrefix+"x", protocol.ClientDesktop, false); !errors.Is(err, errUnknownDevice) {
+	if _, err := d[0].admit(deviceTokenPrefix+"x", protocol.ClientDesktop, "", false); !errors.Is(err, errUnknownDevice) {
 		t.Fatalf("a computer that left lets the devices of the fleet in: %v", err)
 	}
 	if _, ok, err := d[0].store.GetPrincipal(guest.ServerInfo().Access.PrincipalID); err != nil || !ok {

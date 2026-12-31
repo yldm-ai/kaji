@@ -172,13 +172,23 @@ func NewDaemonAccessCmds() []*cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(list, func() {
-					for _, p := range list {
+					if len(list) == 0 {
+						fmt.Println("No device is paired; kaji pair connects one.")
+						return
+					}
+					rows := make([][]string, len(list))
+					for i, p := range list {
 						state := "offline"
 						if p.Online {
 							state = "online"
 						}
-						fmt.Printf("%s  %-16s %-10s %s\n", p.ID, p.Name, formatPermissions(p.Permissions), state)
+						seen := "-"
+						if p.LastSeenAt != nil {
+							seen = p.LastSeenAt.Local().Format(time.DateTime)
+						}
+						rows[i] = []string{p.ID, cmdutil.OrDash(p.Name), formatPermissions(p.Permissions), state, p.CreatedAt.Local().Format(time.DateTime), seen}
 					}
+					cmdutil.PrintTable([]string{"DEVICE ID", "NAME", "MAY", "STATE", "PAIRED", "LAST CONNECTED"}, rows)
 				})
 				return nil
 			})
