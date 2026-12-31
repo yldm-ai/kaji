@@ -129,7 +129,7 @@ func newPRCreateCmd() *cobra.Command {
 	f.StringVar(&cwd, "cwd", "", "Repository path (default: current directory)")
 	f.StringVar(&title, "title", "", "Title")
 	body.register(cmd, "Description")
-	f.StringVar(&base, "base", "", "Branch to merge into (default: the repository's default branch)")
+	cmdutil.BranchVar(f, &base, "base", "Branch to merge into (default: the repository's default branch)")
 	f.BoolVar(&draft, "draft", false, "Open it as a draft")
 	f.BoolVar(&generate, "generate", false, "Write a missing title or description with the metadata generation model")
 	return cmd

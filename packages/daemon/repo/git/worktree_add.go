@@ -41,6 +41,9 @@ var (
 
 // addWorktree runs git worktree add with args, which make dir a worktree on branch. When it fails, what it created is removed again, and so is branch when newBranch says that it did not exist before this creation. A directory or a branch that was there already stays.
 func (s *Service) addWorktree(ctx context.Context, repoRoot, dir, branch string, newBranch bool, args ...string) error {
+	if strings.HasPrefix(dir, "-") {
+		return s.worktreeAddFailed(ctx, repoRoot, branch, newBranch, &WorktreeAddError{Message: fmt.Sprintf("invalid folder %q", dir), Err: fs.ErrInvalid})
+	}
 	// The last argument is the start of a new branch or the branch itself, and without a start it is dir.
 	start := args[len(args)-1]
 	if start == dir {

@@ -1063,6 +1063,9 @@ func (s *Service) SwitchBranch(ctx context.Context, cwd, branch string, create b
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), worktreeAddTimeout)
 	defer cancel()
 	if create {
+		if err := checkBranchName(ctx, branch); err != nil {
+			return err
+		}
 		// Not checkout -b, which drops a merge, cherry-pick or revert in progress without a word.
 		_, err := runGit(ctx, cwd, "switch", "-c", branch)
 		return err
@@ -1438,7 +1441,7 @@ func (s *Service) CreateWorktree(ctx context.Context, repoRoot, branch, baseBran
 
 // WorktreeStart returns the revision a new worktree on branch starts from. A base branch is fetched from origin first, and the commit origin has is the start when the local base is merely behind it or missing. The local base itself is never moved, and stays the start when it has commits origin lacks or origin cannot be reached. An existing branch, or a base that is not a branch, needs no fetch and returns baseBranch.
 func (s *Service) WorktreeStart(ctx context.Context, repoRoot, branch, baseBranch string) string {
-	if baseBranch == "" || baseBranch == "HEAD" || s.LocalBranchExists(ctx, repoRoot, branch) || s.RemoteURL(ctx, repoRoot) == "" {
+	if baseBranch == "" || baseBranch == "HEAD" || strings.HasPrefix(baseBranch, "-") || s.LocalBranchExists(ctx, repoRoot, branch) || s.RemoteURL(ctx, repoRoot) == "" {
 		return baseBranch
 	}
 	s.fetchMissingCommit(ctx, repoRoot, baseBranch)
@@ -1475,6 +1478,9 @@ func (s *Service) WorktreeStartCommit(ctx context.Context, repoRoot, baseBranch 
 func (s *Service) AddWorktree(ctx context.Context, repoRoot, branch, start, targetDir string, flags ...string) (string, error) {
 	if branch == "" {
 		branch = s.AutoBranchName("workspace")
+	}
+	if err := s.CheckNewWorktree(ctx, branch, start); err != nil {
+		return "", err
 	}
 	if targetDir == "" {
 		targetDir = s.WorktreeDir(repoRoot, branch)
@@ -1785,6 +1791,14 @@ func (s *Service) ChosenBase(ctx context.Context, repo string) string {
 // CheckBranchName refuses a name git does not take for a branch. It is about no repository, and check-ref-format --branch reads the one around the folder the daemon was started in and fails for every name when that one is damaged or gone. What only --branch refuses is refused here.
 func (s *Service) CheckBranchName(ctx context.Context, name string) error {
 	return checkBranchName(ctx, name)
+}
+
+// CheckNewWorktree refuses the name of a branch, and a base for it to start from, that git would not take for one. A name like --force is an option to git.
+func (s *Service) CheckNewWorktree(ctx context.Context, branch, base string) error {
+	if strings.HasPrefix(base, "-") {
+		return fmt.Errorf("invalid base branch %q", base)
+	}
+	return checkBranchName(ctx, branch)
 }
 
 func checkBranchName(ctx context.Context, name string) error {

@@ -147,6 +147,9 @@ type stagedSource struct {
 
 // stageGit clones remote at ref (or the default HEAD) and runs the manifest's build.
 func (m *Manager) stageGit(ctx context.Context, remote, ref, subdir, logID string) (stagedSource, error) {
+	if err := checkRef(ref); err != nil {
+		return stagedSource{}, err
+	}
 	staging, err := m.stagingDir()
 	if err != nil {
 		return stagedSource{}, err
@@ -201,8 +204,19 @@ func onlyText(dir string, p protocol.PluginManifest) bool {
 	return errors.Is(err, os.ErrNotExist)
 }
 
+// checkRef refuses a ref that begins with a hyphen, which git would read as an option.
+func checkRef(ref string) error {
+	if strings.HasPrefix(ref, "-") {
+		return fmt.Errorf("invalid ref %q", ref)
+	}
+	return nil
+}
+
 // checkoutRef detaches the clone at ref: a commit or tag already cloned, a remote branch, or anything fetchable from origin.
 func checkoutRef(ctx context.Context, root, ref string) error {
+	if err := checkRef(ref); err != nil {
+		return err
+	}
 	for _, cand := range []string{ref, "origin/" + ref} {
 		if rev, err := runTool(ctx, root, "git", "rev-parse", "--verify", "--quiet", cand+"^{commit}"); err == nil && rev != "" {
 			_, err := runTool(ctx, root, "git", "checkout", "--quiet", "--detach", rev)
@@ -526,6 +540,9 @@ func gitCheckoutDir(root string) string {
 func gitRemoteRevision(ctx context.Context, root, ref string) (string, error) {
 	if root == "" {
 		return "", errors.New("installed checkout is missing")
+	}
+	if err := checkRef(ref); err != nil {
+		return "", err
 	}
 	target := nonEmpty(ref, "HEAD")
 	if _, err := runTool(ctx, root, "git", "fetch", "--quiet", "origin", target); err != nil {

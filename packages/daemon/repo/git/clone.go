@@ -75,6 +75,9 @@ func RemoteAddress(repo, proto string) (string, gitremote.Remote, error) {
 	if repo == "" {
 		return "", gitremote.Remote{}, errors.New("repository cannot be empty")
 	}
+	if strings.HasPrefix(repo, "-") {
+		return "", gitremote.Remote{}, fmt.Errorf("invalid repository %q", repo)
+	}
 	address := cloneAddress(repo, proto)
 	remote, ok := gitremote.Parse(address)
 	if !ok {

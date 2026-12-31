@@ -79,6 +79,9 @@ func (s *Service) BranchDiff(ctx context.Context, cwd, baseRef string) (Metadata
 	if baseRef == "" {
 		baseRef = s.DefaultBranch(ctx, cwd)
 	}
+	if strings.HasPrefix(baseRef, "-") {
+		return MetadataDiff{}, fmt.Errorf("invalid base branch %q", baseRef)
+	}
 	// Without a common history the base tip itself is compared.
 	if point, err := s.branchPoint(ctx, cwd, baseRef); err == nil {
 		baseRef = point

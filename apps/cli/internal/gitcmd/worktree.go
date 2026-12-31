@@ -107,9 +107,9 @@ func NewWorktreeCmd() *cobra.Command {
 	}
 	createCmd.Flags().StringVar(&cwd, "cwd", "", "Repository path")
 	createCmd.Flags().StringVar(&mode, "mode", "", "branch-off, checkout-branch, or checkout-pr")
-	createCmd.Flags().StringVar(&branch, "branch", "", "Branch to create (no --mode) or check out (checkout-branch)")
-	createCmd.Flags().StringVar(&newBranch, "new-branch", "", "Branch to create (branch-off), or a name for the checked-out branch (checkout-pr)")
-	createCmd.Flags().StringVar(&base, "base", "", "Base branch")
+	cmdutil.BranchVar(createCmd.Flags(), &branch, "branch", "Branch to create (no --mode) or check out (checkout-branch)")
+	cmdutil.BranchVar(createCmd.Flags(), &newBranch, "new-branch", "Branch to create (branch-off), or a name for the checked-out branch (checkout-pr)")
+	cmdutil.BranchVar(createCmd.Flags(), &base, "base", "Base branch")
 	createCmd.Flags().IntVar(&prNumber, "pr-number", 0, "Pull request number (checkout-pr, or branch-off from its head)")
 
 	archiveCmd := &cobra.Command{

@@ -171,6 +171,9 @@ func (s Source) macKey() string {
 
 // OriginOf returns the URL of the remote "origin" when repo is a checkout, and repo itself otherwise.
 func OriginOf(ctx context.Context, repo string) (string, error) {
+	if strings.HasPrefix(repo, "-") {
+		return "", fmt.Errorf("invalid repository %q", repo)
+	}
 	if info, err := os.Stat(repo); err != nil || !info.IsDir() {
 		return repo, nil
 	}

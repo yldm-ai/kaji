@@ -66,6 +66,29 @@ func TestUpdateToAnAnnotatedTag(t *testing.T) {
 	}
 }
 
+// TestARefThatIsAnOptionIsRefused gives an option of git fetch for the ref of a plugin, which fetch would take without a word.
+func TestARefThatIsAnOptionIsRefused(t *testing.T) {
+	mgr, _ := newTestManager(t)
+	repo, release := pluginRepo(t)
+	release("1.0.0")
+	const want = `invalid ref "--quiet"`
+	if _, err := mgr.InstallSource(t.Context(), protocol.PluginSourceInstallRequest{Source: "file://" + repo, Ref: "--quiet"}); err == nil || err.Error() != want {
+		t.Errorf("install: %v", err)
+	}
+	if _, err := mgr.installGitForTest(repo, ""); err != nil {
+		t.Fatal(err)
+	}
+	release("1.1.0")
+	previews, err := mgr.PreviewUpdates(t.Context(), protocol.PluginUpdatePreviewRequest{PluginID: "review", Ref: "--quiet"})
+	if err != nil || len(previews) != 1 || previews[0].Outcome != "error" || previews[0].Error != want {
+		t.Errorf("preview = %+v, err=%v", previews, err)
+	}
+	res := mgr.ApplyUpdates(t.Context(), []protocol.PluginUpdateProposal{{PluginID: "review", Kind: "git", ExpectedRevision: gitRun(t, repo, "rev-parse", "HEAD~1"), TargetRevision: "--quiet"}})
+	if res[0].Outcome != "failed" || res[0].Error != want {
+		t.Errorf("update = %+v", res[0])
+	}
+}
+
 func TestUpdatingADisabledPluginDoesNotStartIt(t *testing.T) {
 	mgr, _ := newTestManager(t)
 	repo, release := pluginRepo(t)

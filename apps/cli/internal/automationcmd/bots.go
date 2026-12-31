@@ -568,7 +568,7 @@ func newBotWorkerCmd() *cobra.Command {
 	cmd.Flags().StringVar(&projectID, "project", "", "Project ID")
 	cmd.Flags().StringVar(&cwd, "cwd", "", "Repository path when --project is omitted")
 	cmd.Flags().StringVar(&title, "title", "", "Worker task title")
-	cmd.Flags().StringVar(&branch, "branch", "", "Optional git branch name")
+	cmdutil.BranchVar(cmd.Flags(), &branch, "branch", "Optional git branch name")
 	cmd.Flags().StringVar(&prompt, "prompt", "", "Worker instructions")
 	cmd.Flags().StringVar(&itemID, "item", "", "Link worker to an existing bot item ID")
 	cmd.Flags().StringVar(&provider, "provider", "", "Override provider")

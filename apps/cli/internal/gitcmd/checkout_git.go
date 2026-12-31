@@ -96,7 +96,7 @@ func newCheckoutStatusCmd(cwd *string) *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&base, "base", "", baseFlagHelp)
+	cmdutil.BranchVar(cmd.Flags(), &base, "base", baseFlagHelp)
 	cmd.Flags().BoolVar(&fetch, "fetch", false, "Fetch the upstream branch first, so the count behind is current (at most every five minutes)")
 	return cmd
 }
@@ -287,6 +287,11 @@ func newCheckoutSwitchCmd(cwd *string) *cobra.Command {
 		Long:  "Switch to a branch, or create it from the current commit with --create. A branch that only a remote has is named without the remote, and a local branch that follows it is made. - is the branch that was checked out before.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if create {
+				if err := cmdutil.CheckBranch(args[0]); err != nil {
+					return err
+				}
+			}
 			return withCheckoutClient(cwd, cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
 				if err := cl.SwitchBranch(ctx, *cwd, args[0], create); err != nil {
 					return err
