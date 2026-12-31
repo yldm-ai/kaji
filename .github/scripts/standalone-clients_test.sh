@@ -24,19 +24,24 @@ expect() {
   if [[ "$got" != "$1" ]]; then echo "$2: got \"$got\", want \"$1\"" >&2; cat "$dir/err" >&2; exit 1; fi
 }
 
-expect 'muse others,ops others,studio studio' 'no client has a release, and the desktop app has no feed'
+expect '' 'no client has a release, and the desktop app has no feed'
 git tag v0.2.0.100
-expect 'muse others,ops others,studio studio' 'a release of the daemon is none of a client'
+expect '' 'a release of the daemon is none of a client'
 git tag studio-v0.1.0.100
-expect 'muse others,ops others' 'this commit is released as Studio'
+expect '' 'this commit is released as Studio, and nobody has released the others'
 git commit -q --allow-empty -m 'fix: something'
-expect 'muse others,ops others,studio studio' 'a newer commit'
+expect 'studio studio' 'a newer commit'
 git tag studio-v0.1.0.101
 git tag muse-v0.1.0.100
 git checkout -q HEAD~1
-expect 'ops others' 'a release of a later commit'
+expect '' 'a release of a later commit'
 git checkout -q -
+git commit -q --allow-empty -m 'fix: something else'
+expect 'muse others,studio studio' 'a client goes on after its first release'
+git tag studio-v0.1.0.102
+git tag ops-v0.1.0.100
 protocol 2
+sed -i.bak 's/^version: .*/version: 0.2.0.0/' apps/ops/nsgo.yaml && rm apps/ops/nsgo.yaml.bak
 git commit -qam 'fix: protocol'
 expect 'ops others' 'versions that somebody has to raise keep back no other client'
 grep -q '::warning::studio' "$dir/err"
