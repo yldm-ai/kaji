@@ -55,7 +55,7 @@ func (h *gitHubHook) sync(addr string) (opened, open bool) {
 		return false, false
 	}
 	mux := http.NewServeMux()
-	mux.Handle("POST "+protocol.GitHubHookPath, h)
+	mux.Handle("POST "+protocol.GitHubHookPath, h.d.metrics.countWebhooks(webhookToGitHub, h))
 	h.err = nil
 	h.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 45 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10}
 	go func(srv *http.Server) { _ = srv.Serve(ln) }(h.srv)

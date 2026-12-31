@@ -411,6 +411,12 @@ func (s *Store) ClearScheduleTriggers(scheduleID string) error {
 	return err
 }
 
+// CountScheduleTriggers counts the queued events of all schedules.
+func (s *Store) CountScheduleTriggers() (n int, err error) {
+	err = s.roDB().QueryRow(`SELECT COUNT(*) FROM schedule_trigger_queue`).Scan(&n)
+	return n, err
+}
+
 // QueuedTriggerSchedules lists the schedules with queued events.
 func (s *Store) QueuedTriggerSchedules() ([]string, error) {
 	rows, err := s.roDB().Query(`SELECT DISTINCT schedule_id FROM schedule_trigger_queue`)

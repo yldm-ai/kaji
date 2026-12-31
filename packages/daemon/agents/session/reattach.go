@@ -46,7 +46,7 @@ func (m *Manager) leaveCutTurn(la *liveSession, sink *managerSink, res providers
 // leaveEndedTurn keeps what a turn that ended with err brought, and leaves the session at work for the next daemon.
 func (m *Manager) leaveEndedTurn(la *liveSession, turnID string, res *providers.TurnResult, err error) {
 	la.mu.Lock()
-	m.recordUsageLocked(la, turnID, res, false, false)
+	m.recordUsageLocked(la, turnID, res, TurnInterrupted)
 	if res.Persistence != nil {
 		la.snap.Persistence = res.Persistence
 	}

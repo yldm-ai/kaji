@@ -89,8 +89,9 @@ func TestControlPagesAuth(t *testing.T) {
 	reader, writer := device(protocol.PermDaemonRead), device(protocol.PermWorkspaceRead)
 	exposed, own := d.pages.handler(true), d.httpServer.Handler
 	const here, lan, tailnet = "127.0.0.1", "192.168.1.20", "100.100.1.2"
+	path := protocol.FleetDataPath
 	get := func(h http.Handler, from, host, token string, header ...string) int {
-		r := httptest.NewRequest(http.MethodGet, protocol.FleetDataPath, nil)
+		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.RemoteAddr, r.Host = from+":5000", host
 		if token != "" {
 			r.Header.Set("Authorization", "Bearer "+token)
@@ -107,7 +108,7 @@ func TestControlPagesAuth(t *testing.T) {
 	check := func(what string, got, want int) {
 		t.Helper()
 		if got != want {
-			t.Errorf("%s: %d, want %d", what, got, want)
+			t.Errorf("%s, %s: %d, want %d", path, what, got, want)
 		}
 	}
 	const ok, no = http.StatusOK, http.StatusUnauthorized
@@ -127,7 +128,20 @@ func TestControlPagesAuth(t *testing.T) {
 			check("own port, nothing, from "+from+" by address", get(own, from, "10.0.0.5:6767", ""), no)
 		}
 	}
+	path = metricsPath
+	check("own port, nothing, with a password", get(own, here, "localhost:6767", ""), no)
+	check("own port, a wrong password", get(own, here, "localhost:6767", "hunter3"), no)
+	check("own port, the password", get(own, here, "localhost:6767", "hunter2"), ok)
+	check("own port, the local credential", get(own, here, "localhost:6767", d.localCredential), ok)
+	check("own port, device without daemon.read", get(own, here, "localhost:6767", writer), no)
+	check("exposed, nothing", get(exposed, lan, "10.0.0.5:6768", ""), no)
+	check("exposed, link", get(exposed, lan, "10.0.0.5:6768", web.Token), ok)
+	check("exposed, password", get(exposed, lan, "10.0.0.5:6768", "hunter2"), no)
 	t.Setenv("KAJI_PASSWORD", "")
+	check("this computer without a password", get(own, here, "localhost:6767", ""), ok)
+	check("a proxy without a password", get(own, here, "localhost:6767", "", "X-Forwarded-For"), no)
+	check("a paired device without daemon.read, without a password", get(own, here, "localhost:6767", writer), no)
+	path = protocol.FleetDataPath
 	check("this computer without a password", get(own, here, "localhost:6767", ""), ok)
 	check("through a proxy without a password", get(own, here, "localhost:6767", "", "X-Forwarded-For"), no)
 	check("through a tunnel without a password", get(own, here, "localhost:6767", "anything", "Cf-Connecting-Ip"), no)

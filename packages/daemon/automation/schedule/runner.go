@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -104,6 +105,8 @@ type Runner struct {
 	// runSessions maps the session of each run in flight to its schedule.
 	runSessions sync.Map
 	unsubscribe func()
+	// ended counts, by status, the runs that ended since the daemon started.
+	ended map[string]int
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -129,6 +132,7 @@ func NewRunner(st *store.Store, am *session.Manager, onUpdate func(protocol.Sche
 		unsaved:     make(map[string]func()),
 		userInput:   make(map[string]time.Time),
 		deferred:    make(map[string]struct{}),
+		ended:       make(map[string]int),
 		onUpdate:    onUpdate,
 		ctx:         ctx,
 		cancel:      cancel,
@@ -163,6 +167,13 @@ func NewRunner(st *store.Store, am *session.Manager, onUpdate func(protocol.Sche
 	r.cron.Start()
 	go cronwake.Watch(ctx, r.reconcile)
 	return r, nil
+}
+
+// EndedRuns counts, by status, the runs that ended since the daemon started. Those that the previous daemon left running count as interrupted.
+func (r *Runner) EndedRuns() map[string]int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return maps.Clone(r.ended)
 }
 
 // ResumeRuns waits again for the turns that outlived the previous daemon. Call it once, when the runner's callbacks are set.
@@ -313,6 +324,7 @@ func (r *Runner) recoverLocked(sc protocol.Schedule) protocol.Schedule {
 			run.Error = "The daemon stopped before the scheduled run finished"
 			run.FinishedAt = &fin
 			_ = r.store.SaveScheduleRun(run)
+			r.ended[run.Status]++
 			interruptedOnce = interruptedOnce || r.ranOnce(sc, run)
 			if started := run.StartedAt; sc.LastRunAt == nil || !started.Before(*sc.LastRunAt) {
 				sc.LastRunAt, sc.LastStatus, changed = &started, run.Status, true
@@ -1641,7 +1653,9 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 	run.Status = status
 	run.Summary = summary
 	run.Error = errText
-	if run.FinishedAt == nil {
+	// It comes here again when the database did not take the end of the run.
+	first := run.FinishedAt == nil
+	if first {
 		run.FinishedAt = &fin
 	}
 
@@ -1655,6 +1669,9 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 		run.Notified = true
 	}
 	saveErr := r.store.SaveScheduleRun(run)
+	if first {
+		r.ended[status]++
+	}
 	delete(r.inflight, scheduleID)
 	delete(r.unsaved, scheduleID)
 	sc, ok, err := r.load(scheduleID)

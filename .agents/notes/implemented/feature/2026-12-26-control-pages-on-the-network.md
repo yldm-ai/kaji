@@ -8,7 +8,7 @@ The state of the [control center](2026-12-26-control-center.md) and the `/status
 
 ## Decision
 
-`control_center.listen` is the address of a second HTTP listener that serves `/control`, `/status` and their JSON, and nothing else of the daemon.
+`control_center.listen` is the address of a second HTTP listener that serves `/control`, `/status` and their JSON and the [metrics](2026-12-31-the-daemon-serves-metrics.md), and nothing else of the daemon.
 
 - **An address that is not loopback needs a token.** `admitPageReader` accepts a link or a paired device with `daemon.read`, whether or not the daemon has a password. It refuses the password and the local credential, because the connection can be plain HTTP. A tailnet peer needs a token too. No setting turns this off.
 - **A link is a principal** of the kind `web_link` with the prefix `kji_web_`. It holds only `daemon.read`, always expires (90 days by default, at most 365) and is listed and revoked with the paired devices. `Daemon.admit` refuses the prefix before it looks at the password, so a link never opens a socket, not even on a daemon without a password. To create one takes `access.manage` and `daemon.read`.

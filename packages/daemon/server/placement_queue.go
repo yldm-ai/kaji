@@ -49,6 +49,13 @@ func newPlacementQueue(d *Daemon) *placementQueue {
 	return q
 }
 
+// length counts the pieces of work that are not done.
+func (q *placementQueue) length() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return len(q.runs)
+}
+
 // place starts the work of w, or joins it when it is under way, and waits for its outcome. When ctx ends, only the wait does.
 func (q *placementQueue) place(ctx context.Context, client *wsClient, w store.QueuedPlacement) (protocol.CreateWorkspaceResponse, error) {
 	run, err := q.join(w, false)

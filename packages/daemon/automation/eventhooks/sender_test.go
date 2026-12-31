@@ -126,6 +126,9 @@ func TestSenderGivesUp(t *testing.T) {
 			if !strings.Contains(log.String(), "not delivered") || strings.Contains(log.String(), "hunter2") {
 				t.Fatalf("log = %q, want the failure without the URL", log.String())
 			}
+			if delivered, lost := s.Totals(); delivered != 0 || lost != 1 {
+				t.Fatalf("%d delivered and %d lost, want one lost event however often it was tried", delivered, lost)
+			}
 		})
 	}
 }

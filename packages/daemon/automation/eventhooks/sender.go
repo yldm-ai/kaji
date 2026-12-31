@@ -100,6 +100,8 @@ type Sender struct {
 	// passed has the events of queue that let the others by, by ID, and accepted counts the events that the receiver took.
 	passed   map[string]*passedBy
 	accepted int
+	// delivered and lost count the events the receiver took and those given up, for Totals.
+	delivered, lost int
 	// folded counts the old events of an asking or urgent lane until the summary of the parent takes them in.
 	folded *protocol.HookBacklog
 	// onDisk says that file has events, so it has to follow the queue.
@@ -424,6 +426,16 @@ func (s *Sender) Delivery() (out protocol.WebhookDelivery) {
 	}
 	out.Latency = protocol.NewEventLatency(took)
 	return out
+}
+
+// Totals counts the events that the receiver took and those that were given up since the daemon started.
+func (s *Sender) Totals() (delivered, lost int) {
+	for _, l := range s.lanes() {
+		l.mu.Lock()
+		delivered, lost = delivered+l.delivered, lost+l.lost
+		l.mu.Unlock()
+	}
+	return delivered, lost
 }
 
 func (s *Sender) delivery() (out protocol.WebhookDelivery, took []time.Duration) {
@@ -772,6 +784,8 @@ func (s *Sender) run() {
 		s.mu.Lock()
 		if err == nil {
 			s.accepted++
+		} else {
+			s.lost++
 		}
 		delete(s.passed, ev.ID)
 		s.queue[0] = protocol.HookEvent{}
@@ -902,6 +916,7 @@ func (s *Sender) note(code int, err error) {
 		s.lastError = err.Error()
 	case err == nil && code != 0:
 		s.deliveredAt, s.lastError = time.Now(), ""
+		s.delivered++
 	}
 }
 

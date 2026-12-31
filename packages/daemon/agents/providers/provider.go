@@ -208,6 +208,13 @@ func IsBuiltinProvider(id string) bool {
 	return false
 }
 
+// ShipsWithKaji reports whether id is a provider that every daemon has, rather than one that its user added and named.
+func ShipsWithKaji(id string) bool {
+	return id == "demo" || IsBuiltinProvider(id) ||
+		slices.ContainsFunc(everyAPIProfiles, func(p everyAPIProfile) bool { return p.id == id }) ||
+		slices.ContainsFunc(magpieProfiles, func(p magpieProfile) bool { return p.id == id })
+}
+
 // builtinProvider constructs the adapter for a built-in provider kind. home is the daemon's data directory.
 func builtinProvider(kind string, conf protocol.ProviderUserConf, home string) Provider {
 	switch kind {
