@@ -111,6 +111,19 @@ func TestBroadcastReachesEveryMission(t *testing.T) {
 	}
 }
 
+// TestRefusedBroadcastComesBack sends a text to everyone, which the host does not take.
+func TestRefusedBroadcastComesBack(t *testing.T) {
+	r, d := startControlDesk(t, protocol.MsgStudioControlReq)
+	d.BroadcastText.Set("Ship on Friday")
+	d.SendBroadcast(false)
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgStudioControlReq)) == 2 })
+	r.WaitFor("text:the company is closed", 5*time.Second)
+	r.Settle()
+	if got := d.BroadcastText.GetUntracked(); got != "Ship on Friday" {
+		t.Errorf("the field holds %q", got)
+	}
+}
+
 // TestRefusedCommandsComeBack writes to Ken, whose mission gets a note, and to Ada, who gets an order, and the host takes neither.
 func TestRefusedCommandsComeBack(t *testing.T) {
 	for _, c := range []struct{ to, kind string }{{"ken", protocol.MsgStudioControlReq}, {"ada", protocol.MsgStudioOrderReq}} {
