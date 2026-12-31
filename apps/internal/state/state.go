@@ -4008,22 +4008,30 @@ func (s *AppState) LoadScheduleRuns(scheduleID string) {
 		return
 	}
 	s.mu.Lock()
+	another := s.scheduleRunsFor != scheduleID
 	s.scheduleRunsFor = scheduleID
 	s.scheduleRunsSeq++
 	seq := s.scheduleRunsSeq
 	s.mu.Unlock()
+	if another {
+		s.ScheduleRuns.Set(nil)
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		runs, err := cl.ScheduleRuns(ctx, scheduleID, 30)
-		if err != nil {
-			return
-		}
 		s.Scope.Post(func() {
 			s.mu.Lock()
 			latest := seq == s.scheduleRunsSeq
 			s.mu.Unlock()
-			if latest {
+			switch {
+			case !latest:
+			case err != nil:
+				// The runs of this schedule that are shown stay, and nothing is wrong on screen.
+				if len(s.ScheduleRuns.GetUntracked()) == 0 {
+					s.NotifyError(err.Error())
+				}
+			default:
 				s.ScheduleRuns.Set(runs)
 			}
 		})

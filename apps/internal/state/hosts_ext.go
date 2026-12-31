@@ -704,6 +704,10 @@ func (s *AppState) swapHostLists(id string) {
 	s.Sessions.Set(slices.Clone(next.Sessions))
 	s.Labels.Set(nil)
 	s.Schedules.Set(nil)
+	s.mu.Lock()
+	shown := s.scheduleRunsFor
+	s.mu.Unlock()
+	s.clearScheduleRuns(shown)
 	s.Swarms.Set(nil)
 	s.Terminals.Set(nil)
 	s.forgetWaitingTerminals()
