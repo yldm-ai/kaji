@@ -3882,7 +3882,7 @@ intentWaitingPhrase:
 spokenWaiting:
   message: "{count} 件の会話が待っています。"
 spokenConversation:
-  message: "{title}：{state}"
+  message: "{title}：{state}。"
 spokenNothing:
   message: "待っているものはありません。"
 spokenSilent:

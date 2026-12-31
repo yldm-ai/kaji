@@ -27,9 +27,9 @@ func TestSpokenAnswer(t *testing.T) {
 		want   string
 	}{
 		{"nothing", nil, nil, false, "Nothing is waiting for you."},
-		{"one", []liveSession{session("Parser", AttentionReady)}, nil, false, "One conversation is waiting for you.\nParser: Finished"},
+		{"one", []liveSession{session("Parser", AttentionReady)}, nil, false, "One conversation is waiting for you.\nParser: Finished."},
 		{"the urgent ones first, and no more than three by name", []liveSession{session("A", AttentionReady), session("B", AttentionReady), session("C", AttentionPermission), session("D", AttentionQuestion)}, nil, false,
-			"4 conversations are waiting for you.\nC: Waiting for approval\nD: Waiting for an answer\nA: Finished"},
+			"4 conversations are waiting for you.\nC: Waiting for approval.\nD: Waiting for an answer.\nA: Finished."},
 		{"one computer is silent", nil, []string{"Studio"}, false, "Nothing is waiting for you.\nNo answer from Studio."},
 		{"nobody answered", nil, []string{"Studio", "Laptop"}, true, "No answer from Studio, Laptop."},
 	} {
@@ -111,7 +111,7 @@ func TestSiriAsksWhatWaits(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if got := ask(); !strings.HasPrefix(got, "One conversation is waiting for you.\n") || !strings.HasSuffix(got, ": Finished") {
+		if got := ask(); !strings.HasPrefix(got, "One conversation is waiting for you.\n") || !strings.HasSuffix(got, ": Finished.") {
 			t.Fatalf("after a turn: %q", got)
 		}
 	}

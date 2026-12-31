@@ -3882,7 +3882,7 @@ intentWaitingPhrase:
 spokenWaiting:
   message: "有 {count} 个对话在等你。"
 spokenConversation:
-  message: "{title}：{state}"
+  message: "{title}：{state}。"
 spokenNothing:
   message: "没有等你处理的内容。"
 spokenSilent:
