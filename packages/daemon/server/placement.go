@@ -39,6 +39,8 @@ var (
 const (
 	// placementRetry is how often it looks again meanwhile.
 	placementRetry = 2 * time.Second
+	// placementNewsAfter is how often the caller hears of the load of the hosts while nothing else about them changes.
+	placementNewsAfter = time.Minute
 	// reserveTimeout bounds a host's answer to a reservation, which may fetch the base branch.
 	reserveTimeout = 45 * time.Second
 	// forwardTimeout bounds the creation on another host, whose worktree may be a large checkout.
@@ -577,6 +579,8 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 	refused := map[string]string{}
 	// noClone holds why a host could not clone the project.
 	noClone := map[string]error{}
+	// waited is the state of the hosts that the caller was last told of.
+	waited, waitedAt := "", time.Time{}
 	start := time.Now()
 	asking := start
 	asked, queued := false, false
@@ -782,7 +786,11 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 			if noNode != "" {
 				reasons = append(reasons, "no new cloud node: "+noNode)
 			}
-			say("Queued for up to %s, until a host has room (%s)", limit, strings.Join(reasons, "; "))
+			// The measured load is another one at every look, which alone is no news.
+			if state := waitState(st, refused) + noNode; state != waited || time.Since(waitedAt) > placementNewsAfter {
+				waited, waitedAt = state, time.Now()
+				say("Queued for up to %s, until a host has room (%s)", limit, strings.Join(reasons, "; "))
+			}
 			work.queued(reasons)
 		}
 		select {
@@ -965,11 +973,24 @@ func hostReason(h protocol.PlacementHost, refused map[string]string) string {
 	return cmp.Or(refused[h.ID], h.Reason)
 }
 
+// waitState tells apart what the hosts of st answer, without the load they measure.
+func waitState(st protocol.PlacementStatus, refused map[string]string) string {
+	var b strings.Builder
+	for _, h := range st.Hosts {
+		b.WriteString(h.ID + "=" + hostReason(h, refused) + ";")
+	}
+	return b.String()
+}
+
 // hostReasons says of each host why it does not get the work.
 func hostReasons(st protocol.PlacementStatus, refused map[string]string, noClone map[string]error, movable bool, rules protocol.HostRules) []string {
 	var why []string
+	here := "the computer it was started from"
+	if i := slices.IndexFunc(st.Hosts, func(h protocol.PlacementHost) bool { return h.ID == "" }); i >= 0 {
+		here = st.Hosts[i].Name
+	}
 	for _, h := range st.Hosts {
-		words := "the work can only run on this host"
+		words := "not asked, as this work can only start on " + here
 		if h.ID == "" || movable {
 			reason := hostReason(h, refused)
 			words = placementReason(reason, h.Load, rules)

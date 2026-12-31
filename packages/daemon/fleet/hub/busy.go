@@ -10,8 +10,10 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
@@ -48,9 +50,28 @@ func (l *hostLink) lost(ctx context.Context, err error) (busy bool) {
 	if busy {
 		l.set(LinkBusy, busyMessage)
 	} else {
-		l.set(LinkOffline, err.Error())
+		l.set(LinkOffline, offlineReason(err))
 	}
 	return busy
+}
+
+// offlineReason says in plain words why a host is away, for the lists of hosts and for a command that is refused because of it. What the libraries say names the steps of the connection and not what happened.
+func offlineReason(err error) string {
+	if closed, ok := errors.AsType[websocket.CloseError](err); ok && closed.Reason != "" {
+		return "it ended the connection: " + closed.Reason
+	}
+	if missing, ok := errors.AsType[*net.DNSError](err); ok && missing.IsNotFound {
+		return "the name " + missing.Name + " is unknown"
+	}
+	if op, ok := errors.AsType[*net.OpError](err); ok && op.Op == "dial" && op.Addr != nil {
+		switch {
+		case errors.Is(err, syscall.ECONNREFUSED):
+			return "no daemon listens at " + op.Addr.String() + " (connection refused)"
+		case ranOutOfTime(err):
+			return "nothing answers at " + op.Addr.String()
+		}
+	}
+	return err.Error()
 }
 
 func (l *hostLink) busy() bool {

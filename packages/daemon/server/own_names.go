@@ -43,6 +43,10 @@ func (d *Daemon) fleetName() string {
 	if self.Left() {
 		return ""
 	}
+	if strings.Contains(self.Name, "://") {
+		// Taken over by an earlier version from a list where nobody had named this computer.
+		return ""
+	}
 	return strings.TrimSpace(self.Name)
 }
 

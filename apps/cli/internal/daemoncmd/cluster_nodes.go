@@ -313,7 +313,7 @@ func drainNode(ctx context.Context, via, node *client.Client, h protocol.Placeme
 		select {
 		case <-ctx.Done():
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return res, fmt.Errorf("%d sessions still run: %s", len(busy), strings.Join(busy, ", "))
+				return res, fmt.Errorf("the time is over, and these still run: %s", strings.Join(busy, ", "))
 			}
 			return res, ctx.Err()
 		case <-time.After(drainPoll):

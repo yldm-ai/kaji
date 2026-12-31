@@ -179,6 +179,46 @@ func TestAComputerSaysItsNameInTheFleet(t *testing.T) {
 	}
 }
 
+// A name that the user changes on the control computer is the one the computer goes by, and an address that stands in for a missing name is none.
+func TestARenamedComputerSaysItsNewName(t *testing.T) {
+	d := startFleet(t, 2)
+	h := d[0].add(t, "", d[1])
+	wantMesh(t, d...)
+	if _, err := d[0].cl.ControlPromote(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 20*time.Second, "the control computer", func() bool {
+		d[1].conn.fleet.Exchange()
+		return d[1].conn.fleet.Control() == d[0].ServerID()
+	})
+	if name := d[1].fleetName(); name != "" {
+		t.Errorf("a computer that nobody named is called %q", name)
+	}
+	for _, name := range []string{"studio", "mac-studio"} {
+		if _, err := d[0].cl.UpdateHubHost(t.Context(), protocol.UpdateConnectedHostRequest{ID: h.ID, Name: &name}); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, 20*time.Second, "the name "+name, func() bool { return d[1].fleetName() == name })
+		if got := d[1].pairingOffer().Hostname; got != name {
+			t.Errorf("the pairing says %q, want %q", got, name)
+		}
+	}
+	// The other computer may call it anything in its own list.
+	back, ok := d[1].host(t, d[0])
+	if !ok {
+		t.Fatal("the control computer is not listed")
+	}
+	was, mine := d[0].fleetName(), "the old one"
+	if _, err := d[1].cl.UpdateHubHost(t.Context(), protocol.UpdateConnectedHostRequest{ID: back.ID, Name: &mine}); err != nil {
+		t.Fatal(err)
+	}
+	d[1].conn.fleet.Exchange()
+	d[0].conn.fleet.Exchange()
+	if got := d[0].fleetName(); was != "" && got != was {
+		t.Errorf("the control computer is called %q after a host renamed it, want %q", got, was)
+	}
+}
+
 func TestFleetOfAnEarlierVersionMeshes(t *testing.T) {
 	b, c := newFleetDaemon(t).start(t), newFleetDaemon(t).start(t)
 	a := newFleetDaemon(t)
