@@ -221,7 +221,7 @@ func RunShipStep(cx *core.Scope, app *state.AppState, in ShipTarget, step state.
 			f = &state.GitFailure{Kind: state.GitRecoveryConflict, WorkspaceID: in.ws.ID, Cwd: st.Cwd, Branch: st.Branch, Operation: st.Operation, ConflictFiles: st.ConflictFiles, Paused: true}
 		}
 		if f != nil {
-			app.UpdateComposerDraft(state.BuildGitRecoveryPrompt(*f, ""))
+			app.PutComposerDraft(state.BuildGitRecoveryPrompt(*f, ""))
 			app.ActivePane.Set(state.PaneChat)
 		}
 	case state.ShipRebase:

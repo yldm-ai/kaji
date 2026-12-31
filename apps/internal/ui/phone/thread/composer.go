@@ -265,7 +265,9 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 					core.Show{When: idle, Then: mic},
 				}},
 				core.Show{When: func() bool {
-					return open() && strings.TrimSpace(app.ComposerDraft.Get()) == "" && !c.carries() && !app.Chat.SendBlocked(app.SelectedSessionID.Get())
+					// While the box asks why the user says no, a reply such as "OK, go ahead" does not belong there.
+					_, denies := c.denies()
+					return open() && !denies && strings.TrimSpace(app.ComposerDraft.Get()) == "" && !c.carries() && !app.Chat.SendBlocked(app.SelectedSessionID.Get())
 				}, Then: func(cx *core.Scope) core.Node { return c.quickReplies(cx) }},
 				core.Show{When: func() bool { return idle() && app.SelectedSessionRunning() }, Then: func(cx *core.Scope) core.Node { return c.stop(cx, true) }},
 				core.Show{When: open, Then: func(cx *core.Scope) core.Node {
@@ -318,7 +320,7 @@ func (c *phoneComposer) quickReplies(cx *core.Scope) core.Node {
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Left: 8, Right: 8}}, Children: []core.Node{
 			core.Each(app.SuggestedReplies.List, func(reply string) string { return reply }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
 				return base.Button{TestID: "suggested-reply", LabelFunc: item, OnPress: func(core.PressEvent) {
-					app.UpdateComposerDraft(item())
+					app.PutComposerDraft(item())
 					c.editor.Focus()
 				}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(36), Padding: core.Symmetric(0, 11)}.Merge(phone.Rounded(phone.RadiusBox)), StyleFunc: func() core.Style {
 					return core.Style{Background: colors.Surface2(), Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(-2)}
@@ -326,7 +328,7 @@ func (c *phoneComposer) quickReplies(cx *core.Scope) core.Node {
 			}),
 			core.Each(func() []string { return app.QuickReplies(locales.For(cx)) }, func(phrase string) string { return phrase }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
 				return base.Button{TestID: "composer-quick-reply-" + item(), LabelFunc: item, OnPress: func(core.PressEvent) {
-					app.UpdateComposerDraft(item())
+					app.PutComposerDraft(item())
 					c.editor.Focus()
 				}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(36), Padding: core.Symmetric(0, 11)}.Merge(phone.Rounded(phone.RadiusBox)), StyleFunc: func() core.Style {
 					return core.Style{Background: colors.Surface2(), Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(-2)}

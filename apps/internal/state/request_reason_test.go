@@ -112,6 +112,21 @@ func TestTextWrittenAtARequestDeniesIt(t *testing.T) {
 	x.went(t, "the app put the text there", 2, 1)
 }
 
+// A quick reply chosen at a request is a message: "OK, go ahead" never denies what it was meant to allow.
+func TestAChosenReplyDoesNotDenyTheRequest(t *testing.T) {
+	x := startTypedAtARequest(t)
+	x.waits("p1")
+	x.Advance(2 * time.Second)
+	x.s.PutComposerDraft("OK, go ahead")
+	x.press()
+	x.went(t, "a quick reply was chosen", 1, 0)
+
+	x.s.UpdateComposerDraft("no, use make clean")
+	x.s.PutComposerDraft("Continue")
+	x.press()
+	x.went(t, "a quick reply took the place of the reason", 2, 0)
+}
+
 // What the user says is held against the request on show when they began to speak.
 func TestAHeldTalkDoesNotDenyARequestThatCameMeanwhile(t *testing.T) {
 	x := startTypedAtARequest(t)

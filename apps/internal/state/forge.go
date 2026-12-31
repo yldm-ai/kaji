@@ -217,6 +217,14 @@ func (s *AppState) UpdateComposerDraft(v string) {
 	s.editDraft(v)
 }
 
+// PutComposerDraft puts text the user chose instead of writing it into the main message box, such as a quick reply. It is a message, never the reason to deny a request.
+func (s *AppState) PutComposerDraft(v string) {
+	for _, r := range s.draftReasons {
+		r.about.Set("")
+	}
+	s.editDraft(v)
+}
+
 // editDraft is UpdateComposerDraft for text the user began earlier.
 func (s *AppState) editDraft(v string) {
 	v = s.Prompts.takeMention(v)

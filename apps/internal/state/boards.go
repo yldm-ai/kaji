@@ -753,7 +753,7 @@ func (b *BoardsState) RunInChat(card protocol.BoardCard) {
 	if draft != "" {
 		prompt = draft + "\n\n" + prompt
 	}
-	b.app.UpdateComposerDraft(prompt)
+	b.app.PutComposerDraft(prompt)
 	if len(card.Attachments) > 0 {
 		b.app.PendingAttachments.Set(append(slices.Clone(b.app.PendingAttachments.GetUntracked()), card.Attachments...))
 	}

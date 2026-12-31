@@ -148,6 +148,6 @@ func (r *SuggestedRepliesState) cutShort() bool {
 
 // Take puts a reply into the message box, where the user changes or sends it.
 func (r *SuggestedRepliesState) Take(reply string) {
-	r.app.UpdateComposerDraft(reply)
+	r.app.PutComposerDraft(reply)
 	r.app.Shell.FocusComposer.Set(true)
 }
