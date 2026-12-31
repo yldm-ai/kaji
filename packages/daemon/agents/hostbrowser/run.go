@@ -3,7 +3,6 @@
 package hostbrowser
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,6 +17,7 @@ import (
 	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 )
@@ -38,7 +38,13 @@ type run struct {
 	// scopes are the pages, cookies and storage of each session, by its name.
 	scopes map[string]context.Context
 	cmd    *exec.Cmd
-	proxy  *url.URL
+	// up is the user's own proxy, and signIn what the guards ask for while that one takes a password.
+	up     upstream
+	signIn *url.Userinfo
+	// guards are the proxies of the scopes, by name. The one of Chrome itself, which belongs to no session, is own. r.mu guards the map.
+	guards  map[string]*guard
+	own     *guard
+	ownPort func(uint16) bool
 	// files is the folder for downloads.
 	files string
 	// unwatch ends what clears up when the daemon is killed.
@@ -48,14 +54,21 @@ type run struct {
 func (r *run) alive() bool { return r != nil && r.ctx.Err() == nil }
 
 // start runs the browser at path. Everything it writes goes into dir, an empty folder: its data, its temporary files and what pages give.
-func start(path, dir string, note func(ev any)) (*run, error) {
+func start(path, dir string, ownPort func(uint16) bool, note func(ev any)) (*run, error) {
 	profile, temp, files := filepath.Join(dir, "profile"), filepath.Join(dir, "tmp"), filepath.Join(dir, "files")
 	for _, d := range []string{profile, temp, files} {
 		if err := os.Mkdir(d, 0o700); err != nil {
 			return nil, err
 		}
 	}
-	r := &run{scopes: map[string]context.Context{}, files: files, unwatch: func() {}}
+	r := &run{scopes: map[string]context.Context{}, guards: map[string]*guard{}, files: files, unwatch: func() {}, up: upstreamOf(os.Getenv), ownPort: ownPort}
+	if r.up.through != nil && r.up.through.User != nil {
+		r.signIn = newSignIn()
+	}
+	var err error
+	if r.own, err = newGuard(r.up, r.signIn, func() bool { return true }, ownPort); err != nil {
+		return nil, err
+	}
 	said := &tail{}
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.ExecPath(path),
@@ -70,6 +83,11 @@ func start(path, dir string, note func(ev any)) (*run, error) {
 		chromedp.Flag("disable-features", "Translate,BlinkGenPropertyTrees,MacAppCodeSignClone"),
 		// chromedp lets every page open windows by itself, and nobody is there to close them.
 		chromedp.Flag("disable-popup-blocking", false),
+		chromedp.ProxyServer(r.own.address),
+		chromedp.Flag("proxy-bypass-list", guardBypass),
+		// WebRTC would otherwise send packets to any address without asking the proxy.
+		chromedp.Flag("force-webrtc-ip-handling-policy", "disable_non_proxied_udp"),
+		chromedp.Flag("webrtc-ip-handling-policy", "disable_non_proxied_udp"),
 		chromedp.NoInheritEnv,
 		chromedp.Env(environment(dir, temp)...),
 		chromedp.CombinedOutput(said),
@@ -80,15 +98,10 @@ func start(path, dir string, note func(ev any)) (*run, error) {
 			r.cmd = cmd
 		}),
 	)
-	var bypass string
-	if r.proxy, bypass = proxyOf(os.Getenv); r.proxy != nil {
-		server := url.URL{Scheme: strings.Replace(r.proxy.Scheme, "socks5h", "socks5", 1), Host: r.proxy.Host}
-		opts = append(opts, chromedp.ProxyServer(server.String()), chromedp.Flag("proxy-bypass-list", bypass))
-	}
 	silent := func(string, ...any) {}
 	alloc, _ := chromedp.NewExecAllocator(context.Background(), opts...)
 	r.ctx, _ = chromedp.NewContext(alloc, chromedp.WithLogf(silent), chromedp.WithErrorf(silent), chromedp.WithDebugf(silent))
-	err := chromedp.Do(r.ctx)
+	err = chromedp.Do(r.ctx)
 	if err == nil && r.cmd != nil {
 		r.unwatch, err = watch(r.cmd.Process.Pid, dir)
 	}
@@ -135,10 +148,31 @@ func (r *run) stop() {
 		procgroup.Kill(r.cmd)
 	}
 	r.unwatch()
+	r.own.close()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for name := range r.guards {
+		r.closeGuard(name)
+	}
 }
 
-// scope returns the context whose pages keep their cookies and storage apart under name. A new one starts with the cookies that have returns, unless that says that the session has ended.
-func (r *run) scope(name string, have func() ([]*network.CookieParam, bool)) (context.Context, error) {
+// closeGuard ends the guard of a scope. r.mu is held.
+func (r *run) closeGuard(name string) {
+	if g := r.guards[name]; g != nil {
+		g.close()
+		delete(r.guards, name)
+	}
+}
+
+// guardOf returns the guard of a scope, nil when it has none.
+func (r *run) guardOf(name string) *guard {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.guards[name]
+}
+
+// scope returns the context whose pages keep their cookies and storage apart under name. A new one starts with the cookies that have returns, unless that says that the session has ended. publicOnly says whether its pages reach only the internet.
+func (r *run) scope(name string, have func() ([]*network.CookieParam, bool), publicOnly func() bool) (context.Context, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	cookies, lives := have()
@@ -148,11 +182,18 @@ func (r *run) scope(name string, have func() ([]*network.CookieParam, bool)) (co
 	if ctx := r.scopes[name]; ctx != nil && ctx.Err() == nil {
 		return ctx, nil
 	}
-	ctx, cancel := chromedp.NewContext(r.ctx, chromedp.WithNewBrowserContext())
+	r.closeGuard(name)
+	g, err := newGuard(r.up, r.signIn, publicOnly, r.ownPort)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := chromedp.NewContext(r.ctx, chromedp.WithNewBrowserContext(func(p *target.CreateBrowserContextParams) {
+		p.ProxyServer, p.ProxyBypassList = g.address, guardBypass
+	}))
 	// The context lives as long as the scope, so it gets no deadline, but a browser that hangs must not keep r.mu.
 	late := time.AfterFunc(startTimeout, func() { go cancel() })
 	defer late.Stop()
-	err := chromedp.Do(ctx)
+	err = chromedp.Do(ctx)
 	if err == nil {
 		id := chromedp.FromContext(ctx).BrowserContextID
 		if err = r.takeDownloads(id); err == nil {
@@ -161,9 +202,10 @@ func (r *run) scope(name string, have func() ([]*network.CookieParam, bool)) (co
 	}
 	if err != nil {
 		go cancel()
+		g.close()
 		return nil, err
 	}
-	r.scopes[name] = ctx
+	r.scopes[name], r.guards[name] = ctx, g
 	return ctx, nil
 }
 
@@ -174,6 +216,7 @@ func (r *run) endScope(name string, really func() bool) {
 	if ctx := r.scopes[name]; really() && ctx != nil {
 		delete(r.scopes, name)
 		_ = chromedp.Cancel(ctx)
+		r.closeGuard(name)
 	}
 }
 
@@ -192,6 +235,7 @@ func (r *run) restScope(name string, really func() bool, keep func([]*network.Co
 	}
 	delete(r.scopes, name)
 	_ = chromedp.Cancel(ctx)
+	r.closeGuard(name)
 }
 
 // eachScope gives the cookies of every scope to keep, as far as the browser still answers.
@@ -235,38 +279,6 @@ func environment(dir, temp string) []string {
 		}
 	}
 	return out
-}
-
-// proxyOf reads the proxy that the daemon and what it starts use, and what goes past it, as Chrome takes them.
-func proxyOf(env func(string) string) (*url.URL, string) {
-	first := func(names ...string) string {
-		for _, n := range names {
-			if v := cmp.Or(env(n), env(strings.ToLower(n))); v != "" {
-				return v
-			}
-		}
-		return ""
-	}
-	raw := first("HTTPS_PROXY", "ALL_PROXY", "HTTP_PROXY")
-	if raw != "" && !strings.Contains(raw, "://") {
-		raw = "http://" + raw
-	}
-	u, err := url.Parse(raw)
-	if raw == "" || err != nil || u.Host == "" {
-		return nil, ""
-	}
-	var past []string
-	for _, host := range strings.Split(first("NO_PROXY"), ",") {
-		if host = strings.TrimSpace(host); host == "" {
-			continue
-		}
-		past = append(past, host)
-		// The variable means the domain and everything under it, while Chrome takes the name alone.
-		if strings.ContainsAny(host, "abcdefghijklmnopqrstuvwxyz") && !strings.ContainsAny(host[:1], ".*[") && !strings.ContainsAny(host, "/:") {
-			past = append(past, "*."+host)
-		}
-	}
-	return u, strings.Join(past, ";")
 }
 
 // tail keeps the end of what the browser prints.

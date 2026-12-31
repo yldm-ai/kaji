@@ -41,6 +41,7 @@ require (
 	github.com/disgoorg/snowflake/v2 v2.0.3
 	github.com/distribution/reference v0.6.0
 	github.com/ebitengine/purego v0.11.3
+	github.com/elazarl/goproxy v1.9.5
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gabriel-vasile/mimetype v1.4.17
 	github.com/go-json-experiment/json v1.27.2

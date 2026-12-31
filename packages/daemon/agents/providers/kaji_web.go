@@ -22,7 +22,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"code.dny.dev/ssrf"
 	readability "codeberg.org/readeck/go-readability/v2"
 	htmltomarkdown "github.com/JohannesKaufmann/html-to-markdown/v2"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
@@ -32,6 +31,7 @@ import (
 	"golang.org/x/net/idna"
 
 	"github.com/yldm-ai/kaji/packages/daemon/internal/proxyenv"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/webaddr"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -268,8 +268,6 @@ func pageError(err error) error {
 		}
 	}
 	switch {
-	case errors.Is(err, ssrf.ErrProhibitedIP):
-		return errKajiLocalPage
 	case errors.Is(err, context.DeadlineExceeded):
 		return fmt.Errorf("the server did not answer within %d seconds", int(kajiPageTimeout.Seconds()))
 	}
@@ -277,66 +275,19 @@ func pageError(err error) error {
 	return errors.New("the page could not be read. " + framed("the failed request", err.Error()))
 }
 
-// kajiPageAddresses lets the agent reach public addresses alone. The range for benchmarks is no real address either, but proxies that take a computer's whole traffic answer every name with one of it.
-var (
-	kajiProxyRange    = netip.MustParsePrefix("198.18.0.0/15")
-	kajiPageAddresses = ssrf.New(ssrf.WithAnyPort(), ssrf.WithAllowedV4Prefixes(kajiProxyRange), ssrf.WithAllowedV6Prefixes(ssrf.IPv6NAT64Prefix))
-)
-
-// reached returns the address that a connection to ip ends at. A network with IPv6 alone reaches IPv4 through a translator (NAT64), at an address that ends in the IPv4 one.
-func reached(ip netip.Addr) (to netip.Addr, translated bool) {
-	ip = ip.Unmap().WithZone("")
-	if !ssrf.IPv6NAT64Prefix.Contains(ip) {
-		return ip, false
-	}
-	bytes := ip.As16()
-	return netip.AddrFrom4([4]byte(bytes[12:])), true
-}
-
-// local reports whether ip is on this computer or its local network. Public addresses can be, as a server has them, and every computer of a network with IPv6.
-func (w kajiWeb) local(ip netip.Addr) bool {
-	ip, translated := reached(ip)
-	// The proxies' range is theirs only where it stands by itself.
-	if kajiPageAddresses.SafeAddr(ip) != nil || translated && kajiProxyRange.Contains(ip) {
-		return true
-	}
-	own, err := w.interfaces()
-	if err != nil {
-		return true
-	}
-	return slices.ContainsFunc(own, func(a net.Addr) bool {
-		prefix, err := netip.ParsePrefix(a.String())
-		if err != nil {
-			return false
-		}
-		// Of the proxies' range only the computer's own address leads to it, the others stand for names.
-		addr := prefix.Addr().Unmap()
-		return addr == ip || prefix.Contains(ip) && !kajiProxyRange.Contains(addr)
-	})
-}
-
-// kajiAWSServices are the addresses at which a machine of AWS finds its credentials over IPv6.
-var kajiAWSServices = netip.MustParsePrefix("fd00:ec2::/32")
-
-// linkLocal reports whether ip is one of the addresses at which a cloud machine finds its credentials. No page stands there, whatever the user allowed.
-func linkLocal(ip netip.Addr) bool {
-	ip, _ = reached(ip)
-	return ip.IsLinkLocalUnicast() || kajiAWSServices.Contains(ip)
-}
+// local reports whether ip is on this computer or its local network.
+func (w kajiWeb) local(ip netip.Addr) bool { return webaddr.Local(ip, w.interfaces) }
 
 // checkLinkLocal refuses a connection to a link-local address.
 func checkLinkLocal(_, address string, _ syscall.RawConn) error {
-	if to, err := netip.ParseAddrPort(address); err != nil || linkLocal(to.Addr()) {
+	if to, err := netip.ParseAddrPort(address); err != nil || webaddr.LinkLocal(to.Addr()) {
 		return errKajiLinkLocal
 	}
 	return nil
 }
 
 // checkAddress refuses a connection to this computer or its local network.
-func (w kajiWeb) checkAddress(network, address string, conn syscall.RawConn) error {
-	if err := kajiPageAddresses.Safe(network, address, conn); err != nil {
-		return err
-	}
+func (w kajiWeb) checkAddress(_, address string, _ syscall.RawConn) error {
 	if to, err := netip.ParseAddrPort(address); err != nil || w.local(to.Addr()) {
 		return errKajiLocalPage
 	}
@@ -391,7 +342,7 @@ func (g *pageGuard) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	}
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
-	local := g.web.localName(host)
+	local := webaddr.LocalName(host, g.web.interfaces)
 	if local && !g.web.localPages {
 		return nil, errKajiLocalPage
 	}
@@ -408,10 +359,10 @@ func (g *pageGuard) RoundTrip(req *http.Request) (*http.Response, error) {
 	var ips []netip.Addr
 	if route == routeProxy || g.web.localPages {
 		// A name that only the proxy can look up has none.
-		ips = lookUp(req.Context(), host)
+		ips = webaddr.LookUp(req.Context(), host)
 	}
 	if g.web.localPages {
-		if slices.ContainsFunc(ips, linkLocal) {
+		if slices.ContainsFunc(ips, webaddr.LinkLocal) {
 			return nil, errKajiLinkLocal
 		}
 		public := func(ip netip.Addr) bool { return !g.web.local(ip) }
@@ -428,28 +379,6 @@ func (g *pageGuard) RoundTrip(req *http.Request) (*http.Response, error) {
 		req = req.WithContext(context.WithValue(req.Context(), pageRoute(0), route))
 	}
 	return g.Transport.RoundTrip(req)
-}
-
-// localName reports whether host, in lower case, says by itself that it is on this computer or its local network.
-func (w kajiWeb) localName(host string) bool {
-	if ip, err := netip.ParseAddr(host); err == nil {
-		// A proxy hands the addresses of its range out for names, so nobody has a reason to write one.
-		return kajiProxyRange.Contains(ip.Unmap()) || w.local(ip)
-	}
-	dot := strings.LastIndexByte(host, '.')
-	if dot < 0 || dot == len(host)-1 || host[dot+1] >= '0' && host[dot+1] <= '9' {
-		// No name on the internet ends in a number, but 127.1 is an address to some lookups.
-		return true
-	}
-	return slices.ContainsFunc([]string{".localhost", ".localdomain", ".local", ".internal", ".intranet", ".corp", ".home", ".lan", ".home.arpa"}, func(end string) bool { return strings.HasSuffix(host, end) })
-}
-
-// lookUp returns the addresses of host, none when they cannot be found.
-func lookUp(ctx context.Context, host string) []netip.Addr {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	ips, _ := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	return ips
 }
 
 // pageText returns body as text, a web page as Markdown.

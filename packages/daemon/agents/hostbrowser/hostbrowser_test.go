@@ -73,6 +73,8 @@ func realBrowser(t *testing.T) *Browser {
 		t.Skip(err)
 	}
 	b := New(filepath.Join(shortDir(t), "browser"))
+	// The sites of the tests run in this process, as the daemon's own pages do.
+	b.ownPort = func(uint16) bool { return false }
 	t.Cleanup(b.Close)
 	return b
 }
@@ -464,12 +466,17 @@ func TestSandboxIsNeverLeftOut(t *testing.T) {
 
 func TestProxyOfTheDaemon(t *testing.T) {
 	env := map[string]string{"HTTPS_PROXY": "socks5h://me:x@10.0.0.1:1080", "NO_PROXY": "localhost,127.0.0.1, example.com,.intern,10.0.0.0/8"}
-	u, bypass := proxyOf(func(k string) string { return env[k] })
-	if u == nil || u.Host != "10.0.0.1:1080" || bypass != "localhost;*.localhost;127.0.0.1;example.com;*.example.com;.intern;10.0.0.0/8" {
-		t.Fatalf("%v %q", u, bypass)
+	up := upstreamOf(func(k string) string { return env[k] })
+	for address, through := range map[string]bool{
+		"kaji.dev:443": true, "example.org:80": true, "11.0.0.1:80": true,
+		"localhost:3000": false, "127.0.0.1:80": false, "example.com:80": false, "www.example.com:443": false, "nas.intern:80": false, "10.1.2.3:80": false,
+	} {
+		if got := up.of(address); (got != nil) != through || through && got.Host != "10.0.0.1:1080" {
+			t.Errorf("%s goes through %v", address, got)
+		}
 	}
-	if u, _ := proxyOf(func(string) string { return "" }); u != nil {
-		t.Fatal(u)
+	if got := upstreamOf(func(string) string { return "" }).of("kaji.dev:443"); got != nil {
+		t.Fatal(got)
 	}
 }
 
@@ -530,10 +537,26 @@ func TestSessionPushesOutOnlyItsOwnTabs(t *testing.T) {
 		}
 		first = cmp.Or(first, added)
 	}
-	if _, err := b.addTab("ws", "two"); err == nil {
-		t.Fatal("a session pushed out a tab of another one")
+	if _, err := b.addTab("ws", "one"); err != nil || slices.Contains(b.tabs, first) || b.tabsOf("one") != maxTabs {
+		t.Fatalf("%v, %d tabs", err, b.tabsOf("one"))
 	}
-	if _, err := b.addTab("ws", "one"); err != nil || slices.Contains(b.tabs, first) || len(b.tabs) != maxTabs {
-		t.Fatalf("%v, %d tabs", err, len(b.tabs))
+	for _, x := range b.tabs {
+		x.mu.Lock()
+	}
+	if _, err := b.addTab("ws", "one"); err == nil {
+		t.Fatal("a tab went while a command used it")
+	}
+}
+
+// Every run of a schedule can be a session that leaves its tab open.
+func TestLeftoverTabsLockNobodyOut(t *testing.T) {
+	b := New(t.TempDir())
+	for i := range 2 * maxTabs {
+		if _, err := b.addTab("ws", fmt.Sprint("run ", i)); err != nil {
+			t.Fatalf("session %d: %v", i, err)
+		}
+	}
+	if len(b.tabs) != 2*maxTabs {
+		t.Fatalf("%d tabs are left", len(b.tabs))
 	}
 }
