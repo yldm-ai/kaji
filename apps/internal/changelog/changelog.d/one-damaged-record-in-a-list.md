@@ -5,3 +5,7 @@
 ### Cloud and deploy
 
 - A cloud node whose record is damaged stays in the list with the reason, and the other nodes go on working.
+
+### Bots and automation
+
+- Hiring in Kaji Studio takes the next free desk when the record of the person at a desk is damaged.

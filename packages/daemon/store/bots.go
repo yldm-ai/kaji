@@ -1531,27 +1531,54 @@ func (s *Store) StudioReports() ([]protocol.StudioReport, error) {
 	return reports, rows.Err()
 }
 
+// StudioStaff returns the people of the company whose record can be read. The others are in StudioRoster.
 func (s *Store) StudioStaff() ([]protocol.StudioEmployee, error) {
-	rows, err := s.roDB().Query("SELECT id, data FROM studio_employees ORDER BY room, seat")
+	staff, _, err := s.StudioRoster()
+	return staff, err
+}
+
+// StudioRoster returns the people of the company, and with only their ID and desk those whose record does not parse. Their desks stay taken.
+func (s *Store) StudioRoster() (staff, unreadable []protocol.StudioEmployee, err error) {
+	rows, err := s.roDB().Query("SELECT id, room, seat, data FROM studio_employees ORDER BY room, seat")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
-	var staff []protocol.StudioEmployee
 	for rows.Next() {
-		var id string
+		var id, roomKey string
+		var seat int
 		var raw []byte
-		if err := rows.Scan(&id, &raw); err != nil {
-			return nil, err
+		if err := rows.Scan(&id, &roomKey, &seat, &raw); err != nil {
+			return nil, nil, err
 		}
 		var employee protocol.StudioEmployee
 		if err := unmarshalStoreJSON(raw, &employee); err != nil {
 			s.tellUnreadable("studio_employees", id, err)
+			room, level := studioRoomOf(roomKey)
+			unreadable = append(unreadable, protocol.StudioEmployee{ID: id, Room: room, Level: level, Upper: level > 0, Seat: seat})
 			continue
 		}
 		staff = append(staff, employee)
 	}
-	return staff, rows.Err()
+	return staff, unreadable, rows.Err()
+}
+
+// studioRoomKey is the room of a desk with its storey. Headquarters keep the unqualified key that they had before there were storeys.
+func studioRoomKey(employee *protocol.StudioEmployee) string {
+	if !employee.Upper {
+		return employee.Room
+	}
+	return strconv.Itoa(employee.Level+1) + "/" + employee.Room
+}
+
+// studioRoomOf is the reverse of studioRoomKey.
+func studioRoomOf(key string) (room string, level int) {
+	if storey, name, ok := strings.Cut(key, "/"); ok {
+		if n, err := strconv.Atoi(storey); err == nil {
+			return name, n - 1
+		}
+	}
+	return key, 0
 }
 
 func (s *Store) SaveStudioEmployee(employee protocol.StudioEmployee) error {
@@ -1578,12 +1605,7 @@ func (s *Store) SaveStudioEmployees(staff []protocol.StudioEmployee) error {
 		if _, _, err := pb.encode(employee); err != nil {
 			return err
 		}
-		// The unique seat key includes the storey. Keep unqualified legacy keys for headquarters and the canonical room ID in the JSON payload.
-		roomKey := employee.Room
-		if employee.Upper {
-			roomKey = strconv.Itoa(employee.Level+1) + "/" + roomKey
-		}
-		if _, err := tx.Exec("INSERT INTO studio_employees(id,room,seat,data) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET room=excluded.room, seat=excluded.seat, data=excluded.data", employee.ID, roomKey, employee.Seat, pb.buf.Bytes()); err != nil {
+		if _, err := tx.Exec("INSERT INTO studio_employees(id,room,seat,data) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET room=excluded.room, seat=excluded.seat, data=excluded.data", employee.ID, studioRoomKey(employee), employee.Seat, pb.buf.Bytes()); err != nil {
 			return err
 		}
 	}

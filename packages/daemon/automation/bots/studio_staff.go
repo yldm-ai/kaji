@@ -5,6 +5,7 @@ package bots
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -45,12 +46,13 @@ func (s *Service) Employ(e protocol.StudioEmployee) (protocol.StudioEmployee, er
 	if e.Seat > profile.Hires {
 		return empty, fmt.Errorf("each room has %d specialist desks", profile.Hires)
 	}
-	staff, err := s.StudioStaff()
+	staff, unreadable, err := s.deps.Store.StudioRoster()
 	if err != nil {
 		return empty, err
 	}
 	var prior protocol.StudioEmployee
 	var taken [protocol.MaxStudioHires + 1]bool
+	takeDesks(&taken, unreadable, e.Room, e.Level)
 	for _, p := range staff {
 		if p.ID == e.ID {
 			prior = p
@@ -105,10 +107,23 @@ func (s *Service) Employ(e protocol.StudioEmployee) (protocol.StudioEmployee, er
 	return e, s.deps.Store.SaveStudioEmployee(e)
 }
 
+// takeDesks marks the desks of a room that belong to people whose record cannot be read.
+func takeDesks(taken *[protocol.MaxStudioHires + 1]bool, unreadable []protocol.StudioEmployee, room string, level int) {
+	for _, p := range unreadable {
+		if p.Level == level && p.Room == room && p.Seat >= 0 && p.Seat < len(taken) {
+			taken[p.Seat] = true
+		}
+	}
+}
+
 // The first manager becomes the department head. A visiting manager retains their home department.
 func (s *Service) registerLead(b protocol.Bot, room string, level int, staff []protocol.StudioEmployee) error {
+	_, unreadable, err := s.deps.Store.StudioRoster()
+	if err != nil {
+		return err
+	}
 	occupied := false
-	for _, p := range staff {
+	for _, p := range slices.Concat(staff, unreadable) {
 		if p.ID == b.ID {
 			return nil
 		}
@@ -164,7 +179,7 @@ func (r *studioRun) staffTeam() error {
 	s := r.s
 	s.studioMu.Lock()
 	defer s.studioMu.Unlock()
-	staff, err := s.StudioStaff()
+	staff, unreadable, err := s.deps.Store.StudioRoster()
 	if err != nil {
 		return err
 	}
@@ -212,6 +227,7 @@ func (r *studioRun) staffTeam() error {
 		var candidate protocol.StudioEmployee
 		best := -1
 		var taken [protocol.MaxStudioHires + 1]bool
+		takeDesks(&taken, unreadable, room, level)
 		for _, e := range staff {
 			if e.Level != level || e.Room != room || e.Seat == 0 {
 				continue

@@ -81,11 +81,15 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 			return empty, err
 		}
 
+		_, unreadable, err := s.deps.Store.StudioRoster()
+		if err != nil {
+			return empty, err
+		}
 		off := false
 		for i, stage := range protocol.StudioCycle {
 			level := profile.StageLevel(i)
-			// With few floors two stages can share a seat. The head recruited for the first one covers both.
-			if i == 0 || slices.ContainsFunc(staff, func(e protocol.StudioEmployee) bool {
+			// With few floors two stages can share a seat. The head recruited for the first one covers both. One whose record cannot be read keeps the seat.
+			if i == 0 || slices.ContainsFunc(slices.Concat(staff, unreadable), func(e protocol.StudioEmployee) bool {
 				return e.Room == stage.Room && e.Level == level && e.Seat == 0
 			}) {
 				continue
