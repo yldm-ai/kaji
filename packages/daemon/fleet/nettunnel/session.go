@@ -630,6 +630,9 @@ func (s *session) pumpIn(st *stream) {
 		st.inMu.Lock()
 		for len(st.inQueue) == 0 && !st.inClosed {
 			st.inMu.Unlock()
+			// The stream may stay open and send nothing more, and the window belongs to all of them.
+			s.creditConn(pendingConn)
+			pendingConn = 0
 			_, ok := <-st.inWake
 			st.inMu.Lock()
 			if !ok && len(st.inQueue) == 0 {
