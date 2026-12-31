@@ -321,9 +321,12 @@ func (n *NodesState) entries() (out []Node, own Node) {
 		f := nodeFacts{reachable: h.Status == "online", connecting: h.Status == "connecting" || h.Status == "unknown" || h.Status == "busy"}
 		// Only a link that gave up is a failure, such as one to a daemon with another identity. One that is retried is offline.
 		if h.Status == "error" {
-			f.linkError = cmp.Or(h.Error, h.Status)
+			f.linkError = cmp.Or(s.friendlyErrorText(h.Error), h.Status)
 		} else if !f.reachable {
-			f.linkTrouble = h.Error
+			// The daemon describes a busy computer in English.
+			if f.linkTrouble = s.friendlyErrorText(h.Error); h.Status == "busy" {
+				f.linkTrouble = locales.HostBusy(s.Scope)
+			}
 			// A link that just dropped has regainGrace to come back, as a session of the app's own has.
 			rh, ok := remote[h.ID]
 			f.reachable = ok && rh.Hub && rh.Status != RemoteOffline
