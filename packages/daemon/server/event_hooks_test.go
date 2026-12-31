@@ -249,11 +249,17 @@ func TestEventWebhookSilentOnClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	until(t, events, ag.ID, func(ev protocol.HookEvent) bool { return ev.Type == protocol.HookSessionStarted })
+	got := until(t, events, ag.ID, func(ev protocol.HookEvent) bool { return ev.Type == protocol.HookSessionStarted })
+	started := got[len(got)-1]
 	d.Close()
 	for len(events) > 0 {
+		ev := <-events
+		if ev.HostSequence < started.HostSequence {
+			// Events do not arrive in their order: this one tells that the session was there, before its turn began.
+			continue
+		}
 		// The to-do list of the running turn may have moved on just before.
-		if ev := <-events; ev.Type != protocol.HookSessionState && ev.Type != protocol.HookSessionProgress || ev.State != protocol.HookStateRunning {
+		if ev.Type != protocol.HookSessionState && ev.Type != protocol.HookSessionProgress || ev.State != protocol.HookStateRunning {
 			t.Fatalf("event after close = %+v", ev)
 		}
 	}
