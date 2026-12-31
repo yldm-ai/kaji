@@ -63,12 +63,16 @@ func TestAControlTaskThatCannotBeReadStartsNothing(t *testing.T) {
 
 // The record of a dispatch that does not parse is not replaced by one that knows nothing of it.
 func TestATaskRecordThatCannotBeReadIsKept(t *testing.T) {
-	d, cl, ctx := startAt(t, t.TempDir())
+	home := t.TempDir()
+	d, _, _ := startAt(t, home)
 	const id = "tk-dispatched"
 	if err := d.store.SaveTaskRecord(protocol.TaskRecord{ID: id, ServerID: d.cfgMgr.ServerID(), Key: "PROJ-1", Status: protocol.TaskQueued, CreatedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
-	execIn(t, d.cfgMgr.HomeDir(), `UPDATE task_records SET data = ? WHERE id = ?`, damagedRecord, id)
+	// A daemon that runs has the records in memory and would not see the damage.
+	d.Close()
+	execIn(t, home, `UPDATE task_records SET data = ? WHERE id = ?`, damagedRecord, id)
+	d, cl, ctx := startAt(t, home)
 	made, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), InitialSession: &protocol.SessionConfig{Provider: "demo", Labels: map[string]string{protocol.LabelTaskID: id}}, InitialPrompt: "hello"})
 	if err != nil || made.Session == nil {
 		t.Fatal(err)
