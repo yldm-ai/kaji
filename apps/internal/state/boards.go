@@ -934,7 +934,7 @@ func (s *AppState) SetHostWorkspaceBoardStatus(hostID, workspaceID string, statu
 		return
 	}
 	h, ok := s.RemoteSessions.GetUntracked()[hostID]
-	if !ok || !h.connected() {
+	if !ok || !s.takesAnswer(h) {
 		return
 	}
 	var before protocol.WorkspaceBoardStatus
@@ -982,8 +982,11 @@ func (s *AppState) SetHostWorkspaceBoardStatus(hostID, workspaceID string, statu
 
 // SetWorkspaceBoardStatus updates a workspace's Kanban board column on the daemon.
 func (s *AppState) SetWorkspaceBoardStatus(workspaceID string, status protocol.WorkspaceBoardStatus) {
-	cl := s.Client()
-	if cl == nil || workspaceID == "" {
+	if workspaceID == "" {
+		return
+	}
+	cl := s.askedClient()
+	if cl == nil {
 		return
 	}
 	show := func(status protocol.WorkspaceBoardStatus) {
