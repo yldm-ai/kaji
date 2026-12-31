@@ -4,7 +4,10 @@ package state
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
@@ -73,5 +76,82 @@ func TestExternalEditorsOpenFilesAtALine(t *testing.T) {
 	}
 	if ed("finder").OpensFiles(false) {
 		t.Error("Finder is offered to open a file")
+	}
+}
+
+func TestEditorsAreFoundUnderTheirNewName(t *testing.T) {
+	system, own := t.TempDir(), t.TempDir()
+	folders := []string{system, own}
+	install := func(dir, name string) string {
+		t.Helper()
+		p := filepath.Join(dir, name+".app")
+		if err := os.Mkdir(p, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	cursor := ExternalEditor{ID: "cursor", Label: "Cursor", Command: "cursor", AppName: "Cursor"}
+	if _, ok := cursor.findApp(folders); ok {
+		t.Error("found an app that is not there")
+	}
+	old := install(system, "Cursor")
+	if ed, ok := cursor.findApp(folders); !ok || ed.Path != old || ed.Label != "Cursor" {
+		t.Errorf("the old app: %+v, %v", ed, ok)
+	}
+	// An update can leave the old app behind.
+	renamed := install(own, "Grok Build")
+	if ed, ok := cursor.findApp(folders); !ok || ed.Path != renamed || ed.Label != "Grok Build" || ed.ID != "cursor" {
+		t.Errorf("the renamed app: %+v, %v", ed, ok)
+	}
+	goland := install(own, "GoLand")
+	if ed, ok := (ExternalEditor{ID: "goland", Label: "GoLand", AppName: "GoLand"}).findApp(folders); !ok || ed.Path != goland || ed.Label != "GoLand" {
+		t.Errorf("an app in the user's own folder: %+v, %v", ed, ok)
+	}
+}
+
+func TestOwnEditor(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string, mode os.FileMode) string {
+		t.Helper()
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), mode); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	ext := ""
+	if runtime.GOOS == "windows" {
+		ext = ".exe"
+	}
+	plain := write("plain/Slate"+ext, "", 0o700)
+	code := write("codium/bin/codium"+ext, "", 0o700)
+	write("codium/resources/app/product.json", `{"applicationName":"codium"}`, 0o600)
+	if ed, ok := ownEditor(plain); !ok || ed.Label != "Slate" || !ed.OpensFiles(false) || ed.OpensFiles(true) || ed.SupportsRemoteSSH() {
+		t.Errorf("a plain app: %+v, %v", ed, ok)
+	} else if bin, ok := ed.binary(); ok {
+		t.Errorf("a plain app gets the arguments of an editor through %q", bin)
+	}
+	if ed, ok := ownEditor(code); !ok || ed.Label != "codium" || ed.OpensFiles(true) {
+		t.Errorf("an app built on VS Code: %+v, %v", ed, ok)
+	} else if bin, ok := ed.binary(); !ok || bin != code || !reflect.DeepEqual(ed.fileArgs("a.go", 3, 0), []string{"--goto", "a.go:3"}) {
+		t.Errorf("an app built on VS Code opens a line with %q %q", bin, ed.fileArgs("a.go", 3, 0))
+	}
+	for _, p := range []string{"", "Slate", dir, filepath.Join(dir, "gone"+ext), write("notes.txt", "text", 0o600)} {
+		if ed, ok := ownEditor(p); ok {
+			t.Errorf("%q counts as the app %+v", p, ed)
+		}
+	}
+	if runtime.GOOS != "darwin" {
+		return
+	}
+	command := write("Codium.app/Contents/Resources/app/bin/codium", "", 0o700)
+	write("Codium.app/Contents/Resources/app/product.json", `{"applicationName":"codium"}`, 0o600)
+	if ed, ok := ownEditor(filepath.Join(dir, "Codium.app")); !ok || ed.Label != "Codium" {
+		t.Errorf("an app bundle: %+v, %v", ed, ok)
+	} else if bin, ok := ed.binary(); !ok || bin != command {
+		t.Errorf("the command of an app bundle is %q, %v", bin, ok)
 	}
 }

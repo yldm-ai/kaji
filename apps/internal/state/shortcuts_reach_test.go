@@ -16,6 +16,7 @@ func TestPreferredEditor(t *testing.T) {
 		ActiveHostID: core.NewSignal(cx, "local"),
 		Shell:        &ShellUIState{LastEditor: core.NewPersisted(cx, "kaji.lastEditor", "", core.PersistOptions{})},
 	}
+	app.Shell.OwnEditor = core.NewSignal(cx, ExternalEditor{})
 	want := func(when, id string) {
 		t.Helper()
 		if ed, ok := app.PreferredEditor(); ed.ID != id || ok != (id != "") {
@@ -27,6 +28,12 @@ func TestPreferredEditor(t *testing.T) {
 	want("never chosen", "xcode")
 	_ = app.Shell.LastEditor.Set("zed")
 	want("the last one", "zed")
+	app.Shell.OwnEditor.Set(ExternalEditor{ID: "own"})
+	if list := app.Editors(); len(list) != 5 || list[3].ID != "own" || list[4].ID != "finder" {
+		t.Errorf("editors = %+v", list)
+	}
+	_ = app.Shell.LastEditor.Set("own")
+	want("the user's own", "own")
 	_ = app.Shell.LastEditor.Set("finder")
 	app.ActiveHostID.Set("ssh")
 	want("one that opens folders over SSH", "vscode")

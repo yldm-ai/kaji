@@ -389,6 +389,7 @@ func TestKajiDirtyTabCloseConfirm(t *testing.T)          { workspaces.DirtyTabCl
 func TestKajiArchiveUndoKeepsWorktree(t *testing.T)      { workspaces.ArchiveUndoKeepsWorktree(t) }
 func TestKajiConfirmedArchiveUndo(t *testing.T)          { workspaces.ConfirmedArchiveUndo(t) }
 func TestKajiWorkspaceHeader(t *testing.T)               { workspaces.WorkspaceHeader(t) }
+func TestKajiOwnEditor(t *testing.T)                     { workspaces.OwnEditor(t) }
 func TestKajiSyncedToolbar(t *testing.T)                 { workspaces.SyncedToolbar(t) }
 func TestKajiWorkspaceStatusBar(t *testing.T)            { workspaces.WorkspaceStatusBar(t) }
 func TestKajiWorkspaceCleanupVisual(t *testing.T)        { workspaces.WorkspaceCleanupVisual(t) }

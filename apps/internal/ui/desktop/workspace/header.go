@@ -384,7 +384,7 @@ func workspaceMenuItems(cx *core.Scope, app *state.AppState, closeThen func(func
 	return []core.Node{
 		boardStatusSubmenu(cx, app, closeThen),
 		core.Show{
-			When: func() bool { return len(app.ExternalEditors) > 0 },
+			When: func() bool { return app.ChoosesEditor() || len(app.Editors()) > 0 },
 			Then: func(cx *core.Scope) core.Node { return externalEditorSubmenu(cx, app, closeThen) },
 		},
 		core.Show{
@@ -518,8 +518,9 @@ func boardStatusLabel(cx *core.Scope, s protocol.WorkspaceBoardStatus) string {
 
 // externalEditorSubmenu opens the workspace's directory in an installed editor. Workspaces of a remote host live on that machine: only editors that open SSH folders can reach them (Orca remote-ssh-editor-launch.ts).
 func externalEditorSubmenu(cx *core.Scope, app *state.AppState, closeThen func(func()) func()) core.Node {
-	items := make([]core.Node, 0, len(app.ExternalEditors))
-	for _, ed := range app.ExternalEditors {
+	editors := app.Editors()
+	items := make([]core.Node, 0, len(editors)+2)
+	for _, ed := range editors {
 		editor := ed
 		unavailable := func() bool { return !app.EditorReaches(editor) }
 		item := motion.MenuItem{
@@ -545,6 +546,28 @@ func externalEditorSubmenu(cx *core.Scope, app *state.AppState, closeThen func(f
 			Else: func(cx *core.Scope) core.Node { return item },
 		})
 	}
+	items = append(items, core.Show{When: app.ChoosesEditor, Then: func(cx *core.Scope) core.Node {
+		choose := motion.MenuItem{
+			TestID:   "open-external-editor-choose",
+			TextFunc: func() string { return locales.EditorChooseApp(cx) },
+			Icon:     lucide.Plus,
+			OnSelect: closeThen(func() {
+				pick := state.AppFiles()
+				pick.Title = locales.EditorChooseAppTitle(app.Scope)
+				app.Scope.PickFiles(pick, func(files []core.File, err error) {
+					if err != nil {
+						app.NotifyError(err.Error())
+					} else if len(files) > 0 {
+						app.ChooseEditor(files[0].Path)
+					}
+				})
+			}),
+		}
+		if len(editors) == 0 {
+			return choose
+		}
+		return core.Group{ui.MenuSeparator{}, choose}
+	}})
 	return motion.Submenu{
 		TestID:   "btn-open-external-editor",
 		Text:     locales.WorkspaceOpenExternal(cx),

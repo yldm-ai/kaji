@@ -51,7 +51,7 @@ func referenceActions(cx *core.Scope, app *state.AppState, link func() chatview.
 		app.NotifyInfo(locales.ShellCopied(cx, text))
 	}
 	var editors []referenceAction
-	for _, ed := range app.ExternalEditors {
+	for _, ed := range app.Editors() {
 		if !ed.OpensFiles(false) {
 			continue
 		}

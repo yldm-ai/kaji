@@ -7518,6 +7518,12 @@ hostAnswerTimeout:
   message: "時間内に応答がありませんでした"
 gitNoCommits:
   message: このワークスペースに Git コミットはありません
+editorChooseApp:
+  message: "アプリを選択…"
+editorChooseAppTitle:
+  message: "ワークスペースを開くアプリを選択"
+editorNotAnApp:
+  message: "「{name}」は開けるアプリではありません。"
 headerOpenInEditor:
   message: "{editor} で開く"
 modelBadgeReasoning:
