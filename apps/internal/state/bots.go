@@ -2184,6 +2184,8 @@ func (b *BotsState) KeepOnlyMe(botID string) {
 			}
 			if b.SelectedBotID.GetUntracked() == botID {
 				b.AccessRules.Set(nil)
+				// A load that read the rules before would bring them back.
+				b.LoadBotDetails(botID)
 			}
 		})
 	}()
