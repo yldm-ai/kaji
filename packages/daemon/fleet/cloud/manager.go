@@ -1461,6 +1461,9 @@ func (m *Manager) provision(ctx context.Context, n *node, target sshtunnel.Targe
 	return m.change(n, func(rec *store.CloudNodeRecord) { rec.ProvisionDone, rec.Node.InstallingTools = true, false })
 }
 
+// machineFault is the status of provision.sh when a download, a mirror or a step that hangs ended it, which another machine may not have.
+const machineFault = 75
+
 // toolLine begins the lines in which provision.sh says what it does next.
 const toolLine = "provision: "
 
@@ -1506,7 +1509,10 @@ func (m *Manager) install(ctx context.Context, target sshtunnel.Target, limit ti
 		return ctx.Err()
 	}
 	m.o.Logger.Warn("tools of a cloud node not installed", "layers", strings.Join(layers, " "), "after", time.Since(began).Round(time.Second), "error", err, "output", out)
-	if errors.As(err, new(*sshtunnel.ScriptError)) {
+	if script := new(sshtunnel.ScriptError); errors.As(err, &script) {
+		if script.ExitCode == machineFault {
+			return stuckError{err}
+		}
 		return err // it would fail on another machine too
 	}
 	mu.Lock()
