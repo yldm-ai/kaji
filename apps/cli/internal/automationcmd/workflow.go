@@ -138,7 +138,7 @@ func NewWorkflowCmd() *cobra.Command {
 					fmt.Println("No runs.")
 				}
 				for _, r := range runs {
-					fmt.Printf("%-14s %-10s %-20s %s\n", r.ID, r.Status, r.Name, r.StartedAt.Format(time.RFC3339))
+					fmt.Printf("%-14s %-10s %-20s %s\n", r.ID, r.Status, r.Name, r.StartedAt.Local().Format(time.DateTime))
 				}
 			})
 			return nil

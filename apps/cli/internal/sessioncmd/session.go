@@ -1640,7 +1640,7 @@ func workerRows(w *protocol.AgentWorker, now time.Time) [][]string {
 	}
 	process := fmt.Sprintf("PID %d", w.PID)
 	if w.StartedAt != nil {
-		process += ", started " + w.StartedAt.Format(time.RFC3339)
+		process += ", started " + w.StartedAt.Local().Format(time.DateTime)
 	}
 	state := w.State
 	switch w.State {
@@ -1788,8 +1788,8 @@ func NewInspectCmd() *cobra.Command {
 					rows = append(rows, workerRows(info.Worker, time.Now())...)
 				}
 				rows = append(rows,
-					[]string{"CreatedAt", info.CreatedAt.Format(time.RFC3339)},
-					[]string{"UpdatedAt", info.UpdatedAt.Format(time.RFC3339)})
+					[]string{"CreatedAt", info.CreatedAt.Local().Format(time.DateTime)},
+					[]string{"UpdatedAt", info.UpdatedAt.Local().Format(time.DateTime)})
 				cmdutil.PrintTable([]string{"KEY", "VALUE"}, rows)
 			})
 			return nil
