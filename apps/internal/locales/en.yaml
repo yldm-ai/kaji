@@ -3882,6 +3882,8 @@ notifyEvents:
   message: Events
 notifyTitleSessionPermission:
   message: Session needs permission
+notifyTitleSessionQuestion:
+  message: "Session has a question"
 notifySessionPermissionDetail:
   message: Approvals, plans, and questions
 notifySessionErrorLabel:

@@ -479,10 +479,10 @@ func (s *AppState) handleSessionAttentionOn(hostID string, ev protocol.SessionAt
 			hostName = strings.TrimSpace(h.Name)
 		}
 	}
-	sessionTitle := ""
-	for _, a := range sessions {
-		if a.ID == ev.SessionID {
-			sessionTitle = a.Title
+	sessionTitle, question := "", false
+	for i := range sessions {
+		if a := &sessions[i]; a.ID == ev.SessionID {
+			sessionTitle, question = a.Title, protocol.SessionAsksQuestion(*a)
 			break
 		}
 	}
@@ -505,7 +505,7 @@ func (s *AppState) handleSessionAttentionOn(hostID string, ev protocol.SessionAt
 			}
 		}
 	}
-	title := s.attentionTitle(ev.Reason, sessionTitle, workspaceTitle)
+	title := s.attentionTitle(ev.Reason, question, sessionTitle, workspaceTitle)
 	if hostName != "" {
 		title = hostName + " · " + title
 	}
@@ -523,8 +523,8 @@ func (s *AppState) handleSessionAttentionOn(hostID string, ev protocol.SessionAt
 	s.notifyNow(n)
 }
 
-// attentionTitle is the title of the notification about a session that waits for reason. A finish names where it happened, "<workspace> · <session>".
-func (s *AppState) attentionTitle(reason, sessionTitle, workspaceTitle string) string {
+// attentionTitle is the title of the notification about a session that waits for reason, where question tells an answer it waits for from a permission. A finish names where it happened, "<workspace> · <session>".
+func (s *AppState) attentionTitle(reason string, question bool, sessionTitle, workspaceTitle string) string {
 	if reason == protocol.AttentionFinished && strings.TrimSpace(workspaceTitle) != "" {
 		return protocol.WorkspaceSessionTitle(workspaceTitle, sessionTitle)
 	}
@@ -533,6 +533,9 @@ func (s *AppState) attentionTitle(reason, sessionTitle, workspaceTitle string) s
 	switch reason {
 	case protocol.AttentionPermission:
 		title = locales.NotifyTitleSessionPermission(cx)
+		if question {
+			title = locales.NotifyTitleSessionQuestion(cx)
+		}
 	case protocol.AttentionError:
 		title = locales.NotifyTitleSessionError(cx)
 	case protocol.AttentionBack:
@@ -576,7 +579,7 @@ func (s *AppState) newAttention(a *protocol.SessionSnapshot, workspaces []protoc
 	if ws.IsSnoozed(now) || kind.Muted && !kind.NotificationUrgent() || !s.NotificationPreferences().ShouldDeliver(kind) {
 		return "", false
 	}
-	return s.attentionTitle(reason, a.Title, ws.Title), true
+	return s.attentionTitle(reason, protocol.SessionAsksQuestion(*a), a.Title, ws.Title), true
 }
 
 // linkedTitle puts the name of the computer before the title of a notification about another one than the active host.

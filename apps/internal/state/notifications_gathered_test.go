@@ -3,12 +3,14 @@
 package state
 
 import (
+	"maps"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -38,6 +40,43 @@ func noticeIDs(list []core.Notification) []string {
 		ids = append(ids, n.ID)
 	}
 	return ids
+}
+
+// The title of a notification tells a question from a permission. The event says "permission" for both, so the session it is about decides.
+func TestNotificationSaysWhatIsAsked(t *testing.T) {
+	app, s := startNoticeApp(t, 0, false)
+	words := locales.In("en")
+	permission := []protocol.SessionPermissionRequest{{ID: "p", CreatedAt: time.Now()}}
+	question := []protocol.SessionQuestionRequest{{ID: "q", Kind: "question", CreatedAt: time.Now()}}
+	sessions := []protocol.SessionSnapshot{
+		{ID: "a", Title: "A", AttentionRequired: true, AttentionReason: "permission:Bash", PendingPermissions: permission},
+		{ID: "b", Title: "B", AttentionRequired: true, AttentionReason: "question:question", PendingQuestions: question},
+		{ID: "c", Title: "C", AttentionRequired: true, AttentionReason: "question:question", PendingQuestions: question, PendingPermissions: permission},
+	}
+	s.Sessions.Set(sessions)
+	app.Settle()
+	for _, a := range sessions {
+		s.handleSessionAttention(attention(a.ID, protocol.AttentionPermission))
+	}
+	app.Settle()
+	want := map[string]string{
+		"session:a": words.NotifyTitleSessionPermission() + " · A",
+		"session:b": words.NotifyTitleSessionQuestion() + " · B",
+		"session:c": words.NotifyTitleSessionPermission() + " · C",
+	}
+	got := map[string]string{}
+	for _, n := range app.Notifications {
+		got[n.ID] = n.Title
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("the notifications are titled %q, want %q", got, want)
+	}
+	// A computer this one is only linked to sends no event, and its list says the same.
+	for _, a := range sessions {
+		if title, due := s.newAttention(&a, nil, time.Time{}); !due || title != want["session:"+a.ID] {
+			t.Errorf("session %s of a linked computer: %q, due %v", a.ID, title, due)
+		}
+	}
 }
 
 // TestFinishesAreGathered has finishes come together after the interval, while what waits for the user comes at once.

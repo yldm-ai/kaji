@@ -3773,6 +3773,8 @@ notifyEvents:
   message: イベント
 notifyTitleSessionPermission:
   message: セッションが権限を要求
+notifyTitleSessionQuestion:
+  message: "セッションからの質問"
 notifySessionPermissionDetail:
   message: 承認、プラン、質問
 notifySessionErrorLabel:

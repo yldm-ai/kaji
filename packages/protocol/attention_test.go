@@ -224,7 +224,15 @@ func TestBuildSessionAttentionNotification(t *testing.T) {
 	if n := BuildSessionAttentionNotification("srv", ag, AttentionPermission, ""); n.Body != "Place order · shop - Run tests" {
 		t.Fatalf("an MCP tool in a notification: %+v", n)
 	}
+	ag.PendingQuestions = []SessionQuestionRequest{{Kind: "question", Title: "Which port?"}}
+	if n := BuildSessionAttentionNotification("srv", ag, AttentionPermission, ""); n.Title != "Session needs permission · Fix login" {
+		t.Fatalf("a permission beside a question is titled %q", n.Title)
+	}
 	ag.PendingPermissions = nil
+	if n := BuildSessionAttentionNotification("srv", ag, AttentionPermission, ""); n.Title != "Session has a question · Fix login" || n.Body != "Which port?" {
+		t.Fatalf("a question: %+v", n)
+	}
+	ag.PendingQuestions = nil
 	if n := BuildSessionAttentionNotification("srv", ag, AttentionError, ""); n.Body != "Encountered an error." {
 		t.Fatalf("error fallback body: %q", n.Body)
 	}
