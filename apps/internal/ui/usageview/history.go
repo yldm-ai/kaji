@@ -2,7 +2,7 @@ package usageview
 
 import (
 	"cmp"
-	"path/filepath"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -283,9 +283,13 @@ func compactWorkdir(dir string) string {
 	if dir == "" {
 		return ""
 	}
-	base := filepath.Base(dir)
-	parent := filepath.Base(filepath.Dir(dir))
-	if parent != "" && parent != "." && parent != string(filepath.Separator) && parent != base {
+	at := dir
+	if protocol.IsWindowsPath(dir) {
+		at = strings.ReplaceAll(dir, `\`, "/")
+	}
+	base := path.Base(at)
+	parent := path.Base(path.Dir(at))
+	if parent != "" && parent != "." && parent != "/" && parent != base {
 		return parent + "/" + base
 	}
 	return dir

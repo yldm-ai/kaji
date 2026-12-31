@@ -178,6 +178,7 @@ func TestFileName(t *testing.T) {
 		want string
 	}{
 		{state.Picture{Name: "The chart", Path: "docs/chart.png"}, "chart.png"},
+		{state.Picture{Name: "The chart", Path: `C:\shop\docs\chart.png`}, "chart.png"},
 		{state.Picture{Name: "The chart", URL: "https://example.com/a/plot.webp?size=2"}, "plot.webp"},
 		{state.Picture{Name: "The chart", URL: "data:image/png;base64,AA=="}, "The chart.png"},
 		{state.Picture{URL: "https://example.com"}, "picture.png"},

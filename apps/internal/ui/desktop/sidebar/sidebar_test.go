@@ -788,3 +788,11 @@ func conversationsHoldStill(t *testing.T, row string) {
 		app.Find("id:sidebar-running")
 	}
 }
+
+// Two worktrees of a Windows computer with the same title are told apart by the names of their folders.
+func TestCheckoutsOfAWindowsComputerGoByTheirFolder(t *testing.T) {
+	got := checkoutQualifiers([]protocol.Workspace{{ID: "ws-0001", Title: "Fix", Cwd: `C:\trees\one`}, {ID: "ws-0002", Title: "Fix", Cwd: `C:\trees\two`}, {ID: "ws-0003", Title: "Other", Cwd: `C:\trees\three`}})
+	if len(got) != 2 || got["ws-0001"] != "one" || got["ws-0002"] != "two" {
+		t.Errorf("the worktrees are told apart by %q", got)
+	}
+}

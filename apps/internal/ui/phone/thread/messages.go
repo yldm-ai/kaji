@@ -3,7 +3,6 @@ package thread
 import (
 	"cmp"
 	"fmt"
-	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -597,7 +596,7 @@ func sentAttachment(cx *core.Scope, app *state.AppState, sessionID string, att p
 		return base.Button{TestID: "thread-image", LabelFunc: func() string { return workspace.PictureName(cx, att) }, OnPress: func(core.PressEvent) { workspace.OpenSentPicture(app, sessionID, att) }, StyleFunc: phone.Pressed(cx),
 			Children: []core.Node{workspace.HostImage(cx, app, sessionID, att, core.Style{Width: core.Pct(100), MinWidth: core.Pt(200), Height: core.Pt(150)}.Merge(phone.Rounded(phone.RadiusBox)), core.Cover)}}
 	}
-	icon, label, open := phone.Icon(lucide.Paperclip), cmp.Or(att.Name, path.Base(att.Path)), func() { app.OpenFileLink(att.Path) }
+	icon, label, open := phone.Icon(lucide.Paperclip), cmp.Or(att.Name, protocol.PathName(att.Path)), func() { app.OpenFileLink(att.Path) }
 	switch {
 	case att.Type == protocol.AttachmentSessionRef:
 		icon, label, open = workspace.ContextAttachmentIcon(att), state.ContextAttachmentLabel(att), func() { app.OpenSessionDeepLink(app.SessionRefChipLink(att.Path)) }

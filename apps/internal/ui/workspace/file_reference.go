@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"path"
-	"path/filepath"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base/textview"
@@ -13,6 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace/reviewdata"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // referenceAction is something to do with a file a text refers to. The menu of a link in the text is the platform's own and the one of a reference's button is NSGo's, so both are made from these.
@@ -33,18 +33,15 @@ type referenceAction struct {
 func referenceActions(cx *core.Scope, app *state.AppState, link func() chatview.Link) []referenceAction {
 	inWorkspace := func() bool {
 		p := link().Path
-		return p != "" && !filepath.IsAbs(filepath.FromSlash(p)) && !strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "../")
+		return p != "" && !protocol.IsWindowsPath(p) && !strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "../")
 	}
+	// absolute is the host's own path, whatever this device's look like.
 	absolute := func() string {
-		p, root := link().Path, reviewdata.WorkspaceRoot(app)
-		switch {
-		case !inWorkspace():
-			return filepath.FromSlash(p)
-		case strings.HasPrefix(root, "/"):
-			// The host's own path, whatever this device's look like.
-			return path.Join(root, p)
+		p := link().Path
+		if inWorkspace() || protocol.IsWindowsPath(p) {
+			return state.FullPath(protocol.Workspace{Cwd: reviewdata.WorkspaceRoot(app)}, path.Clean(p))
 		}
-		return filepath.Join(root, filepath.FromSlash(p))
+		return p
 	}
 	copied := func(text string) {
 		cx.SetClipboard(text)

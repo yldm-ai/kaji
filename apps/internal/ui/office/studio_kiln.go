@@ -259,7 +259,7 @@ func studioKiln(cx *core.Scope, app *state.AppState, back func(), demo func() bo
 					failure(err)
 					return
 				}
-				cx.SaveFile(core.SaveOptions{Name: filepath.Base(model), MIME: "model/gltf-binary", Data: data}, func(ok bool, _ string, e error) {
+				cx.SaveFile(core.SaveOptions{Name: protocol.PathName(model), MIME: "model/gltf-binary", Data: data}, func(ok bool, _ string, e error) {
 					if e != nil {
 						failure(e)
 					} else if ok {
@@ -320,7 +320,7 @@ func studioKiln(cx *core.Scope, app *state.AppState, back func(), demo func() bo
 							build(protocol.KilnBuildRequest{Source: path})
 						}))
 					}
-					add(title(filepath.Base(path)), core.View{Style: core.Style{Height: core.Pt(320)}, Children: []core.Node{
+					add(title(protocol.PathName(path)), core.View{Style: core.Style{Height: core.Pt(320)}, Children: []core.Node{
 						modelview.View(sc, func(op context.Context) ([]byte, error) {
 							if app == nil {
 								return nil, errors.New(locales.DaemonNotConnected(cx))

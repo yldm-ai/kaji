@@ -963,21 +963,25 @@ func (s *AppState) projectPrefKeys(dir string) []string {
 	}
 	dir = filepath.Clean(dir)
 	p := s.projectHolding(dir)
-	if p == nil || filepath.Clean(p.Path) == dir {
+	if p == nil {
 		return []string{dir}
 	}
-	return []string{filepath.Clean(p.Path), dir}
+	root := filepath.Clean(p.Path)
+	if checkoutPath(root) == checkoutPath(dir) {
+		return []string{root}
+	}
+	return []string{root, dir}
 }
 
 // projectHolding is the innermost known project of the active host whose folder is dir or holds it, nil without one.
 func (s *AppState) projectHolding(dir string) *protocol.Project {
-	dir = filepath.Clean(dir)
+	dir = checkoutPath(filepath.Clean(dir))
 	var found *protocol.Project
 	root := ""
 	projects := s.Projects.GetUntracked()
 	for i, p := range projects {
-		pp := filepath.Clean(p.Path)
-		if p.Path != "" && len(pp) > len(root) && (dir == pp || strings.HasPrefix(dir, strings.TrimSuffix(pp, string(filepath.Separator))+string(filepath.Separator))) {
+		pp := checkoutPath(filepath.Clean(p.Path))
+		if p.Path != "" && (found == nil || len(pp) > len(root)) && pathWithin(dir, pp) {
 			found, root = &projects[i], pp
 		}
 	}

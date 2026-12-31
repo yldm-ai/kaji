@@ -148,3 +148,11 @@ func TestHistoryTotalsMetricAndNewGroupings(t *testing.T) {
 		t.Fatalf("byServerCost = %+v", byServerCost)
 	}
 }
+
+func TestCompactWorkdir(t *testing.T) {
+	for dir, want := range map[string]string{"/src/shop": "src/shop", "/shop": "/shop", "": "", `C:\src\shop`: "src/shop", "D:/src/shop": "src/shop"} {
+		if got := compactWorkdir(dir); got != want {
+			t.Errorf("%q is shown as %q, want %q", dir, got, want)
+		}
+	}
+}

@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -154,7 +153,7 @@ func (s *AppState) onTerminalAttentionOn(hostID string, ev protocol.TerminalAtte
 		if ws := s.workspaceByID(ev.WorkspaceID); ws != nil {
 			body = ws.Title + " · " + body
 		} else if ev.Cwd != "" {
-			body = filepath.Base(ev.Cwd) + " · " + body
+			body = protocol.PathName(ev.Cwd) + " · " + body
 		}
 		s.Toasts.Show(ui.ToastContent{
 			Title:       title,
@@ -177,10 +176,10 @@ func (s *AppState) onTerminalAttentionOn(hostID string, ev protocol.TerminalAtte
 		if wsTitle != "" {
 			body = wsTitle + " · " + body
 		} else if ev.Cwd != "" {
-			body = filepath.Base(ev.Cwd) + " · " + body
+			body = protocol.PathName(ev.Cwd) + " · " + body
 		}
 	} else if ev.Cwd != "" {
-		body = filepath.Base(ev.Cwd) + " · " + body
+		body = protocol.PathName(ev.Cwd) + " · " + body
 	}
 	s.Toasts.Show(ui.ToastContent{
 		Title:       title,

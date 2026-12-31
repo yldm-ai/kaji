@@ -3,7 +3,6 @@ package sidebar
 
 import (
 	"maps"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -1025,7 +1024,7 @@ func checkoutQualifiers(rows []protocol.Workspace) map[string]string {
 	shortIDs := make(map[string]int)
 	for _, w := range rows {
 		if names[w.Title] > 1 {
-			folders[key{w.Title, filepath.Base(w.Cwd)}]++
+			folders[key{w.Title, protocol.PathName(w.Cwd)}]++
 			shortIDs[w.ID[max(0, len(w.ID)-4):]]++
 		}
 	}
@@ -1037,7 +1036,7 @@ func checkoutQualifiers(rows []protocol.Workspace) map[string]string {
 		if names[w.Title] < 2 {
 			continue
 		}
-		folder := filepath.Base(w.Cwd)
+		folder := protocol.PathName(w.Cwd)
 		if folder == "." || folder == "/" || folder == w.Title || folders[key{w.Title, folder}] > 1 {
 			suffix := w.ID[max(0, len(w.ID)-4):]
 			if shortIDs[suffix] > 1 {

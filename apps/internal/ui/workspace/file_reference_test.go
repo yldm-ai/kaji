@@ -8,7 +8,11 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/base/editor"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/internal/content/chatview"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestRevealSelection(t *testing.T) {
@@ -56,5 +60,41 @@ func TestReferencesWithRangesAreFound(t *testing.T) {
 	want := []string{"pkg/a.go:12-20", "pkg/a.go#L4", "App.swift:3:7"}
 	if got := ExtractFileLinkTokens(text); !slices.Equal(got, want) {
 		t.Errorf("found %s, want %s", strings.Join(got, ", "), strings.Join(want, ", "))
+	}
+}
+
+// The actions of a reference go by the paths of the workspace's computer: a Windows file outside the workspace is not in its file tree, whatever this device runs.
+func TestReferencesOnAWindowsComputer(t *testing.T) {
+	var actions []referenceAction
+	link := chatview.Link{Kind: chatview.LinkFile}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		st.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Title: "Main", Cwd: `C:\src\app`}})
+		st.SelectedWorkspaceID.Set("ws-1")
+		actions = referenceActions(cx, st, func() chatview.Link { return link })
+		return core.View{}
+	}, nsgotest.Size(400, 300), nsgotest.Idiom(core.IdiomDesktop))
+	action := func(id string) referenceAction {
+		return actions[slices.IndexFunc(actions, func(a referenceAction) bool { return a.id == id })]
+	}
+	for p, want := range map[string]struct {
+		inside bool
+		full   string
+	}{"cmd/main.go": {true, `C:\src\app\cmd\main.go`}, "D:/lib/lib.go": {false, `D:\lib\lib.go`}} {
+		link.Path = p
+		if got := action("reveal").shown(); got != want.inside {
+			t.Errorf("%s can be shown in the file tree: %v", p, got)
+		}
+		app.Post(action("copy-path").run)
+		app.Settle()
+		if app.Clipboard != want.full {
+			t.Errorf("the path copied of %s is %q, want %q", p, app.Clipboard, want.full)
+		}
+	}
+}
+
+func TestPictureOfAWindowsComputerGoesByItsFile(t *testing.T) {
+	if got := PictureName(nil, protocol.SessionAttachment{Path: `C:\src\app\plan.png`}); got != "plan.png" {
+		t.Errorf("the picture is called %q", got)
 	}
 }
