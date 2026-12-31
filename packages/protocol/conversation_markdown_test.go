@@ -26,3 +26,20 @@ func TestConversationMarkdownFull(t *testing.T) {
 		t.Errorf("short:\n%s", got)
 	}
 }
+
+// A gap in the conversation shows in both forms, unlike the other notices.
+func TestConversationMarkdownShowsDamagedEntries(t *testing.T) {
+	rows := []TimelineRow{
+		{Item: TimelineItem{Type: TimelineUserMessage, Text: "Fix the total"}},
+		{Item: TimelineItem{Type: TimelineNotification, Severity: "warning", Text: TimelineDamagedText}},
+		{Item: TimelineItem{Type: TimelineNotification, Severity: "warning", Text: "The limit is near"}},
+		{Item: TimelineItem{Type: TimelineAssistantMessage, Text: "Done."}},
+	}
+	want := "# Totals (claude)\n\n## User\n\nFix the total\n\n> This entry is damaged and cannot be read.\n\n## Assistant\n\nDone.\n\n"
+	if got := ConversationMarkdown(SessionSnapshot{Title: "Totals", Provider: "claude"}, rows); got != want {
+		t.Errorf("short:\n%s\nwant:\n%s", got, want)
+	}
+	if got := ConversationMarkdownFull(SessionSnapshot{}, rows); !strings.Contains(got, "> "+TimelineDamagedText+"\n\n> The limit is near\n") {
+		t.Errorf("full:\n%s", got)
+	}
+}

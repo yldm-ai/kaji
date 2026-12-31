@@ -45,6 +45,9 @@ const (
 // TurnCutByExitText is the Text of a TurnInterruptedDaemonExit row, and the LastError of the agent whose turn it was. Clients recognize it to say it in the user's language.
 const TurnCutByExitText = "Kaji quit unexpectedly before this turn was done"
 
+// TimelineDamagedText is the Text of the notification that stands where an entry of the timeline cannot be read.
+const TimelineDamagedText = "This entry is damaged and cannot be read."
+
 // ToolCallStatus tracks the lifecycle of an individual tool invocation.
 type ToolCallStatus string
 
