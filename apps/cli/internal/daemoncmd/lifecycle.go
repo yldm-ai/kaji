@@ -117,16 +117,17 @@ func NewDaemonLifecycleCmds(bundledCLI func(home string) (string, error)) []*cob
 	)
 }
 
-// NewRootDaemonAliases mirrors Paseo's root shortcuts (start, status, restart, reload) for the daemon commands.
+// NewRootDaemonAliases mirrors Paseo's root shortcuts (start, status, restart, reload, pair) for the daemon commands.
 func NewRootDaemonAliases() []*cobra.Command {
 	start := newDaemonStartCmd()
 	status := NewDaemonStatusCmd()
 	restart := newDaemonRestartCmd()
 	reload := newDaemonReloadCmd()
-	for _, c := range []*cobra.Command{start, status, restart, reload} {
+	pair := NewDaemonPairCmd()
+	for _, c := range []*cobra.Command{start, status, restart, reload, pair} {
 		c.Short += " (alias of `kaji daemon " + c.Name() + "`)"
 	}
-	return []*cobra.Command{start, status, restart, reload}
+	return []*cobra.Command{start, status, restart, reload, pair}
 }
 
 func newDaemonStartCmd() *cobra.Command {

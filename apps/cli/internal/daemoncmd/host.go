@@ -299,7 +299,7 @@ func NewOnboardCmd() *cobra.Command {
 	var startDaemon bool
 	cmd := &cobra.Command{
 		Use:   "onboard",
-		Short: "Configure Kaji daemon settings and display pairing link",
+		Short: "Configure Kaji daemon settings and show a QR code and link that connect a phone",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			mgr, err := OpenLocalConfig("onboard")
 			if err != nil {
@@ -336,7 +336,7 @@ func NewOnboardCmd() *cobra.Command {
 					out["restartRequiredPaths"] = restart
 				}
 			}
-			var link string
+			var paired *pairing
 			if started != nil {
 				ctx, cancel := context.WithTimeout(cmd.Context(), cmdutil.RequestTimeout)
 				defer cancel()
@@ -346,12 +346,12 @@ func NewOnboardCmd() *cobra.Command {
 					return err
 				}
 				defer cl.Close()
-				inv, err := cl.CreateInvitation(ctx, protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
+				p, err := pairWithFleet(ctx, cl, protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
 				if err != nil {
 					return err
 				}
-				link = inv.Link
-				out["pairingUrl"] = link
+				paired = &p
+				out["pairingUrl"] = p.Link
 			}
 			cmdutil.PrintOutput(out, func() {
 				fmt.Printf("Kaji configured at %s\n", mgr.HomeDir())
@@ -359,16 +359,12 @@ func NewOnboardCmd() *cobra.Command {
 				if len(restart) > 0 {
 					fmt.Printf("The running daemon needs a restart for: %s (run: kaji daemon restart)\n", strings.Join(restart, ", "))
 				}
-				if link == "" {
-					return
-				}
-				if qr, err := cmdutil.TerminalQR(link); err == nil {
-					fmt.Print(qr)
-				}
 				if started != nil {
 					fmt.Printf("Daemon running: PID %d (logs: %s)\n", started.Instance.PID, started.LogPath)
 				}
-				fmt.Printf("Pairing URL:\n%s\n", link)
+				if paired != nil {
+					paired.print()
+				}
 			})
 			return nil
 		},
