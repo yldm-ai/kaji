@@ -4,6 +4,7 @@ package thread
 
 import (
 	"testing"
+	"time"
 
 	deskworkspace "github.com/yldm-ai/kaji/apps/internal/ui/desktop/workspace"
 
@@ -29,6 +30,9 @@ func TestTextOfAPageIsQuoted(t *testing.T) {
 			var s *state.AppState
 			var id string
 			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				if c.name == "phone" {
+					providePhoneFind(cx)
+				}
 				s = state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
 				s.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Orders", Cwd: "/work", CreatedAt: cx.WallTime()}})
 				s.SelectedWorkspaceID.Set("w")
@@ -51,6 +55,17 @@ func TestTextOfAPageIsQuoted(t *testing.T) {
 				t.Fatal("a page without a selection can be quoted")
 			}
 			say(`{"type":"kaji-console","page":"a","selected":true}`)
+			// The web view selects what a search finds, which is no choice of the user's.
+			app.Post(func() { s.Browser.Find() })
+			app.WaitFor("id:browser-find-input", 5*time.Second)
+			if app.Exists(quote) {
+				t.Error("the match of a search can be quoted")
+			}
+			if in := app.Find("id:browser-find-input").Input; c.name == "phone" && !in.NoAutoCorrect {
+				t.Error("the keyboard may correct what is looked for")
+			}
+			app.Press("id:browser-find-close")
+			app.WaitForGone("id:browser-find-input", 5*time.Second)
 			for range 2 {
 				app.Press(quote)
 				app.AnswerScript(page, `"\n  Order 12 is late.\nIt left on Monday.\n"`, "")
