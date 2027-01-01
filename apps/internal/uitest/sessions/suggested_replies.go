@@ -113,7 +113,7 @@ func SuggestedReplies(t *testing.T) {
 	app.WaitForGone("id:suggested-replies", 3*time.Second)
 	app.Clear("id:session-composer")
 	app.WaitFor(first, 3*time.Second)
-	if app.Exists("text:The checkout retries too now.") {
+	if app.Exists("id:session-conversation >> text:The checkout retries too now.") {
 		t.Fatal("a suggestion was sent by itself")
 	}
 
@@ -139,7 +139,7 @@ func SuggestedReplies(t *testing.T) {
 	app.Press("id:suggested-reply >> nth=0")
 	app.Focus("id:session-composer-input")
 	app.Key("enter")
-	app.WaitFor("text:The checkout retries too now.", 10*time.Second)
+	app.WaitFor("id:session-conversation >> text:The checkout retries too now.", 10*time.Second)
 	app.WaitUntil(5*time.Second, func() bool { return asked.Load() == 2 })
 	app.Settle()
 	if app.Exists("id:suggested-replies") {
