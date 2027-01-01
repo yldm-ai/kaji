@@ -4,6 +4,7 @@ package proctable
 
 import (
 	"context"
+	"runtime"
 	"slices"
 	"time"
 
@@ -13,8 +14,17 @@ import (
 // All returns every process.
 func All(ctx context.Context) ([]*process.Process, error) { return process.ProcessesWithContext(ctx) }
 
-// Parent returns the process ID of the parent of p.
-func Parent(ctx context.Context, p *process.Process) (int32, error) { return p.PpidWithContext(ctx) }
+// Parent returns the process ID of the parent of p, or an error when p has ended. Linux gives 0 as the parent of a process that it is just removing, as it does for the first process of a container, which still runs.
+func Parent(ctx context.Context, p *process.Process) (int32, error) {
+	parent, err := p.PpidWithContext(ctx)
+	if err != nil || parent != 0 || runtime.GOOS != "linux" {
+		return parent, err
+	}
+	if state, err := p.StatusWithContext(ctx); err != nil || slices.Contains(state, process.UnknownState) {
+		return 0, process.ErrorProcessNotRunning
+	}
+	return parent, nil
+}
 
 // fresh is p without what gopsutil remembers of it. A process that ended keeps its name and start time there, and one that got its number would pass for it.
 func fresh(p *process.Process) *process.Process { return &process.Process{Pid: p.Pid} }
