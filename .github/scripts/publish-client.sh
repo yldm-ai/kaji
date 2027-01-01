@@ -60,3 +60,7 @@ again gh release upload "$feed" "${installers[0]}" --clobber
 again gh release upload "$feed" "$releases/nsgo-update.yaml" --clobber
 # The tag comes last: a commit that has it counts as released, so nothing would try again to fill the feed.
 again gh release edit "$tag" --draft=false --latest=false
+# The list names only the newest image. The others are for apps that read it just before.
+gh release view "$feed" --json assets --jq '.assets[].name' | grep -E -- '-macos-arm64\.dmg$' | sort -rV | tail -n +6 | while read -r old; do
+  gh release delete-asset "$feed" "$old" --yes || echo "$feed still has $old" >&2
+done || true
