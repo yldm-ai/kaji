@@ -1,6 +1,9 @@
 package protocol
 
-import "maps"
+import (
+	"maps"
+	"slices"
+)
 
 const (
 	MsgSessionPreferencesGetReq     = "session_preferences.get.request"
@@ -23,24 +26,28 @@ type SessionPreferences struct {
 	Provider            string                        `json:"provider,omitempty"`
 	ProviderPreferences map[string]ProviderPreference `json:"providerPreferences,omitempty"`
 	WorktreeByProject   map[string]bool               `json:"worktreeByProject,omitempty"`
-	// ModesChosen says that every mode in here was chosen. Clients used to save the mode that asks along with a model (see DropUnchosenModes).
+	// ModesChosen says that every mode in here of a provider that runs through EveryAPI was chosen. Clients used to save the mode that asks along with a model (see DropUnchosenModes).
 	ModesChosen bool `json:"modesChosen,omitempty"`
+	// AllModesChosen is ModesChosen for all providers.
+	AllModesChosen bool `json:"allModesChosen,omitempty"`
 }
 
-// DropUnchosenModes forgets the mode that asks where it was saved for a provider that runs through EveryAPI before ModesChosen, so that its sessions start in the provider's default mode again. Without ModesChosen nothing tells such a mode from a chosen one.
+// DropUnchosenModes forgets the mode that asks where it was saved before ModesChosen or AllModesChosen, so that sessions start in the provider's default mode again. Without these nothing tells such a mode from a chosen one.
 // Note: see .agents/notes/implemented/bug-fix/2026-12-27-everyapi-sessions-do-not-ask.md.
 func (p SessionPreferences) DropUnchosenModes() SessionPreferences {
-	if p.ModesChosen {
+	if p.AllModesChosen {
 		return p
 	}
-	p.ModesChosen = true
+	everyAPI := []string{EveryAPIClaudeProviderID, EveryAPICodexProviderID, EveryAPIAntigravityProviderID, EveryAPIPiProviderID, EveryAPIOpenCodeProviderID}
 	p.ProviderPreferences = maps.Clone(p.ProviderPreferences)
-	for _, id := range []string{EveryAPIClaudeProviderID, EveryAPICodexProviderID, EveryAPIAntigravityProviderID, EveryAPIPiProviderID, EveryAPIOpenCodeProviderID} {
-		if pref, ok := p.ProviderPreferences[id]; ok && pref.Mode == SessionModeDefault {
-			pref.Mode = ""
-			p.ProviderPreferences[id] = pref
+	for id, pref := range p.ProviderPreferences {
+		if p.ModesChosen && slices.Contains(everyAPI, id) || !slices.Contains(SessionModeAliases(SessionModeDefault), pref.Mode) {
+			continue
 		}
+		pref.Mode = ""
+		p.ProviderPreferences[id] = pref
 	}
+	p.ModesChosen, p.AllModesChosen = true, true
 	return p
 }
 

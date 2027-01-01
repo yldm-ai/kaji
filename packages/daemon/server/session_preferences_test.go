@@ -17,6 +17,7 @@ func TestUnchosenModesAreDroppedOnce(t *testing.T) {
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	opts := Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"}
 	const claude, codex = protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID
+	old := `{"revision":4,"providerPreferences":{"everyapi-claude":{"model":"m","mode":"default"},"everyapi-codex":{"mode":"plan"},"claude":{"mode":"default"}}}`
 	run := func(change *protocol.SessionPreferenceChange, want map[string]string) {
 		t.Helper()
 		d, err := Start(opts)
@@ -25,7 +26,6 @@ func TestUnchosenModesAreDroppedOnce(t *testing.T) {
 		}
 		defer d.Close()
 		if change == nil {
-			old := `{"revision":4,"providerPreferences":{"everyapi-claude":{"model":"m","mode":"default"},"everyapi-codex":{"mode":"plan"},"claude":{"mode":"default"}}}`
 			if err := d.secrets.SetInternal(sessionPreferencesKey, old); err != nil {
 				t.Fatal(err)
 			}
@@ -43,9 +43,15 @@ func TestUnchosenModesAreDroppedOnce(t *testing.T) {
 			}
 		}
 	}
-	run(nil, map[string]string{claude: "", codex: "plan", "claude": "default"})
+	run(nil, map[string]string{claude: "", codex: "plan", "claude": ""})
 	run(&protocol.SessionPreferenceChange{Provider: claude, Mode: "default"}, map[string]string{claude: "default", codex: "plan"})
 	run(&protocol.SessionPreferenceChange{Provider: codex, Mode: "full-access"}, map[string]string{claude: "default", codex: "full-access"})
+	run(&protocol.SessionPreferenceChange{Provider: "claude", Mode: "default"}, map[string]string{claude: "default", "claude": "default"})
+	run(&protocol.SessionPreferenceChange{Provider: codex, Mode: "plan"}, map[string]string{claude: "default", codex: "plan", "claude": "default"})
+
+	// A mode chosen for EveryAPI since its modes were dropped stays; one of another agent was never told apart.
+	old = `{"revision":5,"modesChosen":true,"providerPreferences":{"everyapi-claude":{"model":"m","mode":"default"},"claude":{"mode":"default"},"opencode":{"mode":"build"},"codex":{"mode":"plan"}}}`
+	run(nil, map[string]string{claude: "default", "claude": "", "opencode": "", "codex": "plan"})
 }
 
 func TestHostSessionPreferences(t *testing.T) {

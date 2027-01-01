@@ -415,6 +415,7 @@ type wsClient struct {
 	meta          connMeta
 	connectedAt   time.Time
 	appVersion    string
+	chosenModes   bool // see protocol.ClientCapabilities.ChosenModes
 	principalID   string
 	principalName string
 	perms         sessionPermissions
@@ -2515,6 +2516,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.sendSessionReply(client, protocol.MsgCreateWorkspaceResp, sm.RequestID, nil, err)
 			return
 		}
+		client.dropUnchosenMode(req.InitialSession)
 		// The text of an issue is not that of whoever starts the work: anybody may write one.
 		written := req.Issue == nil || strings.TrimSpace(req.InitialPrompt) != ""
 		req = d.applyIssuePrompt(ctx, req)
@@ -2656,6 +2658,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.sendSessionReply(client, protocol.MsgCreateSessionResp, sm.RequestID, nil, err)
 			return
 		}
+		client.dropUnchosenMode(&req.Config)
 		if req.Cwd == "" && req.WorkspaceID != "" {
 			if ws, ok, _ := d.store.GetWorkspace(req.WorkspaceID); ok {
 				req.Cwd = ws.Cwd

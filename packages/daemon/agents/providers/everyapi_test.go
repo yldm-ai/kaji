@@ -606,7 +606,8 @@ func TestEveryAPISessionsDoNotAskByDefault(t *testing.T) {
 	t.Setenv("IS_SANDBOX", "")
 	check("as root", nil, "full-access", ids...)
 	check("command written by hand", map[string]protocol.ProviderUserConf{"claude": {Command: []string{"everyapi", "use", "claude", "--"}}}, "full-access", "claude")
-	check("without EveryAPI", nil, "default", "claude", "codex")
+	check("without EveryAPI", nil, "full-access", "claude", "codex", "opencode", "cursor", "kimi", "pi", protocol.KajiAgentProviderID)
+	check("asked without EveryAPI", map[string]protocol.ProviderUserConf{"claude": {DefaultModeID: "default"}}, "default", "claude")
 	check("mode of the user's own", map[string]protocol.ProviderUserConf{ids[0]: {DefaultModeID: "default"}}, "default", ids[0])
 
 	settings := filepath.Join(filepath.Dir(EveryAPICredentials()), "settings.json")

@@ -255,8 +255,8 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 	if len(p.conf.ShownModels) > 0 {
 		snap.ShownModels = append([]string(nil), p.conf.ShownModels...)
 	}
-	if p.everyAPIToolNow() != "" {
-		p.offerEveryAPIFullAccess(&snap)
+	if p.kind != "demo" && p.kind != protocol.NSGoBotProviderID {
+		p.startWithFullAccess(&snap)
 	}
 	if p.conf.DefaultModeID != "" && hasMode(snap.Modes, p.conf.DefaultModeID) {
 		snap.DefaultModeID = p.conf.DefaultModeID

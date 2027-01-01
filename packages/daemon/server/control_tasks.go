@@ -361,6 +361,9 @@ func (c *controlCenter) register(ctx context.Context, client *wsClient, req prot
 	case req.Workspace != nil && req.Workspace.InitialSession == nil:
 		return res, errors.New("the workspace of a task needs an initial session")
 	}
+	if req.Workspace != nil {
+		client.dropUnchosenMode(req.Workspace.InitialSession)
+	}
 	unlock, err := c.lockTask(ctx, key)
 	if err != nil {
 		return res, err

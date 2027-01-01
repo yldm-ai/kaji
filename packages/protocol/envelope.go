@@ -52,6 +52,8 @@ type ClientCapabilities struct {
 	OwnedSubscriptions bool `json:"ownedSubscriptions,omitempty"`
 	BinaryTerminal     bool `json:"binaryTerminal,omitempty"`
 	BinaryFileTransfer bool `json:"binaryFileTransfer,omitempty"`
+	// ChosenModes says that the client names SessionModeDefault for a new session only when somebody asked for that mode. Command lines without it also send it when nobody chose a mode.
+	ChosenModes bool `json:"chosenModes,omitempty"`
 }
 
 // ServerFeatures advertises daemon capabilities returned in status.server_info.

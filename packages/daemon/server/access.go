@@ -220,6 +220,7 @@ func (c *wsClient) applyAdmission(adm admission, env protocol.Envelope) {
 	c.clientID = env.ClientID
 	c.clientType = env.ClientType
 	c.appVersion = env.AppVersion
+	c.chosenModes = env.Capabilities != nil && env.Capabilities.ChosenModes
 	c.meta.clientInfo = env.ClientInfo
 	c.principalID = adm.principalID
 	c.principalName = adm.principalName

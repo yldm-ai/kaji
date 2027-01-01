@@ -102,7 +102,7 @@ func (d *Daemon) sessionPreferences(change *protocol.SessionPreferenceChange) (p
 	}
 	next := prefs.With(*change)
 	next.Revision++
-	next.ModesChosen = true
+	next.ModesChosen, next.AllModesChosen = true, true
 	encoded, err := marshalWireJSON(next)
 	if err != nil {
 		return prefs, err
