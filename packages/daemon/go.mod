@@ -10,33 +10,33 @@ require (
 	github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.15.0
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v8 v8.4.0
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources v1.2.0
-	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.3
+	github.com/JohannesKaufmann/html-to-markdown/v2 v2.6.0
 	github.com/abadojack/whatlanggo v1.0.1
-	github.com/alibabacloud-go/darabonba-openapi/v2 v2.2.7
-	github.com/alibabacloud-go/ecs-20140526/v7 v7.11.9
+	github.com/alibabacloud-go/darabonba-openapi/v2 v2.2.8
+	github.com/alibabacloud-go/ecs-20140526/v7 v7.12.3
 	github.com/alibabacloud-go/tea v1.5.4
-	github.com/aws/aws-sdk-go-v2 v1.51.2
-	github.com/aws/aws-sdk-go-v2/config v1.33.9
-	github.com/aws/aws-sdk-go-v2/credentials v1.20.9
-	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.3
-	github.com/aws/aws-sdk-go-v2/service/ec2 v1.358.0
-	github.com/aws/aws-sdk-go-v2/service/pricing v1.53.3
-	github.com/aws/aws-sdk-go-v2/service/s3 v1.112.0
-	github.com/aws/aws-sdk-go-v2/service/sts v1.51.4
-	github.com/aws/smithy-go v1.32.0
+	github.com/aws/aws-sdk-go-v2 v1.51.5
+	github.com/aws/aws-sdk-go-v2/config v1.34.6
+	github.com/aws/aws-sdk-go-v2/credentials v1.22.6
+	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.20
+	github.com/aws/aws-sdk-go-v2/service/ec2 v1.358.3
+	github.com/aws/aws-sdk-go-v2/service/pricing v1.53.6
+	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.6
+	github.com/aws/aws-sdk-go-v2/service/sts v1.57.6
+	github.com/aws/smithy-go v1.34.0
 	github.com/aymerick/raymond v2.0.2+incompatible
 	github.com/blacktop/go-macho v1.1.303
-	github.com/bmatcuk/doublestar/v4 v4.10.7
+	github.com/bmatcuk/doublestar/v4 v4.10.9
 	github.com/cenkalti/backoff/v7 v7.1.5
 	github.com/chainguard-dev/git-urls v1.0.2
 	github.com/charmbracelet/x/ansi v0.12.0
-	github.com/chromedp/cdproto v0.162.7
+	github.com/chromedp/cdproto v0.162.8
 	github.com/chromedp/chromedp v0.25.0
 	github.com/cli/go-gh/v2 v2.17.1
 	github.com/cloudflare/ahocorasick v0.0.0-20240916140611-054963ec9396
 	github.com/coder/websocket v1.8.17
 	github.com/coreos/go-systemd/v22 v22.8.0
-	github.com/creack/pty v1.1.25-0.20260601142114-9246436fffe8
+	github.com/creack/pty v1.1.25
 	github.com/disgoorg/disgo v0.21.0
 	github.com/disgoorg/snowflake/v2 v2.0.3
 	github.com/distribution/reference v0.6.0
@@ -45,10 +45,10 @@ require (
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gabriel-vasile/mimetype v1.4.17
 	github.com/go-json-experiment/json v1.27.2
-	github.com/go-telegram/bot v1.32.0
+	github.com/go-telegram/bot v1.33.0
 	github.com/go-vgo/robotgo v1.3.9
 	github.com/godbus/dbus/v5 v5.2.4
-	github.com/golang-jwt/jwt/v5 v5.3.1
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/go-github/v94 v94.0.0
 	github.com/google/jsonschema-go v0.4.4
 	github.com/google/uuid v1.6.0
@@ -58,9 +58,9 @@ require (
 	github.com/jezek/xgbutil v0.0.0-20260124183602-9fd151d6a51a
 	github.com/joho/godotenv v1.5.1
 	github.com/klauspost/compress v1.21.0
-	github.com/kovidgoyal/imaging v1.11.0
-	github.com/larksuite/oapi-sdk-go/v3 v3.15.0
-	github.com/mattn/go-runewidth v0.0.31
+	github.com/kovidgoyal/imaging v1.11.1
+	github.com/larksuite/oapi-sdk-go/v3 v3.17.0
+	github.com/mattn/go-runewidth v0.0.34
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/nsgo-dev/nsgo v0.8.1-nightly.20270101.0.20270101044344-9b0e7476d9b6
 	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227205923-c62fe247f2ba
@@ -73,23 +73,23 @@ require (
 	github.com/prometheus/client_golang v1.25.0
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/sergeymakinen/go-ico v1.0.0
-	github.com/shirou/gopsutil/v4 v4.26.11
+	github.com/shirou/gopsutil/v4 v4.26.12
 	github.com/smallstep/pkcs7 v0.3.0
 	github.com/sourcegraph/jsonrpc2 v0.2.5
 	github.com/tdewolff/parse/v2 v2.25.0
-	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.230
-	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm v1.3.230
+	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.244
+	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm v1.3.243
 	github.com/thlib/go-timezone-local v0.1.0
-	github.com/tidwall/gjson v1.22.2
-	github.com/tidwall/sjson v1.2.12
+	github.com/tidwall/gjson v1.22.4
+	github.com/tidwall/sjson v1.2.14
 	github.com/tklauser/go-sysconf v0.4.0
-	github.com/volcengine/volcengine-go-sdk v1.2.77
-	github.com/xtaci/smux v1.5.63
+	github.com/volcengine/volcengine-go-sdk v1.2.81
+	github.com/xtaci/smux v1.5.64
 	github.com/yldm-ai/kaji/packages/client v0.0.0
 	github.com/yldm-ai/kaji/packages/protocol v0.0.0
 	github.com/yldm-ai/kaji/packages/relay v0.0.0
 	github.com/yldm-ai/kaji/packages/sshtunnel v0.0.0
-	github.com/yuin/goldmark v1.8.7
+	github.com/yuin/goldmark v1.8.8
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/crypto v0.62.0
 	golang.org/x/image v0.49.0
@@ -100,7 +100,7 @@ require (
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
 	google.golang.org/api v0.319.0
-	gopkg.in/ini.v1 v1.67.0
+	gopkg.in/ini.v1 v1.68.0
 	modernc.org/sqlite v1.64.0
 	mvdan.cc/sh/v3 v3.15.0
 	tailscale.com v1.106.7
@@ -139,18 +139,18 @@ require (
 	github.com/aliyun/credentials-go v1.4.15 // indirect
 	github.com/andybalholm/cascadia v1.3.5 // indirect
 	github.com/anmitsu/go-shlex v0.0.0-20200514113438-38f4b401e2be // indirect
-	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.20 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.20 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.20 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.6 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.32 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.2 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.20 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.20.2 // indirect
-	github.com/aws/aws-sdk-go-v2/service/signin v1.10.4 // indirect
+	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.8.4 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.23 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.23 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.23 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.34 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.24 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.23 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.21.5 // indirect
+	github.com/aws/aws-sdk-go-v2/service/signin v1.16.6 // indirect
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.77.0 // indirect
-	github.com/aws/aws-sdk-go-v2/service/sso v1.38.4 // indirect
-	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.43.4 // indirect
+	github.com/aws/aws-sdk-go-v2/service/sso v1.41.6 // indirect
+	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.46.6 // indirect
 	github.com/axiomhq/hyperloglog v0.2.6 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/benbjohnson/immutable v0.4.3 // indirect
@@ -242,7 +242,7 @@ require (
 	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/pandatix/go-abnf v0.5.5 // indirect
 	github.com/pierrec/lz4/v4 v4.1.26 // indirect
-	github.com/pion/transport/v5 v5.1.6 // indirect
+	github.com/pion/transport/v5 v5.1.7 // indirect
 	github.com/pires/go-proxyproto v0.15.0 // indirect
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c // indirect
 	github.com/pkg/errors v0.9.1 // indirect
@@ -251,8 +251,9 @@ require (
 	github.com/prometheus/client_model v0.6.3 // indirect
 	github.com/prometheus/common v0.73.1 // indirect
 	github.com/prometheus/procfs v0.23.0 // indirect
-	github.com/puzpuzpuz/xsync/v4 v4.5.1 // indirect
+	github.com/puzpuzpuz/xsync/v4 v4.5.2 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
+	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/safchain/ethtool v0.7.0 // indirect
 	github.com/sasha-s/go-csync v0.0.0-20240107134140-fcbab37b09ad // indirect
 	github.com/segmentio/asm v1.2.1 // indirect
@@ -276,7 +277,7 @@ require (
 	github.com/tailscale/wireguard-go v0.0.0-20261204003109-5d2f71d36889 // indirect
 	github.com/tailscale/xnet v0.0.0-20240729143630-8497ac4dab2e // indirect
 	github.com/tidwall/match v1.2.3 // indirect
-	github.com/tidwall/pretty v1.3.2 // indirect
+	github.com/tidwall/pretty v1.4.0 // indirect
 	github.com/tjfoc/gmsm v1.4.1 // indirect
 	github.com/tklauser/numcpus v0.12.0 // indirect
 	github.com/u-root/u-root v0.16.0 // indirect
@@ -290,7 +291,7 @@ require (
 	github.com/wk8/go-ordered-map/v2 v2.1.8 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	github.com/xhit/go-str2duration/v2 v2.2.0 // indirect
-	github.com/xtaci/xlib-go v1.0.0 // indirect
+	github.com/xtaci/xlib-go v1.0.10-0.20261224205032-a2d9abc2c24c // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
