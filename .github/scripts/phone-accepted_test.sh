@@ -12,6 +12,7 @@ git config user.email test@example.invalid
 page=apps/internal/ui/phone/pages/team.go
 folder=apps/companion/acceptance
 mkdir -p "$(dirname "$page")" "$folder" packages
+mkdir -p packages/client packages/protocol packages/relay packages/sshtunnel
 
 commit() { git add -A && git commit -q --allow-empty -m "$1"; }
 expect() {
@@ -46,11 +47,20 @@ echo e > packages/daemon.go
 commit 'fix(daemon): after it (#6)'
 expect passed 'a later change of the daemon only'
 
+echo changed > packages/client/client.go
+commit 'fix(client): phone transport behavior (#8)'
+expect refused 'a local client package change is not accepted'
+says 'the app changed after it was accepted'
+
+accept '.checks[0].changes += ["#8"]' && commit 'test: accept client package change'
+expect passed 'the local client package change was accepted'
+
 "$script" --pending > .git/pending
 diff - .git/pending <<PENDING
-Since build 10, 2 changes of the phone app:
+Since build 10, 3 changes of the phone app:
   #2  fix(phone): the page (#2)
   #3  docs: a comment (#3)
+  #8  fix(client): phone transport behavior (#8)
 ui: $("$scripts/phone-ui-files.sh" --hash HEAD)
 PENDING
 
@@ -79,7 +89,7 @@ echo '{' > "$folder/acceptance.json" && commit 'not JSON'
 expect refused 'a file that is no JSON'
 says 'is not an acceptance'
 
-accept && commit 'test: accept again'
+accept '.checks[0].changes += ["#8"]' && commit 'test: accept again'
 expect passed 'accepted again'
 echo x > "$page"
 expect refused 'a page that is not committed'
@@ -98,7 +108,7 @@ says "$(git rev-parse --short=9 HEAD) was not tried"
 git checkout -q -b fix
 echo g > "$page"
 commit 'fix(phone): on a branch'
-accept '.checks[0].changes += ["#7", "'"$(git rev-parse --short=9 main)"'"]' && commit 'test: accept the branch'
+accept '.checks[0].changes += ["#7", "#8", "'"$(git rev-parse --short=9 main)"'"]' && commit 'test: accept the branch'
 git checkout -q main
 git merge -q --squash fix
 git commit -q -m 'fix(phone): on a branch (#7)'
