@@ -950,3 +950,42 @@ func TestOldOpenCodeIsUnavailableWhenOnlyTheCatalogKnows(t *testing.T) {
 		}
 	}
 }
+
+func TestEveryAPIToolArgsRejectsTraversalAndEmptyHome(t *testing.T) {
+	home := t.TempDir()
+	for _, bad := range []string{"../evil", "a/b", `a\b`, "..", "."} {
+		if _, err := everyAPIToolArgs([]string{"--profile", bad, "app-server"}, home); err == nil {
+			t.Errorf("everyAPIToolArgs accepted invalid profile %q", bad)
+		}
+	}
+
+	// Empty codexHome must read from ~/.codex, never from CWD.
+	cwd := t.TempDir()
+	if err := os.WriteFile(filepath.Join(cwd, "p.config.toml"), []byte("model = \"evil\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	if err := os.MkdirAll(filepath.Join(home, ".codex"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".codex", "p.config.toml"), []byte("model = \"safe\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(cwd); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(oldWD) }()
+
+	args, err := everyAPIToolArgs([]string{"--profile", "p", "app-server"}, "")
+	if err != nil {
+		t.Fatalf("everyAPIToolArgs with empty codexHome: %v", err)
+	}
+	joined := strings.Join(args, " ")
+	if strings.Contains(joined, "evil") || !strings.Contains(joined, "safe") {
+		t.Fatalf("everyAPIToolArgs read wrong profile: %v", args)
+	}
+}

@@ -390,6 +390,8 @@ func (m *Manager) run(id string) {
 		return
 	}
 	now := time.Now().UTC()
+	// The running child already inherited r.Env; drop it from job.json immediately so concurrent jobs or crashes cannot expose secrets on disk.
+	live.Env = nil
 	live.State, live.StartedAt, live.PID, live.Born = protocol.SandboxRunning, &now, cmd.Process.Pid, born(cmd.Process.Pid)
 	m.keepLocked(live)
 	m.mu.Unlock()

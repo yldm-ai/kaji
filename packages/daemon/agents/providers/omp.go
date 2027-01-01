@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"os/exec"
 	"regexp"
 	"sort"
@@ -572,7 +571,7 @@ func connectMCPServer(ctx context.Context, cwd string, cfg protocol.McpServerCon
 		cfg = McpServerFromHome(cfg)
 		cmd := exec.Command(cfg.Command, cfg.Args...)
 		cmd.Dir = cwd
-		cmd.Env = os.Environ()
+		cmd.Env = baseSubprocessEnv()
 		for k, v := range cfg.Env {
 			cmd.Env = append(cmd.Env, k+"="+v)
 		}

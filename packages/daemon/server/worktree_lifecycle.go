@@ -773,8 +773,9 @@ func (d *Daemon) recordWorktreeRemoval(ws protocol.Workspace, force bool, err er
 	var failure *protocol.WorktreeRemovalError
 	if err != nil && isDir(ws.Cwd) {
 		var partial *git.PartialRemovalError
-		failure = &protocol.WorktreeRemovalError{Message: err.Error(), Partial: errors.As(err, &partial), Force: force, At: time.Now().UTC()}
-		d.logger().Warn("worktree of an archived workspace not deleted", "workspace", ws.ID, "path", ws.Cwd, "partial", failure.Partial, "err", err)
+		msg := d.secretRedactor(ws.ID).Redact(err.Error())
+		failure = &protocol.WorktreeRemovalError{Message: msg, Partial: errors.As(err, &partial), Force: force, At: time.Now().UTC()}
+		d.logger().Warn("worktree of an archived workspace not deleted", "workspace", ws.ID, "path", ws.Cwd, "partial", failure.Partial, "err", msg)
 	}
 	cur, _, storeErr := d.store.UpdateWorkspace(ws.ID, func(cur *protocol.Workspace) bool {
 		if !cur.Archived || failure == nil && cur.WorktreeRemovalError == nil {

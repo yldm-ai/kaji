@@ -560,15 +560,18 @@ func (s *Service) probeClaude(ctx context.Context, a Account, agg localAgg, forc
 
 func (s *Service) askClaude(ctx context.Context, a Account, agg localAgg, force bool) reading {
 	snap := baseSnap(a.Provider, a.Label, agg)
-	var credBytes []byte
-	if a.Dir == "" {
+	claudeDir := cmp.Or(a.Dir, os.Getenv("CLAUDE_CONFIG_DIR"))
+	credDir := claudeDir
+	if credDir == "" {
 		home, _ := os.UserHomeDir()
-		if b, err := os.ReadFile(filepath.Join(home, ".claude", ".credentials.json")); err == nil && len(b) > 0 {
-			credBytes = b
-		}
+		credDir = filepath.Join(home, ".claude")
+	}
+	var credBytes []byte
+	if b, err := os.ReadFile(filepath.Join(credDir, ".credentials.json")); err == nil && len(b) > 0 {
+		credBytes = b
 	}
 	if len(credBytes) == 0 {
-		if kc := s.keychain(ctx, claudeKeychainService(a.Dir), "", force); kc != "" {
+		if kc := s.keychain(ctx, claudeKeychainService(claudeDir), "", force); kc != "" {
 			credBytes = []byte(kc)
 		}
 	}

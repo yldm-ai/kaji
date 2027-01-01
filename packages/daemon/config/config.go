@@ -244,8 +244,7 @@ func (m *Manager) UpdateConfig(fn func(*protocol.DaemonConfig)) (protocol.Daemon
 			return m.config, fmt.Errorf("config.yaml was edited and cannot be used, so nothing was saved: %w", err)
 		}
 	}
-	next := m.config
-	next.Providers = maps.Clone(m.config.Providers)
+	next := cloneDaemonConfig(m.config)
 	fn(&next)
 	// The markers are daemon-owned; a client replacing the whole config never carries them.
 	next.KajiToolGroupsVersion, next.MergedCleanupVersion = m.config.KajiToolGroupsVersion, m.config.MergedCleanupVersion
@@ -278,6 +277,66 @@ func ApplyChanges(c *protocol.DaemonConfig, from, to protocol.DaemonConfig) {
 			cv.Field(i).Set(t)
 		}
 	}
+}
+
+// cloneDaemonConfig returns a copy of cfg whose mutable maps, slices, and nested provider settings do not alias cfg, so UpdateConfig callbacks cannot corrupt m.config or defeat agentSettingsEqual change detection.
+func cloneDaemonConfig(cfg protocol.DaemonConfig) protocol.DaemonConfig {
+	if cfg.Providers != nil {
+		provs := make(map[string]protocol.ProviderUserConf, len(cfg.Providers))
+		for id, p := range cfg.Providers {
+			provs[id] = cloneProviderUserConf(p)
+		}
+		cfg.Providers = provs
+	}
+	if cfg.TerminalProfiles != nil {
+		tps := make([]protocol.TerminalProfile, len(cfg.TerminalProfiles))
+		for i, tp := range cfg.TerminalProfiles {
+			tp.Args = slices.Clone(tp.Args)
+			tp.Env = maps.Clone(tp.Env)
+			tps[i] = tp
+		}
+		cfg.TerminalProfiles = tps
+	}
+	if cfg.CustomACP != nil {
+		acps := make([]protocol.CustomACPProviderConfig, len(cfg.CustomACP))
+		for i, a := range cfg.CustomACP {
+			a.Args = slices.Clone(a.Args)
+			a.Env = maps.Clone(a.Env)
+			acps[i] = a
+		}
+		cfg.CustomACP = acps
+	}
+	cfg.Hostnames = slices.Clone(cfg.Hostnames)
+	cfg.Addresses = slices.Clone(cfg.Addresses)
+	cfg.CORSAllowedOrigins = slices.Clone(cfg.CORSAllowedOrigins)
+	cfg.DisabledKajiToolGroups = slices.Clone(cfg.DisabledKajiToolGroups)
+	cfg.DisabledSkills = slices.Clone(cfg.DisabledSkills)
+	cfg.BackupModels = slices.Clone(cfg.BackupModels)
+	cfg.QuickReplies = slices.Clone(cfg.QuickReplies)
+	cfg.ComputerUseApps = slices.Clone(cfg.ComputerUseApps)
+	return cfg
+}
+
+func cloneProviderUserConf(p protocol.ProviderUserConf) protocol.ProviderUserConf {
+	p.ShownModels = slices.Clone(p.ShownModels)
+	if p.KajiTools != nil {
+		kt := *p.KajiTools
+		if kt.Enabled != nil {
+			enabled := *kt.Enabled
+			kt.Enabled = &enabled
+		}
+		kt.DisabledTools = slices.Clone(kt.DisabledTools)
+		p.KajiTools = &kt
+	}
+	p.Command = slices.Clone(p.Command)
+	p.Env = maps.Clone(p.Env)
+	p.HeaderNames = slices.Clone(p.HeaderNames)
+	p.Models = slices.Clone(p.Models)
+	p.AdditionalModels = slices.Clone(p.AdditionalModels)
+	p.ModelFacts = maps.Clone(p.ModelFacts)
+	p.Options = cloneAnyMap(p.Options)
+	p.DisallowedTools = slices.Clone(p.DisallowedTools)
+	return p
 }
 
 // Reload rereads config.yaml from disk.

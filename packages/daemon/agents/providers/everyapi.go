@@ -433,6 +433,16 @@ func everyAPIToolArgs(args []string, codexHome string) ([]string, error) {
 	}
 	out := append(lead, args[sub])
 	if profile != "" {
+		if profile == "." || profile == ".." || filepath.Base(profile) != profile || strings.ContainsAny(profile, `/\`) {
+			return nil, fmt.Errorf("read EveryAPI's Codex profile: invalid profile name %q", profile)
+		}
+		if codexHome == "" {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return nil, fmt.Errorf("read EveryAPI's Codex profile: %w", err)
+			}
+			codexHome = filepath.Join(home, ".codex")
+		}
 		overrides, err := codexProfileOverrides(filepath.Join(codexHome, profile+".config.toml"))
 		if err != nil {
 			return nil, err

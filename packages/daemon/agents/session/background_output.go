@@ -54,7 +54,7 @@ func (m *Manager) BackgroundWorkOutput(req protocol.BackgroundWorkOutputRequest)
 			raw = rest
 		}
 	}
-	return protocol.BackgroundWorkOutputResponse{Output: shownOutput(red.Redact(raw)), Cut: cut}, nil
+	return protocol.BackgroundWorkOutputResponse{Output: red.Redact(shownOutput(red.Redact(raw))), Cut: cut}, nil
 }
 
 // readFileEnd reads up to limit bytes from the end of the regular file at path. cut says that there is more before them.

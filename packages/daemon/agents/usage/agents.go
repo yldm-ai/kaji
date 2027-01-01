@@ -3,6 +3,7 @@
 package usage
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"path/filepath"
@@ -137,6 +138,7 @@ func (r *reading) headline(metrics []protocol.UsageMetric) {
 
 // noteOfClaude completes r, a reading without the quota, with the last one Claude Code itself has seen for the account in dir and noted in its settings. Its time stays with it, and a note whose windows have all reset says nothing.
 func (r reading) noteOfClaude(dir string, now time.Time) reading {
+	dir = cmp.Or(dir, os.Getenv("CLAUDE_CONFIG_DIR"))
 	if dir == "" {
 		dir, _ = os.UserHomeDir()
 	}

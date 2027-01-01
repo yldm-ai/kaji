@@ -97,3 +97,44 @@ func TestInstanceLock(t *testing.T) {
 	}
 	again.Release()
 }
+
+func TestUpdateConfigDeepClonesMapsAndSlices(t *testing.T) {
+	home := t.TempDir()
+	m, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.UpdateConfig(func(c *protocol.DaemonConfig) {
+		c.Providers = map[string]protocol.ProviderUserConf{
+			"claude": {
+				Env:     map[string]string{"ANTHROPIC_API_KEY": "sk-initial"},
+				Options: map[string]any{"nested": map[string]any{"k": "v1"}},
+			},
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Mutating nested provider env/options inside UpdateConfig must compare against an unmutated snapshot and not corrupt prior copies.
+	before := m.Config()
+	_, err = m.UpdateConfig(func(c *protocol.DaemonConfig) {
+		p := c.Providers["claude"]
+		p.Env["ANTHROPIC_API_KEY"] = "sk-updated"
+		p.Options["nested"].(map[string]any)["k"] = "v2"
+		c.Providers["claude"] = p
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.Providers["claude"].Env["ANTHROPIC_API_KEY"] != "sk-initial" {
+		t.Fatalf("prior Config() snapshot mutated: %v", before.Providers["claude"].Env)
+	}
+	if before.Providers["claude"].Options["nested"].(map[string]any)["k"] != "v1" {
+		t.Fatalf("prior Config() nested Options mutated: %v", before.Providers["claude"].Options)
+	}
+	after := m.Config()
+	if after.Providers["claude"].Env["ANTHROPIC_API_KEY"] != "sk-updated" {
+		t.Fatalf("updated Config() missing change: %v", after.Providers["claude"].Env)
+	}
+}

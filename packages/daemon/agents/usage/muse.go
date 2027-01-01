@@ -15,6 +15,7 @@ import (
 
 	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/msp"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -506,6 +507,8 @@ func (s *Service) askAntigravity(ctx context.Context, snap reading, agg localAgg
 	}
 	cmd := exec.CommandContext(ctx, bin, "-p", "/usage", "--output-format", "json")
 	cmd.Env = append(os.Environ(), "AGY_CLI_DISABLE_AUTO_UPDATE=true")
+	procgroup.KillOnCancel(cmd)
+	cmd.WaitDelay = 2 * time.Second
 	out, err := cmd.Output()
 	s.agentAsked("antigravity")
 	if err != nil {

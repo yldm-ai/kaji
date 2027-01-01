@@ -105,7 +105,11 @@ func (p *Pool) loadLocked() error {
 }
 
 func (p *Pool) saveLocked() error {
-	raw, err := json.Marshal(p.data)
+	return p.saveDataLocked(p.data)
+}
+
+func (p *Pool) saveDataLocked(data file) error {
+	raw, err := json.Marshal(data)
 	if err != nil {
 		return err
 	}
@@ -127,13 +131,15 @@ func (p *Pool) Add(label, value string) (Token, error) {
 			return Token{}, errors.New("that GitHub token is already in the pool")
 		}
 	}
-	p.data.Next++
-	t := storedToken{Token: Token{ID: fmt.Sprintf("gh-%d", p.data.Next), Label: label}, Value: value}
-	p.data.Tokens = append(p.data.Tokens, t)
-	if err := p.saveLocked(); err != nil {
+	next := file{
+		Next:   p.data.Next + 1,
+		Tokens: append(slices.Clone(p.data.Tokens), storedToken{Token: Token{ID: fmt.Sprintf("gh-%d", p.data.Next+1), Label: label}, Value: value}),
+	}
+	if err := p.saveDataLocked(next); err != nil {
 		return Token{}, err
 	}
-	return t.Token, nil
+	p.data = next
+	return next.Tokens[len(next.Tokens)-1].Token, nil
 }
 
 // Values returns the value of every token by its ID, for the daemon to mask.
@@ -171,8 +177,15 @@ func (p *Pool) Remove(id string) (bool, error) {
 	}
 	for i, t := range p.data.Tokens {
 		if t.ID == id {
-			p.data.Tokens = append(p.data.Tokens[:i], p.data.Tokens[i+1:]...)
-			return true, p.saveLocked()
+			next := file{
+				Next:   p.data.Next,
+				Tokens: append(slices.Clone(p.data.Tokens[:i]), p.data.Tokens[i+1:]...),
+			}
+			if err := p.saveDataLocked(next); err != nil {
+				return false, err
+			}
+			p.data = next
+			return true, nil
 		}
 	}
 	return false, nil

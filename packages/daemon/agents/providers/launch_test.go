@@ -36,3 +36,54 @@ func TestApplyLaunchWrapAndEnv(t *testing.T) {
 		t.Fatal("unexpected launch wrap support")
 	}
 }
+
+func TestBaseSubprocessEnvStripsPasswordsAndDedupesOverrides(t *testing.T) {
+	t.Setenv("KAJI_PASSWORD", "super-secret-daemon-pw")
+	t.Setenv("PASEO_PASSWORD", "legacy-secret-daemon-pw")
+	t.Setenv("CODEX_HOME", "/host/codex")
+
+	base := baseSubprocessEnv()
+	for _, entry := range base {
+		if strings.HasPrefix(entry, "KAJI_PASSWORD=") || strings.HasPrefix(entry, "PASEO_PASSWORD=") {
+			t.Fatalf("daemon password leaked into baseSubprocessEnv: %q", entry)
+		}
+	}
+
+	env := (LaunchOverride{Env: map[string]string{"CODEX_HOME": "/override/codex"}}).environ(nil)
+	matches := 0
+	for _, entry := range env {
+		if strings.HasPrefix(entry, "CODEX_HOME=") {
+			matches++
+			if entry != "CODEX_HOME=/override/codex" {
+				t.Fatalf("unexpected CODEX_HOME entry: %q", entry)
+			}
+		}
+		if strings.HasPrefix(entry, "KAJI_PASSWORD=") || strings.HasPrefix(entry, "PASEO_PASSWORD=") {
+			t.Fatalf("daemon password leaked into LaunchOverride.environ: %q", entry)
+		}
+	}
+	if matches != 1 {
+		t.Fatalf("expected deduplicated CODEX_HOME count 1, got %d", matches)
+	}
+}
+
+func TestIsSignInErrorNil(t *testing.T) {
+	if IsSignInError(nil) {
+		t.Fatal("IsSignInError(nil) must return false")
+	}
+}
+
+func TestKajiServiceKeyHashesSecrets(t *testing.T) {
+	svc := kajiService{
+		baseURL: "https://api.example.com/v1",
+		apiKey:  "sk-plaintext-secret-must-not-appear",
+		headers: map[string]string{"X-Api-Key": "hdr-plaintext-secret-must-not-appear"},
+	}
+	k := svc.key()
+	if strings.Contains(k, "sk-plaintext-secret") || strings.Contains(k, "hdr-plaintext-secret") {
+		t.Fatalf("kajiService.key() leaked plaintext secret: %q", k)
+	}
+	if len(k) != 64 {
+		t.Fatalf("expected sha256 hex key of length 64, got %d (%q)", len(k), k)
+	}
+}

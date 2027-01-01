@@ -49,3 +49,15 @@ func TestEmptyKeyFileIsRefused(t *testing.T) {
 		t.Fatalf("the empty key file was replaced: %v, %v", info, err)
 	}
 }
+
+func TestSymlinkKeyFileIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, KeyFileName)
+	target := filepath.Join(dir, "dangling-target")
+	if err := os.Symlink(target, path); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if _, err := loadOrCreateKey(path); err == nil || !strings.Contains(err.Error(), "symbolic link") {
+		t.Fatalf("dangling symlink key file: %v", err)
+	}
+}

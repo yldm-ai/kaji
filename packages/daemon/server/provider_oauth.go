@@ -109,9 +109,13 @@ func (d *Daemon) newProviderAuth() *providerauth.Service {
 				if d.googlework.closeAll() {
 					d.busyChanged()
 				}
+				d.googlework.credMu.Lock()
+				d.googlework.credEpoch++
 				store := d.googleWorkStore()
 				_ = store.Delete(googlework.PendingClientKey)
-				return store.Delete(googlework.Key)
+				err := store.Delete(googlework.Key)
+				d.googlework.credMu.Unlock()
+				return err
 			}
 			return nil
 		},
@@ -126,9 +130,14 @@ func (d *Daemon) newProviderAuth() *providerauth.Service {
 	}
 	svc := providerauth.New(opts)
 
-	// Allow Git and Linear issue fetchers to use daemon-stored OAuth/fallback tokens.
+	// Allow Git and Linear issue fetchers to use daemon-stored OAuth/fallback tokens while keeping the rotating GitHub token pool first.
 	prevGitHubToken := d.git.GitHubToken
 	d.git.GitHubToken = func(ctx context.Context) string {
+		if d.githubTokens != nil {
+			if token := d.githubTokens.Token(ctx); token != "" {
+				return token
+			}
+		}
 		if token, err := svc.Token(ctx, protocol.ProviderAuthGitHub); err == nil && token != "" {
 			return token
 		}

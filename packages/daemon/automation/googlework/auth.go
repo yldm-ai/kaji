@@ -368,10 +368,12 @@ func (a *Account) HTTP(ctx context.Context, store Store) (*http.Client, error) {
 	if err != nil {
 		var refused *oauth2.RetrieveError
 		switch {
-		case a.Token.RefreshToken == "", errors.As(err, &refused) && refused.Response.StatusCode < http.StatusInternalServerError && refused.Response.StatusCode != http.StatusTooManyRequests:
+		case a.Token.RefreshToken == "", errors.As(err, &refused) && refused.Response != nil && refused.Response.StatusCode < http.StatusInternalServerError && refused.Response.StatusCode != http.StatusTooManyRequests:
 			return nil, ErrConsent
-		case refused != nil:
+		case refused != nil && refused.Response != nil:
 			return nil, fmt.Errorf("Google could not renew the sign-in: %s", refused.Response.Status)
+		case refused != nil:
+			return nil, fmt.Errorf("Google could not renew the sign-in: %s", refused.ErrorCode)
 		}
 		return nil, err
 	}

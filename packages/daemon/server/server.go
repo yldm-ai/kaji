@@ -574,6 +574,7 @@ func Start(opts Options) (*Daemon, error) {
 		d.secrets.Mask(pictureKeyName, key)
 	}
 	d.maskGitHubTokens()
+	d.maskGoogleWork()
 	d.git.Log, d.git.Home = d.log, cfgMgr.HomeDir()
 	d.git.WorktreeRoot, d.git.BranchPrefix, d.git.Base = d.worktreeRoot, d.branchPrefix, d.baseBranch
 	d.imports = d.newProjectImports()
@@ -2487,6 +2488,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			err = d.store.DeleteProject(req.ProjectID)
 		}
 		if err == nil {
+			d.secrets.Invalidate()
 			d.broadcastSessionEvent(protocol.MsgProjectRemovedEvent, protocol.ProjectRemovedEvent{ProjectID: req.ProjectID})
 			err = d.pauseAutomations(automations)
 			for _, name := range servers {
@@ -3356,7 +3358,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgDaemonConfigSetReq:
 		// A client that predates auto_update, placement, projects, proxy, pictures, worktrees, turn_repeat_calls, turn_retries, backup_models, provider_fallback, archive_finished_after, archive_failed_after, recheck_needs_after, quick_replies, addresses, computer_use_asks, kaji_tool_search, disabled_skills or agent_idle_minutes sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Pictures: current.Pictures, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels), ProviderFallback: current.ProviderFallback, ArchiveFinishedAfter: current.ArchiveFinishedAfter, ArchiveFailedAfter: current.ArchiveFailedAfter, RecheckNeedsAfter: current.RecheckNeedsAfter, QuickReplies: slices.Clone(current.QuickReplies), Addresses: slices.Clone(current.Addresses), ComputerUseAsks: current.ComputerUseAsks, KajiToolSearch: current.KajiToolSearch, DisabledSkills: slices.Clone(current.DisabledSkills), AgentIdleMinutes: current.AgentIdleMinutes, WebUI: current.WebUI}
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, ProviderOAuth: current.ProviderOAuth, Proxy: current.Proxy, Pictures: current.Pictures, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels), ProviderFallback: current.ProviderFallback, ArchiveFinishedAfter: current.ArchiveFinishedAfter, ArchiveFailedAfter: current.ArchiveFailedAfter, RecheckNeedsAfter: current.RecheckNeedsAfter, QuickReplies: slices.Clone(current.QuickReplies), Addresses: slices.Clone(current.Addresses), ComputerUseAsks: current.ComputerUseAsks, KajiToolSearch: current.KajiToolSearch, DisabledSkills: slices.Clone(current.DisabledSkills), AgentIdleMinutes: current.AgentIdleMinutes, WebUI: current.WebUI}
 		err := unmarshalWireJSON(sm.Data, &next)
 		if err == nil {
 			next.Placement, err = placementFromClient(sm.Data, current.Placement)
