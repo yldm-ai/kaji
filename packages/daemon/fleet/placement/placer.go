@@ -32,6 +32,8 @@ type Host struct {
 	Busy bool
 	// Overflow marks a host that gets work only while no other one takes it.
 	Overflow bool
+	// Cloud marks a cloud node of this daemon.
+	Cloud bool
 }
 
 // Source lists the hosts, this daemon first, and reads their load.
@@ -437,7 +439,7 @@ func (p *Placer) statusLocked(now time.Time, rules protocol.HostRules) protocol.
 	start := p.tieStartLocked()
 	for i, h := range p.hosts {
 		r := p.hostReadings[i]
-		out := protocol.PlacementHost{ID: h.ID, ServerID: h.ServerID, Name: h.Name, Overflow: h.Overflow, Reason: reasonFor(h, r, now, rules)}
+		out := protocol.PlacementHost{ID: h.ID, ServerID: h.ServerID, Name: h.Name, Overflow: h.Overflow, Cloud: h.Cloud, Reason: reasonFor(h, r, now, rules)}
 		if r != nil && !r.at.IsZero() {
 			loads = append(loads, r.load)
 			out.Load = &loads[len(loads)-1]

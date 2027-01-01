@@ -478,6 +478,8 @@ type PlacementHost struct {
 	Reason string `json:"reason,omitempty"`
 	// Overflow marks a host that gets sessions only while no other one has a free slot, see CloudPoolConfig.OverflowOnly.
 	Overflow bool `json:"overflow,omitempty"`
+	// Cloud marks a cloud node of the control computer. Only there its ID says so; the other computers reach it under its server ID.
+	Cloud bool `json:"cloud,omitempty"`
 	// Next marks the host that gets the next work.
 	Next bool `json:"next,omitempty"`
 }
