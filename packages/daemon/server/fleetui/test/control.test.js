@@ -227,3 +227,12 @@ test("Control explains a placement block even without a separate pressure warnin
     }
   }
 });
+
+test("a blocked session asks for attention without counting as needing an answer", () => {
+  const model = controlModel({ hosts: [{ ...online, sessions: [session("stopped", "blocked"), session("asks", "needs_input")] }],
+    needsInput: [wait("a", "asks", 60)], blocked: [wait("a", "stopped", 300)] }, words.en, "en");
+  assert.deepEqual(groups(model.sessions, null, "", "needs_input").urgent.map(r => r.title), ["asks"]);
+  assert.deepEqual(groups(model.sessions, null, "", "blocked").urgent.map(r => r.title), ["stopped"]);
+  assert.equal(model.sessions.find(r => r.title === "stopped").attention, true);
+  assert.equal(breakdown(model.sessions, null).waiting, 2);
+});

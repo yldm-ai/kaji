@@ -37,7 +37,7 @@ type ControlSessionsRequest struct {
 	Host string `json:"host,omitempty"`
 	// States are HookState constants.
 	States []string `json:"states,omitempty"`
-	// Stuck and NeedsInput leave only the sessions that are stuck, or wait for somebody.
+	// Stuck and NeedsInput leave only the sessions that are stuck, or have a permission request or a question open.
 	Stuck      bool `json:"stuck,omitempty"`
 	NeedsInput bool `json:"needsInput,omitempty"`
 	// Local asks for the daemon's own sessions only, as the control center does with its hosts.
@@ -389,6 +389,7 @@ func appendPlainAge(dst []byte, m int) []byte {
 var plainStates = map[string]string{
 	HookStateRunning:      "Working",
 	HookStateNeedsInput:   "Waiting for an answer",
+	HookStateBlocked:      "Blocked",
 	HookStateWaiting:      "Waiting",
 	HookStateWaitingReset: "Waiting for the usage limit to reset",
 	HookStateFailed:       "Failed",
@@ -414,7 +415,7 @@ func (r *ControlSessionReport) summarize(now time.Time) string {
 			b = append(b, oneLine(r.Error, maxEventError)...)
 		}
 	}
-	if p := r.reportedPhase(); p != "" && p != PhaseDone {
+	if p := r.reportedPhase(); p != "" && p != PhaseDone && (p != PhaseBlocked || r.State != HookStateBlocked) {
 		b = append(b, ", "...)
 		b = append(b, p...)
 	}
@@ -565,7 +566,7 @@ const (
 func SortControlSessions(list []ControlSessionReport) {
 	rank := func(r *ControlSessionReport) int {
 		switch {
-		case r.Stuck != nil, r.State == HookStateNeedsInput, r.State == HookStateFailed:
+		case r.Stuck != nil, StateAsks(r.State), r.State == HookStateFailed:
 			return 0
 		case len(r.Needs) > 0, r.State == HookStateWaitingInput:
 			return 1

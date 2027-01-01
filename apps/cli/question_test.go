@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -68,6 +69,13 @@ func TestCLIQuestionFlow(t *testing.T) {
 
 // The digest, question ls and permit ls count the same waits, whichever way a session asks, and all are empty once every one has its answer.
 func TestCLIListsAgreeWithTheDigest(t *testing.T) {
+	for _, on := range []string{"", "alpha"} {
+		t.Run(cmp.Or(on, "the control center itself"), func(t *testing.T) { listsAgree(t, on) })
+	}
+}
+
+// listsAgree has sessions ask on the connected host on, or on the control center itself, and reads the lists on the latter.
+func listsAgree(t *testing.T, on string) {
 	t.Setenv("KAJI_HOST", "")
 	t.Setenv("KAJI_HOME", "")
 	home := t.TempDir()
@@ -89,10 +97,19 @@ func TestCLIListsAgreeWithTheDigest(t *testing.T) {
 			t.Fatalf("kaji %v: %v\n%s", args, err, b)
 		}
 	}
-	agree := func(what string, permits, questions, sessions int) {
+	at, where := d, []string(nil)
+	if on != "" {
+		if at, err = server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"}); err != nil {
+			t.Fatal(err)
+		}
+		defer at.Close()
+		cli(nil, "host", "add", at.Addr(), "--label", on)
+		where = []string{"--on", on}
+	}
+	agree := func(what string, permits, questions, sessions, blocked int) {
 		t.Helper()
-		var got [6]int
-		want := [6]int{permits, questions, permits, questions, sessions, sessions}
+		var got [8]int
+		want := [8]int{permits, questions, permits, questions, sessions, sessions, blocked, blocked}
 		for end := time.Now().Add(15 * time.Second); got != want && time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
 			var digest protocol.ControlDigest
 			var asked []protocol.SessionQuestionRequest
@@ -100,7 +117,7 @@ func TestCLIListsAgreeWithTheDigest(t *testing.T) {
 			cli(&digest, "control", "digest")
 			cli(&asked, "question", "ls")
 			cli(&permit, "permit", "ls")
-			got = [6]int{len(permit), len(asked), 0, 0, len(digest.NeedsInput), digest.Hosts[0].Sessions[protocol.HookStateNeedsInput]}
+			got = [8]int{len(permit), len(asked), 0, 0, len(digest.NeedsInput), digest.Hosts[len(digest.Hosts)-1].Sessions[protocol.HookStateNeedsInput], len(digest.Blocked), digest.Hosts[len(digest.Hosts)-1].Sessions[protocol.HookStateBlocked]}
 			for _, w := range digest.NeedsInput {
 				for _, n := range w.Needs {
 					got[2+map[string]int{protocol.ListPermit: 0, protocol.ListQuestion: 1}[n.ListedIn()]]++
@@ -108,17 +125,17 @@ func TestCLIListsAgreeWithTheDigest(t *testing.T) {
 			}
 		}
 		if got != want {
-			t.Fatalf("%s: permit ls, question ls, both by the digest, its sessions and those of the host are %v, want %v", what, got, want)
+			t.Fatalf("%s: permit ls, question ls, both by the digest, its sessions and those of the host, and the blocked ones of both, are %v, want %v", what, got, want)
 		}
 	}
 	run := func(prompt string) string {
 		var r sessioncmd.RunResult
-		cli(&r, "run", "--provider", "demo", "--cwd", t.TempDir(), prompt)
+		cli(&r, append([]string{"run", "--provider", "demo", "--cwd", t.TempDir(), prompt}, where...)...)
 		return r.SessionID
 	}
-	agree("nothing asked", 0, 0, 0)
+	agree("nothing asked", 0, 0, 0, 0)
 	asks, permits, stops := run("please ask a question"), run("please publish with permission"), run("hello")
-	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	cl := client.New(client.Options{URL: at.WSURL()}, client.EventHandlers{})
 	if err := cl.Connect(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -126,11 +143,11 @@ func TestCLIListsAgreeWithTheDigest(t *testing.T) {
 	if _, err := cl.ReportSessionProgress(t.Context(), protocol.SessionProgressReport{SessionID: stops, Phase: protocol.PhaseBlocked, Needs: []protocol.SessionNeed{{Kind: protocol.NeedCredentials, Text: "A staging key"}}}); err != nil {
 		t.Fatal(err)
 	}
-	agree("a permission, a question and a need", 1, 2, 3)
-	cli(nil, "permit", "allow", permits)
-	cli(nil, "question", "answer", asks, "2")
-	cli(nil, "question", "answer", stops, "The key is in the vault")
-	agree("all answered", 0, 0, 0)
+	agree("a permission, a question and a need", 1, 1, 2, 1)
+	cli(nil, append([]string{"permit", "allow", permits}, where...)...)
+	cli(nil, append([]string{"question", "answer", asks, "2"}, where...)...)
+	cli(nil, append([]string{"question", "answer", stops, "The key is in the vault"}, where...)...)
+	agree("all answered", 0, 0, 0, 0)
 }
 
 func TestMatchProject(t *testing.T) {

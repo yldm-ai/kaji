@@ -147,7 +147,8 @@ A worktree stays when it has uncommitted changes, commits that are nowhere else 
 | State | The session |
 | --- | --- |
 | `running` | works on a turn |
-| `needs_input` | asked a question or for a permission |
+| `needs_input` | asked a question or for a permission that is still open: `kaji-cli question ls` or `kaji-cli permit ls` has it |
+| `blocked` | ended its turn and said what it needs from somebody. A message to it is the answer |
 | `waiting_input` | goes on only when you say so: it has no message yet, its goal is paused or blocked, it stopped at a limit, or it proposed a move or a project rule |
 | `waiting`, `waiting_reset` | goes on by itself, after its subagents, a lock, a later message or the reset of a usage limit |
 | `failed` | ended its turn with an error |
@@ -164,7 +165,7 @@ kaji-cli session archive --undo <session-id>            # brings one back; so do
 
 A failed session is archived after 2 hours, or the time in `archive_failed_after`, also when its work is not committed or pushed. Only an open pull request keeps it, or that it goes on by itself, such as at the reset of a usage limit or once a refused sign-in works again. Its branch stays. Before its worktree is removed, the uncommitted and untracked files are saved in the main repository as `refs/kaji/reclaimed/<workspace-id>`, and taking the session back puts them into the new worktree. When the branch has other commits by then, they stay saved: `git diff <ref>^ <ref>` shows them. Files that Git ignores are not saved. They keep the worktree, unless a session, a script, the board or a schedule started the work.
 
-A session in `needs_input` without an open question or permission has said itself that it needs something. When nobody answers for 2 hours, the daemon asks it whether that still applies, and again after 4 and 8 more hours. The session then finishes, goes on, or says that it still needs it. The daemon approves nothing with this. When credentials are missing, or a turn failed because the sign-in was refused, it restarts the agent first, so that the agent reads them anew. After the third time the session waits for you. Open questions and permissions always do.
+When nobody answers a `blocked` session for 2 hours, the daemon asks it whether that still applies, and again after 4 and 8 more hours. The session then finishes, goes on, or says that it still needs it. The daemon approves nothing with this. When credentials are missing, or a turn failed because the sign-in was refused, it restarts the agent first, so that the agent reads them anew. After the third time the session waits for you. Open questions and permissions always do.
 
 ```bash
 kaji-cli daemon config set recheck_needs_after 6h       # another first pause; off for never

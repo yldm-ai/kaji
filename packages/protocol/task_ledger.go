@@ -45,7 +45,7 @@ const (
 	TaskPlanned    = "planned"     // it is on the task board, and no session was given it yet
 	TaskQueued     = "queued"      // no turn has started yet, or no host was found yet
 	TaskRunning    = "running"     // it works, or goes on by itself once something else ends
-	TaskNeedsInput = "needs-input" // a permission or question waits for an answer, or it came to a stop and goes on only when someone says so
+	TaskNeedsInput = "needs-input" // a permission or question waits for an answer, or it is blocked or came to a stop and goes on only when someone says so
 	TaskDone       = "done"
 	TaskFailed     = "failed"
 	TaskArchived   = "archived" // the session was archived or deleted, its host is gone, or somebody put away a task without one; Outcome says how the task had ended
@@ -71,7 +71,7 @@ func ParseTaskStatus(s string) (string, error) {
 // TaskStatusOf is the task status of a session state, one of the HookState constants.
 func TaskStatusOf(state string) string {
 	switch state {
-	case HookStateNeedsInput, HookStateWaitingInput:
+	case HookStateNeedsInput, HookStateBlocked, HookStateWaitingInput:
 		return TaskNeedsInput
 	case HookStateFailed:
 		return TaskFailed

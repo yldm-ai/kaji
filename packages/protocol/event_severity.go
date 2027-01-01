@@ -76,7 +76,7 @@ func (ev *HookEvent) Level() string {
 		switch ev.State {
 		case HookStateFailed:
 			return SeverityError
-		case HookStateNeedsInput, HookStateWaitingInput, HookStateWaitingReset:
+		case HookStateNeedsInput, HookStateBlocked, HookStateWaitingInput, HookStateWaitingReset:
 			return SeverityWarning
 		}
 		return SeverityDebug

@@ -129,10 +129,10 @@ func TestSessionProgressFollowsTheNewerOfReportAndTodos(t *testing.T) {
 	}
 }
 
-func TestSessionThatStoppedWithNeedsWaitsForAnAnswer(t *testing.T) {
+func TestSessionThatStoppedWithNeedsIsBlocked(t *testing.T) {
 	since := time.Now().Add(-time.Hour).UTC()
 	a := SessionSnapshot{Status: SessionStatusIdle, Progress: &SessionProgress{Phase: PhaseBlocked, Needs: []SessionNeed{{Kind: NeedInput, Text: "x", Since: since}}}}
-	if s := SessionHookState(a); s != HookStateNeedsInput || !SessionHookNeedsInputSince(a).Equal(since) {
+	if s := SessionHookState(a); s != HookStateBlocked || !SessionHookNeedsInputSince(a).Equal(since) {
 		t.Errorf("idle with a need is %q", s)
 	}
 	a.Status = SessionStatusRunning

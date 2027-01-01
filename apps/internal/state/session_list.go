@@ -37,7 +37,7 @@ var SessionCategories = slices.Concat([]SessionCategory{SessionsActive}, Session
 // CategoryOf is the category of a session in state, one of the protocol.HookState constants. What goes on by itself counts as running, also a state that only a newer daemon knows. HookStateWaitingInput has no pending question, permission or reported need and counts as done so Needs input matches control needs-input.
 func CategoryOf(state string) SessionCategory {
 	switch state {
-	case protocol.HookStateNeedsInput:
+	case protocol.HookStateNeedsInput, protocol.HookStateBlocked:
 		return SessionsNeedsInput
 	case protocol.HookStateDone, protocol.HookStateClosed, protocol.HookStateWaitingInput:
 		return SessionsDone

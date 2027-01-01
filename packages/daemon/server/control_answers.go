@@ -34,7 +34,7 @@ type routineAnswers struct {
 //
 // Note: why the host judges and answers and the center decides, see .agents/notes/implemented/feature/2026-12-27-routine-asks-are-answered-by-policy.md.
 func (c *controlCenter) answersLocked(h *controlHost, cfg protocol.ControlCenterConfig, s protocol.ControlSession, now time.Time) bool {
-	if !cfg.AnswersRoutine() || h != c.local && !h.online || s.State != protocol.HookStateNeedsInput || s.NeedsInputSince == nil {
+	if !cfg.AnswersRoutine() || h != c.local && !h.online || !protocol.StateAsks(s.State) || s.NeedsInputSince == nil {
 		return false
 	}
 	if !s.Dispatched && c.taskOfLocked(h.serverID, s.ID) == "" {
@@ -102,7 +102,7 @@ func (c *controlCenter) notAnswered(h *controlHost, sessionID string, since time
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s, ok := h.sessions[sessionID]
-	if c.closed || !ok || s.State != protocol.HookStateNeedsInput || s.NeedsInputSince == nil || !s.NeedsInputSince.Equal(since) {
+	if c.closed || !ok || !protocol.StateAsks(s.State) || s.NeedsInputSince == nil || !s.NeedsInputSince.Equal(since) {
 		return
 	}
 	c.d.logger().Warn("control center: a routine ask was not answered", "session", sessionID, "host", h.name, "error", err)
@@ -118,7 +118,7 @@ func (d *Daemon) autoAnswer(sessionID string) (protocol.SessionAutoAnswerRespons
 	}
 	s := d.controlSession(snap)
 	needs := s.AllNeeds()
-	if s.State != protocol.HookStateNeedsInput || len(needs) == 0 || slices.ContainsFunc(needs, func(n protocol.ControlNeed) bool { return !n.Routine }) {
+	if !protocol.StateAsks(s.State) || len(needs) == 0 || slices.ContainsFunc(needs, func(n protocol.ControlNeed) bool { return !n.Routine }) {
 		return res, errors.New("the session does not wait for a routine answer only")
 	}
 	res.Answer = protocol.RoutineAnswer

@@ -465,7 +465,7 @@ func (l *taskLedger) describe(r *protocol.TaskRecord, snap protocol.SessionSnaps
 		r.Title = cmp.Or(r.Card.Title, r.Title)
 	}
 	r.Blocked = ""
-	if p := snap.Progress; p != nil && p.Phase == protocol.PhaseBlocked {
+	if p := snap.Progress; p != nil && (p.Phase == protocol.PhaseBlocked || protocol.SessionHookState(snap) == protocol.HookStateBlocked) {
 		r.Blocked = protocol.TaskSummary(cmp.Or(firstNeed(p), p.Activity, "it says that it cannot go on"))
 	}
 	if r.Prompt == "" {

@@ -13,7 +13,7 @@ import (
 
 // sessionStates are the states a list shows, in its order: what may need someone first and what is over last.
 var sessionStates = []string{
-	protocol.HookStateRunning, protocol.HookStateNeedsInput, protocol.HookStateWaitingInput, protocol.HookStateFailed, protocol.HookStateWaiting,
+	protocol.HookStateRunning, protocol.HookStateNeedsInput, protocol.HookStateBlocked, protocol.HookStateWaitingInput, protocol.HookStateFailed, protocol.HookStateWaiting,
 	protocol.HookStateWaitingReset, protocol.HookStateDone, protocol.HookStateClosed, protocol.HookStateArchived,
 }
 
@@ -26,20 +26,22 @@ func sessionStateRank(state string) int {
 		return 0
 	case protocol.HookStateNeedsInput:
 		return 1
-	case protocol.HookStateWaitingInput:
+	case protocol.HookStateBlocked:
 		return 2
-	case protocol.HookStateFailed:
+	case protocol.HookStateWaitingInput:
 		return 3
-	case protocol.HookStateWaiting:
+	case protocol.HookStateFailed:
 		return 4
-	case protocol.HookStateWaitingReset:
+	case protocol.HookStateWaiting:
 		return 5
-	case protocol.HookStateDone:
+	case protocol.HookStateWaitingReset:
 		return 6
-	case protocol.HookStateClosed:
+	case protocol.HookStateDone:
 		return 7
-	case protocol.HookStateArchived:
+	case protocol.HookStateClosed:
 		return 8
+	case protocol.HookStateArchived:
+		return 9
 	default:
 		return -1
 	}
@@ -57,7 +59,7 @@ func stateLabel(a protocol.SessionSnapshot) string {
 		}
 		state += ": " + why
 	}
-	if p := a.Progress; state == protocol.HookStateNeedsInput && p != nil && p.Recheck != nil {
+	if p := a.Progress; state == protocol.HookStateBlocked && p != nil && p.Recheck != nil {
 		state += fmt.Sprintf(", checked again %d of %d times", p.Recheck.Times, protocol.MaxSessionRechecks)
 	}
 	return state

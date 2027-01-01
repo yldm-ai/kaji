@@ -77,7 +77,7 @@ func newControlSessionsCmd() *cobra.Command {
 	f.StringVar(&req.Host, "from", "", "Only the sessions of this host, by name or ID")
 	f.StringSliceVar(&req.States, "state", nil, "Only sessions in these states: "+strings.Join(states, ", "))
 	f.BoolVar(&req.Stuck, "stuck", false, "Only sessions that are stuck")
-	f.BoolVar(&req.NeedsInput, "needs-input", false, "Only sessions that need something from a person")
+	f.BoolVar(&req.NeedsInput, "needs-input", false, "Only sessions with a permission request or a question open; --state blocked has those that said what they need")
 	return cmd
 }
 

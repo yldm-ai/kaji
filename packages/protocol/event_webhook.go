@@ -45,7 +45,8 @@ var EventWebhookTypes = slices.Concat([]string{HookSessionCreated, HookSessionSt
 // Session states of session.state events. Unlike the state buckets of the sidebar they do not depend on what the user has read.
 const (
 	HookStateRunning      = "running"
-	HookStateNeedsInput   = "needs_input"   // a permission or question waits for an answer, or the session said what it needs and nothing of it goes on
+	HookStateNeedsInput   = "needs_input"   // a permission or question is open: kaji permit ls or kaji question ls has it
+	HookStateBlocked      = "blocked"       // between turns, after it said what it needs and nothing of it goes on; no request is open, and a message is the answer
 	HookStateWaiting      = "waiting"       // between turns, waiting for its subagents, other sessions, a lock or the time of a later message
 	HookStateWaitingInput = "waiting_input" // goes on only when someone says so: no message yet, a stopped goal, a limit it reached, a turn that was cut off, or a proposal
 	HookStateWaitingReset = "waiting_reset" // continues by itself when the account's usage limit resets
@@ -54,6 +55,9 @@ const (
 	HookStateClosed       = "closed"
 	HookStateArchived     = "archived"
 )
+
+// StateAsks reports whether a session in this state needs something from somebody: an answer to an open request, or what it is blocked by.
+func StateAsks(state string) bool { return state == HookStateNeedsInput || state == HookStateBlocked }
 
 // SessionHookState is the session's state as session.state events report it.
 func SessionHookState(a SessionSnapshot) string {
@@ -72,7 +76,7 @@ func SessionHookState(a SessionSnapshot) string {
 		if goesOnWithNeeds(a) {
 			return HookStateWaiting
 		}
-		return HookStateNeedsInput
+		return HookStateBlocked
 	case SessionWorking(a) || len(a.LaterMessages) > 0:
 		return HookStateWaiting
 	case waitsForInput(a):
@@ -247,10 +251,10 @@ func (c DaemonConfig) ArchiveFailedDelay() (time.Duration, error) {
 	}
 }
 
-// SessionHookNeedsInputSince is since when a session in the state needs_input has waited; nil in the other states and when the time is not known.
+// SessionHookNeedsInputSince is since when a session in the state needs_input or blocked has waited; nil in the other states and when the time is not known.
 func SessionHookNeedsInputSince(a SessionSnapshot) *time.Time {
 	switch {
-	case SessionHookState(a) != HookStateNeedsInput:
+	case !StateAsks(SessionHookState(a)):
 		return nil
 	case SessionNeedsInput(a):
 		return SessionNeedsInputSince(a)
@@ -316,9 +320,9 @@ type HookEvent struct {
 	// State is set on session.state, session.idle, session.progress, session.question and session.stuck, and PreviousState on the first two and on session.question; PreviousState is empty for a new session.
 	State         string `json:"state,omitempty"`
 	PreviousState string `json:"previousState,omitempty"`
-	// NeedsInputSince is when the oldest open request was made. It is set with the state needs_input, and on session.question, session.stuck and session.resolved also with others.
+	// NeedsInputSince is when the oldest open request was made. It is set with the states needs_input and blocked, and on session.question, session.stuck and session.resolved also with others.
 	NeedsInputSince *time.Time `json:"needsInputSince,omitempty"`
-	// Needs is what the session waits for, with the age of each. It is set with the state needs_input, on session.question and session.stuck, on session.permission_requested, which has that request alone, and on session.auto_answered, which has what was answered, and on session.resolved, which has all that was asked during the wait.
+	// Needs is what the session waits for, with the age of each. It is set with the states needs_input and blocked, on session.question and session.stuck, on session.permission_requested, which has that request alone, and on session.auto_answered, which has what was answered, and on session.resolved, which has all that was asked during the wait.
 	Needs []ControlNeed `json:"needs,omitempty"`
 	// Answer is what the session was told, on session.auto_answered.
 	Answer string `json:"answer,omitempty"`

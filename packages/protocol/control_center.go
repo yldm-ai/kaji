@@ -270,7 +270,7 @@ type HookPromptCut struct {
 type ControlSession struct {
 	HookSession
 	State string `json:"state"`
-	// NeedsInputSince is when the oldest open request was made, in the state needs_input.
+	// NeedsInputSince is when the oldest open request was made in the state needs_input, and when the session first said what it needs in the state blocked.
 	NeedsInputSince *time.Time `json:"needsInputSince,omitempty"`
 	// Requests are the open permission requests and questions.
 	Requests []ControlNeed `json:"requests,omitempty"`
@@ -285,7 +285,7 @@ type ControlSession struct {
 	ProgressAt *time.Time `json:"progressAt,omitempty"`
 }
 
-// WaitingSince is since when the session has waited for somebody. Nil in every other state than needs_input: a session that works on does not wait, whatever it said that it needs.
+// WaitingSince is since when an open request of the session has waited. Nil in every other state than needs_input: a session that works on or is blocked has none, whatever it said that it needs.
 func (s ControlSession) WaitingSince() *time.Time {
 	if s.State == HookStateNeedsInput {
 		return s.NeedsInputSince
@@ -296,7 +296,7 @@ func (s ControlSession) WaitingSince() *time.Time {
 // AskedSince is since when something that the session asked for is open: what it waits for, or what it said that it needs while it works on.
 func (s ControlSession) AskedSince() *time.Time {
 	switch s.State {
-	case HookStateNeedsInput:
+	case HookStateNeedsInput, HookStateBlocked:
 		return s.NeedsInputSince
 	case HookStateRunning, HookStateWaiting:
 		return s.Progress.NeedsSince()
@@ -304,7 +304,7 @@ func (s ControlSession) AskedSince() *time.Time {
 	return nil
 }
 
-// ControlNeedsInput is a session that waits for a permission or an answer, or said that it needs something.
+// ControlNeedsInput is a session that waits for a permission or an answer, or that is blocked by what it said that it needs.
 type ControlNeedsInput struct {
 	Session  HookSession `json:"session"`
 	HostID   string      `json:"hostId,omitempty"`
@@ -438,8 +438,10 @@ type ControlStatus struct {
 	Tasks      []ControlTask `json:"tasks"`
 	// TaskLedger sums up the task ledger, which also has the tasks that nobody registered; nil when it could not be read, and from an older version.
 	TaskLedger *ControlLedger `json:"taskLedger,omitempty"`
-	// NeedsInput lists the sessions that wait for an answer, registered as a task or not, the longest wait first.
+	// NeedsInput lists the sessions with an open permission request or question, registered as a task or not, the longest wait first.
 	NeedsInput []ControlNeedsInput `json:"needsInput"`
+	// Blocked lists in the same way the sessions that stopped after saying what they need. No request is open for them.
+	Blocked []ControlNeedsInput `json:"blocked,omitempty"`
 	// Inbox is what the control page counts as its inbox; nil from an older version, and when the task ledger could not be read.
 	Inbox *ControlInbox `json:"inbox,omitempty"`
 	// Repositories are the GitHub repositories whose pull requests are watched.
@@ -457,8 +459,10 @@ type ControlDigest struct {
 	// TaskLedger sums up the task ledger; nil when it could not be read, and from an older version.
 	TaskLedger *ControlLedger      `json:"taskLedger,omitempty"`
 	Hosts      []ControlDigestHost `json:"hosts"`
-	// NeedsInput lists the sessions that wait for an answer, registered as a task or not, the longest wait first.
+	// NeedsInput lists the sessions with an open permission request or question, registered as a task or not, the longest wait first.
 	NeedsInput []ControlNeedsInput `json:"needsInput"`
+	// Blocked lists in the same way the sessions that stopped after saying what they need. No request is open for them.
+	Blocked []ControlNeedsInput `json:"blocked,omitempty"`
 	// Inbox is what the control page counts as its inbox; nil from an older version, and when the task ledger could not be read.
 	Inbox *ControlInbox `json:"inbox,omitempty"`
 	// Sessions has the sessions in the same shape as control.sessions.response, apart from those that finished more than a day ago, which FinishedEarlier counts.

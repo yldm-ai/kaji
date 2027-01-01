@@ -327,6 +327,7 @@ type PendingPermission struct {
 	File    string `json:"file,omitempty"`
 	// Input is all that the agent hands to the tool.
 	Input map[string]any `json:"input,omitempty"`
+	cmdutil.RequestHost
 }
 
 // operation is the request on one line as its terminal shows it: the whole command or file, or the description of a tool that has neither. Characters that would move the cursor or not be seen are written out, so that nothing hides a part of it.
@@ -502,13 +503,18 @@ func NewPermitCmd() *cobra.Command {
 	lsCmd := &cobra.Command{
 		Use:   "ls",
 		Short: "List all pending permissions",
+		Long:  "List all pending permissions of the daemon, and on the control computer those of the connected hosts too. Answer one of a host with --on and its name.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
-				sessions, err := cl.ListSessions(ctx, "", true)
-				if err != nil {
+				var items []PendingPermission
+				if err := cmdutil.EachAskingHost(ctx, cl, func(h cmdutil.RequestHost, sessions []protocol.SessionSnapshot) {
+					for _, p := range collectPermissions(sessions) {
+						p.RequestHost = h
+						items = append(items, p)
+					}
+				}); err != nil {
 					return err
 				}
-				items := collectPermissions(sessions)
 				cmdutil.PrintOutput(items, func() {
 					if len(items) == 0 {
 						fmt.Println("No pending permissions.")
@@ -516,9 +522,9 @@ func NewPermitCmd() *cobra.Command {
 					}
 					rows := make([][]string, len(items))
 					for i, p := range items {
-						rows[i] = []string{p.SessionID, p.ID, p.Tool, cmdutil.OrDash(p.operation())}
+						rows[i] = []string{p.SessionID, p.ID, cmdutil.OrDash(p.HostName), p.Tool, cmdutil.OrDash(p.operation())}
 					}
-					cmdutil.PrintTable([]string{"SESSION", "REQ_ID", "TOOL", "OPERATION"}, rows)
+					cmdutil.PrintTable([]string{"SESSION", "REQ_ID", "HOST", "TOOL", "OPERATION"}, rows)
 				})
 				return nil
 			})

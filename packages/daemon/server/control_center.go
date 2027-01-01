@@ -165,7 +165,7 @@ func (h *controlHost) setSessions(sessions []protocol.ControlSession) {
 // put stores s, whose last known state is last. A host too old to say since when a session waits is taken to have asked when the center first heard of it.
 func (h *controlHost) put(s, last protocol.ControlSession, heard time.Time) {
 	switch {
-	case s.State != protocol.HookStateNeedsInput:
+	case !protocol.StateAsks(s.State):
 		s.NeedsInputSince = nil
 	case s.NeedsInputSince != nil:
 	case last.State == s.State && last.NeedsInputSince != nil:
@@ -378,7 +378,7 @@ func (c *controlCenter) tick(now time.Time) {
 	if due {
 		digest := c.digest(c.stopped)
 		c.mu.Lock()
-		news := cfg.DigestUnchanged || len(digest.NeedsInput) > 0 || len(digest.PullRequests) > 0 || c.digestKeyLocked(digest) != c.lastDigest
+		news := cfg.DigestUnchanged || len(digest.NeedsInput) > 0 || len(digest.Blocked) > 0 || len(digest.PullRequests) > 0 || c.digestKeyLocked(digest) != c.lastDigest
 		c.mu.Unlock()
 		if news {
 			c.emitDigest(digest)
@@ -653,7 +653,7 @@ func (c *controlCenter) emitDigest(digest protocol.ControlDigest) {
 
 // digestKeyLocked is what a digest says apart from pull requests, which are news each time, and from what changes all the time: the load, of which only a reported pressure counts, freed disk space, the wording of a connection error, how long a session has waited and what it does at the moment. How far a session is counts.
 func (c *controlCenter) digestKeyLocked(digest protocol.ControlDigest) string {
-	digest.NeedsInput, digest.Inbox, digest.PullRequests, digest.FinishedEarlier = nil, nil, nil, 0
+	digest.NeedsInput, digest.Blocked, digest.Inbox, digest.PullRequests, digest.FinishedEarlier = nil, nil, nil, nil, 0
 	digest.Sessions, digest.TaskLedger = sessionsNews(digest.Sessions), ledgerNews(digest.TaskLedger)
 	if r := digest.Rollout; r != nil {
 		// Whether a host is away at the moment is no news about a rollout.
@@ -796,7 +796,7 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 		c.sendLocked(h, ev)
 		return
 	}
-	if ev.Type == protocol.HookSessionState && ev.State == protocol.HookStateNeedsInput && !asked && !c.asksPermission(ev) && !c.answersLocked(h, c.config(), h.sessions[ev.Session.ID], time.Now()) {
+	if ev.Type == protocol.HookSessionState && protocol.StateAsks(ev.State) && !asked && !c.asksPermission(ev) && !c.answersLocked(h, c.config(), h.sessions[ev.Session.ID], time.Now()) {
 		ev.Type, ev.ID = protocol.HookSessionQuestion, uuid.NewString()
 		c.sendLocked(h, ev)
 	}
@@ -1095,7 +1095,7 @@ func (c *controlCenter) watch(h *controlHost, cli *client.Client) {
 	}
 }
 
-// watching applies the answer to a watch. A host that says what its sessions ask can still run a Kaji that counts the mark of a request that is gone as a wait. Such a session is taken for done here and in applyLocked, so that everything the center tells of it agrees; a host too old to say it keeps its waits, which are real. It applies the missed events when the daemon still has them all, otherwise what its state differs in. The first contact takes the state over, as nothing is known to have changed, and tells of the sessions that wait already: the control computer before may be gone, and what it told with it. It reports whether events were lost meanwhile, so that the watch has to be asked again.
+// watching applies the answer to a watch. A host that says what its sessions ask can still run a Kaji that counts the mark of a request that is gone, or what a session said that it needs, as a wait for an answer. settledState corrects such a session here and in applyLocked, so that everything the center tells of it agrees; a host too old to say it keeps its waits, which are real. It applies the missed events when the daemon still has them all, otherwise what its state differs in. The first contact takes the state over, as nothing is known to have changed, and tells of the sessions that wait already: the control computer before may be gone, and what it told with it. It reports whether events were lost meanwhile, so that the watch has to be asked again.
 func (c *controlCenter) watching(h *controlHost, cli *client.Client, res protocol.ControlWatchResponse) bool {
 	defer c.takeMerges()
 	c.mu.Lock()
@@ -1104,8 +1104,8 @@ func (c *controlCenter) watching(h *controlHost, cli *client.Client, res protoco
 		return false
 	}
 	for i := range res.Sessions {
-		if s := &res.Sessions[i]; res.Progress && s.State == protocol.HookStateNeedsInput && len(s.AllNeeds()) == 0 {
-			s.State, s.NeedsInputSince = protocol.HookStateDone, nil
+		if s := &res.Sessions[i]; res.Progress {
+			s.State, s.NeedsInputSince = settledState(s.State, s.NeedsInputSince, len(s.Requests) > 0, s.Progress)
 		}
 	}
 	first := h.epoch == ""
@@ -1150,6 +1150,17 @@ func (c *controlCenter) watching(h *controlHost, cli *client.Client, res protoco
 	return false
 }
 
+// settledState corrects needs_input of a host that runs an older Kaji. Without an open request the session is blocked by what it said that it needs, or done when it said nothing.
+func settledState(state string, since *time.Time, open bool, p *protocol.SessionProgress) (string, *time.Time) {
+	switch {
+	case state != protocol.HookStateNeedsInput || open:
+		return state, since
+	case p.NeedsSince() != nil:
+		return protocol.HookStateBlocked, p.NeedsSince()
+	}
+	return protocol.HookStateDone, nil
+}
+
 // longAwayLocked applies the answer of a host whose link was down for longer than an event is worth telling, such as a laptop that slept: what its sessions and its machine are like now is news, and each step on the way there is not. A question that is still open is thus told as a new event, with the time it was asked.
 func (c *controlCenter) longAwayLocked(h *controlHost, res protocol.ControlWatchResponse) {
 	for _, ce := range res.Missed {
@@ -1185,7 +1196,7 @@ func (c *controlCenter) reconcileLocked(h *controlHost, res protocol.ControlWatc
 // changedLocked reports that a session is in another state than the last known one, whose events are lost.
 func (c *controlCenter) changedLocked(h *controlHost, s, last protocol.ControlSession, known bool) {
 	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &s.HookSession, State: s.State, PreviousState: last.State, NeedsInputSince: s.NeedsInputSince, Progress: s.Progress, Result: s.Result, Error: s.Error}
-	if s.State == protocol.HookStateNeedsInput {
+	if protocol.StateAsks(s.State) {
 		ev.Needs = s.AllNeeds()
 	}
 	c.emitLocked(h, ev)
@@ -1299,8 +1310,8 @@ func (c *controlCenter) applyLocked(h *controlHost, ce protocol.ControlEvent) {
 		}
 		return
 	}
-	if ev.Type == protocol.HookSessionState && h.reportsProgress && ev.State == protocol.HookStateNeedsInput && len(ev.Needs) == 0 && ev.Progress.NeedsSince() == nil {
-		ev.State, ev.NeedsInputSince = protocol.HookStateDone, nil
+	if ev.Type == protocol.HookSessionState && h.reportsProgress {
+		ev.State, ev.NeedsInputSince = settledState(ev.State, ev.NeedsInputSince, slices.ContainsFunc(ev.Needs, func(n protocol.ControlNeed) bool { return n.RequestID != "" }), ev.Progress)
 	}
 	c.emitLocked(h, ev)
 	c.stoppedAtOnceLocked(h, ev)
@@ -1478,7 +1489,7 @@ func (c *controlCenter) readStatus(ctx context.Context, full bool, records []pro
 	defer c.mu.Unlock()
 	c.lostHostsLocked()
 	c.ledgerHostsLocked(ledger)
-	st := protocol.ControlStatus{Sequence: c.sender.Sequence(), Webhook: c.config().Webhook().URL != "", Tasks: c.taskListLocked(), NeedsInput: c.needsInputLocked(time.Now()), Repositories: repos, Rollout: c.rollouts.current(), GitHubHook: hook, TaskLedger: ledger}
+	st := protocol.ControlStatus{Sequence: c.sender.Sequence(), Webhook: c.config().Webhook().URL != "", Tasks: c.taskListLocked(), NeedsInput: c.asksLocked(protocol.HookStateNeedsInput, time.Now()), Blocked: c.asksLocked(protocol.HookStateBlocked, time.Now()), Repositories: repos, Rollout: c.rollouts.current(), GitHubHook: hook, TaskLedger: ledger}
 	st.Inbox = c.inboxLocked(records, st.Tasks, time.Now())
 	if st.Webhook {
 		st.Delivery = new(c.sender.Delivery())
@@ -1496,8 +1507,8 @@ func (c *controlCenter) readStatus(ctx context.Context, full bool, records []pro
 	return st
 }
 
-// needsInputLocked lists the sessions that wait for an answer, the longest wait first. No answer reaches one on an offline host, so it is left out until the host is back.
-func (c *controlCenter) needsInputLocked(now time.Time) []protocol.ControlNeedsInput {
+// asksLocked lists the sessions in state, needs_input or blocked, the longest wait first. No answer reaches one on an offline host, so it is left out until the host is back.
+func (c *controlCenter) asksLocked(state string, now time.Time) []protocol.ControlNeedsInput {
 	after, _ := c.config().StuckAfter()
 	out := []protocol.ControlNeedsInput{}
 	for _, h := range c.hostsLocked() {
@@ -1505,8 +1516,8 @@ func (c *controlCenter) needsInputLocked(now time.Time) []protocol.ControlNeedsI
 			continue
 		}
 		for _, s := range h.sessions {
-			since := s.WaitingSince()
-			if since == nil {
+			since := s.NeedsInputSince
+			if s.State != state || since == nil {
 				continue
 			}
 			// The clock of a host can be ahead.
@@ -1542,7 +1553,7 @@ func (c *controlCenter) digest(ctx context.Context) protocol.ControlDigest {
 		r.SetHostOffline(h == nil || !h.online, time.Now())
 		r.TaskKey = c.taskOfLocked(r.ServerID, r.SessionID)
 	}
-	out := protocol.ControlDigest{Tasks: c.taskListLocked(), TaskLedger: ledger, NeedsInput: c.needsInputLocked(time.Now()), Sessions: sessions, FinishedEarlier: earlier, Rollout: c.rollouts.current()}
+	out := protocol.ControlDigest{Tasks: c.taskListLocked(), TaskLedger: ledger, NeedsInput: c.asksLocked(protocol.HookStateNeedsInput, time.Now()), Blocked: c.asksLocked(protocol.HookStateBlocked, time.Now()), Sessions: sessions, FinishedEarlier: earlier, Rollout: c.rollouts.current()}
 	out.Inbox = c.inboxLocked(records, out.Tasks, time.Now())
 	for _, h := range c.hostsLocked() {
 		sum := protocol.ControlDigestHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Version: h.version, Error: h.err, Load: h.load, Placement: placement(h), GC: h.gc, Details: details[h.id], Sessions: map[string]int{}}

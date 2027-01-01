@@ -21,12 +21,12 @@ func TestStateLabel(t *testing.T) {
 	asked := done
 	asked.Progress = &protocol.SessionProgress{Needs: []protocol.SessionNeed{{Kind: protocol.NeedInput, Text: "x"}}, Recheck: &protocol.SessionRecheck{Times: 2}}
 	for want, a := range map[string]protocol.SessionSnapshot{
-		"archived: pull request #7 is merged":     merged,
-		"needs_input, checked again 2 of 3 times": asked,
-		"done":                               done,
-		"done, kept: 2 commits on no remote": kept,
-		"archived":                           archived,
-		"waiting_input":                      {Status: protocol.SessionStatusIdle},
+		"archived: pull request #7 is merged": merged,
+		"blocked, checked again 2 of 3 times": asked,
+		"done":                                done,
+		"done, kept: 2 commits on no remote":  kept,
+		"archived":                            archived,
+		"waiting_input":                       {Status: protocol.SessionStatusIdle},
 	} {
 		if got := stateLabel(a); got != want {
 			t.Errorf("label = %q, want %q", got, want)

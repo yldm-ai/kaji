@@ -25,7 +25,7 @@ func ArchivedText(cx *core.Scope, a *protocol.SessionSnapshot) string {
 
 // NeedsText says what a session that came to a stop needs from the user and how often Kaji asked it again, "" for one that needs nothing. An open question or permission has a card of its own.
 func NeedsText(cx *core.Scope, a *protocol.SessionSnapshot) string {
-	if a == nil || protocol.SessionNeedsInput(*a) || protocol.SessionHookState(*a) != protocol.HookStateNeedsInput {
+	if a == nil || protocol.SessionNeedsInput(*a) || protocol.SessionHookState(*a) != protocol.HookStateBlocked {
 		return ""
 	}
 	var what []string

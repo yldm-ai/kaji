@@ -38,7 +38,7 @@
 .work-list .priority { color: var(--waiting); background: color-mix(in srgb,var(--waiting-fill) 7%,transparent); }
 .work-row, .inspect { --tone: var(--muted); }
 [data-tone=running] { --tone: var(--ok); }
-[data-tone=needs_input], [data-tone=waiting_reset] { --tone: var(--waiting); }
+[data-tone=needs_input], [data-tone=blocked], [data-tone=waiting_reset] { --tone: var(--waiting); }
 [data-tone=failed] { --tone: var(--failed); }
 [data-tone=waiting_input], [data-tone=queued] { --tone: var(--info); }
 .work-row { position: relative; }

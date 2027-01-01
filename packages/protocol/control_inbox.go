@@ -21,7 +21,7 @@ var InboxReasons = []string{InboxApproval, InboxWait, InboxOverdue, InboxFailure
 // InboxDueWithin is how long before its ETA a task enters the inbox.
 const InboxDueWithin = time.Hour
 
-// ControlInbox is what somebody should look at on the hosts that are online: more than ControlDigest.NeedsInput, which has only the sessions that wait for an answer.
+// ControlInbox is what somebody should look at on the hosts that are online: more than ControlDigest.NeedsInput, which has only the sessions with an open request.
 type ControlInbox struct {
 	Total int `json:"total"`
 	// NeedsInput is how many of the items are sessions in the list needsInput beside it.
@@ -72,11 +72,10 @@ func NewControlInbox(hosts []ControlHost, tasks []ControlTask, ledger []TaskReco
 			if SessionStateFinished(s.State) {
 				continue
 			}
-			waits := s.WaitingSince() != nil
-			if waits {
+			if s.WaitingSince() != nil {
 				out.NeedsInput++
 			}
-			add(inboxID{server: h.ServerID, session: s.ID}, sessionInboxReasons(s, waits)...)
+			add(inboxID{server: h.ServerID, session: s.ID}, sessionInboxReasons(s)...)
 		}
 	}
 	for _, t := range tasks {
@@ -110,7 +109,8 @@ func NewControlInbox(hosts []ControlHost, tasks []ControlTask, ledger []TaskReco
 	return out
 }
 
-func sessionInboxReasons(s ControlSession, waits bool) (reasons []string) {
+func sessionInboxReasons(s ControlSession) (reasons []string) {
+	waits := StateAsks(s.State)
 	switch {
 	case waits && slices.ContainsFunc(s.AllNeeds(), func(n ControlNeed) bool { return approvalNeed(n.Kind) }):
 		reasons = append(reasons, InboxApproval)
@@ -126,7 +126,7 @@ func sessionInboxReasons(s ControlSession, waits bool) (reasons []string) {
 
 func stateInboxReasons(state string) []string {
 	switch state {
-	case HookStateNeedsInput, HookStateWaitingInput:
+	case HookStateNeedsInput, HookStateBlocked, HookStateWaitingInput:
 		return []string{InboxWait}
 	case HookStateFailed:
 		return []string{InboxFailure}

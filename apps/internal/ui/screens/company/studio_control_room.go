@@ -93,7 +93,7 @@ func classifySessionStatus(ag *protocol.SessionSnapshot) (ControlStatus, string)
 	}
 	// The rest goes by the state of the control digest, so the room and the digest count alike.
 	switch protocol.SessionHookState(*ag) {
-	case protocol.HookStateNeedsInput:
+	case protocol.HookStateNeedsInput, protocol.HookStateBlocked:
 		if ag.Progress.NeedsSince() != nil {
 			return CtrlAttention, NonEmptyStr(ag.Progress.Needs[0].Text, ag.AttentionReason)
 		}

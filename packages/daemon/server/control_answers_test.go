@@ -133,13 +133,13 @@ func TestRoutineAsksAreAnswered(t *testing.T) {
 
 func TestRealDecisionsEscalate(t *testing.T) {
 	center, host, p, events := startAskingHost(t, false)
-	for _, prompt := range []string{
-		"say:The branch is ready.\n\nShould I drop the old users table and push?",
-		"form:Should I delete the staging bucket?",
+	for prompt, state := range map[string]string{
+		"say:The branch is ready.\n\nShould I drop the old users table and push?": protocol.HookStateBlocked,
+		"form:Should I delete the staging bucket?":                                protocol.HookStateNeedsInput,
 	} {
 		id := dispatch(t, host, prompt, protocol.ProvenanceCLI)
 		ev := nextControlEvent(t, events, "the question", about(id))
-		if ev.Type != protocol.HookSessionQuestion || ev.State != protocol.HookStateNeedsInput {
+		if ev.Type != protocol.HookSessionQuestion || ev.State != state {
 			t.Fatalf("%q: event %+v", prompt, ev)
 		}
 		center.control.tick(time.Now().Add(11 * time.Minute))

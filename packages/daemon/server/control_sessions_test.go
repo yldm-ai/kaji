@@ -79,13 +79,13 @@ func TestControlCenterAsksForAReportedNeedOnce(t *testing.T) {
 	}
 	b.host(protocol.HookEvent{Type: protocol.HookSessionState, Session: &protocol.HookSession{ID: "a"}, State: protocol.HookStateNeedsInput, NeedsInputSince: &since, Needs: b.h.sessions["a"].AllNeeds(), Progress: needs})
 	ev = b.want("the same need once the session stopped", "session.question a")[0]
-	if ev.State != protocol.HookStateNeedsInput || ev.NeedsInputSince == nil || !ev.NeedsInputSince.Equal(since) || len(ev.Needs) != 1 || ev.Needs[0].Text != "a key" {
+	if ev.State != protocol.HookStateBlocked || ev.NeedsInputSince == nil || !ev.NeedsInputSince.Equal(since) || len(ev.Needs) != 1 || ev.Needs[0].Text != "a key" {
 		t.Errorf("event = %+v", ev)
 	}
 	b.check(since.Add(10 * time.Minute))
 	b.want("after 10 minutes", "session.stuck a")
-	if w := b.c.status(t.Context()).NeedsInput; len(w) != 1 || len(w[0].Needs) != 1 {
-		t.Errorf("waiting = %+v", w)
+	if w := b.c.status(t.Context()).Blocked; len(w) != 1 || len(w[0].Needs) != 1 {
+		t.Errorf("blocked = %+v", w)
 	}
 }
 
@@ -169,13 +169,13 @@ func TestControlSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	ev := nextControlEvent(t, events, "the need", func(ev protocol.HookEvent) bool { return ev.Type == protocol.HookSessionQuestion })
-	if ev.Session.ID != remote || ev.HostName != "alpha" || ev.State != protocol.HookStateNeedsInput || ev.Progress == nil || ev.Progress.Needs[0].Kind != protocol.NeedCredentials {
+	if ev.Session.ID != remote || ev.HostName != "alpha" || ev.State != protocol.HookStateBlocked || ev.Progress == nil || ev.Progress.Needs[0].Kind != protocol.NeedCredentials {
 		t.Fatalf("event = %+v", ev)
 	}
 
 	var r protocol.ControlSessionReport
 	waitFor(t, 30*time.Second, "the pull request in the report", func() bool {
-		res, err := center.cl.ControlSessions(t.Context(), protocol.ControlSessionsRequest{NeedsInput: true})
+		res, err := center.cl.ControlSessions(t.Context(), protocol.ControlSessionsRequest{States: []string{protocol.HookStateBlocked}})
 		if err != nil || len(res.Sessions) != 1 {
 			return false
 		}
@@ -185,7 +185,7 @@ func TestControlSessions(t *testing.T) {
 	if r.SessionID != remote || r.HostName != "alpha" || r.ServerID != host.ServerID() || r.Provider != "demo" || r.Repository != "acme/app" || r.Branch != "feat/remote" || r.Directory == "" {
 		t.Errorf("report = %+v", r)
 	}
-	if r.State != protocol.HookStateNeedsInput || r.Phase != protocol.PhaseBlocked || !r.PhaseReported || *r.Percent != 50 || r.Activity != "The staging tests need a key" || r.Tests.Failed != 1 || r.LastActivityAt == nil || r.ProgressAgeSeconds == nil {
+	if r.State != protocol.HookStateBlocked || r.Phase != protocol.PhaseBlocked || !r.PhaseReported || *r.Percent != 50 || r.Activity != "The staging tests need a key" || r.Tests.Failed != 1 || r.LastActivityAt == nil || r.ProgressAgeSeconds == nil {
 		t.Errorf("progress = %+v", r)
 	}
 	if n := r.Needs; len(n) != 1 || n[0].Text != "a key for staging" || n[0].AgeSeconds > 60 {
@@ -263,5 +263,24 @@ func TestAskedNeeds(t *testing.T) {
 	}
 	if want := []string{"p approval Bash: make ship TOKEN=[redacted]", "m approval Delete file · files: notes.md", "q decision Which one?", "r approval a plan"}; !slices.Equal(texts, want) {
 		t.Errorf("needs = %q, want %q", texts, want)
+	}
+}
+
+// A host that runs an older Kaji reports a session that told what it needs in the state needs_input.
+func TestTheReportOfAnOlderHostNamesABlockedSession(t *testing.T) {
+	said, open, unknown := protocol.ControlNeed{SessionNeed: protocol.SessionNeed{Text: "a key"}}, protocol.ControlNeed{RequestID: "q"}, protocol.ControlNeed{SessionNeed: protocol.SessionNeed{Text: unknownAsk}}
+	for _, c := range []struct {
+		state string
+		needs []protocol.ControlNeed
+		want  string
+	}{
+		{protocol.HookStateNeedsInput, []protocol.ControlNeed{said}, protocol.HookStateBlocked},
+		{protocol.HookStateNeedsInput, []protocol.ControlNeed{said, open}, protocol.HookStateNeedsInput},
+		{protocol.HookStateNeedsInput, []protocol.ControlNeed{unknown}, protocol.HookStateNeedsInput},
+		{protocol.HookStateRunning, []protocol.ControlNeed{said}, protocol.HookStateRunning},
+	} {
+		if got := settledReportState(protocol.ControlSessionReport{State: c.state, Needs: c.needs}); got != c.want {
+			t.Errorf("%s with %+v is %s, want %s", c.state, c.needs, got, c.want)
+		}
 	}
 }

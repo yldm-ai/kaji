@@ -46,7 +46,7 @@ func TestControlInboxIsTheSameEverywhere(t *testing.T) {
 	}
 }
 
-// A session in needs_input without a request is a leftover on a host that says what its sessions ask, and nothing in the digest counts it. On an older host, which cannot say it, somebody has to answer.
+// A session in needs_input without a request is a leftover on a host that says what its sessions ask, and nothing in the digest counts it. One that said what it needs is blocked. On an older host, which cannot say it, somebody has to answer.
 func TestControlDigestLeavesOutAWaitWithNothingToAnswer(t *testing.T) {
 	b := newFilterBench(t, "[session.question]")
 	since := time.Now().Add(-time.Minute).UTC()
@@ -57,11 +57,12 @@ func TestControlDigestLeavesOutAWaitWithNothingToAnswer(t *testing.T) {
 		requests []protocol.ControlNeed
 		progress *protocol.SessionProgress
 		want     int
+		blocked  int
 	}{
-		{"nothing to answer", true, nil, nil, 0},
-		{"an open request", true, []protocol.ControlNeed{{RequestID: "q", SessionNeed: need}}, nil, 1},
-		{"a reported need", true, nil, &protocol.SessionProgress{Needs: []protocol.SessionNeed{need}}, 1},
-		{"a host too old to say what is asked", false, nil, nil, 1},
+		{"nothing to answer", true, nil, nil, 0, 0},
+		{"an open request", true, []protocol.ControlNeed{{RequestID: "q", SessionNeed: need}}, nil, 1, 0},
+		{"a reported need", true, nil, &protocol.SessionProgress{Needs: []protocol.SessionNeed{need}}, 0, 1},
+		{"a host too old to say what is asked", false, nil, nil, 1, 0},
 	} {
 		b.c.mu.Lock()
 		b.h.reportsProgress = c.reports
@@ -73,8 +74,13 @@ func TestControlDigestLeavesOutAWaitWithNothingToAnswer(t *testing.T) {
 			t.Helper()
 			digest, status := b.c.digest(t.Context()), b.c.status(t.Context())
 			got := [4]int{len(digest.NeedsInput), len(status.NeedsInput), digest.Inbox.NeedsInput, 0}
+			blocked := [3]int{len(digest.Blocked), len(status.Blocked), 0}
 			for _, h := range digest.Hosts {
 				got[3] += h.Sessions[protocol.HookStateNeedsInput]
+				blocked[2] += h.Sessions[protocol.HookStateBlocked]
+			}
+			if want := [3]int{c.blocked, c.blocked, c.blocked}; blocked != want {
+				t.Errorf("%s, by %s: digest, status and hosts have %v blocked, want %v", c.what, from, blocked, want)
 			}
 			if want := [4]int{c.want, c.want, c.want, c.want}; got != want {
 				t.Errorf("%s, by %s: digest, status, inbox and hosts have %v, want %v", c.what, from, got, want)
