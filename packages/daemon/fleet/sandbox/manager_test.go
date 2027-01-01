@@ -4,12 +4,14 @@ package sandbox
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -405,5 +407,57 @@ func TestOldCommandsAndFilesGo(t *testing.T) {
 	// The next command gets its files anew.
 	if out, _ := finish(t, m, b.start(t, m, "cat a.txt"), 0); out != "one\n" {
 		t.Errorf("output = %q", out)
+	}
+}
+
+// After a restart of the computer the number of a command may belong to another program.
+func TestACommandThatIsGoneLeavesTheProgramWithItsNumberAlone(t *testing.T) {
+	b := newBench(t)
+	other := exec.Command("sleep", "60")
+	other.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	gone := make(chan struct{})
+	go func() {
+		_ = other.Wait()
+		close(gone)
+	}()
+	t.Cleanup(func() {
+		_ = other.Process.Kill()
+		<-gone
+	})
+	started := time.Now().Add(-time.Hour).UTC()
+	id := "sb-before-the-restart"
+	raw, err := json.Marshal(record{
+		SandboxJob: protocol.SandboxJob{ID: id, State: protocol.SandboxRunning, Command: []string{"make"}, CreatedAt: started, StartedAt: &started},
+		Repo:       repoKey, Tree: treeKey, PID: other.Process.Pid, Born: started,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(b.o.Dir, "jobs", id, "job.json"), string(raw))
+	m := b.open(t)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		job, err := m.Job(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if job.Ended() {
+			if job.State != protocol.SandboxFailed {
+				t.Fatalf("state = %q, want failed", job.State)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the command that is gone did not end")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	select {
+	case <-gone:
+		t.Fatal("the other program was killed")
+	case <-time.After(300 * time.Millisecond):
 	}
 }

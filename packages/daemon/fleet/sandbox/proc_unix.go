@@ -46,14 +46,19 @@ func alive(pid int, at time.Time) bool {
 	if err != nil || proctable.Ended(context.Background(), p) {
 		return false
 	}
+	return same(pid, at)
+}
+
+// same reports whether the process with this number started at that time, as far as both are known.
+func same(pid int, at time.Time) bool {
 	now := born(pid)
 	// Linux counts the start from the boot in ticks, so two readings can differ a little.
 	return at.IsZero() || now.IsZero() || now.Sub(at).Abs() < 2*time.Second
 }
 
-// killSession ends the process group that the command leads.
-func killSession(pid int) {
-	if pid > 1 {
+// killSession ends the process group of the command that started at that time. The group can outlive the command, but once another program has its number, as after a restart of the computer, nothing of it is left.
+func killSession(pid int, at time.Time) {
+	if pid > 1 && same(pid, at) {
 		_ = syscall.Kill(-pid, syscall.SIGKILL)
 	}
 }
