@@ -292,6 +292,32 @@ func TestVerifyProvider(t *testing.T) {
 	}
 }
 
+// Only the texts that go into the repository or to an agent follow the instructions of the user and the project.
+func TestGeneratedTextsNeedNoAgent(t *testing.T) {
+	p := &scriptedProvider{id: "p", status: protocol.ProviderStatusReady, reply: func(providers.TurnRequest) (string, error) { return `{}`, nil }}
+	for _, tc := range []struct {
+		schema             Schema
+		text, instructions bool
+	}{
+		{sessionTitleSchema, true, false},
+		{sessionRecapSchema, true, false},
+		{suggestedRepliesSchema, true, false},
+		{commitMessageSchema, true, true},
+		{pullRequestSchema, true, true},
+		{workspaceNameSchema, true, true},
+		{improvedPromptSchema, true, true},
+		{boardPlanSchema, true, true},
+		{Schema{Agent: true}, false, false},
+	} {
+		if _, err := providerCaller(p, t.TempDir(), Candidate{Provider: p.id}, tc.schema)(t.Context(), "hi"); err != nil {
+			t.Fatal(err)
+		}
+		if req := p.reqs[len(p.reqs)-1]; req.TextOnly != tc.text || req.Instructions != tc.instructions || req.Mode != "plan" {
+			t.Errorf("%s: text only %v, instructions %v, mode %q", tc.schema.Name, req.TextOnly, req.Instructions, req.Mode)
+		}
+	}
+}
+
 func TestGenerateWithFallback(t *testing.T) {
 	broken := &scriptedProvider{id: "broken", status: protocol.ProviderStatusReady, reply: func(providers.TurnRequest) (string, error) {
 		return "", errors.New("model overloaded")

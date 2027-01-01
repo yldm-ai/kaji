@@ -87,7 +87,7 @@ var commitMessageSchema = newStaticSchema("CommitMessage", map[string]any{
 			"description": "Concise git commit message, imperative mood, no trailing period.",
 		},
 	},
-})
+}).followingInstructions()
 
 var pullRequestSchema = newStaticSchema("PullRequest", map[string]any{
 	"type":                 "object",
@@ -97,7 +97,7 @@ var pullRequestSchema = newStaticSchema("PullRequest", map[string]any{
 		"title": map[string]any{"type": "string", "minLength": 1, "maxLength": 72},
 		"body":  map[string]any{"type": "string", "minLength": 1},
 	},
-})
+}).followingInstructions()
 
 var workspaceNameSchema = newStaticSchema("BranchName", map[string]any{
 	"type":                 "object",
@@ -107,7 +107,7 @@ var workspaceNameSchema = newStaticSchema("BranchName", map[string]any{
 		"title":  map[string]any{"type": "string", "minLength": 1, "maxLength": 80},
 		"branch": map[string]any{"type": "string", "minLength": 1, "maxLength": 100},
 	},
-})
+}).followingInstructions()
 
 var sessionTitleSchema = newStaticSchema("SessionTitle", map[string]any{
 	"type":                 "object",

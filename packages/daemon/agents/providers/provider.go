@@ -58,6 +58,10 @@ type TurnRequest struct {
 	Wrap      []string
 	// ReadOnly holds the turn to reading, whatever Mode says: the harness gets no tool that changes files and runs no command that could. A harness that cannot be told so still asks before such a call, and AskPermission refuses it.
 	ReadOnly bool
+	// TextOnly marks a turn that only answers its prompt with a text. A harness that can be told so starts without tools, MCP servers, skills and hooks and keeps no record of it: what a whole agent carries costs a hundred times the title it is to write.
+	TextOnly bool
+	// Instructions lets a TextOnly turn read the instructions of the user and the project (CLAUDE.md, AGENTS.md), for a text that has to follow them.
+	Instructions bool
 	// IdleRelease is how long a harness process that outlives its turns stays without work; 0 means protocol.DefaultAgentIdleMinutes, and a negative one keeps it.
 	IdleRelease time.Duration
 	// DisabledSkills are the names of skills the session does without, for a harness that can be told so.

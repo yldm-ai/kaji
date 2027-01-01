@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -214,6 +215,9 @@ var claudeChangingTools = []string{"Bash", "PowerShell", "Edit", "MultiEdit", "W
 // claudeModeArgs name the permission mode of a turn. Auto passes none: Claude's own auto classifier stays off and every gated tool keeps going through the stdio permission prompt, where Kaji's auto review decides it.
 func claudeModeArgs(req TurnRequest) []string {
 	switch {
+	case req.TextOnly:
+		// In plan mode Claude Code answers for Haiku with Sonnet. Without tools there is nothing to hold back.
+		return []string{"--permission-mode", "default"}
 	case req.Mode == "plan":
 		return []string{"--permission-mode", "plan"}
 	case req.ReadOnly:
@@ -225,6 +229,16 @@ func claudeModeArgs(req TurnRequest) []string {
 		return []string{"--permission-mode", "default"}
 	}
 	return nil
+}
+
+// claudeTextArgs leave a TextOnly turn nothing but the model, and its conversation unsaved.
+var claudeTextArgs = []string{"--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", "--system-prompt", "You write short texts for a program, which reads your reply."}
+
+// applyClaudeText keeps the instructions of the user and the project out of a TextOnly turn that does not follow them. Claude Code has no flag for this alone.
+func applyClaudeText(cmd *exec.Cmd, req TurnRequest) {
+	if req.TextOnly && !req.Instructions {
+		applyTurnEnv(cmd, map[string]string{"CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"})
+	}
 }
 
 func claudeOptionArgs(req TurnRequest) []string {
@@ -249,6 +263,10 @@ func claudeOptionArgs(req TurnRequest) []string {
 			overrides[name] = "off"
 		}
 		settings["skillOverrides"] = overrides
+	}
+	if req.TextOnly {
+		settings["disableAllHooks"] = true
+		args = append(args, claudeTextArgs...)
 	}
 	if len(settings) > 0 {
 		if b, err := json.Marshal(settings); err == nil {

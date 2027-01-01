@@ -23,7 +23,7 @@ var boardPlanSchema = newStaticSchema("BoardPlan", map[string]any{
 			},
 		},
 	},
-})
+}).followingInstructions()
 
 func validateBoardPlan(plan *protocol.BoardPlan) []string {
 	if len(plan.Tasks) == 0 || len(plan.Tasks) > maxPlannedTasks {

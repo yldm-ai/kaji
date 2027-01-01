@@ -306,7 +306,7 @@ var improvedPromptSchema = newStaticSchema("ImprovedPrompt", map[string]any{
 	"additionalProperties": false,
 	"required":             []string{"prompt"},
 	"properties":           map[string]any{"prompt": map[string]any{"type": "string", "minLength": 1}},
-})
+}).followingInstructions()
 
 // validateImprovedPrompt refuses a prompt that lost or changed what the original refers to.
 func validateImprovedPrompt(original string) func(*improvedPrompt) []string {
