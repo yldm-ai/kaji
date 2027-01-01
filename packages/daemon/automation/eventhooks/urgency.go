@@ -127,7 +127,7 @@ func endsWait(ev *protocol.HookEvent) bool {
 	case protocol.HookSessionResolved:
 		return true
 	case protocol.HookSessionState, protocol.HookSessionArchived:
-		return ev.PreviousState == protocol.HookStateNeedsInput && ev.State != protocol.HookStateNeedsInput
+		return protocol.StateAsks(ev.PreviousState) && !protocol.StateAsks(ev.State)
 	}
 	return false
 }

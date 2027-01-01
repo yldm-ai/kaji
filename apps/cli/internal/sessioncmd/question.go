@@ -17,11 +17,13 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-const (
-	planQuestion = "plan"
-	// reportedNeed is what a session that came to rest said it needs. No request is open for it: a message to the session is the answer.
-	reportedNeed = "need"
-)
+const planQuestion = "plan"
+
+// listedQuestion is a question with the connected host it waits on.
+type listedQuestion struct {
+	protocol.SessionQuestionRequest
+	cmdutil.RequestHost
+}
 
 // NewQuestionCmd answers what a paused session asked: a form of questions or the approval of a plan.
 func NewQuestionCmd() *cobra.Command {
@@ -30,17 +32,19 @@ func NewQuestionCmd() *cobra.Command {
 	ls := &cobra.Command{
 		Use:   "ls",
 		Short: "List pending questions with their options",
-		Long:  "List the questions and plans that sessions wait for, and what sessions that stopped said they need (kind need). With kaji permit ls that is every session of the daemon in the state needs_input, which kaji control digest counts.",
+		Long:  "List the questions and plans that sessions wait for. With kaji permit ls that is every session in the state needs_input, which kaji control digest counts: on the control computer those of the connected hosts too, elsewhere those of the daemon. A session that stopped after saying what it needs is blocked and has no question open: kaji ls --status blocked lists those, and kaji question answer or kaji send answers them.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
-				sessions, err := cl.ListSessions(ctx, "", true)
-				if err != nil {
+				pending := []listedQuestion{}
+				if err := cmdutil.EachAskingHost(ctx, cl, func(h cmdutil.RequestHost, sessions []protocol.SessionSnapshot) {
+					for _, a := range sessions {
+						for _, q := range a.PendingQuestions {
+							pending = append(pending, listedQuestion{q, h})
+						}
+					}
+				}); err != nil {
 					return err
-				}
-				pending := []protocol.SessionQuestionRequest{}
-				for _, a := range sessions {
-					pending = append(pending, openQuestions(a)...)
 				}
 				cmdutil.PrintOutput(pending, func() {
 					if len(pending) == 0 {
@@ -51,7 +55,10 @@ func NewQuestionCmd() *cobra.Command {
 						if i > 0 {
 							fmt.Println()
 						}
-						fmt.Print(questionText(q))
+						fmt.Print(questionText(q.SessionQuestionRequest))
+						if q.HostID != "" {
+							fmt.Printf("On %s: answer it with%s\n", q.HostName, cmdutil.OnHostArg(q.HostID))
+						}
 					}
 				})
 				return nil
@@ -69,7 +76,8 @@ func NewQuestionCmd() *cobra.Command {
 					if err != nil {
 						return err
 					}
-					if needs := reportedNeeds(a); use == answerUse && id == "" && len(a.PendingQuestions) == 0 && len(needs) > 0 {
+					if use == answerUse && id == "" && protocol.SessionHookState(a) == protocol.HookStateBlocked {
+						// No request is open: a message is the answer.
 						text := strings.TrimSpace(strings.Join(args[1:], " ") + "\n\n" + note)
 						if text == "" {
 							return errors.New("the answer is empty")
@@ -102,7 +110,7 @@ func NewQuestionCmd() *cobra.Command {
 		root.AddCommand(cmd)
 	}
 	root.AddCommand(ls)
-	add(answerUse, "Answer the questions of a session", "What a session only said it needs is answered with your text as a message. Pass one answer per question, in the order of kaji question ls: the number or label of an option, several separated by commas where more than one is allowed, or your own text.", cobra.MinimumNArgs(2),
+	add(answerUse, "Answer the questions of a session", "A session that is blocked by what it said it needs gets your text as a message. Pass one answer per question, in the order of kaji question ls: the number or label of an option, several separated by commas where more than one is allowed, or your own text.", cobra.MinimumNArgs(2),
 		func(q protocol.SessionQuestionRequest, args []string) (protocol.QuestionAnswerRequest, error) {
 			answers, err := questionAnswers(q, args)
 			if err == nil && note != "" {
@@ -122,22 +130,6 @@ func NewQuestionCmd() *cobra.Command {
 			return protocol.QuestionAnswerRequest{Feedback: note}, nil
 		}, "declined")
 	return root
-}
-
-// openQuestions are the questions that a waits for, and what it said it needs.
-func openQuestions(a protocol.SessionSnapshot) []protocol.SessionQuestionRequest {
-	return append(slices.Clone(a.PendingQuestions), reportedNeeds(a)...)
-}
-
-func reportedNeeds(a protocol.SessionSnapshot) (out []protocol.SessionQuestionRequest) {
-	// While it works on with a need open, it waits for nobody.
-	if a.Progress == nil || protocol.SessionHookState(a) != protocol.HookStateNeedsInput {
-		return nil
-	}
-	for _, n := range a.Progress.Needs {
-		out = append(out, protocol.SessionQuestionRequest{SessionID: a.ID, Kind: reportedNeed, Title: n.Text, CreatedAt: n.Since})
-	}
-	return out
 }
 
 func selectQuestion(a protocol.SessionSnapshot, id string) (protocol.SessionQuestionRequest, error) {

@@ -51,7 +51,7 @@ func activityQueue(sessions []protocol.SessionSnapshot) queue {
 			continue
 		}
 		switch activityState(s) {
-		case protocol.HookStateNeedsInput:
+		case protocol.HookStateNeedsInput, protocol.HookStateBlocked:
 			waiting = append(waiting, s)
 		case protocol.HookStateFailed:
 			failed = append(failed, s)
@@ -125,7 +125,7 @@ func activity(cx *core.Scope, a *state.AppState, tasks func() []protocol.Session
 						s := item()
 						label := locales.FocusRunning(cx)
 						switch activityState(s) {
-						case protocol.HookStateNeedsInput:
+						case protocol.HookStateNeedsInput, protocol.HookStateBlocked:
 							label = locales.FlowAttention(cx)
 						case protocol.HookStateFailed:
 							label = locales.FlowFailed(cx)

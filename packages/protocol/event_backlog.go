@@ -193,7 +193,7 @@ func (ev *HookEvent) Asks() bool {
 	case HookSessionQuestion, HookSessionPermission, HookSessionStuck, HookSessionResolved:
 		return true
 	case HookSessionState:
-		return ev.State == HookStateNeedsInput
+		return StateAsks(ev.State)
 	}
 	return false
 }

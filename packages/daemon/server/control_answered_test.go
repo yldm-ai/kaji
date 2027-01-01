@@ -96,7 +96,7 @@ func TestAnAnsweredApprovalLeavesTheDigest(t *testing.T) {
 	}
 }
 
-// A session stands in the digest for what it said it needs only once it came to rest with that open: not in a turn, not while a command that it left running goes on, and not when it is done.
+// A session stands in the digest as blocked by what it said it needs only once it came to rest with that open: not in a turn, not while a command that it left running goes on, and not when it is done.
 func TestOnlyASessionAtRestWaitsInTheDigest(t *testing.T) {
 	center, host, _, events := startAskingHost(t, false)
 	wants := func(what, id, state string, waits bool) {
@@ -104,7 +104,10 @@ func TestOnlyASessionAtRestWaitsInTheDigest(t *testing.T) {
 		var got string
 		waitFor(t, 10*time.Second, what, func() bool {
 			digest := center.control.digest(t.Context())
-			listed := slices.ContainsFunc(digest.NeedsInput, func(n protocol.ControlNeedsInput) bool { return n.Session.ID == id })
+			in := func(list []protocol.ControlNeedsInput) bool {
+				return slices.ContainsFunc(list, func(n protocol.ControlNeedsInput) bool { return n.Session.ID == id })
+			}
+			listed := in(digest.NeedsInput) || in(digest.Blocked)
 			inbox := digest.Inbox != nil && slices.ContainsFunc(digest.Inbox.Items, func(i protocol.ControlInboxItem) bool { return i.SessionID == id })
 			i := slices.IndexFunc(digest.Sessions, func(r protocol.ControlSessionReport) bool { return r.SessionID == id })
 			if i < 0 {
@@ -112,7 +115,7 @@ func TestOnlyASessionAtRestWaitsInTheDigest(t *testing.T) {
 			}
 			r := digest.Sessions[i]
 			got = fmt.Sprintf("%s listed=%v inbox=%v needs=%d", r.State, listed, inbox, len(r.Needs))
-			return r.State == state && listed == waits && inbox == waits && (len(r.Needs) > 0) == waits
+			return r.State == state && listed == waits && in(digest.NeedsInput) == (state == protocol.HookStateNeedsInput) && inbox == waits && (len(r.Needs) > 0) == waits
 		})
 		if t.Failed() {
 			t.Fatal(got)
@@ -145,7 +148,7 @@ func TestOnlyASessionAtRestWaitsInTheDigest(t *testing.T) {
 		return about(id)(ev) && ev.Type == protocol.HookSessionQuestion && ev.State != protocol.HookStateNeedsInput
 	})
 	host.sessions.RemoveDaemonBackgroundWork(id, "test", "tests")
-	wants("the same need at rest", id, protocol.HookStateNeedsInput, true)
+	wants("the same need at rest", id, protocol.HookStateBlocked, true)
 
 	report(id, protocol.SessionProgressReport{Phase: protocol.PhaseDone})
 	wants("the report that it is done", id, protocol.HookStateDone, false)

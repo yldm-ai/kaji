@@ -444,7 +444,7 @@ func (p *sessionsPage) row(cx *core.Scope, item func() state.SessionEntry) core.
 // sessionStateText says what a session in state does, more closely than its category.
 func sessionStateText(cx *core.Scope, s string) string {
 	switch s {
-	case protocol.HookStateNeedsInput:
+	case protocol.HookStateNeedsInput, protocol.HookStateBlocked:
 		return locales.PhSessionsAsks(cx)
 	case protocol.HookStateWaitingInput:
 		return locales.PhSessionsForYou(cx)

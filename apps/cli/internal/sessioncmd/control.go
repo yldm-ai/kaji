@@ -114,7 +114,7 @@ func newControlStatusCmd() *cobra.Command {
 						}
 						hosts = append(hosts, sum)
 					}
-					printControl(hosts, st.Tasks, st.NeedsInput, st.Inbox)
+					printControl(hosts, st.Tasks, st.NeedsInput, st.Blocked, st.Inbox)
 					printLedger(st.TaskLedger)
 					printHostDetails(hosts)
 					if len(kept) > 0 {
@@ -155,7 +155,7 @@ func newControlDigestCmd() *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(digest, func() {
-					printControl(digest.Hosts, digest.Tasks, digest.NeedsInput, digest.Inbox)
+					printControl(digest.Hosts, digest.Tasks, digest.NeedsInput, digest.Blocked, digest.Inbox)
 					printLedger(digest.TaskLedger)
 					printHostDetails(digest.Hosts)
 					fmt.Println()
@@ -379,7 +379,7 @@ func printRollout(r *protocol.HookRollout) {
 	}
 }
 
-func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTask, waiting []protocol.ControlNeedsInput, inbox *protocol.ControlInbox) {
+func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTask, waiting, blocked []protocol.ControlNeedsInput, inbox *protocol.ControlInbox) {
 	rows := make([][]string, 0, len(hosts))
 	for _, h := range hosts {
 		state, load := "online", "-"
@@ -412,16 +412,22 @@ func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTa
 	}
 	cmdutil.PrintTable([]string{"HOST", "STATUS", "VERSION", "SESSIONS", "CAN START NOW", "PRESSURE", "LAST FREED"}, rows)
 	fmt.Println()
-	if len(waiting) > 0 {
+	for _, list := range []struct {
+		title    string
+		sessions []protocol.ControlNeedsInput
+	}{{"NEEDS INPUT FOR", waiting}, {"BLOCKED FOR", blocked}} {
+		if len(list.sessions) == 0 {
+			continue
+		}
 		rows = rows[:0]
-		for _, w := range waiting {
+		for _, w := range list.sessions {
 			host := w.HostName
 			if w.HostOffline {
 				host += " (offline)"
 			}
 			rows = append(rows, []string{waitedFor(w), cmdutil.OrDash(cmdutil.OneLine(w.Session.Title, 40)), w.Session.ID, host, cmdutil.OrDash(w.TaskKey), cmdutil.OneLine(w.WaitsFor(), 200)})
 		}
-		cmdutil.PrintTable([]string{"NEEDS INPUT FOR", "TITLE", "SESSION", "HOST", "TASK", "WAITS FOR"}, rows)
+		cmdutil.PrintTable([]string{list.title, "TITLE", "SESSION", "HOST", "TASK", "WAITS FOR"}, rows)
 		fmt.Println()
 	}
 	if inbox != nil {
@@ -452,7 +458,7 @@ var inboxReasonWords = map[string]string{
 	protocol.InboxFailure: "failed", protocol.InboxChecks: "with failed checks", protocol.InboxDue: "due within an hour",
 }
 
-// waitingKinds says how what the sessions wait for adds up to what kaji permit ls and kaji question ls list on their hosts.
+// waitingKinds says how what the sessions wait for adds up to what kaji permit ls and kaji question ls list.
 func waitingKinds(waiting []protocol.ControlNeedsInput) string {
 	if len(waiting) == 0 {
 		return ""
@@ -467,7 +473,7 @@ func waitingKinds(waiting []protocol.ControlNeedsInput) string {
 			}
 		}
 	}
-	return fmt.Sprintf("\nThey wait for %d permissions (kaji permit ls) and %d answers (kaji question ls), listed on the host of each.", permits, questions)
+	return fmt.Sprintf("\nThey wait for %d permissions (kaji permit ls) and %d answers (kaji question ls).", permits, questions)
 }
 
 // inboxText puts the number that the control page shows beside the number of sessions that wait for an answer.

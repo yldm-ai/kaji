@@ -64,7 +64,7 @@ type fleetWSStats struct {
 func (st *fleetWSStats) add(a *protocol.SessionSnapshot) {
 	st.total++
 	switch protocol.SessionHookState(*a) {
-	case protocol.HookStateNeedsInput:
+	case protocol.HookStateNeedsInput, protocol.HookStateBlocked:
 		st.attention++
 		st.rank = 0
 	case protocol.HookStateRunning:

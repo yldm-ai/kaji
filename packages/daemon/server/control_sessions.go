@@ -156,6 +156,7 @@ func (c *controlCenter) sessions(ctx context.Context, client *wsClient, req prot
 				// A leftover mark on an older host, see watching.
 				r.State, r.Needs = known.State, nil
 			}
+			r.State = settledReportState(r)
 			// What a host says about itself does not count, as in sendLocked.
 			r.HostID, r.ServerID, r.HostName, r.HostOffline = s.identity.HostID, s.identity.ServerID, s.identity.HostName, s.identity.HostOffline
 			r.TaskKey = c.taskOfLocked(r.ServerID, r.SessionID)
@@ -219,12 +220,20 @@ func (d *Daemon) controlSessions(ctx context.Context, client *wsClient, sm proto
 	return res, nil
 }
 
+// settledReportState is settledState for the report of a host: one that runs an older Kaji says needs_input of a session that only told what it needs.
+func settledReportState(r protocol.ControlSessionReport) string {
+	if r.State == protocol.HookStateNeedsInput && len(r.Needs) > 0 && !slices.ContainsFunc(r.Needs, func(n protocol.ControlNeed) bool { return n.RequestID != "" || n.Text == unknownAsk }) {
+		return protocol.HookStateBlocked
+	}
+	return r.State
+}
+
 func chosen(r *protocol.ControlSessionReport, req protocol.ControlSessionsRequest) bool {
 	switch {
 	case len(req.SessionIDs) > 0 && !slices.ContainsFunc(req.SessionIDs, func(id string) bool { return id != "" && strings.HasPrefix(r.SessionID, id) }),
 		len(req.States) > 0 && !slices.Contains(req.States, r.State),
 		req.Stuck && r.Stuck == nil,
-		req.NeedsInput && len(r.Needs) == 0:
+		req.NeedsInput && r.State != protocol.HookStateNeedsInput:
 		return false
 	}
 	return true
@@ -241,7 +250,7 @@ func baseReport(s protocol.ControlSession) protocol.ControlSessionReport {
 	if p := s.Progress; p != nil {
 		r.Phase, r.PhaseReported, r.ReportedAt, r.Tests, r.Recheck = p.Phase, p.Phase != "", p.ReportedAt, p.Tests, p.Recheck
 		// While the session works on it waits for nobody. What it needs shows once it stops.
-		if s.WaitingSince() != nil {
+		if protocol.StateAsks(s.State) {
 			for _, n := range p.Needs {
 				r.Needs = append(r.Needs, protocol.ControlNeed{SessionNeed: n})
 			}

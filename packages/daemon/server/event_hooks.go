@@ -128,7 +128,7 @@ func (d *Daemon) standingWait(old protocol.HookEvent) (protocol.HookEvent, event
 		return old, eventhooks.StandingUnknown
 	}
 	snap, ok := d.sessions.Get(old.Session.ID)
-	if !ok || protocol.SessionHookState(snap) != protocol.HookStateNeedsInput {
+	if !ok || !protocol.StateAsks(protocol.SessionHookState(snap)) {
 		return old, eventhooks.StandingOver
 	}
 	return stillWaits(old, d.controlSession(snap)), eventhooks.StandingOpen
@@ -392,7 +392,7 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 		len(snap.PendingPermissions) == 0 && len(snap.PendingQuestions) == 0 && len(last.Requests) == 0 &&
 		snap.Progress.Equal(last.Progress) &&
 		sameKept(keptOf(snap), last.Kept) &&
-		(state != protocol.HookStateNeedsInput || sameTime(protocol.SessionHookNeedsInputSince(snap), last.NeedsInputSince)) {
+		(!protocol.StateAsks(state) || sameTime(protocol.SessionHookNeedsInputSince(snap), last.NeedsInputSince)) {
 		return
 	}
 	next := h.d.controlSession(snap)
@@ -401,7 +401,7 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 		next.Cut = last.Cut
 	}
 	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &next.HookSession, State: state, PreviousState: prev, NeedsInputSince: next.NeedsInputSince, Progress: next.Progress, Result: next.Result, Error: next.Error}
-	if state == protocol.HookStateNeedsInput {
+	if protocol.StateAsks(state) {
 		ev.Needs = protocol.WithAges(next.AllNeeds(), time.Now())
 	}
 	// A control center finds these two out by itself, also about what happened while it did not hear of the host.
@@ -427,7 +427,7 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 			h.sessions[sessionID] = next
 		}
 		// Only control centers show why a finished session is kept, and count how long the oldest open request waits.
-		if !sameKept(next.Kept, last.Kept) || state == protocol.HookStateNeedsInput && (!sameTime(next.NeedsInputSince, last.NeedsInputSince) || !sameRequests(next.Requests, last.Requests)) {
+		if !sameKept(next.Kept, last.Kept) || protocol.StateAsks(state) && (!sameTime(next.NeedsInputSince, last.NeedsInputSince) || !sameRequests(next.Requests, last.Requests)) {
 			h.sessions[sessionID] = next
 			h.record(ev, false)
 		}

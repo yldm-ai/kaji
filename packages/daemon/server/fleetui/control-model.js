@@ -52,7 +52,7 @@ export function controlModel(data, t, language) {
   const w = t.work, hosts = data.hosts || [], tasks = data.tasks || [];
   const taskOf = new Map(tasks.filter(k => k.sessionId).map(k => [sessionKey(k, k.sessionId), k.key]));
   const overdue = new Set(tasks.filter(k => k.overdue && k.sessionId).map(k => sessionKey(k, k.sessionId)));
-  const waitOf = new Map((data.needsInput || []).map(n => [sessionKey(n, n.session.id), n]));
+  const waitOf = new Map([...(data.needsInput || []), ...(data.blocked || [])].map(n => [sessionKey(n, n.session.id), n]));
   const date = new Intl.DateTimeFormat(language, { dateStyle: "short", timeStyle: "short" });
   const when = at => Date.parse(at) > 0 ? date.format(new Date(at)) : "";
   const entry = (h, id, title, state, info, alert, old, extra = "") => ({
@@ -82,8 +82,9 @@ export function controlModel(data, t, language) {
     if (p.tests) row.tests = { passed: p.tests.passed || 0, failed: p.tests.failed || 0, skipped: p.tests.skipped || 0 };
     row.prs = [...new Set([...(s.pullRequests || []), p.pullRequest].filter(Boolean))].map(url => ({ url }));
     row.requests = needs(wait?.needs || p.needs);
-    row.needsAnswer = !!wait || s.state === "needs_input";
-    row.attention = h.online && (row.needsAnswer || row.overdueTask || s.state === "failed");
+    row.needsAnswer = s.state !== "blocked" && (!!wait || s.state === "needs_input");
+    row.blocked = s.state === "blocked";
+    row.attention = h.online && (row.needsAnswer || row.blocked || row.overdueTask || s.state === "failed");
     row.wait = age && w.waited(age);
     row.age = wait?.ageSeconds || 0;
     return row;
@@ -156,7 +157,7 @@ export function workState(row) {
   if (row.finished) return "finished";
   if (row.old) return "stale";
   if (row.state === "running" || row.state === "failed") return row.state;
-  if (["needs_input", "waiting", "waiting_input", "waiting_reset"].includes(row.state)) return "waiting";
+  if (["needs_input", "blocked", "waiting", "waiting_input", "waiting_reset"].includes(row.state)) return "waiting";
   return "other";
 }
 

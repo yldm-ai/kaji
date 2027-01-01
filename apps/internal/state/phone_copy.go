@@ -828,7 +828,7 @@ func keepSession(a *protocol.SessionSnapshot) protocol.SessionSnapshot {
 		status = protocol.SessionStatusIdle
 	}
 	var progress *protocol.SessionProgress
-	if !protocol.SessionNeedsInput(*a) && protocol.SessionHookState(*a) == protocol.HookStateNeedsInput {
+	if protocol.SessionHookState(*a) == protocol.HookStateBlocked {
 		progress = &protocol.SessionProgress{}
 		for _, n := range a.Progress.Needs {
 			progress.Needs = append(progress.Needs, protocol.SessionNeed{Kind: n.Kind, Text: n.Text, Since: n.Since})

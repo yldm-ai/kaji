@@ -73,17 +73,17 @@ func TestSessionHookStateBetweenTurns(t *testing.T) {
 		"cut off by a restart":        {func(a *SessionSnapshot) { a.LastError = "interrupted" }, HookStateWaitingInput},
 		"stopped at its limit":        {func(a *SessionSnapshot) { a.Limits = &SessionLimits{Stop: &TurnLimit{}} }, HookStateWaitingInput},
 		"queue that does not start":   {func(a *SessionSnapshot) { a.QueuedMessages = make([]QueuedMessage, 1) }, HookStateWaitingInput},
-		"asks and is blocked":         {asks(PhaseBlocked), HookStateNeedsInput},
-		"asks after its report":       {asks(PhaseWaiting), HookStateNeedsInput},
+		"asks and is blocked":         {asks(PhaseBlocked), HookStateBlocked},
+		"asks after its report":       {asks(PhaseWaiting), HookStateBlocked},
 		"asks in a turn":              {asks(PhaseBlocked, func(a *SessionSnapshot) { a.Status = SessionStatusRunning }), HookStateRunning},
 		"asks while tests run":        {asks(PhaseTesting, command), HookStateWaiting},
-		"blocked beside a server":     {asks(PhaseBlocked, command), HookStateNeedsInput},
-		"asks beside a heartbeat":     {asks(PhaseTesting, func(a *SessionSnapshot) { a.BackgroundWork = []BackgroundWorkItem{{ID: "h", Idle: true}} }), HookStateNeedsInput},
+		"blocked beside a server":     {asks(PhaseBlocked, command), HookStateBlocked},
+		"asks beside a heartbeat":     {asks(PhaseTesting, func(a *SessionSnapshot) { a.BackgroundWork = []BackgroundWorkItem{{ID: "h", Idle: true}} }), HookStateBlocked},
 		"asks while a subagent works": {asks(PhaseBlocked, func(a *SessionSnapshot) { a.ProviderSubagents = []ProviderSubagent{{Status: ProviderSubagentRunning}} }), HookStateWaiting},
 		"ends with a question while tests run": {asks(PhaseTesting, command, func(a *SessionSnapshot) {
 			a.Progress = a.Progress.Asked("Which one?", false, time.Now().Add(time.Second))
-		}), HookStateNeedsInput},
-		"asks to push while tests run": {asks(PhaseTesting, command, func(a *SessionSnapshot) { a.Progress.Needs[0].Routine = true }), HookStateNeedsInput},
+		}), HookStateBlocked},
+		"asks to push while tests run": {asks(PhaseTesting, command, func(a *SessionSnapshot) { a.Progress.Needs[0].Routine = true }), HookStateBlocked},
 		"left-over attention in a turn": {func(a *SessionSnapshot) {
 			a.Status, a.AttentionRequired, a.AttentionReason = SessionStatusRunning, true, "permission:Bash"
 		}, HookStateRunning},

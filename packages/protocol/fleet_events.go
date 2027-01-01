@@ -409,6 +409,9 @@ func (ev *HookEvent) describeSession() string {
 		if ev.State == HookStateWaitingInput {
 			return who + " stopped and goes on only when somebody says so."
 		}
+		if ev.State == HookStateBlocked {
+			return who + " is blocked and goes on when somebody writes to it." + needs
+		}
 		return who + " waits for an answer." + needs
 	case HookSessionResolved:
 		out := who + " no longer waits for an answer"
@@ -697,7 +700,7 @@ func (d *ControlDigest) describe() string {
 			counts[state] += n
 		}
 	}
-	out := fmt.Sprintf("%d of %d hosts are online, %d sessions work, %d wait for an answer, %d failed.", online, len(d.Hosts), counts[HookStateRunning]+counts[HookStateWaiting], len(d.NeedsInput), counts[HookStateFailed])
+	out := fmt.Sprintf("%d of %d hosts are online, %d sessions work, %d wait for an answer, %d are blocked, %d failed.", online, len(d.Hosts), counts[HookStateRunning]+counts[HookStateWaiting], len(d.NeedsInput), len(d.Blocked), counts[HookStateFailed])
 	if in := d.Inbox; in != nil {
 		out += fmt.Sprintf(" The inbox of the control page has %d: %d of those that wait for an answer and %d for other reasons.", in.Total, in.NeedsInput, in.Total-in.NeedsInput)
 	}
@@ -707,12 +710,12 @@ func (d *ControlDigest) describe() string {
 			out += l.Board.describe()
 		}
 	}
-	return out + d.waiting() + d.failures()
+	return out + waits(d.NeedsInput, "has waited") + waits(d.Blocked, "has been blocked for") + d.failures()
 }
 
-// waiting says what each session waits for that needs an answer, the one that has waited longest first.
-func (d *ControlDigest) waiting() string {
-	all := slices.Clone(d.NeedsInput)
+// waits says what each session of list needs, the one that has waited longest first.
+func waits(list []ControlNeedsInput, verb string) string {
+	all := slices.Clone(list)
 	slices.SortStableFunc(all, func(a, b ControlNeedsInput) int { return a.Since.Compare(b.Since) })
 	out := ""
 	for _, w := range all {
@@ -723,7 +726,7 @@ func (d *ControlDigest) waiting() string {
 		if w.HostName != "" {
 			who += " on " + w.HostName
 		}
-		out += fmt.Sprintf(" %s has waited %s: %s.", who, PlainAge(time.Duration(w.AgeSeconds)*time.Second), strings.TrimRight(oneLine(w.WaitsFor(), maxEventError), "."))
+		out += fmt.Sprintf(" %s %s %s: %s.", who, verb, PlainAge(time.Duration(w.AgeSeconds)*time.Second), strings.TrimRight(oneLine(w.WaitsFor(), maxEventError), "."))
 	}
 	return out
 }

@@ -22,19 +22,18 @@ The queue files of the control computer in the report were not at hand. Tests re
 - **The state that follows `needs_input` ends the wait** like `session.resolved` (`endsWait`).
 - **A mark without a request is no wait** in `SessionHookState`, in every status of the session. The daemon marks a session together with its request and has nobody to hand an answer to without one.
 - **The control center corrects older hosts where their state comes in** (`watching`, `applyLocked`), and not in each list.
-- **`kaji question ls` lists reported needs** with the kind `need`, and `kaji question answer` sends the text as a message. Each need in the digest says in `list` where its host lists it, so the digest, `question ls` and `permit ls` add up.
+- **Each request in the digest says in `list` where its host lists it**, so the digest, `question ls` and `permit ls` add up. Reported needs are in none of the three: [a session that stopped with a need is blocked](2027-01-01-a-session-that-stopped-with-a-need-is-blocked.md) replaces the first answer, which listed them in `question ls`.
 
 ## Alternatives considered
 
 - **Only have the lane of the questions see later states**: the smallest change. A question whose end was lost would still come a day late, and an open one with the time of yesterday.
 - **Drop every old question**: simplest, and nothing is ever late. A session whose question was asked while the receiver restarted would wait until somebody reads the digest.
 - **Name open questions only in the summary, in the sender too**: one mechanism. The answer can arrive between the summary and its delivery, and receivers that act on `session.question` would not act on it.
-- **Leave reported needs out of the digest**: the numbers agree as well. Sessions that are blocked on a person would vanish from it.
+- **Leave reported needs out of the digest**: the numbers agree as well. Sessions that are blocked on a person would vanish from it, so they have a list of their own there.
 
 ## Consequences
 
 - An open question is told again as a new event each half hour that the receiver is away, with a new `id`. Only the last one waits in the queue.
-- A script that reads `kaji question ls --json` finds entries without `id` and with the kind `need`.
 - A session of an older host with a leftover mark is shown as `done`.
 
 ## Verification

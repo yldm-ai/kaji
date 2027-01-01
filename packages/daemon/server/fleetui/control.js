@@ -59,7 +59,7 @@ function createRow(select, togglePin) {
       put(pin, "aria-label", pin.title + " · " + row.title);
       say(change, changes.get(row.key) || "");
       change.hidden = !change.textContent;
-      mark.show(({ failed: "failed", running: "pulse", needs_input: "chat", done: "done", archived: "ledger", closed: "done" })[tone] || "clock");
+      mark.show(({ failed: "failed", running: "pulse", needs_input: "chat", blocked: "chat", done: "done", archived: "ledger", closed: "done" })[tone] || "clock");
       say(title, row.title);
       const kind = row.kind === "sessions" ? t.sessions : t.work[row.kind];
       say(info, mixed ? [kind, row.info].filter(Boolean).join(" · ") : row.info);
@@ -133,7 +133,7 @@ export function createControl() {
     return { key, label, count, item };
   });
   const search = createSearch(value => { query = value; draw(); });
-  const states = picker("filter", ["all", "attention", "needs_input", ...segments, "stuck", "late", "pinned"], value => {
+  const states = picker("filter", ["all", "attention", "needs_input", "blocked", ...segments, "stuck", "late", "pinned"], value => {
     if (tab !== "watch" && ["attention", "late", "stuck"].includes(value)) tab = value === "late" ? "tasks" : "sessions";
     filter = value;
     draw();

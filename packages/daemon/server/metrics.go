@@ -30,7 +30,7 @@ const (
 
 var (
 	runOutcomes   = []string{protocol.ScheduleRunCompleted, protocol.ScheduleRunFailed, protocol.ScheduleRunSkipped, protocol.ScheduleRunInterrupted}
-	sessionStates = []string{protocol.HookStateRunning, protocol.HookStateNeedsInput, protocol.HookStateWaiting, protocol.HookStateWaitingInput, protocol.HookStateWaitingReset, protocol.HookStateFailed, protocol.HookStateDone, protocol.HookStateClosed}
+	sessionStates = []string{protocol.HookStateRunning, protocol.HookStateNeedsInput, protocol.HookStateBlocked, protocol.HookStateWaiting, protocol.HookStateWaitingInput, protocol.HookStateWaitingReset, protocol.HookStateFailed, protocol.HookStateDone, protocol.HookStateClosed}
 	linkStates    = []string{hub.LinkOnline, hub.LinkConnecting, hub.LinkBusy, hub.LinkOffline, hub.LinkError, hub.LinkDisabled}
 	transports    = []string{protocol.SessionTransportLocal, protocol.SessionTransportDirect, protocol.SessionTransportTailscale, protocol.SessionTransportVia}
 	// turnSecondsBuckets reach from a short answer to the hours that a long task takes.
