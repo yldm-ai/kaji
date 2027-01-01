@@ -416,8 +416,10 @@ func TestKeysOfAPackageFollowItsModules(t *testing.T) {
 			"x/m": {importPath: "x/m", dir: "/src/m"}, "x/m.test": {deps: []string{"x/m"}},
 			"x/m/p": {importPath: "x/m/p", dir: "/src/m/p"}, "x/m/p.test": {deps: []string{"x/m/p", "dep"}},
 			"dep": {importPath: "dep", dir: "/mod/dep@" + version, module: "dep@" + version},
-			"github.com/yldm-ai/kaji/packages/daemon/release/rollout":      {importPath: "github.com/yldm-ai/kaji/packages/daemon/release/rollout", dir: "/src/r"},
-			"github.com/yldm-ai/kaji/packages/daemon/release/rollout.test": {deps: []string{}},
+			"github.com/yldm-ai/kaji/packages/daemon/release/rollout":             {importPath: "github.com/yldm-ai/kaji/packages/daemon/release/rollout", dir: "/src/r"},
+			"github.com/yldm-ai/kaji/packages/daemon/release/rollout.test":        {deps: []string{}},
+			"github.com/yldm-ai/kaji/packages/daemon/release/backendrelease":      {importPath: "github.com/yldm-ai/kaji/packages/daemon/release/backendrelease", dir: "/src/b"},
+			"github.com/yldm-ai/kaji/packages/daemon/release/backendrelease.test": {deps: []string{}},
 		}
 		files := map[string][]string{"m": {"m/go.mod", "m/go.sum", "m/m.go"}, "m/p": {"m/p/p.go"}}
 		bin = testBinaryKey([]byte("base"), pkg, infos, "/src", "/mod", blobs, files)
@@ -426,7 +428,7 @@ func TestKeysOfAPackageFollowItsModules(t *testing.T) {
 	for _, tc := range []struct {
 		pkg       string
 		bin, pass bool // whether an upgrade changes the key
-	}{{"x/m", false, true}, {"x/m/p", true, true}, {"github.com/yldm-ai/kaji/packages/daemon/release/rollout", false, true}} {
+	}{{"x/m", false, true}, {"x/m/p", true, true}, {"github.com/yldm-ai/kaji/packages/daemon/release/rollout", false, true}, {"github.com/yldm-ai/kaji/packages/daemon/release/backendrelease", false, true}} {
 		bin, pass := key("v1", "1", tc.pkg)
 		bin2, pass2 := key("v2", "2", tc.pkg)
 		if bin == "" || pass == "" || (bin != bin2) != tc.bin || (pass != pass2) != tc.pass {
