@@ -18,13 +18,15 @@ import (
 // TestShareGoesToABotOfTheChosenComputer picks a bot for a share and then another computer, which has bots of its own.
 func TestShareGoesToABotOfTheChosenComputer(t *testing.T) {
 	var list atomic.Pointer[[]protocol.Bot]
-	list.Store(&[]protocol.Bot{})
+	list.Store(&[]protocol.Bot{{ID: "start", Name: "Start", IsPrimary: true}})
 	app := fakehost.Start(t, func(h *fakehost.Host) {
 		h.Answer(protocol.MsgBotListReq, func(json.RawMessage) (any, string) { return map[string]any{"bots": *list.Load()}, "" })
 	}, func(cx *core.Scope, st *state.AppState) core.Node {
 		return Root{App: st, OpenDesk: func(state.NavSection) {}}.Render(cx)
 	}, nsgotest.Size(1000, 760), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}))
 	st := app.State
+	// The bots that the app reads on connecting would replace those that the test puts in their place.
+	app.WaitUntil(10*time.Second, func() bool { return len(st.Bots.Bots.GetUntracked()) == 1 })
 	on := func(host string, bots ...protocol.Bot) {
 		list.Store(&bots)
 		app.Post(func() {
