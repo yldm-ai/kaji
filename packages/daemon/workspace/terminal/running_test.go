@@ -38,7 +38,8 @@ func TestRunningNamesTheProgramInTheForeground(t *testing.T) {
 
 	busy := start(protocol.TerminalProfile{Shell: "/bin/sh", Args: []string{"-i"}})
 	input(busy, "/bin/sleep 300\n")
-	waitUntil(t, "the command", func() bool { return len(running(busy)) == 1 })
+	// The child of the shell carries the name of the shell until it has become the command.
+	waitUntil(t, "the command", func() bool { got := running(busy); return len(got) == 1 && got[0].Name == "sleep" })
 	if got := running(idle, busy); len(got) != 1 || got[0] != (protocol.RunningTerminal{TerminalID: busy, Name: "sleep"}) {
 		t.Fatalf("Running = %+v, want sleep in %s", got, busy)
 	}
