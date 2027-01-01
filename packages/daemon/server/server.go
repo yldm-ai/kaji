@@ -790,7 +790,6 @@ func Start(opts Options) (*Daemon, error) {
 		OnTurnUse: d.metrics.turnUsed,
 	})
 	d.watchAgentWorkers()
-	d.startLocks()
 	d.scheduleSnoozeWake()
 	d.wireWorkflowHooks()
 	d.arenaChecks = startArenaChecks(d)
