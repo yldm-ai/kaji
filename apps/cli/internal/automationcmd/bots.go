@@ -182,15 +182,16 @@ func newBotCreateCmd() *cobra.Command {
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			req := protocol.BotCreateRequest{
-				Handle:          strings.TrimSpace(handle),
-				Purpose:         strings.TrimSpace(purpose),
-				TemplateID:      strings.TrimSpace(templateID),
-				Provider:        strings.ToLower(strings.TrimSpace(provider)),
-				Model:           strings.TrimSpace(model),
-				PermissionMode:  protocol.BotPermissionMode(strings.TrimSpace(perm)),
-				LookAroundHours: lookAroundHours,
-				MemoryUpkeep:    protocol.BotMemoryUpkeepFrequency(strings.TrimSpace(upkeep)),
-				IsPrimary:       isPrimary,
+				Handle:               strings.TrimSpace(handle),
+				Purpose:              strings.TrimSpace(purpose),
+				TemplateID:           strings.TrimSpace(templateID),
+				Provider:             strings.ToLower(strings.TrimSpace(provider)),
+				Model:                strings.TrimSpace(model),
+				PermissionMode:       protocol.BotPermissionMode(strings.TrimSpace(perm)),
+				PermissionModeChosen: strings.TrimSpace(perm) != "",
+				LookAroundHours:      lookAroundHours,
+				MemoryUpkeep:         protocol.BotMemoryUpkeepFrequency(strings.TrimSpace(upkeep)),
+				IsPrimary:            isPrimary,
 			}
 			if len(args) > 0 {
 				req.Name = strings.TrimSpace(args[0])

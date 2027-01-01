@@ -39,7 +39,7 @@ func NewBotSheet(cx *core.Scope, app *state.AppState, f formdata.NewBotForm) cor
 		tab("scratch", func(cx *core.Scope) core.Node {
 			return core.Group{
 				phone.Hairline(cx, phone.LabelEdge),
-				sheetPick{TestID: "new-bot-permission", Icon: lucide.ShieldCheck, Text: func() string { return locales.BotsPermissionMode(cx) }, Options: f.Permissions, Value: f.Permission.Get, OnChange: f.Permission.Set},
+				sheetPick{TestID: "new-bot-permission", Icon: lucide.ShieldCheck, Text: func() string { return locales.BotsPermissionMode(cx) }, Options: f.Permissions, Value: f.Permission, OnChange: f.SetPermission},
 				sheetPart(
 					phone.Field{TestID: "new-bot-name", Value: f.Name.Get, OnChange: f.Name.Set, Placeholder: func() string { return locales.BotsFieldName(cx) }},
 					phone.Field{TestID: "new-bot-handle", Exact: true, Value: f.Handle.Get, OnChange: f.Handle.Set, Placeholder: func() string { return locales.BotsFieldHandle(cx) + " · " + locales.BotsHandlePlaceholder(cx) }},

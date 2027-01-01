@@ -243,7 +243,7 @@ func (s *Service) continueThread(conn protocol.BotConnector, conversation, addre
 	}
 	// It goes on as the bot is set now, so that a mode the owner has narrowed since does not come back.
 	change := protocol.UpdateSessionRequest{
-		SessionID: a.ID, Mode: mapBotPermToSessionMode(b.PermissionMode), Model: s.chatModel(address, b),
+		SessionID: a.ID, Mode: mapBotPermToSessionMode(s.outsidePermissionMode(b)), Model: s.chatModel(address, b),
 		Labels: map[string]string{chatLabel: conversation, chatPastLabel: conversation},
 	}
 	switch {

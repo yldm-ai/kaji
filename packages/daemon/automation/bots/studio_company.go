@@ -98,7 +98,7 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 			if choice, ok := req.Heads[stage.Room]; ok {
 				provider, model = choice.Provider, choice.Model
 			}
-			head, e := s.CreateBot(protocol.BotCreateRequest{Name: profile.Lead(i), Purpose: cycleGoals[i], Provider: provider, Model: model, PermissionMode: b.PermissionMode, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff})
+			head, e := s.CreateBot(protocol.BotCreateRequest{Name: profile.Lead(i), Purpose: cycleGoals[i], Provider: provider, Model: model, PermissionMode: b.PermissionMode, PermissionModeChosen: b.PermissionModeChosen, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff})
 			if e != nil {
 				return empty, e
 			}

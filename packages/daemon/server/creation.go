@@ -656,7 +656,7 @@ func applyBotOptions(cfg *protocol.SessionConfig, requested protocol.SessionConf
 
 func (d *Daemon) applyProjectBotOptions(cfg *protocol.SessionConfig, requested protocol.SessionConfig) {
 	if requested.BotModelOverride && requested.Provider != "" {
-		if b, err := d.bots.GetBot(cfg.Labels["kaji.bot_id"]); err == nil && b.FollowsProviderMode() {
+		if b, err := d.bots.GetBot(cfg.Labels["kaji.bot_id"]); err == nil && d.bots.FollowsProviderMode(b) {
 			cfg.Rules = requested.Rules
 			cfg.Provider, cfg.Model = requested.Provider, requested.Model
 			cfg.ThinkingOption, cfg.ProviderOptions = requested.ThinkingOption, requested.ProviderOptions

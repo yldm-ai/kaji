@@ -187,7 +187,10 @@ type NewWorkspaceForm struct {
 
 // NewBotForm is what the new bot dialog and its phone sheet share.
 type NewBotForm struct {
-	Name, Handle, Purpose, Provider, Permission, Category, ImportDir, ImportReply *core.Signal[string]
+	Name, Handle, Purpose, Provider, Category, ImportDir, ImportReply *core.Signal[string]
+
+	Permission    func() string
+	SetPermission func(string)
 
 	Templates              func() []protocol.BotTemplate
 	Providers, Permissions func() []ui.Option[string]

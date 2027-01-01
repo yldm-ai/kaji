@@ -297,7 +297,7 @@ func runDelivery(ctx context.Context, o StudioDelivery, provider providers.Provi
 			return result, err
 		}
 		off := false
-		lead, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Delivery", Provider: p.ID(), PermissionMode: protocol.BotPermAsk, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff})
+		lead, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Delivery", Provider: p.ID(), PermissionMode: protocol.BotPermAsk, PermissionModeChosen: true, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff})
 		if err != nil {
 			return result, err
 		}

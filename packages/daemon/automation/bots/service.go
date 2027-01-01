@@ -331,18 +331,37 @@ func (s *Service) primaryBotID() string {
 
 func (s *Service) defaultPermissionForProvider(provider string) protocol.BotPermissionMode {
 	if s.deps.ProviderDefaultMode != nil && provider != "" {
-		switch s.deps.ProviderDefaultMode(provider) {
-		case protocol.SessionModeFullAccess:
-			return protocol.BotPermFull
-		case protocol.SessionModeAuto:
-			return protocol.BotPermAuto
-		}
+		return protocol.BotPermissionFor(s.deps.ProviderDefaultMode(provider))
 	}
 	return protocol.BotPermAsk
 }
 
+// FollowsProviderMode is Bot.FollowsProviderMode, except that a default mode below full access, which the owner set for the bots of this host, counts as their choice for the bots that somebody made.
+func (s *Service) FollowsProviderMode(b protocol.Bot) bool {
+	return b.FollowsProviderMode() && (b.HostMade || b.DefaultAgent || s.defaultConfig().Bots.EffectivePermissionMode() == protocol.BotPermFull)
+}
+
+// outsidePermissionMode is the mode in which b works for somebody else than its user: who writes to it in a chat service, or what a connector sends. Such a bot gets no more than it was made with until its owner chooses a mode, since others can steer it.
+func (s *Service) outsidePermissionMode(b protocol.Bot) protocol.BotPermissionMode {
+	if b.HostMade || b.DefaultAgent || b.PermissionModeChosen {
+		return b.PermissionMode
+	}
+	// b has the mode it has for its user.
+	stored, ok, err := s.deps.Store.GetBot(b.ID)
+	if err != nil || !ok {
+		return protocol.BotPermAsk
+	}
+	return stored.PermissionMode
+}
+
+// WorksForOutside reports whether a session of a bot was started from outside and asks before it acts, or is a worker of such a one.
+func WorksForOutside(a protocol.SessionSnapshot) bool {
+	role := a.Labels["kaji.bot_role"]
+	return a.Mode == protocol.SessionModeDefault && (role == "incoming" || role == "worker")
+}
+
 func (s *Service) effectivePermissionMode(b protocol.Bot) protocol.BotPermissionMode {
-	if b.FollowsProviderMode() && b.PermissionMode != protocol.BotPermFull {
+	if s.FollowsProviderMode(b) && b.PermissionMode != protocol.BotPermFull {
 		if def := s.defaultPermissionForProvider(b.Provider); def != protocol.BotPermAsk {
 			return def
 		}
@@ -721,7 +740,8 @@ func (s *Service) createBot(req protocol.BotCreateRequest) (protocol.Bot, error)
 	}
 	perm := req.PermissionMode
 	if perm == "" {
-		perm = cfg.Bots.EffectivePermissionMode()
+		// Kept as BotPermAsk, which stands for a mode that nobody chose, so that the bot follows its provider from now on.
+		perm = cmp.Or(cfg.Bots.DefaultPermissionMode, protocol.BotPermAsk)
 	}
 	lookHours := req.LookAroundHours
 	if lookHours <= 0 {
@@ -771,25 +791,27 @@ func (s *Service) createBot(req protocol.BotCreateRequest) (protocol.Bot, error)
 	}
 
 	bot := protocol.Bot{
-		ID:                "bot-" + uuid.NewString()[:8],
-		Handle:            handle,
-		Name:              name,
-		Purpose:           purpose,
-		Mascot:            mascot,
-		AvatarColor:       color,
-		Provider:          provider,
-		Model:             strings.TrimSpace(req.Model),
-		PermissionMode:    perm,
-		TemplateID:        strings.TrimSpace(req.TemplateID),
-		Dir:               dir,
-		LookAroundEnabled: lookEnabled,
-		LookAroundHours:   lookHours,
-		MemoryUpkeep:      upkeep,
+		ID:                   "bot-" + uuid.NewString()[:8],
+		Handle:               handle,
+		Name:                 name,
+		Purpose:              purpose,
+		Mascot:               mascot,
+		AvatarColor:          color,
+		Provider:             provider,
+		Model:                strings.TrimSpace(req.Model),
+		PermissionMode:       perm,
+		PermissionModeChosen: req.PermissionModeChosen && req.PermissionMode != "",
+		TemplateID:           strings.TrimSpace(req.TemplateID),
+		Dir:                  dir,
+		LookAroundEnabled:    lookEnabled,
+		LookAroundHours:      lookHours,
+		MemoryUpkeep:         upkeep,
 	}
 	saved, err := s.deps.Store.SaveBot(bot)
 	if err != nil {
 		return protocol.Bot{}, err
 	}
+	s.enrichBot(&saved)
 
 	// Template schedules start paused so they never fire before the owner chooses repos/channels.
 	if tmpl != nil && s.deps.CreateSchedule != nil {
@@ -869,7 +891,7 @@ func (s *Service) UpdateBot(req protocol.BotUpdateRequest) (protocol.Bot, error)
 		if b.Provider != provider || b.Model != model {
 			b.DefaultAgent = false
 		}
-		if b.Provider != provider && b.FollowsProviderMode() {
+		if b.Provider != provider && (b.HostMade || b.DefaultAgent) && b.FollowsProviderMode() {
 			b.PermissionMode = agentMode
 		}
 		if req.PermissionMode != nil && *req.PermissionMode != "" {
@@ -1194,6 +1216,9 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 	if b.Paused {
 		return protocol.BotChatResponse{}, fmt.Errorf("bot @%s is paused; resume it before sending messages", b.Handle)
 	}
+	if outside != nil || from != nil || req.UntrustedInput {
+		b.PermissionMode = s.outsidePermissionMode(b)
+	}
 	if s.deps.Sessions == nil {
 		return protocol.BotChatResponse{}, errors.New("session manager is unavailable")
 	}
@@ -1422,6 +1447,9 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 	if strings.TrimSpace(req.Prompt) == "" {
 		return protocol.BotWorkerSpawnResponse{}, errors.New("worker prompt is required")
 	}
+	if caller, ok := s.deps.Sessions.Get(req.CallerSessionID); ok && WorksForOutside(caller) {
+		b.PermissionMode = s.outsidePermissionMode(b)
+	}
 	group, err := s.keepInGroup(&req, b)
 	if err != nil {
 		return protocol.BotWorkerSpawnResponse{}, err
@@ -1508,10 +1536,6 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 	if model == "" {
 		model = b.Model
 	}
-	// A provider-following bot may still have the persisted permission value
-	// from before the provider became full-access by default. Resolve it here;
-	// workers must use the same effective mode as the bot's own conversation.
-	workerMode := mapBotPermToSessionMode(s.effectivePermissionMode(b))
 
 	// Link before Create starts execution so even a synchronous result has a durable destination.
 	workerID := "se-" + uuid.NewString()[:8]
@@ -1545,7 +1569,7 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 		Config: protocol.SessionConfig{
 			Provider:        provider,
 			Model:           model,
-			Mode:            workerMode,
+			Mode:            mapBotPermToSessionMode(b.PermissionMode),
 			Title:           title,
 			TitleSource:     protocol.TitleSourceUser,
 			ParentSessionID: parent,
