@@ -42,7 +42,7 @@ The texts of the clients are the YAML files in `apps/internal/locales`. The Go f
 
 ## Tests and releases
 
-**Pull requests run CI and the live-acceptance merge gate.** A PR cannot merge until CI is green and the exact head commit has been exercised on a real machine after its rollout. The gate fails closed when evidence is missing or stale. Configure `Live acceptance merge gate / Merge gate` as a required status check on `main`, and create the `live-accepted`, `acceptance-failed` and `in-review` labels once in the repository.
+**Pull requests run CI and the live-acceptance merge gate.** A PR cannot merge until CI is green and the exact head commit has been exercised on a real machine after its rollout. The gate publishes the required `live-acceptance` commit status on the PR head: missing or stale evidence is pending, a recorded failure is failed, and a valid bot-signed record is successful. Configure the `live-acceptance` status context as required on `main`; the workflows create the `live-accepted`, `acceptance-failed` and `in-review` labels when needed.
 
 After rolling out a PR head, run `gh workflow run record-live-acceptance.yml --ref main -f pr=<number> -f head_sha=<sha> -f result=passed -f evidence='what was checked'`. A later push invalidates that marker. For a failed run, use `result=failed`; the repair workflow removes the acceptance marker, labels the PR, comments the failure and assigns it back to its author. When 20 or more open PRs carry `in-review`, feature PRs are frozen. PR #1835 is explicitly excluded from the merge train.
 

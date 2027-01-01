@@ -20,6 +20,7 @@ permissions:
   issues: write
   pull-requests: write
   actions: write
+  statuses: write
 
 jobs:
   merge-gate:
@@ -54,15 +55,39 @@ jobs:
             "$RUNNER_TEMP/open-prs.json" > "$RUNNER_TEMP/review-count"
           echo "count=$(<"$RUNNER_TEMP/review-count")" >> "$GITHUB_OUTPUT"
       - name: Enforce live acceptance and feature freeze
+        id: gate
         env:
           REVIEW_COUNT: ${{ steps.review.outputs.count }}
         run: |
-          PR_JSON=$(<"$RUNNER_TEMP/pr.json") \
-          COMMENTS_JSON=$(<"$RUNNER_TEMP/comments.json") \
+          set +e
+          PR_JSON_FILE="$RUNNER_TEMP/pr.json" \
+          COMMENTS_JSON_FILE="$RUNNER_TEMP/comments.json" \
           REVIEW_COUNT="$REVIEW_COUNT" \
-            .github/scripts/acceptance-merge-gate.sh
+            .github/scripts/acceptance-merge-gate.sh > "$RUNNER_TEMP/gate-output" 2>&1
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/gate-output"
+          case "$code" in
+            0) state=success; repair=false; description='real-machine acceptance passed' ;;
+            2) state=pending; repair=false; description='real-machine acceptance is required' ;;
+            1) state=failure; repair=true; description='recorded real-machine acceptance failed' ;;
+            *) state=failure; repair=false; description='merge policy rejected this PR' ;;
+          esac
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+          echo "repair=$repair" >> "$GITHUB_OUTPUT"
+          printf 'description=%s\n' "$description" >> "$GITHUB_OUTPUT"
+      - name: Publish the head commit status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.pr.outputs.head_sha }}
+          STATE: ${{ steps.gate.outputs.state }}
+          DESCRIPTION: ${{ steps.gate.outputs.description }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+            -f state="$STATE" -f context='live-acceptance' -f description="$DESCRIPTION" \
+            -f target_url="https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
       - name: Dispatch repair when acceptance fails
-        if: failure()
+        if: steps.gate.outputs.repair == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ steps.pr.outputs.number }}
@@ -71,3 +96,6 @@ jobs:
           gh workflow run acceptance-repair.yml --ref main \
             -f "pr=$PR" -f "head_sha=$HEAD_SHA" \
             -f 'reason=Live acceptance merge gate failed; repair is required before merge.'
+      - name: Fail a rejected gate
+        if: steps.gate.outputs.state == 'failure'
+        run: exit 1
