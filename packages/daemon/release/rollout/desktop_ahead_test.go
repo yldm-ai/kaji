@@ -1,0 +1,239 @@
+//go:build !js && !ios && !android
+
+package rollout
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
+)
+
+// rollout writes what the rollout in the same directory does.
+func (w *desktopWorld) rollout(commit, version, phase string) {
+	w.t.Helper()
+	if err := devrelease.WriteJSON(statePath(w.r.Dir), State{Rollout: &Rollout{Commit: commit, Version: version, Phase: phase, StartedAt: time.Now()}}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *desktopWorld) building(commit string) (done func()) {
+	w.t.Helper()
+	done, err := devrelease.MarkRolloutBuild(w.r.Dir, devrelease.ActiveRollout{Commit: commit, Stage: "build"})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return done
+}
+
+func TestTheDesktopAppIsTestedWhileItsDaemonIsBuilt(t *testing.T) {
+	w := newDesktopWorld(t)
+	w.notOnGitHub()
+	if got := w.r.candidate(); got != "" {
+		t.Errorf("candidate %q without a rollout", got)
+	}
+	done := w.building(w.rel.Commit)
+	if got := w.r.candidate(); got != w.rel.Commit {
+		t.Errorf("candidate %q while %q is built", got, w.rel.Commit)
+	}
+	if err := w.r.testAhead(t.Context(), w.r.candidate()); err != nil {
+		t.Fatal(err)
+	}
+	w.expect("tested ahead", w.ran("test-clients.sh --own-home"), "ade", "shared")
+	w.expect("nothing is built before the release", w.ran("build-client.sh"), "--check")
+	done()
+	w.rollout(w.rel.Commit, w.rel.Version, PhaseCanary)
+	if got := w.r.candidate(); got != w.rel.Commit {
+		t.Errorf("candidate %q while %q is a canary", got, w.rel.Commit)
+	}
+	w.rollout(w.rel.Commit, w.rel.Version, PhaseRolling)
+	if got := w.r.candidate(); got != "" {
+		t.Errorf("candidate %q after the release", got)
+	}
+
+	// Another process goes on with the release, as after a restart.
+	w.calls = nil
+	w.r = &DesktopRunner{Dir: w.r.Dir, URL: w.r.URL, Branch: w.r.Branch, Release: w.r.Release, Poll: w.r.Poll, Log: w.r.Log, Tell: w.r.Tell, latest: w.r.latest, run: w.r.run}
+	w.step()
+	w.expect("only the rest is tested", w.ran("test-clients.sh --own-home"), "others", "studio")
+	w.expect("published", w.ran("publish-client.sh"), "ade 0.2.0.8", "muse 0.1.0.104", "ops 0.1.0.104", "studio 0.1.0.104")
+}
+
+// The computer is busy with the daemon then, so a failure is no result.
+func TestATestThatFailsAheadRunsAgainForTheRelease(t *testing.T) {
+	w := newDesktopWorld(t)
+	w.notOnGitHub()
+	w.due = nil
+	w.fail["test-clients.sh --own-home ade"] = 1
+	if err := w.r.testAhead(t.Context(), w.rel.Commit); err == nil {
+		t.Fatal("a failed test is no error")
+	}
+	w.calls = nil
+	w.step()
+	w.expect("tested", w.ran("test-clients.sh --own-home"), "ade", "shared")
+	w.expect("published", w.ran("publish-client.sh"), "ade 0.2.0.8")
+}
+
+func TestATestAheadEndsWithItsCommit(t *testing.T) {
+	const other = "1111111111111111111111111111111111111111"
+	for _, tc := range []struct {
+		name    string
+		then    func(w *desktopWorld)
+		dropped bool
+	}{
+		{"its checks failed", func(w *desktopWorld) { w.rollout(w.rel.Commit, "", PhaseFailed) }, true},
+		{"another commit is built instead", func(w *desktopWorld) { w.building(other) }, true},
+		{"it waits for another try", func(w *desktopWorld) { w.rollout(w.rel.Commit, "", PhaseWaiting) }, false},
+		{"the next is built while it is rolled out", func(w *desktopWorld) {
+			w.rollout(w.rel.Commit, w.rel.Version, PhaseRolling)
+			w.building(other)
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newDesktopWorld(t)
+			w.notOnGitHub()
+			w.r.run = func(ctx context.Context, tree, script string, env []string, args ...string) (string, error) {
+				out, err := w.run(ctx, tree, script, env, args...)
+				if script == "test-clients.sh" && args[1] == desktopApp {
+					tc.then(w)
+					select {
+					case <-ctx.Done():
+						return "", ctx.Err()
+					case <-time.After(100 * w.r.Poll):
+					}
+				}
+				return out, err
+			}
+			err := w.r.testAhead(t.Context(), w.rel.Commit)
+			if tc.dropped != errors.Is(err, errDropped) || !tc.dropped && err != nil {
+				t.Errorf("error %v", err)
+			}
+			if w.r.passed(w.rel.Commit, desktopApp) == tc.dropped {
+				t.Errorf("passed: %v", !tc.dropped)
+			}
+		})
+	}
+}
+
+// Whoever comes while the tests of a part run gets their result.
+func TestTestsThatRunAreNotStartedTwice(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		runs := 0
+		r := &DesktopRunner{Dir: t.TempDir(), Log: t.Logf, run: func(_ context.Context, _, script string, _ []string, _ ...string) (string, error) {
+			if script == "clients-passed.sh" {
+				return "", errors.New("not on GitHub")
+			}
+			runs++
+			time.Sleep(time.Minute)
+			return "", nil
+		}}
+		errs := make(chan error, 2)
+		for range 2 {
+			go func() { errs <- r.runTests(t.Context(), "abcdef0123", "shared", "") }()
+		}
+		if err := errors.Join(<-errs, <-errs); err != nil || runs != 1 {
+			t.Errorf("%d runs, %v", runs, err)
+		}
+	})
+}
+
+func TestPassedTestsAreKeptForTheLastCommits(t *testing.T) {
+	r := &DesktopRunner{Dir: t.TempDir()}
+	for _, commit := range strings.Fields("a b c d e") {
+		for _, part := range []string{desktopApp, sharedPart} {
+			if err := r.pass(commit, part); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if r.passed("a", desktopApp) || !r.passed("b", desktopApp) || !r.passed("e", sharedPart) || r.passed("e", "studio") {
+		t.Errorf("kept %+v", loadPassed(r.Dir))
+	}
+}
+
+func TestOtherClientsGiveWayToANewerDesktopApp(t *testing.T) {
+	w := newDesktopWorld(t)
+	w.r.giveWay = true
+	// A release comes out whenever the desktop app is done.
+	releases := 0
+	w.onCall = func(call string) {
+		if strings.HasPrefix(call, "publish-client.sh ade") {
+			releases++
+			w.rel.Version = fmt.Sprintf("0.2.0.%d", 8+releases)
+		}
+	}
+	// The stand-in for publish-client.sh says that the newest release has its app, and here that is already the next one.
+	w.r.latest = func(context.Context) (DesktopRelease, error) {
+		rel := w.rel
+		rel.HasApp = false
+		return rel, nil
+	}
+	for range maxGivenWay {
+		w.step()
+	}
+	w.expect("only the desktop app is published", w.ran("publish-client.sh"), "ade 0.2.0.8", "ade 0.2.0.9", "ade 0.2.0.10")
+	w.calls = nil
+	w.step()
+	w.expect("the others do not wait for ever", w.ran("publish-client.sh"), "ade 0.2.0.11", "muse 0.1.0.104", "ops 0.1.0.104", "studio 0.1.0.104")
+	if w.r.state.GivenWay != 0 || !w.r.state.Settled {
+		t.Errorf("state %+v", w.r.state)
+	}
+}
+
+func TestAClientGivesWayAfterItsTests(t *testing.T) {
+	w := newDesktopWorld(t)
+	w.notOnGitHub()
+	w.r.giveWay, w.rel.HasApp = true, true
+	w.due = []string{"studio studio"}
+	w.onCall = func(call string) {
+		if strings.HasPrefix(call, "test-clients.sh --own-home studio") {
+			w.rel.Version, w.rel.HasApp = "0.2.0.9", false
+		}
+	}
+	w.step()
+	w.expect("published", w.ran("publish-client.sh"))
+	w.onCall = nil
+	w.step()
+	w.expect("published with the next release", w.ran("publish-client.sh"), "ade 0.2.0.9", "studio 0.1.0.104")
+	w.expect("what passed is not tested again", w.ran("test-clients.sh --own-home"), "studio", "ade", "shared")
+}
+
+// Somebody who builds the clients by hand gets all of them.
+func TestClientsBuiltByHandDoNotGiveWay(t *testing.T) {
+	w := newDesktopWorld(t)
+	w.onCall = func(call string) {
+		if strings.HasPrefix(call, "publish-client.sh ade") {
+			w.rel.Version = "0.2.0.9"
+		}
+	}
+	if _, err := w.r.Now(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	w.expect("published", w.ran("publish-client.sh"), "ade 0.2.0.8", "muse 0.1.0.104", "ops 0.1.0.104", "studio 0.1.0.104")
+}
+
+func TestAWatchTestsAheadAndEnds(t *testing.T) {
+	w := newDesktopWorld(t)
+	w.notOnGitHub()
+	w.rel.HasApp, w.due = true, nil
+	defer w.building(w.rel.Commit)()
+	ctx, stop := context.WithCancel(t.Context())
+	w.r.latest = func(context.Context) (DesktopRelease, error) { return DesktopRelease{}, errors.New("offline") }
+	w.onCall = func(call string) {
+		if call == "test-clients.sh --own-home shared" {
+			stop()
+		}
+	}
+	if err := w.r.Watch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	w.expect("tested", w.ran("test-clients.sh --own-home"), "ade", "shared")
+	if w.r.passed(w.rel.Commit, sharedPart) {
+		t.Error("tests that were cut off have passed")
+	}
+}

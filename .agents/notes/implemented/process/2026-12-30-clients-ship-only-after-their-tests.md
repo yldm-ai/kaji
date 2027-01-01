@@ -22,7 +22,7 @@ The user decided on 2026-12-30: a client goes out only when its tests passed for
 ## Alternatives considered
 
 - **Also hold the daemon back**: a fault on a page of the phone would then keep a repair of the daemon from every computer, for the half hour to hour that the clients take.
-- **Hold a rollout of the daemon until the clients are tested**: it would find faults after every merge. The daemon would wait for them each time. The tests also wait in real time for a real daemon, which a busy computer exceeds, so for a release they run in a build slot, beside the rollout and after it.
+- **Hold a rollout of the daemon until the clients are tested**: it would find faults after every merge. The daemon would wait for them each time. The tests also wait in real time for a real daemon, which a busy computer exceeds, so for a release they run beside the rollout without holding it back, and those that fail then run again after it.
 - **Only warn**: this is what a CI that somebody has to start and read already did.
 - **Accept the result of an earlier commit when no client changed since**: the clients are tested with the daemon of the same commit, so nearly every merge can break them.
 
