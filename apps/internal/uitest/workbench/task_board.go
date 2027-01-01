@@ -111,6 +111,15 @@ func TaskBoard(t *testing.T) {
 	app.Press(card)
 	app.WaitFor("id:task-reject", 5*time.Second)
 	app.Type("id:task-reject-note", "Need mobile check too")
+	// A session that the host does not have is refused before the task moves, with all that was typed still there.
+	app.Type("id:task-session", "se-nowhere")
+	app.Press("id:task-reject")
+	app.WaitFor("id:task-editor-failed", 10*time.Second)
+	in(protocol.TaskColumnDone)
+	if note := app.Find("id:task-reject-note").Text; note != "Need mobile check too" {
+		t.Errorf("the note of a refused rejection reads %q", note)
+	}
+	app.Clear("id:task-session")
 	app.Press("id:task-reject")
 	in(protocol.TaskColumnToDo)
 	app.WaitUntil(5*time.Second, func() bool { return !app.Exists("id:task-editor") })

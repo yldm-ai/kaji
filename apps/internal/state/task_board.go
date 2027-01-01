@@ -792,8 +792,13 @@ func (b *TaskBoardState) RejectCurrent() {
 		return
 	}
 	req, edited := f.changes()
-	note := strings.TrimSpace(f.RejectNote.GetUntracked())
+	note, session := strings.TrimSpace(f.RejectNote.GetUntracked()), strings.TrimSpace(f.Session.GetUntracked())
 	b.send(func(ctx context.Context, cl *client.Client) (t protocol.TaskRecord, err error) {
+		if session != "" {
+			if t, err = cl.LinkTask(ctx, protocol.TaskLinkRequest{ID: req.ID, SessionID: session, By: taskBoardActor}); err != nil {
+				return protocol.TaskRecord{}, err
+			}
+		}
 		if edited {
 			if t, err = cl.UpdateTask(ctx, req); err != nil {
 				return t, err
