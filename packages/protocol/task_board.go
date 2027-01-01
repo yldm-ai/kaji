@@ -361,7 +361,27 @@ func (r *TaskRecord) HasEvidence() bool {
 
 // EvidenceCounts reports whether e still counts toward acceptance (was not brought before the last rejection).
 func (r *TaskRecord) EvidenceCounts(e TaskEvidence) bool {
-	return r.Acceptance == nil || r.Acceptance.Status != TaskRejected || e.At.After(r.Acceptance.At)
+	rejected := r.lastRejected()
+	return rejected.IsZero() || e.At.After(rejected)
+}
+
+// lastRejected is when the task was last rejected, also if it was accepted since; zero if it never was.
+func (r *TaskRecord) lastRejected() time.Time {
+	switch {
+	case r.Acceptance == nil:
+		return time.Time{}
+	case r.Acceptance.Status == TaskRejected:
+		return r.Acceptance.At
+	}
+	return r.Acceptance.RejectedAt
+}
+
+// SetAcceptance records the outcome of a check. An acceptance remembers the rejection it takes the place of, so that the evidence from before it does not count again.
+func (r *TaskRecord) SetAcceptance(a TaskAcceptance) {
+	if a.Status == TaskAccepted {
+		a.RejectedAt = r.lastRejected()
+	}
+	r.Acceptance = &a
 }
 
 // ValidEvidence returns the acceptance evidence that counts since the last rejection.
@@ -739,7 +759,7 @@ func (r *TaskRecord) Apply(req TaskUpdateRequest, at time.Time) error {
 	if req.Column != "" && req.Column != c.Column {
 		if req.Column == TaskColumnDone {
 			if r.Acceptance == nil || r.Acceptance.Status != TaskAccepted {
-				r.Acceptance = &TaskAcceptance{Status: TaskAccepted, By: cmp.Or(req.By, "somebody"), At: at}
+				r.SetAcceptance(TaskAcceptance{Status: TaskAccepted, By: cmp.Or(req.By, "somebody"), At: at})
 				r.AddEvent(TaskEvent{At: at, Type: TaskEventAccepted, Detail: "by " + r.Acceptance.By})
 			}
 		} else if c.Column == TaskColumnDone {

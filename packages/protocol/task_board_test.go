@@ -120,8 +120,18 @@ func TestTaskIsDoneOnlyWithEvidence(t *testing.T) {
 	if err := r.Apply(TaskUpdateRequest{ID: "tk-1", Column: TaskColumnDone}, next()); !errors.Is(err, ErrTaskEvidence) {
 		t.Errorf("done with the evidence of before: %v", err)
 	}
+	for range 2 {
+		r.SetAcceptance(TaskAcceptance{Status: TaskAccepted, By: "QA", At: next()})
+		r.FollowAcceptance(at)
+		if r.Card.Column != TaskColumnToDo || r.HasEvidence() {
+			t.Errorf("accepted with the evidence of before is in %s", r.Card.Column)
+		}
+	}
 	if err := r.Apply(TaskUpdateRequest{ID: "tk-1", Column: TaskColumnDone, Evidence: []TaskEvidence{{URL: "https://example.com/shot.png"}}}, next()); err != nil || r.Acceptance.Status != TaskAccepted {
 		t.Errorf("accepted again: %+v, %v", r.Acceptance, err)
+	}
+	if valid := r.ValidEvidence(); len(valid) != 1 || valid[0].URL == "" {
+		t.Errorf("after the rejection count %+v", valid)
 	}
 	if err := r.Apply(TaskUpdateRequest{ID: "tk-1", Column: TaskColumnToDo}, next()); err != nil || r.Acceptance != nil {
 		t.Errorf("taken out of Done: %+v, %v", r.Acceptance, err)

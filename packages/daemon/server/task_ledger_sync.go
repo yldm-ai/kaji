@@ -541,7 +541,7 @@ func (l *taskLedger) accept(ctx context.Context, req protocol.TaskAcceptRequest)
 		req.ID, req.ServerID = id, serverID
 		return req
 	}, func(r *protocol.TaskRecord, now time.Time) error {
-		r.Acceptance = &protocol.TaskAcceptance{Status: req.Status, By: req.By, Note: req.Note, At: now}
+		r.SetAcceptance(protocol.TaskAcceptance{Status: req.Status, By: req.By, Note: req.Note, At: now})
 		typ := protocol.TaskEventAccepted
 		if req.Status == protocol.TaskRejected {
 			typ = protocol.TaskEventRejected
