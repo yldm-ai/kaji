@@ -434,11 +434,11 @@ func (m *Manager) watch(id string, gone <-chan struct{}) {
 				m.keepLocked(live)
 			}
 			m.mu.Unlock()
-			killSession(r.PID)
+			killSession(r.PID, r.Born)
 		}
 	}
 	// What the command left in the background would hold the files and the cores.
-	killSession(r.PID)
+	killSession(r.PID, r.Born)
 	raw, err := os.ReadFile(filepath.Join(m.jobDir(id), "exit"))
 	if err == nil {
 		var code int
@@ -558,7 +558,7 @@ func (m *Manager) Stop(id string) (protocol.SandboxJob, error) {
 		m.finish(id, protocol.SandboxStopped, nil, nil)
 	case protocol.SandboxRunning:
 		if alive(pid, started) {
-			killSession(pid)
+			killSession(pid, started)
 		}
 	}
 	return m.Job(id)
