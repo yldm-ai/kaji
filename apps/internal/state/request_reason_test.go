@@ -127,6 +127,24 @@ func TestAChosenReplyDoesNotDenyTheRequest(t *testing.T) {
 	x.went(t, "a quick reply took the place of the reason", 2, 0)
 }
 
+// A saved prompt put into the empty box at a request is a message too, while one put into a reason the user writes belongs to it.
+func TestAnInsertedPromptDoesNotDenyTheRequest(t *testing.T) {
+	x := startTypedAtARequest(t)
+	x.waits("p1")
+	x.Advance(2 * time.Second)
+	key := x.s.Chat.ActiveDraftKey()
+	x.s.Prompts.insertText(key, -1, "Run the tests and fix what fails")
+	x.press()
+	x.went(t, "a saved prompt was inserted", 1, 0)
+
+	x.waits("p1")
+	x.Advance(2 * time.Second)
+	x.s.UpdateComposerDraft("no, do this instead:")
+	x.s.Prompts.insertText(key, -1, "Run the tests and fix what fails")
+	x.press()
+	x.went(t, "the prompt was inserted into the reason", 1, 1)
+}
+
 // What the user says is held against the request on show when they began to speak.
 func TestAHeldTalkDoesNotDenyARequestThatCameMeanwhile(t *testing.T) {
 	x := startTypedAtARequest(t)
