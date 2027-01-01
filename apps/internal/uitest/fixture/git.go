@@ -58,6 +58,8 @@ func fastGitEnv(withAuthor bool) []string {
 	env := append(os.Environ(),
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL=/dev/null",
+		// A status that a test repeats while it waits would take index.lock to refresh the index, and the command of the app that it waits for would fail.
+		"GIT_OPTIONAL_LOCKS=0",
 	)
 	if withAuthor {
 		env = append(env,
