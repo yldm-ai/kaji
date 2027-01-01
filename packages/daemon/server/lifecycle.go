@@ -393,7 +393,8 @@ func diagTool(ctx context.Context, name string, args ...string) string {
 var (
 	diagLinkRe   = regexp.MustCompile(`(?i)\b(kaji|paseo)://\S+`)
 	diagQueryRe  = regexp.MustCompile(`(?i)([?&](?:password|token|secret|key|publicKey|daemonPublicKeyB64)=)[^&\s"']+`)
-	diagSecretRe = regexp.MustCompile(`(?i)("(?:(?:access|refresh|client|signing|id|oauth|bot|bearer|auth)[_-]?)?(?:password|token|secret|authorization|api[_-]?key|daemonPublicKeyB64|relayKey)"\s*[:=]\s*|\b(?:(?:access|refresh|client|signing|id|oauth|bot|bearer|auth)[_-]?)?(?:password|token|secret|authorization|api[_-]?key|daemonPublicKeyB64|relayKey)\s*[:=]\s*)("[^"]+"|'[^']+'|[^\s,}]+)`)
+	// The name may have anything before it, as in KAJI_PASSWORD or CF_API_TOKEN, and be quoted, as in JSON.
+	diagSecretRe = regexp.MustCompile(`(?i)((?:password|token|secret|authorization|api[_-]?key|daemonPublicKeyB64|relayKey)["']?\s*[:=]\s*)("[^"]+"|'[^']+'|[^\s,}]+)`)
 )
 
 // redactDiagnostic hides the listen endpoint, pairing links and credential-looking values, as Paseo's redactDiagnostic does.
