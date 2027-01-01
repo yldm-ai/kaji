@@ -328,6 +328,8 @@ func (d *Daemon) startsFrom(ctx context.Context, repo, base, commit string) bool
 // createWorkspaceHere creates a workspace on this host and uses up its reservation.
 func (d *Daemon) createWorkspaceHere(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
 	if req.Reservation != "" {
+		// A large checkout takes longer than a reservation that nobody uses.
+		d.gauge.Hold(req.Reservation, forwardTimeout)
 		defer d.gauge.Release(req.Reservation)
 	}
 	if strings.TrimSpace(req.IdempotencyKey) != "" {
