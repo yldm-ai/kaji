@@ -73,7 +73,7 @@ func newPagesListCmd() *cobra.Command {
 						cmdutil.PrintTable([]string{"ID", "TITLE", "VIEWS", "SHARED", "ADDRESS"}, rows)
 					}
 					if list.Problem != nil {
-						fmt.Fprintln(os.Stderr, list.Problem.Message)
+						fmt.Fprintln(cmdutil.Stderr, list.Problem.Message)
 					}
 				})
 				return nil

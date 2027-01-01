@@ -50,7 +50,7 @@ func newPromptListCmd() *cobra.Command {
 					}
 					cmdutil.PrintList([]string{"NAME", "SCOPE", "FIELDS", "TITLE"}, rows, "No prompts.")
 					if resp.RepoError != "" {
-						fmt.Fprintln(os.Stderr, "Some repository prompts were skipped:", resp.RepoError)
+						fmt.Fprintln(cmdutil.Stderr, "Some repository prompts were skipped:", resp.RepoError)
 					}
 				})
 				return nil

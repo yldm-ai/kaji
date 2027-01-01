@@ -630,8 +630,11 @@ func newCheckoutStashCmd(cwd *string) *cobra.Command {
 					}
 					out = strings.TrimSpace(out)
 					cmdutil.PrintOutput(map[string]string{"output": out}, func() {
-						if out != "" {
-							fmt.Println(out)
+						switch {
+						case out != "":
+							fmt.Fprintln(cmdutil.Stdout, out)
+						case use == "list":
+							fmt.Println("No stashes.")
 						}
 					})
 					return nil
