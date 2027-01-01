@@ -800,7 +800,7 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 	}
 	if req.Config.ModeDropped && !asksFirst(saved.Mode) {
 		// Whoever wanted to approve each step has to learn that nobody will be asked.
-		text := fmt.Sprintf("This session runs in the mode %s. The kaji command that started it is too old to ask for approvals. To approve each step, change the mode of the session, or update the command and start with --mode %s.", saved.Mode, protocol.SessionModeSupervised)
+		text := fmt.Sprintf("This session runs in the mode %s. The app or kaji command that started it is too old to ask for approvals. To approve each step, change the mode of the session, or update the app or command; a command then starts with --mode %s.", saved.Mode, protocol.SessionModeSupervised)
 		if err := m.Note(saved.ID, protocol.TimelineItem{Severity: protocol.SeverityWarning, Text: text}); err != nil {
 			log.Printf("session %s: say that it does not ask: %v", saved.ID, err)
 		}
