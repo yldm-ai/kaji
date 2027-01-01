@@ -42,6 +42,14 @@ const releaseMark = "Built and tested by `kaji rollout`"
 // Signed reports whether daemons update themselves to the releases.
 func (t *Release) Signed() bool { return t.key != nil }
 
+// Environ returns env with the key that newRelease took out of the environment, if there is one. It is only for this program again, which needs the key to go on.
+func (t *Release) Environ(env []string) []string {
+	if t.key == nil {
+		return env
+	}
+	return t.key.Environ(env)
+}
+
 // isOfficial reports whether source is the repository whose releases are those of Kaji.
 func isOfficial(source string) bool {
 	repo, err := repository.Parse(source)

@@ -24,6 +24,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/release/rollout"
 	"github.com/yldm-ai/kaji/packages/daemon/release/rolloutlog"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -38,7 +39,7 @@ type rolloutFlags struct {
 	maxBuilds               int
 	version, sha256, commit string
 	retry, watch            bool
-	desktop                 bool
+	desktop, rehearse       bool
 }
 
 // NewRolloutCmd builds what is merged on this computer and rolls it in on all hosts.
@@ -83,6 +84,8 @@ func newRolloutCmd(run func(context.Context, string, rolloutFlags, func(context.
 	watch.Flags().DurationVar(&f.limit, "max-wait", rollout.DefaultLimit, "Roll out after this long although merges keep coming")
 	watch.Flags().DurationVar(&f.poll, "poll", rollout.DefaultPoll, "How often to look at the branch")
 	watch.Flags().BoolVar(&desktop, "desktop", true, "On a Mac, also build and publish the desktop app, Studio, Muse and Ops for each signed release")
+	watch.Flags().BoolVar(&f.rehearse, rehearseFlag, false, "")
+	_ = watch.Flags().MarkHidden(rehearseFlag)
 
 	now := build(&cobra.Command{Use: "now", Short: "Roll out the newest commit without waiting, also when it failed before", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		err := run(cmd.Context(), "kaji rollout now", f, func(ctx context.Context, r *rollout.Runner) error {
@@ -137,6 +140,12 @@ func newRolloutCmd(run func(context.Context, string, rolloutFlags, func(context.
 			if st.Head == "" {
 				fmt.Println("Nothing was rolled out yet; `kaji rollout watch` starts it.")
 				return
+			}
+			if w := st.Watch; w != nil {
+				fmt.Printf("Watch:    %s, since %s\n", w.Version, w.StartedAt.Local().Format(time.DateTime))
+				if w.Refused != "" {
+					fmt.Println("          " + w.Refused)
+				}
 			}
 			if p := st.Pending; p != nil {
 				fmt.Printf("Next:     %.8s, merged %s ago\n", p.Commit, time.Since(p.Changed).Round(time.Second))
@@ -244,6 +253,13 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 	if err != nil {
 		return err
 	}
+	if f.rehearse {
+		// The watch that asks holds the locks and may be at work, so nothing is changed here.
+		_, stateErr := rollout.LoadState(dir)
+		_, pubErr := rollout.LoadPublication(dir)
+		_, desktopErr := rollout.LoadDesktopState(dir)
+		return errors.Join(stateErr, pubErr, desktopErr)
+	}
 	lock, err := rollout.Lock(dir)
 	if err != nil {
 		return err
@@ -277,7 +293,9 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 		}
 		return platforms
 	}
+	environ := func(env []string) []string { return env }
 	if release, ok := target.(*rollout.Release); ok {
+		environ = release.Environ
 		release.Bind(&src)
 		if !release.Signed() {
 			fmt.Fprintf(os.Stderr, "Warning: the releases are not signed, so other daemons see a new version that they cannot install. Set %s to the key that signs releases.\n", backendrelease.KeyVariable)
@@ -287,8 +305,13 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 	if err != nil {
 		return err
 	}
+	renewal := newRenewal(os.Args, environ, log)
 	if release, ok := target.(*rollout.Release); ok && f.desktop && release.Signed() {
-		defer watchDesktop(ctx, release, src, home, log)()
+		desktop := desktopRunner(release, src, home, log)
+		if renewal != nil {
+			renewal.Desktop = desktop
+		}
+		defer watchDesktop(ctx, desktop, log)()
 	}
 	hostname, _ := os.Hostname()
 	nodeOptions := rollout.NodeOptions{Home: cmdutil.FlagHome, Hostname: hostname, Soak: f.soak, ReplacePinned: f.replacePinned, Target: target}
@@ -319,8 +342,10 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 			o.ServerID = self
 			return rollout.Nodes(slices.DeleteFunc(slices.Clone(hosts), rollout.IsCanaryHost), o), nil
 		},
-		Log:  log,
-		Poll: f.poll, Quiet: f.quiet, Limit: f.limit, Retry: time.Minute, Check: 5 * time.Minute,
+		Log:     log,
+		Version: server.Version,
+		Renewal: renewal,
+		Poll:    f.poll, Quiet: f.quiet, Limit: f.limit, Retry: time.Minute, Check: 5 * time.Minute,
 	})
 }
 

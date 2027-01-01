@@ -237,3 +237,46 @@ func TestAWatchTestsAheadAndEnds(t *testing.T) {
 		t.Error("tests that were cut off have passed")
 	}
 }
+
+// A watch that goes on in a newer build replaces its process, which would leave the tests to nobody.
+func TestAHoldWaitsForTheTestsAheadAndKeepsOthersFromStarting(t *testing.T) {
+	w := newDesktopWorld(t)
+	w.notOnGitHub()
+	w.rel.HasApp, w.due = true, nil
+	defer w.building(w.rel.Commit)()
+	w.r.latest = func(context.Context) (DesktopRelease, error) { return DesktopRelease{}, errors.New("offline") }
+	tested, rested := make(chan string), make(chan bool)
+	w.onCall = func(call string) {
+		if part, ok := strings.CutPrefix(call, "test-clients.sh --own-home "); ok {
+			tested <- part
+			rested <- w.r.Hold(true)
+		}
+	}
+	w.r.Hold(true)
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- w.r.Watch(ctx) }()
+	select {
+	case part := <-tested:
+		t.Fatalf("%s is tested while held", part)
+	case <-time.After(500 * time.Millisecond):
+	}
+	w.r.Hold(false)
+	for _, want := range []string{"ade", "shared"} {
+		if part := <-tested; part != want {
+			t.Errorf("tested %q, want %q", part, want)
+		}
+		if <-rested {
+			t.Errorf("the tests of %s do not count", want)
+		}
+	}
+	for deadline := time.Now().Add(time.Minute); !w.r.Hold(true); time.Sleep(w.r.Poll) {
+		if time.Now().After(deadline) {
+			t.Fatal("tests that ended still count")
+		}
+	}
+	stop()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}

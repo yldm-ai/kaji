@@ -128,6 +128,36 @@ type DesktopRunner struct {
 	laneOnce sync.Once
 	// fetching keeps two checkouts from writing the same references.
 	fetching sync.Mutex
+
+	// mu guards held, which keeps Watch from beginning anything, and busy, which counts what it is at: a release, and tests ahead of one.
+	mu   sync.Mutex
+	held bool
+	busy int
+}
+
+// Hold keeps Watch from beginning another release, or tests ahead of one, until it is called with false. It reports whether nothing is under way. What is under way is finished.
+func (r *DesktopRunner) Hold(held bool) (rests bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.held = held
+	return r.busy == 0
+}
+
+// begin reports whether Watch may begin something, after which it has to call end.
+func (r *DesktopRunner) begin() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.held {
+		return false
+	}
+	r.busy++
+	return true
+}
+
+func (r *DesktopRunner) end() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.busy--
 }
 
 func desktopStatePath(dir string) string   { return filepath.Join(dir, "desktop-state.json") }
@@ -196,8 +226,12 @@ func (r *DesktopRunner) Watch(ctx context.Context) error {
 	tick := time.NewTicker(r.Poll)
 	defer tick.Stop()
 	for {
-		if err := r.step(ctx, os.Remove(desktopRequestPath(r.Dir)) == nil); err != nil && ctx.Err() == nil {
-			r.Log("clients for computers: %v", err)
+		if r.begin() {
+			err := r.step(ctx, os.Remove(desktopRequestPath(r.Dir)) == nil)
+			r.end()
+			if err != nil && ctx.Err() == nil {
+				r.Log("clients for computers: %v", err)
+			}
 		}
 		select {
 		case <-ctx.Done():
