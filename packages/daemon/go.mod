@@ -27,7 +27,7 @@ require (
 	github.com/aymerick/raymond v2.0.2+incompatible
 	github.com/blacktop/go-macho v1.1.303
 	github.com/bmatcuk/doublestar/v4 v4.10.7
-	github.com/cenkalti/backoff/v5 v5.0.3
+	github.com/cenkalti/backoff/v7 v7.1.5
 	github.com/chainguard-dev/git-urls v1.0.2
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/chromedp/cdproto v0.162.7
