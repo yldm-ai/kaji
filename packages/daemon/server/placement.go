@@ -403,6 +403,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(pro
 	saidTier := req.Placement.Tier
 	req.Placement, req.Reservation = nil, ""
 	var task string
+	var labels map[string]string
 	defer func() {
 		if err == nil || !d.stopping() {
 			d.tasks.settle(task, resp, err)
@@ -419,7 +420,8 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(pro
 		}
 		if ok {
 			// The same labels as the first time, as a creation under a key has to stay the same.
-			labelTask(&req, r.TaskLabels)
+			labels = r.TaskLabels
+			labelTask(&req, labels)
 			task = d.tasks.dispatch(req)
 		}
 		if ok && r.HostID == "" {
@@ -433,19 +435,25 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(pro
 			ask := protocol.PlacementPlaceRequest{ServerID: d.cfgMgr.ServerID(), Workspace: req, Hosts: d.knownHosts(), OpenRepos: req.OpenRepos}
 			d.describeMove(ctx, &req, &want)
 			ask.Want, ask.Pushed = want, d.isPushed(ctx, req, want)
-			return d.askToPlace(ctx, client, protocol.ConnectedHost{ID: r.HostID, Name: r.HostName}, ask, job)
+			resp, err := d.askToPlace(ctx, client, protocol.ConnectedHost{ID: r.HostID, Name: r.HostName}, ask, job)
+			if !d.notPlaced(ctx, err, r.HostID, key) {
+				return resp, err
+			}
+			// It goes on below like work that is new.
+			ok, want.Tier = false, ""
 		}
 		if ok {
 			d.describeHead(ctx, &req)
 			return d.forwardWorkspace(ctx, req, r, "")
 		}
 	}
-	var labels map[string]string
 	if s := req.InitialSession; s != nil && s.Labels[protocol.LabelTaskID] == "" {
 		labels = d.tasks.taskLabels(req)
 		labelTask(&req, labels)
 	}
-	task = d.tasks.dispatch(req)
+	if task == "" {
+		task = d.tasks.dispatch(req)
+	}
 	movable := d.describeMove(ctx, &req, &want)
 	var tierTel *protocol.PlacementTierTelemetry
 	if movable {
@@ -462,17 +470,33 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(pro
 	}
 	job := &placeJob{movable: movable, tier: tierTel, key: key, task: task, fleeting: req.InitialSession != nil && len(req.InitialSession.Env) > 0, labels: labels, news: d.placementNews(tell)}
 	job.want, job.pushed = want, func() bool { return d.isPushed(ctx, req, want) }
-	away := ""
-	if job.movable && !d.isControl() {
-		resp, err := d.placeByControl(ctx, client, req, job)
-		if !errors.Is(err, errControlAway) {
+	for {
+		away := ""
+		if job.movable && !d.isControl() {
+			control := d.conn.fleet.Control()
+			resp, err := d.placeByControl(ctx, client, req, job)
+			if !errors.Is(err, errControlAway) && !d.notPlaced(ctx, err, control, key) {
+				return resp, err
+			}
+			if controlMoved(err) && d.controlAfter(ctx, control) {
+				continue
+			}
+			_, h, _ := d.controlLink()
+			away = ", as " + h.Name + ", which places new work, does not answer"
+		}
+		// While the work waits here, another computer may take the role, or the one that has it may come back.
+		if resp, err = d.placeAmongOwn(ctx, client, req, job, away); !errors.Is(err, errControlBack) {
 			return resp, err
 		}
-		_, h, _ := d.controlLink()
-		away = ", as " + h.Name + ", which places new work, does not answer"
 	}
-	job.work = d.hostEvents.place(req, want.Provider)
-	defer func() { job.work.done(resp, err, ctx.Err() != nil || d.stopping()) }()
+}
+
+// placeAmongOwn creates the workspace on a host that this daemon chooses itself: the control computer among all, and another one only here. away says why another one does so. It returns errControlBack for work that the control computer can place by now.
+func (d *Daemon) placeAmongOwn(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest, job *placeJob, away string) (resp protocol.CreateWorkspaceResponse, err error) {
+	job.work = d.hostEvents.place(req, job.want.Provider)
+	defer func() {
+		job.work.done(resp, err, ctx.Err() != nil || d.stopping() || errors.Is(err, errControlBack))
+	}()
 	_, receipt, reservation, err := d.chooseHost(ctx, job)
 	if err != nil {
 		return resp, err
@@ -563,6 +587,8 @@ type placementNews struct {
 	log  *slog.Logger
 	tell func(protocol.PlacementUpdate)
 	said string
+	// starting is called before it passes on that a host was found, and may be nil.
+	starting func()
 }
 
 func (d *Daemon) placementNews(tell func(protocol.PlacementUpdate)) *placementNews {
@@ -579,6 +605,9 @@ func (n *placementNews) pass(up protocol.PlacementUpdate) {
 		return
 	}
 	n.said = up.Message
+	if up.Starting && n.starting != nil {
+		n.starting()
+	}
 	n.log.Info("placing new work", "status", up.Message)
 	n.tell(up)
 }
@@ -608,6 +637,10 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 	// nodes are the cloud nodes seen so far, nil before the first look.
 	var nodes map[string]bool
 	for {
+		if job.askedBy != nil && !d.isControl() {
+			// This daemon follows only itself by now.
+			return fail(errControlMoved)
+		}
 		for _, id := range skipped {
 			delete(refused, id)
 		}
@@ -823,6 +856,11 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 				say("Queued for up to %s, until a host has room (%s)", limit, strings.Join(reasons, "; "))
 			}
 			work.queued(reasons)
+		}
+		if movable && job.askedBy == nil && !d.isControl() {
+			if _, _, err := d.controlLink(); err == nil {
+				return fail(errControlBack)
+			}
 		}
 		select {
 		case <-ctx.Done():

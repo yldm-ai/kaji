@@ -37,8 +37,7 @@ const (
 	// sessionMoveTimeout bounds a whole move; sessionImportTimeout bounds the destination's import, which may clone the repository.
 	sessionMoveTimeout   = 30 * time.Minute
 	sessionImportTimeout = 10 * time.Minute
-	// hostRelink is how long a request whose link dropped waits for the link to come back; hostResend spaces the attempts.
-	hostRelink = 2 * time.Minute
+	// hostResend spaces the attempts of a request whose link dropped (hostRelink).
 	hostResend = time.Second
 	// sessionMoveGitTimeout bounds packing the checkout.
 	sessionMoveGitTimeout = 5 * time.Minute
@@ -48,6 +47,9 @@ const (
 	sessionMoveProgressEvery = 150 * time.Millisecond
 	sessionMoveHistory       = 20
 )
+
+// hostRelink is how long a request whose link dropped waits for the link to come back. Tests shorten it.
+var hostRelink = 2 * time.Minute
 
 var moveIDPattern = regexp.MustCompile(`^[A-Za-z0-9-]{4,64}$`)
 

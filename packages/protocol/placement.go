@@ -538,6 +538,9 @@ type PlacementGiveUpRequest struct {
 	IdempotencyKey string `json:"idempotencyKey"`
 }
 
+// ControlMovedText is the error of a daemon that is asked to place work and is not the control computer any more. It says that the daemon has started nothing for that work.
+const ControlMovedText = "this daemon is not the control computer any more and has not started the work"
+
 // PlacementPlaceResponse is the workspace that was created. With Here, none was: the daemon that asked has to create it itself, with Reservation.
 type PlacementPlaceResponse struct {
 	CreateWorkspaceResponse

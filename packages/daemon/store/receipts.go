@@ -54,7 +54,9 @@ type PlacementReceipt struct {
 	HostID   string `json:"hostId,omitempty"`
 	HostName string `json:"hostName,omitempty"`
 	// ByControl is set when HostID is the control computer, which was asked to choose the host and has the receipt for it.
-	ByControl  bool   `json:"byControl,omitempty"`
+	ByControl bool `json:"byControl,omitempty"`
+	// Starting is set when ByControl is and the control computer said that it found a host.
+	Starting   bool   `json:"starting,omitempty"`
 	ProjectID  string `json:"projectId,omitempty"`
 	BaseBranch string `json:"baseBranch,omitempty"`
 	// Why says why the host was chosen.
