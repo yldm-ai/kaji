@@ -291,7 +291,7 @@ func (m *Manager) localPoolEntries(kind string) ([]protocol.ProviderSnapshotEntr
 // selectPoolAccount chooses the best local subscription account for a newly created session when AccountPool is enabled.
 // When requested is the pool kind itself ("claude", "codex", "antigravity"), it rotates across all ready, non-exhausted local accounts by remaining quota (and LRU on ties).
 // When requested is a specific sub-account, it honors that account while it has quota, and switches to another local account if it is exhausted.
-// When every local subscription account in the pool is exhausted, it overflows to the matching EveryAPI provider if ready.
+// When an account is exhausted and no other can take the session, it overflows to the matching EveryAPI provider if ready. An account that cannot be used for another reason, such as a missing sign-in, never does.
 func (m *Manager) selectPoolAccount(requested, model, mode, thinking string) (providerID, chosenModel, chosenThinking string, overflowed bool) {
 	providerID, chosenModel, chosenThinking = requested, model, thinking
 	if !m.limitConfig().AccountPool {
@@ -324,6 +324,7 @@ func (m *Manager) selectPoolAccount(requested, model, mode, thinking string) (pr
 
 	snap := protocol.SessionSnapshot{Provider: requested, Model: model, Mode: mode, ThinkingOption: thinking}
 	var ranked []rankedPoolAccount
+	usedUp := false
 	for _, entry := range local {
 		if !entry.Enabled || entry.Status != protocol.ProviderStatusReady || entry.SignedOut {
 			continue
@@ -333,6 +334,7 @@ func (m *Manager) selectPoolAccount(requested, model, mode, thinking string) (pr
 		}
 		q := m.accountQuota(entry.Provider, model, now)
 		if q.exhausted {
+			usedUp = true
 			continue
 		}
 		ranked = append(ranked, rankedPoolAccount{
@@ -341,20 +343,20 @@ func (m *Manager) selectPoolAccount(requested, model, mode, thinking string) (pr
 			seq:   m.pool.entryState(entry.Provider).lastUsedSeq,
 		})
 	}
-	if len(ranked) > 0 {
-		slices.SortFunc(ranked, compareRankedPoolAccounts(kind))
-		best := ranked[0]
-		if th, ok := m.canTakeOver(protocol.BackupModel{Provider: best.entry.Provider, Model: model}, snap); ok {
-			m.pool.markUsed(best.entry.Provider)
-			return best.entry.Provider, model, th, false
-		}
-		if th, ok := m.canTakeOver(protocol.BackupModel{Provider: best.entry.Provider}, snap); ok {
-			m.pool.markUsed(best.entry.Provider)
-			return best.entry.Provider, "", th, false
+	slices.SortFunc(ranked, compareRankedPoolAccounts(kind))
+	// An account that offers the chosen model goes before one with more quota that would run its own default.
+	for _, candidateModel := range []string{model, ""} {
+		for _, account := range ranked {
+			if th, ok := m.canTakeOver(protocol.BackupModel{Provider: account.entry.Provider, Model: candidateModel}, snap); ok {
+				m.pool.markUsed(account.entry.Provider)
+				return account.entry.Provider, candidateModel, th, false
+			}
 		}
 	}
-
-	// All local subscription accounts are exhausted or unavailable: overflow to EveryAPI if ready.
+	// EveryAPI is billed by use, so only a used-up account leads there. One that is signed out, missing or turned off shows its own error instead.
+	if len(ranked) > 0 || !usedUp {
+		return requested, model, thinking, false
+	}
 	overflow := protocol.OverflowProvider(kind)
 	if overflow != "" && overflow != kind {
 		if th, ok := m.canTakeOver(protocol.BackupModel{Provider: overflow, Model: model}, snap); ok {
