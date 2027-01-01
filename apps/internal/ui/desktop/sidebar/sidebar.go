@@ -72,6 +72,14 @@ func (v View) list(cx *core.Scope) core.Node {
 		app.SelectedLabelID.Get()
 	})
 	sections := core.NewMemoFunc(cx, sh.SidebarSections, sidebar.SidebarSectionsEqual)
+	// whole are the sections with what folded parent workspaces hide. Folding tidies the workspaces and is no filter, so the conversations go by these.
+	whole := core.NewMemoFunc(cx, func() []state.SidebarSection {
+		secs := slices.Clone(sections.Get())
+		for i := range secs {
+			secs[i].Workspaces = sidebar.SectionWorkspaces(app, secs[i])
+		}
+		return secs
+	}, sidebar.SidebarSectionsEqual)
 	order := core.NewMemoFunc(cx, func() []string {
 		secs := sections.Get()
 		total := 0
@@ -135,10 +143,10 @@ func (v View) list(cx *core.Scope) core.Node {
 			if app.Shell.SidebarFrozen.Get() == nil {
 				return nil
 			}
-			return core.Untracked(cx, func() []shortcutSession { return shortcutSessions(sections.Get(), app.Sessions.Get()) })
+			return core.Untracked(cx, func() []shortcutSession { return shortcutSessions(whole.Get(), app.Sessions.Get()) })
 		}, slices.Equal)
 		recent := core.NewMemoFunc(cx, func() []shortcutSession {
-			fresh := shortcutSessions(sections.Get(), app.Sessions.Get())
+			fresh := shortcutSessions(whole.Get(), app.Sessions.Get())
 			if app.Shell.SidebarFrozen.Get() == nil {
 				return fresh
 			}
@@ -174,7 +182,7 @@ func (v View) list(cx *core.Scope) core.Node {
 		lv.threads = threads.Get
 	}
 	found := func() []sessionHit {
-		return matchingSessions(app.SidebarFilter.Get(), sections.Get(), app.Sessions.Get())
+		return matchingSessions(app.SidebarFilter.Get(), whole.Get(), app.Sessions.Get())
 	}
 	// heldHits are the conversations found when the sidebar was frozen, or since then for another query.
 	heldHits := core.NewMemoFunc(cx, func() []sessionHit {
