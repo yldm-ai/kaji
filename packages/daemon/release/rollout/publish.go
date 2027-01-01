@@ -111,10 +111,11 @@ func (r *Runner) release(ctx context.Context, b Build) (bool, error) {
 			return false, err
 		}
 		r.Log("publishing %s as a canary to %s", b.Version, r.Target)
-		uctx, cancel := context.WithTimeout(ctx, uploadTimeout)
-		defer cancel()
-		full, err := promoter.Complete(uctx, pub.Build)
+		// The rest of the release is a build like any other, which may wait behind the tests of the clients. That is no time of the upload.
+		full, err := promoter.Complete(ctx, pub.Build)
 		if err == nil {
+			uctx, cancel := context.WithTimeout(ctx, uploadTimeout)
+			defer cancel()
 			pub.Build = full
 			err = r.Target.Upload(uctx, full)
 		}

@@ -225,6 +225,8 @@ type channelTarget struct {
 	steps *[]string
 	// uploadFails and promoteFails are how many tries fail.
 	uploadFails, promoteFails int
+	// queue is how long the rest of a release waits for its build slot.
+	queue time.Duration
 }
 
 func (c *channelTarget) try(what string, fails *int, b Build) error {
@@ -235,8 +237,18 @@ func (c *channelTarget) try(what string, fails *int, b Build) error {
 	*c.steps = append(*c.steps, what+" "+b.Commit)
 	return nil
 }
-func (c *channelTarget) Complete(_ context.Context, b Build) (Build, error) { return b, nil }
-func (c *channelTarget) Upload(_ context.Context, b Build) error {
+func (c *channelTarget) Complete(ctx context.Context, b Build) (Build, error) {
+	select {
+	case <-time.After(c.queue):
+		return b, nil
+	case <-ctx.Done():
+		return b, ctx.Err()
+	}
+}
+func (c *channelTarget) Upload(ctx context.Context, b Build) error {
+	if end, ok := ctx.Deadline(); !ok || time.Until(end) != uploadTimeout {
+		return fmt.Errorf("the upload has %v, not %v", time.Until(end), uploadTimeout)
+	}
 	return c.try("canary", &c.uploadFails, b)
 }
 func (c *channelTarget) Promote(_ context.Context, b Build) error {
@@ -259,26 +271,28 @@ func (n *stepNode) Roll(ctx context.Context, b Build, retry, watch bool) Result 
 func TestACanaryBecomesAReleaseBeforeAnyHostGetsIt(t *testing.T) {
 	for name, c := range map[string]struct {
 		uploadFails, promoteFails int
+		queue                     time.Duration
 		hostFails                 int
 		refused                   bool
 		noAcceptance              bool
 		want                      string
 		events                    []string
 	}{
-		"accepted":                  {want: "[canary c1 try c1 release c1 host c1]", events: []string{protocol.HookReleasePublished, protocol.HookRolloutDone}},
-		"GitHub is out of reach":    {uploadFails: 3, want: "[canary c1 try c1 release c1 host c1]", events: []string{protocol.HookReleasePublished, protocol.HookRolloutDone}},
-		"the promotion is repeated": {promoteFails: 3, want: "[canary c1 try c1 release c1 host c1]", events: []string{protocol.HookReleasePublished, protocol.HookRolloutDone}},
-		"no cloud host at first":    {hostFails: 2, want: "[canary c1 try c1 try c1 try c1 release c1 host c1]", events: []string{protocol.HookReleasePublished, protocol.HookRolloutDone}},
-		"never a cloud host":        {hostFails: 1000, want: "[canary c1" + strings.Repeat(" try c1", hostTries) + "]", events: []string{protocol.HookRolloutFailed}},
-		"refused":                   {refused: true, want: "[canary c1 try c1]", events: []string{protocol.HookRolloutFailed}},
-		"nothing can try it":        {noAcceptance: true, want: "[canary c1]", events: []string{protocol.HookRolloutFailed}},
+		"accepted":               {want: "[canary c1 try c1 release c1 host c1]", events: []string{protocol.HookReleasePublished, protocol.HookRolloutDone}},
+		"GitHub is out of reach": {uploadFails: 3, want: "[canary c1 try c1 release c1 host c1]", events: []string{protocol.HookReleasePublished, protocol.HookRolloutDone}},
+		"the tests of the clients hold the build slot": {queue: 2 * uploadTimeout, want: "[canary c1 try c1 release c1 host c1]", events: []string{protocol.HookReleasePublished, protocol.HookRolloutDone}},
+		"the promotion is repeated":                    {promoteFails: 3, want: "[canary c1 try c1 release c1 host c1]", events: []string{protocol.HookReleasePublished, protocol.HookRolloutDone}},
+		"no cloud host at first":                       {hostFails: 2, want: "[canary c1 try c1 try c1 try c1 release c1 host c1]", events: []string{protocol.HookReleasePublished, protocol.HookRolloutDone}},
+		"never a cloud host":                           {hostFails: 1000, want: "[canary c1" + strings.Repeat(" try c1", hostTries) + "]", events: []string{protocol.HookRolloutFailed}},
+		"refused":                                      {refused: true, want: "[canary c1 try c1]", events: []string{protocol.HookRolloutFailed}},
+		"nothing can try it":                           {noAcceptance: true, want: "[canary c1]", events: []string{protocol.HookRolloutFailed}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dir, steps, told := t.TempDir(), []string{}, &toldEvents{}
 				f := &fixture{head: "c0", nodes: []Node{&stepNode{steps: &steps}}}
 				r := told.runner(f.runner(t, dir))
-				r.Target = &channelTarget{steps: &steps, uploadFails: c.uploadFails, promoteFails: c.promoteFails}
+				r.Target = &channelTarget{steps: &steps, uploadFails: c.uploadFails, promoteFails: c.promoteFails, queue: c.queue}
 				r.Accept = func(ctx context.Context, b Build, note func(Acceptance)) Acceptance {
 					steps = append(steps, "try "+b.Commit)
 					if st := state(t, dir).Rollout; st.Phase != PhaseCanary || publication(t, dir).Channel() != ChannelCanary {
