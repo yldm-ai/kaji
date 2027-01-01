@@ -1,8 +1,6 @@
 name: Live acceptance merge gate
 
-# This workflow is deliberately pull_request_target: it only reads GitHub metadata
-# and never runs code from the pull request. Configure this check as a required
-# status check on main: "Live acceptance merge gate / Merge gate".
+# This workflow is deliberately pull_request_target: it only reads GitHub metadata and never runs code from the pull request. Require the commit status "live-acceptance" on main, not the job "Merge gate": the job also succeeds while the acceptance is pending.
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
@@ -17,9 +15,8 @@ on:
 
 permissions:
   contents: read
-  issues: write
-  pull-requests: write
-  actions: write
+  issues: read
+  pull-requests: read
   statuses: write
 
 jobs:
@@ -47,7 +44,7 @@ jobs:
           echo "number=$EVENT_PR" >> "$GITHUB_OUTPUT"
           jq -r .head.sha "$RUNNER_TEMP/pr.json" | sed 's/^/head_sha=/' >> "$GITHUB_OUTPUT"
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$EVENT_PR/comments" | jq 'add' > "$RUNNER_TEMP/comments.json"
-          gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" > "$RUNNER_TEMP/open-prs.json"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" | jq 'add' > "$RUNNER_TEMP/open-prs.json"
       - name: Count In Review pull requests
         id: review
         run: |
@@ -68,14 +65,15 @@ jobs:
           set -e
           cat "$RUNNER_TEMP/gate-output"
           case "$code" in
-            0) state=success; repair=false; description='real-machine acceptance passed' ;;
-            2) state=pending; repair=false; description='real-machine acceptance is required' ;;
-            1) state=failure; repair=true; description='recorded real-machine acceptance failed' ;;
-            *) state=failure; repair=false; description='merge policy rejected this PR' ;;
+            0) state=success; description='real-machine acceptance passed' ;;
+            2) state=pending; description='real-machine acceptance is required' ;;
+            1) state=failure; description='recorded real-machine acceptance failed' ;;
+            *) state=failure; description='merge policy rejected this PR' ;;
           esac
-          echo "state=$state" >> "$GITHUB_OUTPUT"
-          echo "repair=$repair" >> "$GITHUB_OUTPUT"
-          printf 'description=%s\n' "$description" >> "$GITHUB_OUTPUT"
+          {
+            echo "state=$state"
+            echo "description=$description"
+          } >> "$GITHUB_OUTPUT"
       - name: Publish the head commit status
         env:
           GH_TOKEN: ${{ github.token }}
@@ -86,16 +84,6 @@ jobs:
           gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
             -f state="$STATE" -f context='live-acceptance' -f description="$DESCRIPTION" \
             -f target_url="https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-      - name: Dispatch repair when acceptance fails
-        if: steps.gate.outputs.repair == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ steps.pr.outputs.number }}
-          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
-        run: |
-          gh workflow run acceptance-repair.yml --ref main \
-            -f "pr=$PR" -f "head_sha=$HEAD_SHA" \
-            -f 'reason=Live acceptance merge gate failed; repair is required before merge.'
       - name: Fail a rejected gate
         if: steps.gate.outputs.state == 'failure'
         run: exit 1
