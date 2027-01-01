@@ -122,12 +122,13 @@ func (m *Manager) planBackup(la *liveSession, turnID string, err error) *backupP
 	}
 	autoRotate := cfg.ProviderFallback && (state.rateLimited || isRateLimitOrConnectionError(err))
 	var candidates []protocol.BackupModel
-	if cfg.AccountPool && (underWay || isRateLimitOrConnectionError(err) || providers.IsSignInError(err)) {
-		originProvider := snap.Provider
-		if underWay {
-			originProvider = state.tried[0].Provider
-		}
-		for _, b := range m.poolBackupCandidates(originProvider, snap, state.tried) {
+	origin := currentModel(&snap)
+	if underWay {
+		origin = state.tried[0]
+	}
+	// Only an account whose quota is used up hands its work to the pool, which ends at a service that is billed by use. A failed connection or a missing sign-in says nothing about the quota.
+	if cfg.AccountPool && m.accountQuota(origin.Provider, origin.Model, m.pool.clockNow()).exhausted {
+		for _, b := range m.poolBackupCandidates(origin.Provider, snap, state.tried) {
 			if !slices.Contains(candidates, b) {
 				candidates = append(candidates, b)
 			}
