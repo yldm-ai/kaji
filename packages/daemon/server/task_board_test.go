@@ -599,3 +599,27 @@ func TestTaskBoardMetadataFiltersAndFailure(t *testing.T) {
 		t.Fatalf("after retry running state: %+v", rec)
 	}
 }
+
+// An acceptance after a rejection does not bring back what was seen before it.
+func TestAcceptAfterARejectionNeedsNewEvidence(t *testing.T) {
+	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	cl := dialTestClient(t, t.Context(), client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	task, err := cl.CreateTask(t.Context(), protocol.TaskCreateRequest{Title: "Fix the login"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(status, column string, evidence ...protocol.TaskEvidence) {
+		t.Helper()
+		r, err := cl.AcceptTask(t.Context(), protocol.TaskAcceptRequest{ID: task.ID, Status: status, By: "QA", Evidence: evidence})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Card.Column != column {
+			t.Errorf("%s with %v: in %s, want %s", status, evidence, r.Card.Column, column)
+		}
+	}
+	check(protocol.TaskAccepted, protocol.TaskColumnDone, protocol.TaskEvidence{Text: "The page loads"})
+	check(protocol.TaskRejected, protocol.TaskColumnToDo)
+	check(protocol.TaskAccepted, protocol.TaskColumnToDo)
+	check(protocol.TaskAccepted, protocol.TaskColumnDone, protocol.TaskEvidence{URL: "https://example.com/shot.png"})
+}

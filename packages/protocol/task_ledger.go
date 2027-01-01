@@ -182,6 +182,8 @@ type TaskAcceptance struct {
 	By     string    `json:"by"`
 	Note   string    `json:"note,omitempty"`
 	At     time.Time `json:"at"`
+	// RejectedAt is when the task was last rejected before it was accepted. Evidence from before it does not count.
+	RejectedAt time.Time `json:"rejectedAt,omitzero"`
 }
 
 // TaskEvent is an entry of a task's history: a change of its status, or an event of the event webhook that is about its result.
