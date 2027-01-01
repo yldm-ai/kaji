@@ -121,7 +121,23 @@ func (m *Manager) planBackup(la *liveSession, turnID string, err error) *backupP
 		row = m.failedTurnRow(la, turnID, err, snap.Provider)
 	}
 	autoRotate := cfg.ProviderFallback && (state.rateLimited || isRateLimitOrConnectionError(err))
-	candidates := left
+	var candidates []protocol.BackupModel
+	if cfg.AccountPool && (underWay || isRateLimitOrConnectionError(err) || providers.IsSignInError(err)) {
+		originProvider := snap.Provider
+		if underWay {
+			originProvider = state.tried[0].Provider
+		}
+		for _, b := range m.poolBackupCandidates(originProvider, snap, state.tried) {
+			if !slices.Contains(candidates, b) {
+				candidates = append(candidates, b)
+			}
+		}
+	}
+	for _, b := range left {
+		if !slices.Contains(candidates, b) {
+			candidates = append(candidates, b)
+		}
+	}
 	if autoRotate {
 		ring := protocol.ProviderFallbackRotation(snap.Provider, "")
 		if ring == nil {
@@ -296,6 +312,7 @@ func (m *Manager) handOverLocked(la *liveSession, plan *backupPlan, in usageLimi
 	}, FromProvider: la.snap.Provider}
 	from = m.moveToModelLocked(la, plan)
 	if from != "" {
+		m.pool.markUsed(plan.to.Provider)
 		setProviderFallbackLabelsLocked(la, origin, plan.to.Provider, errText)
 	}
 	msg := protocol.QueuedMessage{ID: "q-" + uuid.NewString()[:8], Text: b.prompt, Attachments: b.attachments, CreatedAt: time.Now().UTC(), Source: source, TurnStallMinutes: la.snap.TurnStallMinutes, Spoken: la.promptSpoken}

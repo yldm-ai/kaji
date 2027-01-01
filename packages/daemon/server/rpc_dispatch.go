@@ -560,6 +560,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgACPCatalogListReq,
 		protocol.MsgACPCatalogAddReq,
 		protocol.MsgProviderAccountAddReq,
+		protocol.MsgProviderPoolStatusReq,
 		protocol.MsgProviderCheckUpdatesReq,
 		protocol.MsgProviderInstallReq,
 	)

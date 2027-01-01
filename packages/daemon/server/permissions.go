@@ -147,6 +147,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgACPCatalogListReq:           reqDaemonRead,
 	protocol.MsgACPCatalogAddReq:            reqDaemonManage,
 	protocol.MsgProviderAccountAddReq:       reqDaemonManage,
+	protocol.MsgProviderPoolStatusReq:       reqDaemonRead,
 	protocol.MsgListCommandsReq:             reqDaemonRead,
 	protocol.MsgUsageSnapshotReq:            reqDaemonRead,
 	protocol.MsgUsageHistoryReq:             reqDaemonRead,

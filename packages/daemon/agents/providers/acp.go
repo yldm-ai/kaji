@@ -132,12 +132,33 @@ func (p *ACPProvider) launch(l LaunchOverride) (bin string, args []string, env [
 		bin, ok = lookupBinary(p.conf.BinaryPath, p.spec.Command)
 		args = append([]string(nil), p.spec.Args...)
 	}
-	extra := make(map[string]string, len(p.spec.Env))
+	extra := make(map[string]string, len(p.spec.Env)+1)
 	for k, v := range p.spec.Env {
 		extra[k] = v
 	}
+	if p.spec.Vendor == "antigravity" && everyAPITool(l.Command) == "" {
+		if dir := cmp.Or(accountDir("antigravity", l.Env), accountDir("antigravity", p.conf.Env)); dir != "" {
+			expanded := expandHome(dir)
+			if !hasArgFlag(args, "--gemini-dir") {
+				args = append(args, "--gemini-dir", expanded)
+			}
+			if _, set := l.Env["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"]; !set {
+				extra["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"] = "1"
+			}
+		}
+	}
 	env = withPathDirs(LaunchOverride{Env: l.Env, ShimDir: l.ShimDir, PathDirs: l.PathDirs}.environ(extra), binaryDirs(bin)...)
 	return bin, args, env, ok
+}
+
+func hasArgFlag(args []string, flag string) bool {
+	prefix := flag + "="
+	for _, a := range args {
+		if a == flag || strings.HasPrefix(a, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // usesJSONRPC reports whether a run with these arguments speaks ACP. The command of a profile always does.
@@ -205,7 +226,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	defer terminals.closeAll()
 
 	// Only trust capabilities from this process, never a different session's cached catalog.
-	swarm := p.spec.ID == "antigravity" && strings.HasPrefix(req.Prompt, "/swarm ")
+	swarm := (p.spec.ID == "antigravity" || p.spec.Vendor == "antigravity") && strings.HasPrefix(req.Prompt, "/swarm ")
 	var ready chan struct{}
 	var onCommands func([]protocol.SlashCommand)
 	if swarm {

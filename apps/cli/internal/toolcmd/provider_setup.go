@@ -25,8 +25,11 @@ var kajiAgentAPIs = []string{protocol.KajiAgentAPIChat, protocol.KajiAgentAPIRes
 func newProviderAnotherCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "add <provider> <name>",
-		Short: "Add another account of Claude Code or Codex, or another model service of Kaji's own agent",
-		Long: `Add another account of claude or codex, with a folder of its own for its sign-in, settings and conversations, or another model service of Kaji's own agent (kaji), with its own URL, key and models:
+		Short: "Add another local account of Claude Code, Codex, or Antigravity, or another model service of Kaji's own agent",
+		Long: `Add another local subscription account of claude, codex, or antigravity, with a local folder of its own for its sign-in, settings and conversations (credentials stay local and participate in the multi-account pool), or another model service of Kaji's own agent (kaji), with its own URL, key and models:
+  kaji provider add claude work
+  kaji provider add codex team
+  kaji provider add antigravity personal
   kaji provider add kaji "At home"
   kaji provider configure kaji-at-home --url http://127.0.0.1:11434/v1`,
 		Args: cobra.ExactArgs(2),

@@ -102,6 +102,13 @@ func (c *Client) AddProviderAccount(ctx context.Context, provider, name string) 
 	return out, err
 }
 
+// ProviderPoolStatus returns the daemon's local multi-account subscription pool status without exposing any credentials.
+func (c *Client) ProviderPoolStatus(ctx context.Context, kind string, refresh bool) (protocol.ProviderPoolStatus, error) {
+	var out protocol.ProviderPoolStatus
+	err := c.Call(ctx, protocol.MsgProviderPoolStatusReq, protocol.ProviderPoolStatusRequest{Kind: kind, Refresh: refresh}, &out)
+	return out, err
+}
+
 // AddACPCatalogEntry adds an ACP preset as a provider and returns the saved daemon config.
 func (c *Client) AddACPCatalogEntry(ctx context.Context, id string) (protocol.DaemonConfig, error) {
 	var out protocol.DaemonConfig

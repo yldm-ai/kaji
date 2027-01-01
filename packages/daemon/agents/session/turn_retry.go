@@ -43,12 +43,16 @@ func (m *Manager) passingFailure(la *liveSession, err error) bool {
 	}
 	in := m.usageLimitInputs()
 	la.mu.Lock()
-	provider, model, windows := la.snap.Provider, la.snap.Model, la.usage.windows
+	snap := la.snap
+	provider, model, windows := snap.Provider, snap.Model, la.usage.windows
 	la.mu.Unlock()
 	if in.windows != nil {
 		windows = mergeUsageWindows(windowsOfModel(in.windows(provider), model), windows)
 	}
 	if resetAt, limited := classifyUsageLimit(err, windows, time.Now()); limited {
+		if m.hasPoolAlternative(snap) {
+			return false
+		}
 		return resetAt.IsZero() && !isAccountLimitText(err.Error())
 	}
 	return providers.IsPassingError(err.Error())

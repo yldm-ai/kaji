@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -483,34 +484,51 @@ func antigravityDuration(window string) int64 {
 }
 
 // probeAntigravity runs `agy -p /usage`. Each run refreshes the quota on Google's backend, which publishes no safe polling interval, so it runs when the user asks for a refresh, and by itself only after Antigravity was used and at most every agentEvery; other snapshots reuse the last reading.
-func (s *Service) probeAntigravity(ctx context.Context, agg localAgg, force bool) reading {
-	snap := baseSnap("antigravity", "Antigravity", agg)
-	if !force && (!s.agentDue("antigravity") || !s.antigravityUsed()) {
-		if prev, ok := s.cachedSnapshot("antigravity"); ok {
+func (s *Service) probeAntigravity(ctx context.Context, a Account, agg localAgg, force bool) reading {
+	snap := baseSnap(a.Provider, a.Label, agg)
+	if !force && (!s.agentDue(a.Provider) || !s.antigravityUsed(a)) {
+		if prev, ok := s.cachedSnapshot(a.Provider); ok {
 			prev.InputTokens, prev.OutputToken, prev.CostUSD, prev.CostUnknown, prev.Sessions = agg.inTok, agg.outTok, agg.cost, agg.costUnknown, agg.sessions
 			return reading{UsageSnapshot: prev}
 		}
 		snap.Error = "Refresh to read Antigravity usage"
 		return snap
 	}
-	read := s.askAntigravity(ctx, snap, agg)
+	read := s.askAntigravity(ctx, a, snap, agg)
 	if !force && read.Status != "ok" {
 		return s.lastOf(read, agg)
 	}
 	return read
 }
 
-func (s *Service) askAntigravity(ctx context.Context, snap reading, agg localAgg) reading {
+func (s *Service) askAntigravity(ctx context.Context, a Account, snap reading, agg localAgg) reading {
 	bin, err := exec.LookPath(s.binary("agy"))
 	if err != nil {
 		return fallbackLocal(snap, agg, protocol.UsageErrorNotInstalled, "Antigravity (agy) is not installed")
 	}
 	cmd := exec.CommandContext(ctx, bin, "-p", "/usage", "--output-format", "json")
-	cmd.Env = append(os.Environ(), "AGY_CLI_DISABLE_AUTO_UPDATE=true")
+	env := append(os.Environ(), "AGY_CLI_DISABLE_AUTO_UPDATE=true")
+	if a.Dir != "" {
+		shimHome, err := os.MkdirTemp("", "kaji-agy-usage-*")
+		if err != nil {
+			snap.Status = "error"
+			snap.Error = err.Error()
+			return snap
+		}
+		defer func() { _ = os.RemoveAll(shimHome) }()
+		if err := os.Symlink(a.Dir, filepath.Join(shimHome, ".gemini")); err != nil {
+			snap.Status = "error"
+			snap.Error = err.Error()
+			return snap
+		}
+		env = setEnvVar(env, "HOME", shimHome)
+		env = setEnvVar(env, "AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1")
+	}
+	cmd.Env = env
 	procgroup.KillOnCancel(cmd)
 	cmd.WaitDelay = 2 * time.Second
 	out, err := cmd.Output()
-	s.agentAsked("antigravity")
+	s.agentAsked(a.Provider)
 	if err != nil {
 		snap.Status = "error"
 		snap.Error = "Antigravity usage command failed or timed out. Check that agy is signed in."
@@ -534,6 +552,17 @@ func (s *Service) askAntigravity(ctx context.Context, snap reading, agg localAgg
 		}
 	}
 	return snap
+}
+
+func setEnvVar(env []string, key, value string) []string {
+	prefix := key + "="
+	for i, kv := range env {
+		if strings.HasPrefix(kv, prefix) {
+			env[i] = prefix + value
+			return env
+		}
+	}
+	return append(env, prefix+value)
 }
 
 func (s *Service) cachedSnapshot(provider string) (protocol.UsageSnapshot, bool) {

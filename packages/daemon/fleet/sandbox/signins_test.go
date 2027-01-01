@@ -24,12 +24,16 @@ func TestSignIns(t *testing.T) {
 		{"antigravity unified", ".gemini/antigravity-cli/antigravity-oauth-token-unified", `{"token":{"refresh_token":"x"}}`, true},
 		{"antigravity signed out", ".gemini/antigravity-cli/antigravity-oauth-token", "", false},
 		{"antigravity key", ".gemini/antigravity-cli/cache/acp-auth-state.json", `{"method":"gemini-api-key"}`, false},
+		{"antigravity profile token", ".antigravity-work/antigravity-cli/antigravity-oauth-token", "opaque-token", true},
+		{"antigravity profile unified session", ".antigravity-work/antigravity-cli/antigravity-oauth-token-unified-session", "opaque-session", true},
+		{"antigravity profile oauth creds", ".antigravity-work/oauth_creds.json", `{"refresh_token":"x"}`, true},
+		{"antigravity empty token", ".antigravity-empty/antigravity-cli/antigravity-oauth-token", "   \n", false},
 		{"opencode subscription", ".local/share/opencode/auth.json", `{"everyapi":{"type":"api"},"anthropic":{"type":"oauth"}}`, true},
 		{"opencode key", ".local/share/opencode/auth.json", `{"everyapi":{"type":"api"}}`, false},
 		{"broken file", ".codex/auth.json", `{`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, name := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "CLAUDE_CODE_OAUTH_TOKEN"} {
+			for _, name := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "ANTIGRAVITY_GEMINI_DIR", "CLAUDE_CODE_OAUTH_TOKEN"} {
 				t.Setenv(name, "")
 			}
 			home := t.TempDir()
@@ -45,6 +49,20 @@ func TestSignIns(t *testing.T) {
 			}
 		})
 	}
+	t.Run("antigravity dir in environment", func(t *testing.T) {
+		dir := t.TempDir()
+		token := filepath.Join(dir, "antigravity-cli", "antigravity-oauth-token")
+		if err := os.MkdirAll(filepath.Dir(token), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(token, []byte("secret-token"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("ANTIGRAVITY_GEMINI_DIR", dir)
+		if got := SignIns(t.TempDir()); !slices.Contains(got, token) {
+			t.Errorf("found %v, want %s", got, token)
+		}
+	})
 	t.Run("token in the environment", func(t *testing.T) {
 		t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "x")
 		if got := SignIns(t.TempDir()); !slices.Contains(got, "$CLAUDE_CODE_OAUTH_TOKEN") {

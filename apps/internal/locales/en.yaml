@@ -4930,6 +4930,11 @@ backupModelsHint:
   message: "When a model stops for good, such as with a used-up quota, a refused login or a service that stays down, the turn goes on with the first model here that works. A model of another agent gets the chat history."
 backupModelsAdd:
   message: "Add a model"
+accountPoolTitle:
+  message: "Local subscription account pool"
+  description: Settings switch to rotate local Claude Code, Codex and Antigravity subscription accounts by remaining quota and overflow to EveryAPI when all local accounts are exhausted.
+accountPoolDetail:
+  message: "Rotate local Claude Code, Codex and Antigravity accounts by remaining quota, switch to the next local account when one runs out, and overflow to EveryAPI once all local accounts are exhausted. Credentials stay local."
 providerFallbackTitle:
   message: "Automatic provider fallback"
   description: Settings switch to rotate across Codex, Claude Code and Antigravity when a turn hits a rate limit (429) or cannot connect after retries.

@@ -137,6 +137,7 @@ func DefaultConfig() protocol.DaemonConfig {
 		TurnRepeatCalls:      protocol.DefaultTurnRepeatCalls,
 		TurnRetries:          protocol.DefaultTurnRetries,
 		ProviderFallback:     true,
+		AccountPool:          true,
 		UsageLimitAutoResume: true,
 		SendFailedChecks:     true,
 		AutoCompact:          protocol.AutoCompactConfig{ThresholdPercent: protocol.DefaultAutoCompactThreshold},

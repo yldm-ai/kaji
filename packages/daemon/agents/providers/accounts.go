@@ -77,4 +77,9 @@ func NewAccount(kind, name string, taken func(id string) bool) (id string, conf 
 }
 
 // accountAgents are the agents of protocol.ProviderTakesAnother.
-var accountAgents = map[string]string{"claude": "Claude Code", "codex": "Codex", protocol.KajiAgentProviderID: "Kaji"}
+var accountAgents = map[string]string{
+	"claude":                     "Claude Code",
+	"codex":                      "Codex",
+	"antigravity":                "Antigravity",
+	protocol.KajiAgentProviderID: "Kaji",
+}

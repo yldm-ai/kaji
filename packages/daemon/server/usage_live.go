@@ -57,6 +57,7 @@ func (d *Daemon) wireLiveUsage() {
 			}
 		}
 		if snap, ok := d.usage.Observe(obs); ok {
+			d.sessions.NotifyAccountQuota(obs.Provider, snap.Metrics)
 			d.broadcastSessionEvent(protocol.MsgUsageUpdateEvent, snap)
 		}
 	})

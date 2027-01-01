@@ -8,11 +8,11 @@ Claude Code and Codex sign in to one account. With a work and a private subscrip
 
 ## Decision
 
-- **An account is a provider profile** that extends the agent and names a folder of its own through the agent's variable, `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. Everything that picks an agent can pick it, and a session stays on it.
-- **The daemon makes the profile** (`provider.account.add`), because a client never sees or sends the environment of a profile. The folder follows the ID, such as `~/.claude-work`. One that is there already is used as it is.
+- **An account is a provider profile** that extends the agent and names a folder of its own through the agent's variable, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, or `ANTIGRAVITY_GEMINI_DIR` (see [local subscription account pool](2027-01-01-local-subscription-account-pool.md) for Antigravity multi-account parity and automatic rotation across accounts). Everything that picks an agent can pick it.
+- **The daemon makes the profile** (`provider.account.add`), because a client never sees or sends the environment of a profile. The folder follows the ID, such as `~/.claude-work`, `~/.codex-team`, or `~/.antigravity-personal`. One that is there already is used as it is.
 - **The agent signs in by itself**, in a terminal on this computer or with the shown command on another host. Kaji keeps no credential.
 - **Conversations and quota follow the folder.** A profile without a folder of its own still shares those of the agent and does not list them again.
-- **Claude Code names its macOS keychain item after the folder**: `Claude Code-credentials-` and the first eight hex digits of the SHA-256 of the path as given. This was read off what version 2.1.358 asks the keychain for.
+- **Claude Code names its macOS keychain item after the folder**: `Claude Code-credentials-` and the first eight hex digits of the SHA-256 of the path as given. This was read off what version 2.1.358 asks the keychain for. On Linux and Windows, Kaji reads `<CLAUDE_CONFIG_DIR>/.credentials.json` for each account folder.
 
 ## Alternatives considered
 
@@ -21,10 +21,10 @@ Claude Code and Codex sign in to one account. With a work and a private subscrip
 
 ## Consequences
 
-- **A second Claude Code account shows no quota on Linux and Windows.** There the sign-in is in a file, which is read for the default account only. Codex shows the quota of every account everywhere.
+- Codex, Antigravity, and Claude Code (via keychain on macOS and `.credentials.json` on Linux and Windows) show the quota of each local account.
 - The settings, skills and hooks of the default account do not apply to another one, as the agent keeps them in the same folder.
 - Removing an account leaves its folder.
-- A conversation cannot move to another account.
+- By default, automatic [local subscription account pool](2027-01-01-local-subscription-account-pool.md) rotation can move a session to another account of the same family (or to EveryAPI when all local accounts are exhausted) via history handover; with `account_pool` off, a session stays on its account.
 
 ## Verification
 

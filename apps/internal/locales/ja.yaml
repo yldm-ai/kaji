@@ -4793,6 +4793,10 @@ backupModelsHint:
   message: "利用枠の使い切り、ログインの拒否、長引く障害などでモデルが止まると、ここで最初に使えるモデルがそのターンを続けます。別のエージェントのモデルにはチャット履歴が渡されます。"
 backupModelsAdd:
   message: "モデルを追加"
+accountPoolTitle:
+  message: "ローカル契約アカウントプール"
+accountPoolDetail:
+  message: "ローカルの Claude Code・Codex・Antigravity アカウントを残量に応じてローテーションし、使い切ったら次のアカウントへ、すべて尽きたら EveryAPI へ切り替えます。認証情報はローカルのみに保持されます。"
 providerFallbackTitle:
   message: "プロバイダーの自動フォールバック"
 providerFallbackDetail:
