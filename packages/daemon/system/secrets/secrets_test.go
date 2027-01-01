@@ -315,3 +315,24 @@ func TestScopeEnvWithIsolationAndMaskedRedaction(t *testing.T) {
 		t.Fatalf("Invalidate did not clear cached redactors: %d left", cachedLen)
 	}
 }
+
+// A daemon reads the sign-in of an MCP server for every request to it and masks its tokens each time, which must not drop the redactors of all sessions.
+func TestMaskingTheSameValueKeepsTheRedactors(t *testing.T) {
+	home := t.TempDir()
+	st, err := store.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := NewService(st, home)
+	svc.Mask("MCP_ACCESS_TOKEN", "first-masked-token")
+	r := svc.Redactor("")
+	svc.Mask("MCP_ACCESS_TOKEN", "first-masked-token")
+	if svc.Redactor("") != r {
+		t.Error("masking the same value again made a new redactor")
+	}
+	svc.Mask("MCP_ACCESS_TOKEN", "second-masked-token")
+	if got := svc.Redactor("").Redact("second-masked-token"); strings.Contains(got, "second") {
+		t.Errorf("the new value is shown: %q", got)
+	}
+}

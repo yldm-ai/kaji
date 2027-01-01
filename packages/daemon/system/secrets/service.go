@@ -400,6 +400,11 @@ func (s *Service) redactor(key, known string, complete bool, layersOf func() ([]
 // Mask hides value, under name, in every output that secrets are hidden in; an empty value hides nothing any more.
 func (s *Service) Mask(name, value string) {
 	s.mu.Lock()
+	// Most callers mask what they read each time they read it.
+	if last, ok := s.masked[name]; ok && last == value {
+		s.mu.Unlock()
+		return
+	}
 	if s.masked == nil {
 		s.masked = make(map[string]string)
 	}
