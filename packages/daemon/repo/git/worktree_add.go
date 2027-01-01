@@ -91,8 +91,8 @@ func (s *Service) addWorktree(ctx context.Context, repoRoot, dir, branch string,
 	actx, cancel := context.WithTimeout(ctx, worktreeAddTimeout)
 	defer cancel()
 	gitErr := runWorktreeAdd(actx, repoRoot, args...)
-	// Sessions that start together add their worktrees at the same time, and git gives up when it meets the unfinished record of another one.
-	for attempt := 1; gitErr != nil && gitErr.halfWrittenWorktree() && waitForOtherGit(actx, attempt); attempt++ {
+	// Sessions that start together add their worktrees at the same time, and git gives up when it meets the unfinished record of another one, or when a commit in another worktree starts a prune that removes the record of this one.
+	for attempt := 1; gitErr != nil && (gitErr.halfWrittenWorktree() || gitErr.prunedWorktree()) && waitForOtherGit(actx, attempt); attempt++ {
 		if err := s.discardWorktree(ctx, repoRoot, dir, before); err != nil {
 			break
 		}
