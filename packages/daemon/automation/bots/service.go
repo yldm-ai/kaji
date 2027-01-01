@@ -354,10 +354,22 @@ func (s *Service) outsidePermissionMode(b protocol.Bot) protocol.BotPermissionMo
 	return stored.PermissionMode
 }
 
-// WorksForOutside reports whether a session of a bot was started from outside and asks before it acts, or is a worker of such a one.
+// outsideLabel marks the session of a bot in a group that answers what came from outside. Those of the group that answer the user have the same role.
+const outsideLabel = "kaji.bot_outside"
+
+// WorksForOutside reports whether a session of a bot was started from outside and asks before it acts, or works for such a one.
 func WorksForOutside(a protocol.SessionSnapshot) bool {
 	role := a.Labels["kaji.bot_role"]
-	return a.Mode == protocol.SessionModeDefault && (role == "incoming" || role == "worker")
+	return a.Mode == protocol.SessionModeDefault && (role == "incoming" || role == "worker" || a.Labels[outsideLabel] != "")
+}
+
+// calledFromOutside is WorksForOutside for the session whose tool asks for something, and false when the user does.
+func (s *Service) calledFromOutside(callerSessionID string) bool {
+	if s.deps.Sessions == nil || callerSessionID == "" {
+		return false
+	}
+	caller, ok := s.deps.Sessions.Get(callerSessionID)
+	return ok && WorksForOutside(caller)
 }
 
 func (s *Service) effectivePermissionMode(b protocol.Bot) protocol.BotPermissionMode {
@@ -1204,8 +1216,13 @@ func (s *Service) OpenCall(ctx context.Context, botID string) (protocol.BotChatR
 	return s.chat(ctx, protocol.BotChatRequest{BotID: botID, OpenOnly: true}, nil, nil)
 }
 
-// chat is Chat, and with outside for a message of a chat service, whose conversation goes on in one session. from is the event of a connector, through which somebody else than the owner asks, and which holds the work to its project as a group does.
+// chat is chatFor with the mode that the request itself asks for.
 func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside *outsideMessage, from *inboundEvent) (protocol.BotChatResponse, error) {
+	return s.chatFor(ctx, req, outside, from, outside != nil || from != nil || req.UntrustedInput)
+}
+
+// chatFor is Chat, and with outside for a message of a chat service, whose conversation goes on in one session. from is the event of a connector, through which somebody else than the owner asks, and which holds the work to its project as a group does. others says that the work is for somebody else than the user, also when another bot passes it on.
+func (s *Service) chatFor(ctx context.Context, req protocol.BotChatRequest, outside *outsideMessage, from *inboundEvent, others bool) (protocol.BotChatResponse, error) {
 	if !s.botsEnabled() {
 		return protocol.BotChatResponse{}, errors.New("bots are currently disabled in Settings -> Bots")
 	}
@@ -1216,7 +1233,7 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 	if b.Paused {
 		return protocol.BotChatResponse{}, fmt.Errorf("bot @%s is paused; resume it before sending messages", b.Handle)
 	}
-	if outside != nil || from != nil || req.UntrustedInput {
+	if others {
 		b.PermissionMode = s.outsidePermissionMode(b)
 	}
 	if s.deps.Sessions == nil {
@@ -1399,14 +1416,15 @@ func (s *Service) MessageBot(ctx context.Context, callerBotID, callerSessionID, 
 			askedBy = caller.Name
 		}
 	}
-	res, err := s.Chat(ctx, protocol.BotChatRequest{
+	// A bot that works for somebody outside gets no more by asking another one.
+	res, err := s.chatFor(ctx, protocol.BotChatRequest{
 		BotID:      target.ID,
 		Prompt:     prompt,
 		NewChat:    newChat,
 		Source:     source,
 		AskedBy:    askedBy,
 		Automation: s.automationOf(callerSessionID),
-	})
+	}, nil, nil, s.calledFromOutside(callerSessionID))
 	if err != nil {
 		return protocol.BotChatResponse{}, "", err
 	}
@@ -1447,7 +1465,7 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 	if strings.TrimSpace(req.Prompt) == "" {
 		return protocol.BotWorkerSpawnResponse{}, errors.New("worker prompt is required")
 	}
-	if caller, ok := s.deps.Sessions.Get(req.CallerSessionID); ok && WorksForOutside(caller) {
+	if s.calledFromOutside(req.CallerSessionID) {
 		b.PermissionMode = s.outsidePermissionMode(b)
 	}
 	group, err := s.keepInGroup(&req, b)

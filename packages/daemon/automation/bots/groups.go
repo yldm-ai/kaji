@@ -853,7 +853,7 @@ func (s *Service) SendGroupMessage(_ context.Context, req protocol.BotGroupSendR
 		nextHop = 1
 	}
 
-	woken, sessionIDs := s.wakeGroupBots(g, members, msg, targets, nextHop, runGen, allowPass)
+	woken, sessionIDs := s.wakeGroupBots(g, members, msg, targets, nextHop, runGen, allowPass, req.CallerSessionID)
 	return protocol.BotGroupSendResponse{
 		Message:    msg,
 		WokenBots:  woken,
@@ -1156,7 +1156,7 @@ func (s *Service) lockGroupWake(groupID string) func() {
 	return mu.Unlock
 }
 
-// wakeGroupBots gives the message to the targets. runGen is the run of the group that the message belongs to: once the group was stopped since, nobody wakes.
+// wakeGroupBots gives the message to the targets. runGen is the run of the group that the message belongs to: once the group was stopped since, nobody wakes. from is the session that wrote the message, empty for the user.
 func (s *Service) wakeGroupBots(
 	g protocol.BotGroup,
 	members []protocol.Bot,
@@ -1165,6 +1165,7 @@ func (s *Service) wakeGroupBots(
 	hop int,
 	runGen uint64,
 	allowPass bool,
+	from string,
 ) ([]string, []string) {
 	if len(targets) == 0 {
 		return nil, nil
@@ -1187,12 +1188,13 @@ func (s *Service) wakeGroupBots(
 	g = s.withGroupDir(g)
 	groupMem := readGroupMemorySnapshot(g)
 
+	outside := s.calledFromOutside(from)
 	var sessionIDs []string
 	for _, mb := range targets {
 		if s.currentGroupRunGen(g.ID) != runGen {
 			break
 		}
-		ag, err := s.dispatchGroupMemberTurn(&g, members, groupMem, mb, recent, trigger, hop, runGen, allowPass)
+		ag, err := s.dispatchGroupMemberTurn(&g, members, groupMem, mb, recent, trigger, hop, runGen, allowPass, outside)
 		if errors.Is(err, errGroupStopped) {
 			break
 		}
@@ -1217,7 +1219,13 @@ func (s *Service) dispatchGroupMemberTurn(
 	hop int,
 	runGen uint64,
 	allowPass bool,
+	outside bool,
 ) (protocol.SessionSnapshot, error) {
+	mark := ""
+	if outside {
+		mb.PermissionMode = s.outsidePermissionMode(mb)
+		mark = "true"
+	}
 	turnPrompt := BuildBotGroupTurnPrompt(*g, mb, recent, trigger, hop, g.EffectiveMaxAutoHops(), allowPass)
 	wantMode := mapBotPermToSessionMode(mb.PermissionMode)
 	tracker := newGroupTurnTracker(mb.ID, trigger, hop, runGen)
@@ -1231,7 +1239,7 @@ func (s *Service) dispatchGroupMemberTurn(
 	if existingID := g.MemberSessions[mb.ID]; existingID != "" {
 		if existing, ok := s.deps.Sessions.Get(existingID); ok && !existing.Archived &&
 			usesModelOf(existing, mb.Provider, mb.Model) &&
-			existing.Mode == wantMode {
+			existing.Mode == wantMode && existing.Labels[outsideLabel] == mark {
 			sent, err := s.sendGroupTurn(existing.ID, tracker)
 			if err == nil || errors.Is(err, errGroupStopped) {
 				return sent, err
@@ -1251,6 +1259,9 @@ func (s *Service) dispatchGroupMemberTurn(
 	}
 	if trigger.ItemID != "" {
 		labels["kaji.bot_item_id"] = trigger.ItemID
+	}
+	if outside {
+		labels[outsideLabel] = mark
 	}
 	// The session is recorded before its first turn starts, so a turn never runs in a session that the group does not know.
 	created, err := s.deps.Sessions.Create(protocol.CreateSessionRequest{
@@ -1631,5 +1642,5 @@ func (s *Service) finalizeGroupTurn(ev session.TurnSettled, tr groupTurnTracker,
 		}
 		return
 	}
-	s.wakeGroupBots(g, members, msg, handoffTargets, tr.hop+1, tr.runGen, false)
+	s.wakeGroupBots(g, members, msg, handoffTargets, tr.hop+1, tr.runGen, false, tr.sessionID)
 }
