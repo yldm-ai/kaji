@@ -644,3 +644,25 @@ func TestDeletedMachineIsNotStartedAfterACrash(t *testing.T) {
 		onlyNode(t, again, protocol.CloudNodeFailed)
 	})
 }
+
+// TestMachineDeletedWhileItStartsEnds: a node that does not come up again rests stopped, and is looked for there.
+func TestMachineDeletedWhileItStartsEnds(t *testing.T) {
+	poolBubble(t, func(t *testing.T, w *world, m *Manager) {
+		w.set(func() { w.activity.Working = []string{"1 running session"} })
+		w.limit("aws", 1)
+		poolNode(t, m)
+		pass(5 * time.Hour)
+		onlyNode(t, m, protocol.CloudNodePaused)
+		w.set(func() {
+			w.onStart = func() error { clear(w.machines); return nil }
+		})
+		w.limit("aws", 100)
+		pass(time.Hour)
+		if got := onlyNode(t, m, protocol.CloudNodeFailed); !strings.Contains(got.Error, "outside Kaji") {
+			t.Fatalf("node = %+v", got)
+		}
+		if b := providerOf(t, m, "aws").Budget; b.HourlyUSD != 0 {
+			t.Errorf("a machine that is gone costs %v an hour", b.HourlyUSD)
+		}
+	})
+}
