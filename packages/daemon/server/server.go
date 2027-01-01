@@ -97,6 +97,8 @@ type Options struct {
 	ServiceManaged bool
 	// Listener takes the daemon's connections, for one that keeps its port while it is replaced (see package selfupdate); nil opens ListenAddr.
 	Listener net.Listener
+	// OnListening is called once the daemon has its port, before it syncs mirrors, answers clients or takes up sessions. Start has not returned then.
+	OnListening func()
 	// Versions reports what can take the place of this daemon, and VersionAction starts that. It returns before the daemon is replaced. Both are nil for a daemon that something else replaces.
 	Versions      func() protocol.DaemonVersions
 	VersionAction func(protocol.DaemonVersionAction) error
@@ -855,6 +857,9 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.listener = ln
 	d.listenAddr = ln.Addr().String()
+	if opts.OnListening != nil {
+		opts.OnListening()
+	}
 	d.configureSessionTools()
 	d.configureServiceBindHost()
 	d.scripts.SetListenHost(d.listenAddr)

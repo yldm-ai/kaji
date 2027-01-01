@@ -73,7 +73,10 @@ func RunDaemon(listen string, serviceManaged bool, web WebUI) error {
 	if replaced {
 		started = goBackAfter(takeoverStartTimeout, home, inherited)
 	}
-	d, err := r.start()
+	// From the moment the daemon has its port it does work that is to be closed in order, long before its start returns on a busy computer. A signal is kept until run waits for it. Before that it ends the process at once.
+	sigs := make(chan os.Signal, 1)
+	defer signal.Stop(sigs)
+	d, err := r.start(func() { signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM) })
 	started()
 	if err == nil && replaced {
 		if inst, ok, ferr := control.Find(home); ferr != nil || !ok || !inst.Answers(healthTimeout) {
@@ -89,10 +92,6 @@ func RunDaemon(listen string, serviceManaged bool, web WebUI) error {
 		}
 		return err
 	}
-	// The daemon works already, so from here on a signal closes it in order, also one that comes before run waits for it. Reading the daemon's own build alone takes seconds on a busy computer.
-	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
-	defer signal.Stop(sigs)
 	if serviceManaged {
 		if err := service.RaisePriority(home); err != nil {
 			slog.Warn("give the installed service normal priority", "err", err)
@@ -179,7 +178,8 @@ type standalone struct {
 	stopWork context.CancelFunc
 }
 
-func (r *standalone) start() (*server.Daemon, error) {
+// start calls listening as soon as the daemon has its port.
+func (r *standalone) start(listening func()) (*server.Daemon, error) {
 	// The daemon closes its listener. The file keeps the address open.
 	ln, err := net.FileListener(r.inherited.Listener)
 	if err != nil {
@@ -193,6 +193,7 @@ func (r *standalone) start() (*server.Daemon, error) {
 		WebUIDir:       r.web.Dir,
 		WebUI:          r.web.Fetch,
 		Listener:       ln,
+		OnListening:    listening,
 		Scripts:        r.inherited.Scripts,
 		Versions:       r.versions,
 		VersionAction:  r.act,

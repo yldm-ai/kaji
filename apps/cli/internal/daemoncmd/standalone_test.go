@@ -93,6 +93,18 @@ func runStandaloneHelper(args []string) int {
 				_ = f.Close()
 			}()
 		}
+		if server.Version == "0.6.6.0" {
+			// It is told to stop while it starts, as soon as it has its port.
+			startServer = func(opts server.Options) (*server.Daemon, error) {
+				listening := opts.OnListening
+				opts.OnListening = func() {
+					listening()
+					_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+					time.Sleep(200 * time.Millisecond)
+				}
+				return server.Start(opts)
+			}
+		}
 		if server.Version == "0.8.0.0" {
 			// It passes the rehearsal and cannot start.
 			mgr, err := config.Open(cmdutil.FlagHome)
@@ -436,11 +448,15 @@ func TestATrialKeepsToItself(t *testing.T) {
 func TestASignalClosesADaemonThatJustStarted(t *testing.T) {
 	first, _, _ := makeSwapTestBinaries(t)
 	t.Setenv(standaloneHelperEnv, "1")
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, versionOf(t, first, "0.6.5.0").Binary, "daemon", "run", "--home", t.TempDir(), "--listen", "127.0.0.1:0").CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "Shutting down Kaji daemon") {
-		t.Fatalf("the daemon did not close: %v\n%s", err, out)
+	for version, when := range map[string]string{"0.6.5.0": "after its start", "0.6.6.0": "during its start"} {
+		t.Run(when, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			out, err := exec.CommandContext(ctx, versionOf(t, first, version).Binary, "daemon", "run", "--home", t.TempDir(), "--listen", "127.0.0.1:0").CombinedOutput()
+			if err != nil || !strings.Contains(string(out), "Shutting down Kaji daemon") {
+				t.Fatalf("the daemon did not close: %v\n%s", err, out)
+			}
+		})
 	}
 }
 
