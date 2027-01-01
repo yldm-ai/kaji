@@ -33,7 +33,7 @@ On 2026-12-30 the fleet had room for 2 sessions, work was queued, and the pool c
 - Signing in to a provider for `kaji cloud create` now also lets an enabled pool spend its daily budget, 30 USD unless set. The note on [several accounts](2026-12-27-several-accounts-per-cloud-provider.md) had rejected that. The user asked for a pool over all providers, and the pool has to be enabled by hand.
 - Named accounts still have to be listed.
 - `cloud.<provider>.instance_type` is the first choice of the pool and not the only one. Whoever wants one type only lists only that in `cloud_pool.types`.
-- Each refused type leaves a failed node in `kaji cloud list`.
+- Each refused type leaves a failed node in `kaji cloud list` for a day.
 - AWS credentials need `ec2:DescribeInstanceTypeOfferings` for the other zones. Without it the first refusal ends the attempt there.
 - An Azure region without zones refuses each of them, which is a few requests more before the next provider.
 - Moving on after a late refusal takes as long as Azure needs to delete a resource group.

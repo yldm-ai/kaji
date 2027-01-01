@@ -31,7 +31,7 @@ const (
 	HookCloudApproved      = "cloud.approved"       // somebody accepted the price of a node, or the cloud pool ordered it within its budget
 	HookCloudCreated       = "cloud.created"        // the provider made its machine
 	HookCloudReady         = "cloud.ready"          // work can go there
-	HookCloudStepFailed    = "cloud.step_failed"    // a step of setting the node up failed, or an idle node is kept because it or its unsaved work could not be dealt with
+	HookCloudStepFailed    = "cloud.step_failed"    // a step of setting the node up failed, an idle node is kept because it or its unsaved work could not be dealt with, or a node does not answer or cannot be stopped
 	HookCloudDestroyed     = "cloud.destroyed"      // the machine is gone and costs nothing more
 	HookCloudDestroyFailed = "cloud.destroy_failed" // the machine could not be destroyed and goes on costing money
 	HookCloudPaused        = "cloud.paused"         // the machine is stopped until the budget allows it to go on

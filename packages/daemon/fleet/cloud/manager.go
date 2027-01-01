@@ -73,6 +73,9 @@ const (
 	staleCheck = 3 * checkInterval
 	// lostInterval is how often the provider is asked about a node that does not answer.
 	lostInterval = 5 * time.Minute
+	// silencesToTell is after how many of these answers that the machine is there, while the node says nothing, that is an event, and silencesToRestart after how many a node of the pool is stopped and started again. The latter is less than the hour after which its tasks are given up (taskLostAfter in package server), so that they can go on.
+	silencesToTell    = 3
+	silencesToRestart = 8
 
 	destroyRetry    = 5 * time.Second
 	destroyRetryMax = 5 * time.Minute
@@ -229,6 +232,9 @@ type node struct {
 	// refusals counts the attempts in a row to destroy the node for being idle that it did not let through, and refusal is the last reason. Only watch uses them.
 	refusals int
 	refusal  string
+	// unstopped counts the attempts in a row to stop the node over budget that failed, and rest is the pause before a stopped node is started again after it did not come up. Only the goroutine that drives the node uses them.
+	unstopped int
+	rest      time.Duration
 	// androidRetry is when Tinydroid may be installed again after a failure. Only the goroutine that drives the node uses it.
 	androidRetry time.Time
 	// refused has the repositories that the node may not have, and until when that is taken for granted.
@@ -816,7 +822,7 @@ func (m *Manager) Destroy(ctx context.Context, req protocol.CloudDestroyRequest)
 		return nil
 	case protocol.CloudNodePaused:
 		if !req.Force {
-			return errors.New("the node is stopped until the budget allows it to go on, and holds work that was not finished or pushed; destroy it by force if that does not matter")
+			return errors.New("the node is stopped for now, and may hold work that was not finished or pushed; destroy it by force if that does not matter")
 		}
 	case protocol.CloudNodeReady:
 		if req.Forget {
@@ -1027,6 +1033,9 @@ func (m *Manager) drive(n *node) {
 						m.hold(n, protocol.CloudActivity{Working: []string{"what it was stopped with"}})
 						continue
 					}
+					if m.restUp(n, err) {
+						continue
+					}
 					if sleep(n.step, lostInterval) != nil {
 						break
 					}
@@ -1035,7 +1044,7 @@ func (m *Manager) drive(n *node) {
 				m.mustCondemn(n, err.Error())
 			}
 		case protocol.CloudNodeReady:
-			told = false
+			told, n.rest = false, 0
 			m.watch(n)
 		case protocol.CloudNodePaused:
 			m.waitForBudget(n)
@@ -1780,7 +1789,7 @@ func (m *Manager) activity(ctx context.Context, id string) (protocol.CloudActivi
 func (m *Manager) watch(n *node) {
 	id := m.record(n).Node.ID
 	var askedProvider time.Time
-	missing := 0
+	missing, silences := 0, 0
 	for sleep(n.step, checkInterval) == nil {
 		a, err := m.activity(n.step, id)
 		if n.step.Err() != nil {
@@ -1788,7 +1797,8 @@ func (m *Manager) watch(n *node) {
 		}
 		if err != nil {
 			// Not idle: it may be working behind a broken connection.
-			m.detail(n, "The node does not answer: "+err.Error())
+			silent := err
+			m.detail(n, "The node does not answer: "+silent.Error())
 			// Its sessions may go on, and need the next token. That goes over SSH, without the node's daemon.
 			m.keepAccess(n)
 			if m.record(n).Node.Pool && m.overBudget(n) {
@@ -1812,12 +1822,18 @@ func (m *Manager) watch(n *node) {
 				if missing++; missing > 1 {
 					m.mustCondemn(n, "the provider no longer lists the machine; it was deleted outside Kaji")
 				}
-			} else {
-				missing = 0
+				continue
+			}
+			missing = 0
+			if err != nil {
+				continue // this computer may be the one without a network
+			}
+			if silences++; m.silent(n, machine.Stopped, silences, silent) {
+				return
 			}
 			continue
 		}
-		missing = 0
+		missing, silences = 0, 0
 		if m.record(n).Node.Pool && m.overBudget(n) {
 			if m.hold(n, a); m.record(n).Node.Phase != protocol.CloudNodeReady {
 				return
@@ -1832,6 +1848,34 @@ func (m *Manager) watch(n *node) {
 		}
 		m.observe(n, a)
 	}
+}
+
+// silent deals with a node that gives no answer although its provider has the machine, for the times-th time. It reports whether the node is stopped now.
+func (m *Manager) silent(n *node, stopped bool, times int, why error) bool {
+	rec := m.record(n)
+	if rec.Node.Pool && stopped {
+		// Such as by a program on it that shut it down. It costs only its disk, and nothing else would start it.
+		m.o.Logger.Warn("cloud node was stopped outside Kaji", "node", rec.Node.ID)
+		m.paused(n, "Its machine was stopped outside Kaji; it goes on when the budget allows")
+		return m.record(n).Node.Phase == protocol.CloudNodePaused
+	}
+	if times == silencesToTell {
+		state := "its machine runs and costs money"
+		if stopped {
+			state = "its machine is stopped"
+		}
+		m.event(protocol.HookCloudStepFailed, rec.Node, protocol.HookCloud{Step: "reach the node", Error: fmt.Sprintf("it does not answer, but %s: %v", state, why), CostUSD: m.costOf(rec.Node.ID)})
+	}
+	if !rec.Node.Pool || times < silencesToRestart {
+		return false
+	}
+	if err := m.stopMachine(n); err != nil {
+		m.o.Logger.Warn("stop cloud node that does not answer", "node", rec.Node.ID, "error", err)
+		return false
+	}
+	m.o.Logger.Warn("cloud node that does not answer is started again", "node", rec.Node.ID, "error", why)
+	m.paused(n, "Stopped to start it again, as it did not answer: "+why.Error())
+	return m.record(n).Node.Phase == protocol.CloudNodePaused
 }
 
 // diskFull is what a node says about itself while it has less free space than placement keeps.
@@ -2029,7 +2073,7 @@ func (m *Manager) destroyOnce(rec store.CloudNodeRecord) (gone bool, err error) 
 	return rec.Seen || time.Since(rec.RequestedAt) > listedAfter, nil
 }
 
-// finish ends a node whose machine is gone. One that failed stays listed with the reason.
+// finish ends a node whose machine is gone. One that failed stays listed with the reason; forgetFailed ends that for nodes of the pool.
 func (m *Manager) finish(n *node) error {
 	rec := m.record(n)
 	if rec.Failure == "" {
@@ -2038,6 +2082,7 @@ func (m *Manager) finish(n *node) error {
 	m.cleanup(rec.Node.ID)
 	return m.save(n, func(rec *store.CloudNodeRecord) error {
 		rec.Node.Phase, rec.Node.Error, rec.Node.Detail, rec.Node.HostID = protocol.CloudNodeFailed, rec.Failure, "", ""
+		rec.FailedAt = time.Now().UTC()
 		return nil
 	})
 }
