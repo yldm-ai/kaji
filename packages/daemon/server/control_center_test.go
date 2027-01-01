@@ -176,19 +176,23 @@ func TestControlCenterMergesDaemons(t *testing.T) {
 		}
 		delete(want, ev.Session.ID)
 	}
-	st, err := cl.ControlStatus(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The readings for placement are up to placement.Interval old, so those of a host that was just added may come with the next ones.
+	var st protocol.ControlStatus
+	waitFor(t, 15*time.Second, "the load of every host", func() bool {
+		var err error
+		if st, err = cl.ControlStatus(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return !slices.ContainsFunc(st.Hosts, func(h protocol.ControlHost) bool {
+			return h.Online && (h.Load == nil || h.Placement == nil || h.Placement.Load == nil)
+		})
+	})
 	if len(st.Hosts) != 3 || st.Hosts[0].HostID != "" || st.Hosts[1].Name != "alpha" || st.Hosts[2].Name != "beta" {
 		t.Fatalf("status = %+v", st)
 	}
 	for _, h := range st.Hosts {
 		if !h.Online || h.Error != "" || len(h.Sessions) != 1 || h.Sessions[0].State != protocol.HookStateDone {
 			t.Fatalf("host = %+v, want one idle session", h)
-		}
-		if h.Load == nil || h.Placement == nil || h.Placement.Load == nil {
-			t.Fatalf("%s is online with an empty load: %+v", h.Name, h)
 		}
 	}
 
