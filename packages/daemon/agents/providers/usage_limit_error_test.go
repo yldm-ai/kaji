@@ -138,3 +138,14 @@ func TestSignInErrors(t *testing.T) {
 		t.Errorf("Claude Code's own word for it is lost: %#v", err)
 	}
 }
+
+func TestClaudeThrottlingIsNoUsageLimit(t *testing.T) {
+	const text = "API Error: Server is temporarily limiting requests (not your usage limit) · This request would exceed your account's rate limit. Please try again later."
+	for _, result := range []string{text, ""} {
+		err := (&claudeSession{}).usageLimitResult(&claudeTurn{ctx: context.Background(), limitText: text}, map[string]any{"type": "result", "is_error": true, "result": result})
+		var limit *UsageLimitError
+		if err == nil || errors.As(err, &limit) || err.Error() != text || !IsPassingError(err.Error()) {
+			t.Errorf("result %q gave %#v, want a passing error with the text", result, err)
+		}
+	}
+}
