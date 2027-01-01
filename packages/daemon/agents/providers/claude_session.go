@@ -1610,6 +1610,9 @@ func (s *claudeSession) usageLimitResult(turn *claudeTurn, ev map[string]any) er
 	if msg == "" {
 		msg = "Claude usage limit reached"
 	}
+	if IsThrottled(msg) {
+		return errors.New(msg)
+	}
 	return &UsageLimitError{Message: msg, ResetAt: resetAt}
 }
 

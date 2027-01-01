@@ -389,6 +389,7 @@ func TestAccountPoolKeepsAnAccountThatIsNotUsedUp(t *testing.T) {
 		"connection": "dial tcp 192.0.2.1:443: connect: connection refused",
 		"overloaded": "API Error: 529 overloaded_error: Overloaded",
 		"sign-in":    "Invalid API key · Please run /login",
+		"throttled":  "API Error: Server is temporarily limiting requests (not your usage limit) · This request would exceed your account's rate limit. Please try again later.",
 	} {
 		t.Run(name, func(t *testing.T) {
 			own := &poolTestProvider{id: "claude", fail: errors.New(text)}
@@ -405,5 +406,31 @@ func TestAccountPoolKeepsAnAccountThatIsNotUsedUp(t *testing.T) {
 				t.Fatalf("provider=%s error=%q work=%d overflow=%d, want the error to stay on claude", got.Provider, got.LastError, work.count(), overflow.count())
 			}
 		})
+	}
+}
+
+func TestAThrottledTurnIsTriedAgainOnItsOwnAccount(t *testing.T) {
+	throttled := "API Error: Server is temporarily limiting requests (not your usage limit) · This request would exceed your account's rate limit. Please try again later."
+	own := &poolTestProvider{id: "claude", fail: errors.New(throttled)}
+	work := &poolTestProvider{id: "claude-work", extends: "claude", accountDir: "~/.claude-work"}
+	mgr := newPoolTestManager(t, true, own, work, &poolTestProvider{id: protocol.EveryAPIClaudeProviderID, extends: "claude"})
+	s, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "claude", Model: "big"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sendAndWait(t, mgr, s.ID, "task")
+	got, _ := mgr.Get(s.ID)
+	if own.count() != 4 || got.Provider != "claude" || got.LastError == "" {
+		t.Fatalf("tries=%d provider=%s error=%q, want 4 tries on claude and then its error", own.count(), got.Provider, got.LastError)
+	}
+	for _, account := range mgr.PoolStatus("claude").Pools[0].Accounts {
+		if account.Exhausted {
+			t.Errorf("%s counts as used up", account.Provider)
+		}
+	}
+	own.setFail(nil)
+	sendAndWait(t, mgr, s.ID, "again")
+	if got, _ := mgr.Get(s.ID); got.Provider != "claude" || got.LastError != "" {
+		t.Fatalf("provider=%s error=%q, want the next turn to succeed on claude", got.Provider, got.LastError)
 	}
 }

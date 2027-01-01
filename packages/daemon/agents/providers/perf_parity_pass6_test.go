@@ -19,7 +19,7 @@ import (
 
 func TestPassingAndRefusedErrorParity(t *testing.T) {
 	refStatus := regexp.MustCompile(`(?i)\b(?:status(?: code)?|api error|http(?:/[\d.]+)?|error(?: code)?)\s*[:=(]?\s*([45]\d\d)\b`)
-	refPassing := regexp.MustCompile(`(?i)overloaded|high demand|at capacity|temporarily unavailable|service unavailable|bad gateway|gateway time-?out|internal server error|server had an error` +
+	refPassing := regexp.MustCompile(`(?i)overloaded|high demand|at capacity|temporarily unavailable|temporarily limiting requests|service unavailable|bad gateway|gateway time-?out|internal server error|server had an error` +
 		`|connection (?:reset|dropped|lost|error|aborted|timed out)|stream (?:disconnected|ended unexpectedly)|socket hang up|fetch failed|request timed out|i/o timeout|tls handshake timeout` +
 		`|(?:cannot|can't|could not|unable to|failed to) (?:connect|reach)|could not be reached|resource[_ ]?exhausted|too_many_requests` +
 		`|network is unreachable|no route to host|no such host|could not resolve host|\b(?:econnreset|etimedout|enetdown|enetunreach|ehostunreach|eai_again|enotfound)\b`)
@@ -101,6 +101,7 @@ func TestPassingAndRefusedErrorParity(t *testing.T) {
 		"high demand right now",
 		"at capacity",
 		"temporarily unavailable",
+		"Server is temporarily limiting requests (not your usage limit)",
 		"internal server error",
 		"server had an error",
 		"cannot connect to model",
