@@ -13,7 +13,7 @@ The sidebar of Kaji Desktop gave a conversation one line of 30 points: a dot, a 
 - **It says the one thing that matters in its state** (`cardSays`): the command, file or question while it waits for the user, the error after a failure, the prompt while it works, and otherwise the last reply. A command stands as it is written and not as Markdown.
 - **The state has a word and a shape beside its color**, in the place where a conversation at rest names its model. The state no longer depends on the color of a dot.
 - **The title has the whole width and two lines.** The agent's mark and the time stand above it.
-- **The last line is the place**: computer, project and branch, with the changed lines. A branch or a name that Kaji made up, or that repeats the project or the title, is left out.
+- **The last line is the place**: computer, project and branch, with the changed lines. A branch or a name that Kaji made up, or that repeats the project or the title, is left out. So is every branch while the list hides branches.
 - **A card keeps its height while its state changes.** The first and the last line have a fixed height, as the list holds still under the pointer and a card that grows would move the ones below it.
 - **The button for the menu takes the place of the time** under the pointer. The right click opens the same menu.
 - **A group begins with five conversations** in place of three.

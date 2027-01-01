@@ -36,8 +36,8 @@ type cardText struct {
 	added, removed int
 }
 
-// conversationText reads the card's text from the session and its workspace, which may be nil.
-func conversationText(cx *core.Scope, s *protocol.SessionSnapshot, w *protocol.Workspace, project string) cardText {
+// conversationText reads the card's text from the session and its workspace, which may be nil. showBranch lets it name the branch.
+func conversationText(cx *core.Scope, s *protocol.SessionSnapshot, w *protocol.Workspace, project string, showBranch bool) cardText {
 	if s == nil {
 		return cardText{kind: state.AttentionIdle, place: project}
 	}
@@ -51,7 +51,7 @@ func conversationText(cx *core.Scope, s *protocol.SessionSnapshot, w *protocol.W
 	}
 	t.says = cardSays(s, t.kind, s.Title)
 	if w != nil {
-		if where := cardWhere(*w, project, s.Title); where != "" {
+		if where := cardWhere(*w, project, s.Title, showBranch); where != "" {
 			t.place = strings.TrimPrefix(project+" · "+where, " · ")
 		}
 		if st := w.CheckoutStatus; st != nil {
@@ -88,34 +88,45 @@ func cardSays(s *protocol.SessionSnapshot, kind state.AttentionKind, title strin
 		text = s.LastUserText
 	}
 	for _, words := range []string{text, s.LastAssistantText, s.LastUserText} {
-		if words = cutCardText(protocol.PlainMarkdown(words)); words != "" && !repeatsTitle(words, title) {
-			return words
+		prompt := words == s.LastUserText
+		if words = oneLine(protocol.PlainMarkdown(words)); words != "" && !repeatsTitle(words, title, prompt) {
+			return cutCardText(words)
 		}
 	}
 	return ""
 }
 
-// repeatsTitle reports whether text begins as title does, which Kaji makes of the prompt.
-func repeatsTitle(text, title string) bool {
-	title = strings.TrimRight(strings.TrimSpace(title), "…. ")
-	return title != "" && (strings.HasPrefix(text, title) || strings.HasPrefix(title, text))
+// repeatsTitle reports whether text says what title does. Kaji makes the title of the prompt, which therefore repeats it when it only begins so. An answer that begins with the same words goes on with news.
+func repeatsTitle(text, title string, prompt bool) bool {
+	title = strings.TrimRight(oneLine(title), "…. ")
+	if title == "" {
+		return false
+	}
+	return strings.TrimRight(text, "…. ") == title || prompt && (strings.HasPrefix(text, title) || strings.HasPrefix(title, text))
 }
 
-// cutCardText puts text on one line, so that line breaks in it take none of the card's two.
+// oneLine is text without line breaks, which would take the two lines of a card.
+func oneLine(text string) string { return strings.Join(strings.Fields(text), " ") }
+
+// cutCardText is text on one line and no longer than a card needs.
 func cutCardText(text string) string {
-	text = strings.Join(strings.Fields(text), " ")
+	text = oneLine(text)
 	n := 0
 	for i := range text {
 		if n++; n > cardSaysRunes {
-			return text[:i]
+			return strings.TrimRight(text[:i], " ") + "…"
 		}
 	}
 	return text
 }
 
 // cardWhere is the branch or the name of a workspace, "" where it repeats the project or the title or was made up by Kaji.
-func cardWhere(w protocol.Workspace, project, title string) string {
-	for _, name := range []string{w.CurrentBranch(), w.Title} {
+func cardWhere(w protocol.Workspace, project, title string, showBranch bool) string {
+	branch := w.CurrentBranch()
+	for _, name := range []string{branch, w.Title} {
+		if name == branch && !showBranch {
+			continue
+		}
 		if shownBranch(name) != "" && name != project && name != title {
 			return name
 		}
@@ -148,7 +159,7 @@ func readCard(cx *core.Scope, app *state.AppState, host, sessionID, workspaceID 
 	if placed {
 		project = ""
 	}
-	t := conversationText(cx, s, w, project)
+	t := conversationText(cx, s, w, project, app.Shell.SidebarShowBranch.Get())
 	if s != nil {
 		t.extends = app.ProviderExtends(s.Provider)
 		t.model = app.ModelTitle(s.Provider, s.Model)
