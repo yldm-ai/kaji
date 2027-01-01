@@ -72,11 +72,13 @@ tool gh <<'G'
 case "$1 $2" in
   'api repos/yldm-ai/kaji/releases/latest') echo "$LATEST" ;;
   'api repos/yldm-ai/kaji/releases?per_page=30') printf '%s\n' ${TRIALS:-} ;;
-  'release view') if [[ "$3" == *-feed ]]; then [[ -f "$DATA/feed" ]]; else cat "$DATA/draft"; fi ;;
+  'release view')
+    if [[ "$*" == *assets* ]]; then cat "$DATA/images" 2>/dev/null; exit; fi
+    if [[ "$3" == *-feed ]]; then [[ -f "$DATA/feed" ]]; else cat "$DATA/draft"; fi ;;
   *)
     # Each line of the file refuses one command that holds it.
     if [[ -s "$DATA/refused" && "$*" == *"$(sed -n 1p "$DATA/refused")"* ]]; then sed -i.old 1d "$DATA/refused"; exit 1; fi
-    echo "gh $1 $2 $3 $(printf '%s\n' "${@:4}" | grep -E '^apps/|^--(prerelease|draft|draft=false|latest=false)$' | sed 's|.*/||' | paste -sd' ' -)" >> "$DATA/calls"
+    echo "gh $1 $2 $3 $(printf '%s\n' "${@:4}" | grep -E '^apps/|\.dmg$|^--(prerelease|draft|draft=false|latest=false)$' | sed 's|.*/||' | paste -sd' ' -)" >> "$DATA/calls"
     # An upload that breaks off leaves the draft behind.
     case "$* " in
       'release create '*' --draft '*) echo true > "$DATA/draft"; if [[ -s "$DATA/broken-off" ]]; then rm "$DATA/broken-off"; exit 1; fi ;;
@@ -211,6 +213,17 @@ if $publish studio 0.1.1.100; then echo 'published without a list in the feed' >
 hasnt 'edit studio-v'
 $publish studio 0.1.1.100
 has 'edit studio-v0.1.1.100 --draft=false --latest=false'
+# The feed keeps the newest five images. One that GitHub does not delete does not fail the release.
+rm "$dir/draft"
+: > "$dir/calls"
+{ echo nsgo-update.yaml; printf 'kaji-studio-0.1.%s-macos-arm64.dmg\n' 0.100 0.99 0.101 1.100 0.102 0.103 0.104; } > "$dir/images"
+$publish studio 0.1.1.100
+[[ "$(grep 'release delete-asset' "$dir/calls")" == 'gh release delete-asset studio-feed kaji-studio-0.1.0.100-macos-arm64.dmg
+gh release delete-asset studio-feed kaji-studio-0.1.0.99-macos-arm64.dmg' ]]
+rm "$dir/draft"
+echo 'release delete-asset' > "$dir/refused"
+$publish studio 0.1.1.100 2> "$dir/out"
+grep -qF 'studio-feed still has kaji-studio-0.1.0.100-macos-arm64.dmg' "$dir/out"
 
 SIGNED_BY=OTHER67890 refused 'is not signed by the team LXCL4Z68GU' $build studio 0.1.1.100
 printf 'a\nb\nc\n' > "$dir/broken"
