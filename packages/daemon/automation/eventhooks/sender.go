@@ -24,7 +24,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/cenkalti/backoff/v5"
+	"github.com/cenkalti/backoff/v7"
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/go-json-experiment/json/jsontext"
 	"github.com/google/uuid"
@@ -491,8 +491,8 @@ func (s *Sender) Test(ctx context.Context, ev protocol.HookEvent) (protocol.Hook
 		return ev, 0, err
 	}
 	code, err := s.send(ctx, s.config(), delivery{id: ev.ID, eventType: ev.Type, severity: ev.Severity, body: body})
-	if perm, ok := errors.AsType[*backoff.PermanentError](err); ok {
-		err = perm.Err
+	if errors.Is(err, backoff.ErrPermanent) {
+		err = errors.Unwrap(err)
 	}
 	return ev, code, err
 }
@@ -972,8 +972,8 @@ func (s *Sender) deliver(d delivery) error {
 		if err == nil {
 			return nil
 		}
-		if perm, ok := errors.AsType[*backoff.PermanentError](err); ok {
-			return perm.Err
+		if errors.Is(err, backoff.ErrPermanent) {
+			return errors.Unwrap(err)
 		}
 		if _, ok := errors.AsType[unansweredError](err); ok {
 			return err

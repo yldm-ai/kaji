@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cenkalti/backoff/v5"
+	"github.com/cenkalti/backoff/v7"
 	"github.com/cli/go-gh/v2/pkg/repository"
 	"github.com/google/go-github/v94/github"
 	gitrepo "github.com/yldm-ai/kaji/packages/daemon/repo/git"
@@ -183,7 +183,7 @@ func (t *gitHub) attach(ctx context.Context, release int64, path, name string) e
 		}
 		return struct{}{}, err
 	}, backoff.WithBackOff(backoff.NewConstantBackOff(t.pause)), backoff.WithMaxTries(2), backoff.WithMaxElapsedTime(0))
-	return err
+	return backoff.LastError(err)
 }
 
 // detach removes the unfinished file that a failed upload can leave in a release, because its name is taken as long as it is there.
