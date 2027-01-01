@@ -40,6 +40,7 @@ A workspace may have 20,000 folders with FSEvents, which bounds the memory when 
 - A change of a file that was created shortly before can be reported as a new file once more. The workspace is then reported although its status is the same.
 
 - `FSEventStreamScheduleWithRunLoop` is marked as deprecated since macOS 13. Should a later macOS lose it, `fsevents.New` fails and the daemon keeps to kqueue.
+- FSEvents leaves idle threads of low priority behind, which are lifted before the daemon replaces its program, see [the replacement of the daemon](../bug-fix/2027-01-01-no-idle-thread-holds-up-the-replacement.md).
 - Whatever else may hang the change of the version: after a minute the daemon ends (`selfupdate.replaceProgram`), and launchd or systemd starts it again.
 
 ## Verification
