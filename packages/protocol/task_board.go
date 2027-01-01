@@ -402,7 +402,7 @@ const (
 
 // NormalizeTaskLabels trims, deduplicates (case-insensitively) and bounds a list of labels.
 func NormalizeTaskLabels(labels []string) ([]string, error) {
-	var out []string
+	out := []string{} // not nil, as in taskLinks
 	var seen []string
 	for _, raw := range labels {
 		label := clipLine(raw, maxTaskLabel+1)
@@ -625,7 +625,7 @@ func checkTaskLink(link string) error {
 }
 
 func taskLinks(links []string) ([]string, error) {
-	var out []string
+	out := []string{} // not nil: in a TaskUpdateRequest that goes on to another daemon, null would leave the links as they are
 	for _, l := range links {
 		if l = strings.TrimSpace(l); l == "" || slices.Contains(out, l) {
 			continue

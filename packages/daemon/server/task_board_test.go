@@ -221,6 +221,20 @@ func TestTaskBoardAcrossHosts(t *testing.T) {
 	if r := ledgerTask(t, a, task.ID); r.Card.Column != protocol.TaskColumnDone || r.Card.Body != "Politely" {
 		t.Errorf("alpha has %+v", r.Card)
 	}
+	// What is taken off the task is gone on alpha too.
+	due := time.Now().Add(time.Hour)
+	if _, err := cl.UpdateTask(t.Context(), protocol.TaskUpdateRequest{ID: task.ID, Labels: &[]string{"api"}, Issues: &[]string{"https://github.com/yldm-ai/kaji/issues/9"}, DueAt: &due}); err != nil {
+		t.Fatal(err)
+	}
+	if c := ledgerTask(t, a, task.ID).Card; len(c.Labels) != 1 || len(c.Issues) != 1 || c.DueAt == nil {
+		t.Fatalf("alpha has labels %v, issues %v, due %v", c.Labels, c.Issues, c.DueAt)
+	}
+	if _, err := cl.UpdateTask(t.Context(), protocol.TaskUpdateRequest{ID: task.ID, Labels: &[]string{}, Issues: &[]string{}, ClearDueAt: true}); err != nil {
+		t.Fatal(err)
+	}
+	if c := ledgerTask(t, a, task.ID).Card; len(c.Labels) != 0 || len(c.Issues) != 0 || c.DueAt != nil {
+		t.Errorf("alpha still has labels %v, issues %v, due %v", c.Labels, c.Issues, c.DueAt)
+	}
 	// A turn after that, and a restart, leave the record of the session as the task's.
 	a.tasks.reconcile(nil)
 	if n, err := a.store.OwnTaskRecords(a.ServerID()); err != nil || len(n) != 2 {
