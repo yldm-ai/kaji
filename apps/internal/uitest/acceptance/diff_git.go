@@ -379,14 +379,17 @@ func AcceptDiffGit(t *testing.T) {
 	app.Press("id:btn-git-pr-activity")
 	app.WaitForGone("id:git-pr-activity", 3*time.Second)
 
-	// 15. The open PR list, which says why it cannot be read: the remote of this repository is a folder.
+	// 15. The open PR list, which says why it cannot be read: this repository has no remote.
 	app.Press("id:git-open-prs-btn")
 	app.WaitFor("id:git-open-prs-drawer >> text:This repository has no remote on GitHub, GitLab or another supported service.", 5*time.Second)
 	shot("17-git-open-prs")
 	app.Press("id:git-open-prs-btn")
 	app.WaitForGone("id:git-open-prs-drawer", 3*time.Second)
 
-	// 16. Ship asks first; Cancel sends nothing.
+	// 16. Ship needs a remote and asks first; Cancel sends nothing.
+	origin := t.TempDir()
+	fixture.RunGitT(t, origin, "init", "-q", "--bare", "-b", "main")
+	fixture.RunGitT(t, repo, "remote", "add", "origin", origin)
 	app.Press("id:git-ship-btn")
 	app.WaitFor("id:git-ship-dialog", 20*time.Second)
 	if got := app.Find("id:git-ship-session").Text; got != "Session: Builder" {
