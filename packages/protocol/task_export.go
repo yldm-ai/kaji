@@ -59,10 +59,15 @@ type ExportedTask struct {
 	Title string `json:"title"`
 	State string `json:"state"`
 	// Status is what its session does: planned, queued, running, needs-input, done, failed or archived.
-	Status string `json:"status"`
+	Status   string     `json:"status"`
+	Priority string     `json:"priority"`
+	Labels   []string   `json:"labels"`
+	Assignee string     `json:"assignee"`
+	DueAt    *time.Time `json:"due_at"`
 	// Attention is failed, blocked or needs-input when the task needs somebody, and AttentionReason says why.
 	Attention       string `json:"attention"`
 	AttentionReason string `json:"attention_reason"`
+	FailureReason   string `json:"failure_reason"`
 	Session         string `json:"session"`
 	// Host is the computer the task runs on, or is meant for while no session works on it.
 	Host string `json:"host"`
@@ -134,6 +139,7 @@ func (e *TaskExport) DropContent() error {
 	for i := range e.Tasks {
 		t := &e.Tasks[i]
 		t.AttentionReason = ""
+		t.FailureReason = ""
 		if t.Acceptance != nil {
 			t.Acceptance.Note = ""
 		}
@@ -147,9 +153,19 @@ func (e *TaskExport) DropContent() error {
 // exportTask exports a task that is on the board.
 func exportTask(r *TaskRecord) ExportedTask {
 	c := r.Card
+	labels := slices.Clone(c.Labels)
+	if labels == nil {
+		labels = []string{}
+	}
+	var dueAt *time.Time
+	if c.DueAt != nil {
+		u := c.DueAt.UTC()
+		dueAt = &u
+	}
 	t := ExportedTask{
 		ID: r.ID, Key: r.Key, Title: cmp.Or(r.Title, r.Prompt), State: taskExportStates[c.Column], Status: r.Status,
-		Attention: r.Attention(), AttentionReason: r.AttentionText(),
+		Priority: c.Priority, Labels: labels, Assignee: c.Assignee, DueAt: dueAt,
+		Attention: r.Attention(), AttentionReason: r.AttentionText(), FailureReason: r.FailureText(),
 		Session: r.SessionID, Host: r.HostName, HostOffline: r.HostOffline, Provider: r.Provider,
 		PullRequests: []ExportedPullRequest{}, Issues: []ExportedIssue{}, Evidence: []ExportedEvidence{},
 		CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt,
@@ -164,7 +180,7 @@ func exportTask(r *TaskRecord) ExportedTask {
 		t.Issues = append(t.Issues, ExportedIssue{URL: link, Number: TaskLinkNumber(link)})
 	}
 	for _, e := range c.Evidence {
-		if r.evidenceCounts(e) {
+		if r.EvidenceCounts(e) {
 			t.Evidence = append(t.Evidence, ExportedEvidence{Text: e.Text, URL: e.URL, By: e.By, At: e.At.UTC()})
 		}
 	}

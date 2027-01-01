@@ -12273,3 +12273,47 @@ taskBoardUnsupported:
   message: "Update the daemon of this host to use the task board."
 taskBoardNotConnected:
   message: "Connect to a host to see the task board."
+taskBoardPriority:
+  message: "Priority"
+taskBoardNoPriority:
+  message: "No priority"
+taskBoardPriorityUrgent:
+  message: "Urgent"
+taskBoardPriorityHigh:
+  message: "High"
+taskBoardPriorityMedium:
+  message: "Medium"
+taskBoardPriorityLow:
+  message: "Low"
+taskBoardLabels:
+  message: "Labels (comma-separated)"
+taskBoardAssignee:
+  message: "Assignee"
+taskBoardDueAt:
+  message: "Due date (YYYY-MM-DD or YYYY-MM-DD HH:MM)"
+taskBoardOverdue:
+  message: "Overdue"
+taskBoardFailureReason:
+  message: "Failure reason"
+taskBoardSessionError:
+  message: "Session error"
+taskBoardReject:
+  message: "Reject"
+taskBoardRejectNote:
+  message: "Rejection reason"
+taskBoardAccepted:
+  message: "Accepted"
+taskBoardRejected:
+  message: "Rejected"
+taskBoardStaleEvidence:
+  message: "Before rejection"
+taskBoardOffBoard:
+  message: "Remove from board"
+taskBoardFilterAll:
+  message: "All"
+taskBoardClearFilters:
+  message: "Clear filters"
+taskBoardInvalidDue:
+  message: "Use YYYY-MM-DD, YYYY-MM-DD HH:MM, RFC 3339, or a duration like 24h or 3d."
+taskBoardEvidenceCount:
+  message: "{count, plural, one {# evidence} other {# evidence}}"

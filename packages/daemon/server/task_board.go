@@ -39,15 +39,36 @@ func mergeCards(w, r *protocol.TaskRecord) {
 	if w.Card == nil {
 		// The host runs a version without a board.
 		c := *r.Card
+		c.Labels = slices.Clone(c.Labels)
+		c.Issues = slices.Clone(c.Issues)
+		c.Evidence = slices.Clone(c.Evidence)
+		if c.DueAt != nil {
+			u := c.DueAt.UTC()
+			c.DueAt = &u
+		}
 		w.Card = &c
 		w.FollowBoard(w.UpdatedAt)
 	} else if e := r.Card.EditedAt; e != nil && (w.Card.EditedAt == nil || w.Card.EditedAt.Before(*e)) {
 		c := *w.Card
-		c.Title, c.Body, c.Host, c.Issues, c.Blocked, c.EditedAt = r.Card.Title, r.Card.Body, r.Card.Host, r.Card.Issues, r.Card.Blocked, e
-		if len(c.Evidence) == 0 {
-			c.Evidence = r.Card.Evidence
+		c.Title, c.Body, c.Host, c.Blocked, c.EditedAt = r.Card.Title, r.Card.Body, r.Card.Host, r.Card.Blocked, e
+		c.Priority, c.Assignee, c.FailureReason = r.Card.Priority, r.Card.Assignee, r.Card.FailureReason
+		c.Labels = slices.Clone(r.Card.Labels)
+		c.Issues = slices.Clone(r.Card.Issues)
+		if r.Card.DueAt != nil {
+			u := r.Card.DueAt.UTC()
+			c.DueAt = &u
+		} else {
+			c.DueAt = nil
 		}
+		c.Evidence = protocol.MergeTaskEvidence(w.Card.Evidence, r.Card.Evidence)
 		w.Card = &c
+	} else if len(r.Card.Evidence) > 0 {
+		merged := protocol.MergeTaskEvidence(w.Card.Evidence, r.Card.Evidence)
+		if len(merged) != len(w.Card.Evidence) {
+			c := *w.Card
+			c.Evidence = merged
+			w.Card = &c
+		}
 	}
 	w.Title = cmp.Or(w.Card.Title, w.Title)
 	for _, p := range r.PullRequests {
@@ -59,6 +80,9 @@ func mergeCards(w, r *protocol.TaskRecord) {
 
 // board is the board of the fleet.
 func (l *taskLedger) board(req protocol.TaskBoardRequest) (protocol.TaskBoard, error) {
+	if err := req.Normalize(); err != nil {
+		return protocol.TaskBoard{}, err
+	}
 	records, hosts, err := l.all()
 	if err != nil {
 		return protocol.TaskBoard{}, err
@@ -70,7 +94,11 @@ func (l *taskLedger) board(req protocol.TaskBoardRequest) (protocol.TaskBoard, e
 		}
 		records = slices.DeleteFunc(records, func(r protocol.TaskRecord) bool { return !servers[taskServer(r)] })
 	}
-	b := protocol.NewTaskBoard(records)
+	now := time.Now()
+	if len(req.Priorities) > 0 || len(req.Labels) > 0 || req.Assignee != "" || req.Overdue {
+		records = slices.DeleteFunc(records, func(r protocol.TaskRecord) bool { return !req.MatchesCard(&r, now) })
+	}
+	b := protocol.NewTaskBoardAt(records, now)
 	b.Hosts = hosts
 	return b, nil
 }
@@ -164,6 +192,7 @@ func (l *taskLedger) create(req protocol.TaskCreateRequest) (protocol.TaskRecord
 	r.SetStatus(protocol.TaskPlanned, protocol.TaskEventCreated, by(req.By), now)
 	r.PutOnBoard(now)
 	r.Card.Column, r.Card.Title, r.Card.Body, r.Card.Host, r.Card.Issues, r.Card.EditedAt = req.Column, req.Title, req.Body, req.Host, req.Issues, &now
+	r.Card.Priority, r.Card.Labels, r.Card.Assignee, r.Card.DueAt, r.Card.FailureReason = req.Priority, req.Labels, req.Assignee, req.DueAt, req.FailureReason
 	r.AddPullRequests(req.PullRequests)
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -195,11 +224,29 @@ func (l *taskLedger) changeTask(ctx context.Context, req protocol.TaskUpdateRequ
 			if req.Body == nil {
 				req.Body = &c.Body
 			}
+			if req.Priority == nil {
+				req.Priority = &c.Priority
+			}
+			if req.Labels == nil {
+				labels := slices.Clone(c.Labels)
+				req.Labels = &labels
+			}
+			if req.Assignee == nil {
+				req.Assignee = &c.Assignee
+			}
+			if req.DueAt == nil && !req.ClearDueAt && c.DueAt != nil {
+				u := c.DueAt.UTC()
+				req.DueAt = &u
+			}
 			if req.Blocked == nil {
 				req.Blocked = &c.Blocked
 			}
+			if req.FailureReason == nil {
+				req.FailureReason = &c.FailureReason
+			}
 			if req.Issues == nil {
-				req.Issues = &c.Issues
+				issues := slices.Clone(c.Issues)
+				req.Issues = &issues
 			}
 		}
 	}
@@ -282,7 +329,13 @@ func (l *taskLedger) linkHere(task protocol.TaskRecord, sessionID, who string) (
 		if r.Card.Column == protocol.TaskColumnNone {
 			c.Column = task.Card.Column
 		}
-		c.Evidence = append(slices.Clone(task.Card.Evidence), r.Card.Evidence...)
+		c.Labels = slices.Clone(task.Card.Labels)
+		c.Issues = slices.Clone(task.Card.Issues)
+		if task.Card.DueAt != nil {
+			u := task.Card.DueAt.UTC()
+			c.DueAt = &u
+		}
+		c.Evidence = protocol.MergeTaskEvidence(task.Card.Evidence, r.Card.Evidence)
 		r.Card = &c
 	}
 	r.Title = cmp.Or(r.Card.Title, r.Title)

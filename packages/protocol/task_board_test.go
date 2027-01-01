@@ -192,3 +192,113 @@ func TestTaskRequestsAreChecked(t *testing.T) {
 		t.Errorf("empty evidence: %v", err)
 	}
 }
+
+func TestTaskBoardFieldsAndAtomicApply(t *testing.T) {
+	now := time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
+	if p, err := ParseTaskPriority("P0"); err != nil || p != TaskPriorityUrgent {
+		t.Fatalf("ParseTaskPriority(P0) = %q, %v", p, err)
+	}
+	if p, err := ParseTaskPriority("none"); err != nil || p != "" {
+		t.Fatalf("ParseTaskPriority(none) = %q, %v", p, err)
+	}
+	if _, err := ParseTaskPriority("blocker"); err == nil {
+		t.Fatal("expected invalid priority error")
+	}
+	labels, err := NormalizeTaskLabels([]string{" Bug ", "bug", "Frontend", ""})
+	if err != nil || len(labels) != 2 || labels[0] != "Bug" || labels[1] != "Frontend" {
+		t.Fatalf("NormalizeTaskLabels = %v, %v", labels, err)
+	}
+	due, err := ParseTaskDueAt("2027-01-10", now, time.UTC)
+	if err != nil || due == nil || due.Hour() != 23 || due.Minute() != 59 {
+		t.Fatalf("ParseTaskDueAt(date) = %v, %v", due, err)
+	}
+	rel, err := ParseTaskDueAt("2h", now, time.UTC)
+	if err != nil || rel == nil || !rel.Equal(now.Add(2*time.Hour)) {
+		t.Fatalf("ParseTaskDueAt(2h) = %v, %v", rel, err)
+	}
+	if _, err := ParseTaskDueAt("yesterday", now, time.UTC); err == nil {
+		t.Fatal("expected invalid due time error")
+	}
+
+	past := now.Add(-time.Hour)
+	r := TaskRecord{ID: "tk-meta", Title: "Original", Status: TaskPlanned}
+	r.PutOnBoard(now)
+	req := TaskUpdateRequest{
+		ID:            "tk-meta",
+		Priority:      new("p1"),
+		Labels:        &[]string{"ops", "OPS", "release"},
+		Assignee:      new("Alice"),
+		DueAt:         &past,
+		FailureReason: new("build broke on arm64"),
+	}
+	if err := req.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Apply(req, now); err != nil {
+		t.Fatal(err)
+	}
+	if r.Card.Priority != TaskPriorityHigh || r.Card.Assignee != "Alice" || len(r.Card.Labels) != 2 || !r.IsOverdue(now) {
+		t.Fatalf("applied metadata = %+v", r.Card)
+	}
+	if r.Attention() != TaskAttentionFailed || r.AttentionText() != "build broke on arm64" || r.FailureText() != "build broke on arm64" {
+		t.Fatalf("attention = %q %q", r.Attention(), r.AttentionText())
+	}
+
+	// Failed Apply to Done without evidence must NOT mutate Title, Assignee, or EditedAt.
+	prevTitle := r.Title
+	prevAssignee := r.Card.Assignee
+	prevEdited := *r.Card.EditedAt
+	bad := TaskUpdateRequest{ID: "tk-meta", Title: new("Mutated"), Assignee: new("Bob"), Column: TaskColumnDone}
+	if err := bad.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Apply(bad, now.Add(time.Minute)); !errors.Is(err, ErrTaskEvidence) {
+		t.Fatalf("expected ErrTaskEvidence, got %v", err)
+	}
+	if r.Title != prevTitle || r.Card.Assignee != prevAssignee || !r.Card.EditedAt.Equal(prevEdited) {
+		t.Fatalf("failed Apply mutated record: title=%q assignee=%q edited=%v", r.Title, r.Card.Assignee, r.Card.EditedAt)
+	}
+
+	// Board filtering and overdue counting.
+	b := NewTaskBoardAt([]TaskRecord{r}, now)
+	if b.Overdue != 1 {
+		t.Fatalf("board overdue = %d, want 1", b.Overdue)
+	}
+	filter := TaskBoardRequest{Priorities: []string{"high"}, Labels: []string{"RELEASE"}, Assignee: "alice", Overdue: true}
+	if err := filter.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if !filter.MatchesCard(&r, now) {
+		t.Fatal("expected filter to match task")
+	}
+	filter.Assignee = "bob"
+	if filter.MatchesCard(&r, now) {
+		t.Fatal("expected wrong assignee filter not to match")
+	}
+
+	// Summary includes overdue count.
+	sum := NewTaskBoardSummaryAt([]TaskRecord{r}, now)
+	if sum.Overdue != 1 || !strings.Contains(sum.describe(), "1 overdue.") {
+		t.Fatalf("summary = %+v, describe = %q", sum, sum.describe())
+	}
+
+	// Clearing due date and failure reason.
+	clearReq := TaskUpdateRequest{ID: "tk-meta", ClearDueAt: true, FailureReason: new(""), Priority: new("none")}
+	if err := clearReq.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Apply(clearReq, now.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if r.Card.DueAt != nil || r.IsOverdue(now) || r.Card.FailureReason != "" || r.Card.Priority != "" || r.Attention() != "" {
+		t.Fatalf("cleared card = %+v, attention=%q", r.Card, r.Attention())
+	}
+
+	// MergeTaskEvidence deduplicates and preserves both lists.
+	e1 := TaskEvidence{Text: "check 1", By: "A", At: now}
+	e2 := TaskEvidence{Text: "check 2", By: "B", At: now.Add(time.Second)}
+	merged := MergeTaskEvidence([]TaskEvidence{e1}, []TaskEvidence{e1, e2})
+	if len(merged) != 2 || merged[0].Text != "check 1" || merged[1].Text != "check 2" {
+		t.Fatalf("MergeTaskEvidence = %+v", merged)
+	}
+}

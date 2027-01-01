@@ -109,3 +109,103 @@ func TestTaskBoardChangesInOrder(t *testing.T) {
 		t.Fatal("the second change was not sent after the first")
 	}
 }
+
+func TestTaskBoardFiltersFieldsAndHelpers(t *testing.T) {
+	var s *AppState
+	var scope *core.Scope
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		scope = cx
+		s = NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		return core.Text{}
+	})
+	b := s.TaskBoard
+	past := time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Second)
+	future := time.Now().UTC().Add(48 * time.Hour).Truncate(time.Second)
+	rejectedAt := time.Now().UTC().Add(-time.Minute)
+	oldEvAt := rejectedAt.Add(-time.Hour)
+
+	urgent := protocol.TaskRecord{
+		ID: "u", Title: "Fix crash", Status: protocol.TaskPlanned,
+		Acceptance: &protocol.TaskAcceptance{Status: protocol.TaskRejected, By: "QA", At: rejectedAt, Note: "still crashes"},
+		Card: &protocol.TaskCard{
+			Column: protocol.TaskColumnToDo, Priority: protocol.TaskPriorityUrgent,
+			Labels: []string{"bug", "ios"}, Assignee: "alice", DueAt: &past,
+			FailureReason: "nil pointer",
+			Evidence:      []protocol.TaskEvidence{{Text: "old run", By: "Dev", At: oldEvAt}},
+		},
+	}
+	normal := protocol.TaskRecord{
+		ID: "n", Title: "Write guide", Status: protocol.TaskPlanned,
+		Card: &protocol.TaskCard{
+			Column: protocol.TaskColumnBacklog, Priority: protocol.TaskPriorityLow,
+			Labels: []string{"docs"}, Assignee: "bob", DueAt: &future,
+		},
+	}
+
+	app.Post(func() {
+		b.Board.Set(protocol.NewTaskBoard([]protocol.TaskRecord{urgent, normal}))
+		b.Loaded.Set(true)
+
+		if b.Overdue() != 1 {
+			t.Errorf("overdue = %d, want 1", b.Overdue())
+		}
+		if len(b.AssigneeOptions()) != 2 || len(b.LabelOptions()) != 3 {
+			t.Errorf("options: assignees=%+v labels=%+v", b.AssigneeOptions(), b.LabelOptions())
+		}
+
+		// Filters narrow Tasks and Count without mutating Board.
+		b.FilterPriority.Set(protocol.TaskPriorityUrgent)
+		if !b.HasFilters() || b.Count(protocol.TaskColumnToDo) != 1 || b.Count(protocol.TaskColumnBacklog) != 0 {
+			t.Errorf("priority filter: todo=%d backlog=%d", b.Count(protocol.TaskColumnToDo), b.Count(protocol.TaskColumnBacklog))
+		}
+		b.FilterAssignee.Set("bob")
+		if b.Count(protocol.TaskColumnToDo) != 0 {
+			t.Errorf("combined filter should exclude todo")
+		}
+		b.ClearFilters()
+		b.FilterOverdue.Set(true)
+		if b.Count(protocol.TaskColumnToDo) != 1 || b.Count(protocol.TaskColumnBacklog) != 0 {
+			t.Errorf("overdue filter: todo=%d backlog=%d", b.Count(protocol.TaskColumnToDo), b.Count(protocol.TaskColumnBacklog))
+		}
+		b.ClearFilters()
+
+		// Helper formatting.
+		if meta := TaskMetaLine(scope, urgent); meta == "" {
+			t.Error("expected non-empty meta line")
+		}
+		if acc := TaskAcceptanceLabel(scope, urgent); acc == "" {
+			t.Error("expected non-empty acceptance label")
+		}
+		if detail := TaskEvidenceDetail(scope, urgent, urgent.Card.Evidence[0]); detail == "" {
+			t.Error("expected non-empty evidence detail")
+		}
+
+		// movedTask recomputes overdue when moving an overdue task to Done.
+		doneBoard := movedTask(b.Board.GetUntracked(), "u", protocol.TaskColumnDone)
+		if doneBoard.Overdue != 0 {
+			t.Errorf("overdue after moving to Done = %d, want 0", doneBoard.Overdue)
+		}
+
+		// Form changes cover priority, labels, assignee, due date clear, and failure reason; invalid due is refused.
+		b.Show(urgent)
+		b.Form.Priority.Set(protocol.TaskPriorityHigh)
+		b.Form.Assignee.Set("carol")
+		b.Form.Labels.Set("bug, backend")
+		b.Form.DueAt.Set("")
+		b.Form.FailureReason.Set("")
+		req, edited := b.Form.changes()
+		if !edited || req.Priority == nil || *req.Priority != protocol.TaskPriorityHigh || req.Assignee == nil || *req.Assignee != "carol" || req.Labels == nil || len(*req.Labels) != 2 || !req.ClearDueAt || req.FailureReason == nil || *req.FailureReason != "" {
+			t.Errorf("unexpected changes: %+v", req)
+		}
+		b.Form.DueAt.Set("not-a-date")
+		b.Save()
+		if b.Form.Failed.GetUntracked() == "" {
+			t.Error("invalid due date was not refused on Save")
+		}
+		b.RejectCurrent()
+		if b.Form.Failed.GetUntracked() == "" {
+			t.Error("invalid due date was not refused on RejectCurrent")
+		}
+	})
+	app.Settle()
+}

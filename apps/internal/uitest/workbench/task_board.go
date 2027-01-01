@@ -30,8 +30,12 @@ func TaskBoard(t *testing.T) {
 	app.WaitFor("id:task-editor-failed", 5*time.Second)
 	app.Type("id:task-title", "Ship the task board")
 	app.Type("id:task-body", "Five columns in one ledger")
+	app.Type("id:task-assignee", "alice")
+	app.Type("id:task-due", "2099-12-31")
+	app.Type("id:task-labels", "release, core")
 	app.Type("id:task-issues", "https://github.com/acme/app/issues/7")
 	app.Type("id:task-pull-requests", "https://github.com/acme/app/pull/12")
+	app.Post(func() { st.TaskBoard.Form.Priority.Set(protocol.TaskPriorityHigh) })
 	app.Settle()
 	app.Screenshot("task-board/01-new")
 	app.Press("id:task-save")
@@ -42,9 +46,10 @@ func TaskBoard(t *testing.T) {
 		t.Fatal(err)
 	}
 	task := board.Column(protocol.TaskColumnBacklog).Tasks[0]
-	if task.Card.Body != "Five columns in one ledger" || len(task.Card.Issues) != 1 || len(task.PullRequests) != 1 {
+	if task.Card.Body != "Five columns in one ledger" || task.Card.Priority != protocol.TaskPriorityHigh || task.Card.Assignee != "alice" || task.Card.DueAt == nil || len(task.Card.Labels) != 2 || len(task.Card.Issues) != 1 || len(task.PullRequests) != 1 {
 		t.Fatalf("the host has %+v with %+v", task, task.Card)
 	}
+	app.WaitFor("id:task-meta-"+task.ID, 5*time.Second)
 	card := "id:task-card-" + task.ID
 	in := func(column string) {
 		t.Helper()
@@ -101,6 +106,20 @@ func TaskBoard(t *testing.T) {
 	if err != nil || got.Acceptance == nil || got.Acceptance.Status != protocol.TaskAccepted || !got.HasEvidence() {
 		t.Fatalf("the accepted task is %+v, %v", got, err)
 	}
+
+	// Reject returns the task to To Do and requires fresh evidence to re-accept.
+	app.Press(card)
+	app.WaitFor("id:task-reject", 5*time.Second)
+	app.Type("id:task-reject-note", "Need mobile check too")
+	app.Press("id:task-reject")
+	in(protocol.TaskColumnToDo)
+	app.WaitUntil(5*time.Second, func() bool { return !app.Exists("id:task-editor") })
+	app.Press(card)
+	app.WaitFor("id:task-accept", 5*time.Second)
+	app.Type("id:task-evidence-text", "Checked on mobile too")
+	app.Press("id:task-accept")
+	in(protocol.TaskColumnDone)
+	app.WaitUntil(5*time.Second, func() bool { return !app.Exists("id:task-editor") })
 
 	// A narrow window shows one column at a time.
 	app.Resize(760, 900)

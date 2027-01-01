@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/dragdrop"
@@ -62,6 +63,9 @@ func (p *tasksPage) actions(cx *core.Scope) core.Node {
 		count("failed", protocol.TaskAttentionFailed, locales.TaskBoardFailed),
 		count("blocked", protocol.TaskAttentionBlocked, locales.TaskBoardBlocked),
 		count("needs-input", protocol.TaskAttentionNeedsInput, locales.TaskBoardNeedsInput),
+		core.Show{When: func() bool { return p.board.Overdue() > 0 }, Then: func(cx *core.Scope) core.Node {
+			return core.Text{TestID: "task-board-count-overdue", ContentFunc: func() string { return locales.TaskBoardOverdue(cx) + " " + strconv.Itoa(p.board.Overdue()) }, Style: core.Style{FontSize: 12, FontWeight: ui.Medium}, StyleFunc: func() core.Style { return core.Style{Color: theme.TextDanger(cx.Dark())} }}
+		}},
 		core.Show{When: p.board.Loaded.Get, Then: func(cx *core.Scope) core.Node {
 			return motion.Action{TestID: "task-board-new", TextFunc: func() string { return locales.TaskBoardNew(cx) }, Icon: lucide.Plus, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: p.board.New}
 		}},
@@ -98,9 +102,36 @@ func (p *tasksPage) columns(cx *core.Scope) core.Node {
 		all[i] = core.Show{When: func() bool { return !p.single() || p.board.Column.Get() == name }, Then: func(cx *core.Scope) core.Node { return p.column(cx, name) }}
 	}
 	return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Padding: core.Edges{Top: 10, Left: 12, Right: 12, Bottom: 12}, Gap: 8}, Children: []core.Node{
+		p.filters(cx),
 		core.Show{When: p.single, Then: p.switcher},
 		dragdrop.Area{Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0), Gap: 8}, Children: all},
+		}},
+	}}
+}
+
+// filters narrows the visible cards by priority, assignee, label or overdue state.
+func (p *tasksPage) filters(cx *core.Scope) core.Node {
+	b := p.board
+	return core.View{TestID: "task-board-filters", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 6, FlexShrink: core.NoShrink}, Children: []core.Node{
+		motion.Select[string]{TestID: "task-filter-priority", LabelFunc: func() string { return locales.TaskBoardPriority(cx) }, Value: b.FilterPriority.Get, OnChange: b.FilterPriority.Set, OptionsFunc: func() []ui.Option[string] {
+			return state.TaskPriorityOptions(cx, locales.TaskBoardPriority(cx)+": "+locales.TaskBoardFilterAll(cx))
+		}},
+		core.Show{When: func() bool { return len(b.AssigneeOptions()) > 0 || b.FilterAssignee.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+			return motion.Select[string]{TestID: "task-filter-assignee", LabelFunc: func() string { return locales.TaskBoardAssignee(cx) }, Value: b.FilterAssignee.Get, OnChange: b.FilterAssignee.Set, OptionsFunc: func() []ui.Option[string] {
+				return state.TaskOptions(locales.TaskBoardAssignee(cx)+": "+locales.TaskBoardFilterAll(cx), b.FilterAssignee.Get(), b.AssigneeOptions())
+			}}
+		}},
+		core.Show{When: func() bool { return len(b.LabelOptions()) > 0 || b.FilterLabel.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+			return motion.Select[string]{TestID: "task-filter-label", LabelFunc: func() string { return locales.TaskBoardLabels(cx) }, Value: b.FilterLabel.Get, OnChange: b.FilterLabel.Set, OptionsFunc: func() []ui.Option[string] {
+				return state.TaskOptions(locales.TaskBoardFilterAll(cx), b.FilterLabel.Get(), b.LabelOptions())
+			}}
+		}},
+		core.Show{When: func() bool { return b.Overdue() > 0 || b.FilterOverdue.Get() }, Then: func(cx *core.Scope) core.Node {
+			return motion.Action{TestID: "task-filter-overdue", TextFunc: func() string { return locales.TaskBoardOverdue(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonOutline, OnPress: func() { b.FilterOverdue.Set(!b.FilterOverdue.GetUntracked()) }}
+		}},
+		core.Show{When: b.HasFilters, Then: func(cx *core.Scope) core.Node {
+			return motion.Action{TestID: "task-filter-clear", TextFunc: func() string { return locales.TaskBoardClearFilters(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonGhost, OnPress: b.ClearFilters}
 		}},
 	}}
 }
@@ -198,6 +229,7 @@ func taskColumnColor(cx *core.Scope, colors ui.Colors, column string) core.Color
 func (p *tasksPage) card(cx *core.Scope, item func() protocol.TaskRecord) core.Node {
 	id := item().ID
 	title := func() string { return state.TaskTitle(cx, item()) }
+	meta := func() string { return state.TaskMetaLine(cx, item()) }
 	waits := func() string { return state.TaskAttentionLabel(cx, item()) }
 	place := func() string { return state.TaskPlace(item()) }
 	step := func() string {
@@ -221,18 +253,26 @@ func (p *tasksPage) card(cx *core.Scope, item func() protocol.TaskRecord) core.N
 		View: core.View{Children: []core.Node{
 			motion.Button{TestID: "task-card-" + id, OnPress: func(core.PressEvent) { p.board.Show(core.Untracked(cx, item)) },
 				LabelFunc: func() string {
-					return strings.Join(slices.DeleteFunc([]string{title(), waits(), place()}, func(s string) bool { return s == "" }), ", ")
+					return strings.Join(slices.DeleteFunc([]string{title(), meta(), waits(), place()}, func(s string) bool { return s == "" }), ", ")
 				},
 				Style: core.Style{Padding: core.All(9), CornerRadius: 8, BorderWidth: 1, Gap: 4, AlignItems: core.AlignStretch},
 				StyleFunc: func() core.Style {
 					border := p.colors.Line()
 					if a := state.TaskAttention(item()); a != "" {
 						border = p.attentionColor(cx, a)
+					} else if t := item(); t.IsOverdue(time.Now()) {
+						border = theme.TextDanger(cx.Dark())
 					}
 					return core.Style{Background: p.colors.Surface(), BorderColor: border}
 				},
 				Children: []core.Node{
 					core.Text{ContentFunc: title, MaxLines: 3, Style: core.Style{FontSize: 13, FontWeight: ui.Medium}, StyleFunc: theme.Colored(p.colors.Text)},
+					line("task-meta-"+id, meta, 2, func() core.Color {
+						if t := item(); t.IsOverdue(time.Now()) || (t.Card != nil && t.Card.Priority == protocol.TaskPriorityUrgent) {
+							return theme.TextDanger(cx.Dark())
+						}
+						return p.colors.Muted()
+					}),
 					line("task-waits-"+id, waits, 3, func() core.Color { return p.attentionColor(cx, state.TaskAttention(item())) }),
 					line("task-step-"+id, step, 1, p.colors.Muted),
 					line("task-place-"+id, place, 2, p.colors.Muted),
@@ -254,6 +294,10 @@ func (p *tasksPage) editor(cx *core.Scope) core.Node {
 		t, ok := b.Current()
 		return ok && t.Card != nil && t.Card.Column != protocol.TaskColumnDone
 	}
+	rejectable := func() bool {
+		t, ok := b.Current()
+		return ok && t.Card != nil && (t.Card.Column == protocol.TaskColumnReview || t.Card.Column == protocol.TaskColumnDone)
+	}
 	return motion.Dialog{
 		TestID:       "task-editor",
 		Open:         f.Open.Get,
@@ -266,26 +310,37 @@ func (p *tasksPage) editor(cx *core.Scope) core.Node {
 		},
 		StyleFunc: func() core.Style {
 			if w := cx.Env().Window().Width; w > 0 && w >= theme.CompactBreakpoint {
-				return core.Style{Width: core.Pt(min(620, w-40))}
+				return core.Style{Width: core.Pt(min(640, w-40))}
 			}
 			return core.Style{}
 		},
 		Children: []core.Node{
 			core.Scroll{Style: core.Style{MaxHeight: core.Pct(100), FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)}, Children: []core.Node{
 				core.View{Style: core.Style{Gap: 12, Padding: core.Symmetric(2, 2)}, Children: []core.Node{
+					core.Show{When: isNew, Then: func(cx *core.Scope) core.Node {
+						return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
+							theme.Textf(func() string { return locales.TaskBoardMove(cx) }, 12, ui.Medium, p.colors.Muted),
+							motion.Select[string]{TestID: "task-new-column", LabelFunc: func() string { return locales.TaskBoardMove(cx) }, Value: f.Column.Get, OnChange: f.Column.Set, OptionsFunc: func() []ui.Option[string] { return state.TaskNewColumnOptions(cx) }},
+						}}
+					}},
 					core.Show{When: func() bool { return !isNew() }, Then: p.standing},
 					p.field(cx, "task-title", locales.TaskBoardTaskTitle, f.Title, false),
 					p.field(cx, "task-body", locales.TaskBoardBody, f.Body, true),
+					p.details(cx),
 					core.Show{When: func() bool { t, _ := b.Current(); return t.SessionID == "" }, Then: p.meantFor},
 					p.field(cx, "task-issues", locales.TaskBoardIssues, f.Issues, false),
 					p.field(cx, "task-pull-requests", locales.TaskBoardPullRequests, f.PullRequests, false),
 					core.Show{When: func() bool { return !isNew() }, Then: func(cx *core.Scope) core.Node {
 						return core.Group{
 							p.field(cx, "task-blocked", locales.TaskBoardBlockedBy, f.Blocked, false),
+							p.field(cx, "task-failure", locales.TaskBoardFailureReason, f.FailureReason, false),
 							core.Show{When: func() bool { t, _ := b.Current(); return t.SessionID == "" }, Then: func(cx *core.Scope) core.Node {
 								return p.field(cx, "task-session", locales.TaskBoardSession, f.Session, false)
 							}},
 							p.evidence(cx),
+							core.Show{When: rejectable, Then: func(cx *core.Scope) core.Node {
+								return p.field(cx, "task-reject-note", locales.TaskBoardRejectNote, f.RejectNote, false)
+							}},
 						}
 					}},
 				}},
@@ -296,6 +351,9 @@ func (p *tasksPage) editor(cx *core.Scope) core.Node {
 		},
 		Footer: []core.Node{
 			motion.Action{TestID: "task-cancel", TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonSecondary, OnPress: b.Close},
+			core.Show{When: rejectable, Then: func(cx *core.Scope) core.Node {
+				return motion.Action{TestID: "task-reject", TextFunc: func() string { return locales.TaskBoardReject(cx) }, Icon: lucide.RotateCcw, Variant: ui.ButtonOutline, Disabled: f.Busy.Get, OnPress: b.RejectCurrent}
+			}},
 			core.Show{When: acceptable, Then: func(cx *core.Scope) core.Node {
 				return motion.Action{TestID: "task-accept", TextFunc: func() string { return locales.TaskBoardAccept(cx) }, Icon: lucide.Check, Variant: ui.ButtonOutline, Disabled: f.Busy.Get, OnPress: func() { b.MoveCurrent(protocol.TaskColumnDone) }}
 			}},
@@ -304,17 +362,62 @@ func (p *tasksPage) editor(cx *core.Scope) core.Node {
 	}
 }
 
+// details edits priority, assignee, due date and labels.
+func (p *tasksPage) details(cx *core.Scope) core.Node {
+	f := p.board.Form
+	return core.Group{
+		core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 10}, Children: []core.Node{
+			core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(160), Gap: 4}, Children: []core.Node{
+				theme.Textf(func() string { return locales.TaskBoardPriority(cx) }, 12, ui.Medium, p.colors.Muted),
+				motion.Select[string]{TestID: "task-priority", LabelFunc: func() string { return locales.TaskBoardPriority(cx) }, Value: f.Priority.Get, OnChange: f.Priority.Set, Style: core.Style{Width: core.Pct(100)}, OptionsFunc: func() []ui.Option[string] {
+					return state.TaskPriorityOptions(cx, locales.TaskBoardNoPriority(cx))
+				}},
+			}},
+			core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(160)}, Children: []core.Node{
+				p.field(cx, "task-assignee", locales.TaskBoardAssignee, f.Assignee, false),
+			}},
+		}},
+		core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 10}, Children: []core.Node{
+			core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(180)}, Children: []core.Node{
+				p.field(cx, "task-due", locales.TaskBoardDueAt, f.DueAt, false),
+			}},
+			core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(180)}, Children: []core.Node{
+				p.field(cx, "task-labels", locales.TaskBoardLabels, f.Labels, false),
+			}},
+		}},
+	}
+}
+
 // standing says where the open task is and what it waits for, moves it, and leads to its session and its links.
 func (p *tasksPage) standing(cx *core.Scope) core.Node {
 	b := p.board
 	task := func() protocol.TaskRecord { t, _ := b.Current(); return t }
 	waits := func() string { return state.TaskAttentionLabel(cx, task()) }
+	acceptance := func() string { return state.TaskAcceptanceLabel(cx, task()) }
+	sessionErr := func() string {
+		t := task()
+		if t.Failure == "" {
+			return ""
+		}
+		return locales.TaskBoardSessionError(cx) + ": " + t.Failure
+	}
 	link := func(id string, icon func() *core.SVG, text func() string, url string) core.Node {
 		return motion.Action{TestID: id, TextFunc: text, Icon: icon, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { cx.OpenURL(url, nil) }}
 	}
 	return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
 		core.Show{When: func() bool { return waits() != "" }, Then: func(cx *core.Scope) core.Node {
 			return core.Text{TestID: "task-editor-waits", ContentFunc: waits, Style: core.Style{FontSize: 13, FontWeight: ui.Medium}, StyleFunc: func() core.Style { return core.Style{Color: p.attentionColor(cx, state.TaskAttention(task()))} }}
+		}},
+		core.Show{When: func() bool { return sessionErr() != "" }, Then: func(cx *core.Scope) core.Node {
+			return core.Text{TestID: "task-editor-session-error", ContentFunc: sessionErr, Style: core.Style{FontSize: 12}, StyleFunc: func() core.Style { return core.Style{Color: theme.TextDanger(cx.Dark())} }}
+		}},
+		core.Show{When: func() bool { return acceptance() != "" }, Then: func(cx *core.Scope) core.Node {
+			return core.Text{TestID: "task-editor-acceptance", ContentFunc: acceptance, Style: core.Style{FontSize: 12, FontWeight: ui.Medium}, StyleFunc: func() core.Style {
+				if a := task().Acceptance; a != nil && a.Status == protocol.TaskRejected {
+					return core.Style{Color: theme.TextWarning(cx.Dark())}
+				}
+				return core.Style{Color: p.colors.Muted()}
+			}}
 		}},
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 6}, Children: []core.Node{
 			motion.Select[string]{TestID: "task-column", LabelFunc: func() string { return locales.TaskBoardMove(cx) }, OnChange: b.MoveCurrent,
@@ -325,10 +428,11 @@ func (p *tasksPage) standing(cx *core.Scope) core.Node {
 					return ""
 				},
 				OptionsFunc: func() []ui.Option[string] {
-					out := make([]ui.Option[string], len(protocol.TaskColumns))
-					for i, c := range protocol.TaskColumns {
-						out[i] = ui.Option[string]{Value: c, Label: state.TaskColumnLabel(cx, c)}
+					out := make([]ui.Option[string], 0, len(protocol.TaskColumns)+1)
+					for _, c := range protocol.TaskColumns {
+						out = append(out, ui.Option[string]{Value: c, Label: state.TaskColumnLabel(cx, c)})
 					}
+					out = append(out, ui.Option[string]{Value: protocol.TaskColumnNone, Label: state.TaskColumnLabel(cx, protocol.TaskColumnNone)})
 					return out
 				}},
 			core.Show{When: func() bool { return task().SessionID != "" }, Then: func(cx *core.Scope) core.Node {
@@ -382,9 +486,19 @@ func (p *tasksPage) evidence(cx *core.Scope) core.Node {
 		theme.Textf(func() string { return locales.TaskBoardEvidence(cx) }, 12.5, ui.Semibold, p.colors.Text),
 		core.Each(func() []protocol.TaskEvidence { return state.TaskEvidenceOf(b) }, func(e protocol.TaskEvidence) string { return e.At.String() + e.Text + e.URL }, func(cx *core.Scope, item func() protocol.TaskEvidence, i func() int) core.Node {
 			id := "task-evidence-" + strconv.Itoa(i())
-			text := core.Text{TestID: id, ContentFunc: func() string { return state.TaskEvidenceText(item()) }, Style: core.Style{FontSize: 12.5}, StyleFunc: theme.Colored(p.colors.Text)}
+			detail := func() string {
+				t, _ := b.Current()
+				return state.TaskEvidenceDetail(cx, t, item())
+			}
+			color := func() core.Color {
+				if t, _ := b.Current(); !t.EvidenceCounts(item()) {
+					return p.colors.Muted()
+				}
+				return p.colors.Text()
+			}
+			text := core.Text{TestID: id, ContentFunc: detail, Style: core.Style{FontSize: 12.5}, StyleFunc: theme.Colored(color)}
 			if url := item().URL; url != "" {
-				return motion.Button{TestID: id + "-open", LabelFunc: text.ContentFunc, OnPress: func(core.PressEvent) { cx.OpenURL(url, nil) }, Children: []core.Node{text}}
+				return motion.Button{TestID: id + "-open", LabelFunc: detail, OnPress: func(core.PressEvent) { cx.OpenURL(url, nil) }, Children: []core.Node{text}}
 			}
 			return text
 		}),

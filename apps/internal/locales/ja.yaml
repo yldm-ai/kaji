@@ -12052,3 +12052,47 @@ taskBoardUnsupported:
   message: "タスクボードを使うには、このホストのデーモンを更新してください。"
 taskBoardNotConnected:
   message: "ホストに接続するとタスクボードが表示されます。"
+taskBoardPriority:
+  message: "優先度"
+taskBoardNoPriority:
+  message: "優先度なし"
+taskBoardPriorityUrgent:
+  message: "緊急"
+taskBoardPriorityHigh:
+  message: "高"
+taskBoardPriorityMedium:
+  message: "中"
+taskBoardPriorityLow:
+  message: "低"
+taskBoardLabels:
+  message: "ラベル（カンマ区切り）"
+taskBoardAssignee:
+  message: "担当者"
+taskBoardDueAt:
+  message: "期限（YYYY-MM-DD または YYYY-MM-DD HH:MM）"
+taskBoardOverdue:
+  message: "期限切れ"
+taskBoardFailureReason:
+  message: "失敗の理由"
+taskBoardSessionError:
+  message: "セッションエラー"
+taskBoardReject:
+  message: "差し戻す"
+taskBoardRejectNote:
+  message: "差し戻しの理由"
+taskBoardAccepted:
+  message: "受け入れ済み"
+taskBoardRejected:
+  message: "差し戻し"
+taskBoardStaleEvidence:
+  message: "差し戻し前"
+taskBoardOffBoard:
+  message: "ボードから外す"
+taskBoardFilterAll:
+  message: "すべて"
+taskBoardClearFilters:
+  message: "フィルターを解除"
+taskBoardInvalidDue:
+  message: "YYYY-MM-DD、YYYY-MM-DD HH:MM、RFC 3339、または 24h や 3d のような期間で入力してください。"
+taskBoardEvidenceCount:
+  message: "{count, plural, other {証拠 # 件}}"

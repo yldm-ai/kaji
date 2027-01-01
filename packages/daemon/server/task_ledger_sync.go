@@ -471,7 +471,7 @@ func withoutTaskContent(records []protocol.TaskRecord) {
 		r.Blocked = ""
 		if r.Card != nil {
 			// The card is shared with the cache.
-			r.Card = &protocol.TaskCard{Column: r.Card.Column, Order: r.Card.Order, MovedAt: r.Card.MovedAt}
+			r.Card = &protocol.TaskCard{Column: r.Card.Column, Order: r.Card.Order, Priority: r.Card.Priority, DueAt: r.Card.DueAt, MovedAt: r.Card.MovedAt}
 		}
 		if r.Progress != nil {
 			r.Progress.Step = ""
