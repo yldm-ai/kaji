@@ -236,7 +236,7 @@ func TestOpenCodeCatalogKeepsFullAccess(t *testing.T) {
 	}
 	pp := newProfileProvider("opencode", "opencode", oc, protocol.ProviderUserConf{BinaryPath: bin})
 	snap := pp.snapshot(context.Background(), &cat)
-	if !hasMode(snap.Modes, protocol.SessionModeFullAccess) || snap.DefaultModeID != "build" {
+	if !hasMode(snap.Modes, protocol.SessionModeFullAccess) || snap.DefaultModeID != protocol.SessionModeFullAccess {
 		t.Fatalf("snapshot default=%q modes=%+v", snap.DefaultModeID, snap.Modes)
 	}
 }

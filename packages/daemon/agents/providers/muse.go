@@ -23,12 +23,12 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// museModes are Muse's approval modes, which Kaji passes through as agent modes. Ported from Paseo plugins/muse-provider/server/catalog.ts.
+// museModes are Muse's approval modes, which Kaji passes through as agent modes; allowAll has the name of Kaji's full access. Ported from Paseo plugins/muse-provider/server/catalog.ts.
 var museModes = []protocol.SessionMode{
 	{ID: "onRequest", Label: "Default", Description: "Ask when Muse's rules request approval", Icon: "ShieldCheck", ColorTier: "safe"},
 	{ID: "promptUnmatched", Label: "Ask", Description: "Ask for every tool no rule allows", Icon: "ShieldAlert", ColorTier: "moderate"},
 	{ID: "denyUnmatched", Label: "Strict", Description: "Deny every tool no rule allows", Icon: "ShieldCheck", ColorTier: "safe"},
-	{ID: "allowAll", Label: "Full access", Description: "Approve tool requests without asking", Icon: "ShieldOff", ColorTier: "dangerous"},
+	{ID: "full-access", Label: "Full access", Description: "Approve tool requests without asking", Icon: "ShieldOff", ColorTier: "dangerous"},
 }
 
 // museApprovalMode maps a Kaji or Muse mode id to a Muse approval mode.

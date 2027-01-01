@@ -84,7 +84,7 @@ func TestPiWithoutAnAccountBorrowsEveryAPI(t *testing.T) {
 
 	// The user's own account goes first as soon as there is one.
 	writeScript(t, pi+".account", "")
-	if snap, err := r.Refresh(t.Context(), "pi"); err != nil || snap.DefaultModeID == protocol.SessionModeFullAccess || len(snap.Models) != 1 || snap.Models[0].ID != "anthropic/claude-x" {
+	if snap, err := r.Refresh(t.Context(), "pi"); err != nil || len(snap.Models) != 1 || snap.Models[0].ID != "anthropic/claude-x" {
 		t.Errorf("with an account: %+v, %v", snap, err)
 	}
 	if text, err := borrowingTurn(t, r, ""); err != nil || text != "pong" || slices.Contains(readArgs(t, pi+".args"), "routed=1") {

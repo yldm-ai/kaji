@@ -201,7 +201,7 @@ func TestCLIAsksAProviderForItsModelsBeforeRefusingOne(t *testing.T) {
 		return append([]string{"schedule", "create", "hello", "--every", "1h", "--cwd", dir, "--provider", provider}, args...)
 	}
 	f.fails("has no model", create("answers/nope")...)
-	f.fails("has no mode \"bogus\" (available: build, auto, yolo)", create("answers", "--mode", "bogus")...)
+	f.fails("has no mode \"bogus\" (available: build, auto, yolo, full-access)", create("answers", "--mode", "bogus")...)
 	var sc protocol.Schedule
 	f.ok(&sc, create("answers/m1", "--mode", "full-access")...)
 	if sc.Model != "m1" || sc.Mode != "full-access" {

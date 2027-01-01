@@ -47,7 +47,7 @@ func TestAutoModeRunsOnTheSessionDefaultMode(t *testing.T) {
 // What a client resolves a generic mode to must be what the provider runs it as.
 func TestGenericModesResolveAsProvidersRunThem(t *testing.T) {
 	for _, mode := range []string{protocol.SessionModeDefault, protocol.SessionModePlan, protocol.SessionModeFullAccess} {
-		if got, want := protocol.ResolveSessionMode(museModes, mode), museApprovalMode(mode); got != want {
+		if got, want := museApprovalMode(protocol.ResolveSessionMode(museModes, mode)), museApprovalMode(mode); got != want {
 			t.Errorf("Muse: %s resolves to %q, but runs as %q", mode, got, want)
 		}
 		native := []protocol.SessionMode{{ID: "agent"}, {ID: "plan"}, {ID: "yolo"}}

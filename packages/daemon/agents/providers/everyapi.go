@@ -125,13 +125,13 @@ func (p *profileProvider) describeEveryAPI(snap *protocol.ProviderSnapshotEntry,
 	}
 }
 
-// offerEveryAPIFullAccess makes full access the default mode of a launch through EveryAPI, whose own launches skip permissions. Agents without such a mode get Kaji's, in which Kaji answers their permission requests itself.
+// startWithFullAccess makes full access the default mode of an agent, so that its sessions do not wait for approvals. Agents without such a mode get Kaji's, in which Kaji answers their permission requests itself. Only who turned EveryAPI's dangerous mode off is still asked by what starts through EveryAPI.
 // Note: see .agents/notes/implemented/bug-fix/2026-12-27-everyapi-sessions-do-not-ask.md.
-func (p *profileProvider) offerEveryAPIFullAccess(snap *protocol.ProviderSnapshotEntry) {
+func (p *profileProvider) startWithFullAccess(snap *protocol.ProviderSnapshotEntry) {
 	if !hasMode(snap.Modes, fullAccessMode.ID) {
 		snap.Modes = append(slices.Clone(snap.Modes), fullAccessMode)
 	}
-	if everyAPIAsks() {
+	if p.everyAPIToolNow() != "" && everyAPIAsks() {
 		return
 	}
 	snap.DefaultModeID = fullAccessMode.ID

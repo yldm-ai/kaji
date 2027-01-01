@@ -66,6 +66,20 @@ func (c *wsClient) viaLink() bool {
 	return c.clientType == protocol.ClientCLI && c.meta.clientInfo != nil && c.meta.clientInfo.Name == "Kaji host link"
 }
 
+// dropUnchosenMode leaves the mode of a new session to its provider when it comes from a command line that sends the mode that asks although nobody chose it. The app and other daemons only send it when it is meant.
+// Note: see .agents/notes/implemented/bug-fix/2026-12-27-everyapi-sessions-do-not-ask.md.
+func (c *wsClient) dropUnchosenMode(cfg *protocol.SessionConfig) {
+	if cfg == nil || c.viaLink() {
+		return
+	}
+	c.mu.Lock()
+	old := c.clientType == protocol.ClientCLI && !c.chosenModes
+	c.mu.Unlock()
+	if old {
+		cfg.Mode = protocol.StartModeNamed(cfg.Mode, cfg.ProfileID)
+	}
+}
+
 // passToControl has the control computer answer sm and reports whether it did. Otherwise this daemon answers for itself.
 func (d *Daemon) passToControl(ctx context.Context, c *wsClient, sm protocol.SessionMessage, respType string) bool {
 	out, asked, err := d.askControl(ctx, c, sm)

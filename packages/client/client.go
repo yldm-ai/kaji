@@ -1043,6 +1043,7 @@ func (c *Client) Connect(ctx context.Context) error {
 			BinaryTerminal:     true,
 			BinaryFileTransfer: true,
 			Voice:              true,
+			ChosenModes:        true,
 		},
 	})
 	if err != nil {
