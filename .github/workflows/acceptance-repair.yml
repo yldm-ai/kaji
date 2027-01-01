@@ -1,0 +1,34 @@
+name: Dispatch acceptance repair
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        required: true
+        type: number
+      head_sha:
+        required: true
+        type: string
+      reason:
+        required: true
+        type: string
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mark the PR for repair
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          SHA: ${{ inputs.head_sha }}
+          REASON: ${{ inputs.reason }}
+        run: |
+          gh pr edit "$PR" --remove-label live-accepted --add-label acceptance-failed || true
+          gh pr comment "$PR" --body "Acceptance repair dispatched for $SHA. $REASON"
+          author=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.user.login')
+          gh pr edit "$PR" --add-assignee "$author" || true

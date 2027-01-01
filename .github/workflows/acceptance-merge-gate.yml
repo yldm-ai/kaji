@@ -1,0 +1,73 @@
+name: Live acceptance merge gate
+
+# This workflow is deliberately pull_request_target: it only reads GitHub metadata
+# and never runs code from the pull request. Configure this check as a required
+# status check on main: "Live acceptance merge gate / Merge gate".
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+  issue_comment:
+    types: [created, edited]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number to recheck
+        required: true
+        type: number
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  merge-gate:
+    name: Merge gate
+    if: >-
+      github.event_name != 'issue_comment' ||
+      (github.event.issue.pull_request &&
+      (contains(github.event.comment.body, '<!-- live-acceptance:') ||
+      contains(github.event.comment.body, 'acceptance')))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the trusted gate scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Read pull request metadata
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_PR: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$EVENT_PR" > "$RUNNER_TEMP/pr.json"
+          echo "number=$EVENT_PR" >> "$GITHUB_OUTPUT"
+          jq -r .head.sha "$RUNNER_TEMP/pr.json" | sed 's/^/head_sha=/' >> "$GITHUB_OUTPUT"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$EVENT_PR/comments" | jq 'add' > "$RUNNER_TEMP/comments.json"
+          gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" > "$RUNNER_TEMP/open-prs.json"
+      - name: Count In Review pull requests
+        id: review
+        run: |
+          jq '[.[] | select(any(.labels[]; .name == "in-review" or .name == "status:in-review"))] | length' \
+            "$RUNNER_TEMP/open-prs.json" > "$RUNNER_TEMP/review-count"
+          echo "count=$(<"$RUNNER_TEMP/review-count")" >> "$GITHUB_OUTPUT"
+      - name: Enforce live acceptance and feature freeze
+        env:
+          REVIEW_COUNT: ${{ steps.review.outputs.count }}
+        run: |
+          PR_JSON=$(<"$RUNNER_TEMP/pr.json") \
+          COMMENTS_JSON=$(<"$RUNNER_TEMP/comments.json") \
+          REVIEW_COUNT="$REVIEW_COUNT" \
+            .github/scripts/acceptance-merge-gate.sh
+      - name: Dispatch repair when acceptance fails
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+        run: |
+          gh workflow run acceptance-repair.yml --ref main \
+            -f "pr=$PR" -f "head_sha=$HEAD_SHA" \
+            -f 'reason=Live acceptance merge gate failed; repair is required before merge.'
