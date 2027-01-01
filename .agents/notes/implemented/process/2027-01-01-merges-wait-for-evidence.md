@@ -31,7 +31,7 @@ The owner decided on 2027-01-01 that a merge needs evidence from a real device o
 - Merging `main` into a branch makes its evidence void. Try the change last.
 - The gate checks that evidence exists and fits the commit, not that it is true. Whoever writes PASS answers for it.
 - `gh pr merge` and the website are held only once the rule set of `main` requires the check `Acceptance evidence`.
-- A session that starts work with `--on <host>` is not held: that host does not know the session that asks.
+- A session whose command names a daemon with `--host`, `--home` or `--on <host>` is not held: such a command has no session there. The rule guides agents that keep to it and is no barrier to one that wants around it.
 - A session in the directory of another is a part of its work and is not held.
 - While the control computer is away, a daemon counts the tasks that it knows itself.
 - The limit counts every task In Review, also those without a pull request. Accepting or archiving what is finished makes room.
