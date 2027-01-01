@@ -326,3 +326,21 @@ func TestTokenIsKnownToTheRedactor(t *testing.T) {
 	New(o)
 	check("after a restart")
 }
+
+func TestRefresh5xxDoesNotForgetCredentials(t *testing.T) {
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "service unavailable", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(gh.Close)
+	st := &memStore{m: map[string]string{}}
+	s := New(Options{Store: st, ClientID: func() string { return "app" }, WebURL: gh.URL})
+	if err := s.save(stored{Token: &oauth2.Token{AccessToken: "old", RefreshToken: "r", Expiry: time.Now().Add(-time.Hour)}, ClientID: "app", Login: "mona"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Token(t.Context()); err == nil {
+		t.Fatal("expected error on 503 refresh")
+	}
+	if got, err := s.Status(); err != nil || !got.Connected {
+		t.Fatalf("5xx refresh wiped stored credentials: %+v, %v", got, err)
+	}
+}

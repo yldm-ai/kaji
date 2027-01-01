@@ -26,6 +26,7 @@ func (d *Daemon) botsDeps() bots.Deps {
 		StudioPractice: d.opts.StudioPractice,
 		HomeDir:        d.cfgMgr.HomeDir(),
 		Store:          d.store,
+		Secrets:        d.secrets,
 		Sessions:       d.sessions,
 		Record:         d.recordAccess,
 		Config:         d.cfgMgr.Config,

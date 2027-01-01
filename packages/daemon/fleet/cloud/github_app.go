@@ -31,8 +31,10 @@ const (
 	// accessRetry is how long after a failure a node is given its access again.
 	accessRetry = 5 * time.Minute
 	// accessCheck is how often GitHub is asked whether the app may do something else than when the node got its token, which keeps the permissions it was made with.
-	accessCheck   = 5 * time.Minute
-	accessTimeout = time.Minute
+	accessCheck       = 5 * time.Minute
+	accessTimeout     = time.Minute
+	revokeTimeout     = 15 * time.Second
+	gitHubHTTPTimeout = 30 * time.Second
 )
 
 // GitHubAccess is what the user's GitHub App may do for a node.
@@ -96,7 +98,7 @@ type GitHubApp struct {
 }
 
 func (g GitHubApp) client(token string) (*github.Client, error) {
-	opts := []github.ClientOptionsFunc{github.WithAuthToken(token)}
+	opts := []github.ClientOptionsFunc{github.WithTimeout(gitHubHTTPTimeout), github.WithAuthToken(token)}
 	if g.URL != "" {
 		opts = append(opts, github.WithURLs(&g.URL, nil))
 	}
@@ -247,7 +249,9 @@ func (g GitHubApp) tokenNames(ctx context.Context, client *github.Client, access
 		if err != nil {
 			return nil, err
 		}
-		_ = g.RevokeToken(context.WithoutCancel(ctx), token.GetToken())
+		revokeCtx, cancelRevoke := context.WithTimeout(context.WithoutCancel(ctx), revokeTimeout)
+		_ = g.RevokeToken(revokeCtx, token.GetToken())
+		cancelRevoke()
 		for _, repo := range token.Repositories {
 			current[repo.GetID()] = repo.GetFullName()
 		}
@@ -538,7 +542,9 @@ func (m *Manager) renewGitHub(ctx context.Context, n *node, target sshtunnel.Tar
 	out, err := m.o.Run(ctx, target, script)
 	if err != nil {
 		// Nobody has it, or it cannot be told.
-		_ = m.o.GitHubTokens.RevokeToken(context.WithoutCancel(ctx), token.Value)
+		revokeCtx, cancelRevoke := context.WithTimeout(context.WithoutCancel(ctx), revokeTimeout)
+		_ = m.o.GitHubTokens.RevokeToken(revokeCtx, token.Value)
+		cancelRevoke()
 		return errors.New(strings.ReplaceAll(err.Error(), token.Value, "[token]"))
 	}
 	n.ownGitHub = strings.Contains(out, ownSignIn)

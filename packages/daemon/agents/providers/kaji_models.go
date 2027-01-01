@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -56,10 +58,11 @@ type kajiList struct {
 
 var kajiJSONDeterministicOpts = jsonv1.DefaultOptionsV1()
 
-// key names the service with whom the user is to it, as a list may hold the user's own models and prices.
+// key hashes the service identity and credentials so rotated keys are never retained verbatim as map keys in memory.
 func (s kajiService) key() string {
 	raw, _ := jsonv2.Marshal([]any{s.api, s.baseURL, s.apiKey, s.headers}, kajiJSONDeterministicOpts)
-	return string(raw)
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
 }
 
 // list asks the service which models it offers, and keeps the answer for listed.
@@ -68,7 +71,8 @@ func (s kajiService) list(ctx context.Context) ([]kajiListed, error) {
 	if err != nil && ctx.Err() == context.Canceled {
 		return nil, err
 	}
-	kept := kajiList{at: time.Now()}
+	now := time.Now()
+	kept := kajiList{at: now}
 	if err == nil {
 		kept.models = make(map[string]kajiListed, len(models))
 		for _, m := range models {
@@ -76,6 +80,15 @@ func (s kajiService) list(ctx context.Context) ([]kajiListed, error) {
 		}
 	}
 	kajiLists.Lock()
+	for k, v := range kajiLists.got {
+		ttl := kajiListFor
+		if v.models == nil {
+			ttl = kajiNoListFor
+		}
+		if now.Sub(v.at) > ttl {
+			delete(kajiLists.got, k)
+		}
+	}
 	kajiLists.got[s.key()] = kept
 	kajiLists.Unlock()
 	return models, err

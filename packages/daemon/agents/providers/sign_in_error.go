@@ -17,6 +17,9 @@ func (e *SignInError) Error() string { return e.Message }
 
 // IsSignInError reports whether a turn failed because nobody is signed in to the agent or its key is wrong. Agents that do not name the kind of their failures are read by the status, which decides over the wording, or by the words of a refused sign-in.
 func IsSignInError(err error) bool {
+	if err == nil {
+		return false
+	}
 	if _, ok := errors.AsType[*SignInError](err); ok {
 		return true
 	}

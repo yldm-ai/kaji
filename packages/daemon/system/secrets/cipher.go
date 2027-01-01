@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 
 	"golang.org/x/crypto/chacha20poly1305"
@@ -31,10 +32,34 @@ var ErrUnreadable = errors.New("secret cannot be decrypted with this host's key"
 
 // loadOrCreateKey reads the 32-byte host key at path, creating it with mode 0600 on first use.
 func loadOrCreateKey(path string) ([]byte, error) {
-	key, err := os.ReadFile(path)
+	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return createKey(path)
 	}
+	if err != nil {
+		return nil, fmt.Errorf("read secrets key: %w", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("read secrets key: %s must not be a symbolic link", path)
+	}
+	return readKey(path, info)
+}
+
+func readKey(path string, info fs.FileInfo) ([]byte, error) {
+	if info == nil {
+		var err error
+		info, err = os.Lstat(path)
+		if err != nil {
+			return nil, fmt.Errorf("read secrets key: %w", err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return nil, fmt.Errorf("read secrets key: %s must not be a symbolic link", path)
+		}
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		_ = os.Chmod(path, 0o600)
+	}
+	key, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read secrets key: %w", err)
 	}
@@ -45,6 +70,16 @@ func loadOrCreateKey(path string) ([]byte, error) {
 		return nil, fmt.Errorf("secrets key %s has %d bytes, want %d", path, len(key), chacha20poly1305.KeySize)
 	}
 	return key, nil
+}
+
+// syncDir flushes the directory entry for a newly created key file so power loss cannot leave SQLite rows sealed under an unlinked key.
+func syncDir(dir string) {
+	d, err := os.Open(dir)
+	if err != nil {
+		return
+	}
+	_ = d.Sync()
+	_ = d.Close()
 }
 
 // createKey writes a new key beside path and gives it that name only once it is on disk, so neither another reader nor a power loss finds a file without a key.
@@ -75,16 +110,31 @@ func createKey(path string) ([]byte, error) {
 	// Unlike a rename, a link never replaces a key that is there.
 	err = os.Link(f.Name(), path)
 	if errors.Is(err, fs.ErrExist) {
-		// Another process created it first; use that key.
-		return loadOrCreateKey(path)
+		// Another process created it first; use that key without recursing.
+		return readKey(path, nil)
 	}
 	if err != nil {
-		// Some file systems have no links.
-		err = os.Rename(f.Name(), path)
+		// Some file systems have no hard links; O_EXCL still never clobbers an existing key.
+		dst, openErr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(openErr, fs.ErrExist) {
+			return readKey(path, nil)
+		}
+		if openErr != nil {
+			return nil, fmt.Errorf("create secrets key: %w", openErr)
+		}
+		_, writeErr := dst.Write(key)
+		if writeErr == nil {
+			writeErr = dst.Sync()
+		}
+		if closeErr := dst.Close(); writeErr == nil {
+			writeErr = closeErr
+		}
+		if writeErr != nil {
+			_ = os.Remove(path)
+			return nil, fmt.Errorf("write secrets key: %w", writeErr)
+		}
 	}
-	if err != nil {
-		return nil, fmt.Errorf("create secrets key: %w", err)
-	}
+	syncDir(dir)
 	return key, nil
 }
 

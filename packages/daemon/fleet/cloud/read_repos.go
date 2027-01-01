@@ -132,7 +132,9 @@ func (m *Manager) renewReads(ctx context.Context, n *node, target sshtunnel.Targ
 		text := err.Error()
 		for _, t := range fresh {
 			// Nobody has it, or it cannot be told.
-			_ = m.o.GitHubTokens.RevokeToken(context.WithoutCancel(ctx), t.Value)
+			revokeCtx, cancelRevoke := context.WithTimeout(context.WithoutCancel(ctx), revokeTimeout)
+			_ = m.o.GitHubTokens.RevokeToken(revokeCtx, t.Value)
+			cancelRevoke()
 			text = strings.ReplaceAll(text, t.Value, "[token]")
 		}
 		return errors.Join(append(problems, errors.New(text))...)

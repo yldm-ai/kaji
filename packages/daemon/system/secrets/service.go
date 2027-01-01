@@ -262,14 +262,27 @@ func (s *Service) Env(workspaceID string) (map[string]string, error) {
 	return s.layerEnv(layers)
 }
 
-// ScopeEnv is the values every workspace of the daemon, or of the project scopeID, gets, with a redactor for them. Values that do not open are left out.
+// ScopeEnv is the values every workspace of the daemon, or of the project scopeID, gets, with a redactor for them (including masked internal secrets and shadowed daemon values). Values that do not open are left out.
 func (s *Service) ScopeEnv(scope protocol.SecretScope, scopeID string) (map[string]string, *Redactor) {
-	layers := []layer{{scope: protocol.SecretScopeDaemon}}
+	return s.ScopeEnvWith(scope, scopeID, true)
+}
+
+// ScopeEnvWith is ScopeEnv, optionally omitting daemon-scope secrets for callers that may not read or manage daemon secrets.
+func (s *Service) ScopeEnvWith(scope protocol.SecretScope, scopeID string, includeDaemon bool) (map[string]string, *Redactor) {
+	var layers []layer
+	if includeDaemon || scope == protocol.SecretScopeDaemon {
+		layers = append(layers, layer{scope: protocol.SecretScopeDaemon})
+	}
 	if scope == protocol.SecretScopeProject {
 		layers = append(layers, layer{scope: scope, id: scopeID})
 	}
 	env, _ := s.layerEnv(layers)
-	return env, NewRedactor(env)
+	key := "scope\x00" + string(scope) + "\x00" + scopeID
+	if !includeDaemon && scope != protocol.SecretScopeDaemon {
+		key += "\x00nodaemon"
+	}
+	red := s.redactor(key, key, true, func() ([]layer, error) { return layers, nil }, nil)
+	return env, red
 }
 
 func (s *Service) layerEnv(layers []layer) (map[string]string, error) {
@@ -393,6 +406,15 @@ func (s *Service) Mask(name, value string) {
 	s.masked[name] = value
 	s.mu.Unlock()
 	s.invalidate()
+}
+
+// Invalidate clears cached redactors and last-known secret snapshots, e.g. when a project or workspace is deleted or reparented.
+func (s *Service) Invalidate() {
+	s.mu.Lock()
+	s.redactors = make(map[string]*Redactor)
+	s.known = make(map[string][]namedValue)
+	s.gen++
+	s.mu.Unlock()
 }
 
 func (s *Service) invalidate() {

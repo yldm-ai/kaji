@@ -37,6 +37,7 @@ type Deps struct {
 	StudioPractice  bool
 	HomeDir         string
 	Store           *store.Store
+	Secrets         *secrets.Service
 	Sessions        *session.Manager
 	Config          func() protocol.DaemonConfig
 	SetPrimaryBotID func(botID string) error
@@ -117,9 +118,13 @@ type Service struct {
 
 // NewService constructs a Bots service.
 func NewService(deps Deps) *Service {
+	vault := deps.Secrets
+	if vault == nil {
+		vault = secrets.NewService(deps.Store, deps.HomeDir)
+	}
 	s := &Service{
 		deps:          deps,
-		vault:         secrets.NewService(deps.Store, deps.HomeDir),
+		vault:         vault,
 		studioCancels: make(map[string]context.CancelFunc),
 		queueWake:     make(chan struct{}, 1),
 		reportWake:    make(chan struct{}, 1),
@@ -2574,6 +2579,14 @@ func (s *Service) UpsertConnector(conn protocol.BotConnector) (protocol.BotConne
 	}
 	if conn.ID == "" {
 		conn.ID = "conn-" + uuid.NewString()[:8]
+	} else {
+		existing, _, ok, getErr := s.deps.Store.GetBotConnector(conn.ID)
+		if getErr != nil {
+			return protocol.BotConnector{}, getErr
+		}
+		if ok && existing.BotID != conn.BotID {
+			return protocol.BotConnector{}, errors.New("connector belongs to another bot")
+		}
 	}
 	if conn.HowToAsk == "" {
 		conn.HowToAsk = protocol.FormatBotHowToAsk(conn.Kind, b.Handle, conn.ChannelOrRepo)
@@ -2589,7 +2602,7 @@ func (s *Service) UpsertConnector(conn protocol.BotConnector) (protocol.BotConne
 			conn.WebhookKeyHint = maskSecret(secret)
 		case err != nil:
 			return protocol.BotConnector{}, err
-		case ok && prevSecret != "":
+		case ok && existing.Kind == conn.Kind && prevSecret != "":
 			secret = prevSecret
 			conn.WebhookKeyHint = existing.WebhookKeyHint
 		default:
@@ -2607,11 +2620,13 @@ func (s *Service) UpsertConnector(conn protocol.BotConnector) (protocol.BotConne
 		conn.SigningSecret = ""
 		conn.AppID = strings.TrimSpace(conn.AppID)
 		if secret == "" || conn.AppID == "" {
-			saved, token, _, err := s.connector(conn.ID)
+			saved, token, ok, err := s.connector(conn.ID)
 			if err != nil && (secret == "" || !errors.Is(err, secrets.ErrUnreadable)) {
 				return protocol.BotConnector{}, err
 			}
-			secret, conn.AppID = firstNonEmpty(secret, token), firstNonEmpty(conn.AppID, saved.AppID)
+			if ok && connectorKindsShareSecret(saved.Kind, conn.Kind) {
+				secret, conn.AppID = firstNonEmpty(secret, token), firstNonEmpty(conn.AppID, saved.AppID)
+			}
 		}
 		if conn.Kind.NeedsApp() && (secret == "" || conn.AppID == "") {
 			return protocol.BotConnector{}, fmt.Errorf("a %s connector needs the ID and the secret of an app", connectorService(conn.Kind))
@@ -2631,6 +2646,16 @@ func (s *Service) UpsertConnector(conn protocol.BotConnector) (protocol.BotConne
 		err = s.withProject(&saved)
 	}
 	return saved, err
+}
+
+func connectorKindsShareSecret(a, b protocol.BotConnectorKind) bool {
+	if a == b {
+		return true
+	}
+	feishuFamily := func(k protocol.BotConnectorKind) bool {
+		return k == protocol.BotConnectorFeishu || k == protocol.BotConnectorLark
+	}
+	return feishuFamily(a) && feishuFamily(b)
 }
 
 func (s *Service) RotateConnectorKey(connectorID string) (protocol.BotConnectorRotateKeyResponse, error) {

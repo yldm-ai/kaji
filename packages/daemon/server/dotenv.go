@@ -17,11 +17,21 @@ import (
 	"github.com/joho/godotenv"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"mvdan.cc/sh/v3/syntax"
 )
 
+const maxDotEnvSymlinks = 16
+
 // writeDotEnvFile makes the .env file at path hold exactly the variables of env, changing only the lines of those that differ. A new file is private to the owner; one that is there keeps its mode, and a link to it stays a link.
 func writeDotEnvFile(path string, env map[string]string) error {
+	return writeDotEnvFileDepth(path, env, 0)
+}
+
+func writeDotEnvFileDepth(path string, env map[string]string, depth int) error {
+	if depth > maxDotEnvSymlinks {
+		return errors.New(".env has too many symbolic links")
+	}
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real
 	} else if target, linkErr := os.Readlink(path); linkErr == nil && errors.Is(err, os.ErrNotExist) {
@@ -29,7 +39,10 @@ func writeDotEnvFile(path string, env map[string]string) error {
 		if !filepath.IsAbs(target) {
 			target = filepath.Join(filepath.Dir(path), target)
 		}
-		return writeDotEnvFile(target, env)
+		return writeDotEnvFileDepth(target, env, depth+1)
+	}
+	if store.OwnFile(path) {
+		return errors.New(".env points to a file that belongs to Kaji")
 	}
 	// Writing the file would create the folder, which is not what was asked for.
 	if _, err := os.Stat(filepath.Dir(path)); err != nil {

@@ -28,11 +28,14 @@ func AccountDir(conf protocol.ProviderUserConf) string {
 
 // configDir is where the agent keeps its settings, conversations and, away from macOS, its sign-in.
 func configDir(kind, defaultName string, env map[string]string) (string, error) {
-	if dir := accountDir(kind, env); dir != "" {
-		return expandHome(dir), nil
-	}
-	if dir := strings.TrimSpace(os.Getenv(protocol.ProviderAccountEnv(kind))); dir != "" {
-		return dir, nil
+	if name := protocol.ProviderAccountEnv(kind); name != "" {
+		if dir, ok := env[name]; ok {
+			if dir = strings.TrimSpace(dir); dir != "" {
+				return expandHome(dir), nil
+			}
+		} else if dir := strings.TrimSpace(os.Getenv(name)); dir != "" {
+			return dir, nil
+		}
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {

@@ -35,8 +35,9 @@ func (d *Daemon) handleMcpServersRPC(ctx context.Context, client *wsClient, sm p
 			return true
 		}
 		list, err := d.store.ListMcpServers(req.Scope, req.ScopeID)
+		includeDaemon := client.permissions().has(protocol.PermDaemonRead) || client.permissions().has(protocol.PermDaemonManage)
 		for i := range list {
-			d.describeMcpServer(&list[i])
+			d.describeMcpServerWith(&list[i], includeDaemon)
 		}
 		if !client.permissions().has(secretScopePermission(req.Scope, true)) {
 			for i := range list {
@@ -58,7 +59,8 @@ func (d *Daemon) handleMcpServersRPC(ctx context.Context, client *wsClient, sm p
 		}
 		saved, err := d.store.SaveMcpServer(req.Server)
 		if err == nil {
-			d.describeMcpServer(&saved)
+			includeDaemon := client.permissions().has(protocol.PermDaemonRead) || client.permissions().has(protocol.PermDaemonManage)
+			d.describeMcpServerWith(&saved, includeDaemon)
 			d.logger().Info("mcp server saved", "scope", saved.Scope, "scopeId", saved.ScopeID, "name", saved.Name, "disabled", saved.Disabled)
 		}
 		d.sendSessionReply(client, protocol.MsgMcpServerSetResp, sm.RequestID, protocol.McpServerSetResponse{Server: saved}, err)
@@ -92,7 +94,8 @@ func (d *Daemon) handleMcpServersRPC(ctx context.Context, client *wsClient, sm p
 			d.sendSessionReply(client, protocol.MsgMcpServerTestResp, sm.RequestID, nil, err)
 			return true
 		}
-		d.sendSessionReply(client, protocol.MsgMcpServerTestResp, sm.RequestID, d.testMcpServer(ctx, req.Server), nil)
+		includeDaemon := client.permissions().has(protocol.PermDaemonManage)
+		d.sendSessionReply(client, protocol.MsgMcpServerTestResp, sm.RequestID, d.testMcpServer(ctx, req.Server, includeDaemon), nil)
 		return true
 
 	case protocol.MsgMcpSignInStartReq:
@@ -105,7 +108,8 @@ func (d *Daemon) handleMcpServersRPC(ctx context.Context, client *wsClient, sm p
 		if err == nil {
 			var srv protocol.SharedMcpServer
 			if srv, err = d.savedMcpServer(req.Scope, req.ScopeID, req.Name); err == nil {
-				res, err = d.startMcpSignIn(ctx, srv, req.RedirectURL)
+				includeDaemon := client.permissions().has(protocol.PermDaemonManage)
+				res, err = d.startMcpSignIn(ctx, srv, req.RedirectURL, includeDaemon)
 			}
 		}
 		d.sendSessionReply(client, protocol.MsgMcpSignInStartResp, sm.RequestID, res, err)
@@ -116,9 +120,14 @@ func (d *Daemon) handleMcpServersRPC(ctx context.Context, client *wsClient, sm p
 		var res protocol.McpServerTestResponse
 		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
-			if flow := d.takeMcpSignIn(req.ID); flow == nil {
+			flow, authErr := d.takeAuthorizedMcpSignIn(req.ID, func(srv protocol.SharedMcpServer) error {
+				return d.authorizeMcpScope(client, srv.Scope, srv.ScopeID, true)
+			})
+			if authErr != nil {
+				err = authErr
+			} else if flow == nil {
 				err = errors.New("this sign-in is over: start it again")
-			} else if err = d.authorizeMcpScope(client, flow.srv.Scope, flow.srv.ScopeID, true); err == nil {
+			} else {
 				res, err = d.finishMcpSignIn(ctx, flow, req)
 			}
 		}
@@ -224,8 +233,12 @@ func (d *Daemon) savedMcpServer(scope protocol.SecretScope, scopeID, name string
 
 // describeMcpServer fills in what the daemon knows about srv at its present address without reaching it.
 func (d *Daemon) describeMcpServer(srv *protocol.SharedMcpServer) {
+	d.describeMcpServerWith(srv, true)
+}
+
+func (d *Daemon) describeMcpServerWith(srv *protocol.SharedMcpServer, includeDaemon bool) {
 	srv.SignedIn, srv.SignInOver, srv.Problem = false, false, ""
-	_, cfg, _, err := d.mcpServerAsSessionsGetIt(*srv)
+	_, cfg, _, err := d.mcpServerAsSessionsGetItWith(*srv, includeDaemon)
 	if err != nil {
 		srv.Problem = err.Error()
 		return
@@ -241,13 +254,17 @@ func (d *Daemon) describeMcpServer(srv *protocol.SharedMcpServer) {
 
 // mcpServerAsSessionsGetIt is srv with its secrets filled in, the directory its sessions work in, and what hides those secrets from a message.
 func (d *Daemon) mcpServerAsSessionsGetIt(srv protocol.SharedMcpServer) (dir string, cfg protocol.McpServerConfig, redact func(string) string, err error) {
+	return d.mcpServerAsSessionsGetItWith(srv, true)
+}
+
+func (d *Daemon) mcpServerAsSessionsGetItWith(srv protocol.SharedMcpServer, includeDaemon bool) (dir string, cfg protocol.McpServerConfig, redact func(string) string, err error) {
 	dir, _ = os.UserHomeDir()
 	if srv.Scope == protocol.SecretScopeProject {
 		if p, ok, err := d.store.GetProject(srv.ScopeID); err == nil && ok {
 			dir = p.Path
 		}
 	}
-	env, red := d.secrets.ScopeEnv(srv.Scope, srv.ScopeID)
+	env, red := d.secrets.ScopeEnvWith(srv.Scope, srv.ScopeID, includeDaemon)
 	cfg, missing := protocol.ExpandMcpSecrets(srv.Config, env)
 	if len(missing) > 0 {
 		return dir, cfg, red.Redact, missingMcpSecrets(missing)
@@ -261,8 +278,8 @@ func missingMcpSecrets(names []string) error {
 }
 
 // testMcpServer lists the tools of srv from the directory and with the secrets and the sign-in its sessions have.
-func (d *Daemon) testMcpServer(ctx context.Context, srv protocol.SharedMcpServer) protocol.McpServerTestResponse {
-	dir, cfg, redact, err := d.mcpServerAsSessionsGetIt(srv)
+func (d *Daemon) testMcpServer(ctx context.Context, srv protocol.SharedMcpServer, includeDaemon bool) protocol.McpServerTestResponse {
+	dir, cfg, redact, err := d.mcpServerAsSessionsGetItWith(srv, includeDaemon)
 	if err != nil {
 		return protocol.McpServerTestResponse{Tools: []string{}, Error: err.Error()}
 	}
@@ -280,6 +297,7 @@ func (d *Daemon) testMcpServer(ctx context.Context, srv protocol.SharedMcpServer
 		return protocol.McpServerTestResponse{Tools: []string{}, Error: redact(err.Error()), NeedsSignIn: handler.asked}
 	}
 	for i := range tools {
+		tools[i].Name = redact(tools[i].Name)
 		tools[i].Description = redact(tools[i].Description)
 	}
 	return protocol.McpServerTestResponse{}.WithTools(tools)

@@ -4,7 +4,6 @@ package providers
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"regexp"
 	"runtime"
@@ -42,7 +41,7 @@ func applyTurnEnv(cmd *exec.Cmd, env map[string]string) {
 	}
 	base := cmd.Env
 	if base == nil {
-		base = os.Environ()
+		base = baseSubprocessEnv()
 	}
 	keys := make([]string, 0, len(env))
 	for k := range env {

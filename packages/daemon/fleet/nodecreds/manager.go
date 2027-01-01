@@ -470,6 +470,15 @@ func (m *Manager) end(ctx context.Context, c protocol.NodeCredential) error {
 func (m *Manager) revoke(ctx context.Context, c protocol.NodeCredential, why string) error {
 	err := m.end(ctx, c)
 	if err != nil {
+		m.ledger.Lock()
+		defer m.ledger.Unlock()
+		if list, lerr := m.o.Store.ListNodeCredentials(); lerr == nil {
+			for _, cur := range list {
+				if cur.ID == c.ID && !cur.Live() {
+					return nil
+				}
+			}
+		}
 		c.Error = err.Error()
 		return errors.Join(err, m.o.Store.SaveNodeCredential(c))
 	}
@@ -478,6 +487,15 @@ func (m *Manager) revoke(ctx context.Context, c protocol.NodeCredential, why str
 
 // revoked records that a credential ended.
 func (m *Manager) revoked(c protocol.NodeCredential, why string) error {
+	m.ledger.Lock()
+	defer m.ledger.Unlock()
+	if list, lerr := m.o.Store.ListNodeCredentials(); lerr == nil {
+		for _, cur := range list {
+			if cur.ID == c.ID && !cur.Live() {
+				return nil
+			}
+		}
+	}
 	now := time.Now().UTC()
 	c.RevokedAt, c.Reason, c.Error = &now, why, ""
 	m.o.Logger.Info("revoked a credential of a node", "node", c.Node, "kind", c.Kind, "name", c.Name, "reason", why)
@@ -1034,7 +1052,9 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 								n.retryShort = true
 							}
 						} else if !cloud.ValidGitHubToken(token.Value) {
-							_ = m.o.GitHubTokens.RevokeToken(context.WithoutCancel(ctx), token.Value)
+							revokeCtx, cancelRevoke := context.WithTimeout(context.WithoutCancel(ctx), issueTimeout)
+							_ = m.o.GitHubTokens.RevokeToken(revokeCtx, token.Value)
+							cancelRevoke()
 							lacks("GitHub", errors.New("GitHub answered with a token that cannot be used"))
 							n.retryShort = true
 						} else {
@@ -1078,7 +1098,9 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 					rt, rtErr := m.o.GitHubTokens.ReadToken(tokCtx, s.GitHubApp, repos)
 					cancel()
 					if rtErr == nil && !cloud.ValidGitHubToken(rt.Value) {
-						_ = m.o.GitHubTokens.RevokeToken(context.WithoutCancel(ctx), rt.Value)
+						revokeCtx, cancelRevoke := context.WithTimeout(context.WithoutCancel(ctx), issueTimeout)
+						_ = m.o.GitHubTokens.RevokeToken(revokeCtx, rt.Value)
+						cancelRevoke()
 						rtErr = errors.New("GitHub answered with a read token that cannot be used")
 					}
 					if rtErr != nil {
@@ -1126,13 +1148,19 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 		}
 		lacks("credentials", errors.New(text))
 		for _, c := range fresh {
-			err = errors.Join(err, m.revoke(context.WithoutCancel(ctx), c, "the node did not take it"))
+			revokeCtx, cancelRevoke := context.WithTimeout(context.WithoutCancel(ctx), issueTimeout)
+			err = errors.Join(err, m.revoke(revokeCtx, c, "the node did not take it"))
+			cancelRevoke()
 		}
 		if pendingGH != nil {
-			_ = m.o.GitHubTokens.RevokeToken(context.WithoutCancel(ctx), pendingGH.Value)
+			revokeCtx, cancelRevoke := context.WithTimeout(context.WithoutCancel(ctx), issueTimeout)
+			_ = m.o.GitHubTokens.RevokeToken(revokeCtx, pendingGH.Value)
+			cancelRevoke()
 		}
 		for _, rt := range pendingReads {
-			_ = m.o.GitHubTokens.RevokeToken(context.WithoutCancel(ctx), rt.Value)
+			revokeCtx, cancelRevoke := context.WithTimeout(context.WithoutCancel(ctx), issueTimeout)
+			_ = m.o.GitHubTokens.RevokeToken(revokeCtx, rt.Value)
+			cancelRevoke()
 		}
 		return errors.Join(append(problems, err)...)
 	}

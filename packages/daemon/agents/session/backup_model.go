@@ -35,6 +35,8 @@ type backupState struct {
 	ownRow protocol.TimelineItem
 	// goingOn is set from the failure of one model until the turn of the next one ends.
 	goingOn bool
+	// rateLimited records that the fallback sequence began from a rate-limit or connection failure, so auth/refusal errors on explicit backup_models never escalate into automatic provider rotation.
+	rateLimited bool
 	// output records that any of the models got something done.
 	output      bool
 	prompt      string
@@ -118,15 +120,19 @@ func (m *Manager) planBackup(la *liveSession, turnID string, err error) *backupP
 	if !underWay {
 		row = m.failedTurnRow(la, turnID, err, snap.Provider)
 	}
-	autoRotate := cfg.ProviderFallback && (underWay || isRateLimitOrConnectionError(err))
+	autoRotate := cfg.ProviderFallback && (state.rateLimited || isRateLimitOrConnectionError(err))
 	candidates := left
 	if autoRotate {
 		ring := protocol.ProviderFallbackRotation(snap.Provider, "")
 		if ring == nil {
 			ring = protocol.ProviderFallbackRotation(snap.Provider, m.providerExtends(snap.Provider))
 		}
+		originExtends := ""
+		if len(state.tried) > 0 {
+			originExtends = m.providerExtends(state.tried[0].Provider)
+		}
 		for _, provID := range ring {
-			if provID == snap.Provider || providerTried(state.tried, provID) {
+			if provID == snap.Provider || provID == originExtends || providerTried(state.tried, provID) {
 				continue
 			}
 			b := protocol.BackupModel{Provider: provID}
@@ -275,7 +281,7 @@ func (m *Manager) handOverLocked(la *liveSession, plan *backupPlan, in usageLimi
 		if !found {
 			return "", false
 		}
-		*b = backupState{prompt: prompt, attachments: attachments, ownThinking: la.snap.ThinkingOption, ownLimit: in.classifyLocked(la, turnID, cause, time.Now()), ownError: m.redactorFor(la.snap).Redact(cause.Error()), ownRow: plan.row}
+		*b = backupState{prompt: prompt, attachments: attachments, ownThinking: la.snap.ThinkingOption, ownLimit: in.classifyLocked(la, turnID, cause, time.Now()), ownError: m.redactorFor(la.snap).Redact(cause.Error()), ownRow: plan.row, rateLimited: isRateLimitOrConnectionError(cause)}
 	}
 	origin := currentModel(&la.snap)
 	if len(b.tried) > 0 {

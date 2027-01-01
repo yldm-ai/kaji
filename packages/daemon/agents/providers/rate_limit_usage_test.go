@@ -108,3 +108,11 @@ func TestProvidersForwardObservedRateLimits(t *testing.T) {
 		t.Fatalf("unexpected Codex observations: %+v", cxSink.observed)
 	}
 }
+
+func TestEpochSecondsToISONormalizesMilliseconds(t *testing.T) {
+	sec := epochSecondsToISO(1800000000)
+	ms := epochSecondsToISO(1800000000000)
+	if sec != "2027-01-15T08:00:00Z" || ms != sec {
+		t.Fatalf("epochSecondsToISO(sec)=%q, epochSecondsToISO(ms)=%q", sec, ms)
+	}
+}
