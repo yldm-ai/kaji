@@ -82,7 +82,7 @@ func (r *DesktopRunner) testLane() chan struct{} {
 	return r.lane
 }
 
-// watchAhead tests the desktop app of each commit while the daemon is built and checked from it, until ctx ends. They take about as long as that, so the app of a release needs only to be packed.
+// watchAhead tests and packs the desktop app of each commit while the daemon is built, checked and tried as a canary, until ctx ends. That takes about as long, so the app of a release needs only to be published.
 func (r *DesktopRunner) watchAhead(ctx context.Context) {
 	tick := time.NewTicker(r.Poll)
 	defer tick.Stop()
@@ -90,11 +90,11 @@ func (r *DesktopRunner) watchAhead(ctx context.Context) {
 	for {
 		if commit := r.candidate(); commit != "" && commit != last && r.begin() {
 			last = commit
-			err := r.testAhead(ctx, commit)
+			err := r.prepareApp(ctx, commit)
 			r.end()
 			// What fails here says nothing for good, as the computer is busy. It runs again when the commit is released.
 			if err != nil && ctx.Err() == nil {
-				r.Log("the desktop app of %s was not tested before its release: %v", short(commit), err)
+				r.Log("the desktop app of %s was not ready before its release: %v", short(commit), err)
 			}
 		}
 		select {
@@ -120,8 +120,8 @@ func (r *DesktopRunner) candidate() string {
 // errDropped ends the tests of a commit that will not be released.
 var errDropped = errors.New("the rollout gave the commit up")
 
-// testAhead runs the tests that the desktop app of commit has to pass. It stops when the commit does not become a release.
-func (r *DesktopRunner) testAhead(ctx context.Context, commit string) error {
+// prepareApp runs the tests that the desktop app of commit has to pass, and packs it once the daemon passed its checks. It stops when the commit does not become a release.
+func (r *DesktopRunner) prepareApp(ctx context.Context, commit string) error {
 	disk := Source{Dir: r.Dir, MinFree: r.MinFree}
 	if err := disk.diskFull(disk.space); err != nil {
 		return err
@@ -166,7 +166,75 @@ func (r *DesktopRunner) testAhead(ctx context.Context, commit string) error {
 			return causeOr(ctx, err)
 		}
 	}
+	version, err := r.canaryOf(ctx, commit)
+	if err == nil && version != "" {
+		err = r.packAhead(ctx, commit, version, tree)
+	}
+	if err != nil {
+		return causeOr(ctx, err)
+	}
 	return nil
+}
+
+// canaryOf waits until commit has passed its checks and goes out as a canary, and returns its version. It is "" for a commit that is released already, whose app the release packs by itself.
+func (r *DesktopRunner) canaryOf(ctx context.Context, commit string) (string, error) {
+	tick := time.NewTicker(r.Poll)
+	defer tick.Stop()
+	for {
+		st, err := LoadState(r.Dir)
+		if ro := st.Rollout; err == nil && ro != nil && ro.Commit == commit && ro.Version != "" {
+			switch {
+			case ro.Phase == PhaseUploading || ro.Phase == PhaseCanary:
+				return ro.Version, nil
+			case !ro.unfinished():
+				return "", nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-tick.C:
+		}
+	}
+}
+
+func packedPath(dir string) string { return filepath.Join(dir, "desktop-packed") }
+
+// packedName is the folder with what was packed as version from commit.
+func packedName(commit, version string) string { return version + "-" + commit }
+
+func distPath(tree, client string) string { return filepath.Join(tree, "apps", client, "dist") }
+
+// packAhead packs the desktop app in tree and keeps it for the release. It takes the place of the one before, as each has gigabytes.
+func (r *DesktopRunner) packAhead(ctx context.Context, commit, version, tree string) error {
+	r.packing.Lock()
+	defer r.packing.Unlock()
+	if err := os.RemoveAll(packedPath(r.Dir)); err != nil {
+		return err
+	}
+	r.Log("building %s %s from %s before its release", desktopApp, version, short(commit))
+	if _, err := r.heavy(ctx, tree, "build-client.sh", r.signing(), desktopApp, version); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(packedPath(r.Dir), 0o700); err != nil {
+		return err
+	}
+	// The rename shows only what is complete.
+	return os.Rename(distPath(tree, desktopApp), filepath.Join(packedPath(r.Dir), packedName(commit, version)))
+}
+
+// takePacked moves the client of name that was packed as version from commit into tree, where publish-client.sh looks for it, and reports whether there was one. It waits for the one that is packed right now.
+func (r *DesktopRunner) takePacked(name, commit, version, tree string) bool {
+	if name != desktopApp {
+		return false
+	}
+	r.packing.Lock()
+	defer r.packing.Unlock()
+	dist := distPath(tree, name)
+	if errors.Join(os.RemoveAll(dist), os.MkdirAll(filepath.Dir(dist), 0o755)) != nil {
+		return false
+	}
+	return os.Rename(filepath.Join(packedPath(r.Dir), packedName(commit, version)), dist) == nil
 }
 
 // causeOr returns why ctx was ended, or err while it was not.

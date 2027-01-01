@@ -32,7 +32,7 @@ const (
 	// appUpdateLook is how often it looks whether it can.
 	appUpdateLook = 30 * time.Second
 	// appUpdateCheck is how often it asks NSGo to check, which does so once updates.interval of the client's nsgo.yaml has passed.
-	appUpdateCheck = 10 * time.Minute
+	appUpdateCheck = 5 * time.Minute
 	// appUpdateRetry is how long it waits after an update that could not be installed.
 	appUpdateRetry = time.Hour
 	// appUpdateWorks is how long a new version runs before it counts as one that works.

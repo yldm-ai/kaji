@@ -126,6 +126,8 @@ type DesktopRunner struct {
 	// lane is held by the tests that run (see runTests).
 	lane     chan struct{}
 	laneOnce sync.Once
+	// packing is held while the desktop app is packed before its release, and while the release takes it.
+	packing sync.Mutex
 	// fetching keeps two checkouts from writing the same references.
 	fetching sync.Mutex
 
@@ -464,9 +466,11 @@ func (r *DesktopRunner) client(ctx context.Context, c *DesktopClient, parts []st
 	if c.Tries == 1 {
 		r.tell(protocol.HookRolloutBuildStarted, c)
 	}
-	r.Log("building %s %s from %s", c.Name, c.Version, short(r.state.Commit))
-	if _, err := r.heavy(ctx, tree, "build-client.sh", r.signing(), c.Name, c.Version); err != nil {
-		return fail(protocol.HookRolloutBuildFailed, err, false)
+	if !r.takePacked(c.Name, r.state.Commit, c.Version, tree) {
+		r.Log("building %s %s from %s", c.Name, c.Version, short(r.state.Commit))
+		if _, err := r.heavy(ctx, tree, "build-client.sh", r.signing(), c.Name, c.Version); err != nil {
+			return fail(protocol.HookRolloutBuildFailed, err, false)
+		}
 	}
 	if err := phase(DesktopPhasePublishing); err != nil {
 		return false, err
@@ -475,7 +479,7 @@ func (r *DesktopRunner) client(ctx context.Context, c *DesktopClient, parts []st
 		return fail(protocol.HookRolloutFailed, err, false)
 	}
 	// The packages are gigabytes, and the next client needs the room.
-	_ = os.RemoveAll(filepath.Join(tree, "apps", c.Name, "dist"))
+	_ = os.RemoveAll(distPath(tree, c.Name))
 	now := time.Now()
 	c.FinishedAt = &now
 	r.Log("%s %s is published", c.Name, c.Version)
