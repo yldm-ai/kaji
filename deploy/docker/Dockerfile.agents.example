@@ -13,10 +13,12 @@ FROM kaji:latest
 USER root
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+# OpenCode 2, the version that Kaji runs, is @opencode/cli. The package opencode-ai stays at OpenCode 1. The installation runs as root with the home folder of kaji and leaves files there, which the agents could not write as kaji.
 RUN set -eux; \
     ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm; \
     ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx; \
-    npm install -g @anthropic-ai/claude-code @openai/codex opencode-ai; \
-    npm cache clean --force
+    npm install -g @anthropic-ai/claude-code @openai/codex @opencode/cli; \
+    npm cache clean --force; \
+    chown -R kaji:kaji /home/kaji
 
 # Leave the image user as root: the entrypoint prepares mounted volumes, then drops the daemon and the agents it launches to the non-root `kaji` user.
