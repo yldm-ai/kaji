@@ -41,11 +41,19 @@ type Build struct {
 	Binaries map[string]devrelease.PlatformBinary `json:"binaries"`
 	// Index is the signed list of the binaries, by which daemons update themselves. Only the build of a signed release has one.
 	Index string `json:"index,omitempty"`
+	// Rest is the CLI for the platforms that no node has, and SignTool the command that signs the index (see Source.buildRest). They wait here for Source.complete, which has no need of them any more once it is done.
+	Rest     map[string]devrelease.PlatformBinary `json:"rest,omitempty"`
+	SignTool devrelease.PlatformBinary            `json:"signTool,omitzero"`
 }
 
 // name identifies the build for a platform on a node.
 func (b Build) name(platform string) string {
 	return b.Version + "-" + b.Binaries[platform].SHA256[:12]
+}
+
+// missing returns the platforms of a release that b has no binary for.
+func (b Build) missing() []string {
+	return slices.DeleteFunc(slices.Clone(protocol.RolloutPlatforms), func(p string) bool { _, ok := b.Binaries[p]; return ok })
 }
 
 // Source is a branch of a git remote, and the directory where its commits are fetched and built. It never touches a checkout.
@@ -73,7 +81,7 @@ type Source struct {
 	BuildSlots *devrelease.BuildSlotPool
 }
 
-// dirBuildLocks serializes Source.Build and Source.complete within the same rollout directory even when Source is copied by value.
+// dirBuildLocks serializes the builds of Source.Build and Source.complete within the same rollout directory even when Source is copied by value.
 var dirBuildLocks sync.Map // clean dir -> chan struct{} (cap 1)
 
 func (s Source) lockBuild(ctx context.Context) (func(), error) {
@@ -414,38 +422,51 @@ func (s Source) onceMore(ctx context.Context, commit string, work func(Source) e
 	return work(s)
 }
 
-// complete returns b with the platforms no node has and, with a key, the signed index: what a release needs for everybody else. b itself and its files stay as they are, because the nodes may still be getting them.
+// complete returns b with the platforms no node has and, with a key, the signed index: what a release needs for everybody else. Build built most of that already, beside the checks; signing comes only here, after they passed. b itself and its files stay as they are, because the nodes may still be getting them.
 func (s Source) complete(ctx context.Context, b Build) (Build, error) {
-	missing := slices.DeleteFunc(slices.Clone(protocol.RolloutPlatforms), func(p string) bool { _, ok := b.Binaries[p]; return ok })
-	if len(missing) == 0 && (s.Key == nil || b.Index != "") {
+	if len(b.missing()) == 0 && (s.Key == nil || b.Index != "") {
 		return b, nil
 	}
-	unlock, err := s.lockBuild(ctx)
-	if err != nil {
-		return b, err
+	dir := s.buildDir(s.buildName(b.Commit))
+	full := b
+	if !s.hasRest(b) {
+		var err error
+		if full.Rest, full.SignTool, err = s.buildRestLater(ctx, b, dir); err != nil {
+			return b, err
+		}
 	}
-	defer unlock()
-	if err := s.waitForSpace(ctx, b.Commit); err != nil {
-		return b, err
+	full.Binaries = maps.Clone(b.Binaries)
+	for _, platform := range b.missing() {
+		full.Binaries[platform] = full.Rest[platform]
 	}
-	if s.BuildSlots != nil {
-		slot, err := s.BuildSlots.Acquire(ctx, "server-release "+short(b.Commit), func(holders string) {
-			s.log("%s waits for a build slot to complete its release (held by %s)", short(b.Commit), holders)
-		})
+	if s.Key != nil {
+		info, err := devrelease.ProbeBinary(ctx, full.Binaries[hostPlatform].Path)
 		if err != nil {
 			return b, err
 		}
-		defer slot.Release()
+		// A try that was cut off may have left files here, which sign does not replace.
+		signed := filepath.Join(dir, "signed")
+		if err := errors.Join(os.RemoveAll(signed), os.MkdirAll(signed, 0o700)); err != nil {
+			return b, err
+		}
+		full.Index = filepath.Join(signed, backendrelease.Index)
+		if err := full.sign(ctx, full.SignTool.Path, *s.Key, info.ProtocolVersion); err != nil {
+			return b, err
+		}
 	}
-	unmark, _ := devrelease.MarkRolloutBuild(s.Dir, devrelease.ActiveRollout{Commit: b.Commit, Version: b.Version, Stage: "release"})
-	defer unmark()
-	dir := filepath.Join(s.buildDir(s.buildName(b.Commit)), "release")
+	full.Rest, full.SignTool = nil, devrelease.PlatformBinary{}
+	return full, nil
+}
+
+// buildRest builds what the release of b needs beyond b, the platforms that no node has and, with a key, the signing tool. It has a folder of its own in dir, that of the build, and few processors, because it works beside tests.
+func (s Source) buildRest(ctx context.Context, b Build, dir string) (rest map[string]devrelease.PlatformBinary, tool devrelease.PlatformBinary, err error) {
+	dir = filepath.Join(dir, "release")
 	if err := os.RemoveAll(dir); err != nil {
-		return b, err
+		return nil, tool, err
 	}
-	_, built, err := devrelease.BuildPlatforms(ctx, s.repo(), b.Commit, dir, devrelease.PlatformBuild{
+	_, rest, err = devrelease.BuildPlatforms(ctx, s.repo(), b.Commit, dir, devrelease.PlatformBuild{
 		Release:   b.Version,
-		Platforms: missing,
+		Platforms: b.missing(),
 		Procs:     s.effectiveProcs(ctx, max(1, runtime.GOMAXPROCS(0)/4)),
 		Memory:    s.memory,
 		SignTool:  s.Key != nil,
@@ -453,22 +474,48 @@ func (s Source) complete(ctx context.Context, b Build) (Build, error) {
 		HostState: s.hostState,
 	})
 	if err != nil {
-		return b, fmt.Errorf("build the rest of the release: %w", err)
+		return nil, tool, fmt.Errorf("build the rest of the release: %w", err)
 	}
-	full := b
-	full.Binaries = maps.Clone(b.Binaries)
-	maps.Copy(full.Binaries, built)
 	if s.Key != nil {
-		info, err := devrelease.ProbeBinary(ctx, full.Binaries[hostPlatform].Path)
-		if err != nil {
-			return b, err
-		}
-		full.Index = filepath.Join(dir, backendrelease.Index)
-		if err := full.sign(ctx, devrelease.Binary(dir, devrelease.SignTool), *s.Key, info.ProtocolVersion); err != nil {
-			return b, err
+		tool.Path = devrelease.Binary(dir, devrelease.SignTool)
+		if tool.SHA256, err = devrelease.Digest(tool.Path); err != nil {
+			return nil, tool, err
 		}
 	}
-	return full, nil
+	return rest, tool, nil
+}
+
+// hasRest reports whether what buildRest built for b is still there as it was built. The computer may have lost power before all of it was on the disk.
+func (s Source) hasRest(b Build) bool {
+	intact := func(bin devrelease.PlatformBinary) bool {
+		sum, err := devrelease.Digest(bin.Path)
+		return err == nil && sum == bin.SHA256
+	}
+	return (s.Key == nil || intact(b.SignTool)) && !slices.ContainsFunc(b.missing(), func(platform string) bool { return !intact(b.Rest[platform]) })
+}
+
+// buildRestLater is buildRest for a build that has none, such as that of a release without a key or one made while the disk was short of space. It is a build of its own, and waits for its turn.
+func (s Source) buildRestLater(ctx context.Context, b Build, dir string) (rest map[string]devrelease.PlatformBinary, tool devrelease.PlatformBinary, err error) {
+	unlock, err := s.lockBuild(ctx)
+	if err != nil {
+		return nil, tool, err
+	}
+	defer unlock()
+	if err := s.waitForSpace(ctx, b.Commit); err != nil {
+		return nil, tool, err
+	}
+	if s.BuildSlots != nil {
+		slot, err := s.BuildSlots.Acquire(ctx, "server-release "+short(b.Commit), func(holders string) {
+			s.log("%s waits for a build slot to complete its release (held by %s)", short(b.Commit), holders)
+		})
+		if err != nil {
+			return nil, tool, err
+		}
+		defer slot.Release()
+	}
+	unmark, _ := devrelease.MarkRolloutBuild(s.Dir, devrelease.ActiveRollout{Commit: b.Commit, Version: b.Version, Stage: "release"})
+	defer unmark()
+	return s.buildRest(ctx, b, dir)
 }
 
 // spacePoll is how often a build or a check that waits for free space looks again.
@@ -501,7 +548,7 @@ func (e noRoomError) Unwrap() error { return e.cause }
 // noRoom reports whether err only says that the host was temporarily unable to build (disk or pressure), which is no verdict about the commit.
 func noRoom(err error) bool { return errors.As(err, new(noRoomError)) }
 
-// defaultCheckFailureRetries is how many runner-level backoff retries a compiled test failure gets even when host load did not read as elevated.
+// defaultCheckFailureRetries is how many runner-level backoff retries a compiled test failure, or one of the rest of a release, gets even when host load did not read as elevated.
 const defaultCheckFailureRetries = 3
 
 // retryableBuildError marks a build or check failure that the rollout runner should retry with backoff instead of abandoning the commit until the next merge.
@@ -766,7 +813,7 @@ func (s Source) waitUntil(ctx context.Context, commit string, blocked func() err
 	}
 }
 
-// buildAndCheck builds for the nodes and, for a release, checks the commit at the same time. The first of them that fails ends the other.
+// buildAndCheck builds for the nodes and, for a release, checks the commit at the same time. A release that will be signed also gets its rest then, so that publishing it needs no build. The first of them that fails ends the others.
 func (s Source) buildAndCheck(ctx context.Context, commit, dir, release string) (b Build, err error) {
 	started := time.Now()
 	g, ctx := errgroup.WithContext(ctx)
@@ -812,6 +859,26 @@ func (s Source) buildAndCheck(ctx context.Context, commit, dir, release string) 
 			}
 		}
 		s.log("%s was built for %s in %s", version, strings.Join(platforms, ", "), time.Since(started).Round(time.Second))
+		if release != "" && s.Key != nil {
+			// Not with the platforms above: the tests are linked only once those are built.
+			g.Go(func() (err error) {
+				if err := s.diskFull(s.space); err != nil {
+					// The tests need the space that is left, so complete builds it when there is room.
+					s.log("the rest of %s is built after the checks: %v", version, err)
+					return nil
+				}
+				began := time.Now()
+				if b.Rest, b.SignTool, err = s.buildRest(ctx, b, dir); err != nil {
+					if isLoadSensitiveFailure(err) {
+						return err // tried again without a limit, see asRetryableBuild
+					}
+					// It may be the network: the signing tool has modules that nothing before it needed.
+					return retryableBuildError{reason: "the rest of the release did not build: " + firstLine(err.Error()), cause: err, maxRetries: defaultCheckFailureRetries}
+				}
+				s.log("the rest of %s was built in %s", version, time.Since(began).Round(time.Second))
+				return nil
+			})
+		}
 		return nil
 	})
 	err = g.Wait()
