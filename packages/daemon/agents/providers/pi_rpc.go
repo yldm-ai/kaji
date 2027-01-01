@@ -709,7 +709,7 @@ func (p *PiRPCProvider) handleExtensionUIRequest(ctx context.Context, raw map[st
 		defer cancel()
 	}
 	if options, _ := raw["options"].([]any); method == "select" || len(options) > 0 {
-		if req.heldMode() == protocol.SessionModeFullAccess {
+		if IsFullAccessMode(req.heldMode()) {
 			// Work in full access often runs with nobody there, as on a schedule. It goes on without the choice.
 			var cancel context.CancelFunc
 			ctx, cancel = context.WithTimeout(ctx, piChoiceWait)
@@ -728,7 +728,7 @@ func (p *PiRPCProvider) handleExtensionUIRequest(ctx context.Context, raw map[st
 	decision := protocol.PermissionAllowOnce
 	if method == "confirm" || strings.Contains(strings.ToLower(method), "permission") {
 		// Pi has no native permission-bypass flag for extension confirmation dialogs, so full access is enforced here.
-		if req.AskPermission != nil && req.heldMode() != protocol.SessionModeFullAccess {
+		if req.AskPermission != nil && !IsFullAccessMode(req.heldMode()) {
 			d, err := req.AskPermission(ctx, protocol.SessionPermissionRequest{
 				ToolName:    title,
 				Description: desc,

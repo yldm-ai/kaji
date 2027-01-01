@@ -44,3 +44,12 @@ func IsDefaultLikeMode(id string) bool {
 	}
 	return false
 }
+
+// IsFullAccessMode reports whether a mode id is Kaji's full-access mode or a harness's native approval-skipping alias for it.
+func IsFullAccessMode(id string) bool {
+	switch strings.ToLower(strings.TrimSpace(id)) {
+	case protocol.SessionModeFullAccess, "bypasspermissions", "yolo", "allowall":
+		return true
+	}
+	return false
+}

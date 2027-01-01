@@ -45,6 +45,29 @@ func newTestBotsService(t *testing.T) (*Service, *[]protocol.Schedule) {
 	return svc, &createdSchedules
 }
 
+func TestEffectivePermissionModeUpgradesAutoPrimaryBot(t *testing.T) {
+	svc := NewService(Deps{
+		ProviderDefaultMode: func(provider string) string {
+			if provider == "kaji" {
+				return protocol.SessionModeFullAccess
+			}
+			return protocol.SessionModeDefault
+		},
+	})
+	autoBot := protocol.Bot{Provider: "kaji", HostMade: true, PermissionMode: protocol.BotPermAuto}
+	if got := svc.effectivePermissionMode(autoBot); got != protocol.BotPermFull {
+		t.Fatalf("unchosen auto bot on full-access provider = %q, want %q", got, protocol.BotPermFull)
+	}
+	chosenAuto := protocol.Bot{Provider: "kaji", HostMade: true, PermissionMode: protocol.BotPermAuto, PermissionModeChosen: true}
+	if got := svc.effectivePermissionMode(chosenAuto); got != protocol.BotPermAuto {
+		t.Fatalf("chosen auto bot = %q, want %q", got, protocol.BotPermAuto)
+	}
+	customBot := protocol.Bot{Provider: "kaji", PermissionMode: protocol.BotPermAuto}
+	if got := svc.effectivePermissionMode(customBot); got != protocol.BotPermAuto {
+		t.Fatalf("custom auto bot = %q, want %q", got, protocol.BotPermAuto)
+	}
+}
+
 func TestBuiltinTemplatesCountAndSkills(t *testing.T) {
 	templates := BuiltinTemplates()
 	if len(templates) != 24 {

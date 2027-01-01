@@ -342,7 +342,7 @@ func (s *Service) defaultPermissionForProvider(provider string) protocol.BotPerm
 }
 
 func (s *Service) effectivePermissionMode(b protocol.Bot) protocol.BotPermissionMode {
-	if b.FollowsProviderMode() && b.PermissionMode == protocol.BotPermAsk {
+	if b.FollowsProviderMode() && b.PermissionMode != protocol.BotPermFull {
 		if def := s.defaultPermissionForProvider(b.Provider); def != protocol.BotPermAsk {
 			return def
 		}

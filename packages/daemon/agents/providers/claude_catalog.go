@@ -218,7 +218,7 @@ func claudeModeArgs(req TurnRequest) []string {
 		return []string{"--permission-mode", "plan"}
 	case req.ReadOnly:
 		return []string{"--permission-mode", "default"}
-	case req.Mode == "full-access":
+	case IsFullAccessMode(req.Mode):
 		return []string{"--permission-mode", "bypassPermissions"}
 	case everyAPITool(req.Launch.Command) == "claude":
 		// EveryAPI's saved dangerous mode adds --dangerously-skip-permissions to a launch that names no permission mode.

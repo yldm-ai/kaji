@@ -1084,7 +1084,7 @@ func acpCallsMCP(call ACPToolCall) bool {
 func (p *ACPProvider) handleACPPermission(ctx context.Context, r *stdiorpc.Request, ask protocol.SessionPermissionRequest, options []acpPermissionOption, req TurnRequest, sink EventSink) {
 	decision := protocol.PermissionAllowOnce
 	// Not every agent has a mode of its own that skips approvals, so full access is also kept here.
-	if req.AskPermission != nil && req.heldMode() != protocol.SessionModeFullAccess {
+	if req.AskPermission != nil && !IsFullAccessMode(req.heldMode()) {
 		d, err := req.AskPermission(ctx, ask)
 		if err == nil {
 			decision = d
