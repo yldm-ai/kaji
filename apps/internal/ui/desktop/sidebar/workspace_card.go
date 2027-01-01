@@ -6,6 +6,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/internal/ui/sidebar"
@@ -13,11 +14,13 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// workspaceCard is what the row of a workspace with a conversation holds: the same lines as the card of a conversation, in the state of the whole workspace.
+// workspaceCard is what the row of a workspace holds: the same lines as the card of a conversation, in the state of the whole workspace.
 type workspaceCard struct {
-	item      func() protocol.Workspace
-	kind      func() state.AttentionKind
-	summary   func() sidebar.WsSessionSummary
+	item    func() protocol.Workspace
+	kind    func() state.AttentionKind
+	summary func() sidebar.WsSessionSummary
+	// session is the conversation that the card opens, which may be archived, nil for a workspace that has none.
+	session   func() *protocol.SessionSnapshot
 	title     func() string
 	fullTitle func() string
 	identity  func() string
@@ -37,9 +40,8 @@ func statusNamesState(app *state.AppState, w protocol.Workspace, kind state.Atte
 	return !w.Archived && app.Shell.IsCompleted(w.ID)
 }
 
-// spokesman is the session that put its workspace into kind, which may be a subagent, or the one that the card opens.
-func spokesman(app *state.AppState, wsID, rowSessionID string, kind state.AttentionKind) *protocol.SessionSnapshot {
-	row := app.Session(rowSessionID)
+// spokesman is the session that put its workspace into kind, which may be a subagent, or row, the one that the card opens.
+func spokesman(app *state.AppState, wsID string, row *protocol.SessionSnapshot, kind state.AttentionKind) *protocol.SessionSnapshot {
 	if row == nil || state.SessionAttention(*row) == kind || kind == state.AttentionIdle || kind == state.AttentionSnoozed {
 		return row
 	}
@@ -57,16 +59,24 @@ func spokesman(app *state.AppState, wsID, rowSessionID string, kind state.Attent
 func (c workspaceCard) render(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	id := core.Untracked(cx, c.item).ID
-	provider := core.NewMemo(cx, func() string { return c.summary().RowSessionProvider })
+	provider := core.NewMemo(cx, func() string {
+		if s := c.session(); s != nil {
+			return s.Provider
+		}
+		return ""
+	})
 	model := core.NewMemo(cx, func() string {
-		if s := app.Session(c.summary().RowSessionID); s != nil {
+		if s := c.session(); s != nil {
 			return app.ModelTitle(s.Provider, s.Model)
+		}
+		if _, known := app.LastConversation(id); known {
+			return locales.SessionsEmpty(cx)
 		}
 		return ""
 	})
 	says := core.NewMemo(cx, func() string {
 		kind := c.kind()
-		if s := spokesman(app, id, c.summary().RowSessionID, kind); s != nil {
+		if s := spokesman(app, id, c.session(), kind); s != nil {
 			return cardSays(s, kind, c.fullTitle())
 		}
 		return ""
@@ -113,9 +123,11 @@ func (c workspaceCard) render(cx *core.Scope, app *state.AppState) core.Node {
 	return core.View{Style: core.Style{Gap: 5, Padding: core.Symmetric(10, cardInset), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
 		// The time or the actions stand over the end of the first line.
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(18), Padding: core.Edges{Right: 50}, MinWidth: core.Pt(0)}, Children: []core.Node{
-			core.Dynamic(func(*core.Scope) core.Node {
-				return theme.ProviderMark{Provider: provider.Get(), Extends: app.ProviderExtends(provider.Get()), Size: 14}
-			}),
+			core.Show{When: func() bool { return provider.Get() != "" }, Then: func(*core.Scope) core.Node {
+				return core.Dynamic(func(*core.Scope) core.Node {
+					return theme.ProviderMark{Provider: provider.Get(), Extends: app.ProviderExtends(provider.Get()), Size: 14}
+				})
+			}},
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Height: core.Pt(18), CornerRadius: 9, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 				StyleFunc: func() core.Style {
 					if plain() {

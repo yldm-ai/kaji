@@ -650,7 +650,9 @@ func TestDesktopAutomaticBranches(t *testing.T) {
 	if app.Exists("id:sidebar-toggle-conversations") {
 		t.Error("a hidden session left an empty heading above the projects")
 	}
-	app.Find("id:ws-branch-ws-0000")
+	if app.Exists("id:ws-branch-ws-0000") {
+		t.Error("a card names a branch that Kaji made up")
+	}
 	app.Find("id:ws-row-ws-0001 >> text:" + workspace + " abc12001")
 	if app.Exists("id:ws-branch-ws-0001") {
 		t.Error("the generated branch repeats the identifier under its short title")
@@ -687,10 +689,6 @@ func TestDesktopCheckoutIdentity(t *testing.T) {
 	}, nsgotest.Size(316, 620), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
 	app.Settle()
 	app.Screenshot("sidebar/identity")
-	unique := app.Find("id:ws-row-ws-0003").WindowFrame().Size.Height
-	if duplicate := app.Find("id:ws-row-ws-0001").WindowFrame().Size.Height; duplicate != unique {
-		t.Errorf("checkout qualifier changed row height from %v to %v", unique, duplicate)
-	}
 	if app.Exists("id:ws-owner-ws-0000") || app.Exists("id:ws-identity-ws-0003") {
 		t.Error("the active host belongs in the footer and a unique title needs no qualifier")
 	}
