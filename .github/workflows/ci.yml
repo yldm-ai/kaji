@@ -27,7 +27,7 @@ jobs:
         run: |
           sw_vers; uname -m
           cp .github/acceptance/accept.py "$RUNNER_TEMP/accept.py"
-          if [ "$PART" = broken ]; then git checkout -q -f f75faf69691e285377096ca92a8810e338ce13dd; fi
+          if [ "$PART" = broken ]; then git checkout -q -f c3ab9e8bd80a624093b59b0c9d13ff7e8757149e; fi
           go work edit -dropuse=./apps
           if [ "$PART" = tests ]; then
             go test -count=1 -v -run 'Unread|Follow' ./packages/daemon/automation/eventhooks ./apps/cli/internal/sessioncmd
