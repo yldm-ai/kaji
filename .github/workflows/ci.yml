@@ -60,7 +60,8 @@ jobs:
       fail-fast: false
       matrix:
         # Together the packages take longer than the limit, and a job that is cancelled there keeps no build cache for the next one either.
-        part: [server, releases, rest]
+        # The server alone takes nearly the 15 minutes that its tests have, so each of its parts runs every second test.
+        part: [server-1, server-2, releases, rest]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -82,12 +83,18 @@ jobs:
           git config --global user.email 'ci@example.invalid'
           go list ./packages/{protocol,sshtunnel,relay,client,daemon}/... ./apps/cli/... > "$RUNNER_TEMP/packages"
           case "$PART" in
-            server) mapfile -t packages < <(grep -E '/daemon/server$' "$RUNNER_TEMP/packages") ;;
+            server-*) mapfile -t packages < <(grep -E '/daemon/server$' "$RUNNER_TEMP/packages") ;;
             releases) mapfile -t packages < <(grep -E '/daemon/(release/devrelease|release/rollout|repo/git)$' "$RUNNER_TEMP/packages") ;;
             rest) mapfile -t packages < <(grep -vE '/daemon/(server|release/devrelease|release/rollout|repo/git)$' "$RUNNER_TEMP/packages") ;;
           esac
           go vet "${packages[@]}"
-          go test -timeout 15m "${packages[@]}"
+          only=()
+          if [[ "$PART" == server-* ]]; then
+            go test -list . "${packages[@]}" > "$RUNNER_TEMP/listed"
+            grep -E '^(Test|Example|Fuzz)' "$RUNNER_TEMP/listed" > "$RUNNER_TEMP/tests"
+            only=(-run "^($(awk -v part="${PART#server-}" 'NR % 2 == part - 1' "$RUNNER_TEMP/tests" | paste -sd '|'))\$")
+          fi
+          go test -timeout 15m "${only[@]}" "${packages[@]}"
       - if: matrix.part == 'rest'
         run: make cli
       - name: Archive the Linux CLI
