@@ -799,12 +799,16 @@ func (b *TaskBoardState) RejectCurrent() {
 				return t, err
 			}
 		}
-		return cl.AcceptTask(ctx, protocol.TaskAcceptRequest{
-			ID:     f.was.ID,
+		rejected, err := cl.AcceptTask(ctx, protocol.TaskAcceptRequest{
+			ID:     req.ID,
 			Status: protocol.TaskRejected,
 			By:     taskBoardActor,
 			Note:   note,
 		})
+		if err != nil {
+			return t, err
+		}
+		return rejected, nil
 	}, func(protocol.TaskRecord) {
 		b.Column.Set(protocol.TaskColumnToDo)
 		b.Close()
