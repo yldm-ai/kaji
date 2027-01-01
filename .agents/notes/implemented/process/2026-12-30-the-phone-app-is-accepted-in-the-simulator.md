@@ -11,7 +11,7 @@ Changes of the phone app were merged on headless tests, or on pictures of the ap
 The owner decided on 2026-12-30: every change of the phone's user interface is tested and accepted in the iOS simulator before any TestFlight build.
 
 - **Release.** `make build-phone-store` runs `phone-accepted.sh` before anything is built. The acceptance is a file in the repository, `apps/companion/acceptance/acceptance.json`, with its pictures beside it. It must cover every commit since the newest TestFlight build that changed the app, by a check that passed or by a reason why nothing of it can be seen.
-- **What was accepted is a hash over the files of the app** (`phone-ui-files.sh --hash`) and not a commit. A squash merge gives a branch a new commit with the same files, and a change of the daemon does not touch what was seen. A change of the app makes the acceptance void.
+- **What was accepted is a hash over the files of the app** (`phone-ui-files.sh --hash`) and not a commit. A squash merge gives a branch a new commit with the same files, and a change of the daemon does not touch what was seen. A change of the app makes the acceptance void. Since 2027-01-01 the hash also has `packages/client`, `protocol`, `relay` and `sshtunnel`: they are linked into the app, and a change of how it connects could ship without anybody trying it.
 - **The newest build is in one file**, `apps/companion/acceptance/last-build`, which `phone-version.sh` reads too. When it is forgotten after an upload, the next acceptance has to cover more, never less.
 
 It stands beside [the tests of the clients](2026-12-30-clients-ship-only-after-their-tests.md) and gates [automatic iOS phone client rollout](../feature/2026-12-30-automatic-phone-client-rollout.md): a build needs both.
