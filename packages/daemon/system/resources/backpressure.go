@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/internal/proctable"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -17,11 +18,28 @@ import (
 
 // HostState is a point-in-time reading of host load, memory and optional disk free space used for build and rollout backpressure.
 type HostState struct {
-	Cores           int
-	Load1           *float64
+	Cores int
+	Load1 *float64
+	// CPUBusyPercent is how much of the processors was in use, and nil where the load says enough.
+	CPUBusyPercent  *float64
 	MemoryTotal     *uint64
 	MemoryAvailable *uint64
 	DiskFree        *uint64
+}
+
+// roomyPercent is how much of the processors can be in use on a host whose load does not count.
+const roomyPercent = 75
+
+// loadPerCore is the load that work has to share the processors with. On a Mac threads of the background class, as those of booted simulators and of Spotlight, run on the efficiency cores alone. They raise the load by more than a hundred while they wait for these, and take nothing from a build. With a quarter of the processors idle, the share in use stands for the load.
+func (st HostState) loadPerCore() (float64, bool) {
+	if st.Load1 == nil || st.Cores <= 0 {
+		return 0, false
+	}
+	perCore := *st.Load1 / float64(st.Cores)
+	if st.CPUBusyPercent != nil && *st.CPUBusyPercent <= roomyPercent {
+		perCore = min(perCore, *st.CPUBusyPercent/100)
+	}
+	return perCore, true
 }
 
 // PressureAssessment describes the highest active pressure on a host along with a plain-language reason.
@@ -40,11 +58,17 @@ func (a PressureAssessment) Warning() bool { return a.Severity == protocol.Press
 // Active reports whether warning or severe pressure is active.
 func (a PressureAssessment) Active() bool { return a.Severity != "" }
 
-// ReadHostState reads the current host load, memory and (when diskDir is non-empty) disk free space without spawning external commands.
+// ReadHostState reads the current host load, memory and (when diskDir is non-empty) disk free space without spawning external commands. On a Mac with a high load it takes pressureSampleWindow.
 func ReadHostState(ctx context.Context, diskDir string) HostState {
 	st := HostState{Cores: max(1, runtime.NumCPU())}
 	if v, ok := readLoad1(ctx); ok {
 		st.Load1 = &v
+		// Only a Mac has the background class, and a load that holds nothing back needs no second look.
+		if runtime.GOOS == "darwin" && v/float64(st.Cores) >= DefaultThresholds().LoadExit {
+			if busy, ok := sampleCPU(ctx, hostProvider{}, pressureSampleWindow); ok {
+				st.CPUBusyPercent = &busy
+			}
+		}
 	}
 	if total, avail, ok := readMemory(ctx); ok {
 		st.MemoryTotal, st.MemoryAvailable = &total, &avail
@@ -55,6 +79,28 @@ func ReadHostState(ctx context.Context, diskDir string) HostState {
 		}
 	}
 	return st
+}
+
+// pressureSampleWindow is how long the use of the processors is measured. It jumps within a second while many short programs run.
+const pressureSampleWindow = 2 * time.Second
+
+// sampleCPU measures for window how much of the processors is in use.
+func sampleCPU(ctx context.Context, sys provider, window time.Duration) (busy float64, ok bool) {
+	before, err := sys.cpuTimes(ctx)
+	if err != nil {
+		return 0, false
+	}
+	select {
+	case <-ctx.Done():
+		return 0, false
+	case <-time.After(window):
+	}
+	after, err := sys.cpuTimes(ctx)
+	if err != nil {
+		return 0, false
+	}
+	now := time.Now()
+	return newCPUReading(after, now).busyPercentSince(newCPUReading(before, now.Add(-window)))
 }
 
 // AssessPressure evaluates st against th (or DefaultThresholds when th is zero) and returns the highest-severity pressure with a plain reason.
@@ -109,9 +155,8 @@ func AssessPressure(st HostState, th Thresholds) PressureAssessment {
 		}
 	}
 
-	if st.Load1 != nil && st.Cores > 0 {
+	if perCore, ok := st.loadPerCore(); ok {
 		load1 := *st.Load1
-		perCore := load1 / float64(st.Cores)
 		switch {
 		case th.LoadSevere > 0 && perCore >= th.LoadSevere:
 			consider(PressureAssessment{
@@ -141,8 +186,7 @@ func BuildParallelism(maxProcs int, st HostState, th Thresholds) int {
 	}
 	limit := maxProcs
 
-	if st.Load1 != nil && st.Cores > 0 {
-		perCore := *st.Load1 / float64(st.Cores)
+	if perCore, ok := st.loadPerCore(); ok {
 		loadSevere := th.LoadSevere
 		if loadSevere <= 0 {
 			loadSevere = DefaultThresholds().LoadSevere
