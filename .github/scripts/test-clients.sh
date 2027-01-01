@@ -18,8 +18,9 @@ make catalog
 go list -f '{{if eq .Module.Path "github.com/yldm-ai/kaji/apps"}}{{.ImportPath}}{{end}}' ./apps/... > "$dir/packages"
 case "$part" in
   ade | studio) packages=$(grep -E "/apps/$part(/|\$)" "$dir/packages") ;;
-  shared) packages=$(grep -E '/apps/internal/' "$dir/packages") ;;
-  others) packages=$(grep -vE '/apps/(ade|studio|internal)(/|$)' "$dir/packages") ;;
+  # The package apps looks at every client, such as whether NSGo accepts its nsgo.yaml, without which none can be built.
+  shared) packages=$(grep -E '/apps(/internal/|$)' "$dir/packages") ;;
+  others) packages=$(grep -vE '/apps(/(ade|studio|internal)(/|$)|$)' "$dir/packages") ;;
   *) echo "\"$part\" is no part of the clients." >&2; exit 2 ;;
 esac
 GOBIN="$dir" go install gotest.tools/gotestsum@v1.13.0
