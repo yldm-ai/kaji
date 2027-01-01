@@ -291,14 +291,24 @@ func TestClaudeSessionPersistsAcrossTurnsWithBackgroundWorkAndSubagents(t *testi
 	}
 }
 
-// Claude Code counts what each of its processes cost from zero, while the session's counter goes on.
+// A process of Claude Code counts from zero, or from the cost that the last one saved in the transcript, while the session's counter goes on.
 func TestClaudeCostGoesOnInANewProcess(t *testing.T) {
 	cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: writeClaudeSessionWrapper(t)})
 	t.Cleanup(func() { cl.CloseSession("se-cost") })
 	allow := func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 		return protocol.PermissionAllowOnce, nil
 	}
-	req := TurnRequest{SessionID: "se-cost", Cwd: t.TempDir(), Prompt: "go", AskPermission: allow, Background: &recordingReporter{}}
+	home := t.TempDir()
+	transcripts := filepath.Join(home, "projects", "-work")
+	if err := os.MkdirAll(transcripts, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	save := func(cost string) {
+		if err := os.WriteFile(filepath.Join(transcripts, "sess-live.jsonl"), []byte(`{"type":"cost-state","totalCostUSD":`+cost+"}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := TurnRequest{SessionID: "se-cost", Cwd: t.TempDir(), Prompt: "go", AskPermission: allow, Background: &recordingReporter{}, Launch: LaunchOverride{Env: map[string]string{"CLAUDE_CONFIG_DIR": home}}}
 	// The test's Claude tells 0.01 after every turn, so the counter of its process stands still.
 	for _, step := range []struct {
 		what  string
@@ -310,6 +320,7 @@ func TestClaudeCostGoesOnInANewProcess(t *testing.T) {
 		{"same process", func() {}, 0.01, 0.01},
 		{"another model", func() { req.Model = "claude-haiku-4-5" }, 0.01, 0.02},
 		{"released process", func() { cl.CloseSession("se-cost") }, 0.02, 0.03},
+		{"process that counts on", func() { cl.CloseSession("se-cost"); save("0.004") }, 0.03, 0.036},
 	} {
 		step.do()
 		req.CostSoFar = step.soFar
