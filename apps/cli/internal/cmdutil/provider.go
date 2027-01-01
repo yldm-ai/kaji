@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -71,7 +72,7 @@ func StartAgent(ctx context.Context, cl *client.Client, workspaceID, dir string)
 		if err != nil {
 			return protocol.ProjectAgent{}, err
 		}
-		own = protocol.ProjectAgentForDir(projects, workspaces, dir)
+		own = protocol.ProjectAgentForDir(projects, workspaces, dir, folderOnHost)
 	}
 	if own.Provider != "" {
 		return own, nil
@@ -85,6 +86,17 @@ func StartAgent(ctx context.Context, cl *client.Client, workspaceID, dir string)
 		return protocol.ProjectAgent{}, ErrNoProvider
 	}
 	return protocol.ProjectAgent{Provider: cfg.DefaultProvider, Model: cfg.DefaultModel}, nil
+}
+
+// folderOnHost is the path of a folder of the daemon's host without symbolic links. The links of another computer cannot be read from here, so its paths stay as they are.
+func folderOnHost(path string) string {
+	if FlagOn != "" || TargetsRemoteHost() {
+		return path
+	}
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	return path
 }
 
 // ErrNoProvider refuses work for which neither the command nor its project nor the host names an agent.

@@ -3,6 +3,7 @@
 package server
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -24,7 +25,14 @@ func TestAgentForDirIsThatOfTheProject(t *testing.T) {
 	if _, err := d.store.SaveWorkspace(protocol.Workspace{ID: "wt", Cwd: worktree, ProjectID: outer.ID}); err != nil {
 		t.Fatal(err)
 	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(root, link); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
 	for dir, want := range map[string]string{
+		link:                              "codex",
+		filepath.Join(link, "web"):        "codex",
+		filepath.Join(link, "inner", "x"): host,
 		root:                              "codex",
 		filepath.Join(root, "web"):        "codex",
 		worktree:                          "codex",
