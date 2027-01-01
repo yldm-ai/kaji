@@ -36,13 +36,21 @@ func (q queue) rows(filter state.SessionCategory) []protocol.SessionSnapshot {
 	}
 }
 
+// activityState is the state of a session as the daemon tells it. An app can have the mark of a request before the request, which the daemon takes for a mark that was left over.
+func activityState(s protocol.SessionSnapshot) string {
+	if protocol.SessionNeedsInput(s) {
+		return protocol.HookStateNeedsInput
+	}
+	return protocol.SessionHookState(s)
+}
+
 func activityQueue(sessions []protocol.SessionSnapshot) queue {
 	var waiting, running, failed []protocol.SessionSnapshot
 	for _, s := range sessions {
 		if s.Archived {
 			continue
 		}
-		switch protocol.SessionHookState(s) {
+		switch activityState(s) {
 		case protocol.HookStateNeedsInput:
 			waiting = append(waiting, s)
 		case protocol.HookStateFailed:
@@ -116,7 +124,7 @@ func activity(cx *core.Scope, a *state.AppState, tasks func() []protocol.Session
 					return focus.Entry(cx, "ops-task-"+item().ID, lucide.Activity, func() string { return cmp.Or(item().Title, item().Provider, item().ID) }, func() string {
 						s := item()
 						label := locales.FocusRunning(cx)
-						switch protocol.SessionHookState(s) {
+						switch activityState(s) {
 						case protocol.HookStateNeedsInput:
 							label = locales.FlowAttention(cx)
 						case protocol.HookStateFailed:
