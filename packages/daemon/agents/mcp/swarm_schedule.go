@@ -14,7 +14,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -28,6 +31,9 @@ const (
 	swarmWarmUp = time.Minute
 	// swarmHostPatience is how long a task waits for the host it names to come back, or for one that matches it.
 	swarmHostPatience = 10 * time.Minute
+	// swarmRelink is how long the creation of a worker waits for a lost link to its host, which a restart of the daemon there takes. swarmResend spaces the attempts.
+	swarmRelink = 30 * time.Second
+	swarmResend = time.Second
 	// swarmStarts is how many workers of one round start at the same time.
 	swarmStarts = 8
 )
@@ -38,8 +44,8 @@ type swarmScheduler struct {
 	runs map[string]*swarmFollower
 	// recent holds the workers at work that were lately placed on a host, by serverId and session, over all swarms.
 	recent map[string]map[string]recentWorker
-	// recheck, warmUp and patience are the constants swarmRecheck, swarmWarmUp and swarmHostPatience, shorter in tests.
-	recheck, warmUp, patience time.Duration
+	// recheck, warmUp, patience, relink and resend are the constants swarmRecheck, swarmWarmUp, swarmHostPatience, swarmRelink and swarmResend, shorter in tests.
+	recheck, warmUp, patience, relink, resend time.Duration
 }
 
 type swarmFollower struct {
@@ -64,7 +70,7 @@ type keptPlace struct {
 }
 
 func newSwarmScheduler() *swarmScheduler {
-	return &swarmScheduler{runs: map[string]*swarmFollower{}, recent: map[string]map[string]recentWorker{}, recheck: swarmRecheck, warmUp: swarmWarmUp, patience: swarmHostPatience}
+	return &swarmScheduler{runs: map[string]*swarmFollower{}, recent: map[string]map[string]recentWorker{}, recheck: swarmRecheck, warmUp: swarmWarmUp, patience: swarmHostPatience, relink: swarmRelink, resend: swarmResend}
 }
 
 // follow schedules a swarm until its queue is empty, starting with the round r. The channel closes when that round is over; its failures are the caller's to report.
@@ -673,7 +679,7 @@ func (r *swarmRound) isNamed(h *swarmHost, ref string) bool {
 	return strings.EqualFold(h.name, ref) || (h.id != "" && h.id == ref) || (h.id == "" && r.s.remote.isLocal(ref))
 }
 
-// replace takes a host that failed out of the swarm and places its worker again; nil when no other host has room now.
+// replace takes a host that failed out of the swarm and places its worker again; nil when no other host has room now. A host that only lost its link is left out of this round alone.
 func (r *swarmRound) replace(sub store.FinishSubscription, h *swarmHost, err error) *swarmHost {
 	r.p.mu.Lock()
 	defer r.p.mu.Unlock()
@@ -681,7 +687,9 @@ func (r *swarmRound) replace(sub store.FinishSubscription, h *swarmHost, err err
 	h.placed = h.placed.minus(h.wants())
 	h.given--
 	h.skip = err.Error()
-	r.f.failed[h.id] = h.skip
+	if !linkLost(err) {
+		r.f.failed[h.id] = h.skip
+	}
 	delete(r.p.recent[h.id], workerKey(sub.ChildSessionID))
 	next := placeWithRoom(r.hosts, r.maxLoad)
 	if next != nil {
@@ -714,6 +722,12 @@ func (r *swarmRound) start(ctx context.Context, sub store.FinishSubscription, ho
 				return swarmWorkerResult{}
 			}
 		}
+		if ctx.Err() == nil && linkLost(err) {
+			// The next round finds the host offline, and choose gives up on it after a while.
+			r.p.ended(sub.ChildSessionID)
+			r.s.noteWaiting(sub.ID, wait{protocol.SwarmWaitHost, "it needs " + host.name + ", which does not answer"})
+			return swarmWorkerResult{}
+		}
 		out.Error = "its worktree could not be created: " + err.Error()
 		return out
 	}
@@ -735,11 +749,16 @@ func (r *swarmRound) start(ctx context.Context, sub store.FinishSubscription, ho
 	}
 	// Messages may have been added until it was placed.
 	t.Prompt = r.s.sessions.SwarmPrompt(sub)
-	if err := r.startWorker(ctx, t, out); err != nil {
+	switch err := r.startWorker(ctx, t, out); {
+	case err == nil:
+		r.s.sessions.SwarmTaskStarted(sub.ID)
+	case out.ServerID != "" && (linkLost(err) || session.AnswerLost(err)):
+		// The worker may be at work there. Whoever follows it finds out, and gives the task to another one if it is not.
+		r.s.sessions.SwarmTaskSent(sub.ID)
+	default:
 		r.dropWorkspace(ctx, out)
 		return swarmWorkerResult{Title: out.Title, Host: out.Host, Error: err.Error()}
 	}
-	r.s.sessions.SwarmTaskStarted(sub.ID)
 	if w.Remote != nil {
 		r.s.followPointer(protocol.SessionRef(out.ServerID, out.SessionID))
 	}
@@ -811,7 +830,8 @@ func (r *swarmRound) makeWorkspace(ctx context.Context, t store.SwarmTask, host 
 		}
 		resp, err = r.s.deps.Ops.CreateWorkspace(ctx, req)
 	} else {
-		err = r.s.remote.get().Call(ctx, host.id, protocol.MsgCreateWorkspaceReq, req, &resp)
+		req.IdempotencyKey = "swarm-" + uuid.NewString()
+		err = r.callKeyed(ctx, host.id, protocol.MsgCreateWorkspaceReq, req, &resp)
 	}
 	out.WorkspaceID, out.Branch = resp.Workspace.ID, resp.Workspace.Branch
 	return out, err
@@ -844,7 +864,37 @@ func (r *swarmRound) startWorker(ctx context.Context, t store.SwarmTask, w swarm
 		return err
 	}
 	req.Config.Labels = withDispatcher(cfg.Labels, r.caller.ID)
-	return r.s.remote.get().Call(ctx, w.ServerID, protocol.MsgCreateSessionReq, req, nil)
+	req.IdempotencyKey = "swarm-" + w.SessionID
+	return r.callKeyed(ctx, w.ServerID, protocol.MsgCreateSessionReq, req, nil)
+}
+
+// linkLost reports whether err is about the link to a host and not about what it was asked. A step that took too long is no lost link: it would take as long again.
+func linkLost(err error) bool {
+	return errors.Is(err, client.ErrConnectionLost) || errors.Is(err, hub.ErrHostNotConnected)
+}
+
+// callKeyed sends a host a creation with an idempotency key, which it answers with its first result when it gets it twice. While the link is down it waits and sends it again. An error of linkLost, or the end of ctx, means that the creation may have happened all the same.
+func (r *swarmRound) callKeyed(ctx context.Context, serverID, msgType string, req, out any) error {
+	var since time.Time
+	for {
+		err := r.s.remote.get().Call(ctx, serverID, msgType, req, out)
+		if err == nil || ctx.Err() != nil || !linkLost(err) {
+			return err
+		}
+		if since.IsZero() {
+			since = time.Now()
+		}
+		if time.Since(since) > r.p.relink {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-r.s.done:
+			return err
+		case <-time.After(r.p.resend):
+		}
+	}
 }
 
 // hasCanvas reports whether the lead has the canvas for the pointers. A swarm queued by a version that gave one only to painters may lack it.

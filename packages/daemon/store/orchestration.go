@@ -57,6 +57,8 @@ type FinishSubscription struct {
 	SwarmHeard int64 `json:"swarmHeard,omitempty"`
 	// CostUnknown says that nobody knows what some of that cost, which both leave out.
 	CostUnknown bool `json:"costUnknown,omitempty"`
+	// Unconfirmed says that the host in Remote was asked to create the worker and has not said yet that it has it.
+	Unconfirmed bool `json:"unconfirmed,omitempty"`
 }
 
 // SwarmTask is one part of a swarm's work.

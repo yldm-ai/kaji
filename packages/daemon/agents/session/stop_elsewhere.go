@@ -192,8 +192,8 @@ func (m *Manager) StartElsewhere(sub store.RemoteSubagent) error {
 	return m.putElsewhereLocked(sub)
 }
 
-// answerLost reports whether a host may have done what it was asked for although err came back.
-func answerLost(err error) bool {
+// AnswerLost reports whether a host may have done what it was asked for although err came back.
+func AnswerLost(err error) bool {
 	return errors.Is(err, client.ErrConnectionLost) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
 }
 
@@ -202,7 +202,7 @@ func (m *Manager) StartedElsewhere(sub store.RemoteSubagent, serverID string, er
 	if serverID != sub.ServerID {
 		sub = m.renameElsewhere(sub, serverID)
 	}
-	if err != nil && !answerLost(err) {
+	if err != nil && !AnswerLost(err) {
 		m.elsewhere.mu.Lock()
 		m.dropElsewhereLocked(sub.Ref())
 		m.elsewhere.mu.Unlock()
@@ -266,7 +266,7 @@ func (m *Manager) SpeakElsewhere(ctx context.Context, leadID, ref, text string, 
 	sending, cancel := context.WithTimeout(context.WithoutCancel(ctx), cmp.Or(m.elsewhere.speak, speakWait))
 	defer cancel()
 	err = send(sending, m.SelfRef(leadID))
-	if err != nil && !answerLost(err) {
+	if err != nil && !AnswerLost(err) {
 		return err
 	}
 	sub, ok := m.spokeElsewhere(leadID, operation, ref, text)

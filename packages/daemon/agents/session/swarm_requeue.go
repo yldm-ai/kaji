@@ -334,6 +334,24 @@ func (m *Manager) leaveLostHost(sub store.FinishSubscription) bool {
 	})
 }
 
+// replaceMissingWorker gives the task of a worker that its host never got to a new one. False means that the host had it, or that no retry is left.
+func (m *Manager) replaceMissingWorker(sub store.FinishSubscription) bool {
+	if !sub.Unconfirmed || !m.retriesLeft(sub) {
+		return false
+	}
+	r := *sub.Remote
+	if !m.restartSwarmTask(sub, fmt.Sprintf("The link to %s broke before its worker was created there, so another one starts", r.HostName), func(*store.FinishSubscription) {}) {
+		return false
+	}
+	if hosts := m.remoteSessions(); hosts != nil && r.WorkspaceID != "" {
+		// Nobody has worked in the worktree that was made for it.
+		ctx, cancel := context.WithTimeout(context.Background(), remoteWait)
+		defer cancel()
+		_ = hosts.Call(ctx, r.ServerID, protocol.MsgArchiveWorkspaceReq, map[string]any{"workspaceId": r.WorkspaceID, "removeWorktree": true}, nil)
+	}
+	return true
+}
+
 // restartSwarmTask queues a task for a new worker because the one it had is gone, which counts as a retry.
 func (m *Manager) restartSwarmTask(sub store.FinishSubscription, why string, edit func(*store.FinishSubscription)) bool {
 	var next store.FinishSubscription
@@ -346,7 +364,7 @@ func (m *Manager) restartSwarmTask(sub store.FinishSubscription, why string, edi
 		fresh.Starting, fresh.Resume, fresh.NotBefore, fresh.Waiting, fresh.Cause = false, false, nil, "", ""
 		edit(s)
 		s.Queued, s.Task, s.Remote, s.Branch = &fresh, nil, nil, ""
-		s.StartedAt, s.Pausing, s.FollowingSince = nil, nil, nil
+		s.StartedAt, s.Pausing, s.FollowingSince, s.Unconfirmed = nil, nil, nil, false
 		s.ChildSessionID = "se-" + uuid.NewString()[:8]
 		s.Retries++
 		s.EarlierCostUSD, s.CostUSD = s.EarlierCostUSD+s.CostUSD, 0

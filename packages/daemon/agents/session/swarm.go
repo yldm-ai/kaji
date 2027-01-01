@@ -254,6 +254,8 @@ func (m *Manager) PlaceSwarmTask(subID string, w SwarmWorker) bool {
 		t.Starting = true
 		sub.Queued = &t
 		sub.Branch, sub.Remote = w.Branch, w.Remote
+		// Until the host says otherwise, also when this daemon stops right after.
+		sub.Unconfirmed = w.Remote != nil
 		if w.Remote != nil {
 			sub.ChildSessionID = protocol.SessionRef(w.Remote.ServerID, w.Remote.SessionID)
 		}
@@ -263,6 +265,21 @@ func (m *Manager) PlaceSwarmTask(subID string, w SwarmWorker) bool {
 
 // SwarmTaskStarted notes that a task has its worker, and follows one on another host. A worker that already ended, or went back to the queue, stays as it is.
 func (m *Manager) SwarmTaskStarted(subID string) {
+	m.confirmWorker(subID)
+	m.SwarmTaskSent(subID)
+}
+
+// confirmWorker notes that the host of a worker has it.
+func (m *Manager) confirmWorker(subID string) {
+	m.editSwarmTask(subID, func(s *store.FinishSubscription) bool {
+		was := s.Unconfirmed
+		s.Unconfirmed = false
+		return was
+	})
+}
+
+// SwarmTaskSent is SwarmTaskStarted for a worker whose host was asked for it and did not answer. If the host turns out not to have it, the task gets another one.
+func (m *Manager) SwarmTaskSent(subID string) {
 	m.takeUpSwarmTask(subID, func(t store.SwarmTask) bool { return t.Starting })
 	m.orch.mu.Lock()
 	sub, ok := m.orch.subs[subID]
@@ -485,6 +502,9 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 		if err != nil {
 			switch {
 			case strings.Contains(err.Error(), fmt.Sprintf("session %q not found", r.SessionID)):
+				if stop == nil && m.replaceMissingWorker(sub) {
+					return
+				}
 				m.endSubscription(sub, child, finishNotice{reason: "was closed on " + r.HostName, event: protocol.SessionNotificationClosed}, "")
 				return
 			case stop != nil && time.Since(stoppedAt) > swarmStopPatience:
@@ -504,6 +524,10 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 			continue
 		}
 		reached = time.Now()
+		if sub.Unconfirmed {
+			m.confirmWorker(sub.ID)
+			sub.Unconfirmed = false
+		}
 		child = res.Session
 		child.ID, child.Title = sub.ChildSessionID, cmp.Or(child.Title, r.Title)
 		if len(res.SwarmMessages) > 0 {

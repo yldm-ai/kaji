@@ -15,8 +15,10 @@ import (
 	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/repo/git"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -105,6 +107,19 @@ type farMachines struct {
 	offline  map[string]bool
 	sessions map[string]*protocol.SessionSnapshot // by host and title
 	sent     map[string][]string                  // prompts, by session
+	// fail, when set, may break the link on the way to a host or, with done, on the way back.
+	fail func(msg string, done bool) error
+	// asked counts the requests by type, and made has the keys of what was created.
+	asked map[string]int
+	made  map[string]bool
+}
+
+// link breaks the link as fail says.
+func (f *farMachines) link(msg string, done bool) error {
+	if f.fail == nil {
+		return nil
+	}
+	return f.fail(msg, done)
 }
 
 func (f *farMachines) IsLocal(id string) bool { return id == "" }
@@ -128,6 +143,17 @@ func (f *farMachines) AllHosts(context.Context) ([]protocol.ConnectedHost, error
 func (f *farMachines) Call(_ context.Context, serverID, msg string, req, out any) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.asked[msg]++
+	if err := f.link(msg, false); err != nil {
+		return err
+	}
+	if err := f.answer(serverID, msg, req, out); err != nil {
+		return err
+	}
+	return f.link(msg, true)
+}
+
+func (f *farMachines) answer(serverID, msg string, req, out any) error {
 	i := slices.IndexFunc(f.hosts, func(h *farMachine) bool { return h.id == serverID })
 	if i < 0 || f.offline[serverID] {
 		return errors.New("connected host is not online")
@@ -157,6 +183,10 @@ func (f *farMachines) Call(_ context.Context, serverID, msg string, req, out any
 		res = protocol.CreateWorkspaceResponse{Workspace: protocol.Workspace{ID: "ws-far", Branch: r.BranchName}}
 	case protocol.MsgCreateSessionReq:
 		r := req.(protocol.CreateSessionRequest)
+		if r.IdempotencyKey == "" || f.made[r.IdempotencyKey] {
+			return nil
+		}
+		f.made[r.IdempotencyKey] = true
 		f.sessions[h.name+"/"+r.Config.Title] = &protocol.SessionSnapshot{ID: r.SessionID, Title: r.Config.Title, Status: protocol.SessionStatusRunning, ActiveTurnID: "t"}
 		f.sent[r.SessionID] = []string{r.Prompt}
 		return nil
@@ -177,6 +207,10 @@ func (f *farMachines) Call(_ context.Context, serverID, msg string, req, out any
 				res = protocol.WaitForFinishResponse{Session: *s, TimedOut: s.Status == protocol.SessionStatusRunning, LastMessage: "far work"}
 			}
 		}
+		if res == nil {
+			return fmt.Errorf("session %q not found", r.SessionID)
+		}
+	case protocol.MsgArchiveWorkspaceReq:
 	default:
 		return fmt.Errorf("unsupported RPC %q", msg)
 	}
@@ -251,8 +285,9 @@ func newSwarmBench(t *testing.T, cores int, hosts ...*farMachine) *swarmBench {
 	b.srv = NewServer(st, b.am, git.NewService(), ExtendedDeps{Ops: worktreeOps{&fakeOps{}, st, dir}, MachineStatus: status, HostLoad: load, Config: func() protocol.DaemonConfig { return protocol.DaemonConfig{SwarmMaxLoad: 100} }})
 	t.Cleanup(b.srv.Close)
 	b.srv.swarms.recheck, b.srv.swarms.warmUp, b.srv.swarms.patience = 10*time.Millisecond, 50*time.Millisecond, 300*time.Millisecond
+	b.srv.swarms.relink, b.srv.swarms.resend = 50*time.Millisecond, time.Millisecond
 	if len(hosts) > 0 {
-		b.far = &farMachines{hosts: hosts, offline: map[string]bool{}, sessions: map[string]*protocol.SessionSnapshot{}, sent: map[string][]string{}}
+		b.far = &farMachines{hosts: hosts, offline: map[string]bool{}, sessions: map[string]*protocol.SessionSnapshot{}, sent: map[string][]string{}, asked: map[string]int{}, made: map[string]bool{}}
 		b.srv.SetRemoteHosts(b.far)
 		b.am.SetRemoteSessions(b.far)
 	}
@@ -629,4 +664,72 @@ func TestSwarmRetriesARemoteWorkerInItsSession(t *testing.T) {
 	if len(b.g.turnsOf("a")) != 0 {
 		t.Fatal("it ran here too")
 	}
+}
+
+// A link that breaks while a worker is created must neither lose the worker nor start it twice.
+func TestSwarmStartsOneWorkerOverABrokenLink(t *testing.T) {
+	gpu := map[string]any{"nodeSelector": map[string]string{"gpu": "yes"}}
+	start := func(t *testing.T, fail func(f *farMachines, msg string, done bool) error) *swarmBench {
+		far := &farMachine{id: "kaji-far", name: "far", load: protocol.HostLoad{Caps: protocol.PlacementConfig{Labels: map[string]string{"gpu": "yes"}}}}
+		b := newSwarmBench(t, 4, far)
+		b.far.fail = func(msg string, done bool) error { return fail(b.far, msg, done) }
+		b.swarm(nil, part("a", gpu), part("b", map[string]any{"host": "local"}))
+		return b
+	}
+	ends := func(t *testing.T, b *swarmBench) {
+		t.Helper()
+		b.until("a to work there", func() bool { return slices.Equal(b.far.working(), []string{"far/a"}) })
+		b.far.mu.Lock()
+		if n := len(b.far.sent); n != 1 {
+			t.Errorf("%d workers were made, want one", n)
+		}
+		s := b.far.sessions["far/a"]
+		s.Status, s.ActiveTurnID = protocol.SessionStatusIdle, ""
+		b.far.mu.Unlock()
+		b.until("b to start", func() bool { return slices.Equal(b.g.working(), []string{"b"}) })
+		b.g.end("b", nil)
+		b.until("the end", func() bool { return strings.Contains(b.heard(), "far work") })
+	}
+	for _, msg := range []string{protocol.MsgCreateWorkspaceReq, protocol.MsgCreateSessionReq} {
+		t.Run("answer lost "+msg, func(t *testing.T) {
+			ends(t, start(t, func(f *farMachines, m string, done bool) error {
+				if m == msg && done && f.asked[m] == 1 {
+					return client.ErrConnectionLost
+				}
+				return nil
+			}))
+		})
+		t.Run("away for longer "+msg, func(t *testing.T) {
+			var since time.Time
+			b := start(t, func(f *farMachines, m string, done bool) error {
+				if m == msg && since.IsZero() {
+					since = time.Now()
+				}
+				if !since.IsZero() && time.Since(since) < 150*time.Millisecond {
+					return hub.ErrHostNotConnected
+				}
+				return nil
+			})
+			ends(t, b)
+			if got := b.kinds("a"); strings.Contains(got, "failed") {
+				t.Errorf("the log of a: %s", got)
+			}
+		})
+	}
+	t.Run("the worker is there although no answer came", func(t *testing.T) {
+		var since time.Time
+		b := start(t, func(f *farMachines, m string, done bool) error {
+			if m == protocol.MsgCreateSessionReq && done && since.IsZero() {
+				since = time.Now()
+			}
+			if !since.IsZero() && time.Since(since) < 150*time.Millisecond {
+				return client.ErrConnectionLost
+			}
+			return nil
+		})
+		ends(t, b)
+		if got := b.kinds("a"); strings.Contains(got, "retry") || strings.Contains(got, "failed") {
+			t.Errorf("the log of a: %s", got)
+		}
+	})
 }
