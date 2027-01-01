@@ -381,7 +381,11 @@ func (p *PromptsState) insertText(key string, at int, text string) {
 	}
 	next := before + text + after
 	if key == u.ActiveDraftKey() {
-		p.app.UpdateComposerDraft(next)
+		if strings.TrimSpace(cur) == "" {
+			p.app.PutComposerDraft(next)
+		} else {
+			p.app.UpdateComposerDraft(next)
+		}
 		return
 	}
 	e := u.Draft(key)
