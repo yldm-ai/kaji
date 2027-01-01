@@ -4,6 +4,9 @@ package session
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"sync"
@@ -795,5 +798,41 @@ func TestSessionTokenLifecycleAndWaiterCleanup(t *testing.T) {
 	case <-askDone:
 	case <-time.After(2 * time.Second):
 		t.Fatal("Delete did not unblock pending AskApp waiter")
+	}
+}
+
+// An agent that goes on over an update keeps the token that the daemon before gave it, which was made of the session's ID alone. No other session takes such a token.
+func TestAnAgentKeepsItsTokenOverAnUpdate(t *testing.T) {
+	old, sp, st := newOrchestrationManager(t)
+	ag, err := old.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "scripted"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := []byte("the key of this computer")
+	derive := func(key []byte, text string) []byte {
+		mac := hmac.New(sha256.New, key)
+		mac.Write([]byte(text))
+		return mac.Sum(nil)
+	}
+	before := hex.EncodeToString(derive(derive(key, "kaji session mcp token"), ag.ID))
+
+	for name, host := range map[string]providers.SessionHost{"the agent ended with the daemon": nil, "the agent goes on": &idleWorkers{}} {
+		next := crash(t, st, sp, host)
+		next.SetSessionTokenKey(key)
+		if got := next.VerifySessionToken(ag.ID, before); got != (host != nil) {
+			t.Errorf("%s: the older token counts: %v", name, got)
+		}
+		if !next.VerifySessionToken(ag.ID, next.SessionToken(ag.ID)) {
+			t.Errorf("%s: the session's own token is refused", name)
+		}
+		if _, err := next.Archive(ag.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		if next.VerifySessionToken(ag.ID, before) {
+			t.Errorf("%s: an archived session keeps its older token", name)
+		}
+		if _, err := next.Archive(ag.ID, false); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
