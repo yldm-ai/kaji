@@ -8,7 +8,7 @@ require (
 	github.com/go-json-experiment/json v1.27.2
 	github.com/yldm-ai/kaji/packages/protocol v0.0.0
 	golang.org/x/crypto v0.62.0
-	tailscale.com v1.106.7
+	tailscale.com v1.106.8
 )
 
 require (

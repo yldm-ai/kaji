@@ -4,14 +4,18 @@ package tailnet_test
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay/tailnet"
+	"tailscale.com/ipn"
 	"tailscale.com/tstest/integration"
 	"tailscale.com/tstest/integration/testcontrol"
 	"tailscale.com/types/logger"
@@ -88,15 +92,38 @@ func TestTwoNodes(t *testing.T) {
 		t.Fatal("dialed an address outside the peer map")
 	}
 	phone.Close()
-	next := tailnet.New(home, "kaji-phone", nil)
-	defer next.Close()
-	if err := next.Resume(); err != nil {
+	resume := func() *tailnet.Node {
+		t.Helper()
+		node := tailnet.New(home, "kaji-phone", nil)
+		t.Cleanup(node.Close)
+		if err := node.Resume(); err != nil {
+			t.Fatal(err)
+		}
+		if wait(node) != phoneIP {
+			t.Fatal("lost identity on restart")
+		}
+		check(node)
+		return node
+	}
+	resume().Close()
+	// Tailscale before v1.106.8 stored no additional machine keys. A node with such a state stays signed in and gets them.
+	state := filepath.Join(home, "identity", "tailscaled.state")
+	stored := readState(t, state)
+	if len(stored[ipn.MachineKeySetStateKey]) == 0 {
+		t.Fatal("no additional machine keys in the state")
+	}
+	delete(stored, ipn.MachineKeySetStateKey)
+	data, err := json.Marshal(stored)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if wait(next) != phoneIP {
-		t.Fatal("lost identity on restart")
+	if err := os.WriteFile(state, data, 0600); err != nil {
+		t.Fatal(err)
 	}
-	check(next)
+	next := resume()
+	if len(readState(t, state)[ipn.MachineKeySetStateKey]) == 0 {
+		t.Fatal("an older state got no additional machine keys")
+	}
 	st, err := next.Manage(ctx, protocol.TailnetRequest{Action: "logout"})
 	if err != nil || st.State != "Off" {
 		t.Fatalf("logout: %s %v", st.State, err)
@@ -105,6 +132,19 @@ func TestTwoNodes(t *testing.T) {
 		conn.Close()
 		t.Fatal("dial after logout")
 	}
+}
+
+func readState(t *testing.T, path string) map[ipn.StateKey][]byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored map[ipn.StateKey][]byte
+	if err := json.Unmarshal(data, &stored); err != nil {
+		t.Fatal(err)
+	}
+	return stored
 }
 
 func TestEndpointRestrictions(t *testing.T) {

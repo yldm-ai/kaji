@@ -56,7 +56,7 @@ require (
 	golang.org/x/mod v0.44.0
 	golang.org/x/net v0.65.0
 	mvdan.cc/sh/v3 v3.15.0
-	tailscale.com v1.106.7
+	tailscale.com v1.106.8
 )
 
 require (
