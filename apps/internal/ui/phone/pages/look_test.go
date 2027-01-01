@@ -146,6 +146,24 @@ func (r *phoneHostRig) inside(what, id string, width float32) {
 	}
 }
 
+// The row of a new conversation's agent names the agent beside its model.
+func TestComposeNamesTheAgent(t *testing.T) {
+	r := startPhoneHost(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlWorks)}, nil, PhoneCompose, nsgotest.Size(320, 640))
+	r.Post(func() {
+		r.s.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: "claude", Label: "Claude Code", Enabled: true}, {Provider: "codex", Label: "Codex", Enabled: true}})
+		navigation.Of(r.s.Shell).OpenCompose(navigation.ComposeTarget{})
+	})
+	r.Advance(time.Second)
+	r.Press("id:compose-options")
+	r.Advance(time.Second)
+	r.Press("id:home-config")
+	r.Advance(time.Second)
+	r.Press("id:home-provider-codex")
+	r.Advance(time.Second)
+	r.WaitFor("id:home-config >> text:Codex · Default", 5*time.Second)
+	r.inside("en", "home-config", 320)
+}
+
 func TestComposeLeadsModelIsARow(t *testing.T) {
 	for _, tag := range phoneLanguages {
 		sessions, ready := phoneCompany()

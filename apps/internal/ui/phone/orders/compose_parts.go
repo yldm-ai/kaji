@@ -1,7 +1,6 @@
 package orders
 
 import (
-	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -295,7 +294,13 @@ func (w *WorkCompose) sessionOptions(cx *core.Scope) core.Node {
 		phone.Actions(cx,
 			core.Show{When: func() bool { return w.To.Get().BotID == "" || h.Project() != nil }, Then: func(cx *core.Scope) core.Node {
 				return line(lucide.Bot, locales.HomeSessionConfig, companydata.HomeConfigPicker(cx, app, func(_ func() *core.SVG, session, model func() string) core.Node {
-					return phone.PickerFace(cx, nil, func() string { return cmp.Or(model(), session()) }, core.Style{MaxWidth: core.Pt(190)})
+					return phone.PickerFace(cx, nil, func() string {
+						// The model alone is often "Default", which says nothing about who works.
+						if agent := session(); agent != "" {
+							return agent + " · " + model()
+						}
+						return model()
+					}, core.Style{MaxWidth: core.Pt(230)})
 				}))
 			}},
 			core.Show{When: func() bool { return w.To.Get().BotID == "" }, Then: func(cx *core.Scope) core.Node {

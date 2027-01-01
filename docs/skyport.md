@@ -35,7 +35,7 @@ In the plaza, open the letter to write a dispatch. Pick a bookshelf in the Archi
 
 At the Atelier, choose a tool from the belt below the scene. The buttons above it open tasks, files, document controls and a message to the active session. The browser opens on a compass. Enter an address or pick a running service to load a page.
 
-The hammer opens the current district’s tools. Choose **Return to the map** to resume exploration. Talk to Aya at the Signal house to start in the tools on the next launch. New installations use the night palette. Existing appearance preferences still apply.
+The hammer opens the current district’s tools. Choose **Return to the map** to resume exploration. Talk to Aya at the Signal house to start in the tools on the next launch. New installations follow the system's light or dark look. Existing appearance preferences still apply.
 
 ## Lead a product through three rooms
 

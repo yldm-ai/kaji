@@ -7105,6 +7105,10 @@ shellSwitchMode:
   message: "模式：{name}"
 shellSwitchModel:
   message: "模型：{name}"
+shellSwitchProfile:
+  message: "配置：{name}"
+shellSwitchProvider:
+  message: "提供商：{name}"
 shellSwitchThinking:
   message: "思考：{name}"
 shellTabClone:

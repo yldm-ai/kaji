@@ -51,7 +51,7 @@ func (c Composer) Render(cx *core.Scope) core.Node {
 			base.Input{TestID: c.TestID, Ref: field, Value: c.Value, OnChange: c.OnChange, LabelFunc: c.Placeholder, PlaceholderFunc: c.Placeholder, Disabled: c.Disabled, Multiline: true, ContinueLists: true, SubmitBehavior: enter, OnSubmit: func(string) { send() }, OnCompositionChange: whole.Composition,
 				Style: TypeComposer.Merge(Grow).Merge(core.Style{Padding: core.Edges{Top: 9, Right: 10, Bottom: 10}, MinHeight: core.Pt(Target), MaxHeight: core.Pt(144)}),
 				StyleFunc: func() core.Style {
-					return core.Style{Color: colors.Text(), PlaceholderColor: colors.Faint(), CaretColor: colors.Waiting(), SelectionColor: cx.Palette().Selection}
+					return core.Style{Color: colors.Text(), PlaceholderColor: colors.Faint(), CaretColor: colors.AccentText(), SelectionColor: cx.Palette().Selection}
 				}},
 			core.Show{When: func() bool { return strings.TrimSpace(c.Value()) != "" }, Then: func(cx *core.Scope) core.Node { return SendButton(cx, c.SendID, c.SendLabel, off, send) }},
 		}},

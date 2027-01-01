@@ -80,8 +80,8 @@ func PluginRuntimeVisualAcceptance(t *testing.T) {
 	app.Screenshot("plugin-runtime-02-appearance")
 	app.Press("id:settings-plugin-theme-select")
 	app.Press("text:Dusk · Deploy Helper")
-	// The open list shows the name as well, so Dusk's dark surface on the page says that the theme applies.
-	app.WaitUntil(3*time.Second, func() bool { return filledWith(app.Find("id:screen-settings"), core.RGB(0x1e1a2b)) })
+	// The open list shows the name as well, so Dusk's own surface on the page says that the theme applies.
+	app.WaitUntil(3*time.Second, func() bool { return filledWith(app.Find("id:screen-settings"), core.RGB(0xfaf8fe)) })
 	app.Press("id:settings-nav-plugins")
 	app.WaitFor("id:plugin-global-switch", 5*time.Second)
 	app.Screenshot("plugin-runtime-06-theme-applied")

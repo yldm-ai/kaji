@@ -993,7 +993,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 						LabelFunc: func() string { return phone.Spoken(locales.PhWorkSessions(cx), title()) },
 						OnPress:   func(core.PressEvent) { navigation.Of(sh).OpenPhoneDetail(navigation.PhoneSessions, id) },
 						Style:     core.Style{MinWidth: core.Pt(phone.Target), MinHeight: core.Pt(phone.Target), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.Symmetric(0, 8)},
-						Children:  []core.Node{phone.Label(func() string { return locales.PhWorkSessions(cx) }, phone.TypeMeta.Merge(core.Style{FontWeight: ui.Medium}), colors.AccentText, 1)},
+						Children:  []core.Node{phone.Label(func() string { return locales.PhWorkSessions(cx) }, phone.TypeMeta.Merge(core.Style{FontWeight: ui.Medium}), colors.Muted, 1)},
 					}
 				}},
 			}},

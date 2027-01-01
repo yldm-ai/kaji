@@ -1,21 +1,21 @@
 ---
 version: alpha
 name: Kaji phone client
-description: "A message app whose contacts work for you. Warm near-black or cream ground, surfaces lifted by colour instead of shadow, bars and controls on glass over them, an ink for the action that moves work forward, and orange for one thing only: this waits for you. People are round portraits, agents are square tiles."
+description: "A message app whose contacts work for you. Cool slate or near-white ground, surfaces lifted by colour instead of shadow, bars and controls on glass over them, the blue of the Kaji mark for what is yours and for the action that moves work forward, and orange for one thing only: this waits for you. People are round portraits, agents are square tiles."
 ---
 
 # Kaji on phones
 
 The design system of the apps for phones and tablets, of which `apps/companion` is the first. Its parts are in `apps/internal/ui/phone` and its colours in `apps/internal/ui/phone/palette/theme.go`; a page uses them and never its own sizes, colours or type styles. The desktop layout and its scene keep the theme they have.
 
-The language follows a customer-messaging inbox: warm ground, charcoal ink, one orange. No logo, name, copy or typeface of another product is used; text is in the system font.
+The language follows a customer-messaging inbox: cool neutral ground, one blue, one orange. Neutrals lean to blue and never to brown or beige, which look dull on a screen full of text. No logo, name, copy or typeface of another product is used; text is in the system font.
 
 All numbers are pt, for a 390x844 screen with a 47 status bar and a 34 home indicator.
 
 ## Rules
 
 1. Activity shows what needs attention across computers. Workspaces keeps a stable place for each project and checkout. A decision appears in its conversation and at the top of Activity until answered.
-2. What is yours is ink: your bubbles, your decisions, compose. What waits for you is orange. Running is green, failed is rose with an x, an unread result is blue. No colour is decoration.
+2. What is yours is blue (`ink`): your bubbles, your decisions, compose, text actions. What waits for you is orange. Running is green, failed is rose with an x, an unread result is sky. No colour is decoration.
 3. Shape tells a person (circle) from an agent (rounded square), the tile's colour tells the project and its mark the provider.
 4. Status is a dot on the avatar and the words of the second line. No status pills, tinted rows, illustrations, scenes, gradients or ornaments; the one fade is the list's end under the drawn tab bar.
 5. A tap never lands on a card that has just come up, a command that is not wholly visible can never be allowed, and the list never re-sorts under a finger.
@@ -25,50 +25,51 @@ All numbers are pt, for a 390x844 screen with a 47 status bar and a 34 home indi
 
 ## Colour
 
-The app follows its Appearance setting. Read colours through `phone.ColorsOf(cx)`.
+The app follows its Appearance setting, which is the system's look until the user picks one. Read colours through `phone.ColorsOf(cx)`.
 
 | Token | Dark | Light | Accessor | Used for |
 |---|---|---|---|---|
-| ground | #161412 | #F4F0EA | Background | page, headers |
-| surface1 | #221F1C | #FFFFFF | Surface | card, deck, attachment, field of a form |
-| surface2 | #2E2A26 | #EAE4DB | Surface2 | inline code, chip in Compose, offline bar, comment, Stop's disc |
-| surface3 | #3B3631 | #DED6CA | Surface3 | progress track |
-| button2 | #3B3631 | #EDE7DD | Raised | secondary button |
-| code | #1C1917 | #FBF9F6 | CodeFill | diff page, code block |
-| command | #1C1917 | #F4F0EA | CommandFill | command box in a card |
-| chip | #2E2A26 | #FFFFFF | ChipFill | selected filter |
-| tab | #3B3631 | #EAE4DB | TabFill | selected tab |
-| bar | #2E2A26 72% | #FFFFFF 72% | BarFill | the tint of glass where the system has no Liquid Glass |
-| sheet | #221F1C 86% | #FFFFFF 86% | SheetFill | the tint of a sheet's glass |
-| hairline | #2C2824 | #E6E0D6 | Line | separators |
-| hairlineStrong | #4A443D | #CBC1B3 | Border | field and bar border, grabber |
-| text | #F6F1EA | #171411 | Text | names, questions, commands, agent text |
-| muted | #BDB4A8 | #574F46 | Muted | work after a name, project, section, inactive tab |
-| faint | #9E958A | #6F665B | Faint | time, read preview, placeholder |
-| disabled | #6B645B | #A29A8F | Disabled | label of a disabled control that does not fade |
-| ink | #F5EFE6 | #171411 | AccentFill | primary fill, compose key |
-| onInk | #171411 | #FFFFFF | OnAccent | label on ink |
-| inkPressed | #DDD5C9 | #38322C | theme only | primary while pressed |
-| mine | #F0E8DC | #24201C | Mine | own bubble |
-| onMine | #1A1714 | #FBF7F1 | OnMine | text in it |
-| waiting | #FF8248 | #B93F00 | Waiting | orange text |
-| waitingFill | #FF6A2B | #E85400 | WaitingFill | dot, count, usage bar over 80% |
-| failed | #FF6F86 | #BE2340 | Danger | failed, Stop, delete |
-| ok | #55CB93 | #0B7547 | Up | running, passed, done |
-| unread | #74B6FF | #1A6BC0 | Unread | new result's dot and time, keyboard focus |
+| ground | #10151E | #F3F6FB | Background | page, headers |
+| surface1 | #1A212D | #FFFFFF | Surface | card, deck, attachment, field of a form |
+| surface2 | #252E3D | #E4EAF3 | Surface2 | inline code, chip in Compose, offline bar, comment, Stop's disc |
+| surface3 | #354054 | #D7DFEB | Surface3 | progress track |
+| button2 | #2E3848 | #E4EAF3 | Raised | secondary button |
+| code | #141A25 | #F8FAFD | CodeFill | diff page, code block |
+| command | #141A25 | #F3F6FB | CommandFill | command box in a card |
+| chip | #354054 | #FFFFFF | ChipFill | selected filter |
+| tab | #354054 | #DCE5F3 | TabFill | selected tab |
+| bar | #252E3D 72% | #FFFFFF 72% | BarFill | the tint of glass where the system has no Liquid Glass |
+| sheet | #1A212D 86% | #FFFFFF 86% | SheetFill | the tint of a sheet's glass |
+| hairline | #242C3A | #E1E7F0 | Line | separators |
+| hairlineStrong | #465165 | #C0CAD9 | Border | field and bar border, grabber |
+| text | #F5F8FC | #0F1620 | Text | names, questions, commands, agent text |
+| muted | #B8C3D3 | #465266 | Muted | work after a name, project, section, inactive tab |
+| faint | #94A1B5 | #5B677C | Faint | time, read preview, placeholder |
+| disabled | #647085 | #98A4B6 | Disabled | label of a disabled control that does not fade |
+| ink | #2F6DEB | #2F6DEB | AccentFill | primary fill, compose key |
+| onInk | #FFFFFF | #FFFFFF | OnAccent | label on ink |
+| inkPressed | #2459C6 | #2459C6 | theme only | primary while pressed |
+| link | #82B4FF | #1F5FDB | AccentText | text action, caret, check mark |
+| mine | #2F6DEB | #2F6DEB | Mine | own bubble |
+| onMine | #FFFFFF | #FFFFFF | OnMine | text in it |
+| waiting | #FF9248 | #B54400 | Waiting | orange text |
+| waitingFill | #FF7A29 | #EA5A00 | WaitingFill | dot, count, usage bar over 80% |
+| failed | #FF758B | #C4243F | Danger | failed, Stop, delete |
+| ok | #45D69A | #08754A | Up | running, passed, done |
+| unread | #6CBBFF | #0B69B7 | Unread | new result's dot and time, keyboard focus |
 
 | Diff and code | Dark | Light | Accessor |
 |---|---|---|---|
-| added | #17301F, text #7FDCA6 | #E2F4E6, text #0B7547 | AddFill, AddText |
-| removed | #3A1C20, text #FF9AA8 | #FBE5E6, text #BE2340 | DelFill, DelText |
-| keyword | #D9A6F2 | #8A3FB0 | Keyword |
-| string | #A8D59A | #2F7A34 | Literal |
-| comment | #8B8277 | #766D61 | Comment |
-| function | #86BDF5 | #1A5FA8 | Function |
+| added | #12342A, text #74E3B2 | #DFF5EA, text #08754A | AddFill, AddText |
+| removed | #3E1F2A, text #FF9DAE | #FCE6EA, text #C4243F | DelFill, DelText |
+| keyword | #C9A4FF | #7A3FC4 | Keyword |
+| string | #9FDCA0 | #2A7A3C | Literal |
+| comment | #8493A8 | #66738A | Comment |
+| function | #82B9FF | #1A5FB4 | Function |
 
 Tiles are filled with `theme.IdentityFill` of the project, #4A4F57 without one; the mark is white. In a list of whom to write to, a provider stands for itself: Claude #C96A4A, others #4A4F57.
 
-Text on ground and surface1 has a contrast of at least 4.7:1, the primary label 16:1. White on a tile is 4.3 to 4.7, for a mark or a letter only. In light, waiting and unread text never lie on surface2.
+Text on ground and surface1 has a contrast of at least 5:1, the primary label 4.6:1. White on a tile is 4.3 to 4.8, for a mark or a letter only. In light, waiting and unread text never lie on surface2.
 
 ## Type
 
@@ -110,7 +111,7 @@ System font (SF, Roboto, PingFang SC, Hiragino Sans), letter spacing 0 so Chines
 
 ## Glass
 
-What floats over a page is on glass: the bars, the keys in them, the composer, the buttons over a transcript, a sheet. What a page lists (rows, cards, bubbles, decisions) is on an opaque surface, and glass never lies on glass. The cards of Hosts and of a computer's page are the one exception: they are glass, as they only tell something and approve nothing.
+What floats over a page is on glass: the bars, the keys in them, the composer, the buttons over a transcript, a sheet. What a page lists (rows, cards, bubbles, decisions) is on an opaque surface, and glass never lies on glass. The compose key beside the tabs is opaque too, as glass in the light look washes its blue out. The cards of Hosts and of a computer's page are the one exception: they are glass, as they only tell something and approve nothing.
 
 - `phone.GlassStyle` is the material, `phone.Glass` a capsule of it around the keys of a header, `phone.SheetStyle` a sheet's, `phone.GlassPanel` and `phone.GlassRows` the cards of a computer's page. A page never sets a glass effect or a blur itself.
 - **From iOS 26** it is Liquid Glass and the bars are the system's (`phone.SystemBars`): the headers put their parts into the navigation bar, and the tabs are a `UITabBar`. The system brings the rim, the shadow and the way content blurs under a bar.

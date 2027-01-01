@@ -97,6 +97,29 @@ func TestTeamProjectCountsItsWork(t *testing.T) {
 	}
 }
 
+// A card names only the work that a project has, projects that somebody works in come first, and with several computers the page says whose projects these are.
+func TestTeamProjectsShowOnlyWhatTheyHave(t *testing.T) {
+	r := startPhoneHost(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlWorks)}, nil, PhoneTeam)
+	r.WaitFor("id:team-project-kaji >> id:team-project-metric-sessions", 5*time.Second)
+	r.Post(func() {
+		r.s.Projects.Set(append([]protocol.Project{{ID: "quiet", Name: "Quiet", Path: "/src/quiet"}}, r.s.Projects.GetUntracked()...))
+	})
+	r.WaitFor("id:team-project-quiet", 5*time.Second)
+	for _, none := range []string{"id:team-project-quiet >> id:team-project-metric-sessions", "id:team-project-kaji >> id:team-project-metric-tasks", "id:team-project-kaji >> id:team-project-metric-chat", "id:team-project-kaji >> id:team-project-metric-ops", "id:team-projects-computer"} {
+		if r.Exists(none) {
+			t.Errorf("%s shows", none)
+		}
+	}
+	if busy, quiet := r.Find("id:team-project-kaji").WindowFrame().Origin.Y, r.Find("id:team-project-quiet").WindowFrame().Origin.Y; busy >= quiet {
+		t.Errorf("the project with a session is at %v, below the one without at %v", busy, quiet)
+	}
+	r.Post(func() {
+		r.s.Hosts.Set(append(r.s.Hosts.GetUntracked(), state.HostEntry{ID: "studio", Name: "Studio"}))
+	})
+	r.WaitFor("id:team-projects-computer", 5*time.Second)
+	r.WaitFor("id:team-projects >> text:"+r.s.ActiveHostName(), 5*time.Second)
+}
+
 func testTeamPNG(t *testing.T) []byte {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, 32, 32))

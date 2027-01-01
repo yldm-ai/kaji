@@ -3,6 +3,7 @@ package theme_test
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -110,6 +111,17 @@ func TestSchemesAreReadable(t *testing.T) {
 	}
 	for _, s := range theme.SchemeChoices(false) {
 		check(s.Label, theme.WithLight(theme.DesktopTheme(""), s.Name).Light)
+	}
+}
+
+// TestADerivedColorIsNoBrown looks at the colors that things get by themselves: amber, a brown under white letters, is only for who picks it.
+func TestADerivedColorIsNoBrown(t *testing.T) {
+	seen := map[string]bool{}
+	for i := range 500 {
+		seen[theme.DeriveIdentityName(strconv.Itoa(i))] = true
+	}
+	if seen["amber"] || len(seen) != len(theme.IdentityColorNames)-1 {
+		t.Errorf("derived colors: %v", seen)
 	}
 }
 

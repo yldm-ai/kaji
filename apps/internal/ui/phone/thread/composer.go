@@ -392,7 +392,7 @@ func (c *phoneComposer) field(cx *core.Scope, open func() bool) core.Node {
 		OnContentSizeChange: func(s core.Size) { c.text.Set(s.Height) },
 		Style:               core.Style{Padding: core.Edges{}, TextAlignVertical: core.TextAlignVerticalTop, MinWidth: core.Pt(0)}.Merge(phone.TypeComposer),
 		StyleFunc: func() core.Style {
-			return core.Style{Height: core.Pt(height()), Color: colors.Text(), PlaceholderColor: colors.Faint(), SelectionColor: cx.Palette().Selection, CaretColor: colors.Waiting()}
+			return core.Style{Height: core.Pt(height()), Color: colors.Text(), PlaceholderColor: colors.Faint(), SelectionColor: cx.Palette().Selection, CaretColor: colors.AccentText()}
 		}}
 	return core.Group{
 		c.historyInput(app, open, input),

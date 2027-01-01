@@ -15,16 +15,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// remoteAround names the color around the picture in the video view's theme.
-const remoteAround = "remote-around"
-
 // remoteVideo is the active host's screen as hardware-encoded video, with its sound and, on a computer, its clipboard and dropped files. Fingers do on it what they do on frames.
 func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 	rd := app.RemoteDesktop
-	// The view is built once per session, so what is around the picture follows the theme by name.
-	th := core.Untracked(cx, cx.Theme).Clone()
-	th.Light.Colors[remoteAround], th.Dark.Colors[remoteAround] = remoteLight.Background, remoteDark.Background
-	cx.SetTheme(th)
 	// A phone's clipboard is not the computer's to replace: what is copied there waits until the user takes it.
 	byHand := cx.Env().OS() == core.OSIOS
 	var onClipboard func(remote.ClipboardContent)
@@ -32,9 +25,10 @@ func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 		onClipboard = func(c remote.ClipboardContent) { rd.HostCopied(state.RemoteClip{Text: c.Text, PNG: c.PNG}) }
 	}
 	return remote.SessionView{
-		TestID:           "remote-desktop-video",
-		Dial:             rd.VideoDialer(),
-		Style:            core.Style{FlexGrow: 1, Overflow: core.Hidden, CornerRadius: 10, Background: core.ThemeColor(remoteAround)},
+		TestID: "remote-desktop-video",
+		Dial:   rd.VideoDialer(),
+		// The view is built once per session, so what is around the picture follows the theme by name.
+		Style:            core.Style{FlexGrow: 1, Overflow: core.Hidden, CornerRadius: 10, Background: core.ThemeColor("background")},
 		OnClipboard:      onClipboard,
 		OneFingerScrolls: func() bool { return touch && rd.Touch.Get() == state.RemoteTouchScroll },
 		Trackpad:         func() bool { return touch && rd.Touch.Get() == state.RemoteTouchPad },

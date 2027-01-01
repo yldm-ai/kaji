@@ -10,16 +10,16 @@ import (
 var IdentityColorNames = protocol.ColorTokens
 
 var identityFillMap = map[string]core.Color{
-	"violet":  core.RGB(0x7a6aa8),
-	"sky":     core.RGB(0x3d7ea6),
-	"emerald": core.RGB(0x388068),
-	"orange":  core.RGB(0xa4673a),
-	"pink":    core.RGB(0xb05c80),
-	"indigo":  core.RGB(0x6a70b8),
-	"teal":    core.RGB(0x368080),
-	"red":     core.RGB(0xb06260),
-	"amber":   core.RGB(0x8f7838),
-	"blue":    core.RGB(0x5179b0),
+	"violet":  core.RGB(0x8257e6),
+	"sky":     core.RGB(0x0e7fbf),
+	"emerald": core.RGB(0x0c8a5b),
+	"orange":  core.RGB(0xc7570b),
+	"pink":    core.RGB(0xb84c93),
+	"indigo":  core.RGB(0x5b62ea),
+	"teal":    core.RGB(0x0b8785),
+	"red":     core.RGB(0xc4514b),
+	"amber":   core.RGB(0xa06c00),
+	"blue":    core.RGB(0x2f72e4),
 }
 
 var identityFgLight = map[string]core.Color{
@@ -48,37 +48,41 @@ var identityFgDark = map[string]core.Color{
 	"blue":    core.RGB(0x7ba1d5),
 }
 
-// DeriveIdentityName hashes a stable entity key into Paseo's 10-color identity ring.
+// DeriveIdentityName hashes a stable entity key into the identity colors. Amber under white letters is a brown, which only shows where somebody picked it.
 func DeriveIdentityName(key string) string {
 	var h uint32
 	for i := 0; i < len(key); i++ {
 		h = h*31 + uint32(key[i])
 	}
-	return IdentityColorNames[int(h)%len(IdentityColorNames)]
+	name := IdentityColorNames[int(h)%len(IdentityColorNames)]
+	if name == "amber" {
+		return "blue"
+	}
+	return name
 }
 
 func IdentityFill(name string) core.Color {
 	switch name {
 	case "violet":
-		return core.RGB(0x7a6aa8)
+		return core.RGB(0x8257e6)
 	case "sky":
-		return core.RGB(0x3d7ea6)
+		return core.RGB(0x0e7fbf)
 	case "emerald":
-		return core.RGB(0x388068)
+		return core.RGB(0x0c8a5b)
 	case "orange":
-		return core.RGB(0xa4673a)
+		return core.RGB(0xc7570b)
 	case "pink":
-		return core.RGB(0xb05c80)
+		return core.RGB(0xb84c93)
 	case "teal":
-		return core.RGB(0x368080)
+		return core.RGB(0x0b8785)
 	case "red":
-		return core.RGB(0xb06260)
+		return core.RGB(0xc4514b)
 	case "amber":
-		return core.RGB(0x8f7838)
+		return core.RGB(0xa06c00)
 	case "blue":
-		return core.RGB(0x5179b0)
+		return core.RGB(0x2f72e4)
 	default:
-		return core.RGB(0x6a70b8)
+		return core.RGB(0x5b62ea)
 	}
 }
 

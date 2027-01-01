@@ -749,7 +749,7 @@ func (c *phoneChanges) writing(cx *core.Scope) core.Node {
 		base.Input{TestID: "diff-comment-input", Ref: field, Value: func() string { return draft().Note.Body }, OnChange: write, ReadonlyFunc: func() bool { return draft().Saving }, Multiline: true, PlaceholderFunc: label, LabelFunc: label,
 			Style: phone.Grow.Merge(phone.TypeLabel).Merge(core.Style{MinHeight: core.Pt(phone.Target), MaxHeight: core.Pt(132), Padding: core.Symmetric(11, 0)}),
 			StyleFunc: func() core.Style {
-				return core.Style{Color: c.colors.Text(), PlaceholderColor: c.colors.Faint(), CaretColor: c.colors.Waiting()}
+				return core.Style{Color: c.colors.Text(), PlaceholderColor: c.colors.Faint(), CaretColor: c.colors.AccentText()}
 			}},
 		phone.SendButton(cx, "diff-comment-save", func() string { return locales.ActionSave(cx) }, func() bool {
 			d := draft()

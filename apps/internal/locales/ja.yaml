@@ -7105,6 +7105,10 @@ shellSwitchMode:
   message: "モード: {name}"
 shellSwitchModel:
   message: "モデル: {name}"
+shellSwitchProfile:
+  message: "プロファイル: {name}"
+shellSwitchProvider:
+  message: "プロバイダー: {name}"
 shellSwitchThinking:
   message: "思考: {name}"
 shellTabClone:

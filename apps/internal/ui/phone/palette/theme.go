@@ -10,7 +10,7 @@ import (
 
 // The compact layout's roles past the ones NSGo's components read. apps/internal/ui/phone/DESIGN.md describes the language and package phone holds its parts.
 const (
-	// PhoneAccentText is a text action and a check mark: the text's own color, as the ink is the only accent.
+	// PhoneAccentText is a text action, a caret and a check mark: the accent where it is text.
 	PhoneAccentText = "phoneAccentText"
 	// PhoneWaiting is orange text, and PhoneWaitingFill a dot's and a count's fill.
 	PhoneWaiting     = "phoneWaiting"
@@ -51,7 +51,7 @@ const (
 type phoneTokens struct {
 	ground, surface1, surface2, surface3, button2, code, command, chip, tab uint32
 	hairline, strong, text, muted, faint, disabled, knob                    uint32
-	ink, onInk, inkPressed, mine, onMine                                    uint32
+	ink, onInk, inkPressed, link, mine, onMine                              uint32
 	waiting, waitingFill, failed, ok, unread                                uint32
 	addFill, addText, delFill, delText                                      uint32
 	keyword, str, comment, function                                         uint32
@@ -60,21 +60,21 @@ type phoneTokens struct {
 
 var (
 	phoneDark = phoneTokens{
-		ground: 0x161412, surface1: 0x221F1C, surface2: 0x2E2A26, surface3: 0x3B3631, button2: 0x3B3631, code: 0x1C1917, command: 0x1C1917, chip: 0x2E2A26, tab: 0x3B3631,
-		hairline: 0x2C2824, strong: 0x4A443D, text: 0xF6F1EA, muted: 0xBDB4A8, faint: 0x9E958A, disabled: 0x6B645B, knob: 0x8B8277,
-		ink: 0xF5EFE6, onInk: 0x171411, inkPressed: 0xDDD5C9, mine: 0xF0E8DC, onMine: 0x1A1714,
-		waiting: 0xFF8248, waitingFill: 0xFF6A2B, failed: 0xFF6F86, ok: 0x55CB93, unread: 0x74B6FF,
-		addFill: 0x17301F, addText: 0x7FDCA6, delFill: 0x3A1C20, delText: 0xFF9AA8,
-		keyword: 0xD9A6F2, str: 0xA8D59A, comment: 0x8B8277, function: 0x86BDF5,
-		bar: core.RGB(0x2E2A26).Faded(.72), sheet: core.RGB(0x221F1C).Faded(.86),
+		ground: 0x10151E, surface1: 0x1A212D, surface2: 0x252E3D, surface3: 0x354054, button2: 0x2E3848, code: 0x141A25, command: 0x141A25, chip: 0x354054, tab: 0x354054,
+		hairline: 0x242C3A, strong: 0x465165, text: 0xF5F8FC, muted: 0xB8C3D3, faint: 0x94A1B5, disabled: 0x647085, knob: 0x8F9CB0,
+		ink: 0x2F6DEB, onInk: 0xFFFFFF, inkPressed: 0x2459C6, link: 0x82B4FF, mine: 0x2F6DEB, onMine: 0xFFFFFF,
+		waiting: 0xFF9248, waitingFill: 0xFF7A29, failed: 0xFF758B, ok: 0x45D69A, unread: 0x6CBBFF,
+		addFill: 0x12342A, addText: 0x74E3B2, delFill: 0x3E1F2A, delText: 0xFF9DAE,
+		keyword: 0xC9A4FF, str: 0x9FDCA0, comment: 0x8493A8, function: 0x82B9FF,
+		bar: core.RGB(0x252E3D).Faded(.72), sheet: core.RGB(0x1A212D).Faded(.86),
 	}
 	phoneLight = phoneTokens{
-		ground: 0xF4F0EA, surface1: 0xFFFFFF, surface2: 0xEAE4DB, surface3: 0xDED6CA, button2: 0xEDE7DD, code: 0xFBF9F6, command: 0xF4F0EA, chip: 0xFFFFFF, tab: 0xEAE4DB,
-		hairline: 0xE6E0D6, strong: 0xCBC1B3, text: 0x171411, muted: 0x574F46, faint: 0x6F665B, disabled: 0xA29A8F, knob: 0xFFFFFF,
-		ink: 0x171411, onInk: 0xFFFFFF, inkPressed: 0x38322C, mine: 0x24201C, onMine: 0xFBF7F1,
-		waiting: 0xB93F00, waitingFill: 0xE85400, failed: 0xBE2340, ok: 0x0B7547, unread: 0x1A6BC0,
-		addFill: 0xE2F4E6, addText: 0x0B7547, delFill: 0xFBE5E6, delText: 0xBE2340,
-		keyword: 0x8A3FB0, str: 0x2F7A34, comment: 0x766D61, function: 0x1A5FA8,
+		ground: 0xF3F6FB, surface1: 0xFFFFFF, surface2: 0xE4EAF3, surface3: 0xD7DFEB, button2: 0xE4EAF3, code: 0xF8FAFD, command: 0xF3F6FB, chip: 0xFFFFFF, tab: 0xDCE5F3,
+		hairline: 0xE1E7F0, strong: 0xC0CAD9, text: 0x0F1620, muted: 0x465266, faint: 0x5B677C, disabled: 0x98A4B6, knob: 0xFFFFFF,
+		ink: 0x2F6DEB, onInk: 0xFFFFFF, inkPressed: 0x2459C6, link: 0x1F5FDB, mine: 0x2F6DEB, onMine: 0xFFFFFF,
+		waiting: 0xB54400, waitingFill: 0xEA5A00, failed: 0xC4243F, ok: 0x08754A, unread: 0x0B69B7,
+		addFill: 0xDFF5EA, addText: 0x08754A, delFill: 0xFCE6EA, delText: 0xC4243F,
+		keyword: 0x7A3FC4, str: 0x2A7A3C, comment: 0x66738A, function: 0x1A5FB4,
 		bar: core.RGB(0xFFFFFF).Faded(.72), sheet: core.RGB(0xFFFFFF).Faded(.86),
 	}
 )
@@ -99,7 +99,7 @@ func (k phoneTokens) fill(p *core.Palette) {
 	p.SetColor("knob", core.RGB(k.knob))
 	p.SetColor("down", core.RGB(k.failed))
 	p.SetColor(theme.SidebarRole, core.RGB(k.ground))
-	p.SetColor(PhoneAccentText, core.RGB(k.text))
+	p.SetColor(PhoneAccentText, core.RGB(k.link))
 	p.SetColor(PhoneWaiting, core.RGB(k.waiting))
 	p.SetColor(PhoneWaitingFill, core.RGB(k.waitingFill))
 	p.SetColor(PhoneDisabled, core.RGB(k.disabled))
@@ -138,7 +138,7 @@ func buildPhoneBase() *core.Theme {
 	return t
 }
 
-// PhoneTheme is the compact layout's look: warm neutral surfaces and an ink for the action that moves work forward, with orange, rose, green and blue for status alone. An explicit dark variant still wins.
+// PhoneTheme is the compact layout's look: cool neutral surfaces and a blue for what is yours and the action that moves work forward, with orange, rose, green and sky for status alone. An explicit dark variant still wins.
 func PhoneTheme(variant string) *core.Theme {
 	phoneThemesOnce.Do(func() {
 		phoneBaseTheme = buildPhoneBase()

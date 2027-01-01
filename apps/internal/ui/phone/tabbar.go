@@ -123,25 +123,17 @@ func TabBar(cx *core.Scope, compose IconButton, tabs ...Tab) core.Node {
 	}}}}
 }
 
-// composeKey is the round key beside the tabs: ink, which the system's glass lights up under the finger.
+// composeKey is the round key beside the tabs. It is opaque: glass in the light look washes the accent out until the mark on it cannot be read.
 func composeKey(cx *core.Scope, compose IconButton, place core.Style) core.Node {
 	colors := ColorsOf(cx)
 	off := func() bool { return compose.Disabled != nil && compose.Disabled() }
 	return base.Button{TestID: compose.TestID, LabelFunc: compose.Label, Disabled: compose.Disabled, OnPress: func(core.PressEvent) { compose.OnPress() },
 		Style: core.Style{Width: core.Pt(tabBarHeight), Height: core.Pt(tabBarHeight), CornerRadius: tabBarHeight / 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}.Merge(place),
 		StyleFunc: func() core.Style {
-			s := core.Style{Background: colors.AccentFill(), FocusVisible: focusRing2, Active: &core.Style{Background: colors.Now().AccentPressed}}
 			if off() {
-				s.Background, s.Active = colors.Raised(), nil
+				return core.Style{Background: colors.Raised(), FocusVisible: focusRing2}
 			}
-			switch {
-			case cx.Env().IncreaseContrast():
-				return s
-			case SystemBars(cx):
-				s.GlassEffect, s.GlassInteractive = core.GlassRegular, !off()
-				return s
-			}
-			return colors.GlassSurface(tabBarHeight/2, !off()).Merge(s)
+			return core.Style{Background: colors.AccentFill(), FocusVisible: focusRing2, Active: &core.Style{Background: colors.Now().AccentPressed}}
 		},
 		Children: []core.Node{theme.Icon(lucide.SquarePen, 23, func() core.Color {
 			if off() {
@@ -180,28 +172,32 @@ func systemTabBar(cx *core.Scope, compose IconButton, tabs []Tab) core.Node {
 	}}
 }
 
-// waitingBadges builds bar in a theme whose danger is the orange of what waits for the user, which the system's bar takes for its badges.
+// waitingBadges builds bar in the theme of barTheme.
 func waitingBadges(cx *core.Scope, bar func(*core.Scope) core.Node) core.Node {
 	var badges *core.Scope
 	// The effect is cx's own: a theme read under badges is the one it gives them.
 	cx.Effect(func() {
-		t := badgeTheme(cx.Theme())
+		t := barTheme(cx.Theme())
 		if badges != nil {
 			cx.Untrack(func() { badges.SetTheme(t) })
 		}
 	})
 	return core.Func(func(cx *core.Scope) core.Node {
 		badges = cx
-		cx.SetTheme(core.Untracked(cx, func() *core.Theme { return badgeTheme(cx.Theme()) }))
+		cx.SetTheme(core.Untracked(cx, func() *core.Theme { return barTheme(cx.Theme()) }))
 		return bar(cx)
 	})
 }
 
-func badgeTheme(t *core.Theme) *core.Theme {
+// barTheme has the colors that the system's bar takes from a theme: the danger for its badges, which is the orange of what waits for the user, and the accent for the selected tab, which is the accent as text.
+func barTheme(t *core.Theme) *core.Theme {
 	t = t.Clone()
 	for _, p := range []*core.Palette{&t.Light, &t.Dark} {
 		if c, ok := p.Colors[palette.PhoneWaitingFill]; ok {
 			p.Danger = c
+		}
+		if c, ok := p.Colors[palette.PhoneAccentText]; ok {
+			p.Accent = c
 		}
 	}
 	return t

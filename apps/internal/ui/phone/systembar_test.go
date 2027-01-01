@@ -190,3 +190,13 @@ func TestGlassStyle(t *testing.T) {
 		})
 	}
 }
+
+// The system draws the selected tab in the theme's accent, and a blue that carries white text is too dark to be text on dark glass.
+func TestTheSelectedTabIsReadable(t *testing.T) {
+	bar := barTheme(palette.PhoneTheme(""))
+	for name, p := range map[string]core.Palette{"light": bar.Light, "dark": bar.Dark} {
+		if got := contrast(p.Accent, p.Surface); got < 4.5 {
+			t.Errorf("%s: the selected tab has a contrast of %.2f with the bar", name, got)
+		}
+	}
+}
