@@ -3,7 +3,7 @@ module github.com/yldm-ai/kaji/apps/tools/kaji-stage
 go 1.27.5
 
 require (
-	github.com/nsgo-dev/nsgo v0.8.1-nightly.20270101.0.20270101044344-9b0e7476d9b6
+	github.com/nsgo-dev/nsgo v0.8.1-nightly.20270101.0.20270101131009-8a1cf3bc12f8
 	github.com/nsgo-dev/nsgo-stage/audio v0.0.0
 	github.com/nsgo-dev/nsgo-stage/motion v0.0.0
 	github.com/nsgo-dev/nsgo-stage/stage3d v0.0.0-20261229105913-cdaa556a4a4b
@@ -32,7 +32,6 @@ require (
 	github.com/udhos/gwob v1.1.0 // indirect
 	github.com/zalando/go-keyring v0.2.9 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
-	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/image v0.49.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect

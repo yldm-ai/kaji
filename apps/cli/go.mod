@@ -18,6 +18,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/mattn/go-runewidth v0.0.34
 	github.com/modelcontextprotocol/go-sdk v1.9.1
+	github.com/nsgo-dev/nsgo v0.8.1-nightly.20270101.0.20270101131009-8a1cf3bc12f8
 	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261229180742-040da6fcd472
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261230053809-826c42bc8f35
 	github.com/nsgo-dev/nsgo-remote v0.0.0-20261230024538-a2a79dbe885d
@@ -211,7 +212,6 @@ require (
 	github.com/muesli/cancelreader v0.2.2 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
-	github.com/nsgo-dev/nsgo v0.8.1-nightly.20270101.0.20270101044344-9b0e7476d9b6 // indirect
 	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227205923-c62fe247f2ba // indirect
 	github.com/ollama/ollama v0.40.26 // indirect
 	github.com/open-dingtalk/dingtalk-stream-sdk-go v0.9.2-beta.1 // indirect
