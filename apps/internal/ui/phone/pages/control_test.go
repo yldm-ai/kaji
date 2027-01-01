@@ -176,9 +176,9 @@ func controlDone(reason string) func(*protocol.SessionSnapshot) {
 	}
 }
 
+// controlNeedsYou stops the session with what it needs, which puts its row first and deals no card.
 func controlNeedsYou(a *protocol.SessionSnapshot) {
-	at := a.UpdatedAt
-	a.AttentionRequired, a.AttentionReason, a.AttentionTimestamp = true, protocol.AttentionPermission, &at
+	a.Progress = &protocol.SessionProgress{Needs: []protocol.SessionNeed{{Kind: protocol.NeedDecision, Text: "Deploy now?", Since: a.UpdatedAt}}}
 }
 
 func TestControlHoldsItsOrderUnderAFinger(t *testing.T) {
@@ -507,7 +507,7 @@ func TestControlRowsSayTheirStatus(t *testing.T) {
 	})
 	r.Press("id:control-chips-all")
 	r.Settle()
-	r.wantCounts("at first", map[string]string{"all": "40", "running": "2", "waiting": "1", "done": "1", "failed": "1", "archived": "35"})
+	r.wantCounts("at first", map[string]string{"all": "40", "running": "2", "waiting": "0", "blocked": "1", "done": "1", "failed": "1", "archived": "35"})
 	for row, check := range map[string]struct {
 		spoken []string
 		shown  []string
@@ -516,7 +516,7 @@ func TestControlRowsSayTheirStatus(t *testing.T) {
 		"workspace:a":             {spoken: []string{"Done", "Studio", "session-a"}, shown: []string{"Studio", "session-a"}, hidden: []string{"Done"}},
 		"workspace:b":             {spoken: []string{"Running", "Studio", "session-b"}, shown: []string{"Studio", "session-b"}, hidden: []string{"Running", "Working"}},
 		"workspace:c":             {spoken: []string{"Failed", "Studio", "session-c"}, shown: []string{"Studio", "session-c"}, hidden: []string{"Failed"}},
-		"workspace:d":             {spoken: []string{"Needs input", "Studio", "session-d"}, shown: []string{"Needs input", "Studio", "session-d"}},
+		"workspace:d":             {spoken: []string{"Blocked", "Studio", "session-d"}, shown: []string{"Blocked", "Studio", "session-d"}},
 		"workspace:mini:m":        {spoken: []string{"Running", "Mini", "session-m"}, shown: []string{"Mini", "session-m"}, hidden: []string{"Running", "Working"}},
 		"archived:session-old-00": {spoken: []string{"Archived", "Studio", "session-old-00"}, shown: []string{"Archived", "Studio", "session-old-00"}},
 	} {

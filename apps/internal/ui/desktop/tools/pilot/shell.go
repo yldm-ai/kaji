@@ -50,6 +50,8 @@ func status(cx *core.Scope, category state.SessionCategory) string {
 	switch category {
 	case state.SessionsNeedsInput:
 		return locales.FlowAttention(cx)
+	case state.SessionsBlocked:
+		return locales.TaskBoardBlocked(cx)
 	case state.SessionsFailed:
 		return locales.FlowFailed(cx)
 	case state.SessionsRunning:
@@ -91,7 +93,7 @@ func (h *History) Page(cx *core.Scope, a *state.AppState) core.Node {
 			focus.Search(cx, h.query),
 			motion.Select[state.SessionCategory]{TestID: "pilot-filter", LabelFunc: func() string { return locales.FocusRecent(cx) }, OptionsFunc: func() []ui.Option[state.SessionCategory] {
 				var options []ui.Option[state.SessionCategory]
-				for _, category := range []state.SessionCategory{state.SessionsAll, state.SessionsNeedsInput, state.SessionsRunning, state.SessionsFailed, state.SessionsDone} {
+				for _, category := range []state.SessionCategory{state.SessionsAll, state.SessionsNeedsInput, state.SessionsBlocked, state.SessionsRunning, state.SessionsFailed, state.SessionsDone} {
 					options = append(options, ui.Option[state.SessionCategory]{Value: category, TestID: "pilot-filter-" + string(category), Label: status(cx, category)})
 				}
 				return options
@@ -111,7 +113,7 @@ func (h *History) Page(cx *core.Scope, a *state.AppState) core.Node {
 		core.Each(recent, state.SessionEntry.Key, func(cx *core.Scope, get func() state.SessionEntry, _ func() int) core.Node {
 			return focus.Entry(cx, "pilot-session-"+get().ID, lucide.MessageSquare, func() string { return get().Title }, func() string {
 				e := get()
-				return status(cx, state.CategoryOf(e.State)) + "   ·   " + e.HostName + "   ·   " + e.Provider
+				return status(cx, e.Category()) + "   ·   " + e.HostName + "   ·   " + e.Provider
 			}, nil, func() {
 				if !list.Open(get()) {
 					a.NotifyError(locales.SessionMoveHostOffline(cx, get().HostName))

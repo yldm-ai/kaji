@@ -34,16 +34,26 @@ const (
 	recentTasksMax = 4
 )
 
+// hostStatusOfKind is statusOfKind for a workspace of another host. What waits on one that is away can be given no answer, so it does not count as waiting, as in the control center.
+func hostStatusOfKind(kind state.AttentionKind, away bool) spaceStatus {
+	st := statusOfKind(kind, false, false)
+	if away && st == spaceStatusWaiting {
+		return spaceStatusAll
+	}
+	return st
+}
+
+// statusOfKind is the filter for kind. A turn that a usage limit stopped goes on by itself and counts as running, as in the Control tab.
 func statusOfKind(kind state.AttentionKind, archived, completed bool) spaceStatus {
 	if archived || completed {
 		return spaceStatusAll
 	}
 	switch kind {
-	case state.AttentionPermission, state.AttentionQuestion, state.AttentionUsageLimited:
+	case state.AttentionPermission, state.AttentionQuestion:
 		return spaceStatusWaiting
 	case state.AttentionFailed:
 		return spaceStatusFailed
-	case state.AttentionWorking:
+	case state.AttentionWorking, state.AttentionUsageLimited:
 		return spaceStatusRunning
 	case state.AttentionReady:
 		return spaceStatusUnread

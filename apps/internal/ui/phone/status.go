@@ -10,11 +10,13 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// StatusLabel names a status of the task ledger, one of the protocol.Task constants, as the filters of the Control tab do.
+// StatusLabel names a status of the task ledger, one of the protocol.Task constants or state.StatusBlocked, as the filters of the Control tab do.
 func StatusLabel(cx *core.Scope, status string) string {
 	switch status {
 	case protocol.TaskNeedsInput:
 		return locales.PhControlWaiting(cx)
+	case state.StatusBlocked:
+		return locales.TaskBoardBlocked(cx)
 	case protocol.TaskDone:
 		return locales.PhControlFinished(cx)
 	case protocol.TaskFailed:
@@ -74,7 +76,7 @@ func (l StatusLine) Render(cx *core.Scope) core.Node {
 				switch l.Status() {
 				case protocol.TaskRunning:
 					return colors.Up()
-				case protocol.TaskNeedsInput:
+				case protocol.TaskNeedsInput, state.StatusBlocked:
 					return colors.Waiting()
 				case protocol.TaskFailed:
 					return colors.Danger()

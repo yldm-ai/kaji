@@ -327,3 +327,27 @@ func TestSessionsPageRecyclesRowsWithoutChurn(t *testing.T) {
 		t.Fatalf("unexpected reuse-churn warning in sessions-list: %q", out)
 	}
 }
+
+// Every group has a place in the list, and what is blocked is not under "Needs input".
+func TestSessionsPageHasAPlaceForEveryGroup(t *testing.T) {
+	if len(state.SessionGroups) != sessionGroupCount {
+		t.Fatalf("%d groups, %d places", len(state.SessionGroups), sessionGroupCount)
+	}
+	for i, g := range state.SessionGroups {
+		if got := sessionGroupRank(g); got != i {
+			t.Errorf("%s has place %d, want %d", g, got, i)
+		}
+	}
+	app, _ := startSessions(t, []protocol.SessionSnapshot{controlTalk("a", 1, controlWorks), controlTalk("b", 2, controlNeedsYou)}, nil)
+	for chip, want := range map[string]string{"active": "Active, 2", "needs-input": "Needs input", "blocked": "Blocked, 1"} {
+		if got := app.Find("id:sessions-chips-" + chip).Props.Label; got != want {
+			t.Errorf("%s reads %q, want %q", chip, got, want)
+		}
+	}
+	app.Find("id:sessions-group-blocked")
+	app.Press("id:sessions-chips-blocked")
+	app.Settle()
+	if !app.Exists("id:sessions-row-session-b") || app.Exists("id:sessions-row-session-a") {
+		t.Error("Blocked does not show the blocked session alone")
+	}
+}

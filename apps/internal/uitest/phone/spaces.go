@@ -48,8 +48,8 @@ func MobileSpaces(t *testing.T) {
 	app.WaitFor("id:spaces-glance", 2*time.Second)
 	app.WaitFor("id:spaces-projects", 2*time.Second)
 	app.WaitFor("id:spaces-recent", 2*time.Second)
-	app.WaitFor("id:spaces-glance-waiting >> text:3", 2*time.Second)
-	app.WaitFor("id:spaces-glance-running >> text:3", 2*time.Second)
+	app.WaitFor("id:spaces-glance-waiting >> text:2", 2*time.Second)
+	app.WaitFor("id:spaces-glance-running >> text:4", 2*time.Second)
 	app.WaitFor("id:spaces-glance-failed >> text:1", 2*time.Second)
 	app.WaitFor("id:spaces-glance-unread >> text:2", 2*time.Second)
 
@@ -105,7 +105,7 @@ func MobileSpaces(t *testing.T) {
 	}
 	app.Settle()
 	app.Screenshot("spaces/folded")
-	if label := app.Find("id:sidebar-section-project:kaji").Props.Label; !strings.HasSuffix(label, ", 1 waiting") {
+	if label := app.Find("id:sidebar-section-project:kaji").Props.Label; !strings.HasSuffix(label, ", 3 running") {
 		t.Errorf("with a folded parent the project says %q, want what waits under it", label)
 	}
 	app.Press("id:ws-tree-toggle-search")

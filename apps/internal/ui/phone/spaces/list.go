@@ -507,8 +507,7 @@ func phoneWorkspaces(
 		return baseHosts()
 	}
 	hostStatusOf := func(hw state.HostWorkspace) spaceStatus {
-		kind, _ := app.HostWorkspaceAttention(hw)
-		return statusOfKind(kind, false, false)
+		return hostStatusOfKind(app.HostWorkspaceAttention(hw))
 	}
 	hosts := core.NewMemoFunc(cx, func() []state.HostGroup {
 		hs := hostsInProject()
@@ -1224,8 +1223,7 @@ func phoneHostHead(cx *core.Scope, app *state.AppState, item func() state.HostGr
 	hostCounts := core.NewMemo(cx, func() glanceCounts {
 		var c glanceCounts
 		for _, hw := range item().Workspaces {
-			kind, _ := app.HostWorkspaceAttention(hw)
-			c.add(statusOfKind(kind, false, false))
+			c.add(hostStatusOfKind(app.HostWorkspaceAttention(hw)))
 		}
 		return c
 	}).Get
