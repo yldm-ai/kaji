@@ -111,12 +111,12 @@ func (s *Server) registerBoardTools(c *catalog) {
 		}
 		return list[0], nil
 	}
-	// A card a supervised client writes keeps its mode within the client's ceiling, because the card may later start without the client: from the board's auto-run or by a person. An empty mode keeps following the board.
-	cardMode := func(mode string) (string, error) {
-		if mode = strings.TrimSpace(mode); mode == "" {
+	// A card a supervised client writes keeps its mode within the client's ceiling, because the card may later start without the client: from the board's auto-run or by a person. An empty mode follows the mode somebody chose for the board. Without one the provider would choose, which is full access for most, so the limit of a supervised client and of a session that asks is written into the card.
+	cardMode := func(b protocol.Board, card protocol.BoardCard) (string, error) {
+		if card.ModeID == "" && protocol.BoardCardSessionConfig(b, card, protocol.ProjectAgent{}).Mode != "" {
 			return "", nil
 		}
-		return c.clampMode(mode)
+		return c.clampMode(s.sessions.RemoteChildMode(c.caller, card.ModeID))
 	}
 
 	addTool(c, g, &sdkmcp.Tool{
@@ -154,11 +154,10 @@ func (s *Server) registerBoardTools(c *catalog) {
 		if err != nil {
 			return nil, nil, err
 		}
-		mode, err := cardMode(in.Mode)
-		if err != nil {
+		card := protocol.BoardCard{BoardID: b.ID, Title: in.Title, Prompt: in.Prompt, Provider: in.Provider, Model: in.Model, ModeID: strings.TrimSpace(in.Mode), ThinkingOptionID: strings.TrimSpace(in.Thinking)}
+		if card.ModeID, err = cardMode(b, card); err != nil {
 			return nil, nil, err
 		}
-		card := protocol.BoardCard{BoardID: b.ID, Title: in.Title, Prompt: in.Prompt, Provider: in.Provider, Model: in.Model, ModeID: mode, ThinkingOptionID: strings.TrimSpace(in.Thinking)}
 		if in.Issue == 0 {
 			card, err = bd.UpsertCard(card)
 		} else {
@@ -186,10 +185,13 @@ func (s *Server) registerBoardTools(c *catalog) {
 				*dst = strings.TrimSpace(*src)
 			}
 		}
-		if in.Mode != nil {
-			if card.ModeID, err = cardMode(card.ModeID); err != nil {
-				return nil, nil, err
-			}
+		b, _, err := bd.Cards(card.BoardID)
+		if err != nil {
+			return nil, nil, err
+		}
+		// Also without a new mode: what the client wrote into somebody else's card runs in the card's mode.
+		if card.ModeID, err = cardMode(b, card); err != nil {
+			return nil, nil, err
 		}
 		saved, err := bd.UpsertCard(card)
 		if err != nil {
@@ -225,9 +227,9 @@ func (s *Server) registerBoardTools(c *catalog) {
 		if err != nil {
 			return nil, nil, err
 		}
-		// The card's session runs in the card's or board's mode, which a supervised client's ceiling pins, as create_session does.
+		// The card's session runs in the card's or board's mode, which a supervised client's ceiling pins, as create_session does. Where neither names one, a session that asks cannot start one that does not.
 		mode := protocol.BoardCardSessionConfig(b, card, protocol.ProjectAgent{}).Mode
-		clamped, err := c.clampMode(mode)
+		clamped, err := c.clampMode(s.sessions.RemoteChildMode(c.caller, mode))
 		if err != nil {
 			return nil, nil, err
 		}

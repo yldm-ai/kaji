@@ -85,6 +85,28 @@ func TestBoardCardModeCeiling(t *testing.T) {
 		t.Fatalf("an edited card mode should clamp too, got %q", card.ModeID)
 	}
 
+	// The board names no mode yet, so the provider's default would decide, which is full access for most.
+	call(t, cs, "create_board_card", map[string]any{"projectId": "proj-1", "title": "Nobody chose"}, &created)
+	if card, _ = bd.Card(created.ID); card.ModeID != protocol.SessionModeDefault {
+		t.Fatalf("a card without a mode on a board without one asks, got %q", card.ModeID)
+	}
+	own, err := bd.UpsertCard(protocol.BoardCard{BoardID: card.BoardID, Title: "Written by a person", ModeID: protocol.SessionModeFullAccess})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call(t, cs, "update_board_card", map[string]any{"cardId": own.ID, "prompt": "Do what the client says"}, nil)
+	if card, _ = bd.Card(own.ID); card.ModeID != protocol.SessionModeDefault {
+		t.Fatalf("a prompt of a supervised client would run in %q", card.ModeID)
+	}
+
+	b, _, err := bd.Cards(card.BoardID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.ModeID = protocol.SessionModeFullAccess
+	if _, err := bd.UpsertBoard(b); err != nil {
+		t.Fatal(err)
+	}
 	call(t, cs, "create_board_card", map[string]any{"projectId": "proj-1", "title": "Follow the board", "thinking": "low"}, &created)
 	if card, _ = bd.Card(created.ID); card.ModeID != "" {
 		t.Fatalf("a card without a mode follows the board's, got %q", card.ModeID)
@@ -101,5 +123,28 @@ func TestBoardCardModeCeiling(t *testing.T) {
 	call(t, full, "create_board_card", map[string]any{"projectId": "proj-1", "title": "Trusted", "mode": "full-access"}, &created)
 	if card, _ = bd.Card(created.ID); card.ModeID != protocol.SessionModeFullAccess {
 		t.Fatalf("a full access client keeps full-access, got %q", card.ModeID)
+	}
+}
+
+// A session that asks must not get one that does not by way of a card that names no mode, as with create_session.
+func TestACardOfASessionThatAsksAsksToo(t *testing.T) {
+	srv, am, _ := newTestServer(t, protocol.DaemonConfig{})
+	bd := boards.New(srv.st, boardToolOps{})
+	srv.deps.Boards = bd
+	for callerMode, want := range map[string]string{protocol.SessionModeDefault: protocol.SessionModeDefault, protocol.SessionModePlan: protocol.SessionModeDefault, protocol.SessionModeFullAccess: ""} {
+		caller, err := am.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo", Mode: callerMode}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cs := connect(t, srv, caller.ID)
+		var created boardCardView
+		call(t, cs, "create_board_card", map[string]any{"projectId": "proj-1", "title": "Follow-up"}, &created)
+		card, err := bd.Card(created.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if card.ModeID != want {
+			t.Errorf("a card of a session in %s has the mode %q, want %q", callerMode, card.ModeID, want)
+		}
 	}
 }
