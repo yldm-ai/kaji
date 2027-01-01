@@ -19,8 +19,9 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
-	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v8"
-	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v9"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armdeployments/v3"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources/v4"
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -43,7 +44,7 @@ var azureTemplate []byte
 type azureCloud struct {
 	hc          *http.Client
 	groups      *armresources.ResourceGroupsClient
-	deployments *armresources.DeploymentsClient
+	deployments *armdeployments.DeploymentsClient
 	machines    *armcompute.VirtualMachinesClient
 }
 
@@ -53,7 +54,11 @@ func newAzure(c map[string]string, hc *http.Client) (Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	clients, err := armresources.NewClientFactory(c["subscriptionId"], credential, &arm.ClientOptions{ClientOptions: options})
+	groups, err := armresources.NewResourceGroupsClient(c["subscriptionId"], credential, &arm.ClientOptions{ClientOptions: options})
+	if err != nil {
+		return nil, err
+	}
+	deployments, err := armdeployments.NewDeploymentsClient(c["subscriptionId"], credential, &arm.ClientOptions{ClientOptions: options})
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +66,7 @@ func newAzure(c map[string]string, hc *http.Client) (Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	return azureCloud{hc, clients.NewResourceGroupsClient(), clients.NewDeploymentsClient(), machines}, nil
+	return azureCloud{hc, groups, deployments, machines}, nil
 }
 
 // parseAzureSizeFeatures matches ^Standard_[A-Z]+[0-9]+(?:-[0-9]+)?([a-z]*)(?:_|$)
@@ -173,16 +178,16 @@ func (a azureCloud) Create(ctx context.Context, r Request) error {
 	if r.Spec.Zone != "" {
 		zones = append(zones, r.Spec.Zone)
 	}
-	parameters := map[string]any{}
+	parameters := map[string]*armdeployments.DeploymentParameter{}
 	for name, v := range map[string]any{
 		"size": r.Spec.InstanceType, "sku": r.Image, "zones": zones, "diskGB": r.Spec.DiskGB, "publicKey": r.PublicKey,
 		"userData": base64.StdEncoding.EncodeToString([]byte(r.UserData)), "tags": map[string]string{nodeTag: r.NodeID, "Name": cmp.Or(r.Spec.Name, r.resourceName())},
 	} {
-		parameters[name] = map[string]any{"value": v}
+		parameters[name] = &armdeployments.DeploymentParameter{Value: v}
 	}
-	mode := armresources.DeploymentModeIncremental
-	_, err := a.deployments.BeginCreateOrUpdate(ctx, r.resourceName(), azureDeployment, armresources.Deployment{
-		Properties: &armresources.DeploymentProperties{Mode: &mode, Template: template, Parameters: parameters},
+	mode := armdeployments.DeploymentModeIncremental
+	_, err := a.deployments.BeginCreateOrUpdate(ctx, r.resourceName(), azureDeployment, armdeployments.Deployment{
+		Properties: &armdeployments.DeploymentProperties{Mode: &mode, Template: template, Parameters: parameters},
 	}, nil)
 	var api *azcore.ResponseError
 	if errors.As(err, &api) && api.ErrorCode == "DeploymentActive" {
@@ -247,10 +252,10 @@ func (a azureCloud) Find(ctx context.Context, r Request) (*Machine, error) {
 		return m, nil
 	}
 	switch value(d.Properties.ProvisioningState) {
-	case armresources.ProvisioningStateFailed, armresources.ProvisioningStateCanceled:
+	case armdeployments.ProvisioningStateFailed, armdeployments.ProvisioningStateCanceled:
 		m.Failure = "the Azure deployment failed" + azureReason(d.Properties.Error)
 		m.Full = azureErrorFull(d.Properties.Error)
-	case armresources.ProvisioningStateSucceeded:
+	case armdeployments.ProvisioningStateSucceeded:
 		power, err := a.power(ctx, r)
 		if azureNotFound(err) {
 			return nil, nil // it was deleted outside Kaji, and Destroy removes the rest of the group
@@ -270,12 +275,12 @@ func (a azureCloud) Find(ctx context.Context, r Request) (*Machine, error) {
 	return m, nil
 }
 
-func azureErrorFull(e *armresources.ErrorResponse) bool {
+func azureErrorFull(e *armdeployments.ErrorResponse) bool {
 	return e != nil && (azureFull(value(e.Code)) || azureFull(value(e.Message)) || slices.ContainsFunc(e.Details, azureErrorFull))
 }
 
 // azureReason finds the innermost error; the outer ones say only that a deployment failed.
-func azureReason(e *armresources.ErrorResponse) string {
+func azureReason(e *armdeployments.ErrorResponse) string {
 	if e == nil {
 		return ""
 	}
