@@ -7,9 +7,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"syscall"
 	"testing"
 	"time"
+
+	"github.com/yldm-ai/kaji/packages/daemon/release/selfupdate"
 )
 
 // execEnv names the folder that a copy of the test watches before it replaces itself.
@@ -51,11 +52,11 @@ func watchAndExec(dir string) {
 	}
 	w.Close()
 	fmt.Println(reports, "changes")
-	fmt.Println(syscall.Exec("/bin/echo", []string{"echo", "replaced"}, nil))
+	fmt.Println(selfupdate.Exec("/bin/echo", []string{"echo", "replaced"}, nil))
 	os.Exit(1)
 }
 
-// The daemon changes its version by replacing its own program. Go first waits until every thread got the signals it sent to them, and those to a thread that belongs to the system never arrive.
+// The daemon changes its version by replacing its own program. Go first waits until every thread got the signals it sent to them, and those to a thread that belongs to the system never arrive. macOS then waits until every other thread has ended, and the idle ones that FSEvents leaves behind do not run while the computer is busy.
 func TestAProgramThatWatchedCanBeReplaced(t *testing.T) {
 	if !Prompt() {
 		t.Skip("FSEvents answers late on this computer")

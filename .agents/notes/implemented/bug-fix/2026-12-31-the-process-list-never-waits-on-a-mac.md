@@ -24,7 +24,7 @@ Code of the daemon that runs on macOS asks this package for processes. `callers_
 
 - A process of another user has no start time and no foreground group in the table, unless the daemon runs as root. Its callers only use these for processes of the own user.
 - The kernel keeps 31 bytes of a name, and 15 for processes of other users.
-- The replacement of the daemon's own program can still take long under such a load. This change only keeps it from holding up everybody else.
+- The daemon's own replacement does not wait for such threads either, see [the replacement of the daemon](2027-01-01-no-idle-thread-holds-up-the-replacement.md). Other programs still can.
 
 ## Verification
 

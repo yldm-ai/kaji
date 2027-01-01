@@ -48,6 +48,7 @@ func replaceProgram(exec func(string, []string, []string) error, within time.Dur
 		end()
 	})
 	defer overdue.Stop()
+	raiseThreads()
 	return exec(binary, args, env)
 }
 
