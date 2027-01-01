@@ -29,12 +29,15 @@ const (
 	CheckInstall   = "install"
 	CheckOnline    = "hosts online"
 	CheckProviders = "providers"
+	CheckModes     = "modes"
 	CheckSession   = "session"
 	CheckHook      = "hook"
 )
 
 // AcceptanceChecks are the checks that all have to pass before a canary becomes a release.
-var AcceptanceChecks = []string{CheckHost, CheckInstall, CheckOnline, CheckProviders, CheckSession, CheckHook}
+//
+// A check looks only at what the canary does on the new node, never at code of the control computer. That still runs the release before, so a defect there would fail every canary, also the one that repairs it.
+var AcceptanceChecks = []string{CheckHost, CheckInstall, CheckOnline, CheckProviders, CheckModes, CheckSession, CheckHook}
 
 // Check is the result of one check, with what was seen.
 type Check struct {
@@ -89,6 +92,8 @@ type CanaryFleet interface {
 	// Install lets the host download b from the canary channel and replace its daemon by it.
 	Install(ctx context.Context, host string, b Build) Result
 	Providers(ctx context.Context, host string) ([]protocol.ProviderSnapshotEntry, error)
+	// StartMode creates a session without a prompt on the host, as a client of the type as does, deletes it again and returns the mode it had. An empty mode names none.
+	StartMode(ctx context.Context, host string, as protocol.ClientType, provider, mode string) (string, error)
 	// Ask runs one turn in a new session on the host and returns the session's ID and its answer.
 	Ask(ctx context.Context, host, provider, prompt string) (session, answer string, err error)
 	Events(ctx context.Context, req protocol.ControlEventsRequest) (protocol.ControlEventsResponse, error)
@@ -102,8 +107,10 @@ const (
 	startTimeout   = 20 * time.Minute
 	installTimeout = 15 * time.Minute
 	settleTimeout  = 5 * time.Minute
-	askTimeout     = 10 * time.Minute
-	hookTimeout    = 2 * time.Minute
+	// modesTimeout is for each agent, since a slow connection makes the looks at all of them long.
+	modesTimeout = 2 * time.Minute
+	askTimeout   = 10 * time.Minute
+	hookTimeout  = 2 * time.Minute
 	// clearTimeout is how long the node of an earlier acceptance may take to go. Until then it counts against the quota of its account.
 	clearTimeout = 5 * time.Minute
 	// A canary whose cloud host did not come up gets another one after hostRetry, hostTries times in all, which outlasts most outages of a provider or gateway. Each host costs money while it starts.
@@ -126,7 +133,7 @@ func IsCanaryHost(h protocol.ConnectedHost) bool {
 func Accept(ctx context.Context, f CanaryFleet, b Build, note func(Acceptance)) Acceptance {
 	t := &trialRun{f: f, b: b, a: Acceptance{Version: b.Version, StartedAt: time.Now().UTC()}}
 	defer t.destroy(ctx, note)
-	for i, check := range []func(context.Context) (string, error){t.create, t.install, t.online, t.providers, t.session, t.hook} {
+	for i, check := range []func(context.Context) (string, error){t.create, t.install, t.online, t.providers, t.modes, t.session, t.hook} {
 		detail, err := check(ctx)
 		if err != nil {
 			detail = err.Error()
@@ -407,6 +414,64 @@ func (t *trialRun) providers(ctx context.Context) (string, error) {
 	var err error
 	t.after, err = t.readyProviders(ctx, t.ready)
 	return fmt.Sprintf("%d ready: %s", len(t.after), strings.Join(t.after, ", ")), err
+}
+
+// startModes are the modes that each agent is started in by the app and by a command line. Both have to be tried, because the daemon treats them apart: 0.2.5.122 ignored only the mode that the app chose, and passed every other check.
+var startModes = []struct {
+	as   protocol.ClientType
+	mode string
+}{{protocol.ClientDesktop, protocol.SessionModeDefault}, {protocol.ClientDesktop, ""}, {protocol.ClientCLI, protocol.SessionModeDefault}, {protocol.ClientCLI, ""}}
+
+// modes checks in which mode sessions start. What it expects is a promise to the user, not what the code happens to do: who chooses the mode that asks is asked, and who chooses none gets the agent's own default, whatever the canary says that this is. The check is the one of the version that runs the rollout, so a canary that changes this promise passes only after that was updated by hand.
+func (t *trialRun) modes(ctx context.Context) (string, error) {
+	defaults := make([]string, 0, len(t.after))
+	for _, provider := range t.after {
+		own := ""
+		err := until(ctx, modesTimeout, func(ctx context.Context) (bool, string, error) {
+			// The list is read each time, because an agent can report its modes late.
+			list, err := t.f.Providers(ctx, t.host)
+			if err != nil {
+				return false, err.Error(), nil
+			}
+			i := slices.IndexFunc(list, func(p protocol.ProviderSnapshotEntry) bool { return p.Provider == provider })
+			if i < 0 {
+				return false, provider + " is no longer listed", nil
+			}
+			asks := protocol.ResolveSessionMode(list[i].Modes, protocol.SessionModeDefault)
+			// named gives the mode that asks one name, since agents have their own for it, such as OpenCode's "build".
+			named := func(mode string) string {
+				if mode == "" || mode == asks {
+					return protocol.SessionModeDefault
+				}
+				return mode
+			}
+			own = named(list[i].DefaultModeID)
+			for _, s := range startModes {
+				want, asked := own, "without a mode"
+				if s.mode != "" {
+					want, asked = s.mode, "in the mode "+s.mode
+				}
+				got, err := t.f.StartMode(ctx, t.host, s.as, provider, s.mode)
+				if err != nil {
+					return false, fmt.Sprintf("%s, started %s by the client %s: %v", provider, asked, s.as, err), nil
+				}
+				if named(got) != want {
+					wrong := fmt.Sprintf("%s, started %s by the client %s, runs in the mode %q, not %q", provider, asked, s.as, got, want)
+					if s.mode != "" && asks != "" {
+						// A start that ignores the choice once has run without asking, so a second look would hide the defect. Before the agent reports its modes, this can still be its own name for the one that asks.
+						return false, "", errors.New(wrong)
+					}
+					return false, wrong, nil
+				}
+			}
+			return true, "", nil
+		})
+		if err != nil {
+			return "", err
+		}
+		defaults = append(defaults, provider+" "+own)
+	}
+	return "a chosen mode is kept, and without one they start in their own: " + strings.Join(defaults, ", "), nil
 }
 
 // session lets a real agent answer once. The word is a new one each time, so that no earlier answer passes for it.
