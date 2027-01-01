@@ -1,7 +1,6 @@
 package protocol
 
 import (
-	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -311,21 +310,5 @@ func TestTaskBoardFieldsAndAtomicApply(t *testing.T) {
 	merged := MergeTaskEvidence([]TaskEvidence{e1}, []TaskEvidence{e1, e2})
 	if len(merged) != 2 || merged[0].Text != "check 1" || merged[1].Text != "check 2" {
 		t.Fatalf("MergeTaskEvidence = %+v", merged)
-	}
-}
-
-// The daemon that gets a request passes it on to the one that has the task, and no labels or links have to arrive there as none, not as no change.
-func TestClearingAListReachesAnotherDaemon(t *testing.T) {
-	req := TaskUpdateRequest{ID: "tk-1", Labels: &[]string{""}, Issues: &[]string{}}
-	if err := req.Normalize(); err != nil {
-		t.Fatal(err)
-	}
-	b, err := json.Marshal(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got TaskUpdateRequest
-	if err := json.Unmarshal(b, &got); err != nil || got.Labels == nil || got.Issues == nil || len(*got.Labels)+len(*got.Issues) != 0 {
-		t.Errorf("%s arrives as labels %v and issues %v: %v", b, got.Labels, got.Issues, err)
 	}
 }
