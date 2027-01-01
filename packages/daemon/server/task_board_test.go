@@ -405,3 +405,39 @@ func TestTaskBoardEditEndedTaskOnOfflineHost(t *testing.T) {
 		t.Errorf("resync overwrote offline board edit: %+v, card=%+v", r, r.Card)
 	}
 }
+
+// What is written on a card while the host of its task is away does not hide that a session works on the task again, and a task is not put away where its host would bring it back.
+func TestTaskBoardFollowsAHostThatIsBack(t *testing.T) {
+	d, cl, _ := startControlCenter(t, "")
+	home := t.TempDir()
+	a := startMockDaemon(t, home, "127.0.0.1:0")
+	addr := a.Addr()
+	online := addControlHost(t, d, cl, "alpha", a)
+	again := waitTask(t, d, runTurn(t, a, "hello"), "ended", inColumn(protocol.TaskColumnReview))
+	ended := time.Now().UTC()
+	a.tasks.save(protocol.TaskRecord{
+		ID: "tk-never-began", Title: "Never began", ServerID: a.ServerID(), Status: protocol.TaskFailed, Outcome: protocol.TaskFailed, Failure: "no room",
+		Card: &protocol.TaskCard{Column: protocol.TaskColumnToDo, MovedAt: ended}, CreatedAt: ended, UpdatedAt: ended, FinishedAt: &ended,
+	})
+	never := waitTask(t, d, "tk-never-began", "copied", func(protocol.TaskRecord) bool { return true })
+
+	a.Close()
+	waitFor(t, 15*time.Second, "alpha offline", func() bool { return !online() })
+	waitTask(t, d, again.ID, "offline mark", func(r protocol.TaskRecord) bool { return r.HostOffline })
+	if r, err := cl.ArchiveTask(t.Context(), never.ID); err == nil || !strings.Contains(err.Error(), "offline") {
+		t.Errorf("put away although its host will bring it back: %+v, %v", r, err)
+	}
+	if _, err := cl.UpdateTask(t.Context(), protocol.TaskUpdateRequest{ID: again.ID, Column: protocol.TaskColumnToDo, Body: new("Say it louder")}); err != nil {
+		t.Fatal(err)
+	}
+
+	a = startMockDaemon(t, home, addr)
+	waitFor(t, 15*time.Second, "alpha back online", online)
+	if _, err := a.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: again.SessionID, Text: "ask me a question"}); err != nil {
+		t.Fatal(err)
+	}
+	r := waitTask(t, d, again.ID, "waits again", func(r protocol.TaskRecord) bool { return r.Status == protocol.TaskNeedsInput })
+	if !inColumn(protocol.TaskColumnDoing)(r) || r.Card.Body != "Say it louder" {
+		t.Errorf("a task that is worked on stands at %+v", r.Card)
+	}
+}
