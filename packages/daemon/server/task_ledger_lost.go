@@ -143,7 +143,11 @@ func (l *taskLedger) endLost(r protocol.TaskRecord, why string) (protocol.TaskRe
 		return r, err
 	}
 	r.UpdatedAt = now
-	return r, l.d.store.ReplaceTaskCopy(r)
+	err := l.d.store.ReplaceTaskCopy(r)
+	if err == nil {
+		l.announceBoard()
+	}
+	return r, err
 }
 
 // archiveLost puts away the task named by id when its host is out of reach, and reports whether it was one for this. A task that ended on a host that may come back is left to that host, which has the record.
