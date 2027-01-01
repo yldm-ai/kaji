@@ -783,3 +783,135 @@ func TestACheckUnderHostPressureEndsAlthoughANewerCommitCame(t *testing.T) {
 		t.Fatal("the test did not run")
 	}
 }
+
+// A build that fails beside a slow rollout waits between its tries and has no more of them than one that runs alone. What it used up counts when the rollout is over.
+func TestABuildThatFailsBesideARolloutBacksOff(t *testing.T) {
+	for name, c := range map[string]struct {
+		// slow is how long the node takes for c1, and failFor how many builds of c2 fail.
+		slow    time.Duration
+		failFor int32
+		// beside and tries are how many builds of c2 began until the node was done and in all.
+		beside, tries int32
+		phase         string
+	}{
+		"a test that always fails":    {slow: time.Hour, failFor: 1000, beside: 3, tries: 3, phase: PhaseFailed},
+		"it passes at last":           {slow: time.Hour, failFor: 2, beside: 3, tries: 3, phase: PhaseDone},
+		"the node is done in between": {slow: 2 * time.Minute, failFor: 1000, beside: 1, tries: 3, phase: PhaseFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dir := t.TempDir()
+				f := &fixture{head: "c0", start: time.Now()}
+				r := f.runner(t, dir)
+				r.Quiet, r.Limit, r.Retry, r.Check = 0, 0, 4*time.Minute, 24*time.Hour
+				var tries, beside atomic.Int32
+				build := r.Build
+				r.Build = func(ctx context.Context, commit string) (Build, error) {
+					if commit == "c2" && tries.Add(1) <= c.failFor {
+						return Build{}, retryableBuildError{reason: "check pkg/x failed: TestBroken", maxRetries: 2}
+					}
+					return build(ctx, commit)
+				}
+				f.nodes = []Node{&slowNode{fakeNode: fakeNode{id: "a"}, roll: func() {
+					if tries.Load() == 0 {
+						pause(c.slow)
+						beside.Store(tries.Load())
+					}
+				}}}
+				watchWith(t, r, func() {
+					pause(time.Second)
+					f.head = "c1"
+					pause(30 * time.Second)
+					f.head = "c2"
+					pause(2 * time.Hour)
+				})
+				if beside.Load() != c.beside || tries.Load() != c.tries {
+					t.Errorf("c2 was built %d times beside the rollout and %d in all, want %d and %d", beside.Load(), tries.Load(), c.beside, c.tries)
+				}
+				if st := state(t, dir); st.Pending != nil || st.Rollout.Commit != "c2" || st.Rollout.Phase != c.phase {
+					t.Errorf("rollout %+v, pending %+v, want %s", st.Rollout, st.Pending, c.phase)
+				}
+			})
+		})
+	}
+}
+
+// A watch goes on in a newer build right after a rollout. What the tries beside it used up is in the state by then.
+func TestTriesBesideARolloutOutliveTheWatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		var tries atomic.Int32
+		f := &fixture{head: "c0", start: time.Now()}
+		f.nodes = []Node{&slowNode{fakeNode: fakeNode{id: "a"}, roll: func() { pause(2 * time.Minute) }}}
+		watch := func(fn func()) {
+			r := f.runner(t, dir)
+			r.Quiet, r.Limit, r.Retry, r.Check = 0, 0, 4*time.Minute, 24*time.Hour
+			build := r.Build
+			r.Build = func(ctx context.Context, commit string) (Build, error) {
+				if commit == "c2" {
+					tries.Add(1)
+					return Build{}, retryableBuildError{reason: "check pkg/x failed: TestBroken", maxRetries: 2}
+				}
+				return build(ctx, commit)
+			}
+			watchWith(t, r, fn)
+		}
+		watch(func() {
+			pause(time.Second)
+			f.head = "c1"
+			pause(30 * time.Second)
+			f.head = "c2"
+			// It ends right after the node, before it looks at the branch again.
+			pause(99*time.Second + 500*time.Millisecond)
+		})
+		if p := state(t, dir).Pending; p == nil || p.Commit != "c2" || p.Retries != 1 || p.RetryAt == nil {
+			t.Fatalf("the watch left %+v", p)
+		}
+		watch(func() { pause(time.Hour) })
+		if st := state(t, dir); tries.Load() != 3 || st.Rollout.Commit != "c2" || st.Rollout.Phase != PhaseFailed {
+			t.Errorf("c2 was built %d times, want 3; rollout %+v", tries.Load(), st.Rollout)
+		}
+	})
+}
+
+// A build that is gone is made again for the nodes that still wait. That it fails once for the load of the host does not cost them the build.
+func TestARebuildThatFailsUnderLoadKeepsTheRollout(t *testing.T) {
+	for name, c := range map[string]struct {
+		err     error
+		failFor int32
+		builds  int32
+		phase   string
+	}{
+		"load":                     {retryableBuildError{reason: "killed", loadSensitive: true}, 2, 4, PhaseDone},
+		"a test that always fails": {retryableBuildError{reason: "TestBroken", maxRetries: 2}, 1000, 4, PhaseFailed},
+		"it does not compile":      {errors.New("does not compile"), 1000, 2, PhaseFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dir := t.TempDir()
+				node := &fakeNode{id: "a", results: []Result{{Outcome: Waiting, Detail: "busy"}, {Outcome: Rolled}}}
+				f := &fixture{head: "c0", nodes: []Node{node}, start: time.Now()}
+				r := f.runner(t, dir)
+				r.Quiet, r.Limit, r.Check = 0, 0, 24*time.Hour
+				var builds atomic.Int32
+				build := r.Build
+				r.Build = func(ctx context.Context, commit string) (Build, error) {
+					// The first build is for the rollout itself.
+					if n := builds.Add(1); n > 1 && n <= 1+c.failFor {
+						return Build{}, c.err
+					}
+					return build(ctx, commit)
+				}
+				watchWith(t, r, func() {
+					pause(time.Second)
+					f.head = "c1"
+					pause(time.Hour)
+				})
+				ro := state(t, dir).Rollout
+				if ro.Phase != c.phase || builds.Load() != c.builds || (ro.Error == "") != (c.phase == PhaseDone) {
+					t.Errorf("rollout %+v after %d builds, want %s after %d", ro, builds.Load(), c.phase, c.builds)
+				}
+			})
+		})
+	}
+}

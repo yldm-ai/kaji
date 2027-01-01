@@ -568,6 +568,11 @@ func (e retryableBuildError) Error() string {
 
 func (e retryableBuildError) Unwrap() error { return e.cause }
 
+// allows reports whether another try follows after tries that failed.
+func (e retryableBuildError) allows(tries int) bool {
+	return e.maxRetries == 0 || tries <= e.maxRetries
+}
+
 func (e retryableBuildError) summary() string {
 	if e.reason != "" {
 		return e.reason

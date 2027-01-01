@@ -85,6 +85,12 @@ func (p *Pending) due(now time.Time, quiet, limit time.Duration) bool {
 	return now.Sub(p.Changed) >= quiet || now.Sub(p.Since) >= limit
 }
 
+// retryIn puts the next try off after one that failed with why.
+func (p *Pending) retryIn(delay time.Duration, why retryableBuildError) {
+	p.RetryAt = new(time.Now().Add(delay))
+	p.WaitReason = fmt.Sprintf("retry %d in %s after %s", p.Retries, delay.Round(time.Second), why.summary())
+}
+
 // Rollout is the last commit that was built, and how far it got.
 type Rollout struct {
 	Commit     string      `json:"commit"`
@@ -178,6 +184,8 @@ type Runner struct {
 	seenPending *Pending
 	// waitsFor is what the pending commit was last logged to wait for (see waitKind), or empty.
 	waitsFor string
+	// rebuilds counts the tries in a row to build the last rollout again that failed for a reason that may pass (see resume).
+	rebuilds int
 }
 
 type preparedBuild struct {
@@ -496,7 +504,7 @@ func (r *Runner) start(ctx context.Context, commit string) error {
 		p.WaitReason = ""
 	}
 	r.brings(ctx, ro)
-	r.state.Rollout = ro
+	r.state.Rollout, r.rebuilds = ro, 0
 	if err := r.save(); err != nil {
 		return err
 	}
@@ -542,15 +550,13 @@ func (r *Runner) start(ctx context.Context, commit string) error {
 				return r.save()
 			}
 			p.Retries++
-			if rerr.maxRetries == 0 || p.Retries <= rerr.maxRetries {
+			if rerr.allows(p.Retries) {
 				delay := r.buildRetryDelay(p.Retries)
-				retryAt := time.Now().Add(delay)
-				p.RetryAt = &retryAt
-				p.WaitReason = fmt.Sprintf("retry %d in %s after %s", p.Retries, delay.Round(time.Second), rerr.summary())
+				p.retryIn(delay, rerr)
 				ro.Phase, ro.Error = PhaseWaiting, "build: "+err.Error()
 				r.Log("the rollout build of %s failed transiently and will retry in %s (attempt %d): %s", short(commit), delay.Round(time.Second), p.Retries, rerr.summary())
 				// The other tries differ only in their number and in the load that the host had.
-				if p.Retries == 1 {
+				if p.Retries == 1 || !again {
 					r.tellWaiting(ro, p.WaitReason)
 				}
 				return r.save()
@@ -614,8 +620,19 @@ func (r *Runner) resume(ctx context.Context) error {
 		return nil
 	}
 	if err != nil {
-		return r.fail(r.state.Rollout, protocol.HookRolloutBuildFailed, "build: "+err.Error(), nil)
+		ro := r.state.Rollout
+		// The nodes that still wait for the build would not get it any more.
+		if rerr, ok := asRetryableBuild(err); ok {
+			if r.rebuilds++; rerr.allows(r.rebuilds) {
+				delay := r.buildRetryDelay(r.rebuilds)
+				r.next, ro.Error = time.Now().Add(delay), "build: "+err.Error()
+				r.Log("building %s again failed transiently and will retry in %s (attempt %d): %s", short(ro.Commit), delay.Round(time.Second), r.rebuilds, rerr.summary())
+				return r.save()
+			}
+		}
+		return r.fail(ro, protocol.HookRolloutBuildFailed, "build: "+err.Error(), nil)
 	}
+	r.rebuilds = 0
 	r.state.Rollout.Version = build.Version
 	if ok, err := r.release(ctx, build); !ok {
 		return err
@@ -800,6 +817,11 @@ func (r *Runner) prepareNext(ctx context.Context, current string) func() {
 			r.keep()
 		}
 		r.seenPending = res.pending
+		if p := res.pending; p != nil && p.Retries > 0 {
+			// Its tries count and the wait after them goes on, also in the watch that takes over from this one.
+			r.state.Head, r.state.Pending = p.Commit, p
+			r.keep()
+		}
 	}
 }
 
@@ -818,7 +840,8 @@ func (r *Runner) buildNext(ctx, watch context.Context, current string, next *Pen
 			case next == nil:
 				next = &Pending{Commit: head, Since: now, Changed: now}
 			case next.Commit != head:
-				next.Commit, next.Changed, next.RetryAt = head, now, nil
+				next.Commit, next.Changed = head, now
+				next.WaitReason, next.RetryAt, next.Retries = "", nil, 0
 			}
 			backsOff := next.RetryAt != nil && now.Before(*next.RetryAt)
 			if next.due(now, r.Quiet, r.Limit) && !backsOff && (late || r.canPrepare(watch)) && r.room(watch, head) == nil {
@@ -828,9 +851,17 @@ func (r *Runner) buildNext(ctx, watch context.Context, current string, next *Pen
 						return preparedNext{}
 					}
 					if !noRoom(err) {
-						if _, retryable := asRetryableBuild(err); !retryable {
+						rerr, retryable := asRetryableBuild(err)
+						if retryable {
+							next.Retries++
+						}
+						if !retryable || !rerr.allows(next.Retries) {
+							next.RetryAt = nil
 							return preparedNext{build: &preparedBuild{commit: head, build: build, err: err}, pending: next}
 						}
+						delay := r.buildRetryDelay(next.Retries)
+						next.retryIn(delay, rerr)
+						r.Log("building %s beside the rollout failed transiently and will retry in %s (attempt %d): %s", short(head), delay.Round(time.Second), next.Retries, rerr.summary())
 						// Most likely the load made it fail, so the next try waits for headroom.
 						late = false
 					}
