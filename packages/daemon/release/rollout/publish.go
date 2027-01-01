@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/cenkalti/backoff/v7"
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -114,10 +115,8 @@ func (r *Runner) release(ctx context.Context, b Build) (bool, error) {
 		// The rest of the release is a build like any other, which may wait behind the tests of the clients. That is no time of the upload.
 		full, err := promoter.Complete(ctx, pub.Build)
 		if err == nil {
-			uctx, cancel := context.WithTimeout(ctx, uploadTimeout)
-			defer cancel()
 			pub.Build = full
-			err = r.Target.Upload(uctx, full)
+			err = r.remote(ctx, "the publication of the canary", func(ctx context.Context) error { return r.Target.Upload(ctx, full) })
 		}
 		if err != nil {
 			return false, again("the publication of the canary", err, r.Retry)
@@ -172,9 +171,7 @@ func (r *Runner) release(ctx context.Context, b Build) (bool, error) {
 		}
 	}
 
-	uctx, cancel := context.WithTimeout(ctx, uploadTimeout)
-	defer cancel()
-	if err := promoter.Promote(uctx, pub.Build); err != nil {
+	if err := r.remote(ctx, "the promotion of the canary to a release", func(ctx context.Context) error { return promoter.Promote(ctx, pub.Build) }); err != nil {
 		return false, again("the promotion of the canary to a release", err, r.Retry)
 	}
 	now := time.Now()
@@ -184,10 +181,30 @@ func (r *Runner) release(ctx context.Context, b Build) (bool, error) {
 	}
 	r.Log("%s is released", b.Version)
 	r.tellPublished(ctx, *pub)
-	if err := r.Target.Prune(uctx, pub.Build); err != nil && ctx.Err() == nil {
+	pctx, cancel := context.WithTimeout(ctx, uploadTimeout)
+	defer cancel()
+	if err := r.Target.Prune(pctx, pub.Build); err != nil && ctx.Err() == nil {
 		r.Log("old uploads could not be removed from %s: %v", r.Target, err)
 	}
 	return true, nil
+}
+
+// remoteTries is how often a call to the place of the releases is made before a newer commit may take the turn of this build.
+const remoteTries = 3
+
+// remote calls do, and again after a pause when it fails: a moment without a network must not cost a build that passed its checks. Each call has the whole uploadTimeout, and one that used all of it is not repeated.
+func (r *Runner) remote(ctx context.Context, what string, do func(context.Context) error) error {
+	_, err := backoff.Retry(ctx, func() (struct{}, error) {
+		uctx, cancel := context.WithTimeout(ctx, uploadTimeout)
+		defer cancel()
+		err := do(uctx)
+		if err != nil && uctx.Err() != nil {
+			err = backoff.Permanent(err)
+		}
+		return struct{}{}, err
+	}, backoff.WithBackOff(backoff.NewConstantBackOff(r.Retry)), backoff.WithMaxTries(remoteTries), backoff.WithMaxElapsedTime(0),
+		backoff.WithNotify(func(err error, wait time.Duration) { r.Log("%s failed and is tried again in %s: %v", what, wait, err) }))
+	return backoff.LastError(err)
 }
 
 // String says the result in one line.

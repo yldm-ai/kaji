@@ -251,7 +251,10 @@ func (c *channelTarget) Upload(ctx context.Context, b Build) error {
 	}
 	return c.try("canary", &c.uploadFails, b)
 }
-func (c *channelTarget) Promote(_ context.Context, b Build) error {
+func (c *channelTarget) Promote(ctx context.Context, b Build) error {
+	if end, ok := ctx.Deadline(); !ok || time.Until(end) != uploadTimeout {
+		return fmt.Errorf("the promotion has %v, not %v", time.Until(end), uploadTimeout)
+	}
 	return c.try("release", &c.promoteFails, b)
 }
 
@@ -359,6 +362,45 @@ func TestANewerCommitDoesNotWaitForTheCloudHostOfTheLastOne(t *testing.T) {
 			t.Errorf("%v, want %s", steps, want)
 		}
 	})
+}
+
+// One moment without a network costs no build that passed its checks. Only an outage that lasts lets a newer commit go first.
+func TestAFailedPublicationIsRepeatedBeforeANewerCommit(t *testing.T) {
+	const both = " try c2 release c2 host c2]"
+	for name, c := range map[string]struct {
+		uploadFails, promoteFails int
+		want                      string
+	}{
+		"one upload":           {uploadFails: 1, want: "[canary c1 try c1 release c1 host c1 canary c2" + both},
+		"one promotion":        {promoteFails: 1, want: "[canary c1 try c1 release c1 host c1 canary c2" + both},
+		"uploads for longer":   {uploadFails: remoteTries + 1, want: "[canary c2" + both},
+		"promotion for longer": {promoteFails: remoteTries + 1, want: "[canary c1 try c1 canary c2" + both},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				steps := []string{}
+				f := &fixture{head: "c0", nodes: []Node{&stepNode{steps: &steps}}}
+				r := f.runner(t, t.TempDir())
+				r.Retry = time.Minute
+				r.Target = &channelTarget{steps: &steps, uploadFails: c.uploadFails, promoteFails: c.promoteFails}
+				r.Accept = func(ctx context.Context, b Build, note func(Acceptance)) Acceptance {
+					steps = append(steps, "try "+b.Commit)
+					return accepted(ctx, b, note)
+				}
+				watchWith(t, r, func() {
+					pause(time.Second)
+					f.head = "c1"
+					// c1 is built and its first call has failed by now. The next one is due in less than a minute.
+					pause(r.Quiet + 30*time.Second)
+					f.head = "c2"
+					pause(time.Hour)
+				})
+				if got := fmt.Sprint(steps); got != c.want {
+					t.Errorf("%s, want %s", got, c.want)
+				}
+			})
+		})
+	}
 }
 
 // A watch that ends while a canary is tried goes on with it, and one that passed is not tried twice.
