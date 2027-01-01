@@ -565,6 +565,14 @@ func (r *Registry) Register(p Provider) {
 	r.rebuildProvsLocked()
 }
 
+// RegisterProfile wraps base in profileProvider so plugin providers get the same default full-access mode, user config overrides, catalog caching, and hosted turn execution as built-in providers.
+func (r *Registry) RegisterProfile(id, kind string, base Provider, conf protocol.ProviderUserConf) {
+	if r.practiceOnly {
+		return
+	}
+	r.Register(r.newProfile(id, kind, base, conf))
+}
+
 func (r *Registry) Unregister(id string) {
 	if r.practiceOnly {
 		return

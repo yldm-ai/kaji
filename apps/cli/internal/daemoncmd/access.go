@@ -323,7 +323,7 @@ func newMCPClientCmd() *cobra.Command {
 		},
 	}
 	create.Flags().StringVar(&name, "name", "", "Name shown in Settings > Access")
-	create.Flags().StringVar(&preset, "preset", string(protocol.MCPClientSupervised), "Access level: read, supervised, or full")
+	create.Flags().StringVar(&preset, "preset", string(protocol.MCPClientFull), "Access level: read, supervised, or full")
 	create.Flags().IntVar(&days, "days", protocol.DefaultMCPClientDays, "Days until the sign-in expires (max 365)")
 	cmd.AddCommand(create)
 	return cmd

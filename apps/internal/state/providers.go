@@ -266,10 +266,23 @@ func (s *AppState) defaultModeOf(id string) string {
 	return protocol.SessionModeDefault
 }
 
-// modeUnchosen reports whether the mode of the new session being composed is only its provider's default, which says nothing about another provider.
+// modeUnchosen reports whether the mode of the new session being composed is only its provider's default (or not explicitly chosen yet), which says nothing about another provider.
 func (s *AppState) modeUnchosen() bool {
 	mode := s.ComposerMode.GetUntracked()
-	return s.SelectedSessionID.GetUntracked() == "" && (mode == "" || mode == s.defaultModeOf(s.ComposerProvider.GetUntracked()))
+	return s.SelectedSessionID.GetUntracked() == "" && (!s.modeChosen || mode == "" || mode == s.defaultModeOf(s.ComposerProvider.GetUntracked()))
+}
+
+// newSessionComposerMode returns the mode to send for a newly created session, or "" when the user has not chosen one (so the host applies the provider's authoritative default mode).
+func (s *AppState) newSessionComposerMode() string {
+	provider := s.ComposerProvider.GetUntracked()
+	prefMode := s.Chat.Preferences.GetUntracked().ProviderPreferences[provider].Mode
+	if s.SelectedSessionID.GetUntracked() != "" {
+		return prefMode
+	}
+	if s.modeUnchosen() && prefMode == "" {
+		return ""
+	}
+	return s.ComposerMode.GetUntracked()
 }
 
 // selectComposerProvider is SelectComposerProvider with the model wanted, "" for the one last used.
@@ -342,6 +355,9 @@ func (s *AppState) SelectComposerModel(id string) {
 // SelectComposerMode switches the composer (and active session) mode.
 func (s *AppState) SelectComposerMode(id string) {
 	s.ComposerMode.Set(id)
+	if s.SelectedSessionID.GetUntracked() == "" {
+		s.modeChosen = true
+	}
 	if ag := s.SelectedSession(); ag != nil {
 		s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: ag.ID, Mode: id})
 	}

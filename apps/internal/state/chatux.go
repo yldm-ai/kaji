@@ -587,7 +587,12 @@ func (s *AppState) RememberComposerSelection() {
 		return
 	}
 	s.draftChosen = true
-	s.Chat.remember(s.ComposerProvider.GetUntracked(), s.ComposerModel.GetUntracked(), s.ComposerMode.GetUntracked(), s.ComposerThinking.GetUntracked(), s.workspaceAgent(s.SelectedWorkspaceID.GetUntracked()))
+	provider := s.ComposerProvider.GetUntracked()
+	mode := s.ComposerMode.GetUntracked()
+	if s.modeUnchosen() && s.Chat.Preferences.GetUntracked().ProviderPreferences[provider].Mode == "" {
+		mode = ""
+	}
+	s.Chat.remember(provider, s.ComposerModel.GetUntracked(), mode, s.ComposerThinking.GetUntracked(), s.workspaceAgent(s.SelectedWorkspaceID.GetUntracked()))
 }
 
 // dispatchPrompt sends text with attachments to the selected session, or creates one with them; how says whether a new session opens or starts in the background, and whether a running session is steered (see composer_power.go). A send that fails puts the message back into the composer it came from, or offers to for a background start; restoreText false restores the attachments only, for prompts the app wrote itself. A message written while the host is disconnected, or whose send was cut off by a dropped connection, waits in the host's outbox under the same ID until the host connects again.
@@ -616,8 +621,8 @@ func (s *AppState) preparePrompt(text string, restoreText bool, how sendMode, re
 	provider := s.ComposerProvider.GetUntracked()
 	model := s.ComposerModel.GetUntracked()
 	mode := s.ComposerMode.GetUntracked()
-	if sessionID == "" && s.ProviderByID(provider) == nil && s.modeUnchosen() && s.Chat.Preferences.GetUntracked().ProviderPreferences[provider].Mode == "" {
-		mode = "" // The default mode is not known here yet, but the host knows it.
+	if sessionID == "" && s.modeUnchosen() && s.Chat.Preferences.GetUntracked().ProviderPreferences[provider].Mode == "" {
+		mode = "" // No explicit mode was chosen, so let the host apply the provider's default mode.
 	}
 	thinking := s.ComposerThinking.GetUntracked()
 	options := s.ComposerOptions.GetUntracked()
@@ -902,6 +907,7 @@ func (s *AppState) ReplaceSessionWithDraft(sessionID string) {
 	}
 	s.SelectedSessionID.Set("")
 	s.draftChosen = true
+	s.modeChosen = ag.Mode != "" && ag.Mode != s.defaultModeOf(ag.Provider)
 	s.ArchiveSession(sessionID)
 	s.ComposerProvider.Set(ag.Provider)
 	if ag.Model != "" {
@@ -922,6 +928,7 @@ func (s *AppState) ReplaceSessionWithDraft(sessionID string) {
 func (s *AppState) composeLike(a protocol.SessionSnapshot) {
 	profile := s.knownProfile(a.ProfileID)
 	s.draftChosen = true
+	s.modeChosen = a.Mode != "" && a.Mode != s.defaultModeOf(a.Provider)
 	s.Scope.Batch(func() {
 		s.ComposerProvider.Set(a.Provider)
 		s.ComposerModel.Set(a.Model)

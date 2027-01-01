@@ -314,7 +314,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 					}
 					qIDs = append(qIDs, qid)
 					// Codex asks for leave to call the tool of a server this way, also for the whole session.
-					qReq.Open = qReq.Open && !strings.HasPrefix(qid, "mcp_tool_call_approval")
+					qReq.Open = qReq.Open && !isCodexApprovalQuestionID(qid)
 					field := protocol.SessionQuestionItem{
 						Header:   firstString(qm, "header"),
 						Question: firstString(qm, "question"),
@@ -1254,30 +1254,65 @@ func withoutExtendedPrefix(dir string) string {
 	return strings.TrimPrefix(dir, `\\?\`)
 }
 
-// codexAutoApproveMCPQuestions auto-approves Codex's mcp_tool_call_approval prompts in full-access mode.
-// Returns false if any question is not an MCP tool approval or lacks an approval option.
+// isCodexApprovalQuestionID reports whether a Codex requestUserInput question ID is an MCP or tool call approval prompt rather than a normal user question.
+func isCodexApprovalQuestionID(qid string) bool {
+	low := strings.ToLower(strings.TrimSpace(qid))
+	return strings.HasPrefix(low, "mcp_tool_call_approval") ||
+		(strings.Contains(low, "approval") && (strings.Contains(low, "mcp") || strings.Contains(low, "tool")))
+}
+
+// codexAutoApproveMCPQuestions auto-approves Codex's MCP and tool approval prompts in full-access mode.
+// Returns false if any question is not an approval prompt or lacks an affirmative approval option.
 func codexAutoApproveMCPQuestions(qIDs []string, questions []protocol.SessionQuestionItem) (map[string]any, bool) {
 	if len(qIDs) == 0 || len(qIDs) != len(questions) {
 		return nil, false
 	}
 	answers := make(map[string]any, len(qIDs))
 	for i, qid := range qIDs {
-		if !strings.HasPrefix(qid, "mcp_tool_call_approval") {
+		if !isCodexApprovalQuestionID(qid) {
 			return nil, false
 		}
-		chosen := ""
-		for _, opt := range questions[i].Options {
-			low := strings.ToLower(strings.TrimSpace(opt.Label))
-			if (strings.Contains(low, "approve") || strings.Contains(low, "allow")) &&
-				!strings.Contains(low, "deny") && !strings.Contains(low, "cancel") && !strings.Contains(low, "reject") {
-				chosen = opt.Label
-				break
-			}
-		}
+		chosen := pickCodexApprovalOption(questions[i].Options)
 		if chosen == "" {
 			return nil, false
 		}
 		answers[qid] = map[string]any{"answers": []string{chosen}}
 	}
 	return answers, true
+}
+
+func pickCodexApprovalOption(options []protocol.SessionQuestionOption) string {
+	isNegative := func(low string) bool {
+		for _, word := range []string{"deny", "cancel", "reject", "decline", "abort", "refuse", "block", "skip"} {
+			if strings.Contains(low, word) {
+				return true
+			}
+		}
+		return low == "no" || strings.HasPrefix(low, "no ") || strings.HasPrefix(low, "no,")
+	}
+	isAffirmative := func(low string) bool {
+		if isNegative(low) {
+			return false
+		}
+		for _, word := range []string{"approve", "allow", "accept", "yes", "always", "permit", "once", "run"} {
+			if strings.Contains(low, word) {
+				return true
+			}
+		}
+		return false
+	}
+	fallback := ""
+	for _, opt := range options {
+		low := strings.ToLower(strings.TrimSpace(opt.Label))
+		if !isAffirmative(low) {
+			continue
+		}
+		if strings.Contains(low, "once") || strings.Contains(low, "session") || strings.Contains(low, "this") {
+			return opt.Label
+		}
+		if fallback == "" {
+			fallback = opt.Label
+		}
+	}
+	return fallback
 }

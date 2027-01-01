@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/agents/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -215,7 +216,7 @@ func (m *Manager) ImportMoved(in MovedSession) (protocol.SessionSnapshot, error)
 
 // moveMode is the mode a session from another host goes on in: at most the one that asks, except that one with full access gets what this host gives a new session of the provider. The other host cannot give it more than that.
 func (m *Manager) moveMode(src protocol.SessionSnapshot) string {
-	if src.Mode == protocol.SessionModeFullAccess {
+	if providers.IsFullAccessMode(src.Mode) {
 		return m.startMode(src.Provider, "")
 	}
 	return protocol.ClampSessionMode(src.Mode, protocol.SessionModeDefault)

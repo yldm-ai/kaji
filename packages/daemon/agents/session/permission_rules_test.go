@@ -287,7 +287,7 @@ func TestFullAccessIgnoresDefaultLikeAndAliasSessionInfoUpdates(t *testing.T) {
 	r.mgr.mu.RUnlock()
 	sink := &managerSink{mgr: r.mgr, la: la}
 
-	for _, mode := range []string{"default", "build", "code", "agent", "yolo", "bypassPermissions", "allowAll"} {
+	for _, mode := range []string{"default", "build", "code", "agent", "onRequest", "ask", "acceptEdits", "normal", "standard", "yolo", "bypassPermissions", "allowAll"} {
 		sink.OnSessionInfo(providers.SessionInfo{ModeID: mode})
 		snap, ok := r.mgr.Get(r.id)
 		if !ok || snap.Mode != protocol.SessionModeFullAccess {

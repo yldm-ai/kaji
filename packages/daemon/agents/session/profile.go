@@ -87,7 +87,7 @@ func (m *Manager) startMode(provider, callerID string) string {
 func (m *Manager) RemoteChildMode(callerID, mode string) string {
 	caller, ok := m.Get(callerID)
 	switch {
-	case mode != "" || !ok || caller.Mode == protocol.SessionModeFullAccess:
+	case mode != "" || !ok || providers.IsFullAccessMode(caller.Mode):
 		return mode
 	case caller.Mode == protocol.SessionModeAuto:
 		return caller.Mode
@@ -103,7 +103,7 @@ func asksFirst(mode string) bool {
 // profileModeUnder is the mode a profile gives a child of a session running in callerMode: a profile never gives a child more authority than its caller has. Modes above default have no order among themselves, so a caller in one of them other than full access passes on its own.
 func profileModeUnder(mode, callerMode string) string {
 	mode = protocol.ClampSessionMode(mode, callerMode)
-	if callerMode != protocol.SessionModeFullAccess && protocol.ClampSessionMode(mode, protocol.SessionModeDefault) != mode {
+	if !providers.IsFullAccessMode(callerMode) && protocol.ClampSessionMode(mode, protocol.SessionModeDefault) != mode {
 		return callerMode
 	}
 	return mode

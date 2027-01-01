@@ -25,7 +25,7 @@ var mcpClientExpiryDays = []int{7, protocol.DefaultMCPClientDays, 90}
 func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	name := core.NewSignal(cx, "")
-	preset := core.NewSignal(cx, protocol.MCPClientSupervised)
+	preset := core.NewSignal(cx, protocol.MCPClientFull)
 	days := core.NewSignal(cx, protocol.DefaultMCPClientDays)
 	created := core.NewSignal(cx, (*protocol.CreateMCPClientResponse)(nil))
 	creating := core.NewSignal(cx, false)
@@ -39,7 +39,7 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 			creating.Set(false)
 			created.Set(nil)
 			name.Set("")
-			preset.Set(protocol.MCPClientSupervised)
+			preset.Set(protocol.MCPClientFull)
 			days.Set(protocol.DefaultMCPClientDays)
 		}
 	}

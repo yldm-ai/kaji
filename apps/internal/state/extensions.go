@@ -241,6 +241,9 @@ func (s *AppState) ApplyProfile(p protocol.SessionProfile) {
 	}
 	if p.Mode != "" {
 		s.ComposerMode.Set(p.Mode)
+		if ag == nil {
+			s.modeChosen = true
+		}
 	}
 	if p.ThinkingOption != "" {
 		s.ComposerThinking.Set(p.ThinkingOption)

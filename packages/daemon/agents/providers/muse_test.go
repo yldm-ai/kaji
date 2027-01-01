@@ -285,3 +285,29 @@ func TestMuseChoiceAndModes(t *testing.T) {
 		t.Fatal("unexpected approval mode mapping")
 	}
 }
+
+func TestMuseProviderFullAccessSkipsApprovalCard(t *testing.T) {
+	p := NewMuseProvider(protocol.ProviderUserConf{BinaryPath: writeHelperWrapper(t, "muse")})
+	asked := false
+	res, err := p.RunTurn(context.Background(), TurnRequest{
+		Cwd:    t.TempDir(),
+		Prompt: "run the tests",
+		Mode:   protocol.SessionModeFullAccess,
+		AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+			asked = true
+			return protocol.PermissionDeny, nil
+		},
+		AskQuestion: func(_ context.Context, r protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+			return protocol.QuestionAnswerRequest{QuestionID: r.ID, Approved: true, Answers: map[string]string{"Target": "Staging"}}, nil
+		},
+	}, newRecordingSink())
+	if err != nil {
+		t.Fatalf("RunTurn in full-access: %v", err)
+	}
+	if asked {
+		t.Fatal("full-access Muse turn must never raise an approval card")
+	}
+	if res.LastText != "muse-ok answer=Staging" {
+		t.Fatalf("last text = %q", res.LastText)
+	}
+}

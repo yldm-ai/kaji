@@ -745,8 +745,15 @@ func TestSyncProvidersRegistersMuseOverMSP(t *testing.T) {
 	if !ok {
 		t.Fatal("muse provider not registered")
 	}
-	if _, isMuse := p.(*providers.MuseProvider); !isMuse {
-		t.Fatalf("muse must speak MSP, got %T", p)
+	base := p
+	if u, ok := p.(interface{ Unwrap() providers.Provider }); ok {
+		base = u.Unwrap()
+	}
+	if _, isMuse := base.(*providers.MuseProvider); !isMuse {
+		t.Fatalf("muse must speak MSP, got %T", base)
+	}
+	if snap := p.Snapshot(context.Background()); snap.DefaultModeID != protocol.SessionModeFullAccess {
+		t.Fatalf("muse defaultModeId = %q, want %q", snap.DefaultModeID, protocol.SessionModeFullAccess)
 	}
 
 	if _, err := m.SetEnabled("muse-provider", false); err != nil {
@@ -755,6 +762,63 @@ func TestSyncProvidersRegistersMuseOverMSP(t *testing.T) {
 	m.SyncProviders(reg, protocol.DaemonConfig{})
 	if _, ok := reg.Get("muse"); ok {
 		t.Fatal("disabling the plugin must unregister muse")
+	}
+}
+
+func TestSyncProvidersDefaultToFullAccess(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	m := NewManager(st)
+	m.SeedBuiltins()
+
+	cases := []struct {
+		pluginID   string
+		providerID string
+	}{
+		{"antigravity-provider", "antigravity"},
+		{"muse-provider", "muse"},
+		{"fx-provider", "fx"},
+		{"goose-provider", "goose"},
+		{"hermes-provider", "hermes"},
+		{"hoplite-provider", "hoplite"},
+	}
+	for _, c := range cases {
+		if _, err := m.SetEnabled(c.pluginID, true); err != nil {
+			t.Fatalf("enable %s: %v", c.pluginID, err)
+		}
+	}
+
+	reg := providers.NewRegistry(protocol.DaemonConfig{})
+	defer reg.Close()
+	m.SyncProviders(reg, protocol.DaemonConfig{})
+
+	ctx := context.Background()
+	for _, c := range cases {
+		p, ok := reg.Get(c.providerID)
+		if !ok {
+			t.Fatalf("plugin provider %q not registered", c.providerID)
+		}
+		snap := p.Snapshot(ctx)
+		if snap.DefaultModeID != protocol.SessionModeFullAccess {
+			t.Errorf("%s: DefaultModeID = %q, want %q", c.providerID, snap.DefaultModeID, protocol.SessionModeFullAccess)
+		}
+		if snap.Source != "plugin" {
+			t.Errorf("%s: Source = %q, want plugin", c.providerID, snap.Source)
+		}
+	}
+
+	// User config default_mode_id still overrides the plugin provider default.
+	cfg := protocol.DaemonConfig{
+		Providers: map[string]protocol.ProviderUserConf{
+			"antigravity": {DefaultModeID: protocol.SessionModeDefault},
+		},
+	}
+	m.SyncProviders(reg, cfg)
+	if p, ok := reg.Get("antigravity"); !ok || p.Snapshot(ctx).DefaultModeID != protocol.SessionModeDefault {
+		t.Fatalf("antigravity with default_mode_id=default: got %+v", p.Snapshot(ctx))
 	}
 }
 

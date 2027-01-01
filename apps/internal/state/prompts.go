@@ -431,7 +431,7 @@ func (p *PromptsState) newSession(form PromptForm, wsID string) protocol.PromptR
 		Defaults: protocol.PromptRunSettings{
 			Provider:         s.ComposerProvider.GetUntracked(),
 			Model:            s.ComposerModel.GetUntracked(),
-			ModeID:           s.ComposerMode.GetUntracked(),
+			ModeID:           s.newSessionComposerMode(),
 			ThinkingOptionID: s.ComposerThinking.GetUntracked(),
 		},
 	}

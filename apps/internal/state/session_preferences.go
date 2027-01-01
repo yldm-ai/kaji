@@ -18,6 +18,7 @@ func (u *ChatUXState) resetPreferences() {
 	u.app.ComposerProvider.Set("demo")
 	u.app.ComposerModel.Set("")
 	u.app.ComposerMode.Set("default")
+	u.app.modeChosen = false
 	u.app.ComposerThinking.Set("medium")
 	u.app.SelectedProfileID.Set("")
 }

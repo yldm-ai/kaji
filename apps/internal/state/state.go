@@ -388,6 +388,8 @@ type AppState struct {
 	VoiceRecording     *core.Signal[bool]
 	// draftChosen is set once the user has picked something for the new session's draft, which news from the host then leave alone (followStartAgent).
 	draftChosen bool
+	// modeChosen is set only when the user explicitly selects a mode for the new session's draft, preventing a stale or uninitialized "default" mode from leaking into preferences or new sessions.
+	modeChosen bool
 	// draftSettled is set once the new session's draft was set up with all that the host says about the agent it starts with (setUpDraft).
 	draftSettled bool
 	// draftNames is what named the agent of the new session's draft when it was set up, nil when that agent was not ready then (draftAgentAway).
@@ -2744,6 +2746,7 @@ func (s *AppState) showSession(sessionID string) {
 	}
 	s.SelectedProfileID.Set("")
 	s.draftChosen = false
+	s.modeChosen = false
 	list := s.Sessions.GetUntracked()
 	idx := s.sessionIdx.findSession(list, sessionID)
 	if idx < 0 {
