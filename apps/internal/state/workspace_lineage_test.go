@@ -59,7 +59,7 @@ func TestNestedUnderIsWhatAFoldedParentHides(t *testing.T) {
 		{ID: "pin", ParentWorkspaceID: "p", Pinned: true}, {ID: "gone", ParentWorkspaceID: "p", Archived: true}, {ID: "far", ParentWorkspaceID: "p", ProjectID: "other"},
 	}
 	for id, want := range map[string]string{"p": "c1,c2,g", "c1": "g", "g": "", "x": "y", "nowhere": ""} {
-		ids := lineageIDs(NestedUnder(all, id))
+		ids := lineageIDs(NestedUnder(all, id, nil))
 		slices.Sort(ids)
 		if got := strings.Join(ids, ","); got != want {
 			t.Errorf("a folded %s hides %s, want %s", id, got, want)

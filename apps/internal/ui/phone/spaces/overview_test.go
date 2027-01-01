@@ -269,3 +269,54 @@ func TestPhoneSpacesProjectCardsCountTheList(t *testing.T) {
 	app.WaitFor("id:spaces-project-card-billing >> text:No active tasks", 3*time.Second)
 	app.Find("id:spaces-project-card-kaji >> text:1 running")
 }
+
+// Folding a parent changes nothing about what its group says waits: what a filter leaves out of the list stays out, also under the folded parent.
+func TestAFoldedParentTellsOnlyWhatTheListShows(t *testing.T) {
+	hidden := spaceOf("cli", "lead", false)
+	hidden.CreatedBy = protocol.ProvenanceCLI
+	lead, child := spaceOf("lead", "", false), spaceOf("child", "lead", false)
+	lead.LabelIDs, child.LabelIDs = []string{"l-red"}, []string{"l-red"}
+	lead.Title, child.Title = "Wide lead", "Wide child"
+	app, s := startSpacesOf(t, true, lead, child, hidden)
+	app.Post(func() {
+		s.Labels.Set([]protocol.WorkspaceLabel{{ID: "l-red", Name: "Red"}})
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "s-cli", WorkspaceID: "cli", Provider: "codex", Status: protocol.SessionStatusRunning, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "ask"}}, UpdatedAt: time.Now()}})
+	})
+	// The number of rows changes, what waits does not.
+	head := func() bool {
+		return strings.HasSuffix(app.Find("id:sidebar-section-project:kaji").Props.Label, ", 1 waiting")
+	}
+	check := func(what string, tells bool) {
+		t.Helper()
+		app.Settle()
+		if shown := app.Exists("id:ws-row-cli"); shown != tells {
+			t.Fatalf("%s: the row shows = %v, want %v", what, shown, tells)
+		}
+		if head() != tells {
+			t.Errorf("%s: the group tells that something waits = %v, want %v", what, !tells, tells)
+		}
+		app.Press("id:ws-tree-toggle-lead")
+		app.Settle()
+		if head() != tells {
+			t.Errorf("%s: with a folded parent the group tells that something waits = %v, want %v", what, !tells, tells)
+		}
+		if told := app.Exists("id:ws-tree-waits-lead"); told != tells {
+			t.Errorf("%s: the folded parent tells that something waits = %v, want %v", what, told, tells)
+		}
+		app.Press("id:ws-tree-toggle-lead")
+		app.Settle()
+	}
+	check("everything", true)
+	app.Post(func() { s.Shell.ToggleProvenanceFilter(state.SidebarHideCLI) })
+	check("without the command line's", false)
+	app.Post(func() {
+		s.Shell.ToggleProvenanceFilter(state.SidebarHideCLI)
+		s.SelectedLabelID.Set("l-red")
+	})
+	check("with a label", false)
+	app.Post(func() {
+		s.SelectedLabelID.Set("")
+		s.SidebarFilter.Set("wide")
+	})
+	check("with a search", false)
+}
