@@ -12,11 +12,15 @@ func TestSandboxHosts(t *testing.T) {
 	st := PlacementStatus{Hosts: []PlacementHost{
 		host("", "", 0, 0), host("host-oracle", "", 0, 0), host("cloud-busy", "", 2, 5), host("cloud-warm", "", 0, 60), host("cloud-full", PlacementNoSlot, 0, 20), host("cloud-disk", PlacementDisk, 0, 0), host("cloud-gone", PlacementOffline, 0, 0), {ID: "cloud-new"},
 	}}
+	// As a computer sees them that is not the control computer, and one that is a cloud node itself.
+	through, self := host("kaji-through", "", 1, 0), host("", "", 0, 0)
+	through.Cloud, self.Cloud = true, true
+	st.Hosts = append(st.Hosts, through, self)
 	var ids []string
 	for _, h := range SandboxHosts(st) {
 		ids = append(ids, h.ID)
 	}
-	if want := []string{"cloud-full", "cloud-warm", "cloud-busy"}; !slices.Equal(ids, want) {
+	if want := []string{"cloud-full", "cloud-warm", "kaji-through", "cloud-busy"}; !slices.Equal(ids, want) {
 		t.Errorf("hosts = %v, want %v", ids, want)
 	}
 }

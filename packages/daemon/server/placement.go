@@ -84,7 +84,8 @@ func (s placementSource) Hosts() []placement.Host {
 			continue
 		}
 		seen[h.ServerID] = true
-		out = append(out, placement.Host{ID: h.ID, ServerID: h.ServerID, Name: cmp.Or(h.Name, h.ID), Online: h.Status == hub.LinkOnline, Busy: h.Status == hub.LinkBusy || s.d.conn.links.Reconnecting(h.ID), Overflow: overflow && s.d.cloud.OwnsHost(h.ID)})
+		node := s.d.cloud.OwnsHost(h.ID)
+		out = append(out, placement.Host{ID: h.ID, ServerID: h.ServerID, Name: cmp.Or(h.Name, h.ID), Online: h.Status == hub.LinkOnline, Busy: h.Status == hub.LinkBusy || s.d.conn.links.Reconnecting(h.ID), Overflow: overflow && node, Cloud: node})
 	}
 	return out
 }

@@ -86,4 +86,19 @@ func TestCloudNodesAreForOverflow(t *testing.T) {
 	if second.Host == nil || second.Host.ID != made.HostID || second.Session.Provider != protocol.EveryAPIClaudeProviderID || !strings.Contains(second.PlacedBecause, "everyapi-claude does the work of claude there") {
 		t.Errorf("without room here it went to %+v with %+v, as %s", second.Host, second.Session, second.PlacedBecause)
 	}
+
+	// Another computer of the owner knows the node by its server ID, and sends it commands too.
+	if err := owner.conn.fleet.Promote(); err != nil {
+		t.Fatal(err)
+	}
+	other := start(t.TempDir(), "claude", "", Options{MachineLoad: here.load})
+	if _, err := other.store.SaveConnectedHost(protocol.ConnectedHost{ID: "control", Name: "Control", URL: owner.WSURL()}); err != nil {
+		t.Fatal(err)
+	}
+	other.conn.links.Sync()
+	waitFor(t, 20*time.Second, "another computer to find the node for its commands", func() bool {
+		st, err := other.cl.PlacementStatus(ctx)
+		nodes := protocol.SandboxHosts(st)
+		return err == nil && !other.isControl() && len(nodes) == 1 && nodes[0].ServerID == node.ServerID()
+	})
 }

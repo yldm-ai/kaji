@@ -15,6 +15,7 @@ A cloud node runs whole sessions: agent, checkout and builds. Nobody is signed i
 - **No subscription sign-in is ever sent, and a node that has one must refuse.** `sandbox.SignIns` looks before each prepare and start. The environment of a command is a list of allowed names (`protocol.SandboxEnvironment`), not a list of forbidden ones.
 - **The capacity of a brain host follows what an agent takes** (`placement.builds_elsewhere`): 0.25 cores and 0.75 GB for a session, and at most four sessions for each core as far as the memory goes. The readings of the machine go first as before (`placement.Gauge`). The setting also tells new sessions where to build, because a host that counts sessions as light while they build there would be overloaded.
 - **EveryAPI is the overflow** (`cloud_pool.overflow_only`): cloud nodes come last in the order, the pool grows for a session only when no own host takes it, and `protocol.OverflowProvider` turns the agent into the same one through EveryAPI. The receipt of the placement keeps that, so a repeated request gets the same.
+- **The control computer says which hosts are cloud nodes** (`PlacementHost.Cloud`). Only there the ID of a node begins with `cloud-`. The other computers reach it under its server ID, so `kaji sandbox run` without `--on`, which went by the ID at first, found no node on any of them.
 - **Both settings are off by default.** An update changes nothing for anyone.
 
 ## Alternatives considered

@@ -130,12 +130,12 @@ func SandboxEnvironment(name string) bool {
 	return strings.HasPrefix(name, "LC_") || slices.Contains([]string{"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TZ", "TMPDIR", "XDG_RUNTIME_DIR", "SSL_CERT_FILE", "SSL_CERT_DIR"}, name)
 }
 
-// SandboxHosts lists the cloud nodes of st that can run commands, the one with the fewest of them first and then the least busy. A full disk or a host that is away leaves it out. A host that takes no sessions, because it is cordoned or has all it may run, still runs commands.
+// SandboxHosts lists the cloud nodes of st that can run commands, the one with the fewest of them first and then the least busy. The daemon that answered st is none of them, even if it is a cloud node. A full disk or a host that is away leaves it out. A host that takes no sessions, because it is cordoned or has all it may run, still runs commands.
 func SandboxHosts(st PlacementStatus) []PlacementHost {
 	var hosts []PlacementHost
 	for _, h := range st.Hosts {
 		away := slices.Contains([]string{PlacementOffline, PlacementNoAnswer, PlacementOutdated, PlacementDraining, PlacementDisk, PlacementMemory}, h.Reason)
-		if strings.HasPrefix(h.ID, "cloud-") && h.Load != nil && !away {
+		if h.ID != "" && (h.Cloud || strings.HasPrefix(h.ID, "cloud-")) && h.Load != nil && !away {
 			hosts = append(hosts, h)
 		}
 	}
