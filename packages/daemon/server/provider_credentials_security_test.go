@@ -20,7 +20,7 @@ func TestRedactDiagnosticMasksJSONAndKnownSecrets(t *testing.T) {
 }
 
 func TestRedactDiagnosticMasksNamesWithAPrefix(t *testing.T) {
-	for _, line := range []string{"KAJI_PASSWORD=hunter2", "CLOUDFLARE_API_TOKEN=hunter2", "db_password: hunter2", "sessionToken=hunter2", `{"CF_API_TOKEN":"hunter2"}`, `{'password': 'hunter2'}`} {
+	for _, line := range []string{"KAJI_PASSWORD=hunter2", "CLOUDFLARE_API_TOKEN=hunter2", "db_password: hunter2", "sessionToken=hunter2", `{"CF_API_TOKEN":"hunter2"}`, `{'password': 'hunter2'}`, `msg="reply {\"access_token\":\"hunter2\",\"n\":1}"`, `{\\\"client_secret\\\": \\\"hunter2\\\"}`, "Authorization: Bearer hunter2", "authorization=Basic hunter2"} {
 		if got := redactDiagnostic(line); strings.Contains(got, "hunter2") {
 			t.Errorf("redactDiagnostic(%q) = %q", line, got)
 		}
