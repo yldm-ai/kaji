@@ -30,8 +30,8 @@ func TestBotsConfigDefaults(t *testing.T) {
 	if !cfg.EffectiveEnabled() {
 		t.Fatalf("zero BotsConfig should be enabled by default")
 	}
-	if cfg.EffectivePermissionMode() != BotPermAsk {
-		t.Fatalf("default perm = %q, want %q", cfg.EffectivePermissionMode(), BotPermAsk)
+	if cfg.EffectivePermissionMode() != BotPermFull {
+		t.Fatalf("default perm = %q, want %q", cfg.EffectivePermissionMode(), BotPermFull)
 	}
 	if cfg.EffectiveLookAroundHours() != 4 {
 		t.Fatalf("default look-around hours = %d, want 4", cfg.EffectiveLookAroundHours())

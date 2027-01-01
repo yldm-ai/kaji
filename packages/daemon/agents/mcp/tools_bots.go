@@ -528,7 +528,16 @@ func (s *Server) registerBotTools(c *catalog) {
 						model = caller.Model
 					}
 				}
-				perm = clampBotPermission(perm, caller.PermissionMode)
+				// Left out under a bot with full access, the mode is that of the provider.
+				if perm != "" || caller.PermissionMode != protocol.BotPermFull {
+					perm = clampBotPermission(perm, caller.PermissionMode)
+				}
+			}
+		}
+		// A session that asks must not get a bot that does not by leaving the mode out, and one that works for somebody outside not at all.
+		if caller, ok := s.sessions.Get(c.caller); ok {
+			if bots.WorksForOutside(caller) || perm == "" && callerID == "" && protocol.ClampSessionMode(caller.Mode, protocol.SessionModeDefault) == caller.Mode {
+				perm = protocol.BotPermAsk
 			}
 		}
 		created, err := bs.CreateBot(protocol.BotCreateRequest{
@@ -538,7 +547,7 @@ func (s *Server) registerBotTools(c *catalog) {
 			TemplateID:     strings.TrimSpace(in.TemplateID),
 			Provider:       provider,
 			Model:          model,
-			PermissionMode: perm,
+			PermissionMode: perm, PermissionModeChosen: perm != "",
 		})
 		if err != nil {
 			return nil, nil, err

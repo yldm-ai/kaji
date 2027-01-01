@@ -22,7 +22,8 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 	handleVal := core.NewSignal(cx, "")
 	purposeVal := core.NewSignal(cx, "")
 	providerVal := core.NewSignal(cx, "")
-	permVal := core.NewSignal(cx, string(protocol.BotPermAsk))
+	// Empty until somebody picks a mode, so that the host knows a choice from what the dialog began with.
+	permVal := core.NewSignal(cx, "")
 	catFilter := core.NewSignal(cx, "all")
 	importDir := core.NewSignal(cx, "")
 	importReply := core.NewSignal(cx, "")
@@ -31,7 +32,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 		if app.Bots.NewBotOpen.Get() {
 			cx.Untrack(func() {
 				cfg := app.DaemonConfig.GetUntracked()
-				permVal.Set(string(cfg.Bots.EffectivePermissionMode()))
+				permVal.Set("")
 				defProv := strings.TrimSpace(cfg.DefaultProvider)
 				all := app.Providers.GetUntracked()
 				// A default this computer does not offer is no choice of the list.
@@ -114,6 +115,21 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return opts
 	}
+	permission := func() string {
+		if v := permVal.Get(); v != "" {
+			return v
+		}
+		if mode := app.DaemonConfig.Get().Bots.DefaultPermissionMode; mode != "" {
+			return string(mode)
+		}
+		chosen := providerVal.Get()
+		all := app.Providers.Get()
+		i := slices.IndexFunc(all, func(p protocol.ProviderSnapshotEntry) bool { return p.Provider == chosen })
+		if i < 0 {
+			return string(protocol.BotPermFull)
+		}
+		return string(protocol.BotPermissionFor(all[i].DefaultModeID))
+	}
 	permissions := func() []ui.Option[string] {
 		return []ui.Option[string]{
 			{Value: string(protocol.BotPermAsk), Label: locales.BotsPermAsk(cx)},
@@ -129,7 +145,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 			Name:           name,
 			Purpose:        line,
 			Provider:       strings.TrimSpace(providerVal.GetUntracked()),
-			PermissionMode: protocol.BotPermissionMode(permVal.GetUntracked()),
+			PermissionMode: protocol.BotPermissionMode(permVal.GetUntracked()), PermissionModeChosen: permVal.GetUntracked() != "",
 		}, nil)
 	}
 	create := func() {
@@ -142,7 +158,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 			Handle:         strings.TrimSpace(handleVal.GetUntracked()),
 			Purpose:        strings.TrimSpace(purposeVal.GetUntracked()),
 			Provider:       strings.TrimSpace(providerVal.GetUntracked()),
-			PermissionMode: protocol.BotPermissionMode(permVal.GetUntracked()),
+			PermissionMode: protocol.BotPermissionMode(permVal.GetUntracked()), PermissionModeChosen: permVal.GetUntracked() != "",
 		}, func(protocol.Bot) {
 			nameVal.Set("")
 			handleVal.Set("")
@@ -172,7 +188,8 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 	if s := sheetViews.Use(cx); s != nil {
 		return s.NewBot(cx, app, formdata.NewBotForm{
-			Name: nameVal, Handle: handleVal, Purpose: purposeVal, Provider: providerVal, Permission: permVal,
+			Name: nameVal, Handle: handleVal, Purpose: purposeVal, Provider: providerVal,
+			Permission: permission, SetPermission: permVal.Set,
 			Category: catFilter, ImportDir: importDir, ImportReply: importReply,
 			Templates: filteredTemplates.Get, Providers: providers, Permissions: permissions,
 			Use: useTemplate, Create: create, Scan: scanImport, Apply: applyImport,
@@ -378,7 +395,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 											motion.Select[string]{
 												TestID:      "new-bot-permission",
 												LabelFunc:   func() string { return locales.BotsPermissionMode(cx) },
-												Value:       permVal.Get,
+												Value:       permission,
 												OnChange:    permVal.Set,
 												OptionsFunc: permissions,
 											},

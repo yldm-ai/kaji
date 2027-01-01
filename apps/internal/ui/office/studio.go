@@ -848,7 +848,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 			return
 		}
 		off := false
-		starter := protocol.BotCreateRequest{Name: b.Name, Purpose: currentRoom().Title(cx), Provider: b.Provider, Model: b.Model, PermissionMode: protocol.BotPermAsk, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff}
+		starter := protocol.BotCreateRequest{Name: b.Name, Purpose: currentRoom().Title(cx), Provider: b.Provider, Model: b.Model, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff}
 		order := protocol.StudioOrder{Level: floorIndex.Get(), NativeSwarm: native.Get(), Upper: upper(), Room: currentRoom().ID, ProjectID: project.Get(), BotID: b.ID, Seats: seatCount(), Brief: brief(), ContinueFrom: latest(find(baseID.Get()).WorkspaceID).ID}
 		if native.Get() {
 			order.Seats, order.Parallelism = members(), parallel()

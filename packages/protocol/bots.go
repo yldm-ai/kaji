@@ -240,7 +240,7 @@ type BotsConfig struct {
 	Disabled bool `json:"disabled,omitempty" yaml:"disabled,omitempty"`
 	// PrimaryBotID identifies the optional global Main / Chief-of-Staff bot that can orchestrate other bots and create groups.
 	PrimaryBotID string `json:"primaryBotId,omitempty" yaml:"primary_bot_id,omitempty"`
-	// DefaultPermissionMode is applied to new bots when unspecified ("ask", "accept_edits", "auto", "full").
+	// DefaultPermissionMode is given to new bots for which nobody chooses one ("ask", "accept_edits", "auto", "full"). Without it they follow the default mode of their provider.
 	DefaultPermissionMode BotPermissionMode `json:"defaultPermissionMode,omitempty" yaml:"default_permission_mode,omitempty"`
 	// DefaultLookAroundHours sets the default read-only Look Around interval in hours (default 4, 0 disables).
 	DefaultLookAroundHours int `json:"defaultLookAroundHours,omitempty" yaml:"default_look_around_hours,omitempty"`
@@ -253,13 +253,13 @@ func (c BotsConfig) EffectiveEnabled() bool {
 	return !c.Disabled
 }
 
-// EffectivePermissionMode returns the normalized default permission mode.
+// EffectivePermissionMode returns the normalized default permission mode. Full stands for the default of most providers when none is set.
 func (c BotsConfig) EffectivePermissionMode() BotPermissionMode {
 	switch c.DefaultPermissionMode {
 	case BotPermAsk, BotPermAcceptEdits, BotPermAuto, BotPermFull:
 		return c.DefaultPermissionMode
 	default:
-		return BotPermAsk
+		return BotPermFull
 	}
 }
 
@@ -325,9 +325,21 @@ type Bot struct {
 	HadPerson bool `json:"hadPerson,omitempty"`
 }
 
-// FollowsProviderMode reports whether the permission mode of b is the default one of its provider: the host made the bot, and nobody chose a mode for it. A bot that somebody made keeps the mode it was made with.
+// BotPermissionFor is the permission mode of a bot that follows a provider with this default session mode.
+func BotPermissionFor(defaultModeID string) BotPermissionMode {
+	switch defaultModeID {
+	case SessionModeFullAccess:
+		return BotPermFull
+	case SessionModeAuto:
+		return BotPermAuto
+	}
+	return BotPermAsk
+}
+
+// FollowsProviderMode reports whether nobody chose the permission mode of b, so that it is the default one of its provider. BotPermAsk without PermissionModeChosen is no choice: every client sent it for a new bot. The other modes were picked by somebody, unless the host made the bot.
+// Note: see .agents/notes/implemented/bug-fix/2026-12-27-everyapi-sessions-do-not-ask.md.
 func (b *Bot) FollowsProviderMode() bool {
-	return (b.HostMade || b.DefaultAgent) && !b.PermissionModeChosen
+	return !b.PermissionModeChosen && (b.HostMade || b.DefaultAgent || b.PermissionMode == BotPermAsk || b.PermissionMode == "")
 }
 
 // BotHeldWork is a connector or a group for which no project is chosen.
@@ -382,20 +394,22 @@ type BotTemplate struct {
 
 // BotCreateRequest creates a new bot from scratch or from a template.
 type BotCreateRequest struct {
-	EnsurePrimary     bool                     `json:"ensurePrimary,omitempty"`
-	Name              string                   `json:"name"`
-	Handle            string                   `json:"handle,omitempty"`
-	Purpose           string                   `json:"purpose,omitempty"`
-	Mascot            string                   `json:"mascot,omitempty"`
-	AvatarColor       string                   `json:"avatarColor,omitempty"`
-	Provider          string                   `json:"provider,omitempty"`
-	Model             string                   `json:"model,omitempty"`
-	PermissionMode    BotPermissionMode        `json:"permissionMode,omitempty"`
-	TemplateID        string                   `json:"templateId,omitempty"`
-	LookAroundEnabled *bool                    `json:"lookAroundEnabled,omitempty"`
-	LookAroundHours   int                      `json:"lookAroundHours,omitempty"`
-	MemoryUpkeep      BotMemoryUpkeepFrequency `json:"memoryUpkeep,omitempty"`
-	IsPrimary         bool                     `json:"isPrimary,omitempty"`
+	EnsurePrimary  bool              `json:"ensurePrimary,omitempty"`
+	Name           string            `json:"name"`
+	Handle         string            `json:"handle,omitempty"`
+	Purpose        string            `json:"purpose,omitempty"`
+	Mascot         string            `json:"mascot,omitempty"`
+	AvatarColor    string            `json:"avatarColor,omitempty"`
+	Provider       string            `json:"provider,omitempty"`
+	Model          string            `json:"model,omitempty"`
+	PermissionMode BotPermissionMode `json:"permissionMode,omitempty"`
+	// PermissionModeChosen says that somebody chose PermissionMode. Without it BotPermAsk counts as left out (see Bot.FollowsProviderMode).
+	PermissionModeChosen bool                     `json:"permissionModeChosen,omitempty"`
+	TemplateID           string                   `json:"templateId,omitempty"`
+	LookAroundEnabled    *bool                    `json:"lookAroundEnabled,omitempty"`
+	LookAroundHours      int                      `json:"lookAroundHours,omitempty"`
+	MemoryUpkeep         BotMemoryUpkeepFrequency `json:"memoryUpkeep,omitempty"`
+	IsPrimary            bool                     `json:"isPrimary,omitempty"`
 }
 
 // BotUpdateRequest updates an existing bot's profile, runtime, or proactive settings.

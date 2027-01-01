@@ -26,6 +26,18 @@ func TestNewBotChoicesHaveNames(t *testing.T) {
 	}
 }
 
+// TestNewBotShowsTheModeOfItsAgent shows what a bot gets when nobody picks a mode.
+func TestNewBotShowsTheModeOfItsAgent(t *testing.T) {
+	app, st, _, _ := modalstest.StartRefusing(t, core.IdiomDesktop, protocol.MsgBotCreateReq, newBotDialog)
+	st.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: "codex", Label: "Codex", Enabled: true, Status: protocol.ProviderStatusReady, DefaultModeID: protocol.SessionModeFullAccess}})
+	st.Bots.NewBotTab.Set("scratch")
+	st.Bots.NewBotOpen.Set(true)
+	app.WaitFor("id:new-bot-permission", 3*time.Second)
+	app.WaitFor("text:Full autonomy", 3*time.Second)
+	st.DaemonConfig.Set(protocol.DaemonConfig{Bots: protocol.BotsConfig{DefaultPermissionMode: protocol.BotPermAsk}})
+	app.WaitFor("text:Ask before acting", 3*time.Second)
+}
+
 // TestNewBotGroupChoicesHaveNames reads the choices of a new group of bots to a screen reader.
 func TestNewBotGroupChoicesHaveNames(t *testing.T) {
 	app := fakehost.Start(t, func(h *fakehost.Host) {

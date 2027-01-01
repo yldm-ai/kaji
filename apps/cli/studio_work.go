@@ -182,9 +182,9 @@ func newStudioAssignCmd() *cobra.Command {
 					if err := cmdutil.CheckProviderAndModel(ctx, cl, provider, model, ""); err != nil {
 						return err
 					}
-					// The same starter the Studio screen hires: it asks for permission and does nothing on its own.
+					// The same starter the Studio screen hires: it has the default mode of its agent and does nothing on its own.
 					off := false
-					b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: recruit, Purpose: o.Room, Provider: provider, Model: model, PermissionMode: protocol.BotPermAsk, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff})
+					b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: recruit, Purpose: o.Room, Provider: provider, Model: model, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff})
 					if err != nil {
 						return err
 					}

@@ -336,12 +336,29 @@ func TestPrimaryBotKeepsFollowingTheModeOfAChosenAgent(t *testing.T) {
 	}
 	start("chosen-ask-0001", protocol.SessionModeDefault, protocol.SessionConfig{})
 
-	// Nor does a bot that somebody made get more than it was made with.
-	made, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Mira", Provider: "claude"})
-	if err != nil {
-		t.Fatal(err)
+	// A bot that somebody made without choosing a mode follows its agent too. Older apps sent ask for it.
+	made, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Mira", Provider: "claude", PermissionMode: ask})
+	if err != nil || made.PermissionMode != protocol.BotPermAsk {
+		t.Fatalf("a bot of an agent that asks is in the mode %q, err = %v", made.PermissionMode, err)
 	}
-	if made, err = cl.UpdateBot(ctx, protocol.BotUpdateRequest{BotID: made.ID, Provider: &everyAPI}); err != nil || made.PermissionMode != protocol.BotPermAsk {
-		t.Errorf("a bot of the owner is in the mode %q, err = %v, want ask", made.PermissionMode, err)
+	if made, err = cl.UpdateBot(ctx, protocol.BotUpdateRequest{BotID: made.ID, Provider: &everyAPI}); err != nil || made.PermissionMode != protocol.BotPermFull {
+		t.Errorf("a bot of the owner is in the mode %q, err = %v, want full", made.PermissionMode, err)
 	}
+	session := func(key, botID, want string) {
+		t.Helper()
+		ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{BotID: botID, ProjectID: proj.ID, Cwd: dir, IdempotencyKey: key, InitialSession: &protocol.SessionConfig{}})
+		if err != nil || ws.Session == nil || ws.Session.Mode != want {
+			t.Errorf("%s: session = %+v, err = %v, want the mode %q", key, ws.Session, err, want)
+		}
+	}
+	session("made-bot-0001", made.ID, protocol.SessionModeFullAccess)
+	worker, err := cl.SpawnBotWorker(ctx, protocol.BotWorkerSpawnRequest{BotID: made.ID, Cwd: "", Prompt: "Upgrade the dependencies"})
+	if err != nil || worker.Session.Mode != protocol.SessionModeFullAccess {
+		t.Errorf("its worker has the mode %q, err = %v, want full access", worker.Session.Mode, err)
+	}
+	careful, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Ken", Provider: everyAPI, PermissionMode: ask, PermissionModeChosen: true})
+	if err != nil || careful.PermissionMode != protocol.BotPermAsk {
+		t.Fatalf("a bot that is to ask is in the mode %q, err = %v", careful.PermissionMode, err)
+	}
+	session("careful-bot-0001", careful.ID, protocol.SessionModeDefault)
 }
