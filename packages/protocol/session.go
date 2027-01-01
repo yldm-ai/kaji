@@ -193,6 +193,8 @@ type SessionConfig struct {
 	NoRules bool `json:"noRules,omitempty"`
 	// StartedBy says who starts the session to work for them when that is not CreateSessionRequest.CallerSessionID: another session, by its reference (SessionRef) when the request can go to another host, ScheduleRunSource of a run, or StartedByUser.
 	StartedBy string `json:"startedBy,omitempty"`
+	// ModeDropped says that a daemon left out the mode that asks, because the command line that sent it is too old to say whether somebody chose it. The session then tells that it does not ask.
+	ModeDropped bool `json:"modeDropped,omitempty"`
 }
 
 // SessionAttachment represents a file, image, or review context attached to a prompt.

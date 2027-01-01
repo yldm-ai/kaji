@@ -54,6 +54,25 @@ func TestSessionStartsInTheModeOfItsProvider(t *testing.T) {
 	}
 }
 
+// Somebody may have wanted to approve each step with a command line that is too old to say so.
+func TestSessionSaysThatItsModeWasDropped(t *testing.T) {
+	modes := []string{"default", "plan", "auto", "full-access"}
+	mgr := newBackupManager(t, nil, &backupProvider{id: "own", modes: modes}, &backupProvider{id: "free", modes: modes, defaultMode: "full-access"})
+	for _, c := range []struct {
+		provider string
+		dropped  bool
+		notes    int
+	}{{"free", true, 1}, {"free", false, 0}, {"own", true, 0}} {
+		ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: c.provider, ModeDropped: c.dropped}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ag.LastSequence != int64(c.notes) {
+			t.Errorf("%s, dropped %v: %d rows, want %d", c.provider, c.dropped, ag.LastSequence, c.notes)
+		}
+	}
+}
+
 // A session with full access goes on after a move in what the new host starts its provider in, never in more.
 func TestMovedSessionStartsInTheModeOfItsNewHost(t *testing.T) {
 	modes := []string{"default", "plan", "auto", "full-access"}

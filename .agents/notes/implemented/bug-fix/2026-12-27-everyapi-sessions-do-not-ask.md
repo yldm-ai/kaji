@@ -58,7 +58,7 @@ Kaji lost the choice in these places:
 - Schedules, board cards, workflows, imported sessions and UI sessions started through the auto-created primary bot of these providers have full access by default. Custom bots and primary bots whose permission mode was explicitly edited keep their configured permission ceiling.
 - A daemon that runs as root now gives sessions of Claude Code through EveryAPI root without a question, unless `default_mode_id` or `dangerous_mode` says otherwise.
 - Existing sessions keep their mode. One that waits is answered or switched to another mode by hand.
-- A command line from between 2026-12-29 and this change sends `default` only for `--mode supervised`, but does not announce it, so a newer daemon gives such a session full access. It has to be updated to ask again.
+- A command line from between 2026-12-29 and this change sends `default` only for `--mode supervised`, but does not announce it, so a newer daemon gives such a session full access. It has to be updated to ask again. The conversation begins with a warning that says so (`SessionConfig.ModeDropped`), also when another host runs the session. Every session of an old command line has it, because nothing tells the two apart.
 - Plain `codex` runs without its sandbox by default, and every other agent without approvals, unless `default_mode_id` says otherwise.
 - Muse's `allowAll` is offered as `full-access`. Sessions that have the old name still run with it.
 - A script that passed `--mode default` to an EveryAPI provider in order to approve commands gets full access now and has to pass `supervised`.

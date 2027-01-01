@@ -75,8 +75,11 @@ func (c *wsClient) dropUnchosenMode(cfg *protocol.SessionConfig) {
 	c.mu.Lock()
 	old := c.clientType == protocol.ClientCLI && !c.chosenModes
 	c.mu.Unlock()
-	if old {
-		cfg.Mode = protocol.StartModeNamed(cfg.Mode, cfg.ProfileID)
+	if !old {
+		return
+	}
+	if mode := protocol.StartModeNamed(cfg.Mode, cfg.ProfileID); mode != cfg.Mode {
+		cfg.Mode, cfg.ModeDropped = mode, true
 	}
 }
 

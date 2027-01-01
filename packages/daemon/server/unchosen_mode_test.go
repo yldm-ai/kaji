@@ -32,6 +32,9 @@ func TestOldCommandLinesLeaveTheModeToTheProvider(t *testing.T) {
 		if cfg.Mode != tc.want {
 			t.Errorf("%s: mode %q, want %q", tc.name, cfg.Mode, tc.want)
 		}
+		if cfg.ModeDropped != (tc.mode != tc.want) {
+			t.Errorf("%s: dropped = %v", tc.name, cfg.ModeDropped)
+		}
 		c.dropUnchosenMode(nil)
 	}
 }
