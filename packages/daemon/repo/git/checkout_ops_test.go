@@ -35,6 +35,8 @@ func newTestRepo(t *testing.T) *testRepo {
 	r.git("config", "user.email", "test@kaji.dev")
 	r.git("config", "user.name", "Kaji Test")
 	r.git("config", "commit.gpgsign", "false")
+	// Since Git 2.54 a commit can start a worktree prune in the background, which takes a worktree that is just being added for one that is gone.
+	r.git("config", "maintenance.auto", "false")
 	r.write("app.txt", "one\ntwo\nthree\n")
 	r.commitAll("initial commit")
 	return r
