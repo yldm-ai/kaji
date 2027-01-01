@@ -475,9 +475,26 @@ func (r *DesktopRunner) script(ctx context.Context, tree, name string, env []str
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("%s: %w: %s", name, err, tailOutput(stdout.String()+"\n"+stderr.String(), 3000))
+		out := stdout.String() + "\n" + stderr.String()
+		return "", fmt.Errorf("%s: %w: %s%s", name, err, failedTests(out), tailOutput(out, 3000))
 	}
 	return strings.TrimSpace(stdout.String()), nil
+}
+
+// failedTests names the tests that gotestsum reports as failed in out. A failed test of a client prints its whole page after its name, so the end of the output may hold nothing else.
+func failedTests(out string) string {
+	var names []string
+	for line := range strings.Lines(out) {
+		if rest, ok := strings.CutPrefix(line, "=== FAIL: "); ok {
+			if name, _, _ := strings.Cut(strings.TrimSpace(rest), " ("); !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return "failed tests: " + strings.Join(names, ", ") + "\n"
 }
 
 func (r *DesktopRunner) tell(eventType string, c *DesktopClient) {

@@ -166,6 +166,24 @@ func TestNoClientIsBuiltWithoutItsTests(t *testing.T) {
 	w.expect("published when somebody asks again", w.ran("publish-client.sh"), "muse 0.1.0.104", "ops 0.1.0.104")
 }
 
+// The page that a failed test prints is longer than what the log keeps of the output.
+func TestAFailedClientTestIsNamed(t *testing.T) {
+	tree := t.TempDir()
+	dir := filepath.Join(tree, ".github", "scripts")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := "echo '=== FAIL: example.com/apps/ade TestShip (21.74s)'\necho '=== FAIL: example.com/apps/ade TestShip (re-run 1) (20.10s)'\nfor i in $(seq 400); do echo 'view 904,16 360x0 id=toasts'; done\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(dir, "test-clients.sh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := &DesktopRunner{Release: &Release{gitHub: &gitHub{owner: "example", repo: "kaji"}}}
+	_, err := r.script(t.Context(), tree, "test-clients.sh", nil)
+	if err == nil || !strings.Contains(err.Error(), "exit status 1: failed tests: example.com/apps/ade TestShip\n") || !strings.HasSuffix(err.Error(), "id=toasts") {
+		t.Errorf("a failed script says %.200v", err)
+	}
+}
+
 func TestAClientThatFailsIsTriedAgainAndKeepsBackNoOther(t *testing.T) {
 	w := newDesktopWorld(t)
 	w.fail["build-client.sh ade 0.2.0.8"] = 1
