@@ -72,6 +72,25 @@ func TestExtractChangeRequestRefsBeforeCJKText(t *testing.T) {
 	}
 }
 
+// A URL that is only a host runs on through Chinese or Japanese text, because a host name may have such characters, and must not take the next link with it.
+func TestExtractChangeRequestRefsAfterAHostBeforeCJKText(t *testing.T) {
+	want := []string{"https://github.com/acme/widgets/pull/42"}
+	for _, text := range []string{
+		"仓库在https://github.com，PR在https://github.com/acme/widgets/pull/42。",
+		"打开http://localhost:3000，PR：https://github.com/acme/widgets/pull/42",
+		"https://github.comのPRはhttps://github.com/acme/widgets/pull/42です",
+		"见https://例え.jp、http://a.example、https://github.com/acme/widgets/pull/42",
+	} {
+		var urls []string
+		for _, r := range ExtractChangeRequestRefs(text) {
+			urls = append(urls, r.URL)
+		}
+		if !reflect.DeepEqual(urls, want) {
+			t.Errorf("refs of %q = %v, want %v", text, urls, want)
+		}
+	}
+}
+
 func TestChangeRequestStatusMergeState(t *testing.T) {
 	yes, no := true, false
 	cases := []struct {
