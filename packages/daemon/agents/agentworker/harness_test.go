@@ -186,6 +186,11 @@ func (h *harness) acp(msg obj) {
 				})
 			h.reply(msg, obj{"stopReason": "end_turn"})
 		}()
+	default:
+		// It has no modes, and Kaji tries to set one all the same. A request without an answer would hold the turn.
+		if msg["id"] != nil {
+			h.emit(obj{"jsonrpc": "2.0", "id": msg["id"], "error": obj{"code": -32601, "message": "Method not found"}})
+		}
 	}
 }
 
@@ -277,7 +282,7 @@ func TestEveryProvidersTurnGoesOnAcrossARestart(t *testing.T) {
 
 func TestEveryProvidersPermissionRequestSurvivesARestart(t *testing.T) {
 	forEachHarness(t, func(t *testing.T, f *fixture, provider string) {
-		id := f.sessionOf(provider, "ask")
+		id := f.askingSessionOf(provider, "ask")
 		pending := func(a protocol.SessionSnapshot) bool { return len(a.PendingPermissions) == 1 }
 		first := f.await(id, "the permission request", pending).PendingPermissions[0]
 		f.restart()
