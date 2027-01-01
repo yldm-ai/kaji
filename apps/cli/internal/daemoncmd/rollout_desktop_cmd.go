@@ -149,20 +149,20 @@ func desktopRunner(release *rollout.Release, src rollout.Source, home string, lo
 	}
 }
 
-// watchDesktop builds the clients beside a watch that releases the daemon, which goes on whatever becomes of them. The function it returns ends that (see beside).
-func watchDesktop(ctx context.Context, release *rollout.Release, src rollout.Source, home string, log func(string, ...any)) func() {
+// watchDesktop lets runner build the clients beside a watch that releases the daemon, which goes on whatever becomes of them. The function it returns ends that (see beside).
+func watchDesktop(ctx context.Context, runner *rollout.DesktopRunner, log func(string, ...any)) func() {
 	if runtime.GOOS != "darwin" {
 		log("the desktop app, Studio, Muse and Ops are not built here, as that takes a Mac: run `kaji rollout desktop watch` on one")
 		return func() {}
 	}
-	lock, err := rollout.DesktopLock(src.Dir)
+	lock, err := rollout.DesktopLock(runner.Dir)
 	if err != nil {
 		log("the desktop app, Studio, Muse and Ops are not built by this watch: %v", err)
 		return func() {}
 	}
 	return beside(ctx, func(ctx context.Context) {
 		defer lock.Release()
-		if err := desktopRunner(release, src, home, log).Watch(ctx); err != nil {
+		if err := runner.Watch(ctx); err != nil {
 			log("the desktop app, Studio, Muse and Ops are not built by this watch: %v", err)
 		}
 	})

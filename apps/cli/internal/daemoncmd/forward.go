@@ -134,6 +134,19 @@ func starts(binary string) bool {
 	return ctx.Err() == nil && (err == nil || errors.As(err, &exit))
 }
 
+// program is the file that this process runs, nil when it is not known. It is looked up at the start, because on macOS os.Executable returns the path that was called. That can be the kaji command, a link that each daemon that takes over points at its own build (see followDaemon).
+var program = func() os.FileInfo {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil
+	}
+	info, err := os.Stat(exe)
+	if err != nil {
+		return nil
+	}
+	return info
+}()
+
 // daemonBuildBinary returns the binary of the newer build that the daemon of home runs, or would run when it starts, and "" when this binary is to be used.
 func daemonBuildBinary(home string) string {
 	next, ok := newerSelection(home)
@@ -161,13 +174,8 @@ func daemonBuildBinary(home string) string {
 	if binary == "" || !trustedOwner(binary) {
 		return ""
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		return ""
-	}
-	self, errSelf := os.Stat(exe)
-	target, errTarget := os.Stat(binary)
-	if errSelf != nil || errTarget != nil || os.SameFile(self, target) {
+	target, err := os.Stat(binary)
+	if err != nil || program == nil || os.SameFile(program, target) {
 		return ""
 	}
 	return binary

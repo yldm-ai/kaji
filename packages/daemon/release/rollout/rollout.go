@@ -52,6 +52,18 @@ type State struct {
 	Live string `json:"live,omitempty"`
 	// Newest is the highest release version that was offered to a node. Its number is used up, whether or not the release was published.
 	Newest string `json:"newest,omitempty"`
+	// Prepared is the commit that was built and passed while the nodes got the last one, and did not go out yet (see preparedFirst). The next watch goes on with it.
+	Prepared string `json:"prepared,omitempty"`
+	// Watch is the watch that runs. One that was killed stays until the next rollout begins.
+	Watch *WatchState `json:"watch,omitempty"`
+}
+
+// WatchState says which build of Kaji watches.
+type WatchState struct {
+	Version   string    `json:"version,omitempty"`
+	StartedAt time.Time `json:"startedAt"`
+	// Refused names the newer build that the watch did not go on in last, and why.
+	Refused string `json:"refused,omitempty"`
 }
 
 // Pending is a commit that is not rolled out yet.
@@ -145,6 +157,9 @@ type Runner struct {
 	Changes    func(ctx context.Context, from, to string) ([]protocol.RolloutPullRequest, int, error)
 	Repository string
 	Tell       func(eventType string, r protocol.HookRollout)
+	// Version is that of this program, for State.Watch. Renewal lets a watch go on in a newer one, and may be nil.
+	Version string
+	Renewal *Renewal
 	// Poll is how often the branch is looked at. Quiet and Limit are the debounce (see Pending). Retry is how soon waiting nodes and retryable builds are tried again, BuildRetryMax caps exponential backoff for retryable builds (default 10m), and Check is how often all nodes are checked after a rollout.
 	Poll, Quiet, Limit, Retry, BuildRetryMax, Check time.Duration
 
@@ -169,6 +184,8 @@ type preparedBuild struct {
 	commit string
 	build  Build
 	err    error
+	// earlier says that another watch prepared it, and that build is empty: Build has it when it is still there and fits the target of this watch.
+	earlier bool
 }
 
 type preparedNext struct {
@@ -207,27 +224,55 @@ func Lock(dir string) (*config.InstanceLock, error) {
 	return mgr.AcquireLock()
 }
 
-func (r *Runner) save() error { return devrelease.WriteJSON(statePath(r.Dir), r.state) }
+func (r *Runner) save() error {
+	// One that failed is left out, so the next watch builds it again.
+	r.state.Prepared = ""
+	if p := r.prepared; p != nil && p.err == nil {
+		r.state.Prepared = p.commit
+	}
+	return devrelease.WriteJSON(statePath(r.Dir), r.state)
+}
 
-// Watch rolls out what is merged from now on, until ctx ends. Merges since the last watch count too.
+// keep saves what a watch goes on without when that fails.
+func (r *Runner) keep() {
+	if err := r.save(); err != nil {
+		r.Log("%v", err)
+	}
+}
+
+// Watch rolls out what is merged from now on, until ctx ends. Merges since the last watch count too. Between two steps, where nothing is built, published, tried or rolled out, it can go on in a newer build of this program (see Renewal).
 func (r *Runner) Watch(ctx context.Context) error {
 	var err error
 	if r.state, err = LoadState(r.Dir); err != nil {
 		return err
 	}
 	r.watching = true
+	if commit := r.state.Prepared; commit != "" {
+		r.prepared = &preparedBuild{commit: commit, earlier: true}
+	}
+	r.state.Watch = &WatchState{Version: r.Version, StartedAt: time.Now()}
+	r.keep()
+	defer func() {
+		r.state.Watch = nil
+		r.keep()
+	}()
 	tick := time.NewTicker(r.Poll)
 	defer tick.Stop()
-	for {
+	for ctx.Err() == nil {
 		if err := r.step(ctx); err != nil && ctx.Err() == nil {
 			r.Log("%v", err)
 		}
+		if err := r.Renewal.look(ctx, r.state.Watch.StartedAt); err != nil {
+			r.Log("%v", err)
+			r.state.Watch.Refused = err.Error()
+			r.keep()
+		}
 		select {
 		case <-ctx.Done():
-			return nil
 		case <-tick.C:
 		}
 	}
+	return nil
 }
 
 // Now rolls out the newest commit once and returns how it went.
@@ -236,6 +281,7 @@ func (r *Runner) Now(ctx context.Context) (Rollout, error) {
 	if r.state, err = LoadState(r.Dir); err != nil {
 		return Rollout{}, err
 	}
+	r.state.Watch = nil
 	if r.state.Head, err = r.Head(ctx); err != nil {
 		return Rollout{}, err
 	}
@@ -267,15 +313,15 @@ func (r *Runner) step(ctx context.Context) error {
 				return err
 			}
 		} else {
-			if r.preparedFirst(ctx, p.Commit) {
-				return errors.Join(err, r.start(ctx, r.prepared.commit))
-			}
-			if !p.due(time.Now(), r.Quiet, r.Limit) {
+			next := p.Commit
+			if r.preparedFirst(ctx, next) {
+				next = r.prepared.commit
+			} else if !p.due(time.Now(), r.Quiet, r.Limit) {
 				return err
 			}
-			if r.hasRoom(ctx, p.Commit) {
+			if r.hasRoom(ctx, next) {
 				// Nodes that still wait for the last build skip it.
-				return errors.Join(err, r.start(ctx, p.Commit))
+				return errors.Join(err, r.start(ctx, next))
 			}
 			// That can take long, so the nodes get the last build meanwhile. One that was not finished is not for them.
 			if ro := r.state.Rollout; ro == nil || ro.unfinished() || (ro.Phase == PhaseWaiting && ro.Version == "" && ro.Commit == p.Commit) {
@@ -294,10 +340,10 @@ func (r *Runner) step(ctx context.Context) error {
 	return errors.Join(err, r.resume(ctx))
 }
 
-// hasRoom reports whether the pending commit can be built now, and says once that it waits (and again if the reason changes) and once that it goes on.
+// hasRoom reports whether commit, the pending or the prepared one, can be built now, and says once that it waits (and again if the reason changes) and once that it goes on.
 func (r *Runner) hasRoom(ctx context.Context, commit string) bool {
 	var err error
-	if r.prepared == nil || r.prepared.commit != commit {
+	if r.prepared == nil || r.prepared.commit != commit || r.prepared.earlier {
 		err = r.room(ctx, commit)
 	}
 	if err != nil {
@@ -459,7 +505,7 @@ func (r *Runner) start(ctx context.Context, commit string) error {
 	}
 	var build Build
 	var err error
-	if p := r.prepared; p != nil && p.commit == commit {
+	if p := r.prepared; p != nil && p.commit == commit && !p.earlier {
 		if next := r.state.Pending; next.Commit != commit {
 			r.Log("%s was built during the last rollout and goes out before %s", short(commit), short(next.Commit))
 		} else {
@@ -474,10 +520,10 @@ func (r *Runner) start(ctx context.Context, commit string) error {
 			build, err = r.Build(ctx, commit)
 		}
 	}
-	r.prepared = nil
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	r.prepared = nil
 	if noRoom(err) {
 		// The commit stays pending, or gives way to a newer one.
 		r.keepWaiting(commit, err)
@@ -751,6 +797,7 @@ func (r *Runner) prepareNext(ctx context.Context, current string) func() {
 		res := <-done
 		if res.build != nil {
 			r.prepared = res.build
+			r.keep()
 		}
 		r.seenPending = res.pending
 	}

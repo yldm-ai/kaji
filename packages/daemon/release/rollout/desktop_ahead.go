@@ -88,10 +88,12 @@ func (r *DesktopRunner) watchAhead(ctx context.Context) {
 	defer tick.Stop()
 	var last string
 	for {
-		if commit := r.candidate(); commit != "" && commit != last {
+		if commit := r.candidate(); commit != "" && commit != last && r.begin() {
 			last = commit
+			err := r.testAhead(ctx, commit)
+			r.end()
 			// What fails here says nothing for good, as the computer is busy. It runs again when the commit is released.
-			if err := r.testAhead(ctx, commit); err != nil && ctx.Err() == nil {
+			if err != nil && ctx.Err() == nil {
 				r.Log("the desktop app of %s was not tested before its release: %v", short(commit), err)
 			}
 		}

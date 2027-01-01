@@ -262,31 +262,9 @@ func TestARolloutThatFailsEndsWhatRunsBesideIt(t *testing.T) {
 	})
 }
 
-func TestRolloutStatusSurfacesWaitAndRetryReason(t *testing.T) {
-	dir := t.TempDir()
-	now := time.Now()
-	retryAt := now.Add(2 * time.Minute)
-	st := rollout.State{
-		Head: "6f85f9c123456789012345678901234567890123",
-		Pending: &rollout.Pending{
-			Commit:     "6f85f9c123456789012345678901234567890123",
-			Since:      now.Add(-3 * time.Minute),
-			Changed:    now.Add(-2 * time.Minute),
-			WaitReason: "retry 1 in 2m0s after check github.com/yldm-ai/kaji/apps/cli failed under host pressure",
-			RetryAt:    &retryAt,
-			Retries:    1,
-		},
-		Rollout: &rollout.Rollout{
-			Commit:    "6f85f9c123456789012345678901234567890123",
-			Phase:     rollout.PhaseWaiting,
-			Error:     "build: go test apps/cli: TestCLIRunOnTheLeastLoadedHost",
-			StartedAt: now.Add(-2 * time.Minute),
-		},
-	}
-	if err := devrelease.WriteJSON(filepath.Join(dir, "state.json"), st); err != nil {
-		t.Fatal(err)
-	}
-
+// rolloutStatus returns what `kaji rollout status` prints for dir.
+func rolloutStatus(t *testing.T, dir string) string {
+	t.Helper()
 	origStdout := os.Stdout
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -313,7 +291,35 @@ func TestRolloutStatusSurfacesWaitAndRetryReason(t *testing.T) {
 		}
 	}
 	_ = r.Close()
-	out := buf.String()
+	return buf.String()
+}
+
+func TestRolloutStatusSurfacesWaitAndRetryReason(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	retryAt := now.Add(2 * time.Minute)
+	st := rollout.State{
+		Head: "6f85f9c123456789012345678901234567890123",
+		Pending: &rollout.Pending{
+			Commit:     "6f85f9c123456789012345678901234567890123",
+			Since:      now.Add(-3 * time.Minute),
+			Changed:    now.Add(-2 * time.Minute),
+			WaitReason: "retry 1 in 2m0s after check github.com/yldm-ai/kaji/apps/cli failed under host pressure",
+			RetryAt:    &retryAt,
+			Retries:    1,
+		},
+		Rollout: &rollout.Rollout{
+			Commit:    "6f85f9c123456789012345678901234567890123",
+			Phase:     rollout.PhaseWaiting,
+			Error:     "build: go test apps/cli: TestCLIRunOnTheLeastLoadedHost",
+			StartedAt: now.Add(-2 * time.Minute),
+		},
+	}
+	if err := devrelease.WriteJSON(filepath.Join(dir, "state.json"), st); err != nil {
+		t.Fatal(err)
+	}
+
+	out := rolloutStatus(t, dir)
 	for _, want := range []string{
 		"Next:     6f85f9c1",
 		"Waiting:  retry 1 in 2m0s after check github.com/yldm-ai/kaji/apps/cli failed under host pressure",
