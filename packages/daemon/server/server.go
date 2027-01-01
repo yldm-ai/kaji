@@ -3524,7 +3524,7 @@ func (d *Daemon) createProject(ctx context.Context, req protocol.CreateProjectRe
 	if err := requireDirectory(abs); err != nil {
 		return protocol.Project{}, err
 	}
-	if existing, ok, err := d.store.FindProjectByPath(abs); err != nil {
+	if existing, ok, err := d.store.FindProjectAtFolder(abs); err != nil {
 		return protocol.Project{}, fmt.Errorf("the record of the project at %s cannot be read: %w", abs, err)
 	} else if ok {
 		return existing, nil
