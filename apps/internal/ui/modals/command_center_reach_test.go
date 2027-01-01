@@ -29,7 +29,7 @@ func TestTheFileSearchNamesWhatItLacks(t *testing.T) {
 // TestThePaletteDimsWhatHasNothingToActOn opens the command center on Home, where no workspace shows its files, its panes or a session.
 func TestThePaletteDimsWhatHasNothingToActOn(t *testing.T) {
 	ui, app, rows := paletteRows(t)
-	ids := []string{"action:toggle-explorer", "action:context-window", "shortcut:pane.find", "shortcut:attention.focus"}
+	ids := []string{"action:toggle-explorer", "action:context-window", "shortcut:pane.find", "shortcut:attention.focus", "shortcut:file.save", "shortcut:session.interrupt", "shortcut:workspace.pin", "shortcut:workspace.terminal.new"}
 	check := func(where string, want bool) {
 		t.Helper()
 		items, _ := rows()
@@ -48,7 +48,8 @@ func TestThePaletteDimsWhatHasNothingToActOn(t *testing.T) {
 	ui.Settle()
 	check("Home", true)
 	ui.Post(func() {
-		app.Sessions.Set([]protocol.SessionSnapshot{{ID: "session-1", WorkspaceID: "ws-1", PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p-1", SessionID: "session-1", ToolName: "Bash"}}}})
+		app.Sessions.Set([]protocol.SessionSnapshot{{ID: "session-1", WorkspaceID: "ws-1", Status: protocol.SessionStatusRunning, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p-1", SessionID: "session-1", ToolName: "Bash"}}}})
+		app.OpenFilePath.Set("README.md")
 		app.ActiveNav.Set(state.NavWorkspace)
 		app.SelectedWorkspaceID.Set("ws-1")
 		app.SelectedSessionID.Set("session-1")
@@ -58,7 +59,21 @@ func TestThePaletteDimsWhatHasNothingToActOn(t *testing.T) {
 	check("workspace", false)
 	ui.Post(func() { app.ActivePane.Set(state.PaneChat) })
 	ui.Settle()
+	ids = []string{"action:toggle-explorer", "action:context-window", "action:session-split", "shortcut:pane.find", "shortcut:attention.focus", "shortcut:session.interrupt"}
 	check("chat", false)
+	ids = []string{"shortcut:file.save"}
+	check("chat", true)
+	ui.Post(func() {
+		app.Sessions.Set([]protocol.SessionSnapshot{{ID: "session-1", WorkspaceID: "ws-1", Status: protocol.SessionStatusIdle}})
+	})
+	ui.Settle()
+	ids = []string{"shortcut:session.interrupt"}
+	check("chat at rest", true)
+	// Home keeps the workspace that was open.
+	ui.Post(func() { app.ActiveNav.Set(state.NavHome) })
+	ui.Settle()
+	ids = []string{"action:session-split", "shortcut:file.save", "shortcut:session.interrupt"}
+	check("Home with a workspace", true)
 }
 
 // TestThePaletteDimsWhatHasNoOtherTab has the workspace on screen as the only open one, as the first of two and as the last.

@@ -23,6 +23,8 @@ type ShortcutAction struct {
 	Lists ListKind
 	// Live, when set, says whether the action's key is bound now (tracked), so the key does something else while the action has nothing to act on: split.close leaves mod+w to the File menu's Close Window while no split and no second tab shows.
 	Live func(app *AppState) bool
+	// Dimmed, when set, says whether the action's row in the command center has nothing to act on now although its key stays bound (tracked): Escape is a link of the back chain, where binding it again could put it ahead of an open dialog.
+	Dimmed func(app *AppState) bool
 	// InText binds the key in a text input too, though it is one of the keys that move the caret there: the composer has the focus most of the time.
 	InText bool
 	// KeyOnly leaves it out of the command center, which has the keyboard focus that the action moves.
@@ -190,15 +192,20 @@ var coreShortcuts = []ShortcutAction{
 	{ID: "workspace.tab.previous", Default: "mod+shift+[", Group: ShortcutGroupWorkspace},
 	{ID: "workspace.tab.next", Default: "mod+shift+]", Group: ShortcutGroupWorkspace},
 	{ID: "workspace.archive", Default: "mod+shift+backspace", Group: ShortcutGroupWorkspace},
-	{ID: "workspace.pin", Default: "mod+shift+p", Group: ShortcutGroupWorkspace},
-	{ID: "workspace.terminal.new", Default: "mod+shift+t", Group: ShortcutGroupWorkspace},
-	{ID: "file.save", Default: "mod+s", Group: ShortcutGroupWorkspace},
+	{ID: "workspace.pin", Default: "mod+shift+p", Group: ShortcutGroupWorkspace, Live: hasWorkspace},
+	{ID: "workspace.terminal.new", Default: "mod+shift+t", Group: ShortcutGroupWorkspace, Live: hasWorkspace},
+	{ID: "file.save", Default: "mod+s", Group: ShortcutGroupWorkspace, Live: func(app *AppState) bool { return app.paneShown(PaneEditor) && app.OpenFilePath.Get() != "" }},
 	{ID: "nav.fleet", Default: "mod+0", Group: ShortcutGroupWorkspace},
 
 	{ID: "session.new", Default: "mod+o", Group: ShortcutGroupSession},
 	// Escape belongs to fields, menus and dialogs first; it interrupts the session only from the rest of the workspace.
-	{ID: "session.interrupt", Default: "escape", Group: ShortcutGroupSession, Scope: ScopeNotEditing},
-	{ID: "session.split.toggle", Default: "mod+shift+\\", Group: ShortcutGroupSession},
+	{ID: "session.interrupt", Default: "escape", Group: ShortcutGroupSession, Scope: ScopeNotEditing, Dimmed: func(app *AppState) bool { return !app.turnOnScreen() }},
+	{ID: "session.split.toggle", Default: "mod+shift+\\", Group: ShortcutGroupSession, Live: inWorkspace},
+}
+
+// NothingToActOn reports whether the action's row in the command center is dimmed (tracked).
+func (a ShortcutAction) NothingToActOn(app *AppState) bool {
+	return a.Live != nil && !a.Live(app) || a.Dimmed != nil && a.Dimmed(app)
 }
 
 var shortcutActionByID = func() map[string]int {

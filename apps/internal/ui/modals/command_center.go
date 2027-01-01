@@ -2099,7 +2099,7 @@ func withShortcutsRange(cx *core.Scope, app *state.AppState, items []base.Comman
 	for i := range scanLimit {
 		if id, ok := commandShortcuts[items[i].ID]; ok {
 			items[i].Shortcut = app.Shell.ShortcutCombo(id)
-			if a, ok := state.ShortcutActionByID(id); ok && a.Live != nil && !a.Live(app) {
+			if a, ok := state.ShortcutActionByID(id); ok && a.NothingToActOn(app) {
 				items[i].Disabled = true
 			}
 		}
@@ -2116,7 +2116,7 @@ func withShortcutsRange(cx *core.Scope, app *state.AppState, items []base.Comman
 		}
 		items = append(items, base.CommandItem{
 			ID:       shortcutItemIDs[i],
-			Disabled: a.Live != nil && !a.Live(app),
+			Disabled: a.NothingToActOn(app),
 			Label:    shortcuts.Label(cx, a.ID),
 			Group:    shortcuts.GroupLabel(cx, a.Group),
 			Icon:     kbIcon,
