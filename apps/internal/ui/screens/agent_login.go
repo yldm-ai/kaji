@@ -2,7 +2,6 @@ package screens
 
 import (
 	"cmp"
-	"strings"
 
 	"github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/nsgo-dev/nsgo/core"
@@ -27,14 +26,10 @@ func AgentLogin(cx *core.Scope, app *state.AppState, p protocol.ProviderSnapshot
 		return core.Group{}
 	}
 	colors := ui.ColorsOf(cx)
-	agent, env := state.AgentAccount(p)
-	login, status := state.AgentLoginCommand(agent)
+	agent, _ := state.AgentAccount(p)
+	login, status, env, command := state.AgentLoginForProvider(p)
 	if len(login) == 0 {
 		return theme.Textf(func() string { return locales.ShellAgentLoginManual(cx) }, 13, ui.Regular, colors.Muted)
-	}
-	command := strings.Join(login, " ")
-	if len(env) > 0 {
-		command = protocol.ProviderAccountEnv(agent) + "=" + p.AccountDir + " " + command
 	}
 	if len(login) == 1 {
 		if p.Provider == "gemini" {

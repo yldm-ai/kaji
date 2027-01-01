@@ -112,7 +112,7 @@ func (s *Service) SetPluginFilter(fn func(pluginID string) bool) {
 // Account is a further account of an agent, whose quota is read beside that of the agent's default one.
 type Account struct {
 	Provider string // the profile that signs in to it
-	Agent    string // "claude" or "codex"
+	Agent    string // "claude", "codex", or "antigravity"
 	Label    string
 	Dir      string // where the agent keeps the account
 }
@@ -299,7 +299,7 @@ func (s *Service) collect(ctx context.Context, forceRefresh bool) []protocol.Usa
 		{pluginID: "zai-usage-source", fn: func(c context.Context) reading { return s.probeZAI(c, localByProv["zai"]) }},
 		{pluginID: "muse-provider", fn: func(c context.Context) reading { return s.probeMuse(c, localByProv["muse"]) }, timeout: 10 * time.Second},
 		{pluginID: "antigravity-provider", fn: func(c context.Context) reading {
-			return s.probeAntigravity(c, localByProv["antigravity"], forceRefresh)
+			return s.probeAntigravity(c, Account{Provider: "antigravity", Agent: "antigravity", Label: "Antigravity"}, localByProv["antigravity"], forceRefresh)
 		}, timeout: 10 * time.Second},
 	}
 
@@ -314,6 +314,10 @@ func (s *Service) collect(ctx context.Context, forceRefresh bool) []protocol.Usa
 				collectors = append(collectors, collector{pluginID: "claude-usage-source", fn: func(c context.Context) reading { return s.probeClaude(c, a, localByProv[a.Provider], forceRefresh) }})
 			case "codex":
 				collectors = append(collectors, collector{pluginID: "codex-usage-source", fn: func(c context.Context) reading { return s.probeCodex(c, a, localByProv[a.Provider], forceRefresh) }, timeout: 10 * time.Second})
+			case "antigravity":
+				collectors = append(collectors, collector{pluginID: "antigravity-provider", fn: func(c context.Context) reading {
+					return s.probeAntigravity(c, a, localByProv[a.Provider], forceRefresh)
+				}, timeout: 10 * time.Second})
 			}
 		}
 	}

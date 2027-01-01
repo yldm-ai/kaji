@@ -17,6 +17,11 @@ func (s *AppState) SetProviderFallback(enabled bool) {
 	s.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.ProviderFallback = enabled }, nil)
 }
 
+// SetAccountPool saves whether local subscription accounts of the same provider family rotate by remaining quota and overflow to EveryAPI when exhausted.
+func (s *AppState) SetAccountPool(enabled bool) {
+	s.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.AccountPool = enabled }, nil)
+}
+
 // ProviderFallbackInfo describes an active provider fallback on a session.
 type ProviderFallbackInfo struct {
 	SessionID    string

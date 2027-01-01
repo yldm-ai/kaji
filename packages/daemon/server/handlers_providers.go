@@ -119,6 +119,17 @@ func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient,
 		d.sendSessionReply(client, protocol.MsgProviderAccountAddResp, sm.RequestID, protocol.ProviderAccountAddResult{Provider: id, Config: d.clientConfig(cfg)}, err)
 		return true
 
+	case protocol.MsgProviderPoolStatusReq:
+		var req protocol.ProviderPoolStatusRequest
+		_ = unmarshalWireJSON(sm.Data, &req)
+		if d.usage != nil {
+			uCtx, uCancel := context.WithTimeout(ctx, 10*time.Second)
+			d.usage.Snapshot(uCtx, req.Refresh)
+			uCancel()
+		}
+		d.sendSessionReply(client, protocol.MsgProviderPoolStatusResp, sm.RequestID, d.sessions.PoolStatus(req.Kind), nil)
+		return true
+
 	case protocol.MsgProviderCheckUpdatesReq:
 		var req protocol.ProviderTargetRequest
 		_ = unmarshalWireJSON(sm.Data, &req)
@@ -324,6 +335,11 @@ func (d *Daemon) addProviderAccount(kind, name string) (string, protocol.DaemonC
 				d.logger().Warn("take back an account without a folder", "provider", id, "err", undo)
 			}
 			return "", protocol.DaemonConfig{}, &protocol.ProviderError{Code: protocol.ProviderErrAccountFolder, Message: "make the folder of the account: " + err.Error()}
+		}
+	}
+	if kind == "antigravity" && d.plugins != nil && !d.plugins.IsEnabled("antigravity-provider") {
+		if _, err := d.plugins.SetEnabled("antigravity-provider", true); err != nil {
+			d.logger().Warn("enable antigravity-provider plugin for new account", "provider", id, "err", err)
 		}
 	}
 	d.replaceProviders()

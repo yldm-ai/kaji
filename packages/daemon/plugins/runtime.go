@@ -21,17 +21,7 @@ type builtinProviderPlugin struct {
 var builtinProviderPlugins = []builtinProviderPlugin{
 	{
 		pluginID: "antigravity-provider",
-		spec: providers.ACPProviderSpec{
-			ID:          "antigravity",
-			Label:       "Antigravity",
-			Description: "Google Antigravity coding agent via ACP",
-			Command:     "agy",
-			Args:        []string{"acp"},
-			DocsURL:     "https://antigravity.dev",
-			Source:      "plugin",
-			Models:      []protocol.AgentModelDefinition{{Provider: "antigravity", ID: "default", Label: "Antigravity Default", IsDefault: true, IsSelectable: true}},
-			Vendor:      "antigravity",
-		},
+		spec:     providers.AntigravityACPSpec("antigravity", "Antigravity"),
 	},
 	{
 		pluginID: "muse-provider",

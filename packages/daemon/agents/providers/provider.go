@@ -313,11 +313,37 @@ func builtinProvider(kind string, conf protocol.ProviderUserConf, home string) P
 	return nil
 }
 
+// AntigravityACPSpec returns the ACP provider specification for Antigravity or a derived local Antigravity account profile.
+func AntigravityACPSpec(id, label string) ACPProviderSpec {
+	if id == "" {
+		id = "antigravity"
+	}
+	if label == "" {
+		label = "Antigravity"
+	}
+	return ACPProviderSpec{
+		ID:          id,
+		Label:       label,
+		Description: "Google Antigravity coding agent via ACP",
+		Command:     "agy",
+		Args:        []string{"acp"},
+		DocsURL:     "https://antigravity.dev",
+		Source:      "plugin",
+		Models:      []protocol.AgentModelDefinition{{Provider: id, ID: "default", Label: "Antigravity Default", IsDefault: true, IsSelectable: true}},
+		Vendor:      "antigravity",
+	}
+}
+
 // derivedProvider builds a fresh adapter for a providers.<id> entry that sets `extends`.
 func derivedProvider(id string, conf protocol.ProviderUserConf, home string) (Provider, string, error) {
 	kind := strings.TrimSpace(conf.Extends)
 	if !ValidProviderID(id) {
 		return nil, "", fmt.Errorf("provider id %q must match ^[a-z][a-z0-9-]*$", id)
+	}
+	if kind == "antigravity" {
+		spec := AntigravityACPSpec(id, cmp.Or(conf.Label, id))
+		spec.Source = "custom"
+		return NewACPProvider(spec, conf), kind, nil
 	}
 	if kind == "acp" {
 		if len(conf.Command) == 0 || strings.TrimSpace(conf.Command[0]) == "" {
