@@ -508,7 +508,7 @@ func printLedger(l *protocol.ControlLedger) {
 	if n := l.Total - len(l.Tasks); n > 0 {
 		fmt.Printf("%d more tasks: kaji tasks list\n", n)
 	}
-	warnTaskHosts(os.Stderr, l.Hosts)
+	warnTaskHosts(cmdutil.Stderr, l.Hosts)
 }
 
 // ledgerLine counts the tasks by status in the order of the lifecycle.

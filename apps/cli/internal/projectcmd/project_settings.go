@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 
@@ -197,7 +196,7 @@ func newProjectUpdateCmd() *cobra.Command {
 						case protocol.SharedDirSkipFailed:
 							why = "could not be checked with git"
 						}
-						fmt.Fprintf(os.Stderr, "%s %s, so new worktrees get no link to it.\n", skip.Path, why)
+						fmt.Fprintf(cmdutil.Stderr, "%s %s, so new worktrees get no link to it.\n", skip.Path, why)
 					}
 				}
 				return nil

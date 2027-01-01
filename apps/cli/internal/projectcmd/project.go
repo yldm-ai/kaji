@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -174,7 +173,7 @@ func printWorkspaces(list []protocol.Workspace) {
 		cmdutil.PrintList([]string{"WORKSPACE ID", "TITLE", "BRANCH", "CWD"}, rows, "No workspaces.")
 		for _, w := range list {
 			if w.WorktreeRemovalError != nil {
-				fmt.Fprintf(os.Stderr, "\n%s: %s\n", w.ID, worktreeRemovalNote(w.ID, *w.WorktreeRemovalError))
+				fmt.Fprintf(cmdutil.Stderr, "\n%s: %s\n", w.ID, worktreeRemovalNote(w.ID, *w.WorktreeRemovalError))
 			}
 		}
 	})

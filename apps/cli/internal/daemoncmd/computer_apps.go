@@ -57,6 +57,9 @@ func newDaemonComputerAppsCmd() *cobra.Command {
 				if !cfg.ComputerUseAsks {
 					fmt.Fprintln(os.Stderr, "Sessions do not ask before they use an app (computer_use_asks is off).")
 				}
+				if len(apps) == 0 {
+					fmt.Println("No apps.")
+				}
 				for _, a := range apps {
 					fmt.Printf("%s\t%s\n", a.ID, a.Name)
 				}

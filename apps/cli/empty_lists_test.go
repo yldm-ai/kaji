@@ -17,7 +17,7 @@ func TestEmptyListsSaySo(t *testing.T) {
 			t.Errorf("kaji %s = %q", args, out)
 		}
 	}
-	for _, args := range []string{"bot ls", "bot group ls", "daemon invitations", "lock ls", "mcp ls", "mirror ls", "pr watches", "project ls", "push ls", "rule ls", "script running", "secret ls", "terminal ls", "workflow ls", "workflow runs", "workspace label ls", "workspace ls", "workspace topics ls"} {
+	for _, args := range []string{"bot ls", "bot group ls", "daemon computer-apps", "daemon invitations", "lock ls", "mcp ls", "mirror ls", "pr watches", "project ls", "push ls", "rule ls", "script running", "secret ls", "terminal ls", "workflow ls", "workflow runs", "workspace label ls", "workspace ls", "workspace topics ls"} {
 		saysSo(args)
 	}
 	ws := d.workspace(t, t.TempDir())
@@ -26,5 +26,7 @@ func TestEmptyListsSaySo(t *testing.T) {
 	repo := t.TempDir()
 	testGit(t, repo, "init", "-q")
 	saysSo("checkout --cwd " + repo + " branches")
+	saysSo("checkout --cwd " + repo + " stash list")
 	saysSo("file find nosuchfile --cwd " + repo)
+	saysSo("file grep nosuchtext --cwd " + repo)
 }
