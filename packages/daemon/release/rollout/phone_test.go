@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -939,4 +941,24 @@ func TestPhoneBuildThatHangsGivesItsSlotBack(t *testing.T) {
 		t.Fatalf("the slot is still taken: %v", err)
 	}
 	slot.Release()
+}
+
+// TestPhoneSimulatorFindsItsScreenshots runs the gate with a go command that puts its pictures where nsgo does: -screenshots counts from the folder it runs in, not from that of the app.
+func TestPhoneSimulatorFindsItsScreenshots(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("the iOS simulator is on macOS only")
+	}
+	bin, worktree := t.TempDir(), t.TempDir()
+	script := "#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = -screenshots ]; then dir=$2; fi\n  shift\ndone\nmkdir -p \"$dir/phone\"\nhead -c 2000 /dev/zero > \"$dir/phone/unpaired.png\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	res, err := (&PhoneSource{}).defaultRunSimulator(t.Context(), worktree, "", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Passed || !slices.Equal(res.Screenshots, []string{"phone/unpaired.png"}) {
+		t.Errorf("passed %v with screenshots %v, want the one that was taken", res.Passed, res.Screenshots)
+	}
 }

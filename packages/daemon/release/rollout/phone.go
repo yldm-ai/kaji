@@ -474,7 +474,8 @@ func (s *PhoneSource) defaultRunSimulator(ctx context.Context, worktree, _ strin
 	defer cancel()
 
 	relShots := filepath.Join(".nsgo", "test", "screenshots", "ios_simulator")
-	absShots := filepath.Join(worktree, "apps", "companion", relShots)
+	// nsgo counts the folder from where it runs, not from the app.
+	absShots := filepath.Join(worktree, relShots)
 	_ = os.RemoveAll(absShots)
 
 	args := []string{
