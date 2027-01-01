@@ -3,8 +3,12 @@
 package resources
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/shirou/gopsutil/v4/cpu"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -123,6 +127,54 @@ func TestBuildParallelism(t *testing.T) {
 				t.Fatalf("BuildParallelism(%d) = %d, want %d", tc.maxProcs, got, tc.want)
 			}
 		})
+	}
+}
+
+// The load of a Mac with booted simulators was 120 to 230 on 10 cores while a third of them was idle, and every build waited for ten minutes.
+func TestALoadOfBackgroundWorkHoldsNothingBack(t *testing.T) {
+	load := 190.0
+	for _, c := range []struct {
+		busy     float64
+		severity string
+		procs    int
+	}{{60, "", 10}, {75, "", 7}, {90, protocol.PressureSevere, 1}} {
+		st := HostState{Cores: 10, Load1: &load, CPUBusyPercent: &c.busy}
+		if got := AssessPressure(st, Thresholds{}); got.Severity != c.severity {
+			t.Errorf("%v%% in use: %+v, want %q", c.busy, got, c.severity)
+		}
+		if got := BuildParallelism(10, st, Thresholds{}); got != c.procs {
+			t.Errorf("%v%% in use: %d processors, want %d", c.busy, got, c.procs)
+		}
+	}
+	little := uint64(1) << 30
+	total := little * 100
+	busy := 40.0
+	if got := AssessPressure(HostState{Cores: 10, Load1: &load, CPUBusyPercent: &busy, MemoryTotal: &total, MemoryAvailable: &little}, Thresholds{}); got.Kind != protocol.PressureMemory || !got.Severe() {
+		t.Errorf("idle processors hide that the memory is short: %+v", got)
+	}
+}
+
+type cpuTicks struct {
+	provider
+	readings []cpu.TimesStat
+}
+
+func (c *cpuTicks) cpuTimes(context.Context) (cpu.TimesStat, error) {
+	if len(c.readings) == 0 {
+		return cpu.TimesStat{}, errNoCPUTimes
+	}
+	t := c.readings[0]
+	c.readings = c.readings[1:]
+	return t, nil
+}
+
+func TestTheUseOfTheProcessorsIsMeasured(t *testing.T) {
+	from := cpu.TimesStat{User: 1000, System: 500, Idle: 9000}
+	if busy, ok := sampleCPU(t.Context(), &cpuTicks{readings: []cpu.TimesStat{from, {User: 1005, System: 507, Idle: 9008}}}, time.Millisecond); !ok || busy != 60 {
+		t.Errorf("%v%% in use, %v, want 60", busy, ok)
+	}
+	if _, ok := sampleCPU(t.Context(), &cpuTicks{readings: []cpu.TimesStat{from}}, time.Millisecond); ok {
+		t.Error("one reading says how much is in use")
 	}
 }
 
