@@ -152,6 +152,17 @@ func nodeDisplayName(h HostEntry, active, serverName, fallback string) string {
 	return name
 }
 
+// linkReason is why the daemon does not reach a computer. The card of the computer says which one it is, so the address that was dialed would only push the reason out of sight.
+func (s *AppState) linkReason(msg string) string {
+	msg = s.friendlyErrorText(msg)
+	if dialed, ok := strings.CutPrefix(msg, "dial "); ok {
+		if address, why, ok := strings.Cut(dialed, ": "); ok && strings.Contains(address, "://") {
+			return why
+		}
+	}
+	return msg
+}
+
 // nodePhase decides the phase. An update explains a daemon that is gone for a moment, so it comes first.
 func nodePhase(f nodeFacts, r nodeReading, answered bool) (NodePhase, string) {
 	switch {
@@ -321,10 +332,10 @@ func (n *NodesState) entries() (out []Node, own Node) {
 		f := nodeFacts{reachable: h.Status == "online", connecting: h.Status == "connecting" || h.Status == "unknown" || h.Status == "busy"}
 		// Only a link that gave up is a failure, such as one to a daemon with another identity. One that is retried is offline.
 		if h.Status == "error" {
-			f.linkError = cmp.Or(s.friendlyErrorText(h.Error), h.Status)
+			f.linkError = cmp.Or(s.linkReason(h.Error), h.Status)
 		} else if !f.reachable {
 			// The daemon describes a busy computer in English.
-			if f.linkTrouble = s.friendlyErrorText(h.Error); h.Status == "busy" {
+			if f.linkTrouble = s.linkReason(h.Error); h.Status == "busy" {
 				f.linkTrouble = locales.HostBusy(s.Scope)
 			}
 			// A link that just dropped has regainGrace to come back, as a session of the app's own has.
