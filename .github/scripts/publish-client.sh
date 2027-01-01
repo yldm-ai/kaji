@@ -3,7 +3,7 @@
 #
 #   publish-client.sh CLIENT VERSION
 #
-# The desktop app goes into the release of the daemon with its number, and into the latest one when that is newer. Every other client gets a release of its own and the feed that its installed apps read. It needs the sign-in of gh and GITHUB_REPOSITORY.
+# The desktop app goes into the release of the daemon with its number, and into the latest one and those in their trial when they are newer. Every other client gets a release of its own and the feed that its installed apps read. It needs the sign-in of gh and GITHUB_REPOSITORY.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 client=$1
@@ -11,7 +11,14 @@ version=$2
 releases=apps/$client/dist/releases
 if [[ "$client" == ade ]]; then
   "$here/attach-desktop.sh" "$releases" "v$version"
-  # The daemon went on to a newer version meanwhile, most of the time. A release that is on its way right now carries the app from this one.
+  # A later version in its trial took its app before this one was there, and becomes the latest release with it. One that is packed from now on carries the app from this release.
+  trials=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq '.[] | select(.prerelease and (.draft | not)) | .tag_name')
+  while read -r tag; do
+    if [[ "$tag" =~ ^v[0-9.]+$ && "$tag" != "v$version" && "$(printf '%s\n' "v$version" "$tag" | sort -V | tail -1)" == "$tag" ]]; then
+      "$here/attach-desktop.sh" "$releases" "$tag"
+    fi
+  done <<< "$trials"
+  # The daemon went on to a newer version meanwhile, most of the time. This comes last, as a trial can end at any moment.
   latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
   if [[ "$latest" != "v$version" && "$("$here/attach-desktop.sh" --behind)" == "$latest" ]]; then
     "$here/attach-desktop.sh" "$releases" "$latest"
