@@ -71,6 +71,7 @@ tool gh <<'G'
 #!/usr/bin/env bash
 case "$1 $2" in
   'api repos/yldm-ai/kaji/releases/latest') echo "$LATEST" ;;
+  'api repos/yldm-ai/kaji/releases?per_page=30') printf '%s\n' ${TRIALS:-} ;;
   'release view') if [[ "$3" == *-feed ]]; then [[ -f "$DATA/feed" ]]; else cat "$DATA/draft"; fi ;;
   *)
     # Each line of the file refuses one command that holds it.
@@ -161,6 +162,11 @@ has 'attach apps/ade/dist/releases v0.2.4.114'
 : > "$dir/calls"
 BEHIND='' $publish ade 0.2.4.113
 hasnt 'v0.2.4.114'
+# A later version in its trial becomes the latest release with the app that it has by then.
+: > "$dir/calls"
+BEHIND='' TRIALS='studio-feed v0.2.4.112 v0.2.4.113 v0.2.4.115' $publish ade 0.2.4.113
+has 'attach apps/ade/dist/releases v0.2.4.115'
+[[ "$(grep -c attach "$dir/calls")" == 2 ]]
 
 # Another client carries the daemon of the release. Its release is ready before its feed offers the version, and gets its tag after that.
 : > "$dir/calls"
