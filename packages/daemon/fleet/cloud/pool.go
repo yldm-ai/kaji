@@ -322,7 +322,9 @@ func (m *Manager) hold(n *node, a protocol.CloudActivity) {
 		return
 	}
 	n.unstopped = 0
-	m.paused(n, "Stopped because today's budget is used up; it goes on when the budget allows")
+	if m.paused(n, "Stopped because today's budget is used up; it goes on when the budget allows") != nil {
+		return // the next check tries again, and tells about it once it is saved
+	}
 	m.event(protocol.HookCloudPaused, rec.Node, protocol.HookCloud{CostUSD: m.costOf(rec.Node.ID)})
 	m.o.Logger.Info("stopped cloud node, as the budget is used up", "node", rec.Node.ID)
 }
@@ -343,15 +345,17 @@ func (m *Manager) stopMachine(n *node) error {
 	return pauser.Stop(ctx, m.request(rec))
 }
 
-// paused saves that the machine of a node is stopped. waitForBudget starts it again.
-func (m *Manager) paused(n *node, detail string) {
-	if err := m.change(n, func(rec *store.CloudNodeRecord) {
+// paused saves that the machine of a node is stopped. waitForBudget starts it again. It fails also for a node that is being destroyed meanwhile.
+func (m *Manager) paused(n *node, detail string) error {
+	err := m.change(n, func(rec *store.CloudNodeRecord) {
 		// Its EveryAPI token works only from the address that the machine gives up now.
 		rec.Node.Phase, rec.Node.IdleSince, rec.Node.OverdueSince, rec.TokenDone = protocol.CloudNodePaused, nil, nil, false
 		rec.Node.Detail = detail
-	}); err != nil && !errors.Is(err, errDestroying) {
+	})
+	if err != nil && !errors.Is(err, errDestroying) {
 		m.o.Logger.Error("save cloud node", "node", m.record(n).Node.ID, "error", err)
 	}
+	return err
 }
 
 // restUp stops a node of the pool that did not come up again, so that it costs only its disk until the next attempt. The pause doubles up to restMax. It reports whether the node is stopped.
@@ -364,8 +368,7 @@ func (m *Manager) restUp(n *node, failure error) bool {
 		return false
 	}
 	n.rest = min(max(2*n.rest, lostInterval), restMax)
-	m.paused(n, fmt.Sprintf("Stopped for %s, as it could not be started again: %v", n.rest, failure))
-	return m.record(n).Node.Phase == protocol.CloudNodePaused
+	return m.paused(n, fmt.Sprintf("Stopped for %s, as it could not be started again: %v", n.rest, failure)) == nil
 }
 
 // forgetFailed drops the pool's nodes that never came up, once failedKept is over. Nobody asked for them one by one, so nobody would dismiss them either, and a provider without machines leaves one every few minutes.
