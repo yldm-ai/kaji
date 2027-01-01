@@ -280,6 +280,8 @@ func (l *taskLedger) all() ([]protocol.TaskRecord, []protocol.TaskHost, error) {
 			// Its host runs a version without a board.
 			r.PutOnBoard(r.UpdatedAt)
 		}
+		// Copies from an older or lost host may still have an ended task in Doing.
+		r.LeaveDoing(r.UpdatedAt)
 		if r.Key == "" {
 			needKeys = true
 		}
@@ -605,7 +607,11 @@ func (l *taskLedger) edit(ctx context.Context, id, serverID, msgType string, req
 			return r, err
 		}
 		r.UpdatedAt = now
-		return r, l.d.store.ReplaceTaskCopy(r)
+		err = l.d.store.ReplaceTaskCopy(r)
+		if err == nil {
+			l.announceBoard()
+		}
+		return r, err
 	}
 	if !hosts[i].Online {
 		return r, fmt.Errorf("the task belongs to %s, which is offline; try again once it is back", hosts[i].Name)

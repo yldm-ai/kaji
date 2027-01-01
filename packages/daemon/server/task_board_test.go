@@ -282,3 +282,81 @@ func TestTaskBoardOfRegisteredTasks(t *testing.T) {
 		t.Errorf("put away %+v, %v", r, err)
 	}
 }
+
+// Ended or failed copies from another or lost host leave Doing with a stable export revision, while one explicitly moved to Doing after ending stays.
+func TestTaskBoardCopiedEndedLeavesDoing(t *testing.T) {
+	d, cl, _ := startControlCenter(t, "")
+	started := time.Date(2026, 12, 30, 16, 0, 0, 0, time.UTC)
+	finished := started.Add(time.Hour)
+	updated := finished.Add(time.Minute)
+	later := updated.Add(time.Minute)
+	copied := []protocol.TaskRecord{
+		{
+			ID: "tk-lost-failed", Title: "Failed on gone host", ServerID: "srv-gone", HostName: "gone-node",
+			SessionID: "se-lost-failed", Status: protocol.TaskArchived, Outcome: protocol.TaskFailed, Failure: "host lost",
+			PullRequests: []protocol.TaskPullRequest{{URL: "https://github.com/yldm-ai/kaji/pull/1", Number: 1, State: "open"}},
+			Card:         &protocol.TaskCard{Column: protocol.TaskColumnDoing, Order: -float64(started.UnixMilli()), MovedAt: started},
+			CreatedAt:    started, UpdatedAt: updated, FinishedAt: &finished,
+		},
+		{
+			ID: "tk-lost-pinned", Title: "Moved back to Doing", ServerID: "srv-gone", HostName: "gone-node",
+			SessionID: "se-lost-pinned", Status: protocol.TaskFailed, Outcome: protocol.TaskFailed, Failure: "boom",
+			Card:      &protocol.TaskCard{Column: protocol.TaskColumnDoing, Order: -float64(later.UnixMilli()), MovedAt: later},
+			CreatedAt: started, UpdatedAt: later, FinishedAt: &finished,
+		},
+	}
+	if err := d.store.CopyTaskRecords("srv-gone", copied, []int64{1, 2}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := cl.TaskBoard(t.Context(), protocol.TaskBoardRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Column(protocol.TaskColumnDoing).Total != 1 || b.Column(protocol.TaskColumnDoing).Tasks[0].ID != "tk-lost-pinned" {
+		t.Errorf("doing = %+v", b.Column(protocol.TaskColumnDoing))
+	}
+	if b.Column(protocol.TaskColumnReview).Total != 1 || b.Column(protocol.TaskColumnReview).Tasks[0].ID != "tk-lost-failed" {
+		t.Errorf("review = %+v", b.Column(protocol.TaskColumnReview))
+	}
+	e1, err := cl.ExportTasks(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e2, err := cl.ExportTasks(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e1.Revision != e2.Revision {
+		t.Errorf("export revision changed between reads: %s vs %s", e1.Revision, e2.Revision)
+	}
+	if digest, err := cl.ControlDigest(t.Context(), false); err != nil || digest.TaskLedger.Board.Counts[protocol.TaskColumnDoing] != 1 || digest.TaskLedger.Board.Counts[protocol.TaskColumnReview] != 1 {
+		t.Errorf("digest board = %+v, %v", digest.TaskLedger.Board, err)
+	}
+}
+
+// A session that already merged a pull request returns to Doing if it works or waits again, instead of being pulled back into In Review on every update.
+func TestTaskBoardMergedSessionResumesInDoing(t *testing.T) {
+	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	cl := dialTestClient(t, t.Context(), client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	snap, err := cl.CreateSession(t.Context(), protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}, Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := waitTask(t, d, snap.ID, "first turn done", inColumn(protocol.TaskColumnReview))
+	if _, err := d.tasks.update(r.ID, func(r *protocol.TaskRecord, _ time.Time) error {
+		r.PullRequests = []protocol.TaskPullRequest{{URL: "https://github.com/yldm-ai/kaji/pull/42", Number: 42, State: "merged"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.SendMessage(t.Context(), protocol.SendSessionMessageRequest{SessionID: snap.ID, Text: "ask me a question"}); err != nil {
+		t.Fatal(err)
+	}
+	waitTask(t, d, r.ID, "resumed session in Doing", func(r protocol.TaskRecord) bool {
+		return r.Status == protocol.TaskNeedsInput && inColumn(protocol.TaskColumnDoing)(r)
+	})
+	if err := d.sessions.Abort(snap.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitTask(t, d, r.ID, "aborted session returns to In Review", inColumn(protocol.TaskColumnReview))
+}

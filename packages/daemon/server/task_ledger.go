@@ -290,6 +290,7 @@ func (l *taskLedger) record(sessionID string, c taskChange, backfill bool) {
 		now = snap.UpdatedAt.UTC()
 		r.AddEvent(protocol.TaskEvent{At: now, Type: protocol.TaskEventBackfilled})
 	}
+	wasMerged := known && r.Merged()
 	if live {
 		l.describe(&r, snap, key, c, now, backfill)
 	}
@@ -303,7 +304,9 @@ func (l *taskLedger) record(sessionID string, c taskChange, backfill bool) {
 	if boardable(&r) && (!known && !backfill || !protocol.TaskStatusEnded(r.Status)) {
 		r.PutOnBoard(now)
 	}
-	r.FollowMerge(now)
+	if !wasMerged || protocol.TaskStatusEnded(r.Status) {
+		r.FollowMerge(now)
+	}
 	if known {
 		if taskRecordEqualFast {
 			if taskRecordEqual(&beforeRec, &r) {
