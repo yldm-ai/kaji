@@ -318,6 +318,13 @@ func TestRolloutStatusSurfacesWaitAndRetryReason(t *testing.T) {
 	if err := devrelease.WriteJSON(filepath.Join(dir, "state.json"), st); err != nil {
 		t.Fatal(err)
 	}
+	pub := rollout.Publication{Canary: &now, Acceptance: &rollout.Acceptance{
+		Checks:   []rollout.Check{{Name: rollout.CheckHook, Passed: true, Detail: "it arrived"}},
+		Recorded: []rollout.Check{{Name: "everyapi-claude", Detail: "no answer"}, {Name: "everyapi-codex", Skipped: true, Detail: "it was not ready"}},
+	}}
+	if err := devrelease.WriteJSON(filepath.Join(dir, "publish.json"), pub); err != nil {
+		t.Fatal(err)
+	}
 
 	out := rolloutStatus(t, dir)
 	for _, want := range []string{
@@ -326,6 +333,7 @@ func TestRolloutStatusSurfacesWaitAndRetryReason(t *testing.T) {
 		"Retry:    attempt 2 in ",
 		"Rollout:  (6f85f9c1), waiting",
 		"Error:    build: go test apps/cli: TestCLIRunOnTheLeastLoadedHost",
+		"          hook passed: it arrived\n          recorded, not required: everyapi-claude FAILED: no answer\n          recorded, not required: everyapi-codex not checked: it was not ready\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("status output missing %q:\n%s", want, out)

@@ -72,6 +72,12 @@ Every new version starts as a canary. It becomes the release only when a cloud c
 6. **session**: an agent answers a real question in a new session.
 7. **hook**: the event that this session ended reaches the control center.
 
+Claude Code and Codex through EveryAPI are also asked once before the install, and again in the same session after the last check, if the computer has them ready. The log and `kaji rollout status` show the result as `recorded, not required`, and it refuses no version:
+
+- **passed**: the agent went on with its session, or answered in a new one at the second try.
+- **FAILED**: it answered before the update and failed twice after it.
+- **not checked**: it was not ready or did not answer before the update, which is no fault of the version.
+
 The checks are those of the `kaji` that runs the rollout, not those of the canary. When you change what the mode `default` means, change the check in the same pull request and update the computer that runs the rollout by hand: it refuses every canary with the change until then.
 
 The cloud computer is removed afterwards, whatever came out. When a check fails, nothing is promoted and no host is touched: the version stays a canary, `kaji rollout status` shows the check and its reason, and the control center sends `rollout.failed`. The next merge brings the next canary. When no cloud computer comes up, the canary was not tried at all: the rollout makes another one every 20 minutes, up to 18 times, or goes on with the next merge.

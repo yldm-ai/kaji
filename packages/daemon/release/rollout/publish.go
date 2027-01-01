@@ -145,10 +145,11 @@ func (r *Runner) release(ctx context.Context, b Build) (bool, error) {
 		seen := 0
 		a := r.Accept(ctx, pub.Build, func(a Acceptance) {
 			pub.Acceptance = &a
-			for _, c := range a.Checks[min(seen, len(a.Checks)):] {
-				r.Log("canary %s, %s", b.Version, c)
+			lines := a.Lines()
+			for _, line := range lines[min(seen, len(lines)):] {
+				r.Log("canary %s, %s", b.Version, line)
 			}
-			seen = len(a.Checks)
+			seen = len(lines)
 			if err := save(); err != nil {
 				r.Log("%v", err)
 			}
@@ -209,9 +210,12 @@ func (r *Runner) remote(ctx context.Context, what string, do func(context.Contex
 
 // String says the result in one line.
 func (c Check) String() string {
-	result := "passed"
-	if !c.Passed {
-		result = "FAILED"
+	result := "FAILED"
+	switch {
+	case c.Passed:
+		result = "passed"
+	case c.Skipped:
+		result = "not checked"
 	}
 	return c.Name + " " + result + ": " + c.Detail
 }

@@ -5,6 +5,8 @@ package daemoncmd
 import (
 	"cmp"
 	"context"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,6 +28,17 @@ func (a canaryAgent) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntr
 	snap := a.MockProvider.Snapshot(ctx)
 	snap.Provider, snap.DefaultModeID = a.id, protocol.SessionModeFullAccess
 	return snap
+}
+
+// RunTurn answers with the last word of the prompt, and never ends when that is "hang".
+func (a canaryAgent) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	word := req.Prompt[strings.LastIndex(req.Prompt, " ")+1:]
+	if word == "hang" {
+		<-ctx.Done()
+		return providers.TurnResult{}, ctx.Err()
+	}
+	sink.OnAssistantDelta(word)
+	return providers.TurnResult{LastText: word}, nil
 }
 
 // canaryHosts starts a control computer and a host with these agents, and returns the fleet of the first, a client of the second and the ID of the second at the first.
@@ -83,5 +96,63 @@ func TestTheModesThatACanaryIsStartedIn(t *testing.T) {
 	}
 	if got, err := f.StartMode(t.Context(), host, protocol.ClientCLI, "nobody", ""); err == nil {
 		t.Errorf("an agent that is not there started in %q", got)
+	}
+}
+
+func TestACanaryIsAskedAgainInTheSameSession(t *testing.T) {
+	t.Setenv("KAJI_HOST", "")
+	f, node, host := canaryHosts(t, canaryAgent{providers.NewMockProvider(), "agent"})
+	id, answer, err := f.Ask(t.Context(), host, "agent", "Say one")
+	if err != nil || answer != "one" {
+		t.Fatalf("%q, %v", answer, err)
+	}
+	if answer, err = f.Again(t.Context(), host, id, "Say two"); err != nil || answer != "two" {
+		t.Fatalf("%q, %v", answer, err)
+	}
+	if all, err := node.ListSessions(t.Context(), "", true); err != nil || len(all) != 1 || all[0].ID != id {
+		t.Fatalf("sessions %+v, %v", all, err)
+	}
+
+	// Who gives up on a turn that hangs knows its session and can end it.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	first, asked := id, make(chan error, 1)
+	go func() {
+		var err error
+		id, _, err = f.Ask(ctx, host, "agent", "Please hang")
+		asked <- err
+	}()
+	for end := time.Now().Add(time.Minute); ; time.Sleep(20 * time.Millisecond) {
+		all, err := node.ListSessions(t.Context(), "", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.ContainsFunc(all, func(s protocol.SessionSnapshot) bool {
+			return s.ID != first && s.Status == protocol.SessionStatusRunning
+		}) {
+			break
+		}
+		if len(asked) > 0 || time.Now().After(end) {
+			t.Fatalf("the turn does not run: %+v", all)
+		}
+	}
+	cancel()
+	if err := <-asked; err == nil {
+		t.Fatal("a turn that hangs gave an answer")
+	}
+	if s, err := node.GetSession(t.Context(), id); err != nil || s.Status != protocol.SessionStatusRunning {
+		t.Fatalf("%s is %s, %v", id, s.Status, err)
+	}
+	if err := f.Stop(t.Context(), host, id); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := node.WaitForFinish(t.Context(), id, 10_000); err != nil || res.TimedOut {
+		t.Errorf("the turn goes on: %+v, %v", res, err)
+	}
+	if busy, err := node.DaemonBusy(t.Context()); err != nil || busy.Busy {
+		t.Errorf("the host is busy: %+v, %v", busy, err)
+	}
+	if err := f.Stop(t.Context(), host, "se-nobody"); err != nil {
+		t.Errorf("a session that is not there: %v", err)
 	}
 }
