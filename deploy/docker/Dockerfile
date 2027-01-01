@@ -7,8 +7,8 @@
 #
 # The daemon runs as the non-root `kaji` user on 0.0.0.0:6767 and serves the web UI at that origin. Set KAJI_PASSWORD for any published port. Agent CLIs are not included: add them in a derived image (see deploy/docker/Dockerfile.agents.example).
 
-ARG GO_IMAGE=golang:1.27-bookworm
-ARG BASE_IMAGE=debian:bookworm-slim
+ARG GO_IMAGE=golang:1.27-trixie
+ARG BASE_IMAGE=debian:trixie-slim
 
 # The NSGo web build (WebAssembly) is the same for every image platform. Empty packages stand in for nsgo-voice and nsgo-office, private modules that the web build does not compile, so that the image builds without access to them. They need every package that the app imports, also outside the web build: nsgo runs `go mod tidy` when one is missing, and that ignores the workspace and downloads the private modules.
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS web
