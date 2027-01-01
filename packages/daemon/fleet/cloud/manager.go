@@ -1856,8 +1856,7 @@ func (m *Manager) silent(n *node, stopped bool, times int, why error) bool {
 	if rec.Node.Pool && stopped {
 		// Such as by a program on it that shut it down. It costs only its disk, and nothing else would start it.
 		m.o.Logger.Warn("cloud node was stopped outside Kaji", "node", rec.Node.ID)
-		m.paused(n, "Its machine was stopped outside Kaji; it goes on when the budget allows")
-		return m.record(n).Node.Phase == protocol.CloudNodePaused
+		return m.paused(n, "Its machine was stopped outside Kaji; it goes on when the budget allows") == nil
 	}
 	if times == silencesToTell {
 		state := "its machine runs and costs money"
@@ -1874,8 +1873,7 @@ func (m *Manager) silent(n *node, stopped bool, times int, why error) bool {
 		return false
 	}
 	m.o.Logger.Warn("cloud node that does not answer is started again", "node", rec.Node.ID, "error", why)
-	m.paused(n, "Stopped to start it again, as it did not answer: "+why.Error())
-	return m.record(n).Node.Phase == protocol.CloudNodePaused
+	return m.paused(n, "Stopped to start it again, as it did not answer: "+why.Error()) == nil
 }
 
 // diskFull is what a node says about itself while it has less free space than placement keeps.

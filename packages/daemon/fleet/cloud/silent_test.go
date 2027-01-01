@@ -142,6 +142,28 @@ func TestCapHoldsForANodeThatCannotBeDestroyed(t *testing.T) {
 	})
 }
 
+// TestStopIsToldOnceItIsSaved: while the store cannot be written, each check stops the node again.
+func TestStopIsToldOnceItIsSaved(t *testing.T) {
+	poolBubble(t, func(t *testing.T, w *world, m *Manager) {
+		w.set(func() { w.activity.Working = []string{"1 running session"} })
+		poolNode(t, m)
+		pass(time.Minute)
+		events := eventsOf(m)
+		w.set(func() { w.saveErr = errors.New("disk full") })
+		w.limit("aws", 0.01)
+		pass(10 * time.Minute)
+		if got := events(); got != "" || w.stops < 2 {
+			t.Fatalf("events = %s, %d stops", got, w.stops)
+		}
+		w.set(func() { w.saveErr = nil })
+		pass(3 * time.Minute)
+		onlyNode(t, m, protocol.CloudNodePaused)
+		if got := events(); got != "paused" {
+			t.Fatalf("events = %s", got)
+		}
+	})
+}
+
 // TestFailedNodesOfThePoolAreForgotten: a night without machines leaves no list that somebody has to clear, and the nodes that a user ordered stay.
 func TestFailedNodesOfThePoolAreForgotten(t *testing.T) {
 	poolBubble(t, func(t *testing.T, w *world, m *Manager) {
