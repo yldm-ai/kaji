@@ -20,6 +20,7 @@ A session could show pictures but not make them. Only Codex brings a tool for th
 ## Alternatives considered
 
 - **The community library go-openai**: it has no dependencies, but it edits a single picture and always sends an empty size and format, which services refuse.
+- **Version 4 of OpenAI's library**: it sends a key over plain HTTP to no address by default, and with its option `WithUnsafeAllowHTTP` only to the computer itself. A service on the local network that has a key and no certificate would stop working, so Kaji stays on version 3.
 - **An interface for each service**: the common API covers most of them, and one that only has its own is reached through a gateway the user runs.
 - **Loading the picture from an address the service answers with**: Kaji asks for the picture itself. An address would be one more server that the user did not name.
 
@@ -32,6 +33,7 @@ A session could show pictures but not make them. Only Codex brings a tool for th
 ## Verification required
 
 - `packages/daemon/agents/mcp/tools_pictures_test.go`: with a service in the test, what is asked, what is written, what is refused before anything is sent, and errors without the key.
+- `packages/daemon/media/picturemaker/service_test.go`: plain HTTP on this computer and for addresses of a local network, with a key and without one, redirects, and an answer above the limit.
 - `packages/daemon/server/picture_service_test.go`: where the key is and who gets it.
 - `TestKajiPictureService`: the settings.
 - Not tried: a real service, as that needs an account and costs money.
