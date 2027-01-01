@@ -64,6 +64,9 @@ func NewFileCmd() *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(list, func() {
+					if len(list) == 0 {
+						fmt.Println("No files found.")
+					}
 					for _, e := range list {
 						if e.IsDir {
 							fmt.Println(e.Path + "/")

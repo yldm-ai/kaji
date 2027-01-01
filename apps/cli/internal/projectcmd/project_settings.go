@@ -245,6 +245,9 @@ func newProjectDirsCmd() *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(list, func() {
+					if len(list) == 0 {
+						fmt.Println("No folders found.")
+					}
 					for _, d := range list {
 						kind := "folder"
 						if d.IsGit {

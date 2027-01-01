@@ -155,6 +155,9 @@ func addPluginRuntimeCommands(cmd *cobra.Command) {
 					return err
 				}
 				cmdutil.PrintOutput(logs, func() {
+					if len(logs) == 0 {
+						fmt.Println("No log lines.")
+					}
 					for _, l := range logs {
 						fmt.Printf("%s [%s] %s\n", l.Time.Local().Format("15:04:05"), l.Stream, l.Text)
 					}

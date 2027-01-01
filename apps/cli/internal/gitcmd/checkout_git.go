@@ -244,6 +244,9 @@ func newCheckoutBranchesCmd(cwd *string) *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(list, func() {
+					if len(list) == 0 {
+						fmt.Println("No branches.")
+					}
 					for _, b := range list {
 						fmt.Println(b)
 					}
