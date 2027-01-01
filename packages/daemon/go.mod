@@ -103,7 +103,7 @@ require (
 	gopkg.in/ini.v1 v1.68.0
 	modernc.org/sqlite v1.64.0
 	mvdan.cc/sh/v3 v3.15.0
-	tailscale.com v1.106.7
+	tailscale.com v1.106.8
 )
 
 require (
