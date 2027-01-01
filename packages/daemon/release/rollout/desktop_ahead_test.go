@@ -203,6 +203,104 @@ func TestATestAheadEndsWithItsCommit(t *testing.T) {
 	}
 }
 
+// The tests can take longer than the rollout of their commit. Nothing waits for its canary then, which would keep the clients of all later releases back once a renewal holds them.
+func TestTestsThatOutlastTheirRolloutEnd(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const next = "1111111111111111111111111111111111111111"
+		w := newDesktopWorld(t)
+		w.notOnGitHub()
+		w.r.Poll = time.Minute
+		w.onCall = func(call string) {
+			switch call {
+			case "test-clients.sh --own-home ade":
+				w.rollout(w.rel.Commit, w.rel.Version, PhaseCanary)
+				time.Sleep(5 * time.Minute)
+				w.rollout(w.rel.Commit, w.rel.Version, PhaseRolling)
+				time.Sleep(5 * time.Minute)
+			case "test-clients.sh --own-home shared":
+				w.rollout(next, "", PhaseBuilding)
+				w.building(next)
+				time.Sleep(5 * time.Minute)
+			}
+		}
+		ctx, stop := context.WithTimeout(t.Context(), 24*time.Hour)
+		defer stop()
+		if err := w.r.prepareApp(ctx, w.rel.Commit); err != nil {
+			t.Errorf("error %v", err)
+		}
+		if !w.r.passed(w.rel.Commit, desktopApp) || !w.r.passed(w.rel.Commit, sharedPart) {
+			t.Error("the release has to run the tests again")
+		}
+		w.expect("the release packs the app by itself", w.ran("build-client.sh"), "--check")
+	})
+}
+
+// A watch that starts again during the canary, or goes on in a newer build, has the app that is packed already.
+func TestAnAppIsPackedOnceForItsRelease(t *testing.T) {
+	w := newDesktopWorld(t)
+	w.due = nil
+	w.rollout(w.rel.Commit, w.rel.Version, PhaseCanary)
+	for range 2 {
+		if err := w.r.prepareApp(t.Context(), w.rel.Commit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.step()
+	w.expect("built", w.ran("build-client.sh ade"), "0.2.0.8")
+	w.expect("published", w.ran("publish-client.sh"), "ade 0.2.0.8")
+}
+
+// A packed app has gigabytes, and the next build waits while the disk is short of them.
+func TestThePackedAppOfARefusedCanaryGoes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newDesktopWorld(t)
+		w.r.Poll, w.due = time.Minute, nil
+		w.r.latest = func(context.Context) (DesktopRelease, error) { return DesktopRelease{}, errors.New("offline") }
+		packed := func() int {
+			left, _ := os.ReadDir(packedPath(w.r.Dir))
+			return len(left)
+		}
+		w.rollout(w.rel.Commit, w.rel.Version, PhaseCanary)
+		ctx, stop := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- w.r.Watch(ctx) }()
+		defer func() {
+			stop()
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+		}()
+		time.Sleep(10 * time.Minute)
+		if packed() != 1 {
+			t.Fatal("no app is packed for the canary")
+		}
+		publication := func(released *time.Time) {
+			b := Build{Commit: w.rel.Commit, Version: w.rel.Version}
+			if err := devrelease.WriteJSON(publicationPath(w.r.Dir), Publication{Build: b, Released: released}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// A host that failed after the release says nothing about the app.
+		publication(new(time.Now()))
+		w.rollout(w.rel.Commit, w.rel.Version, PhaseFailed)
+		time.Sleep(10 * time.Minute)
+		if packed() != 1 {
+			t.Error("the app of a release is gone before it was published")
+		}
+		publication(nil)
+		time.Sleep(10 * time.Minute)
+		if packed() != 0 {
+			t.Error("the app of a canary that was refused is still there")
+		}
+		// Somebody asks for the same commit again.
+		w.rollout(w.rel.Commit, w.rel.Version, PhaseCanary)
+		time.Sleep(10 * time.Minute)
+		if packed() != 1 {
+			t.Error("the app is not packed for the second try")
+		}
+	})
+}
+
 // Whoever comes while the tests of a part run gets their result.
 func TestTestsThatRunAreNotStartedTwice(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

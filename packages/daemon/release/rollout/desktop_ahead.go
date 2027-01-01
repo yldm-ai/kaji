@@ -88,6 +88,10 @@ func (r *DesktopRunner) watchAhead(ctx context.Context) {
 	defer tick.Stop()
 	var last string
 	for {
+		if r.dropPacked() {
+			// Somebody can ask for the same commit again.
+			last = ""
+		}
 		if commit := r.candidate(); commit != "" && commit != last && r.begin() {
 			last = commit
 			err := r.prepareApp(ctx, commit)
@@ -128,10 +132,11 @@ func (r *DesktopRunner) prepareApp(ctx context.Context, commit string) error {
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
+	released := make(chan struct{})
 	go func() {
 		tick := time.NewTicker(r.Poll)
 		defer tick.Stop()
-		for out := false; !out; {
+		for {
 			select {
 			case <-ctx.Done():
 				return
@@ -143,9 +148,11 @@ func (r *DesktopRunner) prepareApp(ctx context.Context, commit string) error {
 			}
 			ro := st.Rollout
 			if ro != nil && ro.Commit == commit {
-				out = ro.Version != "" && !ro.unfinished() && ro.Phase != PhaseFailed
 				if ro.Phase == PhaseFailed {
 					cancel(errDropped)
+				} else if ro.Version != "" && !ro.unfinished() {
+					close(released)
+					return
 				}
 			} else if next, ok := devrelease.ActiveRolloutBuild(r.Dir); ok && next.Commit != commit {
 				cancel(errDropped)
@@ -166,7 +173,7 @@ func (r *DesktopRunner) prepareApp(ctx context.Context, commit string) error {
 			return causeOr(ctx, err)
 		}
 	}
-	version, err := r.canaryOf(ctx, commit)
+	version, err := r.canaryOf(ctx, commit, released)
 	if err == nil && version != "" {
 		err = r.packAhead(ctx, commit, version, tree)
 	}
@@ -176,8 +183,8 @@ func (r *DesktopRunner) prepareApp(ctx context.Context, commit string) error {
 	return nil
 }
 
-// canaryOf waits until commit has passed its checks and goes out as a canary, and returns its version. It is "" for a commit that is released already, whose app the release packs by itself.
-func (r *DesktopRunner) canaryOf(ctx context.Context, commit string) (string, error) {
+// canaryOf waits until commit has passed its checks and goes out as a canary, and returns its version. It is "" for a commit that is released already, whose app the release packs by itself: released is closed for it, as the tests can take so long that another rollout has begun since.
+func (r *DesktopRunner) canaryOf(ctx context.Context, commit string, released <-chan struct{}) (string, error) {
 	tick := time.NewTicker(r.Poll)
 	defer tick.Stop()
 	for {
@@ -193,6 +200,8 @@ func (r *DesktopRunner) canaryOf(ctx context.Context, commit string) (string, er
 		select {
 		case <-ctx.Done():
 			return "", ctx.Err()
+		case <-released:
+			return "", nil
 		case <-tick.C:
 		}
 	}
@@ -205,10 +214,14 @@ func packedName(commit, version string) string { return version + "-" + commit }
 
 func distPath(tree, client string) string { return filepath.Join(tree, "apps", client, "dist") }
 
-// packAhead packs the desktop app in tree and keeps it for the release. It takes the place of the one before, as each has gigabytes.
+// packAhead packs the desktop app in tree and keeps it for the release, unless an earlier watch did. It takes the place of the one before, as each has gigabytes.
 func (r *DesktopRunner) packAhead(ctx context.Context, commit, version, tree string) error {
 	r.packing.Lock()
 	defer r.packing.Unlock()
+	packed := filepath.Join(packedPath(r.Dir), packedName(commit, version))
+	if _, err := os.Stat(packed); err == nil {
+		return nil
+	}
 	if err := os.RemoveAll(packedPath(r.Dir)); err != nil {
 		return err
 	}
@@ -220,7 +233,28 @@ func (r *DesktopRunner) packAhead(ctx context.Context, commit, version, tree str
 		return err
 	}
 	// The rename shows only what is complete.
-	return os.Rename(distPath(tree, desktopApp), filepath.Join(packedPath(r.Dir), packedName(commit, version)))
+	return os.Rename(distPath(tree, desktopApp), packed)
+}
+
+// dropPacked removes the app that was packed for a canary that was refused, and reports whether there was one. The next build would wait for its gigabytes when the disk is short of them, and only that build would take its place.
+func (r *DesktopRunner) dropPacked() bool {
+	st, err := LoadState(r.Dir)
+	if err != nil || st.Rollout == nil || st.Rollout.Phase != PhaseFailed {
+		return false
+	}
+	ro := st.Rollout
+	packed := filepath.Join(packedPath(r.Dir), packedName(ro.Commit, ro.Version))
+	if _, err := os.Stat(packed); err != nil {
+		return false
+	}
+	// A rollout can also fail on a host after the release, which still gets its app.
+	pub, err := LoadPublication(r.Dir)
+	if err != nil || pub.is(Build{Commit: ro.Commit, Version: ro.Version}) && pub.Released != nil {
+		return false
+	}
+	r.packing.Lock()
+	defer r.packing.Unlock()
+	return os.RemoveAll(packed) == nil
 }
 
 // takePacked moves the client of name that was packed as version from commit into tree, where publish-client.sh looks for it, and reports whether there was one. It waits for the one that is packed right now.
