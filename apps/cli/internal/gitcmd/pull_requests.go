@@ -266,6 +266,9 @@ func NewPRCmd() *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(list, func() {
+					if len(list) == 0 {
+						fmt.Println("No pull requests are watched.")
+					}
 					for _, w := range list {
 						fmt.Printf("%-14s %-32s %-7s checks=%s\n", w.SessionID, w.Description, w.State, w.ChecksState)
 					}

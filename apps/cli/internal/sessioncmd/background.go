@@ -228,6 +228,9 @@ func newSessionSubagentsCmd() *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(tl, func() {
+					if len(tl.Rows) == 0 {
+						fmt.Println("Nothing said yet.")
+					}
 					for _, r := range tl.Rows {
 						text := strings.TrimSpace(r.Item.Text)
 						if r.Item.Type == protocol.TimelineToolCall {

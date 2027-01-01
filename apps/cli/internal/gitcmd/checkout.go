@@ -275,6 +275,9 @@ func NewCheckoutCmd() *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(tl, func() {
+					if len(tl.Items) == 0 {
+						fmt.Println("No reviews or comments.")
+					}
 					for _, it := range tl.Items {
 						fmt.Printf("%s  %-8s %-18s %s\n", it.CreatedAt.Local().Format(time.DateTime), it.Kind, it.Author+" "+it.State, cmdutil.FirstLine(it.Body))
 					}

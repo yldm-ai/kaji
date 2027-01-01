@@ -1134,6 +1134,9 @@ func newBotGroupCmd() *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(list, func() {
+					if len(list) == 0 {
+						fmt.Println("No messages.")
+					}
 					for _, m := range list {
 						fmt.Printf("[%s] %s: %s\n", m.CreatedAt.Local().Format(time.Kitchen), m.SenderName, m.Content)
 					}

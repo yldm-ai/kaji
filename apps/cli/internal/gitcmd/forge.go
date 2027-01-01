@@ -76,6 +76,9 @@ func NewForgeCmd() *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(prs, func() {
+					if len(prs) == 0 {
+						fmt.Println("No pull requests.")
+					}
 					for _, pr := range prs {
 						def := protocol.LookupForgeDefinition(pr.Forge)
 						fmt.Printf("%s%-5d %-8s %-28s %s\n", def.ChangeRequestPrefix, pr.Number, pr.State, pr.HeadBranch, pr.Title)
@@ -101,6 +104,9 @@ func NewForgeCmd() *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(issues, func() {
+					if len(issues) == 0 {
+						fmt.Println("No issues.")
+					}
 					for _, is := range issues {
 						fmt.Printf("#%-5d %-8s %s\n", is.Number, is.State, is.Title)
 					}
@@ -128,6 +134,9 @@ func NewForgeCmd() *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(items, func() {
+					if len(items) == 0 {
+						fmt.Println("Nothing found.")
+					}
 					for _, it := range items {
 						fmt.Printf("%-22s %s\n", protocol.ForgeItemLabel(it.Forge, it.Kind, it.Number), it.Title)
 					}

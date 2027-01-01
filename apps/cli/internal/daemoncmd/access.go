@@ -139,6 +139,9 @@ func NewDaemonAccessCmds() []*cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(list, func() {
+					if len(list) == 0 {
+						fmt.Println("No pending invitations.")
+					}
 					for _, inv := range list {
 						fmt.Printf("%s  %-16s %-10s expires %s\n", inv.ID, inv.Label, formatPermissions(inv.Permissions), inv.ExpiresAt.Local().Format(time.RFC3339))
 					}
