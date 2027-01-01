@@ -179,9 +179,10 @@ var wholeTreeTestPkgs = map[string]bool{
 	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease": true,
 }
 
-// moduleTestPkgs names packages whose tests build programs of other modules, which the dependencies of the package do not show (TestSignedIndexIsAccepted builds nsgo). They run again when any go.mod or go.sum changes.
+// moduleTestPkgs names packages whose tests build programs of other modules, which the dependencies of the package do not show (TestSignedIndexIsAccepted builds nsgo, and the tests of backendrelease sign with "go tool nsgo"). They run again when any go.mod or go.sum changes.
 var moduleTestPkgs = map[string]bool{
-	"github.com/yldm-ai/kaji/packages/daemon/release/rollout": true,
+	"github.com/yldm-ai/kaji/packages/daemon/release/backendrelease": true,
+	"github.com/yldm-ai/kaji/packages/daemon/release/rollout":        true,
 }
 
 // buildEnvKeys are the go env settings that affect the compiled bytes of a test program.
