@@ -600,8 +600,8 @@ func (l *taskLedger) edit(ctx context.Context, id, serverID, msgType string, req
 	}
 	hosts := l.hostList()
 	i := slices.IndexFunc(hosts, func(h protocol.TaskHost) bool { return h.ServerID == r.ServerID })
-	if i < 0 {
-		// Its host is no longer connected, so this copy is what is left of the task.
+	if i < 0 || !hosts[i].Online && protocol.TaskStatusEnded(r.Status) {
+		// Its host is gone, or offline after the task already ended, so record the edit on this copy.
 		now := time.Now().UTC()
 		if err := set(&r, now); err != nil {
 			return r, err

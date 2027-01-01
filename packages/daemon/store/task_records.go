@@ -26,7 +26,10 @@ CREATE INDEX IF NOT EXISTS idx_task_records_session ON task_records(session_id);
 CREATE INDEX IF NOT EXISTS idx_task_records_server_session ON task_records(server_id, session_id, rev DESC);
 `
 
-const taskAcceptanceNeedle = `"acceptance"`
+const (
+	taskAcceptanceNeedle = `"acceptance"`
+	taskEditedAtNeedle   = `"editedAt"`
+)
 
 func (s *Store) migrateTaskRecords() error {
 	_, err := s.db.Exec(taskRecordsSchema)
@@ -138,22 +141,36 @@ func (s *Store) CopyTaskRecords(serverID string, records []protocol.TaskRecord, 
 		}
 	}
 
-	var existingAccept map[string]*protocol.TaskAcceptance
+	type existingEdits struct {
+		acceptance *protocol.TaskAcceptance
+		card       *protocol.TaskCard
+	}
+	var existing map[string]existingEdits
 	var decBP *[]byte
-	parseAccept := func(raw string) *protocol.TaskAcceptance {
-		if !strings.Contains(raw, taskAcceptanceNeedle) {
-			return nil
+	parseExisting := func(raw string) (existingEdits, bool) {
+		hasAcc := strings.Contains(raw, taskAcceptanceNeedle)
+		hasEdit := strings.Contains(raw, taskEditedAtNeedle)
+		if !hasAcc && !hasEdit {
+			return existingEdits{}, false
 		}
 		if decBP == nil {
 			decBP = getStoreJSONDecScratch()
 		}
 		var last struct {
 			Acceptance *protocol.TaskAcceptance `json:"acceptance,omitempty"`
+			Card       *protocol.TaskCard       `json:"card,omitempty"`
 		}
-		if unmarshalStoreJSONStringWith(decBP, raw, &last) == nil {
-			return last.Acceptance
+		if unmarshalStoreJSONStringWith(decBP, raw, &last) != nil {
+			return existingEdits{}, false
 		}
-		return nil
+		var out existingEdits
+		if last.Acceptance != nil {
+			out.acceptance = last.Acceptance
+		}
+		if last.Card != nil && last.Card.EditedAt != nil {
+			out.card = last.Card
+		}
+		return out, out.acceptance != nil || out.card != nil
 	}
 	defer func() {
 		if decBP != nil {
@@ -185,11 +202,11 @@ func (s *Store) CopyTaskRecords(serverID string, records []protocol.TaskRecord, 
 					_ = rows.Close()
 					return serr
 				}
-				if acc := parseAccept(raw); acc != nil {
-					if existingAccept == nil {
-						existingAccept = make(map[string]*protocol.TaskAcceptance, 8)
+				if ed, ok := parseExisting(raw); ok {
+					if existing == nil {
+						existing = make(map[string]existingEdits, 8)
 					}
-					existingAccept[id] = acc
+					existing[id] = ed
 				}
 			}
 			rerr := rows.Err()
@@ -206,11 +223,11 @@ func (s *Store) CopyTaskRecords(serverID string, records []protocol.TaskRecord, 
 			case qerr != nil:
 				return qerr
 			default:
-				if acc := parseAccept(raw); acc != nil {
-					if existingAccept == nil {
-						existingAccept = make(map[string]*protocol.TaskAcceptance, 4)
+				if ed, ok := parseExisting(raw); ok {
+					if existing == nil {
+						existing = make(map[string]existingEdits, 4)
 					}
-					existingAccept[records[i].ID] = acc
+					existing[records[i].ID] = ed
 				}
 			}
 		}
@@ -239,16 +256,32 @@ func (s *Store) CopyTaskRecords(serverID string, records []protocol.TaskRecord, 
 	for i := range records {
 		r := records[i]
 		r.ServerID = serverID
-		if existingAccept != nil {
-			if last := existingAccept[r.ID]; last != nil && (r.Acceptance == nil || r.Acceptance.At.Before(last.At)) {
-				r.Acceptance = last
+		if existing != nil {
+			if ed, ok := existing[r.ID]; ok {
+				if last := ed.acceptance; last != nil && (r.Acceptance == nil || r.Acceptance.At.Before(last.At)) {
+					r.Acceptance = last
+				}
+				if last := ed.card; last != nil && last.EditedAt != nil && (r.Card == nil || r.Card.EditedAt == nil || r.Card.EditedAt.Before(*last.EditedAt)) {
+					c := *last
+					r.Card = &c
+					if c.Title != "" {
+						r.Title = c.Title
+					}
+				}
 			}
 		}
-		if r.Acceptance != nil {
-			if existingAccept == nil {
-				existingAccept = make(map[string]*protocol.TaskAcceptance, 4)
+		if r.Acceptance != nil || (r.Card != nil && r.Card.EditedAt != nil) {
+			if existing == nil {
+				existing = make(map[string]existingEdits, 4)
 			}
-			existingAccept[r.ID] = r.Acceptance
+			ed := existing[r.ID]
+			if r.Acceptance != nil {
+				ed.acceptance = r.Acceptance
+			}
+			if r.Card != nil && r.Card.EditedAt != nil {
+				ed.card = r.Card
+			}
+			existing[r.ID] = ed
 		}
 		if finalRecs != nil {
 			finalRecs[i] = r

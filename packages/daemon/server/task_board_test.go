@@ -360,3 +360,48 @@ func TestTaskBoardMergedSessionResumesInDoing(t *testing.T) {
 	}
 	waitTask(t, d, r.ID, "aborted session returns to In Review", inColumn(protocol.TaskColumnReview))
 }
+
+// An ended task on a temporarily offline host can still be accepted or dismissed from In Review, and its newer board edit survives when the host reconnects.
+func TestTaskBoardEditEndedTaskOnOfflineHost(t *testing.T) {
+	center, cl, _ := startControlCenter(t, "")
+	home := t.TempDir()
+	a := startMockDaemon(t, home, "127.0.0.1:0")
+	addr := a.Addr()
+	online := addControlHost(t, center, cl, "alpha", a)
+	done := runTurn(t, a, "hello")
+	waits := runTurn(t, a, "ask me a question")
+	doneRec := waitTask(t, center, done, "done in review", inColumn(protocol.TaskColumnReview))
+	waitsRec := waitTask(t, center, waits, "waiting in doing", inColumn(protocol.TaskColumnDoing))
+
+	a.Close()
+	waitFor(t, 15*time.Second, "alpha offline", func() bool { return !online() })
+	waitTask(t, center, doneRec.ID, "offline mark", func(r protocol.TaskRecord) bool { return r.HostOffline })
+
+	// Moving a non-ended task on an offline host is still refused.
+	if _, err := cl.UpdateTask(t.Context(), protocol.TaskUpdateRequest{ID: waitsRec.ID, Column: protocol.TaskColumnToDo}); err == nil || !strings.Contains(err.Error(), "offline") {
+		t.Fatalf("expected offline refusal for non-ended task, got %v", err)
+	}
+	// Moving an ended task on an offline host to Done without evidence is still refused.
+	if _, err := cl.UpdateTask(t.Context(), protocol.TaskUpdateRequest{ID: doneRec.ID, Column: protocol.TaskColumnDone}); err == nil || !strings.Contains(err.Error(), "evidence") {
+		t.Fatalf("expected evidence refusal, got %v", err)
+	}
+	// Accepting with evidence succeeds while alpha is offline.
+	if r, err := cl.UpdateTask(t.Context(), protocol.TaskUpdateRequest{
+		ID:       doneRec.ID,
+		Column:   protocol.TaskColumnDone,
+		By:       "QA",
+		Evidence: []protocol.TaskEvidence{{Text: "Verified output"}},
+	}); err != nil || !inColumn(protocol.TaskColumnDone)(r) {
+		t.Fatalf("accept ended offline task: %+v, %v", r, err)
+	}
+
+	// Reconnect alpha and force a resync of its record: the newer Done card and acceptance must stay.
+	a = startMockDaemon(t, home, addr)
+	waitFor(t, 15*time.Second, "alpha back online", online)
+	if err := center.store.CopyTaskRecords(a.ServerID(), []protocol.TaskRecord{ledgerTask(t, a, doneRec.ID)}, []int64{999}); err != nil {
+		t.Fatal(err)
+	}
+	if r := ledgerTask(t, center, doneRec.ID); !inColumn(protocol.TaskColumnDone)(r) || r.Acceptance == nil || r.Acceptance.Status != protocol.TaskAccepted {
+		t.Errorf("resync overwrote offline board edit: %+v, card=%+v", r, r.Card)
+	}
+}
