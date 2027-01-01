@@ -92,6 +92,12 @@ func (d *Daemon) handleBackgroundWorkRPC(ctx context.Context, client *wsClient, 
 			return true
 		}
 		resp, err := d.sessions.ArchiveFinishedSubagents(req.ParentSessionID)
+		if err == nil {
+			actor := client.actor()
+			for _, id := range resp.ArchivedSessionIDs {
+				d.recordAccess(actor, sessionEntry(protocol.AccessSessionArchived, id))(nil)
+			}
+		}
 		d.sendSessionReply(client, protocol.MsgArchiveFinishedSubagentsResp, sm.RequestID, resp, err)
 		return true
 	}

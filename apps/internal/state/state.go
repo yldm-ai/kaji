@@ -335,6 +335,9 @@ type AppState struct {
 	refreshes                                  uint64
 	// labelEdits are the labels being assigned to workspaces, by workspace. UI goroutine only.
 	labelEdits map[string][]string
+	// lastConversations are what LastConversation tells, and readingConversations the workspaces whose answer is on its way.
+	lastConversations    *core.Signal[map[lastConversationKey]*protocol.SessionSnapshot]
+	readingConversations map[lastConversationKey]bool
 	// sessionLists counts the session lists RefreshAll has read.
 	sessionLists int
 	// pluginPushes counts the plugin lists the daemon pushed; a RefreshAll list read before the latest push is older than it and dropped.
@@ -769,8 +772,7 @@ type AppState struct {
 	connStopped     bool           // the last dial failed and is not tried again by itself (UI goroutine)
 	// unansweredSideChats holds, by parent session, the last question whose answer got lost, since its side chat may exist. The question is back in the composer then, and goes out under the same ID when it is sent again unchanged (UI goroutine).
 	unansweredSideChats map[string]protocol.SideChatCreateRequest
-	// localNetworkOK records that Local Network access was granted in this run, so later connections skip asking.
-	localNetworkOK bool
+	localNetwork        localNetworkAccess
 	// scheduleRunsFor is the schedule whose history ScheduleRuns shows, and scheduleRunsSeq the newest load of it, so an older reply never replaces a newer one.
 	scheduleRunsFor string
 	scheduleRunsSeq uint64
@@ -985,6 +987,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		PaneFindQuery:        core.NewSignal(cx, ""),
 		EditorReveal:         core.NewSignal(cx, EditorReveal{}),
 		sourceViews:          core.NewSignalFunc(cx, map[string]bool{}, nil),
+		lastConversations:    core.NewSignalFunc(cx, map[lastConversationKey]*protocol.SessionSnapshot{}, nil),
+		readingConversations: map[lastConversationKey]bool{},
 		OpenWorkspaceTabs:    core.NewSignalFunc(cx, []string(nil), nil),
 		LabelManagerOpen:     core.NewSignal(cx, false),
 		ActiveBrowserCmd:     core.NewSignal[*protocol.BrowserCommand](cx, nil),
@@ -1704,8 +1708,9 @@ func (s *AppState) dialHost(host HostEntry, attempt int, after uint64) {
 			lan = cmp.Or(lan, lanHost(way.Name))
 		}
 	}
-	noLAN := lan != "" && !s.localNetworkAllowed()
-	if noLAN && (!host.sealed() || len(s.waysTo(host, true)) == 0) {
+	// A computer with other ways is dialed at once, and only its way over the local network waits for the access (overLAN).
+	onlyLAN := lan != "" && (!host.sealed() || len(s.waysTo(host, true)) == 0)
+	if onlyLAN && !s.localNetworkAllowed(context.Background(), lanOnlyWait) {
 		s.Scope.Post(func() {
 			s.RefusedHostID.Set("")
 			help := locales.ConnLocalNetworkDenied(s.Scope, lan)
@@ -1715,7 +1720,7 @@ func (s *AppState) dialHost(host HostEntry, attempt int, after uint64) {
 		return
 	}
 
-	cl := s.newHostClient(host, dialURL, s.dialerFor(host, noLAN), func(err error) {
+	cl := s.newHostClient(host, dialURL, s.dialerFor(host), func(err error) {
 		s.handleHostDisconnect(host, seq, err)
 	})
 
@@ -2399,6 +2404,15 @@ func (s *AppState) selectedWorkspaceRef() *protocol.Workspace {
 	if id == "" {
 		return nil
 	}
+	list := s.Workspaces.Get()
+	if idx := s.wsIdx.findWorkspace(list, id); idx >= 0 {
+		return &list[idx]
+	}
+	return nil
+}
+
+// WorkspaceByID returns workspace id, or nil (tracked). Callers share it and must not write to it.
+func (s *AppState) WorkspaceByID(id string) *protocol.Workspace {
 	list := s.Workspaces.Get()
 	if idx := s.wsIdx.findWorkspace(list, id); idx >= 0 {
 		return &list[idx]

@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestReadSignIn(t *testing.T) {
@@ -29,6 +31,9 @@ func TestReadSignIn(t *testing.T) {
 		{"everyapi", "ok", nil, SignedIn},
 		{"everyapi", "错误: 未登录 — 先运行 'everyapi auth login'", refused, SignedOut},
 		{"everyapi", "flag provided but not defined", refused, SignInUnknown},
+		{"agy", "Signed in as user@example.com", nil, SignedIn},
+		{"agy", "Error: not signed in; run 'agy login' to sign in", refused, SignedOut},
+		{"agy", "unknown flag", refused, SignInUnknown},
 		{"codex", "", errors.New("exec format error"), SignInUnknown},
 	} {
 		if got := readSignIn(c.program, c.out, c.err); got != c.want {
@@ -76,5 +81,63 @@ func TestAskSignInRunsNoPromptOnAnOldClaude(t *testing.T) {
 	}
 	if got := ask("2.1.358"); got != SignedOut {
 		t.Errorf("recent release: %v", got)
+	}
+}
+
+func TestAntigravityIsolatedAccountLoginAndStatus(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires POSIX executables")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	acctDir := filepath.Join(home, ".antigravity-work")
+	if err := os.MkdirAll(filepath.Join(acctDir, "antigravity-cli"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	binDir := t.TempDir()
+	script := `#!/bin/sh
+if [ "$1" = "login" ] && [ "$2" = "--status" ]; then
+  if [ "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" = "1" ] && [ -f "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" ]; then
+    echo "Signed in"
+    exit 0
+  fi
+  echo "Error: not signed in; run 'agy login' to sign in" >&2
+  exit 1
+fi
+exit 1
+`
+	if err := os.WriteFile(filepath.Join(binDir, "agy"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	entry := protocol.ProviderSnapshotEntry{
+		Provider:   "antigravity-work",
+		Extends:    "antigravity",
+		AccountDir: "~/.antigravity-work",
+	}
+	login, status, env, display := AgentLoginForProvider(entry)
+	wantLogin := []string{"agy", "acp", "--login", "--gemini-dir", acctDir}
+	if len(login) != len(wantLogin) {
+		t.Fatalf("login = %v, want %v", login, wantLogin)
+	}
+	for i := range wantLogin {
+		if login[i] != wantLogin[i] {
+			t.Fatalf("login[%d] = %q, want %q", i, login[i], wantLogin[i])
+		}
+	}
+	if display != "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy acp --login --gemini-dir ~/.antigravity-work" {
+		t.Errorf("display = %q", display)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if got := askSignIn(ctx, status, env); got != SignedOut {
+		t.Fatalf("without token: got %v, want SignedOut", got)
+	}
+	if err := os.WriteFile(filepath.Join(acctDir, "antigravity-cli", "antigravity-oauth-token"), []byte("tok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := askSignIn(ctx, status, env); got != SignedIn {
+		t.Fatalf("with token: got %v, want SignedIn", got)
 	}
 }

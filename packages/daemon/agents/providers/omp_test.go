@@ -230,3 +230,45 @@ func TestOMPFormTakesTheTextTypedBesideIt(t *testing.T) {
 		}
 	}
 }
+
+func TestOMPHostToolChecksPermission(t *testing.T) {
+	called := false
+	srv := mcp.NewServer(&mcp.Implementation{Name: "echo", Version: "1"}, nil)
+	type echoIn struct {
+		Text string `json:"text"`
+	}
+	mcp.AddTool(srv, &mcp.Tool{Name: "echo", Description: "Echo text"}, func(_ context.Context, _ *mcp.CallToolRequest, in echoIn) (*mcp.CallToolResult, any, error) {
+		called = true
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "pong:" + in.Text}}}, nil, nil
+	})
+	hs := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil))
+	defer hs.Close()
+
+	p := NewPiRPCProvider(PiRPCProviderSpec{ID: "omp", Label: "OMP", Command: "omp", Extension: newOMPExtension}, protocol.ProviderUserConf{BinaryPath: writeHelperWrapper(t, "omp")})
+	sink := newRecordingSink()
+	var askedPerm protocol.SessionPermissionRequest
+	res, err := p.RunTurn(context.Background(), TurnRequest{
+		Cwd:        t.TempDir(),
+		Prompt:     "go",
+		McpServers: map[string]protocol.McpServerConfig{"echo": {Type: "http", URL: hs.URL}},
+		AskPermissionResponse: func(_ context.Context, req protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
+			askedPerm = req
+			return protocol.PermissionResponseRequest{Decision: protocol.PermissionDeny, Message: "blocked by policy"}, nil
+		},
+		AskQuestion: func(_ context.Context, q protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+			return protocol.QuestionAnswerRequest{QuestionID: q.ID, Approved: true, Answers: map[string]string{"env": "Staging"}}, nil
+		},
+	}, sink)
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if called {
+		t.Fatal("denied OMP host tool must not execute MCP backend")
+	}
+	if askedPerm.ToolName != "mcp__echo__echo" {
+		t.Fatalf("expected permission prompt for mcp__echo__echo, got %+v", askedPerm)
+	}
+	if !strings.Contains(res.LastText, "blocked by policy") {
+		t.Fatalf("denial message should reach OMP tool result, got %q", res.LastText)
+	}
+}

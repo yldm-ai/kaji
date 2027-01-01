@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -23,23 +24,11 @@ func SwarmTalk(cx *core.Scope, app *state.AppState, sw func() protocol.SwarmInfo
 	text := core.NewSignal(cx, "")
 	to := core.NewSignal(cx, protocol.SwarmAll)
 	sending := core.NewSignal(cx, false)
-	open := func() []protocol.SwarmTaskState {
-		var out []protocol.SwarmTaskState
-		for _, t := range SwarmTasks(sw()) {
-			if t.State != protocol.SwarmStateDone {
-				out = append(out, t)
-			}
-		}
-		return out
-	}
-	// The one chosen may be done by now.
-	recipient := func() string {
-		for _, t := range open() {
-			if t.TaskID == to.Get() {
-				return t.TaskID
-			}
-		}
-		return protocol.SwarmAll
+	// The one chosen stays when its task is done, and the daemon then refuses the message: what was written for one worker never goes to all.
+	readers := func() []protocol.SwarmTaskState {
+		return slices.DeleteFunc(SwarmTasks(sw()), func(t protocol.SwarmTaskState) bool {
+			return t.State == protocol.SwarmStateDone && t.TaskID != to.Get()
+		})
 	}
 	send := func() {
 		sent := strings.TrimSpace(text.GetUntracked())
@@ -47,7 +36,7 @@ func SwarmTalk(cx *core.Scope, app *state.AppState, sw func() protocol.SwarmInfo
 			return
 		}
 		sending.Set(true)
-		app.TellSwarm(core.Untracked(cx, sw).ID, core.Untracked(cx, recipient), sent, func(ok bool) {
+		app.TellSwarm(core.Untracked(cx, sw).ID, to.GetUntracked(), sent, func(ok bool) {
 			sending.Set(false)
 			if ok && strings.TrimSpace(text.GetUntracked()) == sent {
 				text.Set("")
@@ -70,12 +59,12 @@ func SwarmTalk(cx *core.Scope, app *state.AppState, sw func() protocol.SwarmInfo
 					TestID: "swarm-message-to",
 					OptionsFunc: func() []ui.Option[string] {
 						options := []ui.Option[string]{{Value: protocol.SwarmAll, Label: locales.SwarmEveryWorker(cx)}}
-						for _, t := range open() {
+						for _, t := range readers() {
 							options = append(options, ui.Option[string]{TestID: "swarm-message-to-" + t.TaskID, Value: t.TaskID, Label: t.Title})
 						}
 						return options
 					},
-					Value:     recipient,
+					Value:     to.Get,
 					OnChange:  to.Set,
 					LabelFunc: func() string { return locales.SwarmMessageTo(cx) },
 					Style:     core.Style{Width: core.Pt(130)},

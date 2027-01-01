@@ -42,6 +42,14 @@ const releaseMark = "Built and tested by `kaji rollout`"
 // Signed reports whether daemons update themselves to the releases.
 func (t *Release) Signed() bool { return t.key != nil }
 
+// Environ returns env with the key that newRelease took out of the environment, if there is one. It is only for this program again, which needs the key to go on.
+func (t *Release) Environ(env []string) []string {
+	if t.key == nil {
+		return env
+	}
+	return t.key.Environ(env)
+}
+
 // isOfficial reports whether source is the repository whose releases are those of Kaji.
 func isOfficial(source string) bool {
 	repo, err := repository.Parse(source)
@@ -103,10 +111,11 @@ func PromoteCanary(ctx context.Context, t Channels, version string, accept func(
 	ev := protocol.HookRollout{Repository: backendrelease.Repository, Commit: b.Commit, Version: version, URL: "https://" + gitHubHost + "/" + backendrelease.Repository + "/releases/tag/" + b.releaseTag()}
 	seen := 0
 	a := accept(ctx, b, func(a Acceptance) {
-		for _, c := range a.Checks[min(seen, len(a.Checks)):] {
-			log("%s", c)
+		lines := a.Lines()
+		for _, line := range lines[min(seen, len(lines)):] {
+			log("%s", line)
 		}
-		seen = len(a.Checks)
+		seen = len(lines)
 	})
 	if err = ctx.Err(); err != nil {
 		return a, err

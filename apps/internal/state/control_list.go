@@ -65,7 +65,7 @@ type ControlRow struct {
 	// Staff is the person who does the work, the zero one when it is nobody of the company.
 	Staff protocol.StudioEmployee
 	Kind  AttentionKind
-	// Status is the row's status in the words of the task ledger: protocol.TaskRunning, TaskNeedsInput, TaskDone, TaskFailed or TaskArchived. Every row has exactly one, also a snoozed one and one of a host that is away, whose status is the last known.
+	// Status is StatusBlocked or the row's status in the words of the task ledger: protocol.TaskRunning, TaskNeedsInput, TaskDone, TaskFailed or TaskArchived. Every row has exactly one, also a snoozed one and one of a host that is away, whose status is the last known.
 	Status string
 	// HostName names the host of an archived row, which can be one the app does not list.
 	HostName string
@@ -103,9 +103,17 @@ type ControlRequest struct {
 	Since   time.Time
 }
 
-// Waits reports whether the row waits on the user to act, matching control needs-input.
+// StatusBlocked is the status of a row that needs somebody but has no request that can be answered now: its session stopped after saying what it needs, or the host of its request is away. The task ledger counts both as TaskNeedsInput, and the control center leaves both out of needsInput.
+const StatusBlocked = "blocked"
+
+// Waits reports whether an answer of the user is awaited and can reach the row, as in the control center's needsInput.
 func (r ControlRow) Waits() bool {
-	return r.Kind == AttentionPermission || r.Kind == AttentionQuestion || (r.Kind != AttentionSnoozed && r.Status == protocol.TaskNeedsInput)
+	return r.Kind != AttentionSnoozed && r.Status == protocol.TaskNeedsInput
+}
+
+// NeedsSomebody reports whether the row waits for an answer or is blocked.
+func (r ControlRow) NeedsSomebody() bool {
+	return r.Waits() || r.Kind != AttentionSnoozed && r.Status == StatusBlocked
 }
 
 // ControlInput is what BuildControlList reads.
@@ -119,8 +127,10 @@ type ControlInput struct {
 	Bots       []protocol.Bot
 	// Completed are the active host's workspaces the user marked Done.
 	Completed map[string]bool
-	Clock     *TurnClock
-	Now       time.Time
+	// Kept says that the lists of the active host can be the phone's copy, which has no requests. The mark of one counts as a request then.
+	Kept  bool
+	Clock *TurnClock
+	Now   time.Time
 }
 
 // BuildControlList builds the rows of every host, the last turn event first.
@@ -686,6 +696,12 @@ func (r *ControlRow) settleIndexed(in ControlInput, h RemoteHost, head int, next
 		}
 		at := in.Clock.sessionPtr(h.ID, a)
 		k := sessionAttentionPtr(a)
+		if live := h.Status == RemoteOnline && (h.ID != "" || !in.Kept); live && k <= AttentionQuestion && len(a.PendingPermissions)+len(a.PendingQuestions) == 0 {
+			// The mark is left over from a request that is gone, see protocol.SessionHookState.
+			if k = AttentionIdle; sessionWorkingPtr(a) {
+				k = AttentionWorking
+			}
+		}
 		if r.Owner == ControlMission && k > AttentionQuestion {
 			// The mission says how its own work goes. Once it is closed its sessions count again, from what they do after that.
 			if open || !at.After(r.Mission.UpdatedAt) {
@@ -749,11 +765,11 @@ func (r *ControlRow) settleIndexed(in ControlInput, h RemoteHost, head int, next
 	if carrierIdx >= 0 {
 		r.Session = h.Sessions[topIdx[carrierIdx]]
 	}
-	if open && !r.Waits() && activeIdx >= 0 {
+	if open && r.Kind > AttentionQuestion && activeIdx >= 0 {
 		// The seat whose turn it is speaks for the mission.
 		r.Session = h.Sessions[activeIdx]
 	}
-	if open && !r.Waits() {
+	if open && r.Kind > AttentionQuestion {
 		phase := r.Mission.Studio.Phase
 		switch {
 		case phase == "stopped" || phase == "queue-error":
@@ -784,6 +800,9 @@ func (r *ControlRow) settleIndexed(in ControlInput, h RemoteHost, head int, next
 func (r *ControlRow) taskStatus(open bool) string {
 	switch r.Kind {
 	case AttentionPermission, AttentionQuestion:
+		if r.Offline {
+			return StatusBlocked
+		}
 		return protocol.TaskNeedsInput
 	case AttentionFailed:
 		return protocol.TaskFailed
@@ -799,8 +818,11 @@ func (r *ControlRow) taskStatus(open bool) string {
 		return protocol.TaskDone
 	}
 	state := protocol.SessionHookState(r.Session)
-	if state == protocol.HookStateWaitingInput {
+	switch state {
+	case protocol.HookStateWaitingInput:
 		return protocol.TaskDone
+	case protocol.HookStateBlocked:
+		return StatusBlocked
 	}
 	return protocol.TaskStatusOf(state)
 }
@@ -961,6 +983,7 @@ const (
 	ControlActive   ControlFilter = "active"
 	ControlAll      ControlFilter = ""
 	ControlWaiting  ControlFilter = "waiting"
+	ControlBlocked  ControlFilter = "blocked"
 	ControlRunning  ControlFilter = "running"
 	ControlDone     ControlFilter = "done"
 	ControlFailed   ControlFilter = "failed"
@@ -969,13 +992,15 @@ const (
 )
 
 // ControlStatuses lists the filters by status in the order they show. Every row under ControlAll is under exactly one of them, so their counts add up to its count.
-var ControlStatuses = []ControlFilter{ControlWaiting, ControlRunning, ControlFailed, ControlDone, ControlArchived}
+var ControlStatuses = []ControlFilter{ControlWaiting, ControlBlocked, ControlRunning, ControlFailed, ControlDone, ControlArchived}
 
-// ControlStatus is the filter that shows the rows with status, one of the protocol.Task constants.
+// ControlStatus is the filter that shows the rows with status, one of the protocol.Task constants or StatusBlocked.
 func ControlStatus(status string) ControlFilter {
 	switch status {
 	case protocol.TaskNeedsInput:
 		return ControlWaiting
+	case StatusBlocked:
+		return ControlBlocked
 	case protocol.TaskDone:
 		return ControlDone
 	case protocol.TaskFailed:
@@ -986,14 +1011,14 @@ func ControlStatus(status string) ControlFilter {
 	return ControlRunning
 }
 
-// In reports whether row r shows under filter f. A snoozed row was put away for now and shows only under ControlSnoozed. ControlActive covers rows that are running or need input.
+// In reports whether row r shows under filter f. A snoozed row was put away for now and shows only under ControlSnoozed. ControlActive covers rows that are running, need input or are blocked.
 func (r ControlRow) In(f ControlFilter) bool {
 	if r.Kind == AttentionSnoozed {
 		return f == ControlSnoozed
 	}
 	if f == ControlActive {
 		s := ControlStatus(r.Status)
-		return s == ControlRunning || s == ControlWaiting
+		return s == ControlRunning || s == ControlWaiting || s == ControlBlocked
 	}
 	return f == ControlAll || f == ControlStatus(r.Status)
 }
@@ -1009,7 +1034,7 @@ func CountControl(rows []ControlRow) map[ControlFilter]int {
 		out[ControlAll]++
 		out[ControlStatus(rows[i].Status)]++
 	}
-	out[ControlActive] = out[ControlRunning] + out[ControlWaiting]
+	out[ControlActive] = out[ControlRunning] + out[ControlWaiting] + out[ControlBlocked]
 	return out
 }
 
@@ -1056,7 +1081,7 @@ func ControlDeck(rows []ControlRow) []ControlRequest {
 	return out
 }
 
-// ControlThreads are the rows under filter f as they show below deck: those that wait without a card there first, the longest waiting first, then the pinned ones, then the others, each by their last turn event. A row whose request is a card is not repeated.
+// ControlThreads are the rows under filter f as they show below deck: those that wait without a card there or are blocked first, the longest waiting first, then the pinned ones, then the others, each by their last turn event. A row whose request is a card is not repeated.
 func ControlThreads(rows []ControlRow, f ControlFilter, deck []ControlRequest) []ControlRow {
 	var carded map[string]struct{}
 	if len(deck) > 0 {
@@ -1087,7 +1112,7 @@ func ControlThreads(rows []ControlRow, f ControlFilter, deck []ControlRequest) [
 			continue
 		}
 		switch {
-		case r.Waits():
+		case r.NeedsSomebody():
 			t := r.At
 			waitKeys = append(waitKeys, waitKey{idx: i, sec: t.Unix(), nsec: int32(t.Nanosecond())})
 		case r.Workspace.Pinned:
@@ -1132,7 +1157,7 @@ func ControlThreads(rows []ControlRow, f ControlFilter, deck []ControlRequest) [
 			if _, ok := carded[r.Key]; ok {
 				continue
 			}
-			if r.Waits() {
+			if r.NeedsSomebody() {
 				continue
 			}
 			if r.Workspace.Pinned {

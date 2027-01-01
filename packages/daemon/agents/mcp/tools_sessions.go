@@ -322,6 +322,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 		if err != nil {
 			return nil, nil, err
 		}
+		labels := sanitizeCreateLabels(in.Labels)
 		createReq := protocol.CreateSessionRequest{
 			WorkspaceID: workspaceID,
 			Cwd:         in.Cwd,
@@ -333,7 +334,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 				ThinkingOption: in.ThinkingOptionID,
 				Title:          in.Title,
 				SystemPrompt:   in.SystemPrompt,
-				Labels:         in.Labels,
+				Labels:         labels,
 				NoRules:        in.NoRules,
 			},
 			Prompt: prompt,
@@ -353,7 +354,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 			if workspaceID == "" || provider == "" {
 				return nil, nil, errors.New("remote session creation needs workspaceId and provider on the destination host")
 			}
-			createReq.Config.Labels = withDispatcher(in.Labels, c.caller)
+			createReq.Config.Labels = withDispatcher(labels, c.caller)
 			if c.caller == "" {
 				res, _, err := s.remote.forward(ctx, in.ServerID, protocol.MsgCreateSessionReq, createReq)
 				return res, nil, err
@@ -542,6 +543,9 @@ func (s *Server) registerSessionTools(c *catalog) {
 			if _, ok := am.Get(in.SessionID); !ok {
 				return nil, nil, fmt.Errorf("session %q not found", in.SessionID)
 			}
+			if err := c.checkSessionMode(am, in.SessionID); err != nil {
+				return nil, nil, err
+			}
 			done := c.record(protocol.AccessLogEntry{Action: protocol.AccessSessionStopped, SessionID: in.SessionID})
 			err := am.AbortFor(c.caller, in.SessionID)
 			done(err)
@@ -557,17 +561,25 @@ func (s *Server) registerSessionTools(c *catalog) {
 		Description: "Abort the currently running turn of a session and the subagents it started (same as cancel_session)",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in stopSessionInput) (*sdkmcp.CallToolResult, any, error) {
 		if !s.remote.isLocal(in.ServerID) {
+			if err := c.checkRemoteSessionMode(ctx, s.remote.get(), in.ServerID, in.SessionID); err != nil {
+				return nil, nil, err
+			}
 			serverID, _ := s.remote.host(in.ServerID)
 			ref := protocol.SessionRef(serverID, in.SessionID)
 			follows := am.FollowsElsewhere(c.caller, ref)
 			// As with a session here, the caller needs no message about the end it causes.
 			am.UnsubscribeFinish(c.caller, ref)
+			done := c.record(protocol.AccessLogEntry{Action: protocol.AccessSessionStopped, SessionID: ref})
 			res, _, err := s.remote.forward(ctx, in.ServerID, protocol.MsgAbortSessionReq, map[string]string{"sessionId": in.SessionID})
+			done(err)
 			if err != nil && follows {
 				// It goes on there.
 				am.FollowElsewhere(c.caller, ref)
 			}
 			return res, nil, err
+		}
+		if err := c.checkSessionMode(am, in.SessionID); err != nil {
+			return nil, nil, err
 		}
 		done := c.record(protocol.AccessLogEntry{Action: protocol.AccessSessionStopped, SessionID: in.SessionID})
 		err := am.AbortFor(c.caller, in.SessionID)
@@ -584,6 +596,9 @@ func (s *Server) registerSessionTools(c *catalog) {
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in sessionIDInput) (*sdkmcp.CallToolResult, any, error) {
 		if in.SessionID == c.caller {
 			return nil, nil, errors.New("a session cannot archive itself")
+		}
+		if err := c.checkSessionMode(am, in.SessionID); err != nil {
+			return nil, nil, err
 		}
 		am.UnsubscribeFinish(c.caller, in.SessionID)
 		_ = am.Abort(in.SessionID)
@@ -605,6 +620,9 @@ func (s *Server) registerSessionTools(c *catalog) {
 		if _, ok := am.Get(in.SessionID); !ok {
 			return nil, nil, fmt.Errorf("session %q not found", in.SessionID)
 		}
+		if err := c.checkSessionMode(am, in.SessionID); err != nil {
+			return nil, nil, err
+		}
 		am.UnsubscribeFinish(c.caller, in.SessionID)
 		done := c.record(protocol.AccessLogEntry{Action: protocol.AccessSessionDeleted, SessionID: in.SessionID})
 		err := am.Delete(in.SessionID)
@@ -619,10 +637,13 @@ func (s *Server) registerSessionTools(c *catalog) {
 		Name:        "update_session",
 		Description: "Update a session's title or runtime settings (model, mode, thinking option)",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in updateSessionInput) (*sdkmcp.CallToolResult, any, error) {
+		if err := c.checkSessionMode(am, in.SessionID); err != nil {
+			return nil, nil, err
+		}
 		mode := protocol.SessionModeNamed(in.ModeID)
 		if mode != "" {
 			var err error
-			if mode, err = c.clampMode(mode); err != nil {
+			if mode, err = c.clampTargetMode(am, mode); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -646,7 +667,10 @@ func (s *Server) registerSessionTools(c *catalog) {
 		if strings.TrimSpace(in.ModeID) == "" {
 			return nil, nil, errors.New("modeId is required")
 		}
-		mode, err := c.clampMode(protocol.SessionModeNamed(in.ModeID))
+		if err := c.checkSessionMode(am, in.SessionID); err != nil {
+			return nil, nil, err
+		}
+		mode, err := c.clampTargetMode(am, protocol.SessionModeNamed(in.ModeID))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -674,15 +698,28 @@ func (s *Server) registerSessionTools(c *catalog) {
 		default:
 			return nil, nil, fmt.Errorf("unknown decision %q (want allow_once, allow_always or deny)", in.Decision)
 		}
-		answer := protocol.PermissionResponseRequest{SessionID: in.SessionID, PermissionID: in.RequestID, Decision: decision}
+		if decision != protocol.PermissionDeny {
+			if c.caller != "" && in.SessionID == c.caller {
+				return nil, nil, errors.New("a session cannot approve its own permission request")
+			}
+			if err := c.canApprovePermission(am); err != nil {
+				return nil, nil, err
+			}
+		}
+		// Which apps of the computer a session uses is always the user's to say; DisallowApp is enforced atomically under the session manager lock on both local and remote hosts.
+		answer := protocol.PermissionResponseRequest{SessionID: in.SessionID, PermissionID: in.RequestID, Decision: decision, DisallowApp: true}
 		if serverID, sessionID, ok := protocol.ParseSessionRef(in.SessionID); ok && !s.remote.isLocal(serverID) {
+			if err := c.checkRemoteSessionMode(ctx, s.remote.get(), serverID, sessionID); err != nil {
+				return nil, nil, err
+			}
 			answer.SessionID = sessionID
+			done := c.record(protocol.AccessLogEntry{Action: protocol.PermissionAction(decision), SessionID: protocol.SessionRef(serverID, sessionID), Target: in.RequestID})
 			res, _, err := s.remote.forward(ctx, serverID, protocol.MsgPermissionRespReq, answer)
+			done(err)
 			return res, nil, err
 		}
-		// Which apps of the computer a session uses is the user's to say.
-		if slices.ContainsFunc(am.PendingPermissions(), func(p session.PendingPermission) bool { return p.Request.ID == in.RequestID && p.Request.App != nil }) {
-			return nil, nil, errors.New("only the user can answer this request")
+		if err := c.checkSessionMode(am, in.SessionID); err != nil {
+			return nil, nil, err
 		}
 		done := c.record(protocol.AccessLogEntry{Action: protocol.PermissionAction(decision), SessionID: in.SessionID, Target: in.RequestID})
 		err := am.ResolvePermission(answer)
@@ -788,6 +825,11 @@ func (s *Server) registerSessionTools(c *catalog) {
 
 // placeSession starts the session of req in a new worktree on the least loaded host. It is not a child of the caller, which may be on another host, but with notify the caller hears of its end.
 func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.CreateSessionRequest, tier protocol.TaskTier, notify bool) (*sdkmcp.CallToolResult, any, error) {
+	if p, has, err := c.livePrincipal(); err != nil {
+		return nil, nil, err
+	} else if has && !slices.Contains(p.Permissions, protocol.PermWorkspaceManage) {
+		return nil, nil, fmt.Errorf("permission denied: placing a session with server_id auto requires %s", protocol.PermWorkspaceManage)
+	}
 	place := s.remote.placer()
 	if place == nil {
 		return nil, nil, errors.New("this daemon cannot choose a host")
@@ -851,6 +893,24 @@ func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.Crea
 		s.sessions.FollowPlaced(c.caller, resp.Session.ID)
 	}
 	return jsonTextResult(out), nil, nil
+}
+
+// sanitizeCreateLabels strips reserved kaji.* labels from MCP create_session input so callers cannot forge bot identity or provenance labels, while preserving the documented kaji.inspection label.
+func sanitizeCreateLabels(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	var out map[string]string
+	for k, v := range in {
+		if strings.HasPrefix(k, "kaji.") && k != protocol.InspectionLabel {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]string, len(in))
+		}
+		out[k] = v
+	}
+	return out
 }
 
 // withDispatcher adds to the labels of a session on another host which session of this one gave it its task: that is no parent it knows.

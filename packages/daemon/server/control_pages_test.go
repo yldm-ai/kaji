@@ -264,11 +264,21 @@ func TestControlPagesListener(t *testing.T) {
 	}
 	// A program that keeps a copy of the board needs nothing but the link.
 	secret := "only for those who may read the task"
-	task, err := cl.CreateTask(t.Context(), protocol.TaskCreateRequest{Title: "Fix the login", Body: secret, Issues: []string{"https://example.com/issues/7"}, Host: "studio"})
+	due := time.Now().UTC().Add(24 * time.Hour).Truncate(time.Second)
+	task, err := cl.CreateTask(t.Context(), protocol.TaskCreateRequest{
+		Title:    "Fix the login",
+		Body:     secret,
+		Priority: protocol.TaskPriorityHigh,
+		Labels:   []string{"auth", "urgent-fix"},
+		Assignee: "alice",
+		DueAt:    &due,
+		Issues:   []string{"https://example.com/issues/7"},
+		Host:     "studio",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cl.UpdateTask(t.Context(), protocol.TaskUpdateRequest{ID: task.ID, By: "QA", Column: protocol.TaskColumnReview, Blocked: &secret, Evidence: []protocol.TaskEvidence{{Text: secret, URL: "https://example.com/shot.png"}}}); err != nil {
+	if _, err := cl.UpdateTask(t.Context(), protocol.TaskUpdateRequest{ID: task.ID, By: "QA", Column: protocol.TaskColumnReview, Blocked: &secret, FailureReason: &secret, Evidence: []protocol.TaskEvidence{{Text: secret, URL: "https://example.com/shot.png"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if code, _ := pageGet(t, base+protocol.TaskExportPath, ""); code != http.StatusUnauthorized {
@@ -281,11 +291,11 @@ func TestControlPagesListener(t *testing.T) {
 	}
 	if i := slices.IndexFunc(board.Tasks, func(x protocol.ExportedTask) bool { return x.ID == task.ID }); i < 0 {
 		t.Errorf("the task is missing: %s", body)
-	} else if x := board.Tasks[i]; x.State != protocol.TaskStateInReview || x.Attention != protocol.TaskAttentionBlocked || x.Host != "studio" || len(x.Issues) != 1 || len(x.Evidence) != 1 || x.Evidence[0].URL == "" || x.Evidence[0].By != "QA" {
+	} else if x := board.Tasks[i]; x.State != protocol.TaskStateInReview || x.Attention != protocol.TaskAttentionFailed || x.FailureReason != "" || x.Priority != protocol.TaskPriorityHigh || x.Assignee != "alice" || !slices.Equal(x.Labels, []string{"auth", "urgent-fix"}) || x.DueAt == nil || x.Host != "studio" || len(x.Issues) != 1 || len(x.Evidence) != 1 || x.Evidence[0].URL == "" || x.Evidence[0].By != "QA" {
 		t.Errorf("exported %+v", x)
 	}
 	if full, err := cl.ExportTasks(t.Context()); err != nil || !slices.ContainsFunc(full.Tasks, func(x protocol.ExportedTask) bool {
-		return x.ID == task.ID && x.AttentionReason == secret && x.Evidence[0].Text == secret
+		return x.ID == task.ID && x.AttentionReason == secret && x.FailureReason == secret && x.Evidence[0].Text == secret
 	}) {
 		t.Errorf("the whole export lost something: %+v, %v", full, err)
 	}

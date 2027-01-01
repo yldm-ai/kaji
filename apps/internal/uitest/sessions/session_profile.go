@@ -33,7 +33,7 @@ func SessionProfile(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 10*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 8*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 8*time.Second)
 
 	openMenu := func() {
 		app.Press("id:composer-config")

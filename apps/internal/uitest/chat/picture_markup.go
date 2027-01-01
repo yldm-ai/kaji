@@ -57,7 +57,7 @@ func FoundPictureMarkup(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 8*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 8*time.Second)
 	if err := os.WriteFile(filepath.Join(fixture.DemoWorkspaceCwd(t, d), "result.png"), checkoutPage(t), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func PictureMarkup(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 5*time.Second)
 	original := checkoutPage(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()

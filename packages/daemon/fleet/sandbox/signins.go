@@ -24,14 +24,38 @@ func SignIns(home string) []string {
 			found = append(found, file)
 		}
 	}
-	gemini := filepath.Join(home, ".gemini", "oauth_creds.json")
-	if doc := read(home, gemini); filled(doc["refresh_token"]) {
-		found = append(found, gemini)
+	var antigravityDirs []string
+	if home != "" {
+		antigravityDirs = append(antigravityDirs, filepath.Join(home, ".gemini"))
+		antigravityDirs = append(antigravityDirs, glob(home, ".antigravity*")...)
 	}
-	// Without a desktop agy has no keyring and keeps its Google account in a file, which it deletes on signing out. A name with something after it is another account or kind of sign-in.
-	for _, file := range glob(home, filepath.Join(".gemini", "antigravity-cli", "antigravity-oauth-token*")) {
-		if info, err := os.Stat(file); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
-			found = append(found, file)
+	if envDir := strings.TrimSpace(os.Getenv("ANTIGRAVITY_GEMINI_DIR")); envDir != "" {
+		antigravityDirs = append(antigravityDirs, envDir)
+	}
+	seenDir := make(map[string]struct{}, len(antigravityDirs))
+	for _, dir := range antigravityDirs {
+		if dir == "" {
+			continue
+		}
+		clean := filepath.Clean(dir)
+		if _, dup := seenDir[clean]; dup {
+			continue
+		}
+		seenDir[clean] = struct{}{}
+		creds := filepath.Join(dir, "oauth_creds.json")
+		if doc := read(dir, creds); filled(doc["refresh_token"]) {
+			found = append(found, creds)
+		}
+		// Without a desktop agy has no keyring and keeps its Google account in a file, which it deletes on signing out. A name with something after it is another account or kind of sign-in.
+		matches, _ := filepath.Glob(filepath.Join(dir, "antigravity-cli", "antigravity-oauth-token*"))
+		for _, tokenFile := range matches {
+			info, err := os.Stat(tokenFile)
+			if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+				continue
+			}
+			if raw, err := os.ReadFile(tokenFile); err == nil && strings.TrimSpace(string(raw)) != "" {
+				found = append(found, tokenFile)
+			}
 		}
 	}
 	opencode := filepath.Join(home, ".local", "share", "opencode", "auth.json")

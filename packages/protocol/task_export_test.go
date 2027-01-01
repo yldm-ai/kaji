@@ -20,8 +20,13 @@ const taskExportV1 = `{
       "title": "Plan it",
       "state": "Backlog",
       "status": "planned",
+      "priority": "",
+      "labels": [],
+      "assignee": "",
+      "due_at": null,
       "attention": "",
       "attention_reason": "",
+      "failure_reason": "",
       "session": "",
       "host": "studio",
       "host_offline": false,
@@ -39,8 +44,16 @@ const taskExportV1 = `{
       "title": "Fix the login",
       "state": "Doing",
       "status": "needs-input",
+      "priority": "high",
+      "labels": [
+        "auth",
+        "safari"
+      ],
+      "assignee": "Evan",
+      "due_at": "2026-12-31T18:00:00Z",
       "attention": "needs-input",
       "attention_reason": "Which browser?",
+      "failure_reason": "",
       "session": "se-1",
       "host": "air",
       "host_offline": true,
@@ -87,12 +100,13 @@ func TestTaskExportFormat(t *testing.T) {
 		return v
 	}
 	edited := at("09:40")
+	due := time.Date(2026, 12, 31, 18, 0, 0, 0, time.UTC)
 	records := []TaskRecord{
 		{
 			ID: "tk-login", Key: "LOGIN", Title: "Fix the login", ServerID: "srv-2", HostName: "air", HostOffline: true, Provider: "claude", SessionID: "se-1", Status: TaskNeedsInput,
 			Needs: []TaskNeed{{Kind: "question", Text: "Which browser?"}}, PullRequests: []TaskPullRequest{{URL: "https://github.com/acme/app/pull/8", Number: 8, State: "open"}},
 			Acceptance: &TaskAcceptance{Status: TaskRejected, By: "Evan", Note: "Still loops", At: at("09:00")}, CreatedAt: at("08:00"), UpdatedAt: at("09:10"),
-			Card: &TaskCard{Column: TaskColumnDoing, Issues: []string{"https://github.com/acme/app/issues/7"}, MovedAt: at("09:10"), EditedAt: &edited, Evidence: []TaskEvidence{
+			Card: &TaskCard{Column: TaskColumnDoing, Priority: TaskPriorityHigh, Labels: []string{"auth", "safari"}, Assignee: "Evan", DueAt: &due, Issues: []string{"https://github.com/acme/app/issues/7"}, MovedAt: at("09:10"), EditedAt: &edited, Evidence: []TaskEvidence{
 				{Text: "Before it was rejected", By: "QA", At: at("08:30")}, {Text: "Signed in", URL: "https://example.com/new.png", By: "QA", At: at("09:30")},
 			}},
 		},
@@ -118,6 +132,26 @@ func TestTaskExportFormat(t *testing.T) {
 	}
 	if string(b) != taskExportV1 {
 		t.Errorf("the export is\n%s", b)
+	}
+
+	// DropContent removes private failure_reason/attention_reason/notes/evidence text while keeping structural metadata.
+	records[0].Card.FailureReason = "secret stack trace"
+	expWithFail, err := NewTaskExport("srv-1", records, at("10:00"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if expWithFail.Tasks[1].FailureReason != "secret stack trace" {
+		t.Fatalf("expected failure_reason in full export, got %+v", expWithFail.Tasks[1])
+	}
+	if err := expWithFail.DropContent(); err != nil {
+		t.Fatal(err)
+	}
+	got := expWithFail.Tasks[1]
+	if got.FailureReason != "" || got.AttentionReason != "" || got.Acceptance.Note != "" || got.Evidence[0].Text != "" {
+		t.Errorf("DropContent left private text: %+v", got)
+	}
+	if got.Priority != TaskPriorityHigh || got.Assignee != "Evan" || len(got.Labels) != 2 || got.DueAt == nil {
+		t.Errorf("DropContent dropped structural metadata: %+v", got)
 	}
 }
 

@@ -81,21 +81,23 @@ func WorkspaceArchivedHistory(t *testing.T) {
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	fixture.RevealRow(app, res.Workspace.ID)
 	app.Press("id:ws-row-" + res.Workspace.ID)
-	row := "id:resume-" + id
-	app.WaitFor(row, 8*time.Second)
-	app.Press(row)
-	app.WaitFor("id:session-archived-callout", 5*time.Second)
+	// The card opens the conversation that it shows.
+	app.WaitFor("id:session-archived-callout", 8*time.Second)
 	app.WaitFor("id:session-tab-"+id, 5*time.Second)
 	app.WaitFor("id:session-conversation >> text:Follow-up 01 >> nth=0", 8*time.Second)
 	if a, err := cl.GetSession(t.Context(), id); err != nil || !a.Archived {
 		t.Fatalf("reading history changed the archive: archived=%v, err=%v", a.Archived, err)
 	}
+	// A new one in the same workspace lists it once, and opens it from there too.
 	app.Press("id:workbench-new-chat")
+	row := "id:resume-" + id
 	app.WaitFor(row, 8*time.Second)
 	app.Settle()
 	if n := len(app.Query(row)); n != 1 {
 		t.Fatalf("the archive appears %d times after returning to the draft", n)
 	}
+	app.Press(row)
+	app.WaitFor("id:session-archived-callout", 5*time.Second)
 }
 
 // transcriptKeepsItsPlace grows the message box under a transcript that is at its end, whose last line must stay in view, and under one scrolled up, which must not move.
@@ -288,7 +290,7 @@ func RewindRestoresPrompt(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 5*time.Second)
 
 	// Rewinding the conversation at the last prompt removes that prompt and hands it back to the composer.
 	app.Press("id:chat-more")
@@ -297,7 +299,7 @@ func RewindRestoresPrompt(t *testing.T) {
 	app.Press("id:rewind-mode-conversation")
 	app.Press("id:rewind-confirm-btn")
 	app.WaitForGone("id:rewind-modal-dialog", 3*time.Second)
-	app.WaitForGone("text:Analysis for", 5*time.Second)
+	app.WaitForGone("id:workspace-surface >> text:Analysis for", 5*time.Second)
 	const prompt = "Inspect the demo workspace and summarize the files."
 	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:session-composer-input").Text == prompt })
 	app.Screenshot("38-desktop-rewind-restores-prompt")
@@ -414,7 +416,7 @@ func ComposerSubmenuSurvivesProviderRefresh(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 5*time.Second)
 
 	resetProviders := func() {
 		app.Post(func() { st.Providers.Set(slices.Clone(st.Providers.GetUntracked())) })
@@ -450,7 +452,7 @@ func ChatUXVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 5*time.Second)
 	cl := fixture.DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -551,7 +553,7 @@ func ChatUXVisualAcceptance(t *testing.T) {
 	waitComposer("")
 	app.Settle()
 	app.Screenshot("chat-ux/07-new-session-draft")
-	app.Press("id:sidebar-quick-" + demoSessionID)
+	app.Press("id:ws-row-" + sessions[0].WorkspaceID)
 	app.WaitFor("id:chat-more", 3*time.Second)
 	waitComposer("draft for the demo agent")
 	app.Settle()

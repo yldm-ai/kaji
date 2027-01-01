@@ -11,6 +11,7 @@ func TestQueueIncludesRequestsBeforeErrors(t *testing.T) {
 		{ID: "same", HostName: "Shift", Provider: "codex", ServerID: "a", State: protocol.HookStateFailed},
 		{ID: "same", ServerID: "b", Title: "Review", State: protocol.HookStateNeedsInput},
 		{ID: "ghost", ServerID: "c", Title: "Idle", State: protocol.HookStateWaitingInput},
+		{ID: "stopped", ServerID: "d", Title: "Deploy", State: protocol.HookStateBlocked},
 		{ID: "busy", State: protocol.HookStateDone},
 	}
 	if got := queue(rows, "CODEX shift"); len(got) != 1 || got[0].ServerID != "a" {
@@ -18,7 +19,7 @@ func TestQueueIncludesRequestsBeforeErrors(t *testing.T) {
 	}
 	all := queue(rows, "")
 	counts := state.CountSessions(queue(rows, "shift"))
-	if len(all) != 2 || all[0].ServerID != "b" || counts[state.SessionsNeedsInput] != 0 || counts[state.SessionsFailed] != 1 {
+	if len(all) != 3 || all[2].ServerID != "a" || counts[state.SessionsNeedsInput] != 0 || counts[state.SessionsFailed] != 1 {
 		t.Fatal(all)
 	}
 }

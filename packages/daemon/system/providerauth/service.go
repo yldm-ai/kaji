@@ -209,9 +209,12 @@ type Service struct {
 	life context.Context
 	end  context.CancelFunc
 
-	refreshMu sync.Mutex
-	// credMu makes a refresh that ends see a credential that was replaced or removed while it ran.
-	credMu sync.Mutex
+	defaultHTTP *http.Client
+
+	// credMu guards credential writes, per-provider mutation epochs, and refreshLocks.
+	credMu       sync.Mutex
+	epoch        map[string]uint64
+	refreshLocks map[string]*sync.Mutex
 }
 
 // New creates a provider OAuth service and registers any existing tokens with the secret redactor.
@@ -223,21 +226,61 @@ func New(opts Options) *Service {
 		opts.Log = slog.Default()
 	}
 	s := &Service{
-		opts:    opts,
-		pending: make(map[string]*pendingFlow),
-		lastErr: make(map[string]string),
+		opts:         opts,
+		pending:      make(map[string]*pendingFlow),
+		lastErr:      make(map[string]string),
+		epoch:        make(map[string]uint64),
+		refreshLocks: make(map[string]*sync.Mutex),
+		defaultHTTP: &http.Client{
+			Timeout: httpTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 	}
 	s.life, s.end = context.WithCancel(context.Background())
 	s.MaskAll()
 	return s
 }
 
+func (s *Service) refreshLock(provider string) *sync.Mutex {
+	s.credMu.Lock()
+	defer s.credMu.Unlock()
+	mu := s.refreshLocks[provider]
+	if mu == nil {
+		mu = &sync.Mutex{}
+		s.refreshLocks[provider] = mu
+	}
+	return mu
+}
+
+func (s *Service) bumpEpoch(provider string) uint64 {
+	s.credMu.Lock()
+	defer s.credMu.Unlock()
+	s.epoch[provider]++
+	return s.epoch[provider]
+}
+
+func (s *Service) currentEpoch(provider string) uint64 {
+	s.credMu.Lock()
+	defer s.credMu.Unlock()
+	return s.epoch[provider]
+}
+
 // MaskAll registers all currently stored provider tokens with Options.Mask so they are redacted from output.
 func (s *Service) MaskAll() {
-	if s.opts.Mask == nil || s.opts.Store == nil {
+	if s.opts.Mask == nil {
 		return
 	}
 	for _, id := range protocol.ProviderAuthOrder {
+		if s.opts.ClientSecret != nil {
+			if sec := strings.TrimSpace(s.opts.ClientSecret(id)); sec != "" {
+				s.opts.Mask("PROVIDER_"+strings.ToUpper(id)+"_CLIENT_SECRET", sec)
+			}
+		}
+		if s.opts.Store == nil {
+			continue
+		}
 		cred, ok, err := s.load(id)
 		if err != nil || !ok {
 			continue
@@ -263,7 +306,7 @@ func (s *Service) httpClient() *http.Client {
 	if s.opts.HTTPClient != nil {
 		return s.opts.HTTPClient
 	}
-	return &http.Client{Timeout: httpTimeout}
+	return s.defaultHTTP
 }
 
 func (s *Service) defFor(provider string) (providerDef, error) {
@@ -571,6 +614,18 @@ func (s *Service) GitHubChanged(signedIn bool) {
 
 // Cancel aborts a pending browser OAuth flow for provider (or all providers when empty).
 func (s *Service) Cancel(provider string) {
+	id := strings.TrimSpace(strings.ToLower(provider))
+	if id == "" {
+		for _, pid := range protocol.ProviderAuthOrder {
+			s.bumpEpoch(pid)
+		}
+	} else {
+		s.bumpEpoch(id)
+	}
+	s.cancelPending(provider)
+}
+
+func (s *Service) cancelPending(provider string) {
 	if id := strings.TrimSpace(strings.ToLower(provider)); s.opts.GitHub != nil && (id == "" || id == protocol.ProviderAuthGitHub) {
 		s.opts.GitHub.Cancel()
 	}
@@ -640,6 +695,7 @@ func (s *Service) Complete(ctx context.Context, req protocol.ProviderAuthComplet
 	if err != nil {
 		return protocol.ProviderAuthStatus{}, err
 	}
+	startEpoch := s.currentEpoch(def.ID)
 
 	// The sign-in was taken off the list above and a code works once, so the exchange goes on when the caller's connection is lost, as that of a phone coming back from the browser is.
 	ctx, cancel := s.outliving(ctx)
@@ -681,7 +737,15 @@ func (s *Service) Complete(ctx context.Context, req protocol.ProviderAuthComplet
 	if tok.ExpiresIn > 0 {
 		cred.ExpiresAt = now.Add(time.Duration(tok.ExpiresIn) * time.Second)
 	}
-	if err := s.save(cred); err != nil {
+	s.credMu.Lock()
+	if s.epoch[def.ID] != startEpoch {
+		s.credMu.Unlock()
+		return protocol.ProviderAuthStatus{}, ErrInvalidState
+	}
+	s.epoch[def.ID]++
+	err = s.saveLocked(cred)
+	s.credMu.Unlock()
+	if err != nil {
 		return protocol.ProviderAuthStatus{}, err
 	}
 	s.setError(def.ID, "")
@@ -704,6 +768,7 @@ func (s *Service) SaveToken(ctx context.Context, req protocol.ProviderAuthSaveTo
 	if raw == "" {
 		return protocol.ProviderAuthStatus{}, ErrInvalidToken
 	}
+	startEpoch := s.currentEpoch(def.ID)
 
 	account, err := s.verifyToken(ctx, def, raw, protocol.ProviderAuthMethodToken)
 	if err != nil {
@@ -717,10 +782,18 @@ func (s *Service) SaveToken(ctx context.Context, req protocol.ProviderAuthSaveTo
 		AccessToken: raw,
 		ConnectedAt: s.opts.Now(),
 	}
-	if err := s.save(cred); err != nil {
+	s.credMu.Lock()
+	if s.epoch[def.ID] != startEpoch {
+		s.credMu.Unlock()
+		return protocol.ProviderAuthStatus{}, ErrInvalidState
+	}
+	s.epoch[def.ID]++
+	err = s.saveLocked(cred)
+	s.credMu.Unlock()
+	if err != nil {
 		return protocol.ProviderAuthStatus{}, err
 	}
-	s.Cancel(def.ID)
+	s.cancelPending(def.ID)
 	s.setError(def.ID, "")
 
 	st, err := s.Status(def.ID)
@@ -737,7 +810,8 @@ func (s *Service) Disconnect(provider string) error {
 	if err != nil {
 		return err
 	}
-	s.Cancel(def.ID)
+	s.bumpEpoch(def.ID)
+	s.cancelPending(def.ID)
 	s.setError(def.ID, "")
 	if s.opts.Store != nil {
 		if err := s.forget(def.ID); err != nil {
@@ -768,12 +842,19 @@ func (s *Service) Token(ctx context.Context, provider string) (string, error) {
 	if !ok {
 		return "", ErrNotConnected
 	}
-	if cred.RefreshToken == "" || cred.ExpiresAt.IsZero() || s.opts.Now().Add(refreshMargin).Before(cred.ExpiresAt) {
+	if cred.RefreshToken == "" {
+		if !cred.ExpiresAt.IsZero() && !s.opts.Now().Before(cred.ExpiresAt) {
+			return "", ErrNotConnected
+		}
+		return cred.AccessToken, nil
+	}
+	if cred.ExpiresAt.IsZero() || s.opts.Now().Add(refreshMargin).Before(cred.ExpiresAt) {
 		return cred.AccessToken, nil
 	}
 
-	s.refreshMu.Lock()
-	defer s.refreshMu.Unlock()
+	rmu := s.refreshLock(def.ID)
+	rmu.Lock()
+	defer rmu.Unlock()
 
 	cred, ok, err = s.load(def.ID)
 	if err != nil {
@@ -782,7 +863,13 @@ func (s *Service) Token(ctx context.Context, provider string) (string, error) {
 	if !ok {
 		return "", ErrNotConnected
 	}
-	if cred.RefreshToken == "" || cred.ExpiresAt.IsZero() || s.opts.Now().Add(refreshMargin).Before(cred.ExpiresAt) {
+	if cred.RefreshToken == "" {
+		if !cred.ExpiresAt.IsZero() && !s.opts.Now().Before(cred.ExpiresAt) {
+			return "", ErrNotConnected
+		}
+		return cred.AccessToken, nil
+	}
+	if cred.ExpiresAt.IsZero() || s.opts.Now().Add(refreshMargin).Before(cred.ExpiresAt) {
 		return cred.AccessToken, nil
 	}
 
@@ -1223,9 +1310,26 @@ func resolveProxyURL(baseAPI, relPath string) (string, error) {
 		pathOnly = relPath[:idx]
 		rawQuery = relPath[idx+1:]
 	}
+	if strings.ContainsAny(pathOnly, "#") {
+		return "", fmt.Errorf("%w: fragment is not allowed in proxy path", ErrInvalidProxy)
+	}
 	pathOnly = strings.TrimPrefix(pathOnly, "/")
 	for _, seg := range strings.Split(pathOnly, "/") {
-		if seg == ".." || seg == "." {
+		cur := seg
+		for range 4 {
+			if cur == ".." || cur == "." || strings.ContainsAny(cur, `/\`) {
+				return "", fmt.Errorf("%w: path traversal is not allowed", ErrInvalidProxy)
+			}
+			next, err := url.PathUnescape(cur)
+			if err != nil {
+				return "", fmt.Errorf("%w: invalid percent-encoding in path", ErrInvalidProxy)
+			}
+			if next == cur {
+				break
+			}
+			cur = next
+		}
+		if cur == ".." || cur == "." || strings.ContainsAny(cur, `/\`) {
 			return "", fmt.Errorf("%w: path traversal is not allowed", ErrInvalidProxy)
 		}
 	}

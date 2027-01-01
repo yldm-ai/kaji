@@ -107,9 +107,23 @@ type resourceGitHubTokenPool interface {
 	LimitedFor(resource string) (time.Time, bool)
 }
 
-var forgeGitHubTokenPool GitHubTokenPool
+var (
+	forgeGitHubTokenPoolMu sync.RWMutex
+	forgeGitHubTokenPool   GitHubTokenPool
+)
 
-func SetGitHubTokenPool(pool GitHubTokenPool) { forgeGitHubTokenPool = pool }
+func SetGitHubTokenPool(pool GitHubTokenPool) {
+	forgeGitHubTokenPoolMu.Lock()
+	forgeGitHubTokenPool = pool
+	forgeGitHubTokenPoolMu.Unlock()
+}
+
+func currentGitHubTokenPool() GitHubTokenPool {
+	forgeGitHubTokenPoolMu.RLock()
+	pool := forgeGitHubTokenPool
+	forgeGitHubTokenPoolMu.RUnlock()
+	return pool
+}
 
 // ghCommandResource classifies which GitHub rate-limit bucket a gh invocation consumes.
 func ghCommandResource(args []string) string {
@@ -164,11 +178,12 @@ func withGitHubTokensFor(ctx context.Context, resource string, run func(env []st
 			env  []string
 			said string
 		)
-		if forgeGitHubTokenPool != nil {
-			if rp, ok := forgeGitHubTokenPool.(resourceGitHubTokenPool); ok {
+		pool := currentGitHubTokenPool()
+		if pool != nil {
+			if rp, ok := pool.(resourceGitHubTokenPool); ok {
 				id, env = rp.UseFor(ctx, resource)
 			} else {
-				id, env = forgeGitHubTokenPool.Use(ctx)
+				id, env = pool.Use(ctx)
 			}
 			if id != "" {
 				if tried[id] {
@@ -188,7 +203,7 @@ func withGitHubTokensFor(ctx context.Context, resource string, run func(env []st
 				if lastLimited != nil {
 					return lastLimited
 				}
-				if rp, ok := forgeGitHubTokenPool.(resourceGitHubTokenPool); ok {
+				if rp, ok := pool.(resourceGitHubTokenPool); ok {
 					if until, limited := rp.LimitedFor(resource); limited {
 						return &RateLimitError{Host: "github.com", ResetAt: until}
 					}
@@ -197,10 +212,10 @@ func withGitHubTokensFor(ctx context.Context, resource string, run func(env []st
 			return err
 		}
 		rotated := false
-		if rp, ok := forgeGitHubTokenPool.(resourceGitHubTokenPool); ok {
+		if rp, ok := pool.(resourceGitHubTokenPool); ok {
 			rotated = rp.ReportFor(ctx, resource, id, said, err)
 		} else {
-			rotated = forgeGitHubTokenPool.Report(ctx, id, said, err)
+			rotated = pool.Report(ctx, id, said, err)
 		}
 		if !rotated {
 			return err

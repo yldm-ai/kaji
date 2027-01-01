@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -128,7 +129,7 @@ func (s packageSource) updateCommand(ctx context.Context) (*exec.Cmd, error) {
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
 	// npm is a script that looks for node on PATH, which lies beside it.
-	cmd.Env = prependPath(os.Environ(), filepath.Dir(bin))
+	cmd.Env = prependPath(childenv.Environ(), filepath.Dir(bin))
 	return cmd, nil
 }
 

@@ -15,7 +15,6 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
-	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/release/rollout"
 	"github.com/yldm-ai/kaji/packages/daemon/release/rolloutlog"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -39,7 +38,8 @@ func newRolloutDesktopCmd(parentDir *string) *cobra.Command {
 		c.Flags().StringVar(&f.repo, "repo", ".", "A Kaji checkout, whose remote \"origin\" is followed, or the URL of the repository")
 		c.Flags().StringVar(&f.branch, "branch", "main", "The branch that has the releases")
 		c.Flags().Int64Var(&f.minFree, "min-free", rollout.DefaultMinFree, "How many GB the disk needs before a build starts (0 never waits)")
-		c.Flags().IntVar(&f.maxBuilds, "max-builds", 0, "Maximum heavy rollout and client builds running at once on this host (default: rollout.maxConcurrentBuilds, KAJI_MAX_CONCURRENT_BUILDS, or 1)")
+		c.Flags().IntVar(&f.maxBuilds, "max-builds", 0, "Has no effect")
+		_ = c.Flags().MarkDeprecated("max-builds", "the clients for computers take no build slot")
 		return c
 	}
 	watch := common(&cobra.Command{Use: "watch", Short: "Build the clients for each release from now on, until this command ends", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
@@ -130,20 +130,16 @@ func withDesktopRunner(ctx context.Context, command string, f rolloutDesktopFlag
 		return err
 	}
 	defer lock.Release()
-	maxBuilds := f.maxBuilds
-	if maxBuilds == 0 {
-		maxBuilds = mgr.Config().Rollout.MaxConcurrentBuilds
-	}
 	log := func(format string, args ...any) {
 		fmt.Fprintf(os.Stderr, "%s  %s\n", time.Now().Format(time.DateTime), fmt.Sprintf(format, args...))
 	}
-	src := rollout.Source{URL: url, Branch: f.branch, Dir: dir, MinFree: f.minFree * 1e9, BuildSlots: devrelease.NewBuildSlotPool(devrelease.BuildSlotDir(mgr.HomeDir()), maxBuilds)}
+	src := rollout.Source{URL: url, Branch: f.branch, Dir: dir, MinFree: f.minFree * 1e9}
 	return fn(ctx, desktopRunner(release, src, mgr.HomeDir(), log))
 }
 
 func desktopRunner(release *rollout.Release, src rollout.Source, home string, log func(string, ...any)) *rollout.DesktopRunner {
 	return &rollout.DesktopRunner{
-		Dir: src.Dir, URL: src.URL, Branch: src.Branch, Release: release, Slots: src.BuildSlots, MinFree: src.MinFree,
+		Dir: src.Dir, URL: src.URL, Branch: src.Branch, Release: release, MinFree: src.MinFree,
 		Poll: rollout.DefaultDesktopPoll, Retry: rollout.DefaultDesktopRetry, Log: log,
 		Tell: func(eventType string, r protocol.HookRollout) {
 			if err := rolloutlog.Append(home, eventType, r); err != nil {
@@ -153,26 +149,37 @@ func desktopRunner(release *rollout.Release, src rollout.Source, home string, lo
 	}
 }
 
-// watchDesktop builds the clients beside a watch that releases the daemon, which goes on whatever becomes of them. The function it returns waits for the end after ctx.
-func watchDesktop(ctx context.Context, release *rollout.Release, src rollout.Source, home string, log func(string, ...any)) func() {
+// watchDesktop lets runner build the clients beside a watch that releases the daemon, which goes on whatever becomes of them. The function it returns ends that (see beside).
+func watchDesktop(ctx context.Context, runner *rollout.DesktopRunner, log func(string, ...any)) func() {
 	if runtime.GOOS != "darwin" {
 		log("the desktop app, Studio, Muse and Ops are not built here, as that takes a Mac: run `kaji rollout desktop watch` on one")
 		return func() {}
 	}
-	lock, err := rollout.DesktopLock(src.Dir)
+	lock, err := rollout.DesktopLock(runner.Dir)
 	if err != nil {
 		log("the desktop app, Studio, Muse and Ops are not built by this watch: %v", err)
 		return func() {}
 	}
+	return beside(ctx, func(ctx context.Context) {
+		defer lock.Release()
+		if err := runner.Watch(ctx); err != nil {
+			log("the desktop app, Studio, Muse and Ops are not built by this watch: %v", err)
+		}
+	})
+}
+
+// beside runs work next to the caller. The function it returns ends work and waits for it. It does not count on the end of ctx, which goes on when the caller returns an error.
+func beside(ctx context.Context, work func(context.Context)) func() {
+	ctx, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		defer lock.Release()
-		if err := desktopRunner(release, src, home, log).Watch(ctx); err != nil {
-			log("the desktop app, Studio, Muse and Ops are not built by this watch: %v", err)
-		}
+		work(ctx)
 	}()
-	return func() { <-done }
+	return func() {
+		stop()
+		<-done
+	}
 }
 
 func printDesktop(st rollout.DesktopState) {

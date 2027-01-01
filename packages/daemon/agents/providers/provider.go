@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -35,11 +36,13 @@ type TurnRequest struct {
 	ThinkingOption string
 	SystemPrompt   string
 	McpServers     map[string]protocol.McpServerConfig
-	Env            map[string]string // extra environment for the provider process (KAJI_SESSION_ID, KAJI_SESSION_CWD, KAJI_WORKSPACE_ID)
-	Resume         *protocol.SessionPersistenceHandle
-	SteerCh        <-chan string // optional channel delivering mid-turn steer instructions (e.g. Codex turn/steer)
-	AskPermission  func(ctx context.Context, req protocol.SessionPermissionRequest) (protocol.PermissionDecision, error)
-	AskQuestion    func(ctx context.Context, req protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error)
+	// OwnKajiMCP reports whether the MCP server named "kaji" in McpServers is Kaji's own daemon server rather than a user-configured server with that name.
+	OwnKajiMCP    bool
+	Env           map[string]string // extra environment for the provider process (KAJI_SESSION_ID, KAJI_SESSION_CWD, KAJI_WORKSPACE_ID)
+	Resume        *protocol.SessionPersistenceHandle
+	SteerCh       <-chan string // optional channel delivering mid-turn steer instructions (e.g. Codex turn/steer)
+	AskPermission func(ctx context.Context, req protocol.SessionPermissionRequest) (protocol.PermissionDecision, error)
+	AskQuestion   func(ctx context.Context, req protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error)
 	// Options are the agent's provider options (feature toggles and provider-specific keys), already deep-merged over the provider profile defaults.
 	Options map[string]any
 	// Launch carries a provider profile's command and environment overrides.
@@ -313,11 +316,37 @@ func builtinProvider(kind string, conf protocol.ProviderUserConf, home string) P
 	return nil
 }
 
+// AntigravityACPSpec returns the ACP provider specification for Antigravity or a derived local Antigravity account profile.
+func AntigravityACPSpec(id, label string) ACPProviderSpec {
+	if id == "" {
+		id = "antigravity"
+	}
+	if label == "" {
+		label = "Antigravity"
+	}
+	return ACPProviderSpec{
+		ID:          id,
+		Label:       label,
+		Description: "Google Antigravity coding agent via ACP",
+		Command:     "agy",
+		Args:        []string{"acp"},
+		DocsURL:     "https://antigravity.dev",
+		Source:      "plugin",
+		Models:      []protocol.AgentModelDefinition{{Provider: id, ID: "default", Label: "Antigravity Default", IsDefault: true, IsSelectable: true}},
+		Vendor:      "antigravity",
+	}
+}
+
 // derivedProvider builds a fresh adapter for a providers.<id> entry that sets `extends`.
 func derivedProvider(id string, conf protocol.ProviderUserConf, home string) (Provider, string, error) {
 	kind := strings.TrimSpace(conf.Extends)
 	if !ValidProviderID(id) {
 		return nil, "", fmt.Errorf("provider id %q must match ^[a-z][a-z0-9-]*$", id)
+	}
+	if kind == "antigravity" {
+		spec := AntigravityACPSpec(id, cmp.Or(conf.Label, id))
+		spec.Source = "custom"
+		return NewACPProvider(spec, conf), kind, nil
 	}
 	if kind == "acp" {
 		if len(conf.Command) == 0 || strings.TrimSpace(conf.Command[0]) == "" {
@@ -762,6 +791,7 @@ func (r *Registry) InstallProvider(ctx context.Context, providerID string) (stri
 	tctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(tctx, "sh", "-c", snap.InstallCommand)
+	cmd.Env = childenv.Environ()
 	procgroup.KillOnCancel(cmd)
 	// What the installer left running in the background may hold its output for good, which is not the installer's failure.
 	cmd.WaitDelay = installOutputGrace

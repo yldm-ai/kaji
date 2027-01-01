@@ -728,3 +728,29 @@ func TestProviderFallbackKeepsACPModeAliases(t *testing.T) {
 		})
 	}
 }
+
+func TestAuthFailureOnBackupModelDoesNotTriggerAutoRotate(t *testing.T) {
+	codex := &backupProvider{id: "codex", modes: []string{"default"}, fail: map[string]error{"big": errRefused, "small": errRefused}}
+	claude := &backupProvider{id: "claude", modes: []string{"default"}}
+	mgr, _ := newRewindTestManager(t, codex, claude)
+	mgr.retryWait = func(int) time.Duration { return time.Millisecond }
+	mgr.SetLimitConfig(func() protocol.DaemonConfig {
+		return protocol.DaemonConfig{
+			TurnRetries:      1,
+			ProviderFallback: true,
+			BackupModels:     []protocol.BackupModel{{Provider: "codex", Model: "small"}},
+		}
+	})
+	ag, err := mgr.Create(protocol.CreateSessionRequest{
+		Cwd:    t.TempDir(),
+		Config: protocol.SessionConfig{Provider: "codex", Model: "big", Mode: "default"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sendAndWait(t, mgr, ag.ID, "auth failed")
+	snap, _ := mgr.Get(ag.ID)
+	if snap.Status != protocol.SessionStatusError || snap.Provider != "codex" || len(claude.requests()) != 0 {
+		t.Fatalf("auth error on backup model escalated to provider rotation: status=%s provider=%s claudeReqs=%d", snap.Status, snap.Provider, len(claude.requests()))
+	}
+}

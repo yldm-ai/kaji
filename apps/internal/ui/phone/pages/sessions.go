@@ -91,18 +91,23 @@ func PhoneSessions(cx *core.Scope, app *state.AppState, workspace string) core.N
 	})
 }
 
+// sessionGroupCount is how many ranks sessionGroupRank gives, one for each of state.SessionGroups.
+const sessionGroupCount = 6
+
 func sessionGroupRank(g state.SessionCategory) int {
 	switch g {
 	case state.SessionsRunning:
 		return 0
 	case state.SessionsNeedsInput:
 		return 1
-	case state.SessionsDone:
+	case state.SessionsBlocked:
 		return 2
-	case state.SessionsFailed:
+	case state.SessionsDone:
 		return 3
-	case state.SessionsArchived:
+	case state.SessionsFailed:
 		return 4
+	case state.SessionsArchived:
+		return 5
 	}
 	return slices.Index(state.SessionGroups, g)
 }
@@ -120,18 +125,18 @@ func (p *sessionsPage) build() []sessionRow {
 	holding := filter == p.lastFilter && (p.touched || p.scrolled) && len(p.last) > 0
 	var next []sessionRow
 	if !holding {
-		// Fast path (not held): 5-bucket counting scatter by sessionGroupRank in O(N), zero maps and zero key allocations.
-		var counts [5]int
+		// Fast path (not held): counting scatter by sessionGroupRank in O(N), zero maps and zero key allocations.
+		var counts [sessionGroupCount]int
 		total := 0
 		for i := range entries {
 			if entries[i].In(filter) {
-				counts[sessionGroupRank(state.CategoryOf(entries[i].State))]++
+				counts[sessionGroupRank(entries[i].Category())]++
 				total++
 			}
 		}
 		if total > 0 {
 			next = make([]sessionRow, total)
-			var off [5]int
+			var off [sessionGroupCount]int
 			sum := 0
 			for g := range counts {
 				off[g] = sum
@@ -142,7 +147,7 @@ func (p *sessionsPage) build() []sessionRow {
 				if !e.In(filter) {
 					continue
 				}
-				grp := state.CategoryOf(e.State)
+				grp := e.Category()
 				r := sessionGroupRank(grp)
 				next[off[r]] = sessionRow{SessionEntry: *e, Group: grp}
 				off[r]++
@@ -171,7 +176,7 @@ func (p *sessionsPage) build() []sessionRow {
 			k := sessionRowKey{serverID: e.ServerID, id: e.ID}
 			pos, shown := at[k]
 			if e.In(filter) || shown && p.touched {
-				grp := state.CategoryOf(e.State)
+				grp := e.Category()
 				rank := fallback
 				if shown {
 					rank = pos
@@ -236,7 +241,7 @@ func (p *sessionsPage) build() []sessionRow {
 
 // sessionCategoryNames are what the chips and the groups of the list are called.
 var sessionCategoryNames = map[state.SessionCategory]func(*core.Scope) string{
-	state.SessionsActive: locales.PhSessionsActive, state.SessionsAll: locales.PhControlAll, state.SessionsRunning: locales.PhControlRunning, state.SessionsNeedsInput: locales.PhSessionsNeedsInput,
+	state.SessionsActive: locales.PhSessionsActive, state.SessionsAll: locales.PhControlAll, state.SessionsRunning: locales.PhControlRunning, state.SessionsNeedsInput: locales.PhSessionsNeedsInput, state.SessionsBlocked: locales.TaskBoardBlocked,
 	state.SessionsDone: locales.PhSessionsDone, state.SessionsFailed: locales.PhControlFailed, state.SessionsArchived: locales.PhSpaceArchived,
 }
 
@@ -255,8 +260,8 @@ func (p *sessionsPage) chips(cx *core.Scope) core.Node {
 				if counts[c] == 0 {
 					continue
 				}
-				// Active only narrows the list when it combines two groups and leaves another out.
-				if c == state.SessionsActive && (counts[state.SessionsRunning] == 0 || counts[state.SessionsNeedsInput] == 0 || counts[c] == counts[state.SessionsAll]) {
+				// Active only narrows the list when it combines several groups and leaves another out.
+				if c == state.SessionsActive && (counts[c] == max(counts[state.SessionsRunning], counts[state.SessionsNeedsInput], counts[state.SessionsBlocked]) || counts[c] == counts[state.SessionsAll]) {
 					continue
 				}
 			}
@@ -410,13 +415,13 @@ func (p *sessionsPage) row(cx *core.Scope, item func() state.SessionEntry) core.
 		Detail:     says,
 		DetailTint: func() core.Color {
 			e := item()
-			switch c := state.CategoryOf(e.State); {
+			switch c := e.Category(); {
 			case e.Offline:
 				// What an offline computer last said must not look like what happens now.
 				return colors.Faint()
 			case c == state.SessionsRunning:
 				return colors.Up()
-			case c == state.SessionsNeedsInput:
+			case e.NeedsSomebody():
 				return colors.Waiting()
 			case c == state.SessionsFailed:
 				return colors.Danger()
@@ -444,8 +449,10 @@ func (p *sessionsPage) row(cx *core.Scope, item func() state.SessionEntry) core.
 // sessionStateText says what a session in state does, more closely than its category.
 func sessionStateText(cx *core.Scope, s string) string {
 	switch s {
-	case protocol.HookStateNeedsInput, protocol.HookStateBlocked:
+	case protocol.HookStateNeedsInput:
 		return locales.PhSessionsAsks(cx)
+	case protocol.HookStateBlocked:
+		return locales.TaskBoardBlocked(cx)
 	case protocol.HookStateWaitingInput:
 		return locales.PhSessionsForYou(cx)
 	case protocol.HookStateWaiting:

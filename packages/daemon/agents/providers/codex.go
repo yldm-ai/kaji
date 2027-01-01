@@ -381,9 +381,8 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 
 		case "mcpServer/elicitation/request":
 			serverName := firstString(params, "serverName")
-			// Auto-accept in full-access mode and for Kaji's own built-in MCP server
-			// (which already enforces Kaji's guardrails and read-only role filters).
-			if IsFullAccessMode(req.heldMode()) || serverName == "kaji" {
+			// Auto-accept Kaji's verified own MCP server (which enforces its own mode/read-only boundaries) or unrestricted full-access turns (never read-only side chats and never a user server merely named "kaji").
+			if codexAutoAcceptElicitation(req, serverName) {
 				reply(map[string]any{"action": "accept", "content": map[string]any{}, "_meta": nil})
 				return
 			}
@@ -1283,6 +1282,14 @@ func withoutExtendedPrefix(dir string) string {
 		return `\\` + share
 	}
 	return strings.TrimPrefix(dir, `\\?\`)
+}
+
+// codexAutoAcceptElicitation reports whether Codex may accept an MCP server elicitation without prompting the user.
+func codexAutoAcceptElicitation(req TurnRequest, serverName string) bool {
+	if serverName == "kaji" && req.OwnKajiMCP {
+		return true
+	}
+	return !req.ReadOnly && IsFullAccessMode(req.heldMode())
 }
 
 // isCodexApprovalQuestionID reports whether a Codex requestUserInput question ID is an MCP or tool call approval prompt rather than a normal user question.

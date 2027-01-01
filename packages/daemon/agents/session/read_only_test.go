@@ -11,8 +11,9 @@ import (
 
 // TestSideChatOnlyReads starts a side chat of a session with full access, lets it change things, and holds it back again.
 func TestSideChatOnlyReads(t *testing.T) {
-	prov := &recordingProvider{id: "plain"}
+	prov := &mcpRecordingProvider{recordingProvider: recordingProvider{id: "plain"}}
 	mgr, _ := newRewindTestManager(t, prov)
+	mgr.SetRuntimeTools(RuntimeTools{MCPURL: "http://127.0.0.1:6767" + KajiMCPPath})
 	parent := runTurns(t, mgr, "plain", "hi")
 	if _, err := mgr.Update(protocol.UpdateSessionRequest{SessionID: parent.ID, Mode: protocol.SessionModeFullAccess}); err != nil {
 		t.Fatal(err)
@@ -83,5 +84,16 @@ func TestSideChatOnlyReads(t *testing.T) {
 	free, err := mgr.CreateSideChat(protocol.SideChatCreateRequest{ParentSessionID: parent.ID, AllowChanges: true})
 	if err != nil || free.ReadOnly {
 		t.Errorf("a side chat that may change things has readOnly %v, %v", free.ReadOnly, err)
+	}
+}
+
+// TestReadOnlyRefusesSpoofedKajiMCP ensures a read-only side chat only auto-approves mcp__kaji__* when Kaji's own MCP server is actually attached to the session.
+func TestReadOnlyRefusesSpoofedKajiMCP(t *testing.T) {
+	req := protocol.SessionPermissionRequest{ToolName: "mcp__kaji__create_session"}
+	if resp, done := readOnlyDecision(req, protocol.SessionModeFullAccess, t.TempDir(), false); !done || resp.Decision != protocol.PermissionDeny {
+		t.Fatalf("spoofed mcp__kaji__* without own Kaji server got %+v (done=%v), want deny", resp, done)
+	}
+	if resp, done := readOnlyDecision(req, protocol.SessionModeFullAccess, t.TempDir(), true); !done || resp.Decision != protocol.PermissionAllowOnce {
+		t.Fatalf("real mcp__kaji__* with own Kaji server got %+v (done=%v), want allow_once", resp, done)
 	}
 }

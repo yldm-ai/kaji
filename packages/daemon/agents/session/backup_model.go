@@ -35,6 +35,8 @@ type backupState struct {
 	ownRow protocol.TimelineItem
 	// goingOn is set from the failure of one model until the turn of the next one ends.
 	goingOn bool
+	// rateLimited records that the fallback sequence began from a rate-limit or connection failure, so auth/refusal errors on explicit backup_models never escalate into automatic provider rotation.
+	rateLimited bool
 	// output records that any of the models got something done.
 	output      bool
 	prompt      string
@@ -118,15 +120,36 @@ func (m *Manager) planBackup(la *liveSession, turnID string, err error) *backupP
 	if !underWay {
 		row = m.failedTurnRow(la, turnID, err, snap.Provider)
 	}
-	autoRotate := cfg.ProviderFallback && (underWay || isRateLimitOrConnectionError(err))
-	candidates := left
+	autoRotate := cfg.ProviderFallback && (state.rateLimited || isRateLimitOrConnectionError(err))
+	var candidates []protocol.BackupModel
+	origin := currentModel(&snap)
+	if underWay {
+		origin = state.tried[0]
+	}
+	// Only an account whose quota is used up hands its work to the pool, which ends at a service that is billed by use. A failed connection or a missing sign-in says nothing about the quota.
+	if cfg.AccountPool && m.accountQuota(origin.Provider, origin.Model, m.pool.clockNow()).exhausted {
+		for _, b := range m.poolBackupCandidates(origin.Provider, snap, state.tried) {
+			if !slices.Contains(candidates, b) {
+				candidates = append(candidates, b)
+			}
+		}
+	}
+	for _, b := range left {
+		if !slices.Contains(candidates, b) {
+			candidates = append(candidates, b)
+		}
+	}
 	if autoRotate {
 		ring := protocol.ProviderFallbackRotation(snap.Provider, "")
 		if ring == nil {
 			ring = protocol.ProviderFallbackRotation(snap.Provider, m.providerExtends(snap.Provider))
 		}
+		originExtends := ""
+		if len(state.tried) > 0 {
+			originExtends = m.providerExtends(state.tried[0].Provider)
+		}
 		for _, provID := range ring {
-			if provID == snap.Provider || providerTried(state.tried, provID) {
+			if provID == snap.Provider || provID == originExtends || providerTried(state.tried, provID) {
 				continue
 			}
 			b := protocol.BackupModel{Provider: provID}
@@ -275,7 +298,7 @@ func (m *Manager) handOverLocked(la *liveSession, plan *backupPlan, in usageLimi
 		if !found {
 			return "", false
 		}
-		*b = backupState{prompt: prompt, attachments: attachments, ownThinking: la.snap.ThinkingOption, ownLimit: in.classifyLocked(la, turnID, cause, time.Now()), ownError: m.redactorFor(la.snap).Redact(cause.Error()), ownRow: plan.row}
+		*b = backupState{prompt: prompt, attachments: attachments, ownThinking: la.snap.ThinkingOption, ownLimit: in.classifyLocked(la, turnID, cause, time.Now()), ownError: m.redactorFor(la.snap).Redact(cause.Error()), ownRow: plan.row, rateLimited: isRateLimitOrConnectionError(cause)}
 	}
 	origin := currentModel(&la.snap)
 	if len(b.tried) > 0 {
@@ -290,6 +313,7 @@ func (m *Manager) handOverLocked(la *liveSession, plan *backupPlan, in usageLimi
 	}, FromProvider: la.snap.Provider}
 	from = m.moveToModelLocked(la, plan)
 	if from != "" {
+		m.pool.markUsed(plan.to.Provider)
 		setProviderFallbackLabelsLocked(la, origin, plan.to.Provider, errText)
 	}
 	msg := protocol.QueuedMessage{ID: "q-" + uuid.NewString()[:8], Text: b.prompt, Attachments: b.attachments, CreatedAt: time.Now().UTC(), Source: source, TurnStallMinutes: la.snap.TurnStallMinutes, Spoken: la.promptSpoken}

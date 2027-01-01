@@ -166,7 +166,7 @@ func (c *controlPage) wanted() controlView {
 		v.Pressure = hostview.PressureShown(c.app)
 	}
 	v.Tasks = c.tasks(filter)
-	busy := ctl.Waiting()+counts[state.ControlFailed]+counts[controlQueued] > 0 || len(v.Rows)+len(v.Tasks) > controlQuiet
+	busy := ctl.Waiting()+counts[state.ControlBlocked]+counts[state.ControlFailed]+counts[controlQueued] > 0 || len(v.Rows)+len(v.Tasks) > controlQuiet
 	v.Dense = busy || filter != state.ControlActive || counts[state.ControlSnoozed] > 0
 	if counts[state.ControlAll] > 0 || v.Dense {
 		v.Chips = append([]state.ControlFilter{state.ControlActive}, state.ControlStatuses...)
@@ -652,7 +652,7 @@ func (c *controlPage) bell(cx *core.Scope) core.Node {
 
 func (c *controlPage) chips(cx *core.Scope) core.Node {
 	names := map[state.ControlFilter]func(*core.Scope) string{
-		state.ControlActive: locales.PhControlActive, controlQueued: locales.PhControlQueued, state.ControlAll: locales.PhControlAll, state.ControlWaiting: locales.PhControlWaiting, state.ControlRunning: locales.PhControlRunning,
+		state.ControlActive: locales.PhControlActive, controlQueued: locales.PhControlQueued, state.ControlAll: locales.PhControlAll, state.ControlWaiting: locales.PhControlWaiting, state.ControlBlocked: locales.TaskBoardBlocked, state.ControlRunning: locales.PhControlRunning,
 		state.ControlDone: locales.PhControlFinished, state.ControlFailed: locales.PhControlFailed, state.ControlArchived: locales.PhSpaceArchived, state.ControlSnoozed: locales.PhControlSnoozed,
 	}
 	return phone.Chips(cx, "control-chips", func() []phone.Chip {
@@ -660,7 +660,7 @@ func (c *controlPage) chips(cx *core.Scope) core.Node {
 		var out []phone.Chip
 		for _, f := range c.view().Chips {
 			chip := phone.Chip{ID: cmp.Or(string(f), "all"), Text: names[f](cx)}
-			// Active combines Running and Needs input and stays selectable at 0. What is to be sent is counted by its status too, and what is snoozed is not in the list.
+			// Active combines Running, Needs input and Blocked and stays selectable at 0. What is to be sent is counted by its status too, and what is snoozed is not in the list.
 			if f == state.ControlActive {
 				chip.Count = counts[f]
 			} else if f != controlQueued && f != state.ControlSnoozed {

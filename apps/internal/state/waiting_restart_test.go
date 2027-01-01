@@ -28,7 +28,19 @@ func keepsWaiting(t *testing.T, dir, host string) {
 		Sessions:   []protocol.SessionSnapshot{keepSession(&asks), keepSession(&done)}})
 }
 
-func waitingCount(s *AppState) int { return core.Untracked(s.Scope, s.Control.Waiting) }
+// waitingCount is how many rows need somebody, which a computer that is away keeps, though no answer reaches it.
+func waitingCount(s *AppState) int {
+	return core.Untracked(s.Scope, func() int { return needSomebody(s.Control.Rows.Get()) })
+}
+
+func needSomebody(rows []ControlRow) (n int) {
+	for _, r := range rows {
+		if r.NeedsSomebody() {
+			n++
+		}
+	}
+	return n
+}
 
 // asking is a session of workspace ws that waits for an answer.
 func asking(id, ws string) protocol.SessionSnapshot {
@@ -226,13 +238,8 @@ func TestAReportedNeedIsKept(t *testing.T) {
 	works := needs
 	works.ID, works.WorkspaceID, works.Status, works.ActiveTurnID = "b", "v", protocol.SessionStatusRunning, "turn"
 	list := []protocol.Workspace{{ID: "w"}, {ID: "v"}}
-	count := func(sessions []protocol.SessionSnapshot) (n int) {
-		for _, r := range BuildControlList(ControlInput{Workspaces: list, Sessions: sessions, Clock: NewTurnClock(), Now: time.Now()}) {
-			if r.Waits() {
-				n++
-			}
-		}
-		return n
+	count := func(sessions []protocol.SessionSnapshot) int {
+		return needSomebody(BuildControlList(ControlInput{Workspaces: list, Sessions: sessions, Clock: NewTurnClock(), Now: time.Now()}))
 	}
 	kept := []protocol.SessionSnapshot{keepSession(&needs), keepSession(&works)}
 	if before, after := count([]protocol.SessionSnapshot{needs, works}), count(kept); before != 1 || after != 1 {

@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/workspace/terminal"
 	"github.com/yldm-ai/kaji/packages/daemon/workspace/terminal/agenthooks"
@@ -86,9 +87,14 @@ func (d *Daemon) handleTerminalActivity(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() {
+	if !isLocalRequest(r) {
 		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	now := time.Now()
+	host := "terminal:" + remoteHost(r)
+	if d.mcpAuthFailures.blocked(host, now) {
+		http.Error(w, "too many failed authentication attempts", http.StatusTooManyRequests)
 		return
 	}
 	var report protocol.TerminalActivityReport
@@ -105,6 +111,7 @@ func (d *Daemon) handleTerminalActivity(w http.ResponseWriter, r *http.Request) 
 	}
 	if err := d.terminals.ReportActivity(report.TerminalID, report.Token, report.State); err != nil {
 		if errors.Is(err, terminal.ErrActivityForbidden) {
+			d.mcpAuthFailures.fail(host, now)
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}

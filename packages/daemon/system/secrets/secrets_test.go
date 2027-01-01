@@ -279,3 +279,60 @@ func TestRedactorOfTheLongestSecretStaysSmall(t *testing.T) {
 		t.Fatalf("redacted text = %.80q", got)
 	}
 }
+
+func TestScopeEnvWithIsolationAndMaskedRedaction(t *testing.T) {
+	home := t.TempDir()
+	st, err := store.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := NewService(st, home)
+	if _, err := svc.Set(protocol.SecretSetRequest{Scope: protocol.SecretScopeDaemon, Name: "DAEMON_TOK", Value: "daemon-secret-value-1234"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Set(protocol.SecretSetRequest{Scope: protocol.SecretScopeProject, ScopeID: "proj-1", Name: "PROJ_TOK", Value: "proj-secret-value-5678"}); err != nil {
+		t.Fatal(err)
+	}
+	svc.Mask("INTERNAL_OAUTH", "internal-masked-token-9999")
+
+	env, red := svc.ScopeEnvWith(protocol.SecretScopeProject, "proj-1", false)
+	if _, leaked := env["DAEMON_TOK"]; leaked {
+		t.Fatalf("daemon secret leaked when includeDaemon=false: %v", env)
+	}
+	if env["PROJ_TOK"] != "proj-secret-value-5678" {
+		t.Fatalf("project secret missing: %v", env)
+	}
+	if got := red.Redact("leak internal-masked-token-9999 and proj-secret-value-5678"); strings.Contains(got, "internal-masked-token-9999") || strings.Contains(got, "proj-secret-value-5678") {
+		t.Fatalf("redactor missed masked or scoped secret: %q", got)
+	}
+
+	svc.Invalidate()
+	svc.mu.RLock()
+	cachedLen := len(svc.redactors)
+	svc.mu.RUnlock()
+	if cachedLen != 0 {
+		t.Fatalf("Invalidate did not clear cached redactors: %d left", cachedLen)
+	}
+}
+
+// A daemon reads the sign-in of an MCP server for every request to it and masks its tokens each time, which must not drop the redactors of all sessions.
+func TestMaskingTheSameValueKeepsTheRedactors(t *testing.T) {
+	home := t.TempDir()
+	st, err := store.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := NewService(st, home)
+	svc.Mask("MCP_ACCESS_TOKEN", "first-masked-token")
+	r := svc.Redactor("")
+	svc.Mask("MCP_ACCESS_TOKEN", "first-masked-token")
+	if svc.Redactor("") != r {
+		t.Error("masking the same value again made a new redactor")
+	}
+	svc.Mask("MCP_ACCESS_TOKEN", "second-masked-token")
+	if got := svc.Redactor("").Redact("second-masked-token"); strings.Contains(got, "second") {
+		t.Errorf("the new value is shown: %q", got)
+	}
+}

@@ -161,6 +161,10 @@ func (d *Daemon) handleWorktreeLifecycleRPC(ctx context.Context, client *wsClien
 			wtDir, branch, err = d.createWorktreeWithPlugins(ctx, req.RepoRoot, req.Branch, req.BaseBranch, req.TargetDir)
 			res = protocol.WorktreeCreateResult{Path: wtDir, Branch: branch, BaseBranch: req.BaseBranch}
 		} else {
+			if !client.viaOwnerLink() {
+				// Only an owner peer host link may pass a pre-resolved change-request head; clients must let this host inspect fork trust itself.
+				req.Head = nil
+			}
 			res, err = d.git.CreateWorktreeFromRequest(ctx, req)
 			if err == nil && res.UntrustedSource == nil {
 				// A fork's PR is untrusted: its setup hooks wait until the user trusts the checkout.
@@ -773,8 +777,9 @@ func (d *Daemon) recordWorktreeRemoval(ws protocol.Workspace, force bool, err er
 	var failure *protocol.WorktreeRemovalError
 	if err != nil && isDir(ws.Cwd) {
 		var partial *git.PartialRemovalError
-		failure = &protocol.WorktreeRemovalError{Message: err.Error(), Partial: errors.As(err, &partial), Force: force, At: time.Now().UTC()}
-		d.logger().Warn("worktree of an archived workspace not deleted", "workspace", ws.ID, "path", ws.Cwd, "partial", failure.Partial, "err", err)
+		msg := d.secretRedactor(ws.ID).Redact(err.Error())
+		failure = &protocol.WorktreeRemovalError{Message: msg, Partial: errors.As(err, &partial), Force: force, At: time.Now().UTC()}
+		d.logger().Warn("worktree of an archived workspace not deleted", "workspace", ws.ID, "path", ws.Cwd, "partial", failure.Partial, "err", msg)
 	}
 	cur, _, storeErr := d.store.UpdateWorkspace(ws.ID, func(cur *protocol.Workspace) bool {
 		if !cur.Archived || failure == nil && cur.WorktreeRemovalError == nil {

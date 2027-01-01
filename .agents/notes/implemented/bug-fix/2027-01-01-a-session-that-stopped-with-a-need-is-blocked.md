@@ -18,7 +18,7 @@ Both lists also had only the sessions of the daemon that was asked, while the di
 - **On the control computer `question ls` and `permit ls` have the requests of the connected hosts too**, each with its host (`cmdutil.EachAskingHost`). They ask only the hosts that `needsInput` names.
 - **`protocol.StateAsks` is true for both states** and decides what is about somebody having to act: `session.question` at once in the lane of the questions, `session.resolved`, `session.stuck` once after `needs_input_after`, routine answers and the inbox.
 - **The control center corrects older hosts where their state comes in** (`settledState`): `needs_input` without an open request becomes `blocked`, or `done` without a need.
-- **The task ledger and the apps keep blocked sessions in the group of what needs a person.** The ledger also names the need as what blocks the task.
+- **The task ledger keeps blocked sessions in the group of what needs a person.** So did the apps, until [the phone counted only what can be answered](2027-01-01-the-phone-counts-only-what-can-be-answered.md). The ledger also names the need as what blocks the task.
 
 ## Alternatives considered
 

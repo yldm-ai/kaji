@@ -286,10 +286,45 @@ func (s *Server) registerScheduleTools(c *catalog) {
 		}
 		return protocol.Schedule{}, fmt.Errorf("schedule %q not found", id)
 	}
+	checkScheduleCallable := func(sc protocol.Schedule) error {
+		if sc.TargetsSession() {
+			if err := c.checkSessionMode(s.sessions, sc.TargetSessionID); err != nil {
+				return err
+			}
+		}
+		if err := c.checkPreRun(sc.PreRun); err != nil {
+			return err
+		}
+		if !sc.TargetsSession() && (c.principal != nil || c.caller != "") {
+			mode := sc.Mode
+			if mode == "" && sc.ProfileID != "" && s.deps.Profiles != nil {
+				if p, err := s.deps.Profiles.Find(sc.ProfileID); err == nil {
+					mode = p.Mode
+				}
+			}
+			target := mode
+			if c.caller != "" {
+				target = s.sessions.RemoteChildMode(c.caller, target)
+			}
+			clamped, err := c.clampMode(target)
+			if err != nil {
+				return err
+			}
+			if clamped != mode {
+				return fmt.Errorf("schedule %s runs in %q mode, above this caller's maximum (%s)", sc.ID, mode, clamped)
+			}
+		}
+		return nil
+	}
 	setPaused := func(id string, paused bool) (*sdkmcp.CallToolResult, any, error) {
 		sc, err := get(id)
 		if err != nil {
 			return nil, nil, err
+		}
+		if !paused {
+			if err := checkScheduleCallable(sc); err != nil {
+				return nil, nil, err
+			}
 		}
 		sc.Paused = paused
 		saved, err := ops.UpdateSchedule(sc)
@@ -318,10 +353,13 @@ func (s *Server) registerScheduleTools(c *catalog) {
 				return nil, nil, err
 			}
 			profile = p.ID
-			// The ceiling of an outside client also holds for the mode of a profile.
-			if mode == "" && c.principal != nil {
+			// The ceiling of an outside client or lower-mode session also holds for the mode of a profile.
+			if mode == "" && (c.principal != nil || c.caller != "") {
 				mode = p.Mode
 			}
+		}
+		if c.caller != "" {
+			mode = s.sessions.RemoteChildMode(c.caller, mode)
 		}
 		mode, err := c.clampMode(mode)
 		if err != nil {
@@ -352,6 +390,9 @@ func (s *Server) registerScheduleTools(c *catalog) {
 			return nil, nil, err
 		}
 		if err := applyPreRun(&sc, &in.PreRun, &in.PreRunTimeout); err != nil {
+			return nil, nil, err
+		}
+		if err := c.checkPreRun(sc.PreRun); err != nil {
 			return nil, nil, err
 		}
 		// A gated schedule is a check: it stays silent unless asked otherwise.
@@ -432,6 +473,9 @@ func (s *Server) registerScheduleTools(c *catalog) {
 			return nil, nil, err
 		}
 		if err := applyPreRun(&sc, &in.PreRun, &in.PreRunTimeout); err != nil {
+			return nil, nil, err
+		}
+		if err := c.checkPreRun(sc.PreRun); err != nil {
 			return nil, nil, err
 		}
 		sc.Silent = sc.PreRun != nil
@@ -517,6 +561,27 @@ func (s *Server) registerScheduleTools(c *catalog) {
 		if err != nil {
 			return nil, nil, err
 		}
+		if sc.TargetsSession() {
+			if err := c.checkSessionMode(s.sessions, sc.TargetSessionID); err != nil {
+				return nil, nil, err
+			}
+		} else {
+			existingMode := sc.Mode
+			if existingMode == "" && sc.ProfileID != "" && s.deps.Profiles != nil {
+				if p, err := s.deps.Profiles.Find(sc.ProfileID); err == nil {
+					existingMode = p.Mode
+				}
+			}
+			if existingMode != "" {
+				clamped, err := c.clampMode(existingMode)
+				if err != nil {
+					return nil, nil, err
+				}
+				if clamped != existingMode {
+					return nil, nil, fmt.Errorf("schedule %s runs in %s mode, above caller's maximum (%s)", sc.ID, existingMode, clamped)
+				}
+			}
+		}
 		if in.Name != nil {
 			sc.Name = strings.TrimSpace(*in.Name)
 		}
@@ -548,14 +613,17 @@ func (s *Server) registerScheduleTools(c *catalog) {
 		if in.ModeID != nil {
 			sc.Mode = protocol.StartModeNamed(*in.ModeID, sc.ProfileID)
 		}
-		if c.principal != nil {
-			// An outside client may not leave or put a schedule above its own session mode ceiling.
+		if !sc.TargetsSession() && (c.principal != nil || c.caller != "") {
+			// An outside client or lower-mode session may not leave or put a schedule above its own session mode ceiling.
 			mode := sc.Mode
 			if mode == "" && sc.ProfileID != "" && s.deps.Profiles != nil {
 				// The profile would give its mode at the run.
 				if p, err := s.deps.Profiles.Find(sc.ProfileID); err == nil {
 					mode = p.Mode
 				}
+			}
+			if c.caller != "" {
+				mode = s.sessions.RemoteChildMode(c.caller, mode)
 			}
 			mode, err := c.clampMode(mode)
 			if err != nil {
@@ -587,6 +655,9 @@ func (s *Server) registerScheduleTools(c *catalog) {
 			sc.Until = *in.Until
 		}
 		if err := applyPreRun(&sc, in.PreRun, in.PreRunTimeout); err != nil {
+			return nil, nil, err
+		}
+		if err := c.checkPreRun(sc.PreRun); err != nil {
 			return nil, nil, err
 		}
 		if in.Silent != nil {
@@ -630,6 +701,13 @@ func (s *Server) registerScheduleTools(c *catalog) {
 		Name:        "run_schedule_once",
 		Description: "Run a schedule now, outside its cadence",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in scheduleIDInput) (*sdkmcp.CallToolResult, any, error) {
+		sc, err := get(in.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := checkScheduleCallable(sc); err != nil {
+			return nil, nil, err
+		}
 		run, err := ops.RunScheduleOnce(in.ID)
 		if err != nil {
 			return nil, nil, err

@@ -3,6 +3,7 @@
 package usage
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"path/filepath"
@@ -137,6 +138,7 @@ func (r *reading) headline(metrics []protocol.UsageMetric) {
 
 // noteOfClaude completes r, a reading without the quota, with the last one Claude Code itself has seen for the account in dir and noted in its settings. Its time stays with it, and a note whose windows have all reset says nothing.
 func (r reading) noteOfClaude(dir string, now time.Time) reading {
+	dir = cmp.Or(dir, os.Getenv("CLAUDE_CONFIG_DIR"))
 	if dir == "" {
 		dir, _ = os.UserHomeDir()
 	}
@@ -235,18 +237,22 @@ func (s *Service) agentAsked(provider string) {
 }
 
 // antigravityUsed reports whether a conversation of Antigravity went on since it was last asked for its quota. Without one its quota has not changed, and an agent that was used is signed in, so asking opens no login.
-func (s *Service) antigravityUsed() bool {
+func (s *Service) antigravityUsed(a Account) bool {
 	s.mu.RLock()
-	since := s.askedAt["antigravity"]
+	since := s.askedAt[a.Provider]
 	s.mu.RUnlock()
 	if since.IsZero() {
 		since = time.Now().Add(-agentInUse)
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return false
+	baseDir := a.Dir
+	if baseDir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return false
+		}
+		baseDir = filepath.Join(home, ".gemini")
 	}
-	entries, _ := os.ReadDir(filepath.Join(home, ".gemini", "antigravity-cli", "conversations"))
+	entries, _ := os.ReadDir(filepath.Join(baseDir, "antigravity-cli", "conversations"))
 	for _, e := range entries {
 		if info, err := e.Info(); err == nil && info.ModTime().After(since) {
 			return true

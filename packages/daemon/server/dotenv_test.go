@@ -189,3 +189,21 @@ func TestWriteDotEnvFileCreatesWhatALinkNames(t *testing.T) {
 		t.Error("the folder of the linked file was created")
 	}
 }
+
+func TestWriteDotEnvFileRefusesSymlinkLoop(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs symlinks")
+	}
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.env")
+	b := filepath.Join(dir, "b.env")
+	if err := os.Symlink(b, a); err != nil {
+		t.Skip(err)
+	}
+	if err := os.Symlink(a, b); err != nil {
+		t.Skip(err)
+	}
+	if err := writeDotEnvFile(a, map[string]string{"A": "1"}); err == nil || !strings.Contains(err.Error(), "symbolic links") {
+		t.Fatalf("symlink loop error = %v, want symbolic links error", err)
+	}
+}

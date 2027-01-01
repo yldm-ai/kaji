@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/sourcegraph/jsonrpc2"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/stdiorpc"
 )
 
@@ -87,7 +88,7 @@ func Start(opts Options) (*Conn, error) {
 	args := slices.Concat(opts.Args, []string{"serve"}, opts.ServeArgs)
 	cmd := exec.Command(opts.Binary, args...)
 	cmd.Dir = opts.Cwd
-	cmd.Env = os.Environ()
+	cmd.Env = childenv.Environ()
 	for k, v := range opts.Env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}

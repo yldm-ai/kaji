@@ -50,8 +50,8 @@ func TurnRepeatGuard(t *testing.T) {
 		t.Fatalf("turn was not stopped: timedOut=%v status=%s", wait.TimedOut, wait.Session.Status)
 	}
 	msgs := locales.In("en")
-	app.WaitFor("text:"+msgs.SessionTurnRepeated(), 5*time.Second)
-	app.WaitFor("text:"+msgs.SessionTurnRepeatedCall("Bash", "20"), 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:"+msgs.SessionTurnRepeated(), 5*time.Second)
+	app.WaitFor("id:session-conversation >> text:"+msgs.SessionTurnRepeatedCall("Bash", "20"), 5*time.Second)
 	app.Settle()
 	app.Screenshot("turn-repeat-error-row")
 }

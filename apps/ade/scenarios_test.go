@@ -273,17 +273,20 @@ func TestKajiQueueEditJoinsDraft(t *testing.T)       { navigation.QueueEditJoins
 func TestKajiAttentionSlot(t *testing.T)             { navigation.AttentionSlot(t) }
 func TestKajiCrossHostAttention(t *testing.T)        { navigation.CrossHostAttention(t) }
 func TestKajiArchivedConversations(t *testing.T)     { sessions.ArchivedConversations(t) }
-func TestKajiCrossHostSearch(t *testing.T)           { navigation.CrossHostSearch(t) }
-func TestKajiProjectLauncher(t *testing.T)           { navigation.ProjectLauncher(t) }
-func TestKajiHomeTriage(t *testing.T)                { navigation.HomeTriage(t) }
-func TestKajiHomeLanding(t *testing.T)               { navigation.HomeLanding(t) }
-func TestKajiQuickTask(t *testing.T)                 { navigation.QuickTask(t) }
-func TestKajiPromptKey(t *testing.T)                 { navigation.PromptKey(t) }
-func TestKajiWindowPicture(t *testing.T)             { navigation.WindowPicture(t) }
-func TestKajiWithoutWindow(t *testing.T)             { navigation.WithoutWindow(t) }
-func TestKajiMacMenus(t *testing.T)                  { navigation.MacMenus(t) }
-func TestKajiNavConsolidation(t *testing.T)          { navigation.NavConsolidation(t) }
-func TestKajiOpenAttention(t *testing.T)             { navigation.OpenAttention(t) }
+func TestKajiArchivedConversationKeepsItsCard(t *testing.T) {
+	sessions.ArchivedConversationKeepsItsCard(t)
+}
+func TestKajiCrossHostSearch(t *testing.T)  { navigation.CrossHostSearch(t) }
+func TestKajiProjectLauncher(t *testing.T)  { navigation.ProjectLauncher(t) }
+func TestKajiHomeTriage(t *testing.T)       { navigation.HomeTriage(t) }
+func TestKajiHomeLanding(t *testing.T)      { navigation.HomeLanding(t) }
+func TestKajiQuickTask(t *testing.T)        { navigation.QuickTask(t) }
+func TestKajiPromptKey(t *testing.T)        { navigation.PromptKey(t) }
+func TestKajiWindowPicture(t *testing.T)    { navigation.WindowPicture(t) }
+func TestKajiWithoutWindow(t *testing.T)    { navigation.WithoutWindow(t) }
+func TestKajiMacMenus(t *testing.T)         { navigation.MacMenus(t) }
+func TestKajiNavConsolidation(t *testing.T) { navigation.NavConsolidation(t) }
+func TestKajiOpenAttention(t *testing.T)    { navigation.OpenAttention(t) }
 func TestKajiEscapeInterruptsSessionOnDesktop(t *testing.T) {
 	navigation.EscapeInterruptsSessionOnDesktop(t)
 }

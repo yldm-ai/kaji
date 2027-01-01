@@ -54,6 +54,9 @@ func TestMain(m *testing.M) {
 	if version := os.Getenv(forwardHelperEnv); version != "" {
 		os.Exit(runForwardHelper(version, os.Args[1:]))
 	}
+	if binary := os.Getenv(renewHelperEnv); binary != "" {
+		os.Exit(runRenewHelper(binary))
+	}
 	os.Exit(daemontest.Run(m))
 }
 

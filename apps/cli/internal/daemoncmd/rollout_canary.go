@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -118,9 +119,9 @@ type canaryFleet struct {
 	dial func(ctx context.Context) (*client.Client, error)
 }
 
-// via opens a connection to a host through the daemon that parent is connected to.
-func via(ctx context.Context, parent *client.Client, host string) (*client.Client, error) {
-	cl := client.New(client.Options{Dialer: client.RouteDialer(parent, host), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+// via opens a connection to a host through the daemon that parent is connected to. The host takes it for a client of the type as.
+func via(ctx context.Context, parent *client.Client, host string, as protocol.ClientType) (*client.Client, error) {
+	cl := client.New(client.Options{Dialer: client.RouteDialer(parent, host), ClientType: as}, client.EventHandlers{})
 	if err := cl.Connect(ctx); err != nil {
 		_ = cl.Close()
 		return nil, err
@@ -158,7 +159,7 @@ func (f canaryFleet) control(ctx context.Context, timeout time.Duration, fn func
 	if i < 0 {
 		return fmt.Errorf("the control computer %s is not among the hosts of this one", st.Control.Name)
 	}
-	control, err := via(ctx, cl, hosts[i].ID)
+	control, err := via(ctx, cl, hosts[i].ID, protocol.ClientCLI)
 	if err != nil {
 		return fmt.Errorf("connect to the control computer %s: %w", hosts[i].Name, err)
 	}
@@ -166,10 +167,10 @@ func (f canaryFleet) control(ctx context.Context, timeout time.Duration, fn func
 	return fn(ctx, control)
 }
 
-// on calls fn with a connection to a host of the control computer.
-func (f canaryFleet) on(ctx context.Context, timeout time.Duration, host string, fn func(context.Context, *client.Client) error) error {
+// on calls fn with a connection to a host of the control computer, as a client of the type as.
+func (f canaryFleet) on(ctx context.Context, timeout time.Duration, host string, as protocol.ClientType, fn func(context.Context, *client.Client) error) error {
 	return f.control(ctx, timeout, func(ctx context.Context, control *client.Client) error {
-		cl, err := via(ctx, control, host)
+		cl, err := via(ctx, control, host, as)
 		if err != nil {
 			return err
 		}
@@ -236,7 +237,7 @@ func (f canaryFleet) Install(ctx context.Context, host string, b rollout.Build) 
 }
 
 func (f canaryFleet) Providers(ctx context.Context, host string) (list []protocol.ProviderSnapshotEntry, err error) {
-	err = f.on(ctx, cmdutil.RequestTimeout, host, func(ctx context.Context, cl *client.Client) error {
+	err = f.on(ctx, cmdutil.RequestTimeout, host, protocol.ClientCLI, func(ctx context.Context, cl *client.Client) error {
 		list, err = cl.ListProviders(ctx)
 		return err
 	})
@@ -251,29 +252,69 @@ func (f canaryFleet) Events(ctx context.Context, req protocol.ControlEventsReque
 	return res, err
 }
 
+func (f canaryFleet) StartMode(ctx context.Context, host string, as protocol.ClientType, provider, mode string) (got string, err error) {
+	err = f.on(ctx, cmdutil.RequestTimeout, host, as, func(ctx context.Context, cl *client.Client) error {
+		s, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{Cwd: "/tmp", Config: protocol.SessionConfig{Provider: provider, Mode: mode, Title: "Canary acceptance"}})
+		if err != nil {
+			return err
+		}
+		got = s.Mode
+		// One that stays does nothing, and it goes away with the host.
+		_ = cl.DeleteSession(ctx, s.ID)
+		return nil
+	})
+	return got, err
+}
+
 // askTimeout is how long an agent has to answer one question.
 const askTimeout = 5 * time.Minute
 
 func (f canaryFleet) Ask(ctx context.Context, host, provider, prompt string) (id, answer string, err error) {
-	err = f.on(ctx, askTimeout+cmdutil.RequestTimeout, host, func(ctx context.Context, cl *client.Client) error {
-		s, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{Cwd: "/tmp", Prompt: prompt, Config: protocol.SessionConfig{Provider: provider, Title: "Canary acceptance"}})
-		if err != nil {
+	// Chosen here, so that it is known also when the host starts the session and its answer does not arrive.
+	id = "se-" + uuid.NewString()[:8]
+	err = f.on(ctx, askTimeout+cmdutil.RequestTimeout, host, protocol.ClientCLI, func(ctx context.Context, cl *client.Client) error {
+		if _, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{SessionID: id, Cwd: "/tmp", Prompt: prompt, Config: protocol.SessionConfig{Provider: provider, Title: "Canary acceptance"}}); err != nil {
 			return err
 		}
-		id = s.ID
-		res, err := cl.WaitForFinish(ctx, id, int(askTimeout/time.Millisecond))
-		switch {
-		case err != nil:
-			return err
-		case res.TimedOut:
-			return fmt.Errorf("%s did not end within %s", id, askTimeout)
-		case res.Canceled:
-			return fmt.Errorf("%s was stopped", id)
-		case res.Session.Status == protocol.SessionStatusError || res.Session.LastError != "":
-			return fmt.Errorf("%s failed: %s", id, res.Session.LastError)
-		}
-		answer = res.LastMessage
-		return nil
+		answer, err = answerOf(ctx, cl, id)
+		return err
 	})
 	return id, answer, err
+}
+
+func (f canaryFleet) Again(ctx context.Context, host, session, prompt string) (answer string, err error) {
+	err = f.on(ctx, askTimeout+cmdutil.RequestTimeout, host, protocol.ClientCLI, func(ctx context.Context, cl *client.Client) error {
+		if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: session, Text: prompt}); err != nil {
+			return err
+		}
+		answer, err = answerOf(ctx, cl, session)
+		return err
+	})
+	return answer, err
+}
+
+// answerOf waits for the end of the turn that runs in a session and returns what the agent said last.
+func answerOf(ctx context.Context, cl *client.Client, id string) (string, error) {
+	res, err := cl.WaitForFinish(ctx, id, int(askTimeout/time.Millisecond))
+	switch {
+	case err != nil:
+		return "", err
+	case res.TimedOut:
+		return "", fmt.Errorf("%s did not end within %s", id, askTimeout)
+	case res.Canceled:
+		return "", fmt.Errorf("%s was stopped", id)
+	case res.Session.Status == protocol.SessionStatusError || res.Session.LastError != "":
+		return "", fmt.Errorf("%s failed: %s", id, res.Session.LastError)
+	}
+	return res.LastMessage, nil
+}
+
+func (f canaryFleet) Stop(ctx context.Context, host, session string) error {
+	return f.on(ctx, cmdutil.RequestTimeout, host, protocol.ClientCLI, func(ctx context.Context, cl *client.Client) error {
+		list, err := cl.ListSessions(ctx, "", true)
+		if err != nil || !slices.ContainsFunc(list, func(s protocol.SessionSnapshot) bool { return s.ID == session }) {
+			return err
+		}
+		return cl.AbortSession(ctx, session)
+	})
 }

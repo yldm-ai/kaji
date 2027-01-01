@@ -34,7 +34,12 @@ type TaskBoardState struct {
 	Failed *core.Signal[string]
 	// Column is the one column that a phone or a narrow window shows.
 	Column *core.Signal[string]
-	Form   *TaskForm
+	// Filters narrow the displayed board without altering what the host keeps.
+	FilterPriority *core.Signal[string]
+	FilterAssignee *core.Signal[string]
+	FilterLabel    *core.Signal[string]
+	FilterOverdue  *core.Signal[bool]
+	Form           *TaskForm
 
 	seq   int
 	again bool
@@ -49,12 +54,16 @@ type TaskForm struct {
 	Open *core.Signal[bool]
 	ID   *core.Signal[string]
 
-	Title, Body, Host, Provider *core.Signal[string]
+	// Column is the starting column of a new task (backlog or todo).
+	Column *core.Signal[string]
+
+	Title, Body, Priority, Labels, Assignee, DueAt, Host, Provider *core.Signal[string]
 	// Issues and PullRequests are addresses, separated by spaces or lines.
-	Issues, PullRequests *core.Signal[string]
-	Blocked, Session     *core.Signal[string]
-	EvidenceText         *core.Signal[string]
-	EvidenceURL          *core.Signal[string]
+	Issues, PullRequests            *core.Signal[string]
+	Blocked, FailureReason, Session *core.Signal[string]
+	EvidenceText                    *core.Signal[string]
+	EvidenceURL                     *core.Signal[string]
+	RejectNote                      *core.Signal[string]
 
 	Busy *core.Signal[bool]
 	// Failed is why the last change was refused, and NeedsEvidence that it was for want of evidence.
@@ -70,15 +79,23 @@ type TaskForm struct {
 func newTaskBoardState(cx *core.Scope, s *AppState) *TaskBoardState {
 	text := func() *core.Signal[string] { return core.NewSignal(cx, "") }
 	b := &TaskBoardState{
-		app:     s,
-		Board:   core.NewSignalFunc(cx, protocol.TaskBoard{}, nil),
-		Loaded:  core.NewSignal(cx, false),
-		Loading: core.NewSignal(cx, false),
-		Failed:  text(),
-		Column:  core.NewSignal(cx, protocol.TaskColumnDoing),
+		app:            s,
+		Board:          core.NewSignalFunc(cx, protocol.TaskBoard{}, nil),
+		Loaded:         core.NewSignal(cx, false),
+		Loading:        core.NewSignal(cx, false),
+		Failed:         text(),
+		Column:         core.NewSignal(cx, protocol.TaskColumnDoing),
+		FilterPriority: text(),
+		FilterAssignee: text(),
+		FilterLabel:    text(),
+		FilterOverdue:  core.NewSignal(cx, false),
 		Form: &TaskForm{
-			Open: core.NewSignal(cx, false), ID: text(), Title: text(), Body: text(), Host: text(), Provider: text(), Issues: text(), PullRequests: text(), Blocked: text(), Session: text(),
-			EvidenceText: text(), EvidenceURL: text(), Busy: core.NewSignal(cx, false), Failed: text(), NeedsEvidence: core.NewSignal(cx, false),
+			Open: core.NewSignal(cx, false), ID: text(), Column: core.NewSignal(cx, protocol.TaskColumnBacklog),
+			Title: text(), Body: text(), Priority: text(), Labels: text(), Assignee: text(), DueAt: text(),
+			Host: text(), Provider: text(), Issues: text(), PullRequests: text(),
+			Blocked: text(), FailureReason: text(), Session: text(),
+			EvidenceText: text(), EvidenceURL: text(), RejectNote: text(),
+			Busy: core.NewSignal(cx, false), Failed: text(), NeedsEvidence: core.NewSignal(cx, false),
 		},
 	}
 	first := true
@@ -181,16 +198,97 @@ func (b *TaskBoardState) changed() {
 	}
 }
 
+// HasFilters reports whether any client-side filter is active (tracked).
+func (b *TaskBoardState) HasFilters() bool {
+	return b.FilterPriority.Get() != "" || b.FilterAssignee.Get() != "" || b.FilterLabel.Get() != "" || b.FilterOverdue.Get()
+}
+
+// ClearFilters resets all board filters.
+func (b *TaskBoardState) ClearFilters() {
+	b.app.Scope.Batch(func() {
+		b.FilterPriority.Set("")
+		b.FilterAssignee.Set("")
+		b.FilterLabel.Set("")
+		b.FilterOverdue.Set(false)
+	})
+}
+
+func (b *TaskBoardState) matchesFilters(t protocol.TaskRecord, now time.Time) bool {
+	req := protocol.TaskBoardRequest{
+		Assignee: b.FilterAssignee.Get(),
+		Overdue:  b.FilterOverdue.Get(),
+	}
+	if p := b.FilterPriority.Get(); p != "" {
+		req.Priorities = []string{p}
+	}
+	if l := b.FilterLabel.Get(); l != "" {
+		req.Labels = []string{l}
+	}
+	return req.MatchesCard(&t, now)
+}
+
 // Tasks are those of a column from top to bottom (tracked).
 func (b *TaskBoardState) Tasks(column string) []protocol.TaskRecord {
 	board := b.Board.Get()
-	return board.Column(column).Tasks
+	tasks := board.Column(column).Tasks
+	if !b.HasFilters() {
+		return tasks
+	}
+	now := time.Now()
+	out := make([]protocol.TaskRecord, 0, len(tasks))
+	for _, t := range tasks {
+		if b.matchesFilters(t, now) {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // Count is how many tasks a column has (tracked).
 func (b *TaskBoardState) Count(column string) int {
+	if b.HasFilters() {
+		return len(b.Tasks(column))
+	}
 	board := b.Board.Get()
 	return board.Column(column).Total
+}
+
+// Overdue counts the overdue tasks on the board (tracked).
+func (b *TaskBoardState) Overdue() int {
+	return b.Board.Get().Overdue
+}
+
+// AssigneeOptions lists all assignees currently present on the board (tracked).
+func (b *TaskBoardState) AssigneeOptions() []TaskOption {
+	var out []TaskOption
+	for _, c := range b.Board.Get().Columns {
+		for _, t := range c.Tasks {
+			if t.Card != nil && t.Card.Assignee != "" && !slices.ContainsFunc(out, func(o TaskOption) bool { return strings.EqualFold(o.Value, t.Card.Assignee) }) {
+				out = append(out, TaskOption{Value: t.Card.Assignee, Label: t.Card.Assignee})
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b TaskOption) int { return strings.Compare(strings.ToLower(a.Label), strings.ToLower(b.Label)) })
+	return out
+}
+
+// LabelOptions lists all labels currently present on the board (tracked).
+func (b *TaskBoardState) LabelOptions() []TaskOption {
+	var out []TaskOption
+	for _, c := range b.Board.Get().Columns {
+		for _, t := range c.Tasks {
+			if t.Card == nil {
+				continue
+			}
+			for _, label := range t.Card.Labels {
+				if label != "" && !slices.ContainsFunc(out, func(o TaskOption) bool { return strings.EqualFold(o.Value, label) }) {
+					out = append(out, TaskOption{Value: label, Label: label})
+				}
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b TaskOption) int { return strings.Compare(strings.ToLower(a.Label), strings.ToLower(b.Label)) })
+	return out
 }
 
 // Waiting counts the tasks that failed, are blocked or need an answer (tracked).
@@ -244,8 +342,150 @@ func TaskColumnLabel(cx *core.Scope, column string) string {
 		return locales.TaskBoardInReview(cx)
 	case protocol.TaskColumnDone:
 		return locales.TaskBoardDone(cx)
+	case protocol.TaskColumnNone:
+		return locales.TaskBoardOffBoard(cx)
 	}
 	return column
+}
+
+// TaskPriorityLabel is the name of a priority in the language of the app, or "" when unset.
+func TaskPriorityLabel(cx *core.Scope, priority string) string {
+	switch priority {
+	case protocol.TaskPriorityUrgent:
+		return locales.TaskBoardPriorityUrgent(cx)
+	case protocol.TaskPriorityHigh:
+		return locales.TaskBoardPriorityHigh(cx)
+	case protocol.TaskPriorityMedium:
+		return locales.TaskBoardPriorityMedium(cx)
+	case protocol.TaskPriorityLow:
+		return locales.TaskBoardPriorityLow(cx)
+	}
+	return ""
+}
+
+// TaskPriorityOptions returns the priority choices including unset.
+func TaskPriorityOptions(cx *core.Scope, none string) []TaskOption {
+	out := make([]TaskOption, 0, len(protocol.TaskPriorities)+1)
+	out = append(out, TaskOption{Value: "", Label: none})
+	for _, p := range protocol.TaskPriorities {
+		out = append(out, TaskOption{Value: p, Label: TaskPriorityLabel(cx, p)})
+	}
+	return out
+}
+
+// TaskNewColumnOptions returns the valid starting columns for a new task.
+func TaskNewColumnOptions(cx *core.Scope) []TaskOption {
+	return []TaskOption{
+		{Value: protocol.TaskColumnBacklog, Label: TaskColumnLabel(cx, protocol.TaskColumnBacklog)},
+		{Value: protocol.TaskColumnToDo, Label: TaskColumnLabel(cx, protocol.TaskColumnToDo)},
+	}
+}
+
+// TaskDueLabel formats a task's due date in local time, noting when it is overdue.
+func TaskDueLabel(cx *core.Scope, t protocol.TaskRecord) string {
+	due := t.DueAt()
+	if due == nil {
+		return ""
+	}
+	local := due.Local()
+	formatted := local.Format("2006-01-02 15:04")
+	if local.Hour() == 23 && local.Minute() == 59 && local.Second() == 59 {
+		formatted = local.Format("2006-01-02")
+	}
+	if t.IsOverdue(time.Now()) {
+		return formatted + " · " + locales.TaskBoardOverdue(cx)
+	}
+	return formatted
+}
+
+// TaskMetaLine summarizes priority, assignee, due date, labels and valid evidence count on one compact line.
+func TaskMetaLine(cx *core.Scope, t protocol.TaskRecord) string {
+	if t.Card == nil {
+		return ""
+	}
+	var parts []string
+	if p := TaskPriorityLabel(cx, t.Card.Priority); p != "" {
+		parts = append(parts, p)
+	}
+	if t.Card.Assignee != "" {
+		parts = append(parts, "@"+t.Card.Assignee)
+	}
+	if due := TaskDueLabel(cx, t); due != "" {
+		parts = append(parts, due)
+	}
+	for _, label := range t.Card.Labels {
+		parts = append(parts, "#"+label)
+	}
+	if n := len(t.ValidEvidence()); n > 0 {
+		parts = append(parts, locales.TaskBoardEvidenceCount(cx, n))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// TaskAcceptanceLabel summarizes the latest acceptance check in plain words.
+func TaskAcceptanceLabel(cx *core.Scope, t protocol.TaskRecord) string {
+	a := t.Acceptance
+	if a == nil {
+		return ""
+	}
+	status := locales.TaskBoardAccepted(cx)
+	if a.Status == protocol.TaskRejected {
+		status = locales.TaskBoardRejected(cx)
+	}
+	text := status + " · " + a.By + " · " + a.At.Local().Format("2006-01-02 15:04")
+	if a.Note != "" {
+		text += ": " + a.Note
+	}
+	return text
+}
+
+// TaskEvidenceDetail formats an evidence item with author, time and staleness after rejection.
+func TaskEvidenceDetail(cx *core.Scope, t protocol.TaskRecord, e protocol.TaskEvidence) string {
+	main := TaskEvidenceText(e)
+	meta := strings.TrimSpace(cmp.Or(e.By, ""))
+	if !e.At.IsZero() {
+		at := e.At.Local().Format("2006-01-02 15:04")
+		if meta != "" {
+			meta += ", " + at
+		} else {
+			meta = at
+		}
+	}
+	if !t.EvidenceCounts(e) {
+		stale := locales.TaskBoardStaleEvidence(cx)
+		if meta != "" {
+			meta = stale + " · " + meta
+		} else {
+			meta = stale
+		}
+	}
+	if meta == "" {
+		return main
+	}
+	return main + " (" + meta + ")"
+}
+
+func formatTaskDueInput(due *time.Time) string {
+	if due == nil {
+		return ""
+	}
+	local := due.Local()
+	if local.Hour() == 23 && local.Minute() == 59 && local.Second() == 59 {
+		return local.Format("2006-01-02")
+	}
+	return local.Format("2006-01-02 15:04")
+}
+
+func taskLabels(text string) []string {
+	var out []string
+	for _, line := range strings.Split(text, "\n") {
+		for _, part := range strings.Split(line, ",") {
+			if part = strings.TrimSpace(part); part != "" {
+				out = append(out, part)
+			}
+		}
+	}
+	return out
 }
 
 // TaskAttention is why a task needs somebody, or "".
@@ -329,16 +569,27 @@ func (b *TaskBoardState) edit(t protocol.TaskRecord) {
 	}
 	b.app.Scope.Batch(func() {
 		f.ID.Set(t.ID)
+		if t.ID == "" {
+			f.Column.Set(protocol.TaskColumnBacklog)
+		} else {
+			f.Column.Set(card.Column)
+		}
 		f.Title.Set(t.Title)
 		f.Body.Set(card.Body)
+		f.Priority.Set(card.Priority)
+		f.Labels.Set(strings.Join(card.Labels, ", "))
+		f.Assignee.Set(card.Assignee)
+		f.DueAt.Set(formatTaskDueInput(card.DueAt))
 		f.Host.Set(card.Host)
 		f.Provider.Set(t.Provider)
 		f.Issues.Set(strings.Join(card.Issues, "\n"))
 		f.PullRequests.Set("")
 		f.Blocked.Set(card.Blocked)
+		f.FailureReason.Set(card.FailureReason)
 		f.Session.Set("")
 		f.EvidenceText.Set("")
 		f.EvidenceURL.Set("")
+		f.RejectNote.Set("")
 		f.Busy.Set(false)
 		f.refuse("", false)
 		f.Open.Set(true)
@@ -382,10 +633,26 @@ func (f *TaskForm) changes() (req protocol.TaskUpdateRequest, any bool) {
 	}
 	set(&req.Title, f.was.Title, f.Title)
 	set(&req.Body, card.Body, f.Body)
+	set(&req.Priority, card.Priority, f.Priority)
+	set(&req.Assignee, card.Assignee, f.Assignee)
 	set(&req.Blocked, card.Blocked, f.Blocked)
+	set(&req.FailureReason, card.FailureReason, f.FailureReason)
 	if f.was.SessionID == "" {
 		set(&req.Host, card.Host, f.Host)
 		set(&req.Provider, f.was.Provider, f.Provider)
+	}
+	if labels := taskLabels(f.Labels.GetUntracked()); !slices.Equal(labels, card.Labels) {
+		if labels == nil {
+			labels = []string{}
+		}
+		req.Labels, any = &labels, true
+	}
+	if dueRaw := strings.TrimSpace(f.DueAt.GetUntracked()); dueRaw != formatTaskDueInput(card.DueAt) {
+		if dueRaw == "" {
+			req.ClearDueAt, any = true, true
+		} else if parsed, err := protocol.ParseTaskDueAt(dueRaw, time.Now(), time.Local); err == nil {
+			req.DueAt, any = parsed, true
+		}
 	}
 	if issues := taskLinks(f.Issues.GetUntracked()); !slices.Equal(issues, card.Issues) {
 		if issues == nil {
@@ -402,6 +669,14 @@ func (f *TaskForm) changes() (req protocol.TaskUpdateRequest, any bool) {
 	return req, any
 }
 
+func (f *TaskForm) parseDue() (*time.Time, error) {
+	raw := strings.TrimSpace(f.DueAt.GetUntracked())
+	if raw == "" {
+		return nil, nil
+	}
+	return protocol.ParseTaskDueAt(raw, time.Now(), time.Local)
+}
+
 // wrote has the fields start from t, the task as the host keeps it since a change of which only the last part was refused. What adds to the task would be added again with the next try.
 func (f *TaskForm) wrote(t protocol.TaskRecord) {
 	f.was = t
@@ -413,10 +688,26 @@ func (f *TaskForm) wrote(t protocol.TaskRecord) {
 // Save writes what was typed, and closes the editor once the host has it.
 func (b *TaskBoardState) Save() {
 	f := b.Form
+	dueAt, err := f.parseDue()
+	if err != nil {
+		f.refuse(locales.TaskBoardInvalidDue(b.app.Scope), false)
+		return
+	}
 	if f.was.ID == "" {
 		req := protocol.TaskCreateRequest{
-			Title: strings.TrimSpace(f.Title.GetUntracked()), Body: f.Body.GetUntracked(), Host: f.Host.GetUntracked(), Provider: f.Provider.GetUntracked(),
-			Issues: taskLinks(f.Issues.GetUntracked()), PullRequests: taskLinks(f.PullRequests.GetUntracked()), By: taskBoardActor,
+			Title:         strings.TrimSpace(f.Title.GetUntracked()),
+			Body:          f.Body.GetUntracked(),
+			Column:        cmp.Or(f.Column.GetUntracked(), protocol.TaskColumnBacklog),
+			Priority:      f.Priority.GetUntracked(),
+			Labels:        taskLabels(f.Labels.GetUntracked()),
+			Assignee:      strings.TrimSpace(f.Assignee.GetUntracked()),
+			DueAt:         dueAt,
+			FailureReason: strings.TrimSpace(f.FailureReason.GetUntracked()),
+			Host:          f.Host.GetUntracked(),
+			Provider:      f.Provider.GetUntracked(),
+			Issues:        taskLinks(f.Issues.GetUntracked()),
+			PullRequests:  taskLinks(f.PullRequests.GetUntracked()),
+			By:            taskBoardActor,
 		}
 		if req.Title == "" {
 			f.refuse(locales.TaskBoardNeedsTitle(b.app.Scope), false)
@@ -458,6 +749,10 @@ func (b *TaskBoardState) Save() {
 // MoveCurrent moves the open task with everything that was typed: to Done only with evidence.
 func (b *TaskBoardState) MoveCurrent(column string) {
 	f := b.Form
+	if _, err := f.parseDue(); err != nil {
+		f.refuse(locales.TaskBoardInvalidDue(b.app.Scope), false)
+		return
+	}
 	req, _ := f.changes()
 	req.Column = column
 	now, ok := protocol.TaskRecord{}, false
@@ -479,7 +774,43 @@ func (b *TaskBoardState) MoveCurrent(column string) {
 		}
 		return cl.UpdateTask(ctx, req)
 	}, func(protocol.TaskRecord) {
-		b.Column.Set(column)
+		if column != protocol.TaskColumnNone {
+			b.Column.Set(column)
+		}
+		b.Close()
+	})
+}
+
+// RejectCurrent rejects the open task with the optional rejection note and sends it back to To Do.
+func (b *TaskBoardState) RejectCurrent() {
+	f := b.Form
+	if f.was.ID == "" {
+		return
+	}
+	if _, err := f.parseDue(); err != nil {
+		f.refuse(locales.TaskBoardInvalidDue(b.app.Scope), false)
+		return
+	}
+	req, edited := f.changes()
+	note := strings.TrimSpace(f.RejectNote.GetUntracked())
+	b.send(func(ctx context.Context, cl *client.Client) (t protocol.TaskRecord, err error) {
+		if edited {
+			if t, err = cl.UpdateTask(ctx, req); err != nil {
+				return t, err
+			}
+		}
+		rejected, err := cl.AcceptTask(ctx, protocol.TaskAcceptRequest{
+			ID:     req.ID,
+			Status: protocol.TaskRejected,
+			By:     taskBoardActor,
+			Note:   note,
+		})
+		if err != nil {
+			return t, err
+		}
+		return rejected, nil
+	}, func(protocol.TaskRecord) {
+		b.Column.Set(protocol.TaskColumnToDo)
 		b.Close()
 	})
 }
@@ -596,6 +927,20 @@ func movedTask(board protocol.TaskBoard, id, column string) protocol.TaskBoard {
 		if c := &board.Columns[i]; c.Name == column {
 			c.Tasks = append([]protocol.TaskRecord{*moved}, c.Tasks...)
 			c.Total++
+		}
+	}
+	board.Attention = map[string]int{}
+	board.Overdue = 0
+	now := time.Now()
+	for i := range board.Columns {
+		for j := range board.Columns[i].Tasks {
+			t := &board.Columns[i].Tasks[j]
+			if a := t.Attention(); a != "" {
+				board.Attention[a]++
+			}
+			if t.IsOverdue(now) {
+				board.Overdue++
+			}
 		}
 	}
 	return board

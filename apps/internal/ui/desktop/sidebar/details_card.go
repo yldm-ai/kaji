@@ -25,9 +25,9 @@ type detailsCard struct {
 	content  func(cx *core.Scope) core.Node
 }
 
-func newDetailsCard(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() sidebar.WsSessionSummary, selected func() bool) *detailsCard {
+func newDetailsCard(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() sidebar.WsSessionSummary, rowSession func() *protocol.SessionSnapshot, selected func() bool) *detailsCard {
 	return &detailsCard{open: core.NewSignal(cx, false), busy: core.NewSignal(cx, false), selected: selected, content: func(cx *core.Scope) core.Node {
-		return detailsContent(cx, app, item, kind, summary)
+		return detailsContent(cx, app, item, kind, summary, rowSession)
 	}}
 }
 
@@ -56,11 +56,11 @@ func (d *detailsCard) hold(busy bool) {
 	d.busy.Set(busy)
 }
 
-func detailsContent(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() sidebar.WsSessionSummary) core.Node {
+func detailsContent(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() sidebar.WsSessionSummary, rowSession func() *protocol.SessionSnapshot) core.Node {
 	colors := ui.ColorsOf(cx)
 	now := usageview.MinuteClock(cx)
 	session := func() protocol.SessionSnapshot {
-		if a := app.Session(summary().RowSessionID); a != nil {
+		if a := rowSession(); a != nil {
 			return *a
 		}
 		return protocol.SessionSnapshot{}
@@ -82,7 +82,7 @@ func detailsContent(cx *core.Scope, app *state.AppState, item func() protocol.Wo
 		}}
 	}
 	return core.View{TestID: "ws-card", Style: core.Style{Gap: 7}, Children: []core.Node{
-		core.Text{TestID: "ws-card-title", ContentFunc: func() string { return desktopRowTitle(item(), summary().RowSessionTitle) }, MaxLines: 4, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}, StyleFunc: theme.Colored(colors.Text)},
+		core.Text{TestID: "ws-card-title", ContentFunc: func() string { return desktopRowTitle(item(), session().Title) }, MaxLines: 4, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}, StyleFunc: theme.Colored(colors.Text)},
 		core.Show{When: func() bool { return item().Comment != "" }, Then: func(*core.Scope) core.Node {
 			return core.Text{TestID: "ws-card-comment", ContentFunc: func() string { return item().Comment }, MaxLines: 4, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Muted)}
 		}},

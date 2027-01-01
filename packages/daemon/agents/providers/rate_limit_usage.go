@@ -226,6 +226,9 @@ func epochSecondsToISO(seconds float64) string {
 	if seconds <= 0 {
 		return ""
 	}
+	if seconds > 1e12 {
+		seconds /= 1000
+	}
 	return time.Unix(int64(seconds), 0).UTC().Format(time.RFC3339)
 }
 

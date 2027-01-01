@@ -9,11 +9,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/release/backendrelease"
-	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -28,6 +28,7 @@ type desktopWorld struct {
 	fail    map[string]int // how often a call fails
 	keySeen map[string]bool
 	onCall  func(call string)
+	mu      sync.Mutex // for a test that runs several scripts at once
 }
 
 func newDesktopWorld(t *testing.T) *desktopWorld {
@@ -43,8 +44,7 @@ func newDesktopWorld(t *testing.T) *desktopWorld {
 	w := &desktopWorld{t: t, rel: DesktopRelease{Version: "0.2.0.8", Commit: head}, due: []string{"muse others", "ops others", "studio studio"}, fail: map[string]int{}, keySeen: map[string]bool{}}
 	w.r = &DesktopRunner{
 		Dir: filepath.Join(t.TempDir(), "rollouts"), URL: origin, Branch: "main", Release: &Release{key: &key},
-		Slots: &devrelease.BuildSlotPool{Dir: t.TempDir(), Limit: 1, Poll: time.Millisecond},
-		Poll:  time.Millisecond, Log: t.Logf,
+		Poll: time.Millisecond, Log: t.Logf,
 		Tell:   func(event string, r protocol.HookRollout) { w.events = append(w.events, event+" "+r.Client) },
 		latest: func(context.Context) (DesktopRelease, error) { return w.rel, nil },
 		run:    w.run,
@@ -76,6 +76,11 @@ func (w *desktopWorld) run(ctx context.Context, tree, script string, env []strin
 	if w.fail[call] > 0 {
 		w.fail[call]--
 		return "", errors.New("broken")
+	}
+	if script == "build-client.sh" && len(args) == 2 {
+		if err := os.MkdirAll(distPath(tree, args[0]), 0o755); err != nil {
+			return "", err
+		}
 	}
 	if script == "publish-client.sh" {
 		if args[0] == desktopApp {
@@ -245,39 +250,6 @@ func TestAMacThatCannotSignTestsNothing(t *testing.T) {
 	w.expect("events", w.events, protocol.HookRolloutBuildFailed+" desktop")
 	w.step()
 	w.expect("it is said once for a release", w.events, protocol.HookRolloutBuildFailed+" desktop")
-}
-
-// A new daemon must not wait for all clients, only for the step that runs.
-func TestARolloutGetsTheBuildSlotBetweenTwoSteps(t *testing.T) {
-	w := newDesktopWorld(t)
-	w.r.Slots.Poll = 20 * time.Millisecond
-	got := make(chan int, 1)
-	w.onCall = func(call string) {
-		if call != "build-client.sh ade 0.2.0.8" {
-			return
-		}
-		go func() {
-			slot, err := w.r.Slots.Acquire(t.Context(), "rollout", nil)
-			if err != nil {
-				t.Error(err)
-			}
-			defer slot.Release()
-			got <- 1
-			time.Sleep(50 * time.Millisecond)
-		}()
-		time.Sleep(5 * time.Millisecond)
-		select {
-		case <-got:
-			t.Error("two heavy builds at the same time")
-		default:
-		}
-	}
-	w.step()
-	select {
-	case <-got:
-	default:
-		t.Error("the rollout got no slot while the clients were built")
-	}
 }
 
 func TestTheScriptsOfTheCommitRun(t *testing.T) {

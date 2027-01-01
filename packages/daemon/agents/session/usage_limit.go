@@ -648,6 +648,9 @@ func classifyUsageLimit(err error, windows []protocol.UsageMetric, now time.Time
 		return time.Time{}, false
 	}
 	text := err.Error()
+	if providers.IsThrottled(text) {
+		return time.Time{}, false
+	}
 	var limitErr *providers.UsageLimitError
 	structured := errors.As(err, &limitErr)
 	if !structured && (isBillingDepletionText(text) || !isUsageLimitText(text)) {

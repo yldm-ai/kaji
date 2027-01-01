@@ -4,12 +4,14 @@ package daemoncmd
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
@@ -215,31 +217,54 @@ func TestRolloutWatchDefaultsAndFlagValidation(t *testing.T) {
 	}
 }
 
-func TestRolloutStatusSurfacesWaitAndRetryReason(t *testing.T) {
-	dir := t.TempDir()
-	now := time.Now()
-	retryAt := now.Add(2 * time.Minute)
-	st := rollout.State{
-		Head: "6f85f9c123456789012345678901234567890123",
-		Pending: &rollout.Pending{
-			Commit:     "6f85f9c123456789012345678901234567890123",
-			Since:      now.Add(-3 * time.Minute),
-			Changed:    now.Add(-2 * time.Minute),
-			WaitReason: "retry 1 in 2m0s after check github.com/yldm-ai/kaji/apps/cli failed under host pressure",
-			RetryAt:    &retryAt,
-			Retries:    1,
-		},
-		Rollout: &rollout.Rollout{
-			Commit:    "6f85f9c123456789012345678901234567890123",
-			Phase:     rollout.PhaseWaiting,
-			Error:     "build: go test apps/cli: TestCLIRunOnTheLeastLoadedHost",
-			StartedAt: now.Add(-2 * time.Minute),
-		},
+// The flags of all subcommands are in one struct, so the default of one is easily that of all.
+func TestOnlyARolloutWatchBuildsTheClients(t *testing.T) {
+	for _, tt := range []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"watch"}, true},
+		{[]string{"watch", "--desktop=false"}, false},
+		{[]string{"now"}, false},
+	} {
+		ran := errors.New("ran")
+		var got rolloutFlags
+		cmd := newRolloutCmd(func(_ context.Context, _ string, f rolloutFlags, _ func(context.Context, *rollout.Runner) error) error {
+			got = f
+			return ran
+		})
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		cmd.SetArgs(tt.args)
+		if err := cmd.Execute(); !errors.Is(err, ran) {
+			t.Fatalf("%q: %v", tt.args, err)
+		}
+		if got.desktop != tt.want {
+			t.Errorf("%q builds the clients: %v, want %v", tt.args, got.desktop, tt.want)
+		}
 	}
-	if err := devrelease.WriteJSON(filepath.Join(dir, "state.json"), st); err != nil {
-		t.Fatal(err)
-	}
+}
 
+// A rollout that returns an error leaves the context of the command as it is. What runs beside it has to end all the same, or the command never does.
+func TestARolloutThatFailsEndsWhatRunsBesideIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		failed, ended := errors.New("the state cannot be read"), false
+		err := func(ctx context.Context) error {
+			defer beside(ctx, func(ctx context.Context) {
+				<-ctx.Done()
+				ended = true
+			})()
+			synctest.Wait()
+			return failed
+		}(t.Context())
+		if !errors.Is(err, failed) || !ended {
+			t.Fatalf("%v, ended: %v", err, ended)
+		}
+	})
+}
+
+// rolloutStatus returns what `kaji rollout status` prints for dir.
+func rolloutStatus(t *testing.T, dir string) string {
+	t.Helper()
 	origStdout := os.Stdout
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -266,13 +291,49 @@ func TestRolloutStatusSurfacesWaitAndRetryReason(t *testing.T) {
 		}
 	}
 	_ = r.Close()
-	out := buf.String()
+	return buf.String()
+}
+
+func TestRolloutStatusSurfacesWaitAndRetryReason(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	retryAt := now.Add(2 * time.Minute)
+	st := rollout.State{
+		Head: "6f85f9c123456789012345678901234567890123",
+		Pending: &rollout.Pending{
+			Commit:     "6f85f9c123456789012345678901234567890123",
+			Since:      now.Add(-3 * time.Minute),
+			Changed:    now.Add(-2 * time.Minute),
+			WaitReason: "retry 1 in 2m0s after check github.com/yldm-ai/kaji/apps/cli failed under host pressure",
+			RetryAt:    &retryAt,
+			Retries:    1,
+		},
+		Rollout: &rollout.Rollout{
+			Commit:    "6f85f9c123456789012345678901234567890123",
+			Phase:     rollout.PhaseWaiting,
+			Error:     "build: go test apps/cli: TestCLIRunOnTheLeastLoadedHost",
+			StartedAt: now.Add(-2 * time.Minute),
+		},
+	}
+	if err := devrelease.WriteJSON(filepath.Join(dir, "state.json"), st); err != nil {
+		t.Fatal(err)
+	}
+	pub := rollout.Publication{Canary: &now, Acceptance: &rollout.Acceptance{
+		Checks:   []rollout.Check{{Name: rollout.CheckHook, Passed: true, Detail: "it arrived"}},
+		Recorded: []rollout.Check{{Name: "everyapi-claude", Detail: "no answer"}, {Name: "everyapi-codex", Skipped: true, Detail: "it was not ready"}},
+	}}
+	if err := devrelease.WriteJSON(filepath.Join(dir, "publish.json"), pub); err != nil {
+		t.Fatal(err)
+	}
+
+	out := rolloutStatus(t, dir)
 	for _, want := range []string{
 		"Next:     6f85f9c1",
 		"Waiting:  retry 1 in 2m0s after check github.com/yldm-ai/kaji/apps/cli failed under host pressure",
 		"Retry:    attempt 2 in ",
 		"Rollout:  (6f85f9c1), waiting",
 		"Error:    build: go test apps/cli: TestCLIRunOnTheLeastLoadedHost",
+		"          hook passed: it arrived\n          recorded, not required: everyapi-claude FAILED: no answer\n          recorded, not required: everyapi-codex not checked: it was not ready\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("status output missing %q:\n%s", want, out)

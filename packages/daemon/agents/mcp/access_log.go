@@ -13,7 +13,11 @@ func (c *catalog) record(e protocol.AccessLogEntry) func(error) {
 	switch {
 	case c.caller != "":
 	case c.principal != nil:
-		by = protocol.AccessActor{PrincipalID: c.principal.ID, PrincipalName: c.principal.Name, ClientType: protocol.ClientMCP}
+		name := c.principal.Name
+		if live, ok, err := c.livePrincipal(); err == nil && ok {
+			name = live.Name
+		}
+		by = protocol.AccessActor{PrincipalID: c.principal.ID, PrincipalName: name, ClientType: protocol.ClientMCP}
 	default:
 		by = protocol.AccessActor{PrincipalID: protocol.OwnerPrincipalID, ClientType: protocol.ClientMCP}
 	}

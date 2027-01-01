@@ -31,9 +31,9 @@ func (m *Manager) GatherFinish(callerID string, sessionIDs []string) ([]string, 
 		if snap, ok := m.Get(id); !ok || snap.Archived {
 			return nil, fmt.Errorf("session %q not found", id)
 		}
-		if slices.ContainsFunc(m.subsForChild(id), func(s store.FinishSubscription) bool { return s.CallerSessionID == callerID && s.Queued != nil }) {
-			// Outside its swarm nobody would let it go on.
-			return nil, fmt.Errorf("session %q is a worker of your swarm that waits to go on; the message about the swarm tells of it", id)
+		if m.isSwarmWorker(callerID, id) {
+			// Outside its swarm nobody would let it go on or report its result properly.
+			return nil, fmt.Errorf("session %q is a worker of your swarm; the message about the swarm tells of it", id)
 		}
 		ids = append(ids, id)
 	}

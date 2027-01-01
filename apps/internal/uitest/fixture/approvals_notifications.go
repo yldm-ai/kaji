@@ -43,7 +43,7 @@ func StartApprovalsTestAppWith(t *testing.T, boot state.BootOptions, opts ...nsg
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", DemoStart)
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 5*time.Second)
 
 	cl := DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

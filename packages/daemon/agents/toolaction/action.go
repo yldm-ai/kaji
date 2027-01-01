@@ -47,7 +47,7 @@ var toolKinds = map[string]Kind{
 	"read": KindRead, "readfile": KindRead, "view": KindRead, "glob": KindRead, "grep": KindRead,
 	"ls": KindRead, "list": KindRead, "listdir": KindRead, "listdirectory": KindRead,
 	"notebookread": KindRead, "search": KindRead, "find": KindRead, "codebasesearch": KindRead, "filesearch": KindRead,
-	"todowrite": KindRead, "todoread": KindRead, "task": KindRead, "bashoutput": KindRead, "killshell": KindRead, "killbash": KindRead,
+	"todowrite": KindRead, "todoread": KindRead, "bashoutput": KindRead,
 	// Edit tools
 	"edit": KindEdit, "write": KindEdit, "multiedit": KindEdit, "notebookedit": KindEdit,
 	"writefile": KindEdit, "editfile": KindEdit, "create": KindEdit, "patch": KindEdit,

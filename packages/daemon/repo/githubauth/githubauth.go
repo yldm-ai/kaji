@@ -377,12 +377,13 @@ func (s *Service) forget(why string) error {
 // Token is an access token that has not expired, or ErrNotConnected.
 func (s *Service) Token(ctx context.Context) (string, error) {
 	s.tokenMu.Lock()
-	defer s.tokenMu.Unlock()
 	v, err := s.load()
 	if err != nil {
+		s.tokenMu.Unlock()
 		return "", err
 	}
 	if v == nil {
+		s.tokenMu.Unlock()
 		return "", ErrNotConnected
 	}
 	// The token of an OAuth app does not expire. That of a GitHub App does, and is renewed here.
@@ -390,20 +391,27 @@ func (s *Service) Token(ctx context.Context) (string, error) {
 	tok, err := s.oauth(v.ClientID).TokenSource(httpContext(context.WithoutCancel(ctx)), v.Token).Token()
 	if err != nil {
 		var re *oauth2.RetrieveError
-		if errors.As(err, &re) && re.ErrorCode != "" || v.Token.RefreshToken == "" {
-			if err := s.forget(errSignInAgain.Error()); err != nil {
-				return "", err
+		permanentRefusal := errors.As(err, &re) && re.ErrorCode != "" && (re.Response == nil || re.Response.StatusCode < http.StatusInternalServerError)
+		if permanentRefusal || v.Token.RefreshToken == "" {
+			ferr := s.forget(errSignInAgain.Error())
+			s.tokenMu.Unlock()
+			if ferr != nil {
+				return "", ferr
 			}
+			s.changed(false)
 			return "", errSignInAgain
 		}
+		s.tokenMu.Unlock()
 		return "", fmt.Errorf("renewing the GitHub sign-in failed: %w", err)
 	}
 	if tok.AccessToken != v.Token.AccessToken {
 		v.Token = tok
 		if err := s.save(*v); err != nil {
+			s.tokenMu.Unlock()
 			return "", err
 		}
 	}
+	s.tokenMu.Unlock()
 	return tok.AccessToken, nil
 }
 
@@ -414,11 +422,17 @@ func (s *Service) refused(token string, err error) error {
 		return err
 	}
 	s.tokenMu.Lock()
-	defer s.tokenMu.Unlock()
+	forgot := false
 	if v, lerr := s.load(); lerr == nil && v != nil && v.Token.AccessToken == token {
 		if err := s.forget(errSignInAgain.Error()); err != nil {
+			s.tokenMu.Unlock()
 			return err
 		}
+		forgot = true
+	}
+	s.tokenMu.Unlock()
+	if forgot {
+		s.changed(false)
 	}
 	return errSignInAgain
 }

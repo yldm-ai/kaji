@@ -363,7 +363,11 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 		s.endChat(conversation)
 		say("New conversation.")
 	case m.Text == "/stop":
-		if s.stopChat(run, conversation) {
+		actor := protocol.AccessActor{
+			Person:  firstNonEmpty(s.ruleName(conn, m.From), outsideName(m.From.Name), m.From.Username, m.From.ID),
+			Service: conn.Kind,
+		}
+		if s.stopChat(run, conversation, actor) {
 			say("Stopped.")
 		} else {
 			say("Nothing is running.")
@@ -675,7 +679,7 @@ func chatHelp() string {
 }
 
 // stopChat ends what the conversation set going, drops its messages that still wait, and reports whether there was anything. A conversation that began anew can still owe it answers of the sessions before.
-func (s *Service) stopChat(run *chatRun, conversation string) bool {
+func (s *Service) stopChat(run *chatRun, conversation string, by protocol.AccessActor) bool {
 	asked := chatPrefix + conversation + ":"
 	stopped := false
 	for _, a := range s.deps.Sessions.List("", false) {
@@ -685,10 +689,12 @@ func (s *Service) stopChat(run *chatRun, conversation string) bool {
 		s.chats.mu.Lock()
 		s.chats.halted[a.ID] = true
 		s.chats.mu.Unlock()
+		sessionStopped := false
 		for _, q := range a.QueuedMessages {
 			if strings.HasPrefix(q.ClientMessageID, asked) {
 				if _, err := s.deps.Sessions.RemoveQueuedMessage(a.ID, q.ID); err == nil {
 					stopped = true
+					sessionStopped = true
 				}
 			}
 		}
@@ -699,7 +705,11 @@ func (s *Service) stopChat(run *chatRun, conversation string) bool {
 		held := s.deps.Sessions.Stopped(a.ID)
 		s.deps.Sessions.StopWork(a.ID)
 		// A session with nothing to stop is not held.
-		stopped = stopped || waits || !held && s.deps.Sessions.Stopped(a.ID)
+		nowStopped := waits || !held && s.deps.Sessions.Stopped(a.ID)
+		if (sessionStopped || nowStopped) && s.deps.Record != nil {
+			s.deps.Record(by, protocol.AccessLogEntry{Action: protocol.AccessSessionStopped, SessionID: a.ID})(nil)
+		}
+		stopped = stopped || nowStopped
 	}
 	s.chats.mu.Lock()
 	defer s.chats.mu.Unlock()

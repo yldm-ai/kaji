@@ -360,6 +360,21 @@ func (d *Daemon) unsubscribeWorkspaceMirror(client *wsClient, workspaceID string
 	}
 }
 
+func (d *Daemon) unsubscribeAllWorkspaceMirrors(client *wsClient) {
+	src := &d.mirrorSrc
+	src.mu.Lock()
+	defer src.mu.Unlock()
+	for id, sub := range src.subs {
+		delete(sub.clients, client)
+		if len(sub.clients) == 0 {
+			if sub.timer != nil {
+				sub.timer.Stop()
+			}
+			delete(src.subs, id)
+		}
+	}
+}
+
 // touchWorkspaceMirrors runs on every debounced change of a watched root and schedules a change event for the subscribed workspaces in or around it, no sooner than protocol.MirrorChangeInterval after the previous one.
 func (d *Daemon) touchWorkspaceMirrors(root string) {
 	src := &d.mirrorSrc
@@ -386,7 +401,7 @@ func (d *Daemon) emitWorkspaceMirrorChange(workspaceID string) {
 	}
 	sub.timer = nil
 	for c := range sub.clients {
-		if c.closedFlag.Load() {
+		if c.closedFlag.Load() || !c.permissions().has(protocol.PermWorkspaceRead) {
 			delete(sub.clients, c)
 		}
 	}
@@ -423,6 +438,9 @@ func (d *Daemon) emitWorkspaceMirrorChange(workspaceID string) {
 	}
 	src.mu.Unlock()
 	for _, c := range clients {
+		if !c.permissions().allowsOutbound(protocol.MsgWorkspaceMirrorChanged) {
+			continue
+		}
 		d.sendEvent(c, protocol.MsgWorkspaceMirrorChanged, protocol.WorkspaceMirrorChangedEvent{WorkspaceID: workspaceID, Fingerprint: fp})
 	}
 }

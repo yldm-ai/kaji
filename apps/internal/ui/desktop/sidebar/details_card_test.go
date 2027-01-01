@@ -20,7 +20,8 @@ func TestTheCardIsNamedLikeItsRow(t *testing.T) {
 					return protocol.Workspace{ID: "w", Title: c.workspace, Branch: "main", Cwd: "/kaji"}
 				},
 				func() state.AttentionKind { return state.AttentionReady },
-				func() sidebar.WsSessionSummary { return sidebar.WsSessionSummary{RowSessionTitle: "Fix the login"} })
+				func() sidebar.WsSessionSummary { return sidebar.WsSessionSummary{} },
+				func() *protocol.SessionSnapshot { return &protocol.SessionSnapshot{Title: "Fix the login"} })
 		})
 		if got := ui.Find("id:ws-card-title").Text; got != c.want {
 			t.Errorf("the card of the workspace %q is called %q, want %q", c.workspace, got, c.want)

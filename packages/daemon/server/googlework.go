@@ -24,6 +24,10 @@ type googleWorkState struct {
 	activeFlowID string
 	activeFlow   *googlework.AuthFlow
 
+	// credMu serializes Google Workspace token refreshes, connect saves, and disconnects so concurrent refreshes do not lose rotated tokens and disconnects cannot be resurrected.
+	credMu    sync.Mutex
+	credEpoch uint64
+
 	// Optional HTTP client override for unit tests.
 	httpClient *http.Client
 }
@@ -170,7 +174,37 @@ func wrapGoogleWorkError(err error) error {
 	return &protocol.GoogleWorkError{Code: code, Message: msg}
 }
 
+func (d *Daemon) maskGoogleWork() {
+	if d.secrets == nil {
+		return
+	}
+	store := d.googleWorkStore()
+	if c, err := googlework.LoadClient(store); err == nil && c.Secret != "" {
+		d.secrets.Mask("GOOGLE_WORK_CLIENT_SECRET", c.Secret)
+	}
+	if acct, err := googlework.Load(store); err == nil {
+		d.maskGoogleWorkAccount(acct)
+	}
+}
+
+func (d *Daemon) maskGoogleWorkAccount(acct googlework.Account) {
+	if d.secrets == nil {
+		return
+	}
+	if acct.Client.Secret != "" {
+		d.secrets.Mask("GOOGLE_WORK_CLIENT_SECRET", acct.Client.Secret)
+	}
+	if acct.Token.AccessToken != "" {
+		d.secrets.Mask("GOOGLE_WORK_ACCESS_TOKEN", acct.Token.AccessToken)
+	}
+	if acct.Token.RefreshToken != "" {
+		d.secrets.Mask("GOOGLE_WORK_REFRESH_TOKEN", acct.Token.RefreshToken)
+	}
+}
+
 func (d *Daemon) googleWorkService(ctx context.Context) (googlework.Service, error) {
+	d.googlework.credMu.Lock()
+	defer d.googlework.credMu.Unlock()
 	store := d.googleWorkStore()
 	acct, err := googlework.Load(store)
 	if err != nil {
@@ -179,10 +213,14 @@ func (d *Daemon) googleWorkService(ctx context.Context) (googlework.Service, err
 	if acct.Email == "" {
 		return googlework.Service{}, wrapGoogleWorkError(googlework.ErrConsent)
 	}
-	httpClient, err := acct.HTTP(d.googleWorkContext(ctx), store)
+	// A caller disconnect must not drop a rotated refresh token mid-exchange.
+	refreshCtx, cancel := context.WithTimeout(d.googleWorkContext(context.WithoutCancel(ctx)), 30*time.Second)
+	defer cancel()
+	httpClient, err := acct.HTTP(refreshCtx, store)
 	if err != nil {
 		return googlework.Service{}, wrapGoogleWorkError(err)
 	}
+	d.maskGoogleWorkAccount(acct)
 	return googlework.Service{Client: httpClient, Access: acct.Access, Email: acct.Email}, nil
 }
 
@@ -229,6 +267,9 @@ func (d *Daemon) handleGoogleWorkRPC(ctx context.Context, client *wsClient, sm p
 			d.sendSessionReply(client, protocol.MsgGoogleWorkImportClientResp, sm.RequestID, nil, wrapGoogleWorkError(err))
 			return true
 		}
+		if c.Secret != "" {
+			d.secrets.Mask("GOOGLE_WORK_CLIENT_SECRET", c.Secret)
+		}
 		d.sendSessionReply(client, protocol.MsgGoogleWorkImportClientResp, sm.RequestID, protocol.GoogleWorkImportClientResponse{ClientID: c.ID}, nil)
 		return true
 
@@ -265,6 +306,9 @@ func (d *Daemon) handleGoogleWorkRPC(ctx context.Context, client *wsClient, sm p
 			return true
 		}
 		flowID := "gw-" + uuid.NewString()[:8]
+		d.googlework.credMu.Lock()
+		startEpoch := d.googlework.credEpoch
+		d.googlework.credMu.Unlock()
 		d.googlework.replaceFlow(flowID, flow)
 		if d.restartHeld() {
 			if d.googlework.cancelFlow(flowID) {
@@ -293,7 +337,25 @@ func (d *Daemon) handleGoogleWorkRPC(ctx context.Context, client *wsClient, sm p
 				})
 				return
 			}
-			if saveErr := acct.Save(store); saveErr != nil {
+			d.googlework.credMu.Lock()
+			if d.googlework.credEpoch != startEpoch {
+				d.googlework.credMu.Unlock()
+				d.broadcastSessionEvent(protocol.MsgGoogleWorkConnectDoneEvent, protocol.GoogleWorkConnectDoneEvent{
+					FlowID:    flowID,
+					OK:        false,
+					ErrorCode: protocol.GoogleWorkErrCanceled,
+					Error:     "Google sign-in was canceled",
+				})
+				return
+			}
+			saveErr := acct.Save(store)
+			if saveErr == nil {
+				d.googlework.credEpoch++
+				d.maskGoogleWorkAccount(acct)
+				_ = store.Delete(googlework.PendingClientKey)
+			}
+			d.googlework.credMu.Unlock()
+			if saveErr != nil {
 				code, msg := classifyGoogleWorkError(saveErr)
 				d.broadcastSessionEvent(protocol.MsgGoogleWorkConnectDoneEvent, protocol.GoogleWorkConnectDoneEvent{
 					FlowID:    flowID,
@@ -303,7 +365,6 @@ func (d *Daemon) handleGoogleWorkRPC(ctx context.Context, client *wsClient, sm p
 				})
 				return
 			}
-			_ = store.Delete(googlework.PendingClientKey)
 			d.broadcastSessionEvent(protocol.MsgGoogleWorkConnectDoneEvent, protocol.GoogleWorkConnectDoneEvent{
 				FlowID: flowID,
 				OK:     true,
@@ -335,12 +396,21 @@ func (d *Daemon) handleGoogleWorkRPC(ctx context.Context, client *wsClient, sm p
 		if d.googlework.closeAll() {
 			d.busyChanged()
 		}
+		d.googlework.credMu.Lock()
+		d.googlework.credEpoch++
 		store := d.googleWorkStore()
-		if err := store.Delete(googlework.Key); err != nil {
+		delErr := store.Delete(googlework.Key)
+		if delErr == nil {
+			_ = store.Delete(googlework.PendingClientKey)
+		}
+		d.googlework.credMu.Unlock()
+		if delErr != nil {
 			d.sendSessionReply(client, protocol.MsgGoogleWorkDisconnectResp, sm.RequestID, nil, wrapGoogleWorkError(googlework.ErrStorage))
 			return true
 		}
-		_ = store.Delete(googlework.PendingClientKey)
+		if d.providerAuth != nil {
+			_ = d.providerAuth.Disconnect(protocol.ProviderAuthGoogle)
+		}
 		d.sendSessionReply(client, protocol.MsgGoogleWorkDisconnectResp, sm.RequestID, protocol.GoogleWorkDisconnectResponse{Disconnected: true}, nil)
 		return true
 

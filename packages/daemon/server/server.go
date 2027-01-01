@@ -97,6 +97,8 @@ type Options struct {
 	ServiceManaged bool
 	// Listener takes the daemon's connections, for one that keeps its port while it is replaced (see package selfupdate); nil opens ListenAddr.
 	Listener net.Listener
+	// OnListening is called once the daemon has its port, before it syncs mirrors, answers clients or takes up sessions. Start has not returned then.
+	OnListening func()
 	// Versions reports what can take the place of this daemon, and VersionAction starts that. It returns before the daemon is replaced. Both are nil for a daemon that something else replaces.
 	Versions      func() protocol.DaemonVersions
 	VersionAction func(protocol.DaemonVersionAction) error
@@ -574,6 +576,7 @@ func Start(opts Options) (*Daemon, error) {
 		d.secrets.Mask(pictureKeyName, key)
 	}
 	d.maskGitHubTokens()
+	d.maskGoogleWork()
 	d.git.Log, d.git.Home = d.log, cfgMgr.HomeDir()
 	d.git.WorktreeRoot, d.git.BranchPrefix, d.git.Base = d.worktreeRoot, d.branchPrefix, d.baseBranch
 	d.imports = d.newProjectImports()
@@ -855,6 +858,9 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.listener = ln
 	d.listenAddr = ln.Addr().String()
+	if opts.OnListening != nil {
+		opts.OnListening()
+	}
 	d.configureSessionTools()
 	d.configureServiceBindHost()
 	d.scripts.SetListenHost(d.listenAddr)
@@ -1394,6 +1400,7 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 	rdPermMask := inboundPermMasks[protocol.MsgRemoteDesktopInput]
 	inWire := getInboundEnvelopeWire()
 	defer putInboundEnvelopeWire(inWire)
+	helloReceived := false
 
 	for {
 		msgType, data, err := transport.Read(ctx)
@@ -1424,6 +1431,11 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		}
 		switch inWire.Type {
 		case protocol.EnvelopeHello:
+			if helloReceived {
+				_ = transport.Close(websocket.StatusPolicyViolation, "duplicate hello")
+				return
+			}
+			helloReceived = true
 			env := inWire.envelope()
 			// The versions are compared first, so a hello that cannot work does not use up a pairing invitation.
 			version, err := protocol.NegotiateProtocol(protocol.AnnouncedProtocols(env.MinProtocolVersion, env.ProtocolVersion), protocol.SupportedProtocols())
@@ -1706,6 +1718,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ChildSessionModel:        true,
 			BackupModels:             true,
 			ProviderFallback:         true,
+			AccountPool:              true,
 			QuickReplies:             true,
 			KajiToolSearch:           true,
 			DisabledSkills:           true,
@@ -2115,6 +2128,13 @@ func (d *Daemon) readTransfer(ctx context.Context, client *wsClient, meta protoc
 	case meta.Picture != "":
 		data, err = d.sessions.Pictures(meta.SessionID).Read(meta.Picture, meta.MaxSide)
 	case meta.Blob != "":
+		if !client.permissions().has(protocol.PermWorkspaceWrite) {
+			if root, rerr := d.git.RepoRoot(ctx, meta.Cwd); rerr == nil && root != "" {
+				if err := d.checkReadable(ctx, root, meta.Path); err != nil {
+					return nil, 0, err
+				}
+			}
+		}
 		data, err = d.git.FileVersion(ctx, meta.Cwd, meta.Path, meta.Blob, protocol.MaxFileDownloadBytes)
 	case meta.Length != 0:
 		return d.files.Through(d.readableTo(ctx, client)).ReadRange(meta.Cwd, meta.Path, meta.Offset, meta.Length)
@@ -2257,9 +2277,17 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 		}
 
 	case protocol.FileOpChunk:
+		perms := client.permissions()
 		client.mu.Lock()
 		up := client.fileUploads[frame.StreamID]
 		if up != nil && up.move != nil {
+			if !perms.has(protocol.PermWorkspaceManage) {
+				delete(client.fileUploads, frame.StreamID)
+				client.mu.Unlock()
+				up.move.abort()
+				sendErr("permission denied: session move upload requires workspace.manage")
+				return
+			}
 			if err := up.move.write(frame.Payload); err != nil {
 				delete(client.fileUploads, frame.StreamID)
 				client.mu.Unlock()
@@ -2267,26 +2295,38 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 				sendErr(err.Error())
 				return
 			}
-		} else if up != nil && up.add != nil {
-			if _, err := up.add.Write(frame.Payload); err != nil {
-				delete(client.fileUploads, frame.StreamID)
-				client.mu.Unlock()
-				up.add.Abort()
-				sendErr(err.Error())
-				return
-			}
 		} else if up != nil {
-			if len(up.buf)+len(frame.Payload) > 16*1024*1024 {
+			if !perms.has(protocol.PermWorkspaceWrite) {
 				delete(client.fileUploads, frame.StreamID)
 				client.mu.Unlock()
-				sendErr("upload exceeds 16 MiB limit")
+				if up.add != nil {
+					up.add.Abort()
+				}
+				sendErr("permission denied: file upload requires workspace.write")
 				return
 			}
-			up.buf = append(up.buf, frame.Payload...)
+			if up.add != nil {
+				if _, err := up.add.Write(frame.Payload); err != nil {
+					delete(client.fileUploads, frame.StreamID)
+					client.mu.Unlock()
+					up.add.Abort()
+					sendErr(err.Error())
+					return
+				}
+			} else {
+				if len(up.buf)+len(frame.Payload) > 16*1024*1024 {
+					delete(client.fileUploads, frame.StreamID)
+					client.mu.Unlock()
+					sendErr("upload exceeds 16 MiB limit")
+					return
+				}
+				up.buf = append(up.buf, frame.Payload...)
+			}
 		}
 		client.mu.Unlock()
 
 	case protocol.FileOpEnd:
+		perms := client.permissions()
 		client.mu.Lock()
 		up := client.fileUploads[frame.StreamID]
 		delete(client.fileUploads, frame.StreamID)
@@ -2296,11 +2336,23 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 			return
 		}
 		if up.move != nil {
+			if !perms.has(protocol.PermWorkspaceManage) {
+				up.move.abort()
+				sendErr("permission denied: session move upload requires workspace.manage")
+				return
+			}
 			if err := up.move.finish(); err != nil {
 				sendErr(err.Error())
 				return
 			}
 			client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpEnd, frame.StreamID, nil))
+			return
+		}
+		if !perms.has(protocol.PermWorkspaceWrite) {
+			if up.add != nil {
+				up.add.Abort()
+			}
+			sendErr("permission denied: file upload requires workspace.write")
 			return
 		}
 		if up.add != nil {
@@ -2488,6 +2540,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			err = d.store.DeleteProject(req.ProjectID)
 		}
 		if err == nil {
+			d.secrets.Invalidate()
 			d.broadcastSessionEvent(protocol.MsgProjectRemovedEvent, protocol.ProjectRemovedEvent{ProjectID: req.ProjectID})
 			err = d.pauseAutomations(automations)
 			for _, name := range servers {
@@ -2529,7 +2582,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		written := req.Issue == nil || strings.TrimSpace(req.InitialPrompt) != ""
 		req = d.applyIssuePrompt(ctx, req)
 		req.CreatedBy, req.OpenRepos = workspaceCreator(client), written && client.permissions().mayStartWork()
-		if !client.viaLink() {
+		if !client.viaOwnerLink() {
 			// It says whether a pull request comes from a fork, whose scripts are held back.
 			req.ChangeRequestHead = nil
 		}
@@ -3355,9 +3408,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, d.clientConfig(d.cfgMgr.Config()), nil)
 
 	case protocol.MsgDaemonConfigSetReq:
-		// A client that predates auto_update, placement, projects, proxy, pictures, worktrees, turn_repeat_calls, turn_retries, backup_models, provider_fallback, archive_finished_after, archive_failed_after, recheck_needs_after, quick_replies, addresses, computer_use_asks, kaji_tool_search, disabled_skills or agent_idle_minutes sends the config without it, which must not change it.
+		// A client that predates auto_update, placement, projects, proxy, pictures, worktrees, turn_repeat_calls, turn_retries, backup_models, provider_fallback, account_pool, archive_finished_after, archive_failed_after, recheck_needs_after, quick_replies, addresses, computer_use_asks, kaji_tool_search, disabled_skills or agent_idle_minutes sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Pictures: current.Pictures, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels), ProviderFallback: current.ProviderFallback, ArchiveFinishedAfter: current.ArchiveFinishedAfter, ArchiveFailedAfter: current.ArchiveFailedAfter, RecheckNeedsAfter: current.RecheckNeedsAfter, QuickReplies: slices.Clone(current.QuickReplies), Addresses: slices.Clone(current.Addresses), ComputerUseAsks: current.ComputerUseAsks, KajiToolSearch: current.KajiToolSearch, DisabledSkills: slices.Clone(current.DisabledSkills), AgentIdleMinutes: current.AgentIdleMinutes, WebUI: current.WebUI}
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, ProviderOAuth: current.ProviderOAuth, Proxy: current.Proxy, Pictures: current.Pictures, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels), ProviderFallback: current.ProviderFallback, AccountPool: current.AccountPool, ArchiveFinishedAfter: current.ArchiveFinishedAfter, ArchiveFailedAfter: current.ArchiveFailedAfter, RecheckNeedsAfter: current.RecheckNeedsAfter, QuickReplies: slices.Clone(current.QuickReplies), Addresses: slices.Clone(current.Addresses), ComputerUseAsks: current.ComputerUseAsks, KajiToolSearch: current.KajiToolSearch, DisabledSkills: slices.Clone(current.DisabledSkills), AgentIdleMinutes: current.AgentIdleMinutes, WebUI: current.WebUI}
 		err := unmarshalWireJSON(sm.Data, &next)
 		if err == nil {
 			next.Placement, err = placementFromClient(sm.Data, current.Placement)

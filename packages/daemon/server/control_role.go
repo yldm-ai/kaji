@@ -59,17 +59,24 @@ func (d *Daemon) promote() error {
 	return d.control.promote()
 }
 
-// viaLink reports whether c is another daemon. Its questions are answered here, never passed on, so that two daemons that disagree about the role do not ask each other forever.
+// viaLink reports whether c identifies as another daemon's host link. Its questions are answered here, never passed on, so that two daemons (even paired with non-owner permissions) that disagree about the control role do not forward to each other until timeout. Trust decisions must use viaOwnerLink instead.
 func (c *wsClient) viaLink() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.clientType == protocol.ClientCLI && c.meta.clientInfo != nil && c.meta.clientInfo.Name == "Kaji host link"
 }
 
+// viaOwnerLink reports whether c is another daemon's host link authenticated with owner privileges, so paired non-owner devices cannot spoof a host link to bypass trust checks.
+func (c *wsClient) viaOwnerLink() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.perms.isOwner() && c.clientType == protocol.ClientCLI && c.meta.clientInfo != nil && c.meta.clientInfo.Name == "Kaji host link"
+}
+
 // dropUnchosenMode leaves the mode of a new session to its provider when it comes from a command line or an app that sends the mode that asks although nobody chose it. Newer ones announce that they only send it when it is meant, and other daemons always mean it.
 // Note: see .agents/notes/implemented/bug-fix/2026-12-27-everyapi-sessions-do-not-ask.md.
 func (c *wsClient) dropUnchosenMode(cfg *protocol.SessionConfig) {
-	if cfg == nil || c.viaLink() {
+	if cfg == nil || c.viaOwnerLink() {
 		return
 	}
 	c.mu.Lock()
@@ -100,7 +107,7 @@ func (d *Daemon) askControl(ctx context.Context, c *wsClient, sm protocol.Sessio
 	cli, h, err := d.controlLink()
 	if perms := c.permissions(); err == nil && !perms.isOwner() {
 		// The control computer checks the rights of the device itself.
-		cli, err = d.limitedSession(ctx, h, perms)
+		cli, err = d.limitedSession(ctx, h, perms, c.viaLink())
 	}
 	if err != nil {
 		return nil, false, nil

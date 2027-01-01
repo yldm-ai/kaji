@@ -323,6 +323,12 @@ func (s *claudeSession) reusableFor(key string, req TurnRequest) bool {
 func (c *ClaudeProvider) startSession(bin string, prefix []string, key string, req TurnRequest, partial bool) (*claudeSession, error) {
 	args := claudeInteractiveArgs(prefix, req, partial)
 	tmpMCP := ""
+	started := false
+	defer func() {
+		if !started && tmpMCP != "" {
+			_ = os.Remove(tmpMCP)
+		}
+	}()
 	if len(req.McpServers) > 0 {
 		if f, err := writeTempMCPConfig(req.McpServers); err == nil {
 			tmpMCP = f
@@ -360,11 +366,9 @@ func (c *ClaudeProvider) startSession(bin string, prefix []string, key string, r
 	cost := newClaudeCost(req)
 	if err := cmd.Start(); err != nil {
 		cancel()
-		if tmpMCP != "" {
-			_ = os.Remove(tmpMCP)
-		}
 		return nil, fmt.Errorf("start claude interactive: %w", err)
 	}
+	started = true
 	trackHarness(cmd, req.SessionID)
 	s := &claudeSession{
 		provider:       c,
@@ -1628,6 +1632,9 @@ func (s *claudeSession) usageLimitResult(turn *claudeTurn, ev map[string]any) er
 	}
 	if msg == "" {
 		msg = "Claude usage limit reached"
+	}
+	if IsThrottled(msg) {
+		return errors.New(msg)
 	}
 	return &UsageLimitError{Message: msg, ResetAt: resetAt}
 }

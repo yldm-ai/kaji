@@ -72,7 +72,17 @@ func (d *Daemon) handleWorkflowsRPC(client *wsClient, sm protocol.SessionMessage
 	case protocol.MsgWorkflowGateResolveReq:
 		var req protocol.WorkflowGateResolveRequest
 		_ = unmarshalWireJSON(sm.Data, &req)
-		err := d.workflows.ResolveGateWithNote(req.RunID, req.Choice, req.Note, req.Actor)
+		actor := client.actor()
+		actorText := actor.Text()
+		if actorText == "" {
+			actorText = req.Actor
+		}
+		err := d.workflows.ResolveGateWithNote(req.RunID, req.Choice, req.Note, actorText)
+		d.recordAccess(actor, protocol.AccessLogEntry{
+			Action:  protocol.AccessAnswered,
+			Target:  req.RunID,
+			Subject: joinSubject("workflow gate", req.Choice),
+		})(err)
 		d.sendSessionReply(client, protocol.MsgWorkflowGateResolveResp, sm.RequestID, rawJSONResolvedTrue, err)
 		return true
 	}

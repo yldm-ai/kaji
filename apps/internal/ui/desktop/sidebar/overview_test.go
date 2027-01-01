@@ -19,7 +19,7 @@ func TestOverviewHoldsStillAndStaysTrue(t *testing.T) {
 	t.Run("recent", func(t *testing.T) { overviewHoldsStill(t, "overview-recent-", 3) })
 }
 
-// overviewHoldsStill rests the pointer on the second of the group's three rows, which begin at session first.
+// overviewHoldsStill rests the pointer on the second of the group's three rows, which begin at session first. The window has room for the whole list, as the focus scrolls a longer one to what it reaches.
 func overviewHoldsStill(t *testing.T, row string, first int) {
 	projects, rows, sessions := seedSidebarBenchData(2, 4)
 	now := sessions[0].UpdatedAt
@@ -40,7 +40,7 @@ func overviewHoldsStill(t *testing.T, row string, first int) {
 		s.Sessions.Set(sessions[:6])
 		s.ActiveNav.Set(state.NavWorkspace)
 		return dragdrop.Area{Children: []core.Node{View{App: s}}}
-	}, nsgotest.Size(310, 830), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	}, nsgotest.Size(310, 1500), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	app.Settle()
 	line := func(i int) string { return "id:" + row + sessions[first+i].ID }
 	top := func(i int) any { return app.Find(line(i)).WindowFrame().Origin.Y }
@@ -146,7 +146,7 @@ func TestOverviewLetsGoAfterAClick(t *testing.T) {
 	}
 }
 
-// TestOverviewSaysWhatItWaitsFor reads the rows that wait as a screen reader does, which the color of their dot tells nothing.
+// TestOverviewSaysWhatItWaitsFor reads the rows that wait as a screen reader does.
 func TestOverviewSaysWhatItWaitsFor(t *testing.T) {
 	projects, rows, sessions := seedSidebarBenchData(2, 1)
 	for i, reason := range []string{protocol.AttentionPermission, "question:one"} {
@@ -166,6 +166,19 @@ func TestOverviewSaysWhatItWaitsFor(t *testing.T) {
 	for i, want := range []string{"Needs permission", "Has a question"} {
 		if got := app.Find("id:overview-decision-" + rows[i].ID).Props.Hint; got != want {
 			t.Errorf("row %d says %q, want %q", i, got, want)
+		}
+	}
+	// Recent has failures beside finished work, which only the card tells apart.
+	app.Post(func() {
+		list := slices.Clone(sessions)
+		list[0].AttentionReason = protocol.AttentionError
+		list[1].AttentionReason = protocol.AttentionFinished
+		s.Sessions.Set(list)
+	})
+	app.Settle()
+	for i, want := range []string{"Failed", "Ready for review"} {
+		if got := app.Find("id:overview-recent-" + sessions[i].ID).Props.Hint; got != want {
+			t.Errorf("recent conversation %d says %q, want %q", i, got, want)
 		}
 	}
 }

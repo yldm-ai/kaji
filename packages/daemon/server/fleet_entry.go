@@ -175,7 +175,7 @@ func (d *Daemon) callHost(ctx context.Context, c *wsClient, ref, msgType string,
 		d.openReposOf(ctx, h.ID, msgType, req)
 	}
 	if !perms.isOwner() {
-		cli, err := d.limitedSession(ctx, h, perms)
+		cli, err := d.limitedSession(ctx, h, perms, c.viaLink())
 		if err != nil {
 			return err
 		}
@@ -189,7 +189,7 @@ func (d *Daemon) callHost(ctx context.Context, c *wsClient, ref, msgType string,
 }
 
 // limitedSession returns a session with h that has the rights perms and no more.
-func (d *Daemon) limitedSession(ctx context.Context, h protocol.ConnectedHost, perms sessionPermissions) (*client.Client, error) {
+func (d *Daemon) limitedSession(ctx context.Context, h protocol.ConnectedHost, perms sessionPermissions, viaLink bool) (*client.Client, error) {
 	e := &d.conn.entry
 	key := fmt.Sprintf("%s\x00%x", cmp.Or(h.ServerID, h.ID), uint32(perms))
 	open := func() *client.Client {
@@ -217,7 +217,7 @@ func (d *Daemon) limitedSession(ctx context.Context, h protocol.ConnectedHost, p
 			Permissions: perms.list(),
 			// Without one here, the control computer adds the credential that it has for the host.
 			AuthToken: h.AuthToken,
-			Dialer:    func(ctx context.Context) (relay.Transport, error) { return d.openHost(ctx, h, false, true) },
+			Dialer:    func(ctx context.Context) (relay.Transport, error) { return d.openHost(ctx, h, viaLink, true) },
 		}, client.EventHandlers{})
 		if err := cli.Connect(ctx); err != nil {
 			return nil, err
@@ -265,7 +265,7 @@ func (d *Daemon) peer(ctx context.Context, ref string) (*client.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	cli, err := d.limitedSession(ctx, h, sessionPermissions(allPermsMask))
+	cli, err := d.limitedSession(ctx, h, sessionPermissions(allPermsMask), false)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", hub.ErrHostNotConnected, err)
 	}

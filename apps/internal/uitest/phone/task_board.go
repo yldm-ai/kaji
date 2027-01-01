@@ -43,8 +43,14 @@ func MobileTaskBoard(t *testing.T) {
 	app.Press("id:task-new")
 	app.WaitFor("id:task-title", 5*time.Second)
 	app.Type("id:task-title", "Check the phone board")
+	app.ScrollIntoView("id:task-assignee")
+	app.Type("id:task-assignee", "bob")
+	app.ScrollIntoView("id:task-labels")
+	app.Type("id:task-labels", "mobile")
+	app.Post(func() { st.TaskBoard.Form.Priority.Set(protocol.TaskPriorityUrgent) })
 	app.Settle()
 	app.Screenshot("task-board/02-new")
+	app.ScrollIntoView("id:task-save")
 	app.Press("id:task-save")
 	app.WaitFor("id:tasks-card >> text:Check the phone board", 10*time.Second)
 	board, err := cl.TaskBoard(ctx, protocol.TaskBoardRequest{})
@@ -52,6 +58,9 @@ func MobileTaskBoard(t *testing.T) {
 		t.Fatal(err)
 	}
 	task := board.Column(protocol.TaskColumnBacklog).Tasks[0]
+	if task.Card.Priority != protocol.TaskPriorityUrgent || task.Card.Assignee != "bob" || len(task.Card.Labels) != 1 {
+		t.Fatalf("phone task metadata: %+v", task.Card)
+	}
 	row := "id:task-row-" + task.ID
 	blocked := "the simulator is away"
 	if _, err := cl.UpdateTask(ctx, protocol.TaskUpdateRequest{ID: task.ID, Blocked: &blocked}); err != nil {

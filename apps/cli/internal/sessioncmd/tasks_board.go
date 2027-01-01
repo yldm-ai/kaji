@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/user"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
@@ -47,12 +48,14 @@ func taskActor(ctx context.Context, cl *client.Client, named string) (string, er
 
 func newTasksBoardCmd() *cobra.Command {
 	var hosts taskHostFlag
-	var columns []string
+	var columns, priorities, labels []string
+	var assignee string
+	var overdue bool
 	cmd := &cobra.Command{
 		Use:     "board",
 		Short:   "Show the task board: Backlog, To Do, Doing, In Review and Done",
 		Long:    "Show the task board. Every task that is given to a session enters it by itself and moves with the session: to Doing while it works or waits for an answer, and to In Review when it ended, failed or its pull request was merged. It is done only once somebody accepted it with evidence (kaji tasks move ID done --evidence ...).",
-		Example: "  kaji tasks board\n  kaji tasks board --column doing,review --json",
+		Example: "  kaji tasks board\n  kaji tasks board --column doing,review --priority urgent,high --overdue --json",
 		Args:    cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			for i, c := range columns {
@@ -62,8 +65,12 @@ func newTasksBoardCmd() *cobra.Command {
 				}
 				columns[i] = column
 			}
+			req := protocol.TaskBoardRequest{Hosts: hosts.names, Priorities: priorities, Labels: splitTaskLabels(labels), Assignee: assignee, Overdue: overdue}
+			if err := req.Normalize(); err != nil {
+				return err
+			}
 			return withTaskBoard(func(ctx context.Context, cl *client.Client) error {
-				b, err := cl.TaskBoard(ctx, protocol.TaskBoardRequest{Hosts: hosts.names})
+				b, err := cl.TaskBoard(ctx, req)
 				if err != nil {
 					return err
 				}
@@ -89,6 +96,10 @@ func newTasksBoardCmd() *cobra.Command {
 	hosts.cmd = cmd
 	cmd.Flags().Var(&hosts, "host", "Only tasks of this host (repeatable)")
 	cmd.Flags().StringSliceVar(&columns, "column", nil, "Only this column: "+taskColumnsHelp+" (repeatable)")
+	cmd.Flags().StringSliceVar(&priorities, "priority", nil, "Only tasks with this priority: "+strings.Join(protocol.TaskPriorities, ", ")+" (repeatable)")
+	cmd.Flags().StringArrayVar(&labels, "label", nil, "Only tasks with this label (repeatable or comma-separated)")
+	cmd.Flags().StringVar(&assignee, "assignee", "", "Only tasks assigned to this owner")
+	cmd.Flags().BoolVar(&overdue, "overdue", false, "Only overdue tasks")
 	return cmd
 }
 
@@ -122,7 +133,20 @@ func newTasksExportCmd() *cobra.Command {
 	}
 }
 
+func splitTaskLabels(raw []string) []string {
+	var out []string
+	for _, entry := range raw {
+		for _, part := range strings.Split(entry, ",") {
+			if part = strings.TrimSpace(part); part != "" {
+				out = append(out, part)
+			}
+		}
+	}
+	return out
+}
+
 func printTaskBoard(b protocol.TaskBoard) {
+	now := time.Now()
 	for i, c := range b.Columns {
 		if i > 0 {
 			fmt.Println()
@@ -146,12 +170,30 @@ func printTaskBoard(b protocol.TaskBoard) {
 				}
 			}
 			host := t.HostName
-			if t.SessionID == "" && t.Card != nil {
-				host = t.Card.Host
+			priority, assignee, labels := "", "", ""
+			if t.Card != nil {
+				if t.SessionID == "" {
+					host = t.Card.Host
+				}
+				priority = protocol.TaskPriorityName(t.Card.Priority)
+				assignee = t.Card.Assignee
+				labels = strings.Join(t.Card.Labels, ",")
 			}
-			rows = append(rows, []string{t.ID, cmdutil.OrDash(cmdutil.OneLine(cmp.Or(t.Title, t.Prompt), 50)), state, cmdutil.OrDash(host), cmdutil.OrDash(t.Provider), cmdutil.OrDash(t.SessionID), pr})
+			rows = append(rows, []string{
+				t.ID,
+				cmdutil.OrDash(cmdutil.OneLine(cmp.Or(t.Title, t.Prompt), 50)),
+				cmdutil.OrDash(priority),
+				cmdutil.OrDash(assignee),
+				cmdutil.OrDash(taskDue(t, now)),
+				cmdutil.OrDash(cmdutil.OneLine(labels, 30)),
+				state,
+				cmdutil.OrDash(host),
+				cmdutil.OrDash(t.Provider),
+				cmdutil.OrDash(t.SessionID),
+				pr,
+			})
 		}
-		cmdutil.PrintTable([]string{"TASK", "TITLE", "STATE", "HOST", "PROVIDER", "SESSION", "PR"}, rows)
+		cmdutil.PrintTable([]string{"TASK", "TITLE", "PRIORITY", "ASSIGNEE", "DUE", "LABELS", "STATE", "HOST", "PROVIDER", "SESSION", "PR"}, rows)
 		if n := c.Total - len(c.Tasks); n > 0 {
 			fmt.Printf("%d more\n", n)
 		}
@@ -160,14 +202,22 @@ func printTaskBoard(b protocol.TaskBoard) {
 
 func newTasksCreateCmd() *cobra.Command {
 	var req protocol.TaskCreateRequest
+	var labels []string
+	var due string
 	cmd := &cobra.Command{
 		Use:     "create TITLE",
 		Aliases: []string{"add"},
 		Short:   "Write a task on the board, before a session works on it",
 		Long:    "Write a task on the board, before a session works on it. kaji run --task ID starts one on it, kaji tasks link gives it to a session that exists, and kaji control register KEY starts the task that was written with that --key. A task on the board that has the key already is the answer, so the command can be run again.",
-		Example: "  kaji tasks create \"Fix the login redirect\" --body \"It loops on Safari\" --column todo --issue https://github.com/me/app/issues/7",
+		Example: "  kaji tasks create \"Fix the login redirect\" --body \"It loops on Safari\" --column todo --priority high --assignee Evan --due 2027-01-15 --label auth,safari --issue https://github.com/me/app/issues/7",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
+			dueAt, err := protocol.ParseTaskDueAt(due, time.Now(), time.Local)
+			if err != nil {
+				return err
+			}
+			req.DueAt = dueAt
+			req.Labels = splitTaskLabels(labels)
 			return withTaskBoard(func(ctx context.Context, cl *client.Client) error {
 				var err error
 				if req.By, err = taskActor(ctx, cl, req.By); err != nil {
@@ -183,6 +233,11 @@ func newTasksCreateCmd() *cobra.Command {
 	f.StringVar(&req.Body, "body", "", "What is to be done")
 	f.StringVar(&req.Column, "column", protocol.TaskColumnBacklog, "backlog or todo")
 	f.StringVar(&req.Key, "key", "", "Key of the task, such as an issue ID")
+	f.StringVar(&req.Priority, "priority", "", "Priority: "+strings.Join(protocol.TaskPriorities, ", "))
+	f.StringArrayVar(&labels, "label", nil, "Label on the task (repeatable or comma-separated)")
+	f.StringVar(&req.Assignee, "assignee", "", "Who owns the task")
+	f.StringVar(&due, "due", "", "When the task is due: YYYY-MM-DD, YYYY-MM-DD HH:MM, RFC 3339, or a duration like 24h or 3d")
+	f.StringVar(&req.FailureReason, "failure", "", "Why the task failed")
 	f.StringVar(&req.Provider, "provider", "", "Provider the task is meant for")
 	f.StringVar(&req.Model, "model", "", "Model the task is meant for")
 	f.StringVar(&req.Host, "on", "", "Host the task is meant for")
@@ -207,23 +262,53 @@ func printChangedTask(t protocol.TaskRecord, err error) error {
 }
 
 func newTasksEditCmd() *cobra.Command {
-	var title, body, provider, model, host, blocked, by string
-	var issues, prs []string
+	var title, body, priority, assignee, due, provider, model, host, blocked, failure, by string
+	var labels, issues, prs []string
+	var evidence evidenceFlags
 	cmd := &cobra.Command{
 		Use:     "edit ID",
 		Short:   "Change what the board says about a task",
-		Long:    "Change what the board says about a task. What is left out stays. --issue replaces the linked issues, and --issue \"\" removes them. The provider, the model and the host can be changed until a session works on the task.",
-		Example: "  kaji tasks edit tk-1a2b --title \"Fix the login redirect on Safari\" --pr https://github.com/me/app/pull/8\n  kaji tasks edit tk-1a2b --blocked \"waits for the certificate\"\n  kaji tasks edit tk-1a2b --blocked \"\"",
+		Long:    "Change what the board says about a task. What is left out stays. --label and --issue replace the list, and passing \"\" clears it. Passing \"\" to --priority, --assignee, --due, --blocked or --failure clears that field. The provider, the model and the host can be changed until a session works on the task.",
+		Example: "  kaji tasks edit tk-1a2b --title \"Fix the login redirect on Safari\" --priority high --assignee Evan --due 2027-01-15 --label auth,safari\n  kaji tasks edit tk-1a2b --blocked \"waits for the certificate\"\n  kaji tasks edit tk-1a2b --failure \"signing cert expired\"\n  kaji tasks edit tk-1a2b --evidence \"Verified on Safari 27\" --evidence-url https://example.com/login.png",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			req := protocol.TaskUpdateRequest{ID: args[0], PullRequests: prs}
-			changed := len(prs) > 0
+			evList := evidence.list()
+			req := protocol.TaskUpdateRequest{ID: args[0], PullRequests: prs, Evidence: evList}
+			changed := len(prs) > 0 || len(evList) > 0
 			for name, to := range map[string]struct {
 				field **string
 				value *string
-			}{"title": {&req.Title, &title}, "body": {&req.Body, &body}, "provider": {&req.Provider, &provider}, "model": {&req.Model, &model}, "on": {&req.Host, &host}, "blocked": {&req.Blocked, &blocked}} {
+			}{
+				"title":    {&req.Title, &title},
+				"body":     {&req.Body, &body},
+				"priority": {&req.Priority, &priority},
+				"assignee": {&req.Assignee, &assignee},
+				"provider": {&req.Provider, &provider},
+				"model":    {&req.Model, &model},
+				"on":       {&req.Host, &host},
+				"blocked":  {&req.Blocked, &blocked},
+				"failure":  {&req.FailureReason, &failure},
+			} {
 				if cmd.Flags().Changed(name) {
 					*to.field, changed = to.value, true
+				}
+			}
+			if cmd.Flags().Changed("label") {
+				parsed := splitTaskLabels(labels)
+				if parsed == nil {
+					parsed = []string{}
+				}
+				req.Labels, changed = &parsed, true
+			}
+			if cmd.Flags().Changed("due") {
+				if strings.TrimSpace(due) == "" {
+					req.ClearDueAt, changed = true, true
+				} else {
+					dueAt, err := protocol.ParseTaskDueAt(due, time.Now(), time.Local)
+					if err != nil {
+						return err
+					}
+					req.DueAt, changed = dueAt, true
 				}
 			}
 			if cmd.Flags().Changed("issue") {
@@ -238,12 +323,18 @@ func newTasksEditCmd() *cobra.Command {
 	f := cmd.Flags()
 	f.StringVar(&title, "title", "", "New title")
 	f.StringVar(&body, "body", "", "New description")
+	f.StringVar(&priority, "priority", "", "Priority: "+strings.Join(protocol.TaskPriorities, ", ")+"; an empty text clears it")
+	f.StringArrayVar(&labels, "label", nil, "Label on the task (repeatable or comma-separated); \"\" clears them")
+	f.StringVar(&assignee, "assignee", "", "Who owns the task; an empty text clears it")
+	f.StringVar(&due, "due", "", "When the task is due: YYYY-MM-DD, YYYY-MM-DD HH:MM, RFC 3339, or duration; an empty text clears it")
 	f.StringVar(&provider, "provider", "", "Provider the task is meant for")
 	f.StringVar(&model, "model", "", "Model the task is meant for")
 	f.StringVar(&host, "on", "", "Host the task is meant for")
 	f.StringVar(&blocked, "blocked", "", "What stops the task; an empty text ends that")
+	f.StringVar(&failure, "failure", "", "Why the task failed; an empty text clears it")
 	f.StringArrayVar(&issues, "issue", nil, "Address of an issue it is about (repeatable)")
 	f.StringArrayVar(&prs, "pr", nil, "Address of another pull request for it (repeatable)")
+	evidence.bind(cmd)
 	f.StringVar(&by, "by", "", "Who changes it (default: the calling session, else the user of this computer)")
 	return cmd
 }
@@ -259,7 +350,7 @@ func updateTask(req protocol.TaskUpdateRequest, by string) error {
 	})
 }
 
-// evidenceFlags are --evidence and --evidence-url of the commands that accept a task.
+// evidenceFlags are --evidence and --evidence-url of the commands that record acceptance evidence.
 type evidenceFlags struct{ texts, urls []string }
 
 func (e *evidenceFlags) bind(cmd *cobra.Command) {
@@ -268,11 +359,16 @@ func (e *evidenceFlags) bind(cmd *cobra.Command) {
 }
 
 func (e *evidenceFlags) list() (out []protocol.TaskEvidence) {
-	for _, t := range e.texts {
-		out = append(out, protocol.TaskEvidence{Text: t})
-	}
-	for _, u := range e.urls {
-		out = append(out, protocol.TaskEvidence{URL: u})
+	n := max(len(e.texts), len(e.urls))
+	for i := range n {
+		var ev protocol.TaskEvidence
+		if i < len(e.texts) {
+			ev.Text = e.texts[i]
+		}
+		if i < len(e.urls) {
+			ev.URL = e.urls[i]
+		}
+		out = append(out, ev)
 	}
 	return out
 }

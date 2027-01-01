@@ -25,10 +25,10 @@ While the hosts get one build, `kaji rollout watch` builds and checks what was m
 
 - The newest commit reaches the hosts one rollout later than it could when it was merged just before the end of the last one. `kaji rollout now` on a running watch follows the same order. In return each rollout brings something, and the checks of a commit are used.
 - During an outage of GitHub a newer commit waits about two minutes longer, and the time that the calls take.
-- A rollout that is stopped loses the order: after a start the newest commit is built.
+- The commit of the prepared build is in `state.json` until its own rollout begins, so a watch that is stopped or [goes on in a newer build](../process/2027-01-01-a-watch-goes-on-in-the-newer-build.md) keeps it and its place. The next watch asks the source for that build again, so one that is gone, or that was not made for its target, is built anew. While there is no room for that, hosts that wait for the last build get it and the commit keeps its place (`TestABuildOfAnEarlierWatchWaitsForRoom`). A watch that is stopped while that build is published loses the order: after a start the newest commit is built.
 
 ## Verification
 
-- `TestAPreparedBuildGoesOutBeforeANewerCommit` merges a commit after the build of the last one is done, and covers a build that did not pass and a branch that lost the commit. Without the change the prepared build never reaches the host.
+- `TestAPreparedBuildGoesOutBeforeANewerCommit` merges a commit after the build of the last one is done, and covers a build that did not pass, a branch that lost the commit, and another watch that goes on. Without the change the prepared build never reaches the host.
 - `TestAFailedPublicationIsRepeatedBeforeANewerCommit` merges a commit after one failed upload or promotion, and after an outage that lasts. Without the repeats the first two lose the build.
 - `TestChangesListsThePullRequests` asks a repository for the order of commits.

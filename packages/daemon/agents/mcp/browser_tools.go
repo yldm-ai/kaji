@@ -10,6 +10,7 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/browsertools"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/bots"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -181,25 +182,27 @@ const browserRefHint = " Refs come from the latest browser_snapshot of the same 
 
 // registerBrowserTools adds Paseo's browser_* tool catalog.
 func registerBrowserTools(c *catalog, am *session.Manager, bt BrowserTools) {
-	caller := func(req *sdkmcp.CallToolRequest) browserCallerContext {
+	caller := func(req *sdkmcp.CallToolRequest) (browserCallerContext, bool) {
 		var cc browserCallerContext
+		var spareOnly bool
 		cc.SessionID, _ = callerSessionID(c.caller, req, "")
 		if cc.SessionID != "" && am != nil {
 			if ag, ok := am.Get(cc.SessionID); ok {
 				cc.Cwd = ag.Cwd
 				cc.WorkspaceID = ag.WorkspaceID
+				spareOnly = bots.GroupChat(ag) != ""
 			}
 		}
-		return cc
+		return cc, spareOnly
 	}
 
 	run := func(ctx context.Context, req *sdkmcp.CallToolRequest, cmd protocol.BrowserAutomationCommand, prepare func(cc browserCallerContext, in *browsertools.ExecuteInput) *protocol.BrowserAutomationResponse) (*sdkmcp.CallToolResult, any, error) {
-		cc := caller(req)
+		cc, spareOnly := caller(req)
 		cc.BrowserID = cmd.BrowserID
 		if bt == nil || !bt.Enabled() {
 			return browserToolResult(protocol.BrowserFailure("", protocol.BrowserErrDisabled, "Browser tools are disabled.", false), cc), nil, nil
 		}
-		in := browsertools.ExecuteInput{Command: cmd, SessionID: cc.SessionID, Cwd: cc.Cwd, WorkspaceID: cc.WorkspaceID}
+		in := browsertools.ExecuteInput{Command: cmd, SessionID: cc.SessionID, Cwd: cc.Cwd, WorkspaceID: cc.WorkspaceID, SpareOnly: spareOnly}
 		if prepare != nil {
 			if fail := prepare(cc, &in); fail != nil {
 				return browserToolResult(*fail, cc), nil, nil
@@ -212,11 +215,20 @@ func registerBrowserTools(c *catalog, am *session.Manager, bt BrowserTools) {
 		Name:        "browser_list_hosts",
 		Description: "List connected Kaji browser hosts, including hosts with no tabs. Use a browserHostId from this list to choose where browser_new_tab opens.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, _ browserListHostsInput) (*sdkmcp.CallToolResult, any, error) {
-		cc := caller(req)
+		cc, spareOnly := caller(req)
 		if bt == nil || !bt.Enabled() {
 			return browserToolResult(protocol.BrowserFailure("", protocol.BrowserErrDisabled, "Browser tools are disabled.", false), cc), nil, nil
 		}
-		hosts := bt.ListHosts()
+		var hosts []protocol.BrowserHostTarget
+		if spareOnly {
+			if sl, ok := bt.(interface {
+				ListSpareHosts() []protocol.BrowserHostTarget
+			}); ok {
+				hosts = sl.ListSpareHosts()
+			}
+		} else {
+			hosts = bt.ListHosts()
+		}
 		return &sdkmcp.CallToolResult{
 			Content:           []sdkmcp.Content{&sdkmcp.TextContent{Text: browsertools.SummarizeHosts(hosts)}},
 			StructuredContent: map[string]any{"browserHosts": hosts},
@@ -281,12 +293,12 @@ func registerBrowserTools(c *catalog, am *session.Manager, bt BrowserTools) {
 
 	// saved answers a call that writes a file into the caller's folder.
 	saved := func(ctx context.Context, req *sdkmcp.CallToolRequest, cmd protocol.BrowserAutomationCommand, save func(browsertools.Execute, browsertools.ExecuteInput) protocol.BrowserAutomationResponse) (*sdkmcp.CallToolResult, any, error) {
-		cc := caller(req)
+		cc, spareOnly := caller(req)
 		cc.BrowserID = cmd.BrowserID
 		if bt == nil || !bt.Enabled() {
 			return browserToolResult(protocol.BrowserFailure("", protocol.BrowserErrDisabled, "Browser tools are disabled.", false), cc), nil, nil
 		}
-		in := browsertools.ExecuteInput{Command: cmd, SessionID: cc.SessionID, Cwd: cc.Cwd, WorkspaceID: cc.WorkspaceID}
+		in := browsertools.ExecuteInput{Command: cmd, SessionID: cc.SessionID, Cwd: cc.Cwd, WorkspaceID: cc.WorkspaceID, SpareOnly: spareOnly}
 		return browserToolResult(save(func(in browsertools.ExecuteInput) protocol.BrowserAutomationResponse { return bt.Execute(ctx, in) }, in), cc), nil, nil
 	}
 

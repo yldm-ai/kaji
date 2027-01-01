@@ -105,7 +105,7 @@ func (sh *ShellUIState) RunSidebarKey(id string) bool {
 	case "list.up":
 		return sh.moveSidebarCursor(wsID, -1)
 	case "list.open":
-		app.OpenAttention(wsID)
+		app.openCard(wsID)
 	case "list.done":
 		sh.DoneWorkspaces(targets)
 	case "list.snooze":
@@ -167,7 +167,7 @@ func (sh *ShellUIState) JumpToWorkspace(n int) bool {
 	if n < 1 || n > len(order) {
 		return false
 	}
-	sh.app.OpenAttention(order[n-1])
+	sh.app.openCard(order[n-1])
 	return true
 }
 

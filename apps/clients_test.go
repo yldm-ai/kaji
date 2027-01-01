@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/project"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -61,6 +62,15 @@ func clients(t *testing.T) []client {
 		t.Fatalf("found only the clients %v", out)
 	}
 	return out
+}
+
+// TestNSGoAcceptsTheClients loads each nsgo.yaml as the nsgo command does. It refuses a value that a YAML parser takes, and then neither builds nor tests the client, which nothing else here would notice.
+func TestNSGoAcceptsTheClients(t *testing.T) {
+	for _, c := range clients(t) {
+		if _, err := project.Load(c.dir); err != nil {
+			t.Errorf("%s: %v", c.dir, err)
+		}
+	}
 }
 
 // in reports whether pkg is parent or lies in it.

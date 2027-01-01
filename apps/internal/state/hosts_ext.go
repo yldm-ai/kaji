@@ -957,7 +957,7 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				URL:        dialURL,
 				ClientType: protocol.ClientDesktop,
 				AuthToken:  s.authTokenFor(host, dialURL),
-				Dialer:     s.dialerFor(host, false),
+				Dialer:     s.dialerFor(host),
 				ClientName: deviceName(),
 				Platform:   runtime.GOOS,
 				Language:   s.shownLanguage,

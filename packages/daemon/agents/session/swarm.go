@@ -64,12 +64,17 @@ func (m *Manager) OpenSwarm(sw store.Swarm, tasks []store.SwarmTask) (store.Swar
 		return sw, err
 	}
 	m.orch.mu.Lock()
-	defer m.orch.mu.Unlock()
 	m.orch.swarms[sw.ID] = sw
-	if err := m.queueSwarmTasksLocked(sw, tasks); err != nil {
+	added, err := m.queueSwarmTasksLocked(sw, tasks)
+	if err != nil {
 		delete(m.orch.swarms, sw.ID)
+		m.orch.mu.Unlock()
 		_ = m.store.DeleteSwarm(sw.ID)
 		return sw, err
+	}
+	m.orch.mu.Unlock()
+	for _, sub := range added {
+		m.NoteSwarmTask(sub, protocol.SwarmTaskQueued, "It waits for a worker.")
 	}
 	go m.watchSwarmBudget(sw.ID)
 	return sw, nil
@@ -78,21 +83,49 @@ func (m *Manager) OpenSwarm(sw store.Swarm, tasks []store.SwarmTask) (store.Swar
 // AddSwarmTasks queues more tasks for a swarm that is still at work.
 func (m *Manager) AddSwarmTasks(swarmID string, tasks []store.SwarmTask) error {
 	m.orch.mu.Lock()
-	defer m.orch.mu.Unlock()
 	sw, ok := m.orch.swarms[swarmID]
 	if !ok || !m.swarmAtWorkLocked(swarmID) {
+		m.orch.mu.Unlock()
 		return ErrNoSwarm
 	}
 	if sw.Stop != nil {
+		m.orch.mu.Unlock()
 		return fmt.Errorf("%s; it takes no more tasks", sw.Stop.Text())
 	}
-	return m.queueSwarmTasksLocked(sw, tasks)
+	added, err := m.queueSwarmTasksLocked(sw, tasks)
+	m.orch.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	for _, sub := range added {
+		m.NoteSwarmTask(sub, protocol.SwarmTaskQueued, "It waits for a worker.")
+	}
+	return nil
+}
+
+// isSwarmWorker reports whether childID is currently an active (queued or running) worker of any swarm owned by callerID.
+func (m *Manager) isSwarmWorker(callerID, childID string) bool {
+	m.orch.mu.Lock()
+	defer m.orch.mu.Unlock()
+	for _, subID := range m.orch.subsByChild[childID] {
+		s := m.orch.subs[subID]
+		if s.CallerSessionID != callerID || s.Done {
+			continue
+		}
+		if s.Queued != nil || s.Task != nil {
+			return true
+		}
+		if _, ok := m.orch.swarms[s.GroupID]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // queueSwarmTasksLocked saves all tasks or none. A task that is not saved would be lost with a restart, so that is an error.
-func (m *Manager) queueSwarmTasksLocked(sw store.Swarm, tasks []store.SwarmTask) error {
+func (m *Manager) queueSwarmTasksLocked(sw store.Swarm, tasks []store.SwarmTask) ([]store.FinishSubscription, error) {
 	now := time.Now().UTC()
-	var added []string
+	var added []store.FinishSubscription
 	for i, t := range tasks {
 		sub := store.FinishSubscription{
 			ID:              "fs-" + uuid.NewString()[:8],
@@ -103,19 +136,16 @@ func (m *Manager) queueSwarmTasksLocked(sw store.Swarm, tasks []store.SwarmTask)
 			CreatedAt:       now.Add(time.Duration(i)), // keeps the order of the tasks
 		}
 		if err := m.store.SaveFinishSubscription(sub); err != nil {
-			for _, id := range added {
-				m.orch.deleteSubLocked(id)
-				_ = m.store.DeleteFinishSubscription(id)
+			for _, prev := range added {
+				m.orch.deleteSubLocked(prev.ID)
+				_ = m.store.DeleteFinishSubscription(prev.ID)
 			}
-			return err
+			return nil, err
 		}
 		m.orch.putSubLocked(sub)
-		added = append(added, sub.ID)
+		added = append(added, sub)
 	}
-	for _, id := range added {
-		m.NoteSwarmTask(m.orch.subs[id], protocol.SwarmTaskQueued, "It waits for a worker.")
-	}
-	return nil
+	return added, nil
 }
 
 func (m *Manager) swarmAtWorkLocked(swarmID string) bool {

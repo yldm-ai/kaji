@@ -4793,6 +4793,10 @@ backupModelsHint:
   message: "模型因额度用完、登录被拒或服务持续中断而停下时，由这里第一个可用的模型接着完成这一轮。换到其他代理的模型时，会把聊天记录交给它。"
 backupModelsAdd:
   message: "添加模型"
+accountPoolTitle:
+  message: "本地订阅多账号池"
+accountPoolDetail:
+  message: "按剩余额度轮换本地 Claude Code、Codex 和 Antigravity 订阅账号；一个账号额度用完自动切换到下一个，全部用完后切换到 EveryAPI。凭据仅保存在本地。"
 providerFallbackTitle:
   message: "自动提供商回退"
 providerFallbackDetail:
@@ -11967,3 +11971,47 @@ taskBoardUnsupported:
   message: "请更新此主机的守护进程以使用任务看板。"
 taskBoardNotConnected:
   message: "连接主机后即可查看任务看板。"
+taskBoardPriority:
+  message: "优先级"
+taskBoardNoPriority:
+  message: "无优先级"
+taskBoardPriorityUrgent:
+  message: "紧急"
+taskBoardPriorityHigh:
+  message: "高"
+taskBoardPriorityMedium:
+  message: "中"
+taskBoardPriorityLow:
+  message: "低"
+taskBoardLabels:
+  message: "标签（逗号分隔）"
+taskBoardAssignee:
+  message: "负责人"
+taskBoardDueAt:
+  message: "截止时间（YYYY-MM-DD 或 YYYY-MM-DD HH:MM）"
+taskBoardOverdue:
+  message: "已逾期"
+taskBoardFailureReason:
+  message: "失败原因"
+taskBoardSessionError:
+  message: "会话错误"
+taskBoardReject:
+  message: "驳回"
+taskBoardRejectNote:
+  message: "驳回原因"
+taskBoardAccepted:
+  message: "已验收"
+taskBoardRejected:
+  message: "已驳回"
+taskBoardStaleEvidence:
+  message: "驳回前"
+taskBoardOffBoard:
+  message: "移出看板"
+taskBoardFilterAll:
+  message: "全部"
+taskBoardClearFilters:
+  message: "清除筛选"
+taskBoardInvalidDue:
+  message: "请使用 YYYY-MM-DD、YYYY-MM-DD HH:MM、RFC 3339 或时长（如 24h、3d）。"
+taskBoardEvidenceCount:
+  message: "{count, plural, other {# 条证据}}"

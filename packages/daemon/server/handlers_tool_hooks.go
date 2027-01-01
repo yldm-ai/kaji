@@ -36,6 +36,11 @@ func (d *Daemon) handleToolHooksRPC(client *wsClient, sm protocol.SessionMessage
 		if err == nil {
 			err = d.saveToolHook(req.Hook)
 		}
+		d.recordAccess(client.actor(), protocol.AccessLogEntry{
+			Action:  protocol.AccessChanged,
+			Target:  req.Hook.ID,
+			Subject: joinSubject("tool hook", req.Hook.Command),
+		})(err)
 		d.sendSessionReply(client, protocol.MsgToolHooksSaveResp, sm.RequestID, protocol.ToolHooksResponse{Hooks: d.cfgMgr.Config().ToolHooks}, err)
 	case protocol.MsgToolHooksDeleteReq:
 		var req protocol.ToolHookDeleteRequest
@@ -48,6 +53,11 @@ func (d *Daemon) handleToolHooksRPC(client *wsClient, sm protocol.SessionMessage
 		if err == nil {
 			d.logger().Info("tool hook deleted", "id", req.ID)
 		}
+		d.recordAccess(client.actor(), protocol.AccessLogEntry{
+			Action:  protocol.AccessRevoked,
+			Target:  req.ID,
+			Subject: "tool hook deleted",
+		})(err)
 		d.sendSessionReply(client, protocol.MsgToolHooksDeleteResp, sm.RequestID, protocol.ToolHooksResponse{Hooks: d.cfgMgr.Config().ToolHooks}, err)
 	default:
 		return false

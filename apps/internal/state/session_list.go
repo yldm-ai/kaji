@@ -15,7 +15,7 @@ import (
 // sessionListPoll is how often the shown list asks the hosts again. What the app itself follows of their sessions shows at once; this brings the archived ones and those of hosts only a control center reaches.
 const sessionListPoll = time.Minute
 
-// SessionCategory is a chip over the phone's list of sessions. Every session is in exactly one of SessionGroups, so that their counts add up to that of SessionsAll. SessionsActive is what runs and what needs input.
+// SessionCategory is a chip over the phone's list of sessions. Every session is in exactly one of SessionGroups, so that their counts add up to that of SessionsAll. SessionsActive is what runs, needs input or is blocked.
 type SessionCategory string
 
 const (
@@ -23,13 +23,14 @@ const (
 	SessionsActive     SessionCategory = "active"
 	SessionsRunning    SessionCategory = "running"
 	SessionsNeedsInput SessionCategory = "needs-input"
+	SessionsBlocked    SessionCategory = "blocked"
 	SessionsDone       SessionCategory = "done"
 	SessionsFailed     SessionCategory = "failed"
 	SessionsArchived   SessionCategory = "archived"
 )
 
 // SessionGroups are the categories that a list of several is divided into, from the top.
-var SessionGroups = []SessionCategory{SessionsRunning, SessionsNeedsInput, SessionsDone, SessionsFailed, SessionsArchived}
+var SessionGroups = []SessionCategory{SessionsRunning, SessionsNeedsInput, SessionsBlocked, SessionsDone, SessionsFailed, SessionsArchived}
 
 // SessionCategories lists the chips in the order they show. The first one is chosen when the page opens.
 var SessionCategories = slices.Concat([]SessionCategory{SessionsActive}, SessionGroups, []SessionCategory{SessionsAll})
@@ -37,8 +38,10 @@ var SessionCategories = slices.Concat([]SessionCategory{SessionsActive}, Session
 // CategoryOf is the category of a session in state, one of the protocol.HookState constants. What goes on by itself counts as running, also a state that only a newer daemon knows. HookStateWaitingInput has no pending question, permission or reported need and counts as done so Needs input matches control needs-input.
 func CategoryOf(state string) SessionCategory {
 	switch state {
-	case protocol.HookStateNeedsInput, protocol.HookStateBlocked:
+	case protocol.HookStateNeedsInput:
 		return SessionsNeedsInput
+	case protocol.HookStateBlocked:
+		return SessionsBlocked
 	case protocol.HookStateDone, protocol.HookStateClosed, protocol.HookStateWaitingInput:
 		return SessionsDone
 	case protocol.HookStateFailed:
@@ -59,6 +62,8 @@ type SessionEntry struct {
 	State   string
 	Updated time.Time
 	Offline bool
+	// Away says that the host itself is away, and not only the app's connection to the active one: no answer reaches the session.
+	Away bool
 	// Known says that the app has a connection of its own to the host, or one through the active host, so that it can open the session.
 	Known bool
 }
@@ -66,19 +71,32 @@ type SessionEntry struct {
 // Key tells the entry from those of other hosts.
 func (e SessionEntry) Key() string { return e.ServerID + "/" + e.ID }
 
+// Category is the group of the entry. One that asks on a host that is away is blocked, as the control center leaves it out of needsInput.
+func (e SessionEntry) Category() SessionCategory {
+	if c := CategoryOf(e.State); c != SessionsNeedsInput || !e.Away {
+		return c
+	}
+	return SessionsBlocked
+}
+
+// NeedsSomebody reports whether the entry waits for an answer or is blocked.
+func (e SessionEntry) NeedsSomebody() bool {
+	return e.In(SessionsNeedsInput) || e.In(SessionsBlocked)
+}
+
 // In reports whether the entry shows under c.
 func (e SessionEntry) In(c SessionCategory) bool {
-	own := CategoryOf(e.State)
-	return c == SessionsAll || c == own || c == SessionsActive && (own == SessionsRunning || own == SessionsNeedsInput)
+	own := e.Category()
+	return c == SessionsAll || c == own || c == SessionsActive && (own == SessionsRunning || own == SessionsNeedsInput || own == SessionsBlocked)
 }
 
 // CountSessions is how many entries show under each category.
 func CountSessions(list []SessionEntry) map[SessionCategory]int {
 	out := map[SessionCategory]int{SessionsAll: len(list)}
 	for _, e := range list {
-		out[CategoryOf(e.State)]++
+		out[e.Category()]++
 	}
-	out[SessionsActive] = out[SessionsRunning] + out[SessionsNeedsInput]
+	out[SessionsActive] = out[SessionsRunning] + out[SessionsNeedsInput] + out[SessionsBlocked]
 	return out
 }
 
@@ -87,6 +105,8 @@ type sessionSource struct {
 	workspace      string
 	serverID, name string
 	offline        bool
+	// active marks the host the app is connected to. While it is offline nobody has said that the host is.
+	active bool
 	// unasked marks a host that cannot be asked until the active one has listed it (AppState.asks).
 	unasked  bool
 	sessions []protocol.SessionSnapshot
@@ -121,7 +141,7 @@ func mergeSessions(sources []sessionSource) []SessionEntry {
 			if s.workspace != "" && (r.WorkspaceID != s.workspace || r.HostID != "" || r.ServerID != "" && r.ServerID != s.serverID) {
 				continue
 			}
-			e := SessionEntry{ServerID: cmp.Or(r.ServerID, s.serverID), HostName: r.HostName, ID: r.SessionID, Title: r.Title, Provider: r.Provider, State: r.State, Offline: r.HostOffline || s.offline}
+			e := SessionEntry{ServerID: cmp.Or(r.ServerID, s.serverID), HostName: r.HostName, ID: r.SessionID, Title: r.Title, Provider: r.Provider, State: r.State, Offline: r.HostOffline || s.offline, Away: r.HostOffline || s.offline && !s.active}
 			switch {
 			case r.UpdatedAt != nil:
 				e.Updated = *r.UpdatedAt
@@ -140,7 +160,7 @@ func mergeSessions(sources []sessionSource) []SessionEntry {
 			if s.workspace != "" && a.WorkspaceID != s.workspace {
 				continue
 			}
-			add(SessionEntry{ServerID: s.serverID, HostName: s.name, ID: a.ID, Title: a.Title, Provider: a.Provider, State: protocol.SessionHookState(*a), Updated: a.UpdatedAt, Offline: s.offline})
+			add(SessionEntry{ServerID: s.serverID, HostName: s.name, ID: a.ID, Title: a.Title, Provider: a.Provider, State: protocol.SessionHookState(*a), Updated: a.UpdatedAt, Offline: s.offline, Away: s.offline && !s.active})
 		}
 	}
 	out := make([]SessionEntry, 0, len(byKey))
@@ -254,7 +274,7 @@ func (l *SessionList) sources() []sessionSource {
 	if i := slices.IndexFunc(reports[id], func(r protocol.ControlSessionReport) bool { return r.HostID == "" && r.ServerID != "" }); server == "" && i >= 0 {
 		server = reports[id][i].ServerID
 	}
-	out := []sessionSource{{workspace: l.workspace, serverID: cmp.Or(server, id), name: s.ActiveHostName(), offline: s.Unreachable(), sessions: s.Sessions.Get(), reports: reports[id]}}
+	out := []sessionSource{{workspace: l.workspace, serverID: cmp.Or(server, id), name: s.ActiveHostName(), offline: s.Unreachable(), active: true, sessions: s.Sessions.Get(), reports: reports[id]}}
 	if l.workspace != "" {
 		return out
 	}

@@ -1785,6 +1785,9 @@ func (m *Manager) activity(ctx context.Context, id string) (protocol.CloudActivi
 	return a, m.o.Hosts.Call(ctx, hostID(id), protocol.MsgCloudActivityReq, nil, &a)
 }
 
+// deletedOutside is why a node ends whose machine the provider listed no more twice in a row, lostInterval apart.
+const deletedOutside = "the provider no longer lists the machine; it was deleted outside Kaji"
+
 // watch destroys a ready node once it was idle for long enough, and notices when its machine is gone.
 func (m *Manager) watch(n *node) {
 	id := m.record(n).Node.ID
@@ -1820,7 +1823,7 @@ func (m *Manager) watch(n *node) {
 			cancel()
 			if err == nil && machine == nil {
 				if missing++; missing > 1 {
-					m.mustCondemn(n, "the provider no longer lists the machine; it was deleted outside Kaji")
+					m.mustCondemn(n, deletedOutside)
 				}
 				continue
 			}

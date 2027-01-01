@@ -241,6 +241,9 @@ func NewNode(o NodeOptions) *Node {
 		if len(h.ReadRepos) > 0 {
 			n.maskReadTokens(h)
 		}
+		if len(h.Files) > 0 {
+			n.maskFiles(h)
+		}
 		n.quotaChanged(h)
 	}
 	return n
@@ -753,6 +756,7 @@ func (n *Node) Install(ctx context.Context, req protocol.NodeInstallRequest) err
 		if err == nil && hash(string(old)) != h.Files[f.Path] || err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("%s on this computer is not from Kaji, so it stays as it is", f.Path)
 		}
+		n.maskFile(f.Path, f.Content)
 		if err := n.write(&h, f.Path, hash(f.Content), path, []byte(f.Content)); err != nil {
 			return err
 		}
@@ -1007,10 +1011,33 @@ func (n *Node) Clear(ctx context.Context, issuer string) error {
 	if err == nil {
 		err = os.RemoveAll(n.o.Dir)
 	}
+	n.quotaChanged(held{})
 	if n.o.Changed != nil {
 		n.o.Changed()
 	}
 	return err
+}
+
+func (n *Node) maskFiles(h held) {
+	if n.o.Mask == nil {
+		return
+	}
+	for path, wantHash := range h.Files {
+		if b, err := os.ReadFile(n.path(path)); err == nil && hash(string(b)) == wantHash {
+			n.maskFile(path, string(b))
+		}
+	}
+}
+
+func (n *Node) maskFile(relPath, content string) {
+	if n.o.Mask == nil {
+		return
+	}
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" {
+		return
+	}
+	n.o.Mask("NODE_TOOL_FILE_"+hash(relPath)[:8], trimmed)
 }
 
 func couldNotInstall(program string, err error) string {

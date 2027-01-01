@@ -23,6 +23,10 @@ func (t daemonBrowserTools) ListHosts() []protocol.BrowserHostTarget {
 	return t.d.browserTools.ListHosts()
 }
 
+func (t daemonBrowserTools) ListSpareHosts() []protocol.BrowserHostTarget {
+	return t.d.browserTools.ListSpareHosts()
+}
+
 func (t daemonBrowserTools) Execute(ctx context.Context, in browsertools.ExecuteInput) protocol.BrowserAutomationResponse {
 	return t.d.browserTools.Execute(ctx, in)
 }

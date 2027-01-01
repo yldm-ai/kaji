@@ -62,6 +62,83 @@ func ParseTaskColumn(s string) (string, error) {
 	return "", fmt.Errorf("unknown column %q (expected %s)", s, strings.Join(TaskColumns, ", "))
 }
 
+// Priorities of a task on the board, from most to least urgent.
+const (
+	TaskPriorityUrgent = "urgent"
+	TaskPriorityHigh   = "high"
+	TaskPriorityMedium = "medium"
+	TaskPriorityLow    = "low"
+)
+
+// TaskPriorities lists the priorities from most to least urgent.
+var TaskPriorities = []string{TaskPriorityUrgent, TaskPriorityHigh, TaskPriorityMedium, TaskPriorityLow}
+
+// ParseTaskPriority reads a priority as a person types it; empty, none or "-" clears it.
+func ParseTaskPriority(s string) (string, error) {
+	switch strings.NewReplacer(" ", "", "-", "", "_", "").Replace(strings.ToLower(strings.TrimSpace(s))) {
+	case "", "none":
+		return "", nil
+	case "urgent", "p0", "critical":
+		return TaskPriorityUrgent, nil
+	case "high", "p1":
+		return TaskPriorityHigh, nil
+	case "medium", "normal", "p2":
+		return TaskPriorityMedium, nil
+	case "low", "p3":
+		return TaskPriorityLow, nil
+	}
+	return "", fmt.Errorf("unknown priority %q (expected %s, or none)", s, strings.Join(TaskPriorities, ", "))
+}
+
+// TaskPriorityName is the English name of a priority, or "" when unset.
+func TaskPriorityName(priority string) string {
+	switch priority {
+	case TaskPriorityUrgent:
+		return "Urgent"
+	case TaskPriorityHigh:
+		return "High"
+	case TaskPriorityMedium:
+		return "Medium"
+	case TaskPriorityLow:
+		return "Low"
+	}
+	return priority
+}
+
+// ParseTaskDueAt reads a due date or time: RFC 3339, "YYYY-MM-DD HH:MM", "YYYY-MM-DD" (end of day in loc), or a positive duration from now such as 2h or 3d. Empty returns nil.
+func ParseTaskDueAt(raw string, now time.Time, loc *time.Location) (*time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	if loc == nil {
+		loc = time.UTC
+	}
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		u := t.UTC()
+		return &u, nil
+	}
+	for _, layout := range []string{"2006-01-02 15:04", "2006-01-02T15:04"} {
+		if t, err := time.ParseInLocation(layout, raw, loc); err == nil {
+			u := t.UTC()
+			return &u, nil
+		}
+	}
+	if t, err := time.ParseInLocation(time.DateOnly, raw, loc); err == nil {
+		u := time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 0, loc).UTC()
+		return &u, nil
+	}
+	durRaw := strings.TrimPrefix(raw, "+")
+	if d, err := ParseDuration(durRaw); err == nil {
+		if d <= 0 {
+			return nil, fmt.Errorf("due time %q must be in the future", raw)
+		}
+		u := now.Add(d).UTC().Truncate(time.Second)
+		return &u, nil
+	}
+	return nil, fmt.Errorf("invalid due time %q (use YYYY-MM-DD, YYYY-MM-DD HH:MM, RFC 3339, or a duration like 24h or 3d)", raw)
+}
+
 // Reasons why a task on the board needs somebody (TaskRecord.Attention).
 const (
 	TaskAttentionFailed     = "failed"
@@ -80,14 +157,24 @@ type TaskCard struct {
 	// Title is what a person called the task; empty while the title of its session stands.
 	Title string `json:"title,omitempty"`
 	Body  string `json:"body,omitempty"`
+	// Priority is urgent, high, medium, low or empty.
+	Priority string `json:"priority,omitempty"`
+	// Labels are short tags on the task.
+	Labels []string `json:"labels,omitempty"`
+	// Assignee is who owns the task.
+	Assignee string `json:"assignee,omitempty"`
+	// DueAt is when the task is due, in UTC.
+	DueAt *time.Time `json:"dueAt,omitempty"`
 	// Host is the computer the task is meant for, before a session says where it runs.
 	Host string `json:"host,omitempty"`
 	// Issues are the addresses of the issues it is about.
 	Issues []string `json:"issues,omitempty"`
 	// Blocked says what stops the task, as a person wrote it.
-	Blocked  string         `json:"blocked,omitempty"`
-	Evidence []TaskEvidence `json:"evidence,omitempty"`
-	MovedAt  time.Time      `json:"movedAt"`
+	Blocked string `json:"blocked,omitempty"`
+	// FailureReason says why the task failed, as a person wrote it on the board.
+	FailureReason string         `json:"failureReason,omitempty"`
+	Evidence      []TaskEvidence `json:"evidence,omitempty"`
+	MovedAt       time.Time      `json:"movedAt"`
 	// EditedAt is when somebody last wrote or moved it; nil for a task that is here only because a session works on it.
 	EditedAt *time.Time `json:"editedAt,omitempty"`
 }
@@ -210,12 +297,36 @@ func (r *TaskRecord) OnBoard() bool {
 	return r.SessionID != "" && (c.EditedAt != nil || r.Key != "" || len(r.PullRequests) > 0)
 }
 
+// FailureText is why the task failed: what somebody wrote on the board, else what its session reported.
+func (r *TaskRecord) FailureText() string {
+	if r.Card != nil && r.Card.FailureReason != "" {
+		return r.Card.FailureReason
+	}
+	return r.Failure
+}
+
+// DueAt is when the task is due, or nil without one.
+func (r *TaskRecord) DueAt() *time.Time {
+	if r.Card == nil {
+		return nil
+	}
+	return r.Card.DueAt
+}
+
+// IsOverdue reports whether the task has passed its due date without being done or off the board.
+func (r *TaskRecord) IsOverdue(now time.Time) bool {
+	if r.Card == nil || r.Card.DueAt == nil || r.Card.Column == TaskColumnDone || r.Card.Column == TaskColumnNone {
+		return false
+	}
+	return now.After(*r.Card.DueAt)
+}
+
 // Attention says why the task needs somebody, or "" when it does not.
 func (r *TaskRecord) Attention() string {
 	switch {
 	case r.Card != nil && r.Card.Column == TaskColumnDone:
 		return ""
-	case r.Status == TaskFailed, r.Status == TaskArchived && r.Outcome == TaskFailed && !r.Merged():
+	case r.Status == TaskFailed, r.Status == TaskArchived && r.Outcome == TaskFailed && !r.Merged(), r.Card != nil && r.Card.FailureReason != "":
 		return TaskAttentionFailed
 	case r.Card != nil && r.Card.Blocked != "", r.Blocked != "":
 		return TaskAttentionBlocked
@@ -229,7 +340,7 @@ func (r *TaskRecord) Attention() string {
 func (r *TaskRecord) AttentionText() string {
 	switch r.Attention() {
 	case TaskAttentionFailed:
-		return r.Failure
+		return r.FailureText()
 	case TaskAttentionBlocked:
 		if r.Card != nil && r.Card.Blocked != "" {
 			return r.Card.Blocked
@@ -245,11 +356,26 @@ func (r *TaskRecord) AttentionText() string {
 
 // HasEvidence reports whether something shows that the task is done. What was brought before the task was last rejected does not count any more.
 func (r *TaskRecord) HasEvidence() bool {
-	return r.Card != nil && slices.ContainsFunc(r.Card.Evidence, r.evidenceCounts)
+	return r.Card != nil && slices.ContainsFunc(r.Card.Evidence, r.EvidenceCounts)
 }
 
-func (r *TaskRecord) evidenceCounts(e TaskEvidence) bool {
+// EvidenceCounts reports whether e still counts toward acceptance (was not brought before the last rejection).
+func (r *TaskRecord) EvidenceCounts(e TaskEvidence) bool {
 	return r.Acceptance == nil || r.Acceptance.Status != TaskRejected || e.At.After(r.Acceptance.At)
+}
+
+// ValidEvidence returns the acceptance evidence that counts since the last rejection.
+func (r *TaskRecord) ValidEvidence() []TaskEvidence {
+	if r.Card == nil || len(r.Card.Evidence) == 0 {
+		return nil
+	}
+	var out []TaskEvidence
+	for _, e := range r.Card.Evidence {
+		if r.EvidenceCounts(e) {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // FollowAcceptance moves the card after an acceptance check: to Done with evidence, and back to To Do when the task was rejected.
@@ -269,29 +395,62 @@ const (
 	maxTaskTitle    = 200
 	maxTaskBody     = 20000
 	maxTaskLinks    = 20
+	maxTaskLabels   = 20
+	maxTaskLabel    = 50
 	maxTaskEvidence = 50
 )
+
+// NormalizeTaskLabels trims, deduplicates (case-insensitively) and bounds a list of labels.
+func NormalizeTaskLabels(labels []string) ([]string, error) {
+	var out []string
+	var seen []string
+	for _, raw := range labels {
+		label := clipLine(raw, maxTaskLabel+1)
+		if label == "" {
+			continue
+		}
+		if utf8.RuneCountInString(label) > maxTaskLabel {
+			return nil, fmt.Errorf("a task label has at most %d characters", maxTaskLabel)
+		}
+		low := strings.ToLower(label)
+		if slices.Contains(seen, low) {
+			continue
+		}
+		seen = append(seen, low)
+		out = append(out, label)
+	}
+	if len(out) > maxTaskLabels {
+		return nil, fmt.Errorf("a task has at most %d labels", maxTaskLabels)
+	}
+	return out, nil
+}
 
 // TaskCreateRequest puts a task on the board. A key that a task has already returns that one, so a create can be sent again.
 type TaskCreateRequest struct {
 	Title string `json:"title"`
 	Body  string `json:"body,omitempty"`
 	// Column is TaskColumnBacklog or TaskColumnToDo; empty is the backlog. The others say that work was done, which only a session or a move can.
-	Column string `json:"column,omitempty"`
-	Key    string `json:"key,omitempty"`
+	Column   string     `json:"column,omitempty"`
+	Key      string     `json:"key,omitempty"`
+	Priority string     `json:"priority,omitempty"`
+	Labels   []string   `json:"labels,omitempty"`
+	Assignee string     `json:"assignee,omitempty"`
+	DueAt    *time.Time `json:"dueAt,omitempty"`
 	// Provider, Model and Host are what the task is meant for.
-	Provider     string   `json:"provider,omitempty"`
-	Model        string   `json:"model,omitempty"`
-	Host         string   `json:"host,omitempty"`
-	Issues       []string `json:"issues,omitempty"`
-	PullRequests []string `json:"pullRequests,omitempty"`
-	By           string   `json:"by,omitempty"`
+	Provider      string   `json:"provider,omitempty"`
+	Model         string   `json:"model,omitempty"`
+	Host          string   `json:"host,omitempty"`
+	FailureReason string   `json:"failureReason,omitempty"`
+	Issues        []string `json:"issues,omitempty"`
+	PullRequests  []string `json:"pullRequests,omitempty"`
+	By            string   `json:"by,omitempty"`
 }
 
 // Normalize trims the request and rejects one that is not a task.
 func (r *TaskCreateRequest) Normalize() (err error) {
 	r.Title, r.Body = clipLine(r.Title, maxTaskTitle), strings.TrimSpace(r.Body)
 	r.Provider, r.Model, r.Host, r.By = strings.TrimSpace(r.Provider), strings.TrimSpace(r.Model), strings.TrimSpace(r.Host), clipLine(r.By, maxTaskTitle)
+	r.Assignee, r.FailureReason = clipLine(r.Assignee, maxTaskTitle), clipLine(r.FailureReason, maxTaskNote)
 	if r.Title == "" {
 		return errors.New("a task needs a title")
 	}
@@ -303,6 +462,20 @@ func (r *TaskCreateRequest) Normalize() (err error) {
 	}
 	if r.Column != TaskColumnBacklog && r.Column != TaskColumnToDo {
 		return fmt.Errorf("a new task starts in %s or %s", TaskColumnBacklog, TaskColumnToDo)
+	}
+	if r.Priority, err = ParseTaskPriority(r.Priority); err != nil {
+		return err
+	}
+	if r.Labels, err = NormalizeTaskLabels(r.Labels); err != nil {
+		return err
+	}
+	if r.DueAt != nil {
+		if r.DueAt.IsZero() {
+			r.DueAt = nil
+		} else {
+			u := r.DueAt.UTC()
+			r.DueAt = &u
+		}
 	}
 	if r.Key != "" {
 		if r.Key, err = NormalizeControlTaskKey(r.Key); err != nil {
@@ -324,6 +497,15 @@ type TaskUpdateRequest struct {
 	By       string  `json:"by,omitempty"`
 	Title    *string `json:"title,omitempty"`
 	Body     *string `json:"body,omitempty"`
+	// Priority sets urgent, high, medium, low, or "" to clear.
+	Priority *string `json:"priority,omitempty"`
+	// Labels replaces the task labels; an empty slice clears them.
+	Labels *[]string `json:"labels,omitempty"`
+	// Assignee sets who owns the task; "" clears it.
+	Assignee *string `json:"assignee,omitempty"`
+	// DueAt sets the due date in UTC; a zero time or ClearDueAt clears it.
+	DueAt      *time.Time `json:"dueAt,omitempty"`
+	ClearDueAt bool       `json:"clearDueAt,omitempty"`
 	// Column moves the task, to TaskColumnDone only with evidence, in Evidence or given before. It records that By accepted the task.
 	Column string `json:"column,omitempty"`
 	// Order is the place in the column; without one a moved task comes first.
@@ -334,6 +516,8 @@ type TaskUpdateRequest struct {
 	Host     *string `json:"host,omitempty"`
 	// Blocked says what stops the task; an empty text ends that.
 	Blocked *string `json:"blocked,omitempty"`
+	// FailureReason says why the task failed on the board; an empty text clears it.
+	FailureReason *string `json:"failureReason,omitempty"`
 	// Issues replaces the linked issues.
 	Issues *[]string `json:"issues,omitempty"`
 	// PullRequests are added to those that the session opened.
@@ -352,12 +536,36 @@ func (r *TaskUpdateRequest) Normalize() (err error) {
 		}
 	}
 	line(&r.Title, maxTaskTitle)
+	line(&r.Assignee, maxTaskTitle)
 	line(&r.Provider, maxTaskTitle)
 	line(&r.Model, maxTaskTitle)
 	line(&r.Host, maxTaskTitle)
 	line(&r.Blocked, maxTaskNote)
+	line(&r.FailureReason, maxTaskNote)
 	if r.Title != nil && *r.Title == "" {
 		return errors.New("a task needs a title")
+	}
+	if r.Priority != nil {
+		p, err := ParseTaskPriority(*r.Priority)
+		if err != nil {
+			return err
+		}
+		r.Priority = &p
+	}
+	if r.Labels != nil {
+		labels, err := NormalizeTaskLabels(*r.Labels)
+		if err != nil {
+			return err
+		}
+		r.Labels = &labels
+	}
+	if r.DueAt != nil {
+		if r.DueAt.IsZero() {
+			r.DueAt, r.ClearDueAt = nil, true
+		} else {
+			u := r.DueAt.UTC()
+			r.DueAt = &u
+		}
 	}
 	if r.Body != nil {
 		r.Body = new(strings.TrimSpace(*r.Body))
@@ -476,10 +684,23 @@ func (r *TaskRecord) AddEvidence(list []TaskEvidence, by string, at time.Time) {
 	r.Card = &c
 }
 
-// Apply edits and moves the record as a normalized request says.
+// Apply edits and moves the record as a normalized request says. It leaves r unchanged when it returns an error.
 func (r *TaskRecord) Apply(req TaskUpdateRequest, at time.Time) error {
 	if r.SessionID != "" && (req.Provider != nil || req.Model != nil || req.Host != nil) {
 		return fmt.Errorf("the session %s works on the task, and it has a provider and a host already", r.SessionID)
+	}
+	curCol := taskColumnOf(r.Status)
+	if r.Card != nil {
+		curCol = r.Card.Column
+	}
+	if req.Column == TaskColumnDone && req.Column != curCol {
+		hasNew := slices.ContainsFunc(req.Evidence, func(e TaskEvidence) bool {
+			e.At = at
+			return r.EvidenceCounts(e)
+		})
+		if !r.HasEvidence() && !hasNew {
+			return ErrTaskEvidence
+		}
 	}
 	r.PutOnBoard(at)
 	r.AddEvidence(req.Evidence, req.By, at)
@@ -494,20 +715,29 @@ func (r *TaskRecord) Apply(req TaskUpdateRequest, at time.Time) error {
 		}
 	}
 	set(&c.Body, req.Body)
+	set(&c.Priority, req.Priority)
+	set(&c.Assignee, req.Assignee)
 	set(&c.Host, req.Host)
 	set(&c.Blocked, req.Blocked)
+	set(&c.FailureReason, req.FailureReason)
 	set(&r.Provider, req.Provider)
 	set(&r.Model, req.Model)
+	if req.Labels != nil {
+		c.Labels = slices.Clone(*req.Labels)
+	}
+	if req.ClearDueAt {
+		c.DueAt = nil
+	} else if req.DueAt != nil {
+		u := req.DueAt.UTC()
+		c.DueAt = &u
+	}
 	if req.Issues != nil {
-		c.Issues = *req.Issues
+		c.Issues = slices.Clone(*req.Issues)
 	}
 	r.Card = &c
 	r.AddPullRequests(req.PullRequests)
 	if req.Column != "" && req.Column != c.Column {
 		if req.Column == TaskColumnDone {
-			if !r.HasEvidence() {
-				return ErrTaskEvidence
-			}
 			if r.Acceptance == nil || r.Acceptance.Status != TaskAccepted {
 				r.Acceptance = &TaskAcceptance{Status: TaskAccepted, By: cmp.Or(req.By, "somebody"), At: at}
 				r.AddEvent(TaskEvent{At: at, Type: TaskEventAccepted, Detail: "by " + r.Acceptance.By})
@@ -545,6 +775,89 @@ type TaskLinkRequest struct {
 type TaskBoardRequest struct {
 	// Hosts are names, connected host IDs or serverIds; empty is every host.
 	Hosts []string `json:"hosts,omitempty"`
+	// Priorities filters to tasks with one of these priorities.
+	Priorities []string `json:"priorities,omitempty"`
+	// Labels filters to tasks carrying at least one of these labels (case-insensitive).
+	Labels []string `json:"labels,omitempty"`
+	// Assignee filters to tasks assigned to this owner (case-insensitive).
+	Assignee string `json:"assignee,omitempty"`
+	// Overdue filters to tasks past their due date.
+	Overdue bool `json:"overdue,omitempty"`
+}
+
+// Normalize validates the filters of a TaskBoardRequest.
+func (r *TaskBoardRequest) Normalize() error {
+	for i, p := range r.Priorities {
+		parsed, err := ParseTaskPriority(p)
+		if err != nil {
+			return err
+		}
+		if parsed == "" {
+			return fmt.Errorf("unknown priority %q (expected %s)", p, strings.Join(TaskPriorities, ", "))
+		}
+		r.Priorities[i] = parsed
+	}
+	labels, err := NormalizeTaskLabels(r.Labels)
+	if err != nil {
+		return err
+	}
+	r.Labels = labels
+	r.Assignee = strings.TrimSpace(r.Assignee)
+	return nil
+}
+
+// MatchesCard reports whether rec satisfies the card-level filters (priority, label, assignee, overdue) of r.
+func (r *TaskBoardRequest) MatchesCard(rec *TaskRecord, now time.Time) bool {
+	if !rec.OnBoard() {
+		return false
+	}
+	c := rec.Card
+	if len(r.Priorities) > 0 && !slices.Contains(r.Priorities, c.Priority) {
+		return false
+	}
+	if len(r.Labels) > 0 {
+		matched := false
+		for _, want := range r.Labels {
+			if slices.ContainsFunc(c.Labels, func(have string) bool { return strings.EqualFold(have, want) }) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	if r.Assignee != "" && !strings.EqualFold(c.Assignee, r.Assignee) {
+		return false
+	}
+	if r.Overdue && !rec.IsOverdue(now) {
+		return false
+	}
+	return true
+}
+
+// MergeTaskEvidence combines two evidence lists, deduplicating exact matches and capping at maxTaskEvidence.
+func MergeTaskEvidence(a, b []TaskEvidence) []TaskEvidence {
+	if len(a) == 0 && len(b) == 0 {
+		return nil
+	}
+	out := make([]TaskEvidence, 0, len(a)+len(b))
+	add := func(list []TaskEvidence) {
+		for _, e := range list {
+			if !slices.ContainsFunc(out, func(x TaskEvidence) bool {
+				return x.Text == e.Text && x.URL == e.URL && x.By == e.By && x.At.Equal(e.At)
+			}) {
+				out = append(out, e)
+			}
+		}
+	}
+	add(a)
+	add(b)
+	slices.SortStableFunc(out, func(x, y TaskEvidence) int { return x.At.Compare(y.At) })
+	if n := len(out); n > maxTaskEvidence {
+		out = slices.Delete(out, 1, 1+n-maxTaskEvidence)
+	}
+	return out
 }
 
 // MaxTaskColumn bounds the tasks of a column in TaskBoard. TaskColumn.Total counts them all.
@@ -562,18 +875,28 @@ type TaskBoard struct {
 	Columns []TaskColumn `json:"columns"`
 	// Attention counts the tasks by why they need somebody.
 	Attention map[string]int `json:"attention"`
+	// Overdue counts the tasks on the board that passed their due date.
+	Overdue int `json:"overdue,omitempty"`
 	// Hosts says how current the records of each connected host are.
 	Hosts []TaskHost `json:"hosts"`
 }
 
 // NewTaskBoard sorts records into the columns.
 func NewTaskBoard(records []TaskRecord) TaskBoard {
+	return NewTaskBoardAt(records, time.Now())
+}
+
+// NewTaskBoardAt sorts records into the columns as of now.
+func NewTaskBoardAt(records []TaskRecord, now time.Time) TaskBoard {
 	b := TaskBoard{Columns: sortTaskColumns(records), Attention: map[string]int{}}
 	for i := range b.Columns {
 		c := &b.Columns[i]
 		for j := range c.Tasks {
 			if a := c.Tasks[j].Attention(); a != "" {
 				b.Attention[a]++
+			}
+			if c.Tasks[j].IsOverdue(now) {
+				b.Overdue++
 			}
 		}
 		c.Tasks = c.Tasks[:min(len(c.Tasks), MaxTaskColumn)]
@@ -622,6 +945,8 @@ func (b *TaskBoard) Column(name string) TaskColumn {
 type TaskBoardSummary struct {
 	// Counts has the number of tasks by column.
 	Counts map[string]int `json:"counts"`
+	// Overdue counts the tasks on the board that passed their due date.
+	Overdue int `json:"overdue,omitempty"`
 	// Attention are the tasks that need somebody, the ones that changed last first and at most MaxTaskBoardAttention. AttentionTotal counts them all.
 	Attention      []TaskBoardItem `json:"attention,omitempty"`
 	AttentionTotal int             `json:"attentionTotal,omitempty"`
@@ -641,6 +966,11 @@ type TaskBoardItem struct {
 
 // NewTaskBoardSummary sums up records, which come with the last changed first.
 func NewTaskBoardSummary(records []TaskRecord) *TaskBoardSummary {
+	return NewTaskBoardSummaryAt(records, time.Now())
+}
+
+// NewTaskBoardSummaryAt sums up records as of now.
+func NewTaskBoardSummaryAt(records []TaskRecord, now time.Time) *TaskBoardSummary {
 	out := &TaskBoardSummary{Counts: map[string]int{}}
 	for i := range records {
 		r := &records[i]
@@ -648,6 +978,9 @@ func NewTaskBoardSummary(records []TaskRecord) *TaskBoardSummary {
 			continue
 		}
 		out.Counts[r.Card.Column]++
+		if r.IsOverdue(now) {
+			out.Overdue++
+		}
 		reason := r.Attention()
 		if reason == "" {
 			continue
@@ -683,6 +1016,9 @@ func (s *TaskBoardSummary) String() string {
 
 func (s *TaskBoardSummary) describe() string {
 	out := " Task board: " + s.String() + "."
+	if s.Overdue > 0 {
+		out += fmt.Sprintf(" %d overdue.", s.Overdue)
+	}
 	for _, a := range s.Attention[:min(len(s.Attention), maxDigestFailures)] {
 		out += fmt.Sprintf(" %q is %s in %s.", cmp.Or(oneLine(a.Title, 60), a.ID), strings.ReplaceAll(a.Reason, "needs-input", "waiting for an answer"), TaskColumnName(a.Column))
 	}

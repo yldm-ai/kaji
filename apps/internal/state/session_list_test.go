@@ -11,8 +11,8 @@ import (
 func TestSessionCategoriesAddUp(t *testing.T) {
 	want := map[string]SessionCategory{
 		protocol.HookStateRunning: SessionsRunning, protocol.HookStateWaiting: SessionsRunning, protocol.HookStateWaitingReset: SessionsRunning, "from a newer daemon": SessionsRunning,
-		protocol.HookStateNeedsInput: SessionsNeedsInput,
-		protocol.HookStateDone:       SessionsDone, protocol.HookStateClosed: SessionsDone, protocol.HookStateWaitingInput: SessionsDone,
+		protocol.HookStateNeedsInput: SessionsNeedsInput, protocol.HookStateBlocked: SessionsBlocked,
+		protocol.HookStateDone: SessionsDone, protocol.HookStateClosed: SessionsDone, protocol.HookStateWaitingInput: SessionsDone,
 		protocol.HookStateFailed: SessionsFailed, protocol.HookStateArchived: SessionsArchived,
 	}
 	var list []SessionEntry
@@ -20,7 +20,7 @@ func TestSessionCategoriesAddUp(t *testing.T) {
 		e := SessionEntry{ID: s, State: s}
 		list = append(list, e)
 		for _, chip := range SessionCategories {
-			if got := e.In(chip); got != (chip == c || chip == SessionsAll || chip == SessionsActive && (c == SessionsRunning || c == SessionsNeedsInput)) {
+			if got := e.In(chip); got != (chip == c || chip == SessionsAll || chip == SessionsActive && (c == SessionsRunning || c == SessionsNeedsInput || c == SessionsBlocked)) {
 				t.Errorf("%s under %s = %v", s, chip, got)
 			}
 		}
@@ -29,7 +29,7 @@ func TestSessionCategoriesAddUp(t *testing.T) {
 	for _, c := range SessionGroups {
 		sum += counts[c]
 	}
-	if counts[SessionsAll] != len(want) || sum != len(want) || counts[SessionsRunning] != 4 || counts[SessionsActive] != 5 {
+	if counts[SessionsAll] != len(want) || sum != len(want) || counts[SessionsRunning] != 4 || counts[SessionsActive] != 6 {
 		t.Fatalf("counts = %v", counts)
 	}
 }

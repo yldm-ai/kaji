@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -49,10 +50,12 @@ type overviewRow struct {
 	// host is the remote host it is on, "" for the active one.
 	host, hostName string
 	workspace      string
-	since          time.Time
-	kind           state.AttentionKind
-	terminal       bool
-	automation     state.AutomationAlert
+	// session is the one the row stands for, "" for a terminal or an automation.
+	session    string
+	since      time.Time
+	kind       state.AttentionKind
+	terminal   bool
+	automation state.AutomationAlert
 	// bucket is the state of a session, and open whether its workspace is not archived.
 	bucket string
 	open   bool
@@ -87,7 +90,7 @@ func decisions(app *state.AppState) []overviewRow {
 	}
 	for i := range waiting {
 		r := &waiting[i]
-		out = append(out, overviewRow{id: r.Workspace.ID, title: desktopRowTitle(r.Workspace, r.Top.Title), host: r.HostID, hostName: names[r.HostID], workspace: r.Workspace.ID, since: r.Since, kind: r.Kind})
+		out = append(out, overviewRow{id: r.Workspace.ID, title: sessionNamePtr(&r.Top, desktopRowTitle(r.Workspace, "")), host: r.HostID, hostName: names[r.HostID], workspace: r.Workspace.ID, session: r.Top.ID, since: r.Since, kind: r.Kind})
 	}
 	for i := range alerts {
 		a := &alerts[i]
@@ -157,6 +160,7 @@ func sessionRows(app *state.AppState) []overviewRow {
 			}
 			rows = append(rows, overviewRow{
 				id:        s.ID,
+				session:   s.ID,
 				title:     sessionNamePtr(s, at.title),
 				host:      host,
 				hostName:  hostName,
@@ -420,10 +424,10 @@ func (v View) overview(cx *core.Scope) core.Node {
 						// The focus holds the rows only while it is on one of them, not on the links below.
 						core.View{Style: core.Style{Gap: 1}, OnFocusIn: func() { rest(focused, true) }, OnFocusOut: func() { rest(focused, false) }, Children: []core.Node{
 							p.group(cx, "decisions", locales.OverviewDecisions, waiting.Get, true, func(cx *core.Scope, item func() overviewRow) core.Node {
-								return p.line(cx, "overview-decision-", item, p.waitsFor(cx, item), func() core.Color { return theme.AttentionColor(item().kind, cx.Dark(), colors.Faint()) }, func() { p.decide(core.Untracked(cx, item)) })
+								return p.line(cx, "overview-decision-", item, p.waitsFor(cx, item), func() { p.decide(core.Untracked(cx, item)) })
 							}),
 							p.group(cx, "running", locales.OverviewRunning, runs.Get, false, func(cx *core.Scope, item func() overviewRow) core.Node {
-								return p.line(cx, "overview-running-", item, nil, p.sessionDot(cx, item), func() { p.openSession(core.Untracked(cx, item)) })
+								return p.line(cx, "overview-running-", item, nil, func() { p.openSession(core.Untracked(cx, item)) })
 							}),
 							p.recent(cx, last.Get),
 							p.machines(cx, computers.Get),
@@ -454,7 +458,7 @@ func (v View) overview(cx *core.Scope) core.Node {
 }
 
 func sameOverviewRow(a, b overviewRow) bool {
-	return a.id == b.id && a.title == b.title && a.host == b.host && a.hostName == b.hostName && a.workspace == b.workspace && a.since.Equal(b.since) && a.kind == b.kind && a.terminal == b.terminal && a.bucket == b.bucket && a.open == b.open
+	return a.id == b.id && a.title == b.title && a.host == b.host && a.hostName == b.hostName && a.workspace == b.workspace && a.session == b.session && a.since.Equal(b.since) && a.kind == b.kind && a.terminal == b.terminal && a.bucket == b.bucket && a.open == b.open
 }
 
 func sameMachine(a, b machine) bool {
@@ -490,17 +494,6 @@ func (p overviewParts) openSession(r overviewRow) {
 		p.app.OpenSession(r.id)
 	}
 	p.dismiss()
-}
-
-// sessionDot tells the sessions that run or wait from the others.
-func (p overviewParts) sessionDot(cx *core.Scope, item func() overviewRow) func() core.Color {
-	return func() core.Color {
-		switch b := item().bucket; b {
-		case protocol.BucketRunning, protocol.BucketNeedsInput:
-			return theme.StateBucketDot(b, cx.Dark(), p.colors.Border())
-		}
-		return p.colors.Border()
-	}
 }
 
 // place is a line that opens a page.
@@ -552,7 +545,7 @@ func (p overviewParts) group(cx *core.Scope, id string, title func(*core.Scope) 
 		if strong {
 			end = badge("overview-"+id+"-count", count, p.colors.Text)
 		}
-		return core.View{Style: core.Style{Gap: 1}, Children: []core.Node{
+		return core.View{Style: core.Style{Gap: 7}, Children: []core.Node{
 			p.heading(id, func() string { return title(cx) }, end),
 			core.EachFunc(func() []overviewRow { r := rows(); return r[:min(len(r), overviewRows)] }, overviewRow.key, sameOverviewRow, func(cx *core.Scope, item func() overviewRow, _ func() int) core.Node { return row(cx, item) }),
 			core.Show{When: func() bool { return count() > overviewRows }, Then: func(cx *core.Scope) core.Node {
@@ -575,48 +568,54 @@ func (p overviewParts) waitsFor(cx *core.Scope, item func() overviewRow) func() 
 	}
 }
 
-// line is a row with a dot: what it is, on which other host, and for how long. says is what the dot means, for assistive technology, and nil where the group's heading tells.
-func (p overviewParts) line(cx *core.Scope, prefix string, item func() overviewRow, says func() string, dot func() core.Color, run func()) core.Node {
-	id := core.Untracked(cx, item).id
-	selected := func() bool {
+// line is the card of a row. says is what it waits for, and nil where the group's heading tells.
+func (p overviewParts) line(cx *core.Scope, prefix string, item func() overviewRow, says func() string, run func()) core.Node {
+	text := core.NewMemo(cx, func() cardText {
 		r := item()
-		return r.host == "" && r.workspace != "" && p.app.ActiveNav.Get() == state.NavWorkspace && p.app.SelectedWorkspaceID.Get() == r.workspace
-	}
-	hint := func() string {
-		host := item().hostName
-		if says == nil {
-			return host
+		t := readCard(cx, p.app, r.host, r.session, r.workspace, false)
+		if says != nil {
+			t.kind, t.status = r.kind, says()
 		}
-		if host == "" {
-			return says()
+		if r.hostName != "" {
+			t.place = strings.TrimSuffix(r.hostName+" · "+t.place, " · ")
 		}
-		return says() + ", " + host
-	}
-	return motion.Button{TestID: prefix + id, LabelFunc: func() string { return item().title }, HintFunc: hint, Selected: selected, OnPress: func(core.PressEvent) { run() },
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Height: core.Pt(30), Padding: core.Symmetric(0, 10), CornerRadius: 8, MinWidth: core.Pt(0)},
-		StyleFunc: func() core.Style {
-			if selected() {
-				return core.Style{Background: p.colors.Now().Selection}
+		return t
+	})
+	title := func() string { return item().title }
+	return card{
+		testID: prefix + core.Untracked(cx, item).id,
+		name:   title, title: title,
+		hint: func() string {
+			host, status := item().hostName, text.Get().status
+			if host == "" || status == "" {
+				return cmp.Or(status, host)
 			}
-			return core.Style{}
-		}, Children: []core.Node{
-			core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 4, FlexShrink: core.NoShrink}, StyleFunc: theme.Filled(dot)},
-			core.Text{ContentFunc: func() string { return item().title }, MaxLines: 1, Style: core.Style{FontSize: 13, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(p.colors.Text)},
-			core.Text{ContentFunc: func() string {
-				r, age := item(), ""
-				if !r.since.IsZero() {
-					now := p.now()
-					if r.host == "" {
-						now = p.app.HostTime(now)
-					}
-					age = minuteAge(now.Sub(r.since))
-				}
-				if r.hostName != "" && age != "" {
-					return r.hostName + " · " + age
-				}
-				return r.hostName + age
-			}, MaxLines: 1, Style: core.Style{FontSize: 12, MaxWidth: core.Pct(45), FlexShrink: core.NoShrink}, StyleFunc: theme.Colored(p.colors.Muted)},
-		}}
+			return status + ", " + host
+		},
+		age: func() string {
+			r := item()
+			if r.since.IsZero() {
+				return ""
+			}
+			now := p.now()
+			if r.host == "" {
+				now = p.app.HostTime(now)
+			}
+			return minuteAge(now.Sub(r.since))
+		},
+		text: text.Get,
+		active: func() bool {
+			r := item()
+			if r.host != "" || p.app.ActiveNav.Get() != state.NavWorkspace {
+				return false
+			}
+			if r.session != "" {
+				return p.app.SelectedSessionID.Get() == r.session
+			}
+			return r.workspace != "" && p.app.SelectedWorkspaceID.Get() == r.workspace
+		},
+		open: run,
+	}.Render(cx)
 }
 
 func (p overviewParts) recent(cx *core.Scope, rows func() []overviewRow) core.Node {
@@ -625,7 +624,7 @@ func (p overviewParts) recent(cx *core.Scope, rows func() []overviewRow) core.No
 	return core.Show{When: func() bool { return len(rows()) > 0 }, Then: func(cx *core.Scope) core.Node {
 		folds := &core.Ref{}
 		motion.Fold(cx, folds, open)
-		return core.View{Ref: folds, Style: core.Style{Gap: 1}, Children: []core.Node{
+		return core.View{Ref: folds, Style: core.Style{Gap: 7}, Children: []core.Node{
 			motion.Button{TestID: "overview-recent", LabelFunc: label, Expanded: open, OnPress: func(core.PressEvent) { p.app.Shell.ToggleSection(recentSection) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, AlignSelf: core.AlignStart, Gap: 4, Margin: core.Edges{Top: 10}, Padding: core.Symmetric(4, 10), CornerRadius: 6}, Children: []core.Node{
 				core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: ui.Medium}, StyleFunc: theme.Colored(p.colors.Muted)},
 				theme.Icon(func() *core.SVG {
@@ -637,7 +636,7 @@ func (p overviewParts) recent(cx *core.Scope, rows func() []overviewRow) core.No
 			}},
 			core.Show{When: open, Then: func(cx *core.Scope) core.Node {
 				return core.EachFunc(rows, overviewRow.key, sameOverviewRow, func(cx *core.Scope, item func() overviewRow, _ func() int) core.Node {
-					return p.line(cx, "overview-recent-", item, nil, p.sessionDot(cx, item), func() { p.openSession(core.Untracked(cx, item)) })
+					return p.line(cx, "overview-recent-", item, nil, func() { p.openSession(core.Untracked(cx, item)) })
 				})
 			}},
 		}}

@@ -169,7 +169,7 @@ func newControlState(cx *core.Scope, s *AppState) *ControlState {
 		}
 		in := ControlInput{
 			Origin: s.ActiveHostID.Get(), Workspaces: s.Workspaces.Get(), Sessions: s.Sessions.Get(), Remote: s.RemoteHosts(),
-			Bots: s.Bots.Bots.Get(), Completed: s.Shell.completedWorkspaces(), Clock: c.clock, Now: cx.Now(),
+			Bots: s.Bots.Bots.Get(), Completed: s.Shell.completedWorkspaces(), Kept: s.ConnStatus.Get() != "connected", Clock: c.clock, Now: cx.Now(),
 		}
 		if studio := s.Shell.Studio.Get(); studio != nil {
 			in.Missions, in.Staff = studio.Items(), studio.Staff.Get()
@@ -239,7 +239,7 @@ func (c *ControlState) count() map[ControlFilter]int {
 	add := func(f ControlFilter, n int) {
 		counts[f] += n
 		counts[ControlAll] += n
-		if f == ControlRunning || f == ControlWaiting {
+		if f == ControlRunning || f == ControlWaiting || f == ControlBlocked {
 			counts[ControlActive] += n
 		}
 	}
@@ -257,7 +257,7 @@ func (c *ControlState) count() map[ControlFilter]int {
 	return counts
 }
 
-// Waiting is how many rows wait on the user to act (tracked), matching ControlWaiting and control needs-input.
+// Waiting is how many rows wait for an answer (tracked): the count of ControlWaiting. What is blocked is not in it.
 func (c *ControlState) Waiting() int {
 	if c.rowIndex != nil {
 		return c.rowIndex.Get().waiting

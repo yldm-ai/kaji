@@ -343,6 +343,10 @@ type ProviderAccountAddResult struct {
 	Config   DaemonConfig `json:"config"`
 }
 
+// AntigravityAccountEnv is the variable Kaji uses on an Antigravity account profile to name its local data folder.
+// The Antigravity provider translates it to `--gemini-dir` and local file-backed token storage so each account stays isolated without overriding HOME.
+const AntigravityAccountEnv = "ANTIGRAVITY_GEMINI_DIR"
+
 // ProviderAccountEnv is the variable that names the folder an agent keeps an account in, "" for an agent that has one account only.
 func ProviderAccountEnv(provider string) string {
 	switch provider {
@@ -350,6 +354,8 @@ func ProviderAccountEnv(provider string) string {
 		return "CLAUDE_CONFIG_DIR"
 	case "codex":
 		return "CODEX_HOME"
+	case "antigravity":
+		return AntigravityAccountEnv
 	}
 	return ""
 }

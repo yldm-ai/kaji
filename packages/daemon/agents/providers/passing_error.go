@@ -20,6 +20,11 @@ func IsPassingError(text string) bool {
 	return matchesPassingErrorText(text)
 }
 
+// IsThrottled reports whether a service refused a request only for the moment and says itself that the account's usage limit is not the reason. Claude Code marks this like a used-up account, with a rate_limit error, and tells them apart only in the text.
+func IsThrottled(text string) bool {
+	return strings.Contains(strings.ToLower(text), "not your usage limit")
+}
+
 // IsRefusedError reports whether a turn failed because the account is refused or the model does not exist, so only another model or account can go on.
 func IsRefusedError(text string) bool {
 	text = text[max(len(text)-maxPassingErrorText, 0):]
@@ -185,6 +190,7 @@ func matchesPassingErrorText(s string) bool {
 			}
 		case 't':
 			if hasFoldPrefixAt(s, i, "temporarily unavailable") ||
+				hasFoldPrefixAt(s, i, "temporarily limiting requests") ||
 				hasFoldPrefixAt(s, i, "tls handshake timeout") ||
 				hasFoldPrefixAt(s, i, "too_many_requests") {
 				return true

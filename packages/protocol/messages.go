@@ -395,6 +395,8 @@ type PermissionResponseRequest struct {
 	UpdatedInput map[string]any `json:"updatedInput,omitempty"`
 	// Interrupt stops the session's running turn after a denial.
 	Interrupt bool `json:"interrupt,omitempty"`
+	// DisallowApp prevents resolving computer-use app approval prompts (which only the user may answer) when forwarded from an MCP tool or another session.
+	DisallowApp bool `json:"disallowApp,omitempty"`
 }
 
 // FetchTimelineRequest reads one bounded page. Without Direction it is the original forward read after AfterSequence; with it, Cursor positions a tail, before or after page (see timeline_sync.go).

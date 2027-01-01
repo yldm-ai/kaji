@@ -27,6 +27,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/internal/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
+	"golang.org/x/mod/modfile"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -168,14 +169,20 @@ func tested(name string) bool {
 var sparseTested = "/*\n!/*.md\n!/.agents/\n!/.claude/\n!/docs/\n!/apps/\n/apps/cli/\n/" + strings.Join(devrelease.VersionFiles, "\n/") + "\n/" + strings.Join(devrelease.ToolDirs, "/\n/") + "/\n"
 
 // testBinVersion tags the key of cached test programs so changing flags or key inputs invalidates old entries.
-const testBinVersion = "testbin-v1\x00-trimpath\x00-ldflags=-s -w\x00CGO_ENABLED=0\x00"
+const testBinVersion = "testbin-v2\x00-trimpath\x00-ldflags=-s -w\x00CGO_ENABLED=0\x00"
 
 // testPassVersion tags the key of per-package test pass markers so changing invalidation inputs re-runs affected packages.
-const testPassVersion = "testpass-v1\x00"
+const testPassVersion = "testpass-v2\x00"
 
 // wholeTreeTestPkgs names packages whose tests inspect the entire git HEAD or compile other workspace packages without importing them (e.g. devrelease.PackDaemon compiles ./apps/cli). Their pass key includes the full tested tree hash so they always re-run when any tested file changes.
 var wholeTreeTestPkgs = map[string]bool{
 	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease": true,
+}
+
+// moduleTestPkgs names packages whose tests build programs of other modules, which the dependencies of the package do not show (TestSignedIndexIsAccepted builds nsgo, and the tests of backendrelease sign with "go tool nsgo"). They run again when any go.mod or go.sum changes.
+var moduleTestPkgs = map[string]bool{
+	"github.com/yldm-ai/kaji/packages/daemon/release/backendrelease": true,
+	"github.com/yldm-ai/kaji/packages/daemon/release/rollout":        true,
 }
 
 // buildEnvKeys are the go env settings that affect the compiled bytes of a test program.
@@ -766,15 +773,46 @@ func parseListInfos(out string) (map[string]listPkgInfo, error) {
 	return infos, nil
 }
 
+// moduleFile reports whether name is a go.mod or go.sum.
+func moduleFile(name string) bool { return path.Base(name) == "go.mod" || path.Base(name) == "go.sum" }
+
+// buildSettings returns what the go.mod in data says about how packages are built. The modules that it requires are left out, because the key of a package has the versions of those that it imports: half of the merges upgrade some module, and would otherwise run every test.
+func buildSettings(file string, data []byte) ([]byte, error) {
+	mod, err := modfile.Parse(file, data, nil)
+	if err != nil {
+		return nil, err
+	}
+	kept := &modfile.File{Syntax: &modfile.FileSyntax{}}
+	if mod.Module != nil {
+		err = kept.AddModuleStmt(mod.Module.Mod.Path)
+	}
+	if mod.Go != nil {
+		err = errors.Join(err, kept.AddGoStmt(mod.Go.Version))
+	}
+	if mod.Toolchain != nil {
+		err = errors.Join(err, kept.AddToolchainStmt(mod.Toolchain.Name))
+	}
+	for _, g := range mod.Godebug {
+		err = errors.Join(err, kept.AddGodebug(g.Key, g.Value))
+	}
+	for _, r := range mod.Replace {
+		err = errors.Join(err, kept.AddReplace(r.Old.Path, r.Old.Version, r.New.Path, r.New.Version))
+	}
+	if err != nil {
+		return nil, err
+	}
+	return kept.Format()
+}
+
 func testBinBaseHash(goEnv map[string]string, src string, modDirs []string) ([]byte, error) {
 	sum := sha256.New()
 	_, _ = io.WriteString(sum, testBinVersion)
 	for _, k := range buildEnvKeys {
 		_, _ = fmt.Fprintf(sum, "env:%s=%s\x00", k, goEnv[k])
 	}
-	metaFiles := []string{filepath.Join(src, "go.work"), filepath.Join(src, "go.work.sum")}
+	metaFiles := []string{filepath.Join(src, "go.work")}
 	for _, dir := range modDirs {
-		metaFiles = append(metaFiles, filepath.Join(dir, "go.mod"), filepath.Join(dir, "go.sum"))
+		metaFiles = append(metaFiles, filepath.Join(dir, "go.mod"))
 	}
 	slices.Sort(metaFiles)
 	metaFiles = slices.Compact(metaFiles)
@@ -785,6 +823,11 @@ func testBinBaseHash(goEnv map[string]string, src string, modDirs []string) ([]b
 		}
 		if err != nil {
 			return nil, err
+		}
+		if filepath.Base(file) == "go.mod" {
+			if data, err = buildSettings(file, data); err != nil {
+				return nil, err
+			}
 		}
 		rel, _ := filepath.Rel(src, file)
 		_, _ = fmt.Fprintf(sum, "meta:%s:%d\x00", filepath.ToSlash(rel), len(data))
@@ -858,6 +901,9 @@ func testBinaryKey(baseHash []byte, pkg string, infos map[string]listPkgInfo, sr
 		if relDir, inside := relInside(src, dep.dir); inside {
 			_, _ = fmt.Fprintf(sum, "dir:%s\x00", relDir)
 			for _, f := range dirFiles[relDir] {
+				if moduleFile(f) {
+					continue
+				}
 				_, _ = io.WriteString(sum, blobByPath[f])
 				_, _ = io.WriteString(sum, "\n")
 			}
@@ -911,7 +957,7 @@ func classifyTreeFiles(blobByPath map[string]string, pkgDirs map[string]bool) (s
 		}
 		if owner != "" {
 			pkgDataFiles[owner] = append(pkgDataFiles[owner], name)
-		} else {
+		} else if name != "go.work.sum" && !moduleFile(name) {
 			shared = append(shared, name)
 		}
 	}
@@ -955,6 +1001,13 @@ func testPassKey(pkg, binKey string, sharedHash []byte, treeKey string, infos ma
 				_, _ = io.WriteString(sum, blobByPath[f])
 				_, _ = io.WriteString(sum, "\n")
 			}
+		}
+	}
+	// The tests of a package can read the module files beside it, as those of no other do.
+	own, _ := relInside(src, infos[pkg].dir)
+	for _, f := range slices.Sorted(maps.Keys(blobByPath)) {
+		if moduleFile(f) && (moduleTestPkgs[pkg] || path.Dir(f) == own) {
+			_, _ = fmt.Fprintf(sum, "module:%s\x00", blobByPath[f])
 		}
 	}
 	if wholeTreeTestPkgs[pkg] {

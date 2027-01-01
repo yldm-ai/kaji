@@ -112,7 +112,7 @@ func (r *Runner) release(ctx context.Context, b Build) (bool, error) {
 			return false, err
 		}
 		r.Log("publishing %s as a canary to %s", b.Version, r.Target)
-		// The rest of the release is a build like any other, which may wait behind the tests of the clients. That is no time of the upload.
+		// What the build lacks for a release is a build like any other, which may wait behind the tests of the clients. That is no time of the upload.
 		full, err := promoter.Complete(ctx, pub.Build)
 		if err == nil {
 			pub.Build = full
@@ -145,10 +145,11 @@ func (r *Runner) release(ctx context.Context, b Build) (bool, error) {
 		seen := 0
 		a := r.Accept(ctx, pub.Build, func(a Acceptance) {
 			pub.Acceptance = &a
-			for _, c := range a.Checks[min(seen, len(a.Checks)):] {
-				r.Log("canary %s, %s", b.Version, c)
+			lines := a.Lines()
+			for _, line := range lines[min(seen, len(lines)):] {
+				r.Log("canary %s, %s", b.Version, line)
 			}
-			seen = len(a.Checks)
+			seen = len(lines)
 			if err := save(); err != nil {
 				r.Log("%v", err)
 			}
@@ -209,9 +210,12 @@ func (r *Runner) remote(ctx context.Context, what string, do func(context.Contex
 
 // String says the result in one line.
 func (c Check) String() string {
-	result := "passed"
-	if !c.Passed {
-		result = "FAILED"
+	result := "FAILED"
+	switch {
+	case c.Passed:
+		result = "passed"
+	case c.Skipped:
+		result = "not checked"
 	}
 	return c.Name + " " + result + ": " + c.Detail
 }

@@ -1402,13 +1402,14 @@ func (s *Service) ReadGitHubChangeRequest(ctx context.Context, canonical string)
 
 // spareGitHubToken reports whether requests to host go on with another token of the pool when the one in use has none left. gh takes the tokens of the pool for github.com alone.
 func spareGitHubToken(host string) bool {
-	if host != "github.com" || forgeGitHubTokenPool == nil {
+	pool := currentGitHubTokenPool()
+	if host != "github.com" || pool == nil {
 		return false
 	}
-	if rp, ok := forgeGitHubTokenPool.(resourceGitHubTokenPool); ok {
+	if rp, ok := pool.(resourceGitHubTokenPool); ok {
 		return rp.SpareFor(githubtokens.ResourceGraphQL)
 	}
-	return forgeGitHubTokenPool.Spare()
+	return pool.Spare()
 }
 
 // ParseGitHubChangeRequestSnapshot converts the snapshot GraphQL response into a ChangeRequestSnapshot.

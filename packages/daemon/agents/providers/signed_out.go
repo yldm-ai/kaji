@@ -4,9 +4,12 @@ package providers
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -115,4 +118,54 @@ func (p *PiRPCProvider) signedOut(ctx context.Context, launch LaunchOverride) bo
 		Models *[]piModel `json:"models"`
 	}
 	return json.Unmarshal(raw, &data) == nil && data.Models != nil && len(*data.Models) == 0
+}
+
+// signedOut asks `agy login --status` whether the Antigravity account has a sign-in.
+// Isolated Antigravity account profiles use a temporary shim HOME with `.gemini -> <accountDir>` and file-backed token storage so `agy login --status` checks that account's credentials without touching the user's real HOME or keyring.
+func (p *ACPProvider) signedOut(ctx context.Context, launch LaunchOverride) bool {
+	if p.spec.Vendor != "antigravity" || everyAPITool(launch.Command) != "" {
+		return false
+	}
+	var bin string
+	var ok bool
+	if len(launch.Command) > 0 {
+		bin, _, ok = launch.resolve("", "")
+	} else {
+		bin, ok = lookupBinary(p.conf.BinaryPath, p.spec.Command)
+	}
+	if !ok {
+		return false
+	}
+	extra := map[string]string{"AGY_CLI_DISABLE_AUTO_UPDATE": "true"}
+	if dir := cmp.Or(accountDir("antigravity", launch.Env), accountDir("antigravity", p.conf.Env)); dir != "" {
+		expanded := expandHome(dir)
+		shimHome, err := os.MkdirTemp("", "kaji-agy-status-*")
+		if err != nil {
+			return false
+		}
+		defer func() { _ = os.RemoveAll(shimHome) }()
+		if err := os.Symlink(expanded, filepath.Join(shimHome, ".gemini")); err != nil {
+			return false
+		}
+		extra["HOME"] = shimHome
+		extra["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"] = "1"
+	}
+	env := launch.environ(extra)
+	if slices.ContainsFunc(env, func(kv string) bool {
+		name, value, _ := strings.Cut(kv, "=")
+		return name == "GEMINI_API_KEY" && strings.TrimSpace(value) != ""
+	}) {
+		return false
+	}
+	cmd := exec.CommandContext(ctx, bin, "login", "--status")
+	cmd.Dir = probeDir()
+	cmd.Env = env
+	addBinaryDirs(cmd)
+	cmd.WaitDelay = 100 * time.Millisecond
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		return false
+	}
+	low := strings.ToLower(string(out))
+	return strings.Contains(low, "not signed in") || strings.Contains(low, "not logged in")
 }

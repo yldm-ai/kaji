@@ -280,3 +280,38 @@ func TestGraphQLAndRESTLimitsTrackedSeparately(t *testing.T) {
 		t.Fatal("REST pool did not recover after reset")
 	}
 }
+
+type failWriteStore struct {
+	memoryStore
+	setErr error
+}
+
+func (f *failWriteStore) Set(k, v string) error {
+	if f.setErr != nil {
+		return f.setErr
+	}
+	return f.memoryStore.Set(k, v)
+}
+
+func TestPersistenceErrorLeavesPoolStateUnchanged(t *testing.T) {
+	st := &failWriteStore{memoryStore: memoryStore{values: map[string]string{}}}
+	p := New(st)
+	first, err := p.Add("first", "ghp_dummy_first_persist")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	st.setErr = errors.New("disk full")
+	if _, err := p.Add("second", "ghp_dummy_second_persist"); err == nil {
+		t.Fatal("Add succeeded despite store write failure")
+	}
+	if list, err := p.List(); err != nil || len(list) != 1 || list[0].ID != first.ID {
+		t.Fatalf("failed Add mutated in-memory pool: %+v, %v", list, err)
+	}
+	if _, err := p.Remove(first.ID); err == nil {
+		t.Fatal("Remove succeeded despite store write failure")
+	}
+	if list, err := p.List(); err != nil || len(list) != 1 || list[0].ID != first.ID {
+		t.Fatalf("failed Remove mutated in-memory pool: %+v, %v", list, err)
+	}
+}

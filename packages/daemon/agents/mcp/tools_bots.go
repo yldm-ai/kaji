@@ -534,9 +534,9 @@ func (s *Server) registerBotTools(c *catalog) {
 				}
 			}
 		}
-		// A session that asks must not get a bot that does not by leaving the mode out, and one that works for somebody outside not at all.
+		// A session that asks must not get a bot that does not, whether it leaves the mode out or asks for full access, and one that works for somebody outside not at all.
 		if caller, ok := s.sessions.Get(c.caller); ok {
-			if bots.WorksForOutside(caller) || perm == "" && callerID == "" && protocol.ClampSessionMode(caller.Mode, protocol.SessionModeDefault) == caller.Mode {
+			if bots.WorksForOutside(caller) || callerID == "" && protocol.ClampSessionMode(caller.Mode, protocol.SessionModeDefault) == caller.Mode {
 				perm = protocol.BotPermAsk
 			}
 		}

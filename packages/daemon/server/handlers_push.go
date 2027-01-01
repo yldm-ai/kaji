@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"slices"
 	"strings"
@@ -73,12 +74,38 @@ func (d *Daemon) unregisterPushDevice(client *wsClient, name string) error {
 	return d.hub.UnregisterPushDevice(dev.Token)
 }
 
+// validatePushEndpointForCaller rejects non-HTTPS or local/private/link-local webhook endpoints from callers without daemon.manage to prevent SSRF.
+func validatePushEndpointForCaller(client *wsClient, endpoint string) error {
+	raw := strings.TrimSpace(endpoint)
+	if raw == "" || client.permissions().has(protocol.PermDaemonManage) {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Hostname() == "" {
+		return errors.New("webhook endpoint must use https with a public host")
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return errors.New("webhook endpoint must not target localhost")
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+			return errors.New("webhook endpoint must not target a private or loopback address")
+		}
+	}
+	return nil
+}
+
 // handlePushRPC serves the devices that get push notifications.
 func (d *Daemon) handlePushRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgPushRegisterReq:
 		var req protocol.PushDevice
 		_ = unmarshalWireJSON(sm.Data, &req)
+		if err := validatePushEndpointForCaller(client, req.EndpointURL); err != nil {
+			d.sendSessionReply(client, protocol.MsgPushRegisterResp, sm.RequestID, nil, err)
+			return true
+		}
 		req.RegisteredBy = pushOwner(client)
 		dev, err := d.hub.RegisterPushDevice(req)
 		d.sendSessionReply(client, protocol.MsgPushRegisterResp, sm.RequestID, dev, err)
@@ -115,7 +142,20 @@ func (d *Daemon) handlePushRPC(ctx context.Context, client *wsClient, sm protoco
 		if req.Body == "" {
 			req.Body = "Push notification delivery from Kaji daemon."
 		}
-		res, err := d.hub.TestPush(ctx, req.Title, req.Body)
+		var (
+			res protocol.PushTestResult
+			err error
+		)
+		if client.permissions().has(protocol.PermDaemonManage) {
+			res, err = d.hub.TestPush(ctx, req.Title, req.Body)
+		} else {
+			owner := pushOwner(client)
+			if owner == "" {
+				err = fmt.Errorf("permission denied: testing push devices requires %s", protocol.PermDaemonManage)
+			} else {
+				res, err = d.hub.TestPushForOwner(ctx, owner, req.Title, req.Body)
+			}
+		}
 		d.sendSessionReply(client, protocol.MsgPushTestResp, sm.RequestID, res, err)
 		return true
 	}

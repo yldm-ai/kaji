@@ -112,8 +112,8 @@ func (d *Daemon) admit(token string, clientType protocol.ClientType, name string
 		// A device credential that no longer resolves was revoked or expired: never fall back to the passwordless owner admission, or an auto-reconnecting revoked device would come back with full authority.
 		return admission{}, errUnknownDevice
 	}
-	// A link to the control pages opens no socket, not even as the owner that a passwordless daemon takes this computer for.
-	if strings.HasPrefix(token, webTokenPrefix) {
+	// A link to the control pages or an outside MCP token opens no socket, not even as the owner that a passwordless daemon takes this computer for.
+	if strings.HasPrefix(token, webTokenPrefix) || strings.HasPrefix(token, mcpTokenPrefix) {
 		return admission{}, errUnknownDevice
 	}
 	if !d.cfgMgr.PasswordConfigured() {
@@ -303,6 +303,10 @@ func binaryFrameAllowed(perms sessionPermissions, raw []byte) bool {
 				}
 			}
 		}
+		if op == protocol.FileOpChunk || op == protocol.FileOpEnd {
+			// handleFileTransferFrame checks each stream against its own kind (workspace.manage for session moves, workspace.write for file uploads).
+			return perms.has(protocol.PermWorkspaceWrite) || perms.has(protocol.PermWorkspaceManage)
+		}
 		return perms.has(protocol.PermWorkspaceWrite)
 	}
 	return perms.has(protocol.PermWorkspaceWrite)
@@ -346,10 +350,19 @@ func (d *Daemon) handleAccessSessionRPC(client *wsClient, sm protocol.SessionMes
 		_ = json.Unmarshal(sm.Data, &req)
 		d.accessMu.Lock()
 		// Its name is gone with it.
-		revoked, _, _ := d.store.GetPrincipal(req.ID)
-		ok, err := d.store.RevokePrincipal(req.ID)
-		if err == nil && !ok {
+		revoked, exists, err := d.store.GetPrincipal(req.ID)
+		switch {
+		case err != nil:
+		case !exists:
 			err = errors.New("principal not found")
+		case !client.permissions().covers(revoked.Permissions):
+			err = errors.New("cannot revoke a principal with permissions this session does not hold")
+		default:
+			var ok bool
+			ok, err = d.store.RevokePrincipal(req.ID)
+			if err == nil && !ok {
+				err = errors.New("principal not found")
+			}
 		}
 		var ended []*wsClient
 		if err == nil {
@@ -523,7 +536,7 @@ func (d *Daemon) updatePrincipal(client *wsClient, req protocol.UpdatePrincipalR
 	if !client.permissions().covers(perms) {
 		return protocol.AccessPrincipal{}, errors.New("cannot grant permissions this session does not hold")
 	}
-	p, live, err := d.savePrincipalGrants(req, perms)
+	p, live, err := d.savePrincipalGrants(client.permissions(), req, perms)
 	if err != nil {
 		return p, err
 	}
@@ -533,7 +546,7 @@ func (d *Daemon) updatePrincipal(client *wsClient, req protocol.UpdatePrincipalR
 }
 
 // savePrincipalGrants stores the new grants and applies them to the live sessions of the principal, which it returns.
-func (d *Daemon) savePrincipalGrants(req protocol.UpdatePrincipalRequest, perms []protocol.DaemonPermission) (protocol.AccessPrincipal, []*wsClient, error) {
+func (d *Daemon) savePrincipalGrants(callerPerms sessionPermissions, req protocol.UpdatePrincipalRequest, perms []protocol.DaemonPermission) (protocol.AccessPrincipal, []*wsClient, error) {
 	d.accessMu.Lock()
 	defer d.accessMu.Unlock()
 	p, ok, err := d.store.GetPrincipal(req.PrincipalID)
@@ -542,6 +555,12 @@ func (d *Daemon) savePrincipalGrants(req protocol.UpdatePrincipalRequest, perms 
 	}
 	if !ok {
 		return p, nil, errors.New("principal not found")
+	}
+	if !callerPerms.covers(p.Permissions) {
+		return protocol.AccessPrincipal{}, nil, errors.New("cannot modify a principal with permissions this session does not hold")
+	}
+	if p.Kind == protocol.PrincipalKindWebLink && (len(perms) != 1 || perms[0] != protocol.PermDaemonRead) {
+		return protocol.AccessPrincipal{}, nil, errors.New("a control page link may only hold daemon.read")
 	}
 	p.Permissions = perms
 	if name := strings.TrimSpace(req.Name); name != "" {
@@ -572,6 +591,9 @@ func (d *Daemon) endNarrowed(p protocol.AccessPrincipal, live []*wsClient) {
 	if !slices.Contains(p.Permissions, protocol.PermTunnelManage) {
 		d.revokePrincipalTunnels(p.ID)
 	}
+	if !slices.Contains(p.Permissions, protocol.PermWorkspaceRead) {
+		_ = d.hub.UnregisterPushDevicesByOwner(p.ID)
+	}
 	for _, c := range live {
 		d.endLostGrants(c)
 		c.mu.Lock()
@@ -598,6 +620,7 @@ func (d *Daemon) lockOut(principalID string) []*wsClient {
 // endRevoked closes the sessions of a principal that is gone, with what they started.
 func (d *Daemon) endRevoked(principalID string, live []*wsClient, reason string) {
 	d.revokePrincipalTunnels(principalID)
+	_ = d.hub.UnregisterPushDevicesByOwner(principalID)
 	for _, c := range live {
 		d.endLostGrants(c)
 		// A peer that does not answer holds this up for seconds.
@@ -629,15 +652,22 @@ func (d *Daemon) endUngranted(c *wsClient) {
 	}
 	if !perms.has(protocol.PermWorkspaceWrite) {
 		d.browserTools.UnregisterConnection(c.id)
+		d.gitHost.ReleaseClient(c.id)
 	}
 	if !perms.has(protocol.PermTunnelManage) {
 		d.conn.net.RevokeOwner(netTunnelOwner(c))
 	}
 	if !perms.has(protocol.PermWorkspaceRead) {
 		d.eventHooks.unwatch(c)
+		d.tasks.unwatch(c)
+		d.unsubscribeAllWorkspaceMirrors(c)
 		d.dropCheckoutDiffs(c)
 	}
+	if !perms.has(protocol.PermDaemonRead) || !perms.has(protocol.PermWorkspaceRead) {
+		d.tasks.unwatchBoard(c)
+	}
 	var ended []func()
+	var abortedUploads []*pendingFileUpload
 	c.mu.Lock()
 	if !perms.has(protocol.PermAccessManage) {
 		c.clientsSub = false
@@ -645,7 +675,21 @@ func (d *Daemon) endUngranted(c *wsClient) {
 	if !perms.has(protocol.PermWorkspaceRead) {
 		ended = c.takeSubscriptionsLocked()
 	}
+	for sid, up := range c.fileUploads {
+		if up.move != nil && !perms.has(protocol.PermWorkspaceManage) || up.move == nil && !perms.has(protocol.PermWorkspaceWrite) {
+			abortedUploads = append(abortedUploads, up)
+			delete(c.fileUploads, sid)
+		}
+	}
 	c.mu.Unlock()
+	for _, up := range abortedUploads {
+		if up.move != nil {
+			up.move.abort()
+		}
+		if up.add != nil {
+			up.add.Abort()
+		}
+	}
 	for _, fn := range ended {
 		fn()
 	}

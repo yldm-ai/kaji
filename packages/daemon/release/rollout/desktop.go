@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	jsonv2 "github.com/go-json-experiment/json"
@@ -47,6 +48,12 @@ const (
 // desktopApp is the directory of the desktop app, whose version is that of the daemon.
 const desktopApp = "ade"
 
+// sharedPart is the part of the tests that every client has to pass.
+const sharedPart = "shared"
+
+// maxGivenWay is for how many releases in a row the other clients give way to the desktop app of the next one.
+const maxGivenWay = 3
+
 // DesktopRelease is the newest release of the daemon.
 type DesktopRelease struct {
 	Version, Commit string
@@ -78,6 +85,8 @@ type DesktopState struct {
 	Settled bool `json:"settled,omitempty"`
 	// RetryAt is when what failed is tried again.
 	RetryAt *time.Time `json:"retryAt,omitempty"`
+	// GivenWay is how many releases in a row came out before all clients of the one before were built.
+	GivenWay int `json:"givenWay,omitempty"`
 	// Error is why no client could be built.
 	Error string `json:"error,omitempty"`
 }
@@ -101,8 +110,6 @@ type DesktopRunner struct {
 	Dir, URL, Branch string
 	// Release is where the clients are published, with the key that signs them.
 	Release *Release
-	// Slots keeps the heavy steps apart from the builds of the daemon and the phone app. Each step takes one of its own, so that a new daemon waits for one step and not for all clients.
-	Slots   *devrelease.BuildSlotPool
 	MinFree int64
 	// Poll is how often it looks for a new release, and Retry the wait before a client that failed is tried again.
 	Poll, Retry time.Duration
@@ -114,6 +121,45 @@ type DesktopRunner struct {
 	run    func(ctx context.Context, tree, script string, env []string, args ...string) (string, error)
 
 	state DesktopState
+	// giveWay lets the other clients wait for the desktop app of a newer release.
+	giveWay bool
+	// lane is held by the tests that run (see runTests).
+	lane     chan struct{}
+	laneOnce sync.Once
+	// packing is held while the desktop app is packed before its release, and while the release takes it.
+	packing sync.Mutex
+	// fetching keeps two checkouts from writing the same references.
+	fetching sync.Mutex
+
+	// mu guards held, which keeps Watch from beginning anything, and busy, which counts what it is at: a release, and tests ahead of one.
+	mu   sync.Mutex
+	held bool
+	busy int
+}
+
+// Hold keeps Watch from beginning another release, or tests ahead of one, until it is called with false. It reports whether nothing is under way. What is under way is finished.
+func (r *DesktopRunner) Hold(held bool) (rests bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.held = held
+	return r.busy == 0
+}
+
+// begin reports whether Watch may begin something, after which it has to call end.
+func (r *DesktopRunner) begin() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.held {
+		return false
+	}
+	r.busy++
+	return true
+}
+
+func (r *DesktopRunner) end() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.busy--
 }
 
 func desktopStatePath(dir string) string   { return filepath.Join(dir, "desktop-state.json") }
@@ -175,11 +221,19 @@ func (r *DesktopRunner) Watch(ctx context.Context) error {
 	if err := r.load(); err != nil {
 		return err
 	}
+	r.giveWay = true
+	var ahead sync.WaitGroup
+	defer ahead.Wait()
+	ahead.Go(func() { r.watchAhead(ctx) })
 	tick := time.NewTicker(r.Poll)
 	defer tick.Stop()
 	for {
-		if err := r.step(ctx, os.Remove(desktopRequestPath(r.Dir)) == nil); err != nil && ctx.Err() == nil {
-			r.Log("clients for computers: %v", err)
+		if r.begin() {
+			err := r.step(ctx, os.Remove(desktopRequestPath(r.Dir)) == nil)
+			r.end()
+			if err != nil && ctx.Err() == nil {
+				r.Log("clients for computers: %v", err)
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -208,19 +262,22 @@ func (r *DesktopRunner) load() (err error) {
 	return err
 }
 
+func (r *DesktopRunner) newest(ctx context.Context) (DesktopRelease, error) {
+	if r.latest != nil {
+		return r.latest(ctx)
+	}
+	return r.Release.LatestDesktop(ctx)
+}
+
 // step does what the newest release needs. again tries what failed once more.
 func (r *DesktopRunner) step(ctx context.Context, again bool) error {
-	latest := r.latest
-	if latest == nil {
-		latest = r.Release.LatestDesktop
-	}
-	rel, err := latest(ctx)
+	rel, err := r.newest(ctx)
 	if err != nil {
 		return fmt.Errorf("look for the newest release: %w", err)
 	}
 	switch {
 	case again || r.state.Version != rel.Version:
-		r.state = DesktopState{Version: rel.Version, Commit: rel.Commit}
+		r.state = DesktopState{Version: rel.Version, Commit: rel.Commit, GivenWay: r.state.GivenWay}
 	case r.state.Settled, r.state.RetryAt != nil && time.Now().Before(*r.state.RetryAt):
 		return nil
 	}
@@ -238,6 +295,8 @@ func (r *DesktopRunner) step(ctx context.Context, again bool) error {
 
 // checkout fetches the branch and all tags, by which the clients are numbered, and returns a clone at commit.
 func (r *DesktopRunner) checkout(ctx context.Context, commit string) (string, func(), error) {
+	r.fetching.Lock()
+	defer r.fetching.Unlock()
 	repo := filepath.Join(r.Dir, "desktop-source.git")
 	if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 		return "", nil, err
@@ -272,7 +331,7 @@ func (r *DesktopRunner) release(ctx context.Context, rel DesktopRelease, tree st
 	}
 	r.state.RetryAt, r.state.Error = nil, ""
 	if len(clients) == 0 {
-		r.state.Settled = true
+		r.state.Settled, r.state.GivenWay = true, 0
 		return r.save()
 	}
 	// Without a certificate for example the tests would be for nothing.
@@ -293,6 +352,11 @@ func (r *DesktopRunner) release(ctx context.Context, rel DesktopRelease, tree st
 			continue
 		}
 		again, err := r.client(ctx, c, parts[i], tree)
+		if errors.Is(err, errGivesWay) {
+			r.state.GivenWay++
+			r.Log("%s %s waits for the desktop app of a newer release", c.Name, c.Version)
+			return r.save()
+		}
 		if err != nil {
 			return err
 		}
@@ -301,8 +365,22 @@ func (r *DesktopRunner) release(ctx context.Context, rel DesktopRelease, tree st
 			r.state.RetryAt, settled = &at, false
 		}
 	}
-	r.state.Settled = settled
+	if r.state.Settled = settled; settled {
+		r.state.GivenWay = 0
+	}
 	return r.save()
+}
+
+// errGivesWay says that a client is left for the next release, whose desktop app comes first.
+var errGivesWay = errors.New("a newer release has no desktop app yet")
+
+// overtaken reports whether the client of name gives way to the desktop app of a newer release. Otherwise the app that people use would wait for clients that the next release brings as well.
+func (r *DesktopRunner) overtaken(ctx context.Context, name string) bool {
+	if !r.giveWay || name == desktopApp || r.state.GivenWay >= maxGivenWay {
+		return false
+	}
+	rel, err := r.newest(ctx)
+	return err == nil && rel.Version != r.state.Version && !rel.HasApp
 }
 
 // due returns the clients that have no version from the commit of rel, the desktop app first, and for each the parts of the tests it has to pass.
@@ -315,7 +393,7 @@ func (r *DesktopRunner) due(ctx context.Context, rel DesktopRelease, tree string
 		}
 		c := r.state.Clients[i]
 		c.Version = version
-		clients, parts = append(clients, c), append(parts, []string{part, "shared"})
+		clients, parts = append(clients, c), append(parts, []string{part, sharedPart})
 	}
 	if !rel.HasApp {
 		add(desktopApp, rel.Version, desktopApp)
@@ -338,8 +416,11 @@ func (r *DesktopRunner) due(ctx context.Context, rel DesktopRelease, tree string
 	return clients, parts, nil
 }
 
-// client tests, builds and publishes c and reports whether it has to be tried again.
+// client tests, builds and publishes c and reports whether it has to be tried again. The error is errGivesWay when it has to wait for a newer release.
 func (r *DesktopRunner) client(ctx context.Context, c *DesktopClient, parts []string, tree string) (again bool, err error) {
+	if r.overtaken(ctx, c.Name) {
+		return false, errGivesWay
+	}
 	c.StartedAt, c.FinishedAt, c.Error, c.Tries = time.Now(), nil, "", c.Tries+1
 	phase := func(name string) error {
 		c.Phase = name
@@ -373,6 +454,11 @@ func (r *DesktopRunner) client(ctx context.Context, c *DesktopClient, parts []st
 		if err := r.test(ctx, part, tree); err != nil {
 			return fail(protocol.HookRolloutBuildFailed, err, true)
 		}
+		// A newer release can have come out during the tests.
+		if r.overtaken(ctx, c.Name) {
+			c.Phase, c.Tries = "", c.Tries-1
+			return false, errGivesWay
+		}
 	}
 	if err := phase(DesktopPhaseBuilding); err != nil {
 		return false, err
@@ -380,9 +466,11 @@ func (r *DesktopRunner) client(ctx context.Context, c *DesktopClient, parts []st
 	if c.Tries == 1 {
 		r.tell(protocol.HookRolloutBuildStarted, c)
 	}
-	r.Log("building %s %s from %s", c.Name, c.Version, short(r.state.Commit))
-	if _, err := r.heavy(ctx, tree, "build-client.sh", r.signing(), c.Name, c.Version); err != nil {
-		return fail(protocol.HookRolloutBuildFailed, err, false)
+	if !r.takePacked(c.Name, r.state.Commit, c.Version, tree) {
+		r.Log("building %s %s from %s", c.Name, c.Version, short(r.state.Commit))
+		if _, err := r.heavy(ctx, tree, "build-client.sh", r.signing(), c.Name, c.Version); err != nil {
+			return fail(protocol.HookRolloutBuildFailed, err, false)
+		}
 	}
 	if err := phase(DesktopPhasePublishing); err != nil {
 		return false, err
@@ -391,7 +479,7 @@ func (r *DesktopRunner) client(ctx context.Context, c *DesktopClient, parts []st
 		return fail(protocol.HookRolloutFailed, err, false)
 	}
 	// The packages are gigabytes, and the next client needs the room.
-	_ = os.RemoveAll(filepath.Join(tree, "apps", c.Name, "dist"))
+	_ = os.RemoveAll(distPath(tree, c.Name))
 	now := time.Now()
 	c.FinishedAt = &now
 	r.Log("%s %s is published", c.Name, c.Version)
@@ -399,7 +487,7 @@ func (r *DesktopRunner) client(ctx context.Context, c *DesktopClient, parts []st
 	return false, phase(DesktopPhaseDone)
 }
 
-// test runs the tests of a part once for the commit, unless they have passed for it on GitHub.
+// test runs the tests of a part once for the commit of the release. One that failed is not repeated for it.
 func (r *DesktopRunner) test(ctx context.Context, part, tree string) error {
 	if failed, ok := r.state.Tested[part]; ok {
 		if failed != "" {
@@ -408,17 +496,11 @@ func (r *DesktopRunner) test(ctx context.Context, part, tree string) error {
 		return nil
 	}
 	result := ""
-	if _, err := r.script(ctx, tree, "clients-passed.sh", nil, "HEAD", part); err != nil {
+	if err := r.runTests(ctx, r.state.Commit, part, tree); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		r.Log("testing the part %s of the clients of %s", part, short(r.state.Commit))
-		if _, err := r.heavy(ctx, tree, "test-clients.sh", nil, "--own-home", part); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			result = fmt.Sprintf("the tests of %s did not pass: %v", part, err)
-		}
+		result = err.Error()
 	}
 	if r.state.Tested == nil {
 		r.state.Tested = map[string]string{}
@@ -433,22 +515,8 @@ func (r *DesktopRunner) test(ctx context.Context, part, tree string) error {
 	return nil
 }
 
-// heavy runs a script that keeps the computer busy, in a build slot of its own.
+// heavy runs a script that keeps the computer busy with a part of its processors. It takes no build slot: the daemon and a client would each wait for half an hour of the other's tests, and the app of a release would come two hours after the merge.
 func (r *DesktopRunner) heavy(ctx context.Context, tree, script string, env []string, args ...string) (string, error) {
-	if r.Slots != nil {
-		// Whoever waits looks every Poll for a slot that is free, and gets it before the next step here does.
-		select {
-		case <-ctx.Done():
-			return "", ctx.Err()
-		case <-time.After(2 * r.Slots.Poll):
-		}
-		what := strings.TrimSuffix(script, ".sh") + " " + args[len(args)-1]
-		slot, err := r.Slots.Acquire(ctx, what, func(holders string) { r.Log("%s waits for a build slot (held by %s)", what, holders) })
-		if err != nil {
-			return "", err
-		}
-		defer slot.Release()
-	}
 	jobs := devrelease.HeavyBuildJobs(0)
 	return r.script(ctx, tree, script, append(env, fmt.Sprintf("GOMAXPROCS=%d", jobs), fmt.Sprintf("NSGO_BUILD_JOBS=%d", jobs)), args...)
 }

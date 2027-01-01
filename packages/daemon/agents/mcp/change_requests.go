@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/session/prwatch"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -36,13 +37,16 @@ func callerSessionID(sessionCaller string, req *sdkmcp.CallToolRequest, explicit
 	return "", fmt.Errorf("change request watches report to a session: pass session_id (%w)", errCallerOnly)
 }
 
-func registerChangeRequestTools(c *catalog, watches *prwatch.Watches) {
+func registerChangeRequestTools(c *catalog, am *session.Manager, watches *prwatch.Watches) {
 	addTool(c, protocol.KajiToolGroupPullRequests, &sdkmcp.Tool{
 		Name:        "subscribe_change_request",
 		Description: "Watch a pull request for check failures, passing checks, new comments, reviews, approvals, and closure. Returns the current state and sends future updates after your current turn. Failed checks come once per run, when all of its checks have ended.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in changeRequestInput) (*sdkmcp.CallToolResult, any, error) {
 		sessionID, err := callerSessionID(c.caller, req, in.SessionID)
 		if err != nil {
+			return nil, nil, err
+		}
+		if err := c.checkSessionMode(am, sessionID); err != nil {
 			return nil, nil, err
 		}
 		res, err := watches.Subscribe(ctx, sessionID, in.URL)
@@ -58,6 +62,9 @@ func registerChangeRequestTools(c *catalog, watches *prwatch.Watches) {
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in changeRequestInput) (*sdkmcp.CallToolResult, any, error) {
 		sessionID, err := callerSessionID(c.caller, req, in.SessionID)
 		if err != nil {
+			return nil, nil, err
+		}
+		if err := c.checkSessionMode(am, sessionID); err != nil {
 			return nil, nil, err
 		}
 		res, err := watches.Unsubscribe(sessionID, in.URL)

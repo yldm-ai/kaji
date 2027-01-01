@@ -260,26 +260,30 @@ func (m *Manager) SetSessionTokenKey(key []byte) {
 	m.orch.mu.Unlock()
 }
 
-// SessionToken returns the capability token a session presents to the daemon's MCP endpoint.
+// SessionToken returns the capability token a session presents to the daemon's MCP endpoint. Mixing the session's creation timestamp ensures reusing a deleted session ID does not resurrect an earlier token while surviving daemon restarts.
 func (m *Manager) SessionToken(sessionID string) string {
 	m.orch.mu.Lock()
 	secret := m.orch.secret
 	m.orch.mu.Unlock()
 	mac := hmac.New(sha256.New, secret)
 	mac.Write([]byte(sessionID))
+	if snap, ok := m.Get(sessionID); ok && !snap.CreatedAt.IsZero() {
+		mac.Write([]byte{0})
+		mac.Write([]byte(snap.CreatedAt.UTC().Format(time.RFC3339Nano)))
+	}
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// VerifySessionToken reports whether token authenticates sessionID and the session still exists.
+// VerifySessionToken reports whether token authenticates sessionID and the session is still active (neither deleted, archived nor closed).
 func (m *Manager) VerifySessionToken(sessionID, token string) bool {
 	if sessionID == "" || token == "" {
 		return false
 	}
-	if !hmac.Equal([]byte(m.SessionToken(sessionID)), []byte(token)) {
+	snap, ok := m.Get(sessionID)
+	if !ok || snap.Archived || snap.Status == protocol.SessionStatusClosed {
 		return false
 	}
-	_, ok := m.Get(sessionID)
-	return ok
+	return hmac.Equal([]byte(m.SessionToken(sessionID)), []byte(token))
 }
 
 func (m *Manager) saveLaunchConfig(sessionID string, cfg protocol.SessionConfig) error {
@@ -459,6 +463,20 @@ func (m *Manager) inheritFromCaller(req *protocol.CreateSessionRequest) {
 	}
 	if cfg.Rules == nil && m.sameProject(caller.WorkspaceID, req.WorkspaceID) {
 		cfg.Rules = slices.Clone(caller.Rules)
+	}
+	// Propagate outside-sender taint and group-chat provenance so child sessions cannot launder outside input into trusted authority.
+	if isOutsideSession(caller) || caller.Labels["kaji.group_chat"] != "" {
+		if cfg.Labels == nil {
+			cfg.Labels = map[string]string{}
+		} else {
+			cfg.Labels = maps.Clone(cfg.Labels)
+		}
+		if isOutsideSession(caller) {
+			cfg.Labels["kaji.bot_outside"] = "true"
+		}
+		if g := caller.Labels["kaji.group_chat"]; g != "" && cfg.Labels["kaji.group_chat"] == "" {
+			cfg.Labels["kaji.group_chat"] = g
+		}
 	}
 }
 

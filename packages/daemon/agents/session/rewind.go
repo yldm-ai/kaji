@@ -174,6 +174,8 @@ func (m *Manager) Rewind(req protocol.RewindSessionRequest) (protocol.SessionSna
 			// The turn that hit a usage limit was the last one, so nothing is left to continue at the reset.
 			la.snap.UsageLimit = nil
 			la.usage.settle(false)
+			// The last words of both sides went with the turns that had them.
+			la.snap.LastUserText, la.snap.LastAssistantText = lastPrompt(plan.kept), m.lastAssistantPreview(req.SessionID)
 			if work := la.snap.Work.Clone(); work != nil {
 				// The total stays: the removed turns were paid for.
 				work.Last = nil
@@ -422,6 +424,16 @@ func startsProviderSession(item protocol.TimelineItem) bool {
 		return item.Compaction != nil && item.Compaction.Trigger == protocol.CompactionHandoff
 	}
 	return false
+}
+
+// lastPrompt is the preview of the last message in rows that the user wrote, "" without one.
+func lastPrompt(rows []protocol.TimelineRow) string {
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i].Item.Type == protocol.TimelineUserMessage {
+			return protocol.PreviewText(rows[i].Item.Text)
+		}
+	}
+	return ""
 }
 
 func isSteerRow(item protocol.TimelineItem) bool {

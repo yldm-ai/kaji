@@ -1,6 +1,7 @@
 package state
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -103,6 +104,14 @@ func TestWorkspaceSessionAndMention(t *testing.T) {
 	if got := s.WorkspaceSessionID("ws-1"); got != "se-2" {
 		t.Fatalf("workspace session = %q", got)
 	}
+	all := s.Sessions.GetUntracked()
+	side := all[0]
+	side.ID, side.WorkspaceID, side.SideChatOf, side.ParentSessionID, side.Archived, side.UpdatedAt = "side", "ws-1", "se-2", "", false, time.Now().Add(time.Hour)
+	s.Sessions.Set(append(slices.Clone(all), side))
+	if got := s.WorkspaceSessionID("ws-1"); got != "se-2" {
+		t.Fatalf("a side chat stands for its workspace: %q", got)
+	}
+	s.Sessions.Set(all)
 	s.ComposerDraft.Set("look at")
 	s.MentionSession("se-1")
 	if got := s.ComposerDraft.GetUntracked(); got != "look at @session:se-1 " {

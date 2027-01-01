@@ -42,14 +42,14 @@ func TestListsAreOnTheHostsClock(t *testing.T) {
 			r := fakehost.Start(t, func(h *fakehost.Host) {
 				h.Always(protocol.MsgFetchWorkspacesReq, spaces)
 				h.Always(protocol.MsgDirectoryChangesReq, protocol.DirectoryChangesResponse{Mode: protocol.DirectoryModeSnapshot, Projects: []protocol.Project{{ID: "kaji", Name: "kaji", Path: "/kaji"}},
-					Workspaces: spaces, Sessions: []protocol.SessionSnapshot{{ID: "done", WorkspaceID: "w", Title: "Fix the login", Sequence: 1, Status: protocol.SessionStatusIdle, UpdatedAt: ended}}})
+					Workspaces: spaces, Sessions: []protocol.SessionSnapshot{{ID: "done", WorkspaceID: "w", Title: "Fix the login", Sequence: 1, Status: protocol.SessionStatusIdle, UpdatedAt: ended}, {ID: "also", WorkspaceID: "w", Title: "Review the login", Sequence: 1, Status: protocol.SessionStatusIdle, UpdatedAt: ended}}})
 			}, func(cx *core.Scope, s *state.AppState) core.Node {
 				s.UseWorkbench()
 				return core.View{Style: core.Style{Width: core.Pt(310), Height: core.Pt(800)}, Children: []core.Node{dragdrop.Area{Children: []core.Node{View{App: s}}}}}
 			}, fakehost.RealTime(), nsgotest.Storage(map[string]string{"kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
 			r.SetClock(ahead)
 			r.WaitFor("id:ws-state-w", 5*time.Second)
-			r.WaitFor("id:sidebar-quick-done", 5*time.Second)
+			r.WaitFor("id:sidebar-quick-also", 5*time.Second)
 			if got := r.Find("id:ws-state-w").Text; got != "5m" {
 				t.Errorf("the workspace says %q", got)
 			}
@@ -68,12 +68,12 @@ func TestARecentSessionIsNeverSecondsOld(t *testing.T) {
 	r := fakehost.Start(t, func(h *fakehost.Host) {
 		h.Always(protocol.MsgFetchWorkspacesReq, spaces)
 		h.Always(protocol.MsgDirectoryChangesReq, protocol.DirectoryChangesResponse{Mode: protocol.DirectoryModeSnapshot, Projects: []protocol.Project{{ID: "kaji", Name: "kaji", Path: "/kaji"}},
-			Workspaces: spaces, Sessions: []protocol.SessionSnapshot{{ID: "done", WorkspaceID: "w", Title: "Fix the login", Sequence: 1, Status: protocol.SessionStatusIdle, UpdatedAt: ended}}})
+			Workspaces: spaces, Sessions: []protocol.SessionSnapshot{{ID: "done", WorkspaceID: "w", Title: "Fix the login", Sequence: 1, Status: protocol.SessionStatusIdle, UpdatedAt: ended}, {ID: "also", WorkspaceID: "w", Title: "Review the login", Sequence: 1, Status: protocol.SessionStatusIdle, UpdatedAt: ended}}})
 	}, func(cx *core.Scope, s *state.AppState) core.Node {
 		s.UseWorkbench()
 		return core.View{Style: core.Style{Width: core.Pt(310), Height: core.Pt(800)}, Children: []core.Node{dragdrop.Area{Children: []core.Node{View{App: s}}}}}
 	}, fakehost.RealTime(), nsgotest.Storage(map[string]string{"kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
-	r.WaitFor("id:sidebar-quick-done", 5*time.Second)
+	r.WaitFor("id:sidebar-quick-also", 5*time.Second)
 	if n := len(r.Query("text:/^[0-9]+s$/")); n != 0 {
 		t.Errorf("%d rows count seconds", n)
 	}

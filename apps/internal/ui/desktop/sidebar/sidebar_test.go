@@ -304,7 +304,7 @@ func TestDesktopWorkspaceList(t *testing.T) {
 	}
 }
 
-// TestWaitingWorkspaceKeepsItsName covers a row whose workspace waits for a whole swarm: the wait stands on the line under the name, and the name has as much room as in a row that only works.
+// TestWaitingWorkspaceKeepsItsName covers a row whose workspace waits for a whole swarm: the wait stands on the line above the name, and the name has as much room as in a row that only works.
 func TestWaitingWorkspaceKeepsItsName(t *testing.T) {
 	projects, rows, sessions := seedSidebarBenchData(2, 1)
 	since := time.Now().Add(-3 * time.Minute)
@@ -330,10 +330,7 @@ func TestWaitingWorkspaceKeepsItsName(t *testing.T) {
 	app.Settle()
 	app.Screenshot("sidebar/waiting")
 	if says := app.Find("id:ws-activity-ws-0001").Text; says != "Waiting for 30 sessions" {
-		t.Errorf("the line under the name says %q", says)
-	}
-	if !app.Exists("id:ws-branch-ws-0000") || app.Exists("id:ws-branch-ws-0001") {
-		t.Error("the branch has to show while the workspace works and to leave the line to what it waits for")
+		t.Errorf("the line above the name says %q", says)
 	}
 	name := func(id string) core.Size {
 		return app.Find("id:ws-row-" + id + " >> text:Harbour at sunset").WindowFrame().Size
@@ -376,7 +373,7 @@ func TestDesktopShortcutTitleInSeveralWorkspaces(t *testing.T) {
 }
 
 func TestDesktopSessionShortcuts(t *testing.T) {
-	projects, rows, sessions := seedSidebarBenchData(2, 6)
+	projects, rows, sessions := seedSidebarBenchData(2, 7)
 	for i := range sessions {
 		sessions[i].Title = fmt.Sprintf("Review %d", i)
 		sessions[i].Status = protocol.SessionStatusIdle
@@ -385,7 +382,7 @@ func TestDesktopSessionShortcuts(t *testing.T) {
 	sessions[0].Archived = true
 	sessions[1].SideChatOf = sessions[2].ID
 	sessions[2].ParentSessionID = sessions[3].ID
-	sessions[6].Status = protocol.SessionStatusRunning
+	sessions[9].Status = protocol.SessionStatusRunning
 	var s *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
@@ -399,51 +396,51 @@ func TestDesktopSessionShortcuts(t *testing.T) {
 	}, nsgotest.Size(310, 830), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
 	app.Settle()
 	quick := func(i int) string { return "id:sidebar-quick-" + sessions[i].ID }
-	if !app.Exists(quick(6)) || !app.Exists(quick(3)) || app.Exists(quick(7)) {
-		t.Fatal("expected running and three recent sessions")
+	if !app.Exists(quick(9)) || !app.Exists(quick(4)) || !app.Exists(quick(10)) || app.Exists(quick(11)) {
+		t.Fatal("expected running and five recent sessions")
 	}
-	for _, i := range []int{0, 1, 2} {
+	// The cards of the two workspaces stand for 3 and 7.
+	for _, i := range []int{0, 1, 2, 3, 7} {
 		if app.Exists(quick(i)) {
 			t.Fatalf("unexpected session %d", i)
 		}
 	}
 	app.Press("id:sidebar-recent-more")
 	app.Settle()
-	if !app.Exists(quick(7)) {
+	if !app.Exists(quick(11)) {
 		t.Fatal("show more did not reveal an older session")
 	}
 	app.Press("id:sidebar-recent-less")
 	app.Settle()
-	if app.Exists(quick(7)) || !app.Exists(quick(3)) {
-		t.Fatal("show fewer must return to the first three")
+	if app.Exists(quick(11)) || !app.Exists(quick(4)) {
+		t.Fatal("show fewer must return to the first five")
 	}
-	app.Press(quick(6))
+	app.Press(quick(9))
 	app.Settle()
 	app.Post(func() {
-		if s.SelectedWorkspaceID.GetUntracked() != rows[1].ID || s.SelectedSessionID.GetUntracked() != sessions[6].ID {
+		if s.SelectedWorkspaceID.GetUntracked() != rows[1].ID || s.SelectedSessionID.GetUntracked() != sessions[9].ID {
 			t.Error("did not open the session in its own workspace")
 		}
 		s.SidebarFilter.Set("Review")
 	})
 	app.Settle()
-	if app.Exists(quick(6)) {
+	if app.Exists(quick(9)) {
 		t.Fatal("shortcuts duplicate search results")
 	}
 	app.Post(func() { s.SidebarFilter.Set(""); s.ShowArchived.Set(true) })
 	app.Settle()
-	if app.Exists(quick(6)) {
+	if app.Exists(quick(9)) {
 		t.Fatal("live shortcuts on archive page")
 	}
 }
 
 func TestDesktopSessionActions(t *testing.T) {
-	projects, rows, sessions := seedSidebarBenchData(2, 2)
-	sessions[0].Title = "Check the release"
-	sessions[1].Title = "Review the export"
-	sessions[2].Title = "Inspect the patch"
-	sessions[3].Title = "Approve the migration"
-	sessions[3].AttentionRequired = true
-	sessions[3].AttentionReason = string(protocol.AttentionPermission)
+	projects, rows, sessions := seedSidebarBenchData(2, 3)
+	for i, title := range []string{"Check the release", "Review the export", "Compare the logs", "Draft the notes", "Inspect the patch", "Approve the migration"} {
+		sessions[i].Title = title
+	}
+	sessions[5].AttentionRequired = true
+	sessions[5].AttentionReason = string(protocol.AttentionPermission)
 	var s *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
@@ -470,7 +467,7 @@ func TestDesktopSessionActions(t *testing.T) {
 	app.Press("id:sidebar-fold-projects")
 	app.Settle()
 	app.Find("id:ws-row-ws-0001")
-	const id = "se-0001-0"
+	const id = "se-0001-1"
 	app.Hover("id:sidebar-quick-" + id)
 	app.Settle()
 	app.Press("id:sidebar-actions-" + id)
@@ -653,7 +650,9 @@ func TestDesktopAutomaticBranches(t *testing.T) {
 	if app.Exists("id:sidebar-toggle-conversations") {
 		t.Error("a hidden session left an empty heading above the projects")
 	}
-	app.Find("id:ws-branch-ws-0000")
+	if app.Exists("id:ws-branch-ws-0000") {
+		t.Error("a card names a branch that Kaji made up")
+	}
 	app.Find("id:ws-row-ws-0001 >> text:" + workspace + " abc12001")
 	if app.Exists("id:ws-branch-ws-0001") {
 		t.Error("the generated branch repeats the identifier under its short title")
@@ -690,10 +689,6 @@ func TestDesktopCheckoutIdentity(t *testing.T) {
 	}, nsgotest.Size(316, 620), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
 	app.Settle()
 	app.Screenshot("sidebar/identity")
-	unique := app.Find("id:ws-row-ws-0003").WindowFrame().Size.Height
-	if duplicate := app.Find("id:ws-row-ws-0001").WindowFrame().Size.Height; duplicate != unique {
-		t.Errorf("checkout qualifier changed row height from %v to %v", unique, duplicate)
-	}
 	if app.Exists("id:ws-owner-ws-0000") || app.Exists("id:ws-identity-ws-0003") {
 		t.Error("the active host belongs in the footer and a unique title needs no qualifier")
 	}
@@ -745,6 +740,10 @@ func conversationsHoldStill(t *testing.T, row string) {
 		sessions[i].Status = protocol.SessionStatusIdle
 		sessions[i].UpdatedAt = sessions[0].UpdatedAt.Add(-time.Duration(i) * time.Minute)
 	}
+	// The card of the workspace stands for the newest.
+	newest := sessions[0]
+	newest.ID, newest.Title, newest.UpdatedAt = "newest", "Newest", newest.UpdatedAt.Add(2*time.Hour)
+	sessions = append(sessions, newest)
 	var s *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})

@@ -63,7 +63,7 @@ func NewWorkspaceCreationProgress(t *testing.T) {
 	app.WaitForGone("id:new-workspace-dialog", 15*time.Second)
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	// The demo agent's turn runs after the 3 s setup hook, and both slow down on a loaded machine.
-	app.WaitFor("text:Analysis for", 20*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 20*time.Second)
 }
 
 // WorktreeCreationFailed creates a worktree in a repository whose post-checkout hook fails: the error says so, and once the hook is gone the same branch and folder can be created right away.
@@ -117,7 +117,7 @@ func FileObservationVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 5*time.Second)
 	cwd := fixture.DemoWorkspaceCwd(t, d)
 
 	// 1. Explorer files tree with the demo sources and an open editor tab.
@@ -325,7 +325,7 @@ func WorkspaceShellVisual(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 5*time.Second)
 
 	// A second workspace in its own project, so grouping, ranges and tab switching have something to work with.
 	second := filepath.Join(t.TempDir(), "notes-app")

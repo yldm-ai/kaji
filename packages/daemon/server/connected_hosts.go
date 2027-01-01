@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -153,7 +154,8 @@ func (d *Daemon) startConnectedHosts() {
 	d.sessions.SetHostID(d.cfgMgr.ServerID())
 	d.sessions.SetBranchFetcher(d.fetchSwarmBranch)
 	d.mcp.SetPlacer(func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
-		req.CreatedBy, req.OpenRepos = protocol.ProvenanceMCPSession, true
+		req.CreatedBy = protocol.ProvenanceMCPSession
+		req.OpenRepos = !mcp.CallerIsLimited(ctx)
 		return d.placeWorkspace(ctx, nil, req)
 	})
 	d.sessions.SetRemoteSessions(mcpRemoteHosts{d: d})
@@ -180,11 +182,28 @@ func (m mcpRemoteHosts) Call(ctx context.Context, serverID, msgType string, req,
 	return withoutTokens(m.call(ctx, serverID, msgType, req, out))
 }
 func (m mcpRemoteHosts) call(ctx context.Context, serverID, msgType string, req, out any) error {
+	if mcp.CallerIsLimited(ctx) {
+		if p := mcp.PrincipalFrom(ctx); p != nil {
+			perms := newSessionPermissions(p.Permissions)
+			h, ok := m.d.conn.links.Resolve(serverID)
+			if !ok {
+				return fmt.Errorf("%w: %s", hub.ErrHostNotConnected, serverID)
+			}
+			if perms.mayStartWork() {
+				m.d.openReposOf(ctx, h.ID, msgType, req)
+			}
+			if !perms.isOwner() {
+				cli, err := m.d.limitedSession(ctx, h, perms, false)
+				if err != nil {
+					return err
+				}
+				return cli.Call(ctx, msgType, req, out)
+			}
+		}
+		return m.d.conn.links.Call(ctx, serverID, msgType, req, out)
+	}
 	if h, ok := m.d.conn.links.Resolve(serverID); ok {
 		m.d.openReposOf(ctx, h.ID, msgType, req)
-	}
-	if mcp.CallerIsLimited(ctx) {
-		return m.d.conn.links.Call(ctx, serverID, msgType, req, out)
 	}
 	reported := m.d.conn.links.HasReport()
 	h, err := m.d.entryHost(serverID)
@@ -628,6 +647,9 @@ func (d *Daemon) disconnectClients(current *wsClient, req protocol.DisconnectCli
 		if c == current {
 			return 0, errors.New("cannot disconnect the current session")
 		}
+		if current != nil && !current.permissions().covers(c.permissions().list()) {
+			return 0, errors.New("cannot disconnect a session with permissions this session does not hold")
+		}
 	}
 	if len(targets) == 0 {
 		return 0, errors.New("session not found")
@@ -662,8 +684,8 @@ func hostsFor(perms sessionPermissions, list []protocol.ConnectedHost) []protoco
 	for i := range out {
 		h := &out[i]
 		h.AuthToken, h.URL = "", protocol.URLWithoutPassword(anytls.Redact(h.URL))
-		// The query of a WebSocket address can hold a token of the proxy in front of the host.
-		if at := strings.IndexByte(h.URL, '?'); at >= 0 && strings.HasPrefix(h.URL, "ws") {
+		// The query of a WebSocket or HTTP address can hold a token of the proxy in front of the host.
+		if at := strings.IndexByte(h.URL, '?'); at >= 0 && (strings.HasPrefix(h.URL, "ws") || strings.HasPrefix(h.URL, "http")) {
 			h.Error = strings.ReplaceAll(h.Error, h.URL[at:], "")
 			h.Name = strings.ReplaceAll(h.Name, h.URL[at:], "")
 			h.URL = h.URL[:at]
@@ -838,6 +860,10 @@ func (d *Daemon) writeRoute(rt *hostRoute) {
 					return
 				}
 				f.Text = text
+			} else if !hello && !rt.limit.isOwner() && !f.IsBin && isRoutedHelloEnvelope(f.Text) {
+				d.logger().Warn("refused repeated hello on routed session", "host", rt.hostID)
+				_ = rt.transport.Close(websocket.StatusPolicyViolation, "a routed session cannot re-authenticate")
+				return
 			}
 			if hello && !f.IsBin && d.cloud.OwnsHost(rt.hostID) {
 				openRepos = helloMayStartWork(f.Text, rt.limit, rt.limited)
@@ -863,6 +889,21 @@ func (d *Daemon) writeRoute(rt *hostRoute) {
 			}
 		}
 	}
+}
+
+// isRoutedHelloEnvelope reports whether a text frame sent over a routed socket is a hello/re-authentication frame.
+func isRoutedHelloEnvelope(text string) bool {
+	var env struct {
+		Type protocol.EnvelopeType `json:"type"`
+	}
+	if unmarshalWireJSON([]byte(text), &env) != nil {
+		return false
+	}
+	switch env.Type {
+	case protocol.EnvelopeHello, protocol.EnvelopeTunnelHello, protocol.EnvelopeRemoteDesktopVideoHello:
+		return true
+	}
+	return false
 }
 
 // withLinkCredential adds the credential this daemon holds for a connected host to the hello that opens a routed session, because the client does not have it. A hello with a token of its own keeps it.
@@ -946,6 +987,11 @@ func (d *Daemon) handleConnectedHostsRPC(ctx context.Context, client *wsClient, 
 		var req protocol.DisconnectClientRequest
 		_ = unmarshalWireJSON(sm.Data, &req)
 		n, err := d.disconnectClients(client, req)
+		d.recordAccess(client.actor(), protocol.AccessLogEntry{
+			Action:  protocol.AccessRevoked,
+			Target:  cmp.Or(req.SessionID, req.ClientID),
+			Subject: fmt.Sprintf("disconnected %d client(s)", n),
+		})(err)
 		d.sendSessionReply(client, protocol.MsgDaemonClientKickResp, sm.RequestID, map[string]int{"disconnected": n}, err)
 		return true
 

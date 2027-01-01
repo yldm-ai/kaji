@@ -93,7 +93,11 @@ func (d *Daemon) handleLifecycleSessionRPC(ctx context.Context, client *wsClient
 		}
 		path := d.cfgMgr.LogPath()
 		lines, err := config.TailFile(path, n, logTailMaxBytes)
-		d.sendSessionReply(client, protocol.MsgDaemonLogsResp, sm.RequestID, protocol.DaemonLogsResponse{Path: path, Lines: redactLines(lines)}, err)
+		red := d.secretRedactor("")
+		for i, l := range lines {
+			lines[i] = redactDiagnostic(red.Redact(l))
+		}
+		d.sendSessionReply(client, protocol.MsgDaemonLogsResp, sm.RequestID, protocol.DaemonLogsResponse{Path: path, Lines: lines}, err)
 		return true
 	}
 	if d.handleUpdateGateRPC(client, sm) || d.handleVersionRPC(client, sm) {
@@ -181,7 +185,7 @@ func (d *Daemon) collectDiagnostics(ctx context.Context) string {
 		}),
 		d.diagLogTailSection(),
 	}
-	return redactDiagnostic(strings.Join(sections, "\n\n"), d.listenAddr)
+	return redactDiagnostic(d.secretRedactor("").Redact(strings.Join(sections, "\n\n")), d.listenAddr)
 }
 
 func (d *Daemon) diagDiskSection() string {
@@ -389,7 +393,8 @@ func diagTool(ctx context.Context, name string, args ...string) string {
 var (
 	diagLinkRe   = regexp.MustCompile(`(?i)\b(kaji|paseo)://\S+`)
 	diagQueryRe  = regexp.MustCompile(`(?i)([?&](?:password|token|secret|key|publicKey|daemonPublicKeyB64)=)[^&\s"']+`)
-	diagSecretRe = regexp.MustCompile(`(?i)((?:password|token|secret|authorization|api[_-]?key|daemonPublicKeyB64|relayKey)\s*[:=]\s*)("[^"]+"|'[^']+'|[^\s,}]+)`)
+	// The name may have anything before it, as in KAJI_PASSWORD or CF_API_TOKEN, and be quoted, as in JSON.
+	diagSecretRe = regexp.MustCompile(`(?i)((?:password|token|secret|authorization|api[_-]?key|daemonPublicKeyB64|relayKey)["']?\s*[:=]\s*)("[^"]+"|'[^']+'|[^\s,}]+)`)
 )
 
 // redactDiagnostic hides the listen endpoint, pairing links and credential-looking values, as Paseo's redactDiagnostic does.
@@ -401,7 +406,8 @@ func redactDiagnostic(text string, sensitive ...string) string {
 	}
 	text = diagLinkRe.ReplaceAllString(text, "$1://[redacted]")
 	text = diagQueryRe.ReplaceAllString(text, "${1}[redacted]")
-	return diagSecretRe.ReplaceAllString(text, "${1}[redacted]")
+	text = diagSecretRe.ReplaceAllString(text, "${1}[redacted]")
+	return protocol.MaskKeys(text)
 }
 
 func redactLines(lines []string) []string {

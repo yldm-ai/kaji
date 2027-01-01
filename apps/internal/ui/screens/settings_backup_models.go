@@ -25,7 +25,7 @@ func settingsBackupModels(cx *core.Scope, app *state.AppState) core.Node {
 	}, slices.Equal).Get
 	return core.Show{When: func() bool {
 		f := app.ServerInfo.Get().Features
-		return f.BackupModels || f.ProviderFallback
+		return f.BackupModels || f.ProviderFallback || f.AccountPool
 	}, Then: func(cx *core.Scope) core.Node {
 		allOptions := core.NewMemoFunc(cx, func() []ui.Option[string] {
 			provs := app.Providers.Get()
@@ -96,6 +96,17 @@ func settingsBackupModels(cx *core.Scope, app *state.AppState) core.Node {
 			TitleFunc:  func() string { return locales.BackupModelsTitle(cx) },
 			FooterFunc: func() string { return locales.BackupModelsHint(cx) },
 			Children: []core.Node{
+				core.Show{When: func() bool { return app.ServerInfo.Get().Features.AccountPool }, Then: func(cx *core.Scope) core.Node {
+					return settingItem(cx, app, "backup-models.account-pool", motion.FormRow{
+						TitleFunc:  func() string { return locales.AccountPoolTitle(cx) },
+						DetailFunc: func() string { return locales.AccountPoolDetail(cx) },
+						Control: motion.Switch{
+							TestID:   "settings-account-pool-switch",
+							Checked:  func() bool { return app.ConfigKnown() && app.DaemonConfig.Get().AccountPool },
+							OnChange: app.SetAccountPool,
+						},
+					})
+				}},
 				core.Show{When: func() bool { return app.ServerInfo.Get().Features.ProviderFallback }, Then: func(cx *core.Scope) core.Node {
 					return settingItem(cx, app, "backup-models.provider-fallback", motion.FormRow{
 						TitleFunc:  func() string { return locales.ProviderFallbackTitle(cx) },

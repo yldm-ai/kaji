@@ -245,6 +245,8 @@ type Manager struct {
 	activityLinger time.Duration
 	// retryWait is the pause before the attempt-th try of a failed turn; tests shorten turnRetryWait.
 	retryWait func(attempt int) time.Duration
+	// pool tracks local subscription account rotation and runtime exhaustion cooldowns (see account_pool.go).
+	pool accountPool
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
@@ -262,6 +264,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 
 		activityLinger: activityLinger,
 		retryWait:      turnRetryWait,
+		pool:           newAccountPool(),
 	}
 	existing, unreadable, err := st.ScanSessions("", true)
 	if err != nil {
@@ -680,6 +683,16 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 	mode := req.Config.Mode
 	if mode == "" {
 		mode = m.startMode(providerID, req.CallerSessionID)
+	} else if req.CallerSessionID != "" {
+		mode = m.clampChildMode(req.CallerSessionID, mode)
+	}
+	requestedProvider := providerID
+	requestedModel := req.Config.Model
+	chosenModel := req.Config.Model
+	chosenThinking := req.Config.ThinkingOption
+	overflowed := false
+	if req.ResumeFrom == nil {
+		providerID, chosenModel, chosenThinking, overflowed = m.selectPoolAccount(providerID, chosenModel, mode, chosenThinking)
 	}
 	sessionID := strings.TrimSpace(req.SessionID)
 	if sessionID == "" {
@@ -692,6 +705,14 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 			return protocol.SessionSnapshot{}, ErrSessionIDConflict
 		}
 	}
+	labels := mergeLabels(req.Config.Labels, map[string]string{startedByLabel: startedBy, startedForLabel: operation, operationLabel: "", protocol.LabelStopped: "", stoppedWithLabel: "", protocol.LabelAutomation: m.startedAutomation(req, startedBy)})
+	if overflowed && requestedProvider != providerID {
+		labels = mergeLabels(labels, map[string]string{
+			protocol.LabelProviderFallbackFrom:  requestedProvider,
+			protocol.LabelProviderFallbackModel: requestedModel,
+			protocol.LabelProviderFallbackError: "all local subscription accounts exhausted",
+		})
+	}
 	snap := protocol.SessionSnapshot{
 		ID:              sessionID,
 		WorkspaceID:     req.WorkspaceID,
@@ -699,13 +720,13 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 		Title:           title,
 		TitleSource:     titleSourceFor(req.Config),
 		Provider:        providerID,
-		Model:           req.Config.Model,
+		Model:           chosenModel,
 		Mode:            mode,
-		ThinkingOption:  req.Config.ThinkingOption,
+		ThinkingOption:  chosenThinking,
 		Status:          protocol.SessionStatusIdle,
 		ParentSessionID: req.Config.ParentSessionID,
 		Persistence:     req.ResumeFrom,
-		Labels:          mergeLabels(req.Config.Labels, map[string]string{startedByLabel: startedBy, startedForLabel: operation, operationLabel: "", protocol.LabelStopped: "", stoppedWithLabel: "", protocol.LabelAutomation: m.startedAutomation(req, startedBy)}),
+		Labels:          labels,
 		Rules:           append([]protocol.AppliedRule(nil), req.Config.Rules...),
 		ProfileID:       profile.ID,
 		ProfileName:     profile.Name,
@@ -862,6 +883,10 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	limitCfg := m.limitConfig()
 	about := m.operationBehind(src)
 	behind := m.automationBehind(src)
+	var proactiveSwitch *proactivePoolSwitch
+	if limitCfg.AccountPool && (src == nil || src.Kind != protocol.SessionMessageKindModelBackup && src.Kind != protocol.SessionMessageKindUsageResume && !isCompactionSource(src)) {
+		proactiveSwitch = m.planProactivePoolSwitch(la)
+	}
 	defer m.beginStart()()
 
 	la.mu.Lock()
@@ -1013,6 +1038,19 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		return m.startCompactionLocked(la, req.Text, src.Event, stopped)
 	}
 
+	proactiveFrom, proactiveResumed := "", false
+	if proactiveSwitch != nil && la.snap.Provider == proactiveSwitch.from && la.snap.Model == proactiveSwitch.fromModel {
+		proactiveFrom = la.snap.Provider
+		fromModel := protocol.BackupModel{Provider: la.snap.Provider, Model: la.snap.Model}
+		la.snap.Provider, la.snap.Model, la.snap.ThinkingOption = proactiveSwitch.to.Provider, proactiveSwitch.to.Model, proactiveSwitch.thinking
+		proactiveResumed = m.applyProviderSwitchLocked(la, proactiveFrom, proactiveSwitch.budget)
+		if proactiveSwitch.overflow {
+			setProviderFallbackLabelsLocked(la, fromModel, proactiveSwitch.to.Provider, "all local subscription accounts exhausted")
+		} else {
+			m.pool.markUsed(la.snap.Provider)
+		}
+	}
+
 	if src == nil && !req.GoOn && protocol.IsDefaultSessionTitle(la.snap.Title) && !la.snap.UserTitled() {
 		la.snap.Title = promptTitle(req.Text, req.Attachments)
 	}
@@ -1062,6 +1100,11 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	snap := la.snap
 	m.swarmTurnBegan(snap.ID)
 	la.mu.Unlock()
+
+	if proactiveFrom != "" {
+		m.finishProviderSwitch(snap, proactiveFrom, proactiveResumed)
+		snap, _ = m.Get(snap.ID)
+	}
 
 	cpRef := m.beginTurnCheckpoint(la, snap.ID, snap.Cwd, turnID)
 	if userMessageID == "" {
@@ -1576,6 +1619,7 @@ func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sy
 		ThinkingOption: snap.ThinkingOption,
 		SystemPrompt:   sysPrompt,
 		McpServers:     m.turnMcpServers(snap),
+		OwnKajiMCP:     m.ownServer(snap),
 		Env:            env,
 		Resume:         snap.Persistence,
 		Options:        snap.ProviderOptions,
@@ -1805,7 +1849,7 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 	snap := la.snap
 	la.mu.Unlock()
 	if readOnly {
-		if resp, done := readOnlyDecision(req, mode, cwd); done {
+		if resp, done := readOnlyDecision(req, mode, cwd, m.ownServer(snap)); done {
 			return resp, nil
 		}
 	}
@@ -1814,10 +1858,10 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionAllowOnce}, nil
 	}
 	grant := grantOf(rules, req, cwd)
-	if !auto && grant == commandGranted {
+	if !auto && mode != protocol.SessionModePlan && grant == commandGranted {
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionAllowOnce}, nil
 	}
-	if !auto && grant == toolGranted {
+	if !auto && mode != protocol.SessionModePlan && grant == toolGranted {
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionAllowAlways}, nil
 	}
 	// Plugins see only the requests that would otherwise reach auto mode's review or the user.
@@ -1932,6 +1976,14 @@ func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) erro
 		return fmt.Errorf("session %q not found", req.SessionID)
 	}
 	la.mu.Lock()
+	if req.DisallowApp {
+		for _, p := range la.snap.PendingPermissions {
+			if p.ID == req.PermissionID && p.App != nil {
+				la.mu.Unlock()
+				return errors.New("only the user can answer this request")
+			}
+		}
+	}
 	waits := la.permWaiters[req.PermissionID]
 	// Only the first answer counts, and whoever comes next hears it.
 	delete(la.permWaiters, req.PermissionID)
@@ -1971,6 +2023,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	compactIn := m.compactionInputs()
 	// The end checkpoint is taken before the session reads as idle, so a queued prompt's next turn cannot start in between.
 	m.settleTurnCheckpoint(la, turnID)
+	m.recordAccountPoolOutcome(la, turnID, turnErr)
 	waits := m.turnWaits(la, turnErr)
 	backup := m.planBackup(la, turnID, turnErr)
 
@@ -2376,8 +2429,9 @@ func (m *Manager) Update(req protocol.UpdateSessionRequest) (protocol.SessionSna
 	switchNow := false
 	if req.Provider != "" && req.Provider != oldProvider {
 		la.snap.Provider = req.Provider
-		// Models and thinking levels belong to a provider, so the new one starts on its own defaults unless the request names others.
+		// Models, thinking levels and per-tool permission grants belong to a provider, so the new one starts clean unless the request names others.
 		la.snap.Model, la.snap.ThinkingOption = "", ""
+		la.snap.PermissionRules = nil
 		if la.cancelTurn != nil {
 			stageProviderSwitchLocked(la, oldProvider)
 		} else {
@@ -2506,18 +2560,30 @@ func (m *Manager) Delete(sessionID string) error {
 	_ = m.Abort(sessionID)
 	cwd, workspaceID := "", ""
 	if la, ok := m.lookup(sessionID); ok {
+		var droppedPerms []answerWaiter[protocol.PermissionResponseRequest]
 		la.mu.Lock()
 		workspaceID = la.snap.WorkspaceID
 		la.deleted = true
 		m.stops.set(sessionID, false)
 		// A turn that is still ending finds nothing to go on with.
 		la.snap.QueuedMessages = nil
+		la.snap.PendingPermissions = nil
+		for id, w := range la.permWaiters {
+			droppedPerms = append(droppedPerms, w)
+			delete(la.permWaiters, id)
+		}
 		pauseGoalLocked(&la.snap)
 		la.usage.settle(false)
 		m.armLaterLocked(la, 0)
 		providerID := la.snap.Provider
 		cwd = la.snap.Cwd
 		la.mu.Unlock()
+		for _, w := range droppedPerms {
+			select {
+			case w.ch <- protocol.PermissionResponseRequest{SessionID: sessionID, Decision: protocol.PermissionDeny}:
+			default:
+			}
+		}
 		m.forgetSessionRuntime(sessionID, providerID)
 	} else if snap, ok, _ := m.store.GetSession(sessionID); ok {
 		cwd, workspaceID = snap.Cwd, snap.WorkspaceID
@@ -2648,6 +2714,16 @@ func (m *Manager) waitForFinish(ctx context.Context, sessionID string, follows b
 		if ended != nil {
 			select {
 			case <-ctx.Done():
+				if running {
+					la.mu.Lock()
+					if idx := slices.Index(la.finishChans, ended); idx >= 0 {
+						la.finishChans = slices.Delete(la.finishChans, idx, idx+1)
+						if follows && la.followers > 0 {
+							la.followers--
+						}
+					}
+					la.mu.Unlock()
+				}
 				snap, _ := m.Get(sessionID)
 				return protocol.WaitForFinishResponse{Session: snap, TimedOut: true}, "", nil
 			case <-ended:

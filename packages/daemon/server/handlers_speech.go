@@ -205,6 +205,9 @@ func (d *Daemon) handleSpeechRPC(ctx context.Context, client *wsClient, sm proto
 		var req protocol.SpeechTranscribeRequest
 		_ = unmarshalWireJSON(sm.Data, &req)
 		res, err := d.speech.Transcribe(ctx, req)
+		if err != nil {
+			err = errors.New(d.secretRedactor("").Redact(err.Error()))
+		}
 		d.sendSessionReply(client, protocol.MsgSpeechTranscribeResp, sm.RequestID, res, err)
 		return true
 
@@ -212,6 +215,9 @@ func (d *Daemon) handleSpeechRPC(ctx context.Context, client *wsClient, sm proto
 		var req protocol.SpeechSynthesizeRequest
 		_ = unmarshalWireJSON(sm.Data, &req)
 		res, err := d.speech.Synthesize(ctx, req)
+		if err != nil {
+			err = errors.New(d.secretRedactor("").Redact(err.Error()))
+		}
 		d.sendSessionReply(client, protocol.MsgSpeechSynthesizeResp, sm.RequestID, res, err)
 		return true
 	}

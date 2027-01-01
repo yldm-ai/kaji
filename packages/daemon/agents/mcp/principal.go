@@ -153,11 +153,11 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"set_issue_state":      protocol.PermWorkspaceWrite,
 	"pull_request_merge":   protocol.PermWorkspaceManage,
 
-	// Browser automation
-	"browser_list_hosts": protocol.PermWorkspaceRead,
-	"browser_list_tabs":  protocol.PermWorkspaceRead,
-	"browser_snapshot":   protocol.PermWorkspaceRead,
-	"browser_screenshot": protocol.PermWorkspaceRead,
+	// Browser automation. Pages in a connected browser may hold the user's signed-in sessions across workspaces, so all browser tools require at least workspace.write.
+	"browser_list_hosts": protocol.PermWorkspaceWrite,
+	"browser_list_tabs":  protocol.PermWorkspaceWrite,
+	"browser_snapshot":   protocol.PermWorkspaceWrite,
+	"browser_screenshot": protocol.PermWorkspaceWrite,
 	// Operating the computer is what remote desktop's daemon.manage gates.
 	"computer_displays":   protocol.PermDaemonManage,
 	"computer_screenshot": protocol.PermDaemonManage,
@@ -170,9 +170,9 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"computer_controls":   protocol.PermDaemonManage,
 	"computer_press":      protocol.PermDaemonManage,
 	"computer_set_text":   protocol.PermDaemonManage,
-	"browser_logs":        protocol.PermWorkspaceRead,
-	"browser_wait":        protocol.PermWorkspaceRead,
-	"browser_read":        protocol.PermWorkspaceRead,
+	"browser_logs":        protocol.PermWorkspaceWrite,
+	"browser_wait":        protocol.PermWorkspaceWrite,
+	"browser_read":        protocol.PermWorkspaceWrite,
 	"browser_new_tab":     protocol.PermWorkspaceWrite,
 	"browser_close_tab":   protocol.PermWorkspaceWrite,
 	"browser_resize":      protocol.PermWorkspaceWrite,
@@ -192,7 +192,7 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"browser_evaluate":    protocol.PermWorkspaceWrite,
 	"browser_dialog":      protocol.PermWorkspaceWrite,
 	// Saving into the session's folder is a write like any other.
-	"browser_downloads":     protocol.PermWorkspaceRead,
+	"browser_downloads":     protocol.PermWorkspaceWrite,
 	"browser_save_download": protocol.PermWorkspaceWrite,
 	"browser_export":        protocol.PermWorkspaceWrite,
 
@@ -203,7 +203,7 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"cloudflare_d1_query":    protocol.PermDaemonManage,
 
 	"browser_hand_over":     protocol.PermWorkspaceWrite,
-	"browser_wait_for_user": protocol.PermWorkspaceRead,
+	"browser_wait_for_user": protocol.PermWorkspaceWrite,
 
 	// Visuals. render_visual is only registered for Kaji sessions, so outside principals never see it.
 	"render_visual": protocol.PermWorkspaceWrite,
@@ -230,9 +230,9 @@ var readOnlyBotTools = map[string]bool{
 	"bot_list_items":  true,
 }
 
-// readOnlyMayCall reports whether a session held to reading may use the named tool: one that reads, one that only shows something in its own conversation, or bot_suggest (which only proposes next steps for owner approval).
+// readOnlyMayCall reports whether a session held to reading may use the named tool: one that reads what Kaji knows (excluding browsers), one that only shows something in its own conversation, or bot_suggest (which only proposes next steps for owner approval).
 func readOnlyMayCall(tool string) bool {
-	return toolPermissions[tool] == protocol.PermWorkspaceRead || readOnlyBotTools[tool] || tool == "render_visual" || tool == "bot_suggest"
+	return Reads(tool) || tool == "render_visual" || tool == "bot_suggest"
 }
 
 // Reads reports whether the named tool only reads what Kaji knows. A browser is left out: a page in it can be one the user is signed in to.
@@ -555,39 +555,158 @@ func (c *catalog) callReadDir(ctx context.Context, cwd string) error {
 	return readDir(ctx, cwd)
 }
 
-// clampMode limits a requested session mode to the session principal's ceiling; sessions without a principal keep the mode unchanged.
+// clampMode limits a requested session mode to the caller's ceiling (both outside principal and in-daemon session); unrestricted owners/full-access sessions keep the mode unchanged.
 func (c *catalog) clampMode(mode string) (string, error) {
-	p, has, err := c.livePrincipal()
-	if err != nil || !has {
-		return mode, err
+	if c.caller != "" && c.owner != nil && c.owner.sessions != nil {
+		mode = c.owner.sessions.ClampChildMode(c.caller, mode)
 	}
-	return protocol.ClampSessionMode(mode, p.SessionModeCeiling()), nil
+	p, has, err := c.livePrincipal()
+	if err != nil {
+		return "", err
+	}
+	if has {
+		mode = protocol.ClampSessionMode(mode, p.SessionModeCeiling())
+	}
+	if c.caller != "" && c.owner != nil && c.owner.sessions != nil {
+		if ceiling, limited := c.owner.sessions.CallerModeCeiling(c.caller); limited && mode != "" {
+			if protocol.ClampSessionMode(ceiling, protocol.SessionModeDefault) == ceiling {
+				mode = protocol.ClampSessionMode(mode, protocol.SessionModeDefault)
+			} else if protocol.ClampSessionMode(mode, protocol.SessionModeDefault) != mode {
+				mode = ceiling
+			}
+		}
+	}
+	return mode, nil
 }
 
-// checkSessionMode refuses to drive an existing local session whose mode is above the session principal's ceiling, so a supervised client cannot steer an approval-skipping session someone else started.
-func (c *catalog) checkSessionMode(am *session.Manager, sessionID string) error {
+// clampTargetMode limits a mode applied to an existing session (including self) so neither an outside principal nor a lower-mode in-daemon session can escalate above its own ceiling.
+func (c *catalog) clampTargetMode(am *session.Manager, mode string) (string, error) {
+	mode, err := c.clampMode(mode)
+	if err != nil {
+		return "", err
+	}
+	if c.caller != "" && am != nil && mode != "" {
+		if ceiling, limited := am.CallerModeCeiling(c.caller); limited {
+			mode = protocol.ClampSessionMode(mode, ceiling)
+			if protocol.ClampSessionMode(ceiling, protocol.SessionModeDefault) != ceiling && protocol.ClampSessionMode(mode, protocol.SessionModeDefault) != mode {
+				mode = ceiling
+			}
+		}
+	}
+	return mode, nil
+}
+
+// checkPreRun refuses a schedule pre-run shell command for an outside principal whose ceiling is below full access, since pre-run commands execute directly without session approval.
+func (c *catalog) checkPreRun(preRun *protocol.ScheduleHook) error {
+	if preRun == nil {
+		return nil
+	}
 	p, has, err := c.livePrincipal()
 	if err != nil || !has {
 		return err
 	}
-	snap, ok := am.Get(sessionID)
-	if !ok {
+	if ceiling := p.SessionModeCeiling(); protocol.ClampSessionMode(protocol.SessionModeFullAccess, ceiling) != protocol.SessionModeFullAccess {
+		return fmt.Errorf("permission denied: schedule preRun commands require full-access ceiling (this client's maximum is %s)", ceiling)
+	}
+	return nil
+}
+
+// checkSessionMode refuses to drive an existing local session whose mode is above the caller's ceiling, so neither a supervised client nor a lower-mode/outside session can steer an approval-skipping session someone else started.
+func (c *catalog) checkSessionMode(am *session.Manager, sessionID string) error {
+	if am == nil {
 		return nil
 	}
-	return checkMode(p, sessionID, snap.Mode)
+	p, has, err := c.livePrincipal()
+	if err != nil {
+		return err
+	}
+	if has {
+		snap, ok := am.Get(sessionID)
+		if !ok {
+			return nil
+		}
+		if err := checkMode(p, sessionID, snap.Mode); err != nil {
+			return err
+		}
+	}
+	if c.caller != "" && sessionID != "" && sessionID != c.caller && am != nil {
+		if ceiling, limited := am.CallerModeCeiling(c.caller); limited {
+			snap, ok := am.Get(sessionID)
+			if !ok {
+				return nil
+			}
+			if err := checkSessionCeiling(ceiling, sessionID, snap.Mode); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // checkRemoteSessionMode is checkSessionMode for a session on another host, which is asked for its mode. One whose mode cannot be learned is refused.
 func (c *catalog) checkRemoteSessionMode(ctx context.Context, hosts RemoteHosts, serverID, sessionID string) error {
 	p, has, err := c.livePrincipal()
-	if err != nil || !has || checkMode(p, sessionID, protocol.SessionModeFullAccess) == nil {
+	if err != nil {
 		return err
+	}
+	principalLimited := has && checkMode(p, sessionID, protocol.SessionModeFullAccess) != nil
+	var callerCeiling string
+	var callerLimited bool
+	if c.caller != "" && c.owner != nil && c.owner.sessions != nil {
+		callerCeiling, callerLimited = c.owner.sessions.CallerModeCeiling(c.caller)
+	}
+	if !principalLimited && !callerLimited {
+		return nil
 	}
 	var snap protocol.SessionSnapshot
 	if err := hosts.Call(ctx, serverID, protocol.MsgFetchSessionReq, map[string]string{"sessionId": sessionID}, &snap); err != nil {
 		return fmt.Errorf("read the mode of session %s: %w", sessionID, err)
 	}
-	return checkMode(p, sessionID, snap.Mode)
+	if principalLimited {
+		if err := checkMode(p, sessionID, snap.Mode); err != nil {
+			return err
+		}
+	}
+	if callerLimited {
+		if err := checkSessionCeiling(callerCeiling, sessionID, snap.Mode); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// canApprovePermission reports whether the caller may approve (allow_once / allow_always) permission requests.
+func (c *catalog) canApprovePermission(am *session.Manager) error {
+	p, has, err := c.livePrincipal()
+	if err != nil {
+		return err
+	}
+	if has {
+		if ceiling := p.SessionModeCeiling(); protocol.ClampSessionMode(protocol.SessionModeFullAccess, ceiling) != protocol.SessionModeFullAccess {
+			return fmt.Errorf("permission denied: approving tool permissions requires full-access ceiling (this client's maximum is %s; only deny is allowed)", ceiling)
+		}
+	}
+	if c.caller != "" && am != nil {
+		if ceiling, limited := am.CallerModeCeiling(c.caller); limited {
+			return fmt.Errorf("permission denied: a session that asks for approval (%s mode) cannot approve permission requests; only deny is allowed", ceiling)
+		}
+	}
+	return nil
+}
+
+func checkSessionCeiling(ceiling, sessionID, mode string) error {
+	if protocol.ClampSessionMode(ceiling, protocol.SessionModeDefault) == ceiling {
+		// Asking caller (plan/default/outside): target mode must stay at or below ceiling.
+		if protocol.ClampSessionMode(mode, ceiling) != mode {
+			return fmt.Errorf("session %s runs in %s mode, above this session's maximum (%s)", sessionID, mode, ceiling)
+		}
+		return nil
+	}
+	// Non-full-access caller above default (e.g. auto): cannot steer full-access or a different approval-skipping mode.
+	if mode != ceiling && protocol.ClampSessionMode(mode, protocol.SessionModeDefault) != mode {
+		return fmt.Errorf("session %s runs in %s mode, above this session's maximum (%s)", sessionID, mode, ceiling)
+	}
+	return nil
 }
 
 func checkMode(p protocol.AccessPrincipal, sessionID, mode string) error {

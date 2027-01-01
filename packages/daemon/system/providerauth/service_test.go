@@ -722,3 +722,98 @@ func TestASignInWithoutACodeIsTold(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveProxyURLRejectsEncodedTraversal(t *testing.T) {
+	for _, bad := range []string{
+		"/%2e%2e/admin",
+		"/%2E%2E/secret",
+		"/zones/%2e%2e/tokens",
+		"/zones/a%2fb",
+		`/zones/a\b`,
+		"/zones/%252e%252e/admin",
+	} {
+		if got, err := resolveProxyURL("https://api.cloudflare.com/client/v4", bad); err == nil {
+			t.Errorf("resolveProxyURL(%q) = %q, want error", bad, got)
+		}
+	}
+}
+
+func TestExpiredTokenWithoutRefreshIsRejected(t *testing.T) {
+	st := newMemStore()
+	svc := New(Options{Store: st})
+	if err := svc.save(storedCredential{
+		Provider:    protocol.ProviderAuthCloudflare,
+		Method:      protocol.ProviderAuthMethodOAuth,
+		AccessToken: "expired-access",
+		ExpiresAt:   time.Now().Add(-time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if tok, err := svc.Token(t.Context(), protocol.ProviderAuthCloudflare); err == nil || tok != "" {
+		t.Fatalf("Token() = %q, %v; want error for expired token without refresh token", tok, err)
+	}
+}
+
+func TestMaskAllIncludesClientSecret(t *testing.T) {
+	st := newMemStore()
+	masked := map[string]string{}
+	svc := New(Options{
+		Store: st,
+		ClientSecret: func(id string) string {
+			if id == protocol.ProviderAuthGoogle {
+				return "cli-secret"
+			}
+			return ""
+		},
+		Mask: func(name, val string) { masked[name] = val },
+	})
+	if err := svc.save(storedCredential{
+		Provider:     protocol.ProviderAuthGoogle,
+		Method:       protocol.ProviderAuthMethodOAuth,
+		AccessToken:  "acc-secret",
+		RefreshToken: "ref-secret",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	clear(masked)
+	svc.MaskAll()
+	if masked["PROVIDER_GOOGLE_CLIENT_SECRET"] != "cli-secret" {
+		t.Fatalf("MaskAll did not mask client secret: %v", masked)
+	}
+}
+
+func TestDisconnectBlocksConcurrentSaveTokenResurrection(t *testing.T) {
+	verifying := make(chan struct{})
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(verifying)
+		<-release
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"viewer": map[string]any{"email": "u@example.com"}}})
+	}))
+	t.Cleanup(srv.Close)
+
+	svc := New(Options{
+		Store:      newMemStore(),
+		HTTPClient: srv.Client(),
+		Endpoints:  map[string]ProviderEndpoints{protocol.ProviderAuthLinear: {APIURL: srv.URL}},
+	})
+	done := make(chan error, 1)
+	go func() {
+		_, err := svc.SaveToken(t.Context(), protocol.ProviderAuthSaveTokenRequest{
+			Provider: protocol.ProviderAuthLinear,
+			Token:    "lin_secret_token",
+		})
+		done <- err
+	}()
+	<-verifying
+	if err := svc.Disconnect(protocol.ProviderAuthLinear); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if err := <-done; err == nil {
+		t.Fatal("SaveToken succeeded despite concurrent Disconnect")
+	}
+	if st, err := svc.Status(protocol.ProviderAuthLinear); err != nil || st.Connected {
+		t.Fatalf("disconnected provider was resurrected: %+v, %v", st, err)
+	}
+}

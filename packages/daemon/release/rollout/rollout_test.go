@@ -273,11 +273,14 @@ func TestAPreparedBuildGoesOutBeforeANewerCommit(t *testing.T) {
 	for name, c := range map[string]struct {
 		buildErr error
 		setBack  bool
-		want     string
+		// restart ends the watch while the nodes get c1 and c2 is done, and starts another one.
+		restart bool
+		want    string
 	}{
 		"it passed":                  {want: "[c1 c2 c3]"},
 		"it did not pass":            {buildErr: errors.New("does not compile"), want: "[c1 c3]"},
 		"the branch lost its commit": {setBack: true, want: "[c1 c3]"},
+		"another watch goes on":      {restart: true, want: "[c1 c2 c3]"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -295,6 +298,10 @@ func TestAPreparedBuildGoesOutBeforeANewerCommit(t *testing.T) {
 					pause(5 * time.Minute)
 				}}}
 				r.Build = func(_ context.Context, commit string) (Build, error) {
+					if slices.Contains(builds, commit) {
+						// A build that is done stays on the disk.
+						return Build{Commit: commit, Version: "v-" + commit}, nil
+					}
 					builds = append(builds, commit)
 					pause(2 * time.Minute)
 					if commit == "c2" && c.buildErr != nil {
@@ -311,15 +318,27 @@ func TestAPreparedBuildGoesOutBeforeANewerCommit(t *testing.T) {
 					// It is due after 2 minutes and builds for 2 more.
 					pause(3 * time.Minute)
 					f.head = "c3"
+					if c.restart {
+						pause(time.Minute + 30*time.Second)
+						return
+					}
 					pause(30 * time.Minute)
 				})
+				if c.restart {
+					if st := state(t, dir); st.Prepared != "c2" {
+						t.Fatalf("the state has the prepared commit %q", st.Prepared)
+					}
+					next := f.runner(t, dir)
+					next.Check, next.Before, next.Build = r.Check, r.Before, r.Build
+					watchWith(t, next, func() { pause(30 * time.Minute) })
+				}
 				if fmt.Sprint(rolled) != c.want || fmt.Sprint(builds) != "[c1 c2 c3]" {
 					t.Fatalf("rolled %v at %v, built %v", rolled, rolledAt, builds)
 				}
 				if len(rolled) == 3 && rolledAt[2]-rolledAt[1] > 5*time.Minute+30*time.Second {
 					t.Errorf("c3 was not built beside the rollout of c2: %v", rolledAt)
 				}
-				if st := state(t, dir); st.Pending != nil || st.Rollout.Commit != "c3" || st.Rollout.Phase != PhaseDone || st.Live != "c3" {
+				if st := state(t, dir); st.Prepared != "" || st.Pending != nil || st.Rollout.Commit != "c3" || st.Rollout.Phase != PhaseDone || st.Live != "c3" {
 					t.Errorf("rollout %+v, pending %+v, live %s", st.Rollout, st.Pending, st.Live)
 				}
 			})

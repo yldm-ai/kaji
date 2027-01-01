@@ -48,6 +48,8 @@ func AgentLoginCommand(id string) (login, status []string) {
 		return []string{"claude", "auth", "login"}, []string{"claude", "auth", "status"}
 	case "codex":
 		return []string{"codex", "login"}, []string{"codex", "login", "status"}
+	case "antigravity":
+		return []string{"agy", "login"}, []string{"agy", "login", "--status"}
 	case protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID, protocol.EveryAPIPiProviderID, protocol.EveryAPIOpenCodeProviderID:
 		return []string{"everyapi", "auth", "login"}, []string{"everyapi", "auth", "status"}
 	case "cursor":
@@ -69,8 +71,31 @@ func AgentAccount(p protocol.ProviderSnapshotEntry) (agent string, env []string)
 	}
 	if name := protocol.ProviderAccountEnv(p.Extends); name != "" {
 		env = []string{name + "=" + localPath(p.AccountDir)}
+		if p.Extends == "antigravity" {
+			env = append(env, "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1")
+		}
 	}
 	return p.Extends, env
+}
+
+// AgentLoginForProvider returns the login command, status command, extra environment, and display command string for p.
+// Isolated Antigravity account profiles sign in via `agy acp --login --gemini-dir <dir>` with file-backed token storage so they never collide with the default account or OS keyring.
+func AgentLoginForProvider(p protocol.ProviderSnapshotEntry) (login, status, env []string, display string) {
+	agent, env := AgentAccount(p)
+	login, status = AgentLoginCommand(agent)
+	if len(login) == 0 {
+		return nil, nil, nil, ""
+	}
+	if agent == "antigravity" && p.AccountDir != "" {
+		login = []string{"agy", "acp", "--login", "--gemini-dir", localPath(p.AccountDir)}
+		display = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy acp --login --gemini-dir " + p.AccountDir
+		return login, status, env, display
+	}
+	display = strings.Join(login, " ")
+	if len(env) > 0 {
+		display = protocol.ProviderAccountEnv(agent) + "=" + p.AccountDir + " " + display
+	}
+	return login, status, env, display
 }
 
 // localPath resolves the ~ of a folder on this computer.
@@ -183,11 +208,30 @@ func (s *AppState) setSignIn(id string, c signInCheck) {
 }
 
 func askSignIn(ctx context.Context, status, env []string) SignIn {
-	env = slices.Concat(os.Environ(), []string{"DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}, env)
+	extra := []string{"DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "AGY_CLI_DISABLE_AUTO_UPDATE=true"}
+	if status[0] == "agy" {
+		if dir := envValue(env, protocol.AntigravityAccountEnv); dir != "" {
+			shimHome, err := os.MkdirTemp("", "kaji-agy-signin-*")
+			if err != nil {
+				return SignInUnknown
+			}
+			defer func() { _ = os.RemoveAll(shimHome) }()
+			if err := os.Symlink(dir, filepath.Join(shimHome, ".gemini")); err != nil {
+				return SignInUnknown
+			}
+			extra = append(extra, "HOME="+shimHome, "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1")
+		}
+	}
+	merged := slices.Concat(os.Environ(), extra, env)
+	if status[0] == "agy" {
+		if shim := envValue(extra, "HOME"); shim != "" {
+			merged = replaceEnvKey(merged, "HOME", shim)
+		}
+	}
 	run := func(args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, status[0], args...)
 		cmd.Dir, _ = os.UserHomeDir()
-		cmd.Env = env
+		cmd.Env = merged
 		// A child that keeps the output open must not hold the answer back.
 		cmd.WaitDelay = 100 * time.Millisecond
 		out, err := cmd.CombinedOutput()
@@ -201,6 +245,27 @@ func askSignIn(ctx context.Context, status, env []string) SignIn {
 	}
 	out, err := run(status[1:]...)
 	return readSignIn(status[0], out, err)
+}
+
+func envValue(env []string, key string) string {
+	prefix := key + "="
+	for _, kv := range env {
+		if rest, ok := strings.CutPrefix(kv, prefix); ok {
+			return rest
+		}
+	}
+	return ""
+}
+
+func replaceEnvKey(env []string, key, value string) []string {
+	prefix := key + "="
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, prefix) {
+			out = append(out, kv)
+		}
+	}
+	return append(out, prefix+value)
 }
 
 var releaseVersion = regexp.MustCompile(`\d+\.\d+\.\d+`)
@@ -231,7 +296,9 @@ func readSignIn(program, out string, err error) SignIn {
 	switch {
 	case err == nil:
 		return SignedIn
-	case program == "codex" && strings.Contains(out, "Not logged in"), program == "everyapi" && strings.Contains(out, "everyapi auth login"):
+	case program == "codex" && strings.Contains(out, "Not logged in"),
+		program == "everyapi" && strings.Contains(out, "everyapi auth login"),
+		program == "agy" && (strings.Contains(strings.ToLower(out), "not signed in") || strings.Contains(strings.ToLower(out), "not logged in")):
 		return SignedOut
 	}
 	return SignInUnknown

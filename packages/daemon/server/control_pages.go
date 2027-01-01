@@ -97,6 +97,9 @@ func (d *Daemon) forPageReaders(exposed bool, next http.Handler) http.Handler {
 // admitPageReader lets in a link or a paired device that may read the daemon's state. On the daemon's own port the rules of a client's hello apply as well.
 func (d *Daemon) admitPageReader(r *http.Request, exposed bool, now time.Time) error {
 	token := bearerToken(r)
+	if strings.HasPrefix(token, mcpTokenPrefix) {
+		return errUnknownDevice
+	}
 	if strings.HasPrefix(token, webTokenPrefix) || strings.HasPrefix(token, deviceTokenPrefix) {
 		p, ok := d.principalForBearer(token, now)
 		if !ok || !slices.Contains(p.Permissions, protocol.PermDaemonRead) {

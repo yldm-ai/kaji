@@ -78,9 +78,11 @@ func (s *mcpSignIns) lock(ctx context.Context, key string) (unlock func(), err e
 }
 
 type mcpSignIn struct {
-	srv    protocol.SharedMcpServer
-	answer chan *auth.AuthorizationResult
-	cancel context.CancelFunc
+	srv           protocol.SharedMcpServer
+	includeDaemon bool
+	redact        func(string) string
+	answer        chan *auth.AuthorizationResult
+	cancel        context.CancelFunc
 	// done is closed once grant, tools and err are final.
 	done  chan struct{}
 	grant *mcpGrant
@@ -117,7 +119,26 @@ func (d *Daemon) keptMcpGrant(srv protocol.SharedMcpServer, address string) (*mc
 	if g.URL != address {
 		return nil, nil
 	}
+	d.maskMcpGrant(srv, &g)
 	return &g, nil
+}
+
+func (d *Daemon) maskMcpGrant(srv protocol.SharedMcpServer, g *mcpGrant) {
+	if d.secrets == nil || g == nil {
+		return
+	}
+	prefix := "MCP_" + strings.ToUpper(strings.ReplaceAll(mcpGrantKey(srv), "/", "_"))
+	if g.ClientSecret != "" {
+		d.secrets.Mask(prefix+"_CLIENT_SECRET", g.ClientSecret)
+	}
+	if g.Token != nil {
+		if g.Token.AccessToken != "" {
+			d.secrets.Mask(prefix+"_ACCESS_TOKEN", g.Token.AccessToken)
+		}
+		if g.Token.RefreshToken != "" {
+			d.secrets.Mask(prefix+"_REFRESH_TOKEN", g.Token.RefreshToken)
+		}
+	}
 }
 
 func (d *Daemon) keepMcpGrant(srv protocol.SharedMcpServer, g *mcpGrant) error {
@@ -125,6 +146,7 @@ func (d *Daemon) keepMcpGrant(srv protocol.SharedMcpServer, g *mcpGrant) error {
 	if err != nil {
 		return err
 	}
+	d.maskMcpGrant(srv, g)
 	return d.secrets.SetInternal(mcpGrantKey(srv), string(raw))
 }
 
@@ -207,21 +229,26 @@ func (d *Daemon) mcpTokenRefused(ctx context.Context, srv protocol.SharedMcpServ
 	return errMcpTokenRenewed
 }
 
+func validMcpSignInRedirect(redirect string) bool {
+	u, err := url.Parse(redirect)
+	return err == nil && u.Scheme == "http" && isLoopbackHost(u.Hostname()) && u.Port() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == ""
+}
+
 // startMcpSignIn begins to sign in to a saved server and returns the page the user's browser has to open. The client serves redirect, where that page sends the browser in the end.
-func (d *Daemon) startMcpSignIn(ctx context.Context, srv protocol.SharedMcpServer, redirect string) (protocol.McpSignInStartResponse, error) {
+func (d *Daemon) startMcpSignIn(ctx context.Context, srv protocol.SharedMcpServer, redirect string, includeDaemon bool) (protocol.McpSignInStartResponse, error) {
 	var out protocol.McpSignInStartResponse
-	if u, err := url.Parse(redirect); err != nil || u.Scheme != "http" || !isLoopbackHost(u.Hostname()) || u.Port() == "" {
+	if !validMcpSignInRedirect(redirect) {
 		return out, errors.New("the browser has to return to an address of the computer it runs on, such as http://127.0.0.1:4000/callback")
 	}
 	if srv.Config.Type != "http" {
 		return out, errors.New("only an MCP server with a URL of type http can be signed in to")
 	}
-	dir, cfg, redact, err := d.mcpServerAsSessionsGetIt(srv)
+	dir, cfg, redact, err := d.mcpServerAsSessionsGetItWith(srv, includeDaemon)
 	if err != nil {
 		return out, err
 	}
 	flowCtx, cancel := context.WithTimeout(context.Background(), mcpSignInTimeout)
-	flow := &mcpSignIn{srv: srv, answer: make(chan *auth.AuthorizationResult, 1), cancel: cancel, done: make(chan struct{})}
+	flow := &mcpSignIn{srv: srv, includeDaemon: includeDaemon, redact: redact, answer: make(chan *auth.AuthorizationResult, 1), cancel: cancel, done: make(chan struct{})}
 	pages := make(chan string, 1)
 	asked := false
 	handler, err := auth.NewAuthorizationCodeHandler(&auth.AuthorizationCodeHandlerConfig{
@@ -249,6 +276,7 @@ func (d *Daemon) startMcpSignIn(ctx context.Context, srv protocol.SharedMcpServe
 		},
 		NewTokenSource: func(ctx context.Context, c *oauth2.Config, t *oauth2.Token) (oauth2.TokenSource, error) {
 			flow.grant = &mcpGrant{URL: cfg.URL, ClientID: c.ClientID, ClientSecret: c.ClientSecret, TokenURL: c.Endpoint.TokenURL, AuthStyle: c.Endpoint.AuthStyle, Token: t}
+			d.maskMcpGrant(srv, flow.grant)
 			return oauth2.StaticTokenSource(t), nil
 		},
 	})
@@ -260,19 +288,31 @@ func (d *Daemon) startMcpSignIn(ctx context.Context, srv protocol.SharedMcpServe
 		defer cancel()
 		flow.tools, flow.err = providers.ProbeMCPServer(flowCtx, dir, cfg, handler)
 		if flow.err != nil {
-			flow.err = errors.New(redact(flow.err.Error()))
+			red := d.secretRedactor("")
+			flow.err = errors.New(red.Redact(redact(flow.err.Error())))
 		}
 		close(flow.done)
 	}()
 	select {
 	case page := <-pages:
 		id := uuid.NewString()
+		grantKey := mcpGrantKey(srv)
+		var replaced []*mcpSignIn
 		d.mcpSignIns.mu.Lock()
 		if d.mcpSignIns.flows == nil {
 			d.mcpSignIns.flows = make(map[string]*mcpSignIn)
 		}
+		for existingID, existing := range d.mcpSignIns.flows {
+			if mcpGrantKey(existing.srv) == grantKey {
+				replaced = append(replaced, existing)
+				delete(d.mcpSignIns.flows, existingID)
+			}
+		}
 		d.mcpSignIns.flows[id] = flow
 		d.mcpSignIns.mu.Unlock()
+		for _, prev := range replaced {
+			prev.cancel()
+		}
 		context.AfterFunc(flowCtx, func() { d.takeMcpSignIn(id) })
 		return protocol.McpSignInStartResponse{ID: id, URL: page}, nil
 	case <-flow.done:
@@ -292,6 +332,21 @@ func (d *Daemon) takeMcpSignIn(id string) *mcpSignIn {
 	flow := d.mcpSignIns.flows[id]
 	delete(d.mcpSignIns.flows, id)
 	return flow
+}
+
+// takeAuthorizedMcpSignIn authorizes access to the flow's scope before removing it from d.mcpSignIns.flows so an unauthorized caller cannot abort or leak an in-flight sign-in.
+func (d *Daemon) takeAuthorizedMcpSignIn(id string, authorize func(protocol.SharedMcpServer) error) (*mcpSignIn, error) {
+	d.mcpSignIns.mu.Lock()
+	defer d.mcpSignIns.mu.Unlock()
+	flow := d.mcpSignIns.flows[id]
+	if flow == nil {
+		return nil, nil
+	}
+	if err := authorize(flow.srv); err != nil {
+		return nil, err
+	}
+	delete(d.mcpSignIns.flows, id)
+	return flow, nil
 }
 
 // finishMcpSignIn ends a sign-in with what the browser brought back and lists the server's tools.
@@ -321,11 +376,26 @@ func (d *Daemon) finishMcpSignIn(ctx context.Context, flow *mcpSignIn, req proto
 		return out, err
 	}
 	defer unlock()
+	currentSrv, err := d.savedMcpServer(flow.srv.Scope, flow.srv.ScopeID, flow.srv.Name)
+	if err != nil {
+		return out, errors.New("this MCP server was removed while signing in")
+	}
+	_, currentCfg, currentRedact, err := d.mcpServerAsSessionsGetItWith(currentSrv, flow.includeDaemon)
+	if err != nil || currentCfg.URL != flow.grant.URL {
+		return out, errors.New("this MCP server changed while signing in: start again")
+	}
 	if err := d.keepMcpGrant(flow.srv, flow.grant); err != nil {
 		return out, fmt.Errorf("keep the sign-in: %w", err)
 	}
 	d.logger().Info("signed in to an mcp server", "scope", flow.srv.Scope, "scopeId", flow.srv.ScopeID, "name", flow.srv.Name)
-	return protocol.McpServerTestResponse{}.WithTools(flow.tools), nil
+	red := d.secretRedactor("")
+	tools := make([]protocol.McpTool, len(flow.tools))
+	for i, t := range flow.tools {
+		t.Name = red.Redact(currentRedact(t.Name))
+		t.Description = red.Redact(currentRedact(t.Description))
+		tools[i] = t
+	}
+	return protocol.McpServerTestResponse{}.WithTools(tools), nil
 }
 
 func isLoopbackHost(host string) bool {
@@ -362,14 +432,16 @@ func (d *Daemon) signedInMcpHandler() http.Handler {
 			http.Error(w, "the URL of this MCP server is not valid", http.StatusBadGateway)
 			return
 		}
+		red := d.secretRedactor(snap.WorkspaceID)
 		token, err := d.mcpToken(r.Context(), srv, cfg.URL)
 		if err == nil && token == nil {
 			err = errMcpSignInOver
 		}
 		if err != nil {
-			d.logger().Warn("mcp server not reached", "server", srv.Name, "err", err)
-			d.sessions.McpServerFailed(callerID, srv.Name, err.Error())
-			http.Error(w, err.Error(), http.StatusBadGateway)
+			msg := red.Redact(err.Error())
+			d.logger().Warn("mcp server not reached", "server", srv.Name, "err", msg)
+			d.sessions.McpServerFailed(callerID, srv.Name, msg)
+			http.Error(w, msg, http.StatusBadGateway)
 			return
 		}
 		proxy := httputil.ReverseProxy{
@@ -391,10 +463,11 @@ func (d *Daemon) signedInMcpHandler() http.Handler {
 				return d.mcpTokenRefused(resp.Request.Context(), srv, cfg.URL, token)
 			},
 			ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+				msg := red.Redact(err.Error())
 				if r.Context().Err() == nil && !errors.Is(err, errMcpTokenRenewed) {
-					d.sessions.McpServerFailed(callerID, srv.Name, err.Error())
+					d.sessions.McpServerFailed(callerID, srv.Name, msg)
 				}
-				http.Error(w, err.Error(), http.StatusBadGateway)
+				http.Error(w, msg, http.StatusBadGateway)
 			},
 			ErrorLog: slog.NewLogLogger(d.logger().Handler(), slog.LevelWarn),
 		}

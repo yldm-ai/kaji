@@ -10,7 +10,7 @@ On 2026-12-30 a merge took the list of bots off the Team page. The tests of the 
 
 The user decided on 2026-12-30: a client goes out only when its tests passed for the commit it is built from. The daemon and the CLI go out as before.
 
-- `.github/workflows/clients.yml` holds the tests of the clients, in parts. CI calls it for all of them, and a release for its own: `ade`, `studio`, or `others` for every other client, and always `shared`.
+- `.github/workflows/clients.yml` holds the tests of the clients, in parts. CI calls it for all of them, and a release for its own: `ade`, `studio`, or `others` for every other client, and always `shared`. `shared` has the tests of the package `apps` too, which look at every client. They were in `others` until 2027-01-01, so an `nsgo.yaml` that NSGo refuses passed the tests of the desktop app and ended only its build.
 - `studio-release.yml`, which releases every client for the Mac except the ADE, looks whether the commit has passed already and runs the tests otherwise. It signs and publishes nothing when they fail.
 - `backend-release.yml` runs the tests of the ADE when `KAJI_DESKTOP_TARGETS` is set. When they fail, the release has the new commands and the installers of the release before, which is what `carry-desktop.sh` does for every release without a desktop app.
 - `kaji rollout`, which builds the clients for computers after each release ([2026-12-30-the-desktop-app-follows-the-daemon](../feature/2026-12-30-the-desktop-app-follows-the-daemon.md)), runs the tests of each on the same Mac unless the commit has passed already. `release-desktop.sh` does so by hand for the desktop app, and `desktop-update.yml` on GitHub. All run them with `test-clients.sh`.
@@ -22,7 +22,7 @@ The user decided on 2026-12-30: a client goes out only when its tests passed for
 ## Alternatives considered
 
 - **Also hold the daemon back**: a fault on a page of the phone would then keep a repair of the daemon from every computer, for the half hour to hour that the clients take.
-- **Hold a rollout of the daemon until the clients are tested**: it would find faults after every merge. The daemon would wait for them each time. The tests also wait in real time for a real daemon, which a busy computer exceeds, so for a release they run in a build slot, beside the rollout and after it.
+- **Hold a rollout of the daemon until the clients are tested**: it would find faults after every merge. The daemon would wait for them each time. The tests also wait in real time for a real daemon, which a busy computer exceeds, so for a release they run beside the rollout without holding it back, and those that fail then run again after it.
 - **Only warn**: this is what a CI that somebody has to start and read already did.
 - **Accept the result of an earlier commit when no client changed since**: the clients are tested with the daemon of the same commit, so nearly every merge can break them.
 
@@ -35,4 +35,4 @@ The user decided on 2026-12-30: a client goes out only when its tests passed for
 
 ## Verification
 
-`clients-passed_test.sh` covers passes, failures, later runs, cancelled ones, checks of other apps and files that are not committed. `TestIndependentReleaseChannels` fails when a release workflow publishes a client without waiting for `clients.yml`.
+`clients-passed_test.sh` covers passes, failures, later runs, cancelled ones, checks of other apps and files that are not committed. `test-clients_test.sh` covers which packages a part has, and that the parts together have each once. `TestIndependentReleaseChannels` fails when a release workflow publishes a client without waiting for `clients.yml`.

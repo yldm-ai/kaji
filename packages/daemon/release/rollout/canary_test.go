@@ -3,12 +3,14 @@
 package rollout
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -31,6 +33,21 @@ type testFleet struct {
 	install []Result
 	broken  []string // agents that the canary breaks
 	noAgent bool
+	// defaultMode is the mode in which the agents start, or "" for full access.
+	defaultMode string
+	// lateModes leaves the modes of the agents out until a session was started.
+	lateModes bool
+	// startMode is the mode in which the canary starts a session; nil does it right. looks counts the sessions.
+	startMode func(f *testFleet, as protocol.ClientType, mode string) (string, error)
+	looks     int
+
+	// asked are the turns with their sessions, and running the sessions with a turn that does not end and that no agent worker has, which keeps the daemon from being replaced.
+	asked   []string
+	running map[string]bool
+	// turn is what comes of a turn in one of the sessions that live through the update, or of the new one after it; nil answers.
+	turn func(provider, session string) error
+	// absent is an agent that the node does not have.
+	absent string
 
 	// cloud is what the control computer says about its accounts, stuck those whose machines stay booting, and lateFailure those whose machines start and fail then.
 	cloud              protocol.CloudStatus
@@ -103,6 +120,9 @@ func (f *testFleet) Destroy(ctx context.Context, id string) error {
 }
 
 func (f *testFleet) Install(_ context.Context, _ string, b Build) Result {
+	if len(f.running) > 0 {
+		return Result{Outcome: Waiting, Detail: "1 running session turn"}
+	}
 	if len(f.install) > 0 {
 		res := f.install[0]
 		f.install = f.install[1:]
@@ -119,21 +139,82 @@ func (f *testFleet) Install(_ context.Context, _ string, b Build) Result {
 func (f *testFleet) Providers(context.Context, string) ([]protocol.ProviderSnapshotEntry, error) {
 	list := []protocol.ProviderSnapshotEntry{{Provider: "demo", Enabled: true, Status: protocol.ProviderStatusReady}, {Provider: "cursor", Enabled: true, Status: protocol.ProviderStatusUnavailable}}
 	for _, p := range []string{"everyapi-claude", "everyapi-codex"} {
-		e := protocol.ProviderSnapshotEntry{Provider: p, Enabled: true, Status: protocol.ProviderStatusReady}
+		e := protocol.ProviderSnapshotEntry{Provider: p, Enabled: true, Status: protocol.ProviderStatusReady, DefaultModeID: f.agentMode(), Modes: []protocol.SessionMode{{ID: "build"}, {ID: "full-access"}}}
+		if f.lateModes && f.looks == 0 {
+			e.Modes = nil
+		}
 		if f.noAgent || f.runs == "0.2.0.171" && slices.Contains(f.broken, p) {
 			e.Status, e.Error = protocol.ProviderStatusError, "crashed"
 		}
-		list = append(list, e)
+		if p != f.absent {
+			list = append(list, e)
+		}
 	}
 	return list, nil
 }
 
-func (f *testFleet) Ask(_ context.Context, _, provider, prompt string) (string, string, error) {
-	f.session = "se-1"
-	if f.wrongAnswer {
-		return f.session, "I cannot do that", nil
+func (f *testFleet) agentMode() string { return cmp.Or(f.defaultMode, "full-access") }
+
+func (f *testFleet) StartMode(_ context.Context, _ string, as protocol.ClientType, _, mode string) (string, error) {
+	f.looks++
+	if f.startMode != nil {
+		return f.startMode(f, as, mode)
 	}
-	return f.session, prompt[strings.LastIndex(prompt, " ")+1:] + "\n", nil
+	return cmp.Or(mode, f.agentMode()), nil
+}
+
+// askedMu guards what the agents that are asked at the same time change in a testFleet.
+var askedMu sync.Mutex
+
+// Ask calls the session of the check "session" se-1, and the others old or new after the daemon that they begin with.
+func (f *testFleet) Ask(ctx context.Context, _, provider, prompt string) (string, string, error) {
+	askedMu.Lock()
+	id := "new-" + provider
+	if f.runs == "0.2.0.170" {
+		id = "old-" + provider
+	} else if f.session == "" {
+		id, f.session = "se-1", "se-1"
+	}
+	askedMu.Unlock()
+	answer, err := f.answer(ctx, provider, id, prompt)
+	return id, answer, err
+}
+
+func (f *testFleet) Again(ctx context.Context, _, session, prompt string) (string, error) {
+	_, provider, _ := strings.Cut(session, "-")
+	return f.answer(ctx, provider, session+" again", prompt)
+}
+
+var errAgentHangs = errors.New("the agent hangs")
+
+func (f *testFleet) answer(ctx context.Context, provider, session, prompt string) (string, error) {
+	askedMu.Lock()
+	f.asked = append(f.asked, session)
+	askedMu.Unlock()
+	if f.turn != nil && session != "se-1" {
+		err := f.turn(provider, session)
+		if errors.Is(err, errAgentHangs) {
+			askedMu.Lock()
+			f.running = map[string]bool{session: true}
+			askedMu.Unlock()
+			<-ctx.Done()
+			return "", ctx.Err()
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	if f.wrongAnswer {
+		return "I cannot do that", nil
+	}
+	return prompt[strings.LastIndex(prompt, " ")+1:] + "\n", nil
+}
+
+func (f *testFleet) Stop(_ context.Context, _, session string) error {
+	askedMu.Lock()
+	defer askedMu.Unlock()
+	delete(f.running, session)
+	return nil
 }
 
 func (f *testFleet) Events(_ context.Context, req protocol.ControlEventsRequest) (protocol.ControlEventsResponse, error) {
@@ -152,6 +233,37 @@ func (f *testFleet) Events(_ context.Context, req protocol.ControlEventsRequest)
 }
 
 func TestACanaryIsTriedOnANewCloudHost(t *testing.T) {
+	// 0.2.5.122 was released like this: the app could choose the mode that asks, and its sessions ran with full access.
+	appIsNotHeard := func(f *testFleet, as protocol.ClientType, mode string) (string, error) {
+		if as == protocol.ClientDesktop {
+			mode = ""
+		}
+		return cmp.Or(mode, f.agentMode()), nil
+	}
+	alwaysAsks := func(_ *testFleet, _ protocol.ClientType, mode string) (string, error) {
+		return cmp.Or(mode, "default"), nil
+	}
+	atFirst := func(f *testFleet, _ protocol.ClientType, mode string) (string, error) {
+		switch {
+		case f.looks == 1:
+			return "", errors.New("the connection broke off")
+		case f.looks == 3 && mode == "":
+			return "default", nil
+		}
+		return cmp.Or(mode, f.agentMode()), nil
+	}
+	choiceLostOnce := func(f *testFleet, _ protocol.ClientType, mode string) (string, error) {
+		if f.looks == 1 {
+			mode = ""
+		}
+		return cmp.Or(mode, f.agentMode()), nil
+	}
+	ownName := func(f *testFleet, _ protocol.ClientType, mode string) (string, error) {
+		if mode == "default" {
+			mode = "build"
+		}
+		return cmp.Or(mode, f.agentMode()), nil
+	}
 	leftover := protocol.CloudNode{ID: "n0", HostID: "cloud-n0", Phase: protocol.CloudNodeReady, Spec: protocol.CloudNodeSpec{Name: "canary-0-2-0-169"}}
 	users := protocol.CloudNode{ID: "u1", HostID: "cloud-u1", Phase: protocol.CloudNodeReady, Spec: protocol.CloudNodeSpec{Name: "canary-of-mine"}}
 	for name, c := range map[string]struct {
@@ -175,6 +287,13 @@ func TestACanaryIsTriedOnANewCloudHost(t *testing.T) {
 		"a cloud node goes offline":   {testFleet{pool: true}, CheckOnline, "missing gcp-p1", false},
 		"a host is removed":           {testFleet{removed: "mini"}, CheckOnline, "missing mini", false},
 		"an agent stops working":      {testFleet{broken: []string{"everyapi-codex"}}, CheckProviders, "everyapi-codex (error crashed)", false},
+		"the agents ask by default":   {fleet: testFleet{defaultMode: "default"}},
+		"and call it by their name":   {fleet: testFleet{defaultMode: "build", startMode: alwaysAsks}},
+		"a wrong default at first":    {fleet: testFleet{startMode: atFirst}},
+		"a choice is lost once":       {testFleet{startMode: choiceLostOnce}, CheckModes, `everyapi-claude, started in the mode default by the client desktop, runs in the mode "full-access", not "default"`, false},
+		"the modes are known late":    {fleet: testFleet{lateModes: true, startMode: ownName}},
+		"the app is not heard":        {testFleet{startMode: appIsNotHeard}, CheckModes, `everyapi-claude, started in the mode default by the client desktop, runs in the mode "full-access", not "default"`, false},
+		"all sessions ask":            {testFleet{startMode: alwaysAsks}, CheckModes, `started without a mode by the client desktop, runs in the mode "default", not "full-access"`, false},
 		"the session answers nothing": {testFleet{wrongAnswer: true}, CheckSession, "I cannot", false},
 		"the event does not arrive":   {testFleet{silent: true}, CheckHook, "told of no end of se-1", false},
 	} {
@@ -188,8 +307,8 @@ func TestACanaryIsTriedOnANewCloudHost(t *testing.T) {
 				if last := a.Checks[len(a.Checks)-1]; c.failed != "" && (last.Passed || last.Name != c.failed || !strings.Contains(a.Failure(), c.why)) {
 					t.Fatalf("ended with %+v, want %s: %s", last, c.failed, c.why)
 				}
-				if notes != len(a.Checks) {
-					t.Errorf("%d notes of %d checks", notes, len(a.Checks))
+				if want := len(a.Checks) + min(len(a.Recorded), 1); notes != want || (len(a.Recorded) > 0) != (c.failed == "") {
+					t.Errorf("%d notes of %d checks and %d recorded results", notes, len(a.Checks), len(a.Recorded))
 				}
 				// Whatever happened, no machine goes on costing money, and nobody else's goes away.
 				for _, n := range f.nodes {
@@ -206,6 +325,77 @@ func TestACanaryIsTriedOnANewCloudHost(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestTheAnswersAcrossTheUpdateAreOnlyRecorded: whatever becomes of them, the version is accepted and its host goes away.
+func TestTheAnswersAcrossTheUpdateAreOnlyRecorded(t *testing.T) {
+	claude := func(err error, sessions ...string) func(string, string) error {
+		return func(provider, session string) error {
+			if provider == protocol.EveryAPIClaudeProviderID && slices.Contains(sessions, strings.Replace(session, "-"+provider, "", 1)) {
+				return err
+			}
+			return nil
+		}
+	}
+	gone := errors.New("no such conversation")
+	for name, c := range map[string]struct {
+		fleet testFleet
+		// line is what is said of Claude Code, and asked its turns.
+		line   string
+		asked  []string
+		within time.Duration
+	}{
+		"it goes on":               {testFleet{}, "passed: old-everyapi-claude answered in 0s before the update and in 0s after it", []string{"old", "old again"}, time.Minute},
+		"no answer after it":       {testFleet{turn: claude(gone, "old again", "new")}, "FAILED: old-everyapi-claude answered in 0s before the update and not after it: no such conversation; nor did a new session: no such conversation", []string{"old", "old again", "new"}, time.Minute},
+		"it fails once":            {testFleet{turn: claude(gone, "old again")}, "passed: old-everyapi-claude answered in 0s before the update and not after it: no such conversation; new-everyapi-claude, a new session, answered in 0s", []string{"old", "old again", "new"}, time.Minute},
+		"no answer before it":      {testFleet{turn: claude(gone, "old")}, "not checked: before the update: no such conversation", []string{"old"}, time.Minute},
+		"it hangs before it":       {testFleet{turn: claude(errAgentHangs, "old")}, "not checked: before the update: no answer within 1m30s", []string{"old"}, 2 * time.Minute},
+		"it hangs after it":        {testFleet{turn: claude(errAgentHangs, "old again", "new")}, "FAILED: old-everyapi-claude answered in 0s before the update and not after it: no answer within 1m30s; nor did a new session: no answer within 1m15s", []string{"old", "old again", "new"}, 4 * time.Minute},
+		"the host has no such one": {testFleet{absent: protocol.EveryAPIClaudeProviderID}, "not checked: before the update: it was not ready", nil, time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f, began := &c.fleet, time.Now()
+				a := Accept(t.Context(), f, Build{Version: "0.2.0.171"}, func(Acceptance) {})
+				if !a.Accepts("0.2.0.171") || len(a.Checks) != len(AcceptanceChecks) || len(f.nodes) != 0 {
+					t.Fatalf("%+v, nodes %v", a, f.nodes)
+				}
+				lines := a.Lines()[len(a.Checks):]
+				if want := "recorded, not required: everyapi-claude " + c.line; len(lines) != 2 || lines[0] != want || !strings.HasPrefix(lines[1], "recorded, not required: everyapi-codex passed: old-everyapi-codex ") {
+					t.Errorf("recorded %q, want %s", lines, want)
+				}
+				var asked []string
+				for _, s := range f.asked {
+					if strings.Contains(s, "claude") {
+						asked = append(asked, strings.Replace(s, "-everyapi-claude", "", 1))
+					}
+				}
+				if !slices.Equal(asked, c.asked) {
+					t.Errorf("asked %q, want %q", asked, c.asked)
+				}
+				if took := time.Since(began); took > c.within {
+					t.Errorf("it took %s", took)
+				}
+			})
+		})
+	}
+}
+
+// What is cut off while the answers are recorded was accepted before, and no failure of an agent is recorded.
+func TestACutOffRecordingSaysNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		f := &testFleet{turn: func(_, session string) error {
+			if strings.HasSuffix(session, "again") {
+				cancel()
+				return errAgentHangs
+			}
+			return nil
+		}}
+		if a := Accept(ctx, f, Build{Version: "0.2.0.171"}, func(Acceptance) {}); !a.Accepts("0.2.0.171") || a.Recorded != nil || len(f.nodes) != 0 {
+			t.Fatalf("%+v, nodes %v", a, f.nodes)
+		}
+	})
 }
 
 func TestACutOffAcceptanceDestroysItsHost(t *testing.T) {
@@ -472,18 +662,28 @@ func TestAPublishedCanaryIsPromotedOnceItPassed(t *testing.T) {
 	refused := func(_ context.Context, b Build, _ func(Acceptance)) Acceptance {
 		return Acceptance{Version: b.Version, Checks: []Check{{Name: CheckHost, Detail: "no budget"}}}
 	}
+	silentAgent := func(ctx context.Context, b Build, note func(Acceptance)) Acceptance {
+		a := accepted(ctx, b, note)
+		a.Recorded = []Check{{Name: "everyapi-claude", Detail: "no answer"}}
+		note(a)
+		return a
+	}
 	for _, c := range []struct {
 		version, event, why string
 		accept              func(context.Context, Build, func(Acceptance)) Acceptance
 	}{
-		{"0.2.0.171", protocol.HookReleasePublished, "", accepted},
+		{"0.2.0.171", protocol.HookReleasePublished, "", silentAgent},
 		{"0.2.0.171", protocol.HookRolloutFailed, "no budget", refused},
 		{"0.2.0.172", "", "not published", accepted},
 	} {
-		ch, told := &channels{}, ""
-		_, err := PromoteCanary(t.Context(), ch, c.version, c.accept, t.Logf, func(event string, _ protocol.HookRollout) { told += event })
+		ch, told, logged := &channels{}, "", []string(nil)
+		_, err := PromoteCanary(t.Context(), ch, c.version, c.accept, func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }, func(event string, _ protocol.HookRollout) { told += event })
 		if (err == nil) != (c.why == "") || err != nil && !strings.Contains(err.Error(), c.why) || told != c.event || (len(ch.promoted) == 1) != (c.why == "") {
 			t.Errorf("%s: %v, told %q, promoted %v", c.version, err, told, ch.promoted)
+		}
+		// A result that does not count is logged once like the others, and refuses nothing.
+		if want := "recorded, not required: everyapi-claude FAILED: no answer"; c.why == "" && (len(logged) != len(AcceptanceChecks)+1 || logged[len(logged)-1] != want) {
+			t.Errorf("logged %q, want %q at the end", logged, want)
 		}
 	}
 }

@@ -4930,6 +4930,11 @@ backupModelsHint:
   message: "When a model stops for good, such as with a used-up quota, a refused login or a service that stays down, the turn goes on with the first model here that works. A model of another agent gets the chat history."
 backupModelsAdd:
   message: "Add a model"
+accountPoolTitle:
+  message: "Local subscription account pool"
+  description: Settings switch to rotate local Claude Code, Codex and Antigravity subscription accounts by remaining quota and overflow to EveryAPI when all local accounts are exhausted.
+accountPoolDetail:
+  message: "Rotate local Claude Code, Codex and Antigravity accounts by remaining quota, switch to the next local account when one runs out, and overflow to EveryAPI once all local accounts are exhausted. Credentials stay local."
 providerFallbackTitle:
   message: "Automatic provider fallback"
   description: Settings switch to rotate across Codex, Claude Code and Antigravity when a turn hits a rate limit (429) or cannot connect after retries.
@@ -12273,3 +12278,47 @@ taskBoardUnsupported:
   message: "Update the daemon of this host to use the task board."
 taskBoardNotConnected:
   message: "Connect to a host to see the task board."
+taskBoardPriority:
+  message: "Priority"
+taskBoardNoPriority:
+  message: "No priority"
+taskBoardPriorityUrgent:
+  message: "Urgent"
+taskBoardPriorityHigh:
+  message: "High"
+taskBoardPriorityMedium:
+  message: "Medium"
+taskBoardPriorityLow:
+  message: "Low"
+taskBoardLabels:
+  message: "Labels (comma-separated)"
+taskBoardAssignee:
+  message: "Assignee"
+taskBoardDueAt:
+  message: "Due date (YYYY-MM-DD or YYYY-MM-DD HH:MM)"
+taskBoardOverdue:
+  message: "Overdue"
+taskBoardFailureReason:
+  message: "Failure reason"
+taskBoardSessionError:
+  message: "Session error"
+taskBoardReject:
+  message: "Reject"
+taskBoardRejectNote:
+  message: "Rejection reason"
+taskBoardAccepted:
+  message: "Accepted"
+taskBoardRejected:
+  message: "Rejected"
+taskBoardStaleEvidence:
+  message: "Before rejection"
+taskBoardOffBoard:
+  message: "Remove from board"
+taskBoardFilterAll:
+  message: "All"
+taskBoardClearFilters:
+  message: "Clear filters"
+taskBoardInvalidDue:
+  message: "Use YYYY-MM-DD, YYYY-MM-DD HH:MM, RFC 3339, or a duration like 24h or 3d."
+taskBoardEvidenceCount:
+  message: "{count, plural, one {# evidence} other {# evidence}}"

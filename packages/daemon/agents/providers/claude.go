@@ -16,6 +16,7 @@ import (
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/usage"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -239,7 +240,7 @@ func applyClaudeDeprecatedAdvisorDefault(cmd *exec.Cmd) {
 		return
 	}
 	if cmd.Env == nil {
-		cmd.Env = os.Environ()
+		cmd.Env = childenv.Environ()
 	}
 	cmd.Env = append(cmd.Env, claudeDeprecatedAdvisorEnv+"=1")
 }

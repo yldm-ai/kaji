@@ -21,7 +21,7 @@ func InteractionMotion(t *testing.T) {
 	}))
 	app, _, _ := fixture.StartApprovalsTestApp(t, opts...)
 	fixture.NewSessionDraft(app)
-	app.WaitForGone("text:Analysis for", 5*time.Second)
+	app.WaitForGone("id:workspace-surface >> text:Analysis for", 5*time.Second)
 	app.Advance(350 * time.Millisecond)
 	fixture.ShowDocument(app, "design")
 	app.Advance(40 * time.Millisecond)

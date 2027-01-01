@@ -96,7 +96,7 @@ func SecretsRedactionVisual(t *testing.T) {
 	app.WaitFor("id:session-tab-"+ag.ID, 5*time.Second)
 	app.Press("id:session-tab-" + ag.ID)
 	app.WaitFor("id:redacted-chip-DEMO_TOKEN", 10*time.Second)
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 5*time.Second)
 	app.Settle()
 	assertNoSecretOnScreen(t, app, daemonValue, workspaceValue)
 	app.Screenshot("secrets-04-timeline-chip")

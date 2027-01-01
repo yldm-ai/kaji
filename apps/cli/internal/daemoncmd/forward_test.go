@@ -3,9 +3,11 @@
 package daemoncmd
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,6 +46,13 @@ func forwardRoot() *cobra.Command {
 func runForwardHelper(version string, args []string) int {
 	server.Version, server.Channel = version, server.ChannelRelease
 	ForwardToDaemonBuild(forwardRoot(), args)
+	if len(args) > 0 && args[0] == "control" {
+		// It runs for a while, and looks for a newer build when its input ends.
+		fmt.Println("started")
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		fmt.Println(NewerDaemonBuild(args))
+		return 0
+	}
 	fmt.Printf("self %s no-forward=%q\n", version, os.Getenv(NoForwardEnv))
 	return 0
 }
@@ -153,6 +162,51 @@ func TestNewerDaemonBuildNeedsARunningDaemon(t *testing.T) {
 	runningDaemon(t, home, target.SHA256)
 	if got := NewerDaemonBuild(args); got != target.Binary {
 		t.Errorf("binary = %q, want %q", got, target.Binary)
+	}
+}
+
+// The kaji command is a link that the daemon points at its own build when it takes over, so it does not say what a process runs that was started through it before.
+func TestNewerDaemonBuildBehindTheKajiCommand(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, link := t.TempDir(), filepath.Join(t.TempDir(), "kaji")
+	if err := os.Symlink(self, link); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), link, "control", "follow", "--home", home)
+	cmd.Env = append(os.Environ(), forwardHelperEnv+"=0.2.0.128")
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	said := bufio.NewReader(out)
+	if line, err := said.ReadString('\n'); line != "started\n" {
+		t.Fatalf("%q, %v", line, err)
+	}
+	target := selectBuild(t, home, "0.2.0.164", backendrelease.Repository)
+	runningDaemon(t, home, target.SHA256)
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target.Binary, link); err != nil {
+		t.Fatal(err)
+	}
+	_ = in.Close()
+	got, err := said.ReadString('\n')
+	if got != target.Binary+"\n" {
+		t.Errorf("binary = %q, %v, want %q", got, err, target.Binary)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
 	}
 }
 

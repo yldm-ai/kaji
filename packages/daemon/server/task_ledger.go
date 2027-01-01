@@ -594,8 +594,8 @@ func (l *taskLedger) apply(r *protocol.TaskRecord, ev protocol.HookEvent) {
 		if ev.Turn != nil {
 			why = protocol.TaskSummary(ev.Turn.Error)
 		}
-		if r.Status == protocol.TaskFailed {
-			r.Failure = cmp.Or(why, r.Failure)
+		if why != "" {
+			r.Failure = why
 		}
 		r.AddEvent(protocol.TaskEvent{At: ev.Time, Type: ev.Type, Detail: why})
 	case protocol.HookSessionAnswered:
@@ -647,6 +647,8 @@ func (l *taskLedger) follow(r *protocol.TaskRecord, snap protocol.SessionSnapsho
 func (l *taskLedger) fail(r *protocol.TaskRecord, snap protocol.SessionSnapshot) {
 	if r.Status == protocol.TaskFailed {
 		r.Failure = cmp.Or(protocol.TaskSummary(snap.LastError), r.Failure)
+	} else if r.Status != protocol.TaskArchived {
+		r.Failure = ""
 	}
 }
 

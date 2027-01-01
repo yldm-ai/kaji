@@ -97,6 +97,8 @@ type shellCheck struct {
 	nested int
 	// cwdUnsure is set when a cd was followed that runs only if an earlier command of its list succeeded.
 	cwdUnsure bool
+	// mutatedFS is set after mv/rm/rmdir so a subsequent cd is not statically followed over a potentially moved directory.
+	mutatedFS bool
 	verdict   Verdict
 	// readsOnly leaves out the commands that write in the workspace or run its code (see Reads).
 	readsOnly bool
@@ -384,6 +386,9 @@ func (c *shellCheck) callArgs(args []string) {
 	case c.readsOnly:
 		c.review(reasonNotAllowlisted)
 	case workspaceWriteBins[name]:
+		if name == "mv" || name == "rm" || name == "rmdir" {
+			c.mutatedFS = true
+		}
 		c.workspaceWrite(name, args[1:])
 	case name == "gofmt":
 		if !gofmtOptions.parse(args[1:]).known {
@@ -408,7 +413,10 @@ func (c *shellCheck) isCredentialOperand(p string) bool {
 // credentialOperands asks the user when any word may name a credential file, whatever the command does with it, and for a review when one goes up from a link. Which words are files is not known, so an option is looked at as a whole, behind its = and, as in -f.env, behind each of its letters.
 func (c *shellCheck) credentialOperands(name string, args []string) {
 	pattern := -1
-	if patternFirstBins[name] && !hasAnyFlag(args, "-e", "--regexp", "-f", "--file") {
+	noPositionalPattern := hasAnyFlag(args, "-e", "--regexp", "-f", "--file") ||
+		(name == "rg" && hasAnyFlag(args, "--files")) ||
+		(name == "ag" && hasAnyFlag(args, "-g", "-G", "--file-search-regex"))
+	if patternFirstBins[name] && !noPositionalPattern {
 		// The pattern may look like the name of a secret, but only when it is certain which word it is.
 		if p := binOptions[name].parse(args); p.known {
 			pattern = p.first
@@ -457,7 +465,14 @@ func (c *shellCheck) gitNamesCredential(a string) bool {
 		}
 		path := a[i+1:]
 		if words, rest, ok := strings.Cut(path, ")"); ok && strings.HasPrefix(words, "(") {
-			if strings.Contains(words, "exclude") {
+			excluded := false
+			for tok := range strings.SplitSeq(words[1:], ",") {
+				if tok == "exclude" || tok == "!" {
+					excluded = true
+					break
+				}
+			}
+			if excluded {
 				return false
 			}
 			path = rest
@@ -704,18 +719,21 @@ func (c *shellCheck) options(name, sub string, args []string) {
 			known = known && !strings.HasPrefix(a, "-")
 		}
 	case "go":
-		known = goOptions.parse(args).known
-		for i, a := range args {
-			if a == goOptions.stop {
-				break
-			}
-			if !strings.HasPrefix(a, "-") {
+		p := goOptions.parse(args)
+		known = p.known
+		goArgs := args[:p.stopIdx]
+		for i := 0; i < len(goArgs); i++ {
+			a := goArgs[i]
+			if len(a) < 2 || a[0] != '-' {
 				continue
 			}
 			// The go command accepts every flag with one or two dashes.
-			dashed, _, _ := strings.Cut(a, "=")
+			dashed, _, hasEq := strings.Cut(a, "=")
 			flag := strings.TrimLeft(dashed, "-")
-			value, ok := flagValue(args, i, dashed)
+			value, ok := flagValue(goArgs, i, dashed)
+			if !hasEq && goOptions.find(a) == oneValue && i+1 < len(goArgs) {
+				i++
+			}
 			if !ok {
 				continue
 			}
@@ -998,18 +1016,38 @@ func flagValue(args []string, i int, flag string) (string, bool) {
 	return "", false
 }
 
-// cd follows a change of directory inside the workspace, so later relative paths resolve where the shell really is; leaving the workspace, or changing directory where the change cannot be followed, needs review.
+// cd follows a change of directory inside the workspace, so later relative paths resolve where the shell really is; leaving the workspace, unknown flags, or changing directory where the change cannot be followed, needs review.
 func (c *shellCheck) cd(args []string) {
-	ops := operands(args)
+	if c.nested > 0 || c.mutatedFS {
+		c.review(reasonOutsideWorkspace)
+		return
+	}
+	var ops []string
+	afterEnd := false
+	for _, a := range args {
+		if !afterEnd && a == "--" {
+			afterEnd = true
+			continue
+		}
+		if !afterEnd && len(a) > 1 && a[0] == '-' {
+			// POSIX cd only accepts -L and -P; any unknown flag makes cd fail while subsequent ';' commands run in the old cwd.
+			if a != "-L" && a != "-P" {
+				c.review(reasonOutsideWorkspace)
+				return
+			}
+			continue
+		}
+		ops = append(ops, a)
+	}
 	// zsh takes +1 for a folder it was in before.
-	if len(ops) != 1 || c.nested > 0 || ops[0] == "-" || strings.HasPrefix(ops[0], "+") {
+	if len(ops) != 1 || ops[0] == "-" || strings.HasPrefix(ops[0], "+") {
 		c.review(reasonOutsideWorkspace)
 		return
 	}
 	p := absPath(ops[0], c.cwd)
 	// A cd that could fail would leave later commands in the old directory, so only an existing directory is followed.
 	realP := resolvePath(p)
-	if info, err := os.Stat(p); err != nil || !info.IsDir() || !c.readsOnly && !insideResolvedRoots(realP, c.roots) {
+	if info, err := os.Stat(p); err != nil || !info.IsDir() || len(c.roots) > 0 && !insideResolvedRoots(realP, c.roots) {
 		c.review(reasonOutsideWorkspace)
 		return
 	}

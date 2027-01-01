@@ -3,14 +3,15 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"os/exec"
 	"regexp"
 	"sort"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -388,10 +390,14 @@ func (e *ompExtension) hostToolCall(s *piRPCSession, raw map[string]any) {
 	var result map[string]any
 	if bridge == nil || !bridge.has(name) {
 		result = ompHostToolError(fmt.Sprintf("Unknown host tool: %s", name))
-	} else if r, err := bridge.call(ctx, name, args); err != nil {
-		result = ompHostToolError(err.Error())
 	} else {
-		result = r
+		if err := ompCheckHostToolPermission(ctx, s.req, bridge.tools[name], id, args); err != nil {
+			result = ompHostToolError(err.Error())
+		} else if r, err := bridge.call(ctx, name, args); err != nil {
+			result = ompHostToolError(err.Error())
+		} else {
+			result = r
+		}
 	}
 	if ctx.Err() != nil {
 		return
@@ -405,6 +411,39 @@ func (e *ompExtension) hostToolCall(s *piRPCSession, raw map[string]any) {
 
 func ompHostToolError(text string) map[string]any {
 	return map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}, "details": map[string]any{}, "isError": true}
+}
+
+// ompCheckHostToolPermission gates a bridged MCP tool call through the turn's permission handler (AskPermissionResponse / AskPermission) so ReadOnly, Plan, Default, Auto, and tool hooks apply to OMP host tools just like other providers.
+func ompCheckHostToolPermission(ctx context.Context, req TurnRequest, tool ompBridgedTool, id string, args map[string]any) error {
+	if req.AskPermissionResponse == nil && req.AskPermission == nil {
+		return nil
+	}
+	permReq := protocol.SessionPermissionRequest{
+		ID:        "omp-host-" + id,
+		SessionID: req.SessionID,
+		ToolName:  "mcp__" + tool.server + "__" + tool.tool,
+		Title:     tool.server + " / " + tool.tool,
+		Input:     args,
+		CreatedAt: time.Now().UTC(),
+	}
+	if req.AskPermissionResponse != nil {
+		resp, err := req.AskPermissionResponse(ctx, permReq)
+		if err != nil {
+			return err
+		}
+		if resp.Decision == protocol.PermissionAllowOnce || resp.Decision == protocol.PermissionAllowAlways {
+			return nil
+		}
+		return errors.New(cmp.Or(resp.Message, "permission denied"))
+	}
+	decision, err := req.AskPermission(ctx, permReq)
+	if err != nil {
+		return err
+	}
+	if decision == protocol.PermissionAllowOnce || decision == protocol.PermissionAllowAlways {
+		return nil
+	}
+	return errors.New("permission denied")
 }
 
 // form shows an OMP HTML form as a question and replies with the form data OMP validates.
@@ -572,7 +611,7 @@ func connectMCPServer(ctx context.Context, cwd string, cfg protocol.McpServerCon
 		cfg = McpServerFromHome(cfg)
 		cmd := exec.Command(cfg.Command, cfg.Args...)
 		cmd.Dir = cwd
-		cmd.Env = os.Environ()
+		cmd.Env = childenv.Environ()
 		for k, v := range cfg.Env {
 			cmd.Env = append(cmd.Env, k+"="+v)
 		}
