@@ -396,8 +396,10 @@ func (m *Manager) forgetFailed(now time.Time) {
 	}
 }
 
-// waitForBudget returns once a stopped node may run again and its machine was started, or when the node is to be destroyed.
+// waitForBudget returns once a stopped node may run again and its machine was started, or when the node is to be destroyed, such as one whose machine is gone: its disk went with it, and would count in the budget for good.
 func (m *Manager) waitForBudget(n *node) {
+	var looked time.Time
+	missing := 0
 	for wait := max(n.rest, budgetInterval); sleep(n.step, wait) == nil; wait = budgetInterval {
 		rec := m.record(n)
 		p, err := m.provider(rec.Node.Spec)
@@ -408,22 +410,40 @@ func (m *Manager) waitForBudget(n *node) {
 		if !ok {
 			return
 		}
-		if !m.resume(n) {
+		if time.Since(looked) >= lostInterval {
+			looked = time.Now()
+			ctx, cancel := context.WithTimeout(n.step, callTimeout)
+			machine, err := p.Find(ctx, m.request(rec))
+			cancel()
+			if err != nil || machine != nil {
+				missing = 0
+			} else if missing++; missing > 1 {
+				m.mustCondemn(n, deletedOutside)
+				return
+			}
+		}
+		if missing > 0 || !m.resume(n) {
 			continue
 		}
-		if m.startMachine(n, pauser) {
+		if m.startMachine(n, p, pauser) {
 			return
 		}
 	}
 }
 
-// startMachine asks the provider to start the machine of a node that resume took the room for. When that fails, the node waits for the budget again.
-func (m *Manager) startMachine(n *node, pauser Pauser) bool {
+// startMachine asks the provider to start the machine of a node that resume took the room for. When that fails, the node waits for the budget again. The providers report no error for a machine that is gone, so it is looked for first.
+func (m *Manager) startMachine(n *node, p Provider, pauser Pauser) bool {
 	rec := m.record(n)
 	// Longer than other calls, as Google Cloud says only at the end whether it has a machine.
 	ctx, cancel := context.WithTimeout(n.step, requestTimeout)
 	defer cancel()
-	err := pauser.Start(ctx, m.request(rec))
+	machine, err := p.Find(ctx, m.request(rec))
+	if err == nil && machine == nil {
+		err = errors.New("the provider lists no machine")
+	}
+	if err == nil {
+		err = pauser.Start(ctx, m.request(rec))
+	}
 	if err == nil {
 		return true
 	}
@@ -447,7 +467,7 @@ func (m *Manager) startAgain(n *node) {
 		return // bringUp tells about it
 	}
 	if pauser, ok := p.(Pauser); ok {
-		m.startMachine(n, pauser)
+		m.startMachine(n, p, pauser)
 	}
 }
 
