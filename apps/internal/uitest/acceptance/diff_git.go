@@ -368,11 +368,11 @@ func AcceptDiffGit(t *testing.T) {
 	app.Press("id:btn-git-pr-activity")
 	app.WaitFor("id:git-pr-checks >> text:failure", 5*time.Second)
 	shot("16-git-pr-card-failed")
-	// A rerun that passes clears the failure from the card and the open activity panel, once the daemon's watcher pushes the status an edit in the checkout set off.
+	// A commit whose checks pass clears the failure from the card and the open activity panel, once the daemon's watcher pushes the status. An edit would not do: until HEAD moves, the watcher goes by what it knows of the pull request for some minutes.
 	if err := os.WriteFile(filepath.Join(ghState, "check"), []byte("SUCCESS"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	write("app_test.go", "package app\n\nimport \"testing\"\n\nfunc TestName(t *testing.T) { t.Parallel() }\n")
+	git("commit", "-q", "--only", "--allow-empty", "-m", "Fix the test")
 	app.WaitFor("text:Checks: 1 passed", 15*time.Second)
 	app.WaitFor("id:git-pr-checks >> text:success", 5*time.Second)
 	app.WaitForGone("id:btn-git-send-failed-checks", 3*time.Second)
