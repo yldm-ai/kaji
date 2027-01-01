@@ -4307,7 +4307,8 @@ func (s *AppState) AddHostFromPairing(input, customName string) error {
 	} else {
 		offer, err := relay.DecodePairingURL(input)
 		if err != nil {
-			return err
+			// The decoder's own words help nobody who opened the link, and can repeat it with its token.
+			return errors.New(locales.PairingBadLink(s.Scope))
 		}
 		name := customName
 		if name == "" {
@@ -4347,7 +4348,7 @@ func (s *AppState) AddHostFromPairing(input, customName string) error {
 				return errors.New(locales.PairingBadLink(s.Scope))
 			}
 			if _, err := relay.DecodeKeyBase64(offer.DaemonPublicKey); err != nil {
-				return err
+				return errors.New(locales.PairingBadLink(s.Scope))
 			}
 			host.Transport = protocol.SessionTransportTailscale
 			host.URL = offer.TailnetURL
