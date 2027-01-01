@@ -40,7 +40,14 @@ func (l *hostLink) lost(ctx context.Context, err error) (busy bool) {
 	if since.IsZero() {
 		since = time.Now()
 	}
-	busy = ranOutOfTime(err) && time.Since(since) < linkBusyLimit && takesConnections(ctx, address)
+	reason := offlineReason(err)
+	if ranOutOfTime(err) {
+		if takesConnections(ctx, address) {
+			busy, reason = time.Since(since) < linkBusyLimit, busyMessage
+		} else if to := unansweredAddress(address); to != "" {
+			reason = "nothing answers at " + to
+		}
+	}
 	l.mu.Lock()
 	// It stays set after the limit: only an answer makes the host busy anew.
 	if busy {
@@ -48,11 +55,19 @@ func (l *hostLink) lost(ctx context.Context, err error) (busy bool) {
 	}
 	l.mu.Unlock()
 	if busy {
-		l.set(LinkBusy, busyMessage)
+		l.set(LinkBusy, reason)
 	} else {
-		l.set(LinkOffline, offlineReason(err))
+		l.set(LinkOffline, reason)
 	}
 	return busy
+}
+
+// unansweredAddress is the address to name for a host that let the time of an attempt run out. The error does not have it, because the attempt ends by its own deadline and not by one of the system. It is empty for ssh, which says itself what it could not reach, as that may be a computer on the way.
+func unansweredAddress(rawURL string) string {
+	if strings.HasPrefix(rawURL, "ssh://") {
+		return ""
+	}
+	return dialAddress(context.Background(), strings.TrimSpace(rawURL))
 }
 
 // offlineReason says in plain words why a host is away, for the lists of hosts and for a command that is refused because of it. What the libraries say names the steps of the connection and not what happened.
