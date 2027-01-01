@@ -3,11 +3,13 @@
 package sessioncmd
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -69,6 +71,75 @@ func TestFollowGoesOnInANewBuild(t *testing.T) {
 	}
 	if s := strings.Join(got, " "); s != "e0 e1 e2 e3 e4" {
 		t.Errorf("got %s", s)
+	}
+}
+
+// A reader that works on each event before it takes the next one gets a new question right after the event it has, however many wait, and what got too old meanwhile as one summary.
+func TestFollowKeepsTheBacklogOutOfThePipe(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("the writer of a pipe does not learn what is still in it")
+	}
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	cursor := path + ".cursor"
+	f, err := eventhooks.OpenFollower(path, cursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	add := func(id, typ string, at time.Time) {
+		t.Helper()
+		file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		if _, err := fmt.Fprintf(file, "{\"ts\":1,\"body\":%q}\n", fmt.Sprintf(`{"id":%q,"type":%q,"time":%q,"serverId":"b","session":{"id":%q}}`, id, typ, at.UTC().Format(time.RFC3339Nano), id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// They are told one by one now, and too old in a few seconds.
+	old := time.Now().Add(5*time.Second - protocol.StaleEventAge)
+	for i := range 50 {
+		add(fmt.Sprintf("old%d", i), protocol.HookSessionFailed, old)
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	ended := make(chan error, 1)
+	go func() {
+		_, err := followEvents(ctx, path, cursor, true, w, io.Discard, nil)
+		_ = w.Close()
+		ended <- err
+	}()
+	lines := bufio.NewReader(r)
+	next := func() string {
+		t.Helper()
+		line, err := lines.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		return line
+	}
+	if line := next(); !strings.Contains(line, `"old0"`) {
+		t.Fatalf("first %s", line)
+	}
+	add("new", protocol.HookSessionQuestion, time.Now())
+	time.Sleep(time.Until(old.Add(protocol.StaleEventAge + 100*time.Millisecond)))
+	// One more was in the pipe already.
+	var got []string
+	for range 3 {
+		got = append(got, next())
+	}
+	if !strings.Contains(got[0], `"old1"`) || !strings.Contains(got[1], `"new"`) || !strings.Contains(got[2], `"count":48`) {
+		t.Errorf("after the first event came\n%s", strings.Join(got, ""))
+	}
+	cancel()
+	if err := <-ended; err != nil {
+		t.Error(err)
 	}
 }
 
