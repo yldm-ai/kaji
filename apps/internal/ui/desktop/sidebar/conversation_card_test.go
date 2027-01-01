@@ -174,3 +174,99 @@ func TestAConversationCardKeepsItsHeight(t *testing.T) {
 		}
 	}
 }
+
+// listOf starts the list of all tasks with a workspace w of project shop that has sessions, and a second one that has none.
+func listOf(t *testing.T, sessions ...protocol.SessionSnapshot) (*nsgotest.App, *state.AppState) {
+	t.Helper()
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Projects.Set([]protocol.Project{{ID: "shop", Name: "shop-web"}})
+		s.Workspaces.Set([]protocol.Workspace{{ID: "w", ProjectID: "shop", Title: "trunk", Branch: "trunk"}, {ID: "empty", ProjectID: "shop", Title: "next", Branch: "next"}})
+		s.Sessions.Set(sessions)
+		return dragdrop.Area{Children: []core.Node{View{App: s}}}
+	}, nsgotest.Size(316, 1200), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
+	app.Settle()
+	return app, s
+}
+
+// restingSession is a session of workspace w that was active age ago.
+func restingSession(id string, age time.Duration) protocol.SessionSnapshot {
+	return protocol.SessionSnapshot{ID: id, WorkspaceID: "w", Provider: "claude", Title: "Title of " + id, Status: protocol.SessionStatusIdle, UpdatedAt: time.Now().Add(-age), LastAssistantText: "Said by " + id}
+}
+
+// Two conversations of one workspace take turns as its newest. The card keeps the one it shows while the pointer rests on the list, as the other one stands in the list above.
+func TestTheCardOfAWorkspaceKeepsItsConversationUnderThePointer(t *testing.T) {
+	first, second := restingSession("first", time.Minute), restingSession("second", time.Hour)
+	app, s := listOf(t, first, second)
+	app.Hover("id:sidebar-quick-second")
+	app.Settle()
+	app.Post(func() {
+		next := second
+		next.UpdatedAt = time.Now()
+		s.Sessions.Set([]protocol.SessionSnapshot{first, next})
+	})
+	app.Settle()
+	if !app.Exists("id:sidebar-quick-second") || !app.Exists(`id:ws-row-w >> text:"Title of first"`) {
+		t.Errorf("under the pointer the list has second: %v, and the card first: %v", app.Exists("id:sidebar-quick-second"), app.Exists(`id:ws-row-w >> text:"Title of first"`))
+	}
+	app.Press("id:ws-row-w")
+	app.Settle()
+	if id := s.SelectedSessionID.GetUntracked(); id != "first" {
+		t.Errorf("the card of first opens %q", id)
+	}
+	// It lets go of a conversation that is archived, and the other one leaves the list for it.
+	app.Post(func() {
+		gone := first
+		gone.Archived = true
+		s.Sessions.Set([]protocol.SessionSnapshot{gone, second})
+	})
+	app.Settle()
+	if !app.Exists(`id:ws-row-w >> text:"Title of second"`) || app.Exists("id:sidebar-quick-second") {
+		t.Errorf("once first is archived the card has second: %v, and the list too: %v", app.Exists(`id:ws-row-w >> text:"Title of second"`), app.Exists("id:sidebar-quick-second"))
+	}
+	app.HoverOut()
+	app.Settle()
+	app.Post(func() {
+		next := second
+		next.UpdatedAt = time.Now()
+		s.Sessions.Set([]protocol.SessionSnapshot{first, next})
+	})
+	app.Settle()
+	if !app.Exists("id:sidebar-quick-first") || !app.Exists(`id:ws-row-w >> text:"Title of second"`) {
+		t.Error("without the pointer the card does not follow the newest conversation")
+	}
+}
+
+// The button that lists the conversations of a project is under the pointer when it is pressed, and no conversation may be missing or stand there twice until the pointer leaves.
+func TestAProjectThatListsItsConversationsTakesThemAtOnce(t *testing.T) {
+	app, _ := listOf(t, restingSession("first", time.Minute), restingSession("second", time.Hour))
+	for _, listed := range []bool{true, false} {
+		app.Hover("id:project-sessions-shop")
+		app.Press("id:project-sessions-shop")
+		app.Settle()
+		if below, above := app.Exists("id:project-thread-second"), app.Exists("id:sidebar-quick-second"); below != listed || above == listed {
+			t.Errorf("with the conversations of the project listed: %v, second stands below it: %v, and at the top: %v", listed, below, above)
+		}
+	}
+}
+
+// Of two conversations that wait, the card has the words of the one that a press opens.
+func TestACardAsksForTheConversationThatItOpens(t *testing.T) {
+	asks := func(id string, age time.Duration) protocol.SessionSnapshot {
+		a := restingSession(id, age)
+		a.AttentionRequired, a.AttentionReason = true, protocol.AttentionPermission
+		a.PendingPermissions = []protocol.SessionPermissionRequest{{ID: "r-" + id, SessionID: id, ToolName: "Bash", Command: "make " + id}}
+		return a
+	}
+	app, s := listOf(t, asks("older", time.Hour), asks("newer", time.Minute), restingSession("newest", time.Second))
+	if !app.Exists(`id:ws-row-w >> text:"make newer"`) {
+		t.Error("the card does not show what the newer request asks for")
+	}
+	app.Press("id:ws-row-w")
+	app.Settle()
+	if id := s.SelectedSessionID.GetUntracked(); id != "newer" {
+		t.Errorf("the card opens %q", id)
+	}
+}

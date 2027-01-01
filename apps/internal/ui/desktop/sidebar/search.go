@@ -14,6 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/internal/ui/sidebar"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -523,14 +524,45 @@ func carriedSessions(app *state.AppState, lv listView, sections []state.SidebarS
 		}
 	}
 	lv.idx.TrackSummaries()
+	held := lv.held()
 	out := make(map[string]bool)
 	for i := range sessions {
 		s := &sessions[i]
-		if whole, shown := all[s.workspaceID]; shown && (whole || lv.idx.SummaryUntracked(s.workspaceID).RowSessionID == s.id) {
+		whole, shown := all[s.workspaceID]
+		if !shown {
+			continue
+		}
+		front := lv.idx.SummaryUntracked(s.workspaceID).RowSessionID
+		if id := held[s.workspaceID]; id != front && standsFor(app.Session(id), s.workspaceID) {
+			front = id
+		}
+		if whole || front == s.id {
 			out[s.id] = true
 		}
 	}
 	return out
+}
+
+// standsFor reports whether s can still be the conversation on the card of workspace wsID.
+func standsFor(s *protocol.SessionSnapshot, wsID string) bool {
+	return s != nil && !s.Archived && s.WorkspaceID == wsID
+}
+
+// heldSummary sums up the sessions of workspace wsID. While the sidebar is frozen it stays with the conversation that the card had then, as another one that gets newer stands in the list above.
+func heldSummary(cx *core.Scope, app *state.AppState, lv listView, wsID string) func() sidebar.WsSessionSummary {
+	fresh := lv.idx.SummaryFor(cx, wsID)
+	if lv.held == nil {
+		return fresh
+	}
+	return core.NewMemo(cx, func() sidebar.WsSessionSummary {
+		st := fresh()
+		if id := lv.held()[wsID]; id != st.RowSessionID {
+			if s := app.Session(id); standsFor(s, wsID) {
+				st.RowSessionID, st.RowSessionTitle, st.RowSessionProvider = s.ID, s.Title, s.Provider
+			}
+		}
+		return st
+	}).Get
 }
 
 // A host can reuse another host's session IDs. Keep pins local to this desktop and that host.

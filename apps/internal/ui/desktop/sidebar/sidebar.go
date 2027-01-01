@@ -41,6 +41,8 @@ type listView struct {
 	modHeld    func() bool
 	onDismiss  func()
 	idx        *sidebar.SidebarIndex
+	// held are the sessions that the workspaces stood for when the sidebar was frozen, by workspace, and none while it is not.
+	held func() map[string]string
 	// flat draws every workspace as a row, as a heading of its conversations below it.
 	flat bool
 }
@@ -181,12 +183,24 @@ func (v View) list(cx *core.Scope) core.Node {
 			}
 			return out
 		}, equalShortcutThreads)
-		// listed are the conversations that a workspace's card stands for, which hold still with the rows.
-		listed := core.NewMemoFunc(cx, func() map[string]bool {
+		lv.held = core.NewMemoFunc(cx, func() map[string]string {
 			if app.Shell.SidebarFrozen.Get() == nil {
-				return carriedSessions(app, lv, sections.Get(), recent.Get())
+				return nil
 			}
-			return core.Untracked(cx, func() map[string]bool { return carriedSessions(app, lv, sections.Get(), recent.Get()) })
+			return core.Untracked(cx, func() map[string]string {
+				out := make(map[string]string)
+				for _, sec := range sections.Get() {
+					for i := range sec.Workspaces {
+						id := sec.Workspaces[i].ID
+						out[id] = idx.SummaryUntracked(id).RowSessionID
+					}
+				}
+				return out
+			})
+		}, maps.Equal).Get
+		// listed are the conversations that a workspace's card stands for. They hold still with the cards.
+		listed := core.NewMemoFunc(cx, func() map[string]bool {
+			return carriedSessions(app, lv, sections.Get(), recent.Get())
 		}, maps.Equal)
 		pinned = pinnedSessions(cx, app, pins)
 		// Who waits for the user and who is pinned stand above the projects too.
@@ -670,7 +684,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 	isCursor := func() bool { return lv.idx.IsCursor(wsID) }
 
 	// The status glyph shows the workspace's place in the attention ranking, by shape and color: an unread finish shows a green check until read, a read workspace a small dot.
-	summary := lv.idx.SummaryFor(cx, wsID)
+	summary := heldSummary(cx, app, lv, wsID)
 	// Match the branch and checkout against the full title, before localizing or shortening its label.
 	useTaskTitle := func() bool { return app.Workbench() && strings.TrimSpace(app.SidebarFilter.Get()) == "" }
 	fullTitle := core.NewMemo(cx, func() string {

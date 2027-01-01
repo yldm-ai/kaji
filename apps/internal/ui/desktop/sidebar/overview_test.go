@@ -168,6 +168,19 @@ func TestOverviewSaysWhatItWaitsFor(t *testing.T) {
 			t.Errorf("row %d says %q, want %q", i, got, want)
 		}
 	}
+	// Recent has failures beside finished work, which only the card tells apart.
+	app.Post(func() {
+		list := slices.Clone(sessions)
+		list[0].AttentionReason = protocol.AttentionError
+		list[1].AttentionReason = protocol.AttentionFinished
+		s.Sessions.Set(list)
+	})
+	app.Settle()
+	for i, want := range []string{"Failed", "Ready for review"} {
+		if got := app.Find("id:overview-recent-" + sessions[i].ID).Props.Hint; got != want {
+			t.Errorf("recent conversation %d says %q, want %q", i, got, want)
+		}
+	}
 }
 
 // A long title gives way to the time at the end of its row, which would be cut to dots otherwise.
