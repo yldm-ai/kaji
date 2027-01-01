@@ -28,6 +28,12 @@ func SignIns(home string) []string {
 	if doc := read(home, gemini); filled(doc["refresh_token"]) {
 		found = append(found, gemini)
 	}
+	// Without a desktop agy has no keyring and keeps its Google account in a file, which it deletes on signing out. A name with something after it is another account or kind of sign-in.
+	for _, file := range glob(home, filepath.Join(".gemini", "antigravity-cli", "antigravity-oauth-token*")) {
+		if info, err := os.Stat(file); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+			found = append(found, file)
+		}
+	}
 	opencode := filepath.Join(home, ".local", "share", "opencode", "auth.json")
 	for _, entry := range read(home, opencode) {
 		var account struct {
@@ -48,8 +54,8 @@ func glob(home, pattern string) []string {
 	if home == "" {
 		return nil
 	}
-	dirs, _ := filepath.Glob(filepath.Join(home, pattern))
-	return dirs
+	paths, _ := filepath.Glob(filepath.Join(home, pattern))
+	return paths
 }
 
 // read returns the fields of a JSON file, none when dir is empty or the file cannot be read.
