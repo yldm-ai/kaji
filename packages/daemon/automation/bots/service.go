@@ -1508,6 +1508,10 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 	if model == "" {
 		model = b.Model
 	}
+	// A provider-following bot may still have the persisted permission value
+	// from before the provider became full-access by default. Resolve it here;
+	// workers must use the same effective mode as the bot's own conversation.
+	workerMode := mapBotPermToSessionMode(s.effectivePermissionMode(b))
 
 	// Link before Create starts execution so even a synchronous result has a durable destination.
 	workerID := "se-" + uuid.NewString()[:8]
@@ -1541,7 +1545,7 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 		Config: protocol.SessionConfig{
 			Provider:        provider,
 			Model:           model,
-			Mode:            mapBotPermToSessionMode(b.PermissionMode),
+			Mode:            workerMode,
 			Title:           title,
 			TitleSource:     protocol.TitleSourceUser,
 			ParentSessionID: parent,

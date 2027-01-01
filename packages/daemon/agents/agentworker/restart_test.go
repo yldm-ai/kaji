@@ -243,7 +243,7 @@ func (f *fixture) start() {
 		f.t.Fatalf("start daemon: %v", err)
 	}
 	f.d = d
-	f.cl = client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	f.cl = client.New(client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
 	if err := f.cl.Connect(f.ctx); err != nil {
 		f.t.Fatalf("connect: %v", err)
 	}
@@ -301,7 +301,7 @@ func (f *fixture) sessionOf(provider, prompt string) string {
 	return f.createSession(protocol.SessionConfig{Provider: provider}, prompt)
 }
 
-// askingSessionOf starts a session that asks for permissions, which none does by itself.
+// askingSessionOf starts a session that explicitly asks for permissions.
 func (f *fixture) askingSessionOf(provider, prompt string) string {
 	f.t.Helper()
 	return f.createSession(protocol.SessionConfig{Provider: provider, Mode: protocol.SessionModeDefault}, prompt)
