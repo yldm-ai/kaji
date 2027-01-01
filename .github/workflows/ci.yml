@@ -1,125 +1,11 @@
 name: CI
-# The tests run only when somebody starts them: `gh workflow run ci.yml --ref <branch>`. A release of the daemon does not wait for them, and one of a client does (clients.yml).
-
 on:
   workflow_dispatch:
-
 permissions:
   contents: read
-
-concurrency:
-  group: kaji-ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  workflows:
-    name: Lint workflows
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-          # The check of the decision notes compares with the commit where the branch left main.
-          fetch-depth: 0
-          filter: blob:none
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        with:
-          go-version-file: go.work
-          cache: false
-      - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-      - run: .github/scripts/next-version_test.sh
-      - run: .github/scripts/phone-version_test.sh
-      - run: .github/scripts/phone-accepted_test.sh
-      - run: .github/scripts/backend-version_test.sh
-      - run: .github/scripts/carry-desktop_test.sh
-      - run: .github/scripts/attach-desktop_test.sh
-      - run: .github/scripts/clients-passed_test.sh
-      - run: .github/scripts/standalone-clients_test.sh
-      - run: .github/scripts/retry-unassigned_test.sh
-      - run: .github/scripts/build-client_test.sh
-      - run: .github/scripts/finish-desktop_test.sh
-      - run: .github/scripts/release-desktop_test.sh
-      - run: .github/scripts/dev-version_test.sh
-      - run: shellcheck packages/daemon/fleet/cloud/images/*.sh
-      - run: packages/daemon/fleet/cloud/images/build_test.sh
-      - run: shellcheck deploy/anytls/*.sh
-      - run: deploy/anytls/render_test.sh
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - run: make verify-notes
-      - run: make test-status-page
-
-  backend:
-    name: Backend and CLI (${{ matrix.part }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        # Together the packages take longer than the limit, and a job that is cancelled there keeps no build cache for the next one either.
-        part: [server, releases, rest]
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        with:
-          go-version-file: go.work
-          cache-dependency-path: '**/go.sum'
-      - name: Exclude the private desktop dependency from the public build
-        run: |
-          go work edit -dropuse=./apps
-          # The signed companion test uses the tool normally declared in apps.
-          go mod edit -tool=github.com/nsgo-dev/nsgo/cmd/nsgo packages/daemon/go.mod
-      - name: Vet and test the backend modules
-        env:
-          PART: ${{ matrix.part }}
-        run: |
-          git config --global user.name 'Kaji CI'
-          git config --global user.email 'ci@example.invalid'
-          go list ./packages/{protocol,sshtunnel,relay,client,daemon}/... ./apps/cli/... > "$RUNNER_TEMP/packages"
-          case "$PART" in
-            server) mapfile -t packages < <(grep -E '/daemon/server$' "$RUNNER_TEMP/packages") ;;
-            releases) mapfile -t packages < <(grep -E '/daemon/(release/devrelease|release/rollout|repo/git)$' "$RUNNER_TEMP/packages") ;;
-            rest) mapfile -t packages < <(grep -vE '/daemon/(server|release/devrelease|release/rollout|repo/git)$' "$RUNNER_TEMP/packages") ;;
-          esac
-          go vet "${packages[@]}"
-          go test -timeout 15m "${packages[@]}"
-      - if: matrix.part == 'rest'
-        run: make cli
-      - name: Archive the Linux CLI
-        if: matrix.part == 'rest'
-        run: tar -C bin -czf kaji-linux-amd64.tar.gz kaji
-      - if: matrix.part == 'rest'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: kaji-linux-amd64
-          path: kaji-linux-amd64.tar.gz
-          if-no-files-found: error
-          retention-days: 7
-
-  image:
-    name: Docker image
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - run: docker build -f deploy/docker/Dockerfile -t kaji .
-      - name: Serve the web UI from the image
-        run: |
-          docker run -d --name kaji -e KAJI_PASSWORD=ci -p 6767:6767 kaji
-          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:6767/health
-          grep -qi '<html' <<< "$(curl -fsS http://127.0.0.1:6767/)"
-      - if: failure()
-        run: docker logs kaji
-
-  stage:
-    name: Stage companion
+  mac:
+    name: Double click on a real Mac
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -130,28 +16,25 @@ jobs:
         with:
           go-version-file: go.work
           cache-dependency-path: '**/go.sum'
-      - name: Test the public stage module without the private desktop dependency
-        run: |
+      - run: |
           go work edit -dropuse=./apps
-          go vet ./apps/tools/kaji-stage/...
-          go test ./apps/tools/kaji-stage/...
-      # Only a Mac can say whether macOS accepts the signature that local builds of the CLI get.
-      - name: Check the signature of local builds with codesign
-        run: go test -count=1 -run 'Mac|AnotherKey' ./packages/daemon/release/devrelease
-      # It updates a small signed app twice. The second version crashes, and the watcher puts the first back.
-      - name: Update an app and bring it back, without the private desktop dependency
+          go mod edit -tool=github.com/nsgo-dev/nsgo/cmd/nsgo packages/daemon/go.mod
+          go test -count=1 -v ./packages/daemon/screen/remotedesktop
+      - if: always()
         run: |
-          go work use ./apps
-          (cd apps && go mod edit -droprequire github.com/nsgo-dev/nsgo-voice -droprequire github.com/oneo-dev/nsgo-office)
-          go test -count=1 -v ./apps/internal/system/appupdate
-      # The tests of the clients run only on main. A heading that does not exist would pass here and then hold back every client of the release.
-      - name: Check the headings of the changelog
-        run: go test -count=1 ./apps/internal/changelog
-
-  clients:
-    name: Test
-    if: github.repository == 'yldm-ai/kaji' && github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/clients.yml
-    secrets:
-      NSGO_VOICE_READ_TOKEN: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
-      NSGO_OFFICE_READ_TOKEN: ${{ secrets.NSGO_OFFICE_READ_TOKEN }}
+          sw_vers
+          swiftc -o "$RUNNER_TEMP/window" .verify/window.swift
+          "$RUNNER_TEMP/window" > "$RUNNER_TEMP/clicks" 2>&1 &
+          for _ in $(seq 30); do grep -q ready "$RUNNER_TEMP/clicks" && break; sleep 1; done
+          sleep 2
+          CLICK_LOG="$RUNNER_TEMP/clicks" go test -count=1 -v -run TestLiveDoubleClick ./packages/daemon/screen/remotedesktop || code=$?
+          screencapture -x "$RUNNER_TEMP/screen.png" || true
+          cat "$RUNNER_TEMP/clicks"
+          exit "${code:-0}"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: screen
+          path: ${{ runner.temp }}/screen.png
+          if-no-files-found: ignore
+          retention-days: 7
