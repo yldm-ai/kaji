@@ -192,7 +192,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			return app.ActiveNav.Get() == state.NavWorkspace && app.SelectedWorkspaceID.Get() != ""
 		})
 		stoppable := core.NewMemo(cx, func() bool { return inWorkspace.Get() && app.SelectedSessionRunning() })
-		saveable := core.NewMemo(cx, func() bool { return app.OpenFilePath.Get() != "" })
+		save, _ := state.ShortcutActionByID("file.save")
+		saveable := core.NewMemo(cx, func() bool { return !save.NothingToActOn(app) })
 		cx.Effect(func() {
 			var panes []desktop.MenuItem
 			for _, k := range shellkit.WorkspacePanes {

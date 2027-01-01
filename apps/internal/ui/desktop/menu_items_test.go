@@ -46,6 +46,11 @@ func TestMenusDimWhatHasNothingToActOn(t *testing.T) {
 		a.ActiveNav.Set(state.NavWorkspace)
 	})
 	view.Settle()
+	if !dimmed("File", "Save") {
+		t.Error("Save can be chosen while the chat covers the open file")
+	}
+	view.Post(func() { a.ActivePane.Set(state.PaneEditor) })
+	view.Settle()
 	for _, it := range items {
 		if dimmed(it[0], it[1]) {
 			t.Errorf("%s is dimmed in a workspace that runs a turn", it[1])
