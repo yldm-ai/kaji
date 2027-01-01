@@ -73,7 +73,11 @@ func (c *wsClient) dropUnchosenMode(cfg *protocol.SessionConfig) {
 		return
 	}
 	c.mu.Lock()
-	old := c.clientType == protocol.ClientCLI && !c.chosenModes
+	// The desktop never exposes a choice to ask for every operation. Its
+	// historical default value is still "default", so leave that value to the
+	// provider just like an old CLI does. Explicit supervised/plan choices keep
+	// their modes.
+	old := (c.clientType == protocol.ClientCLI && !c.chosenModes) || c.clientType == protocol.ClientDesktop
 	c.mu.Unlock()
 	if !old {
 		return

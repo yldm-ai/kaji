@@ -68,6 +68,26 @@ func TestEffectivePermissionModeUpgradesAutoPrimaryBot(t *testing.T) {
 	}
 }
 
+func TestWorkerUsesEffectiveProviderPermissionMode(t *testing.T) {
+	svc := NewService(Deps{
+		ProviderDefaultMode: func(provider string) string {
+			if provider == "everyapi-codex" {
+				return protocol.SessionModeFullAccess
+			}
+			return protocol.SessionModeDefault
+		},
+	})
+	b := protocol.Bot{Provider: "everyapi-codex", HostMade: true, PermissionMode: protocol.BotPermAsk}
+	if got := mapBotPermToSessionMode(svc.effectivePermissionMode(b)); got != protocol.SessionModeFullAccess {
+		t.Fatalf("worker mode = %q, want %q", got, protocol.SessionModeFullAccess)
+	}
+	chosen := b
+	chosen.PermissionModeChosen = true
+	if got := mapBotPermToSessionMode(svc.effectivePermissionMode(chosen)); got != protocol.SessionModeDefault {
+		t.Fatalf("chosen worker mode = %q, want %q", got, protocol.SessionModeDefault)
+	}
+}
+
 func TestBuiltinTemplatesCountAndSkills(t *testing.T) {
 	templates := BuiltinTemplates()
 	if len(templates) != 24 {

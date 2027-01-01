@@ -22,7 +22,8 @@ func TestOldCommandLinesLeaveTheModeToTheProvider(t *testing.T) {
 		{"old command line with a mode", protocol.Envelope{ClientType: protocol.ClientCLI}, "plan", "", "plan"},
 		{"old command line beside a profile", protocol.Envelope{ClientType: protocol.ClientCLI}, "default", "reviewer", "default"},
 		{"command line", protocol.Envelope{ClientType: protocol.ClientCLI, Capabilities: marked}, "default", "", "default"},
-		{"old app", protocol.Envelope{ClientType: protocol.ClientDesktop}, "default", "", "default"},
+		{"app default", protocol.Envelope{ClientType: protocol.ClientDesktop}, "default", "", ""},
+		{"app plan", protocol.Envelope{ClientType: protocol.ClientDesktop}, "plan", "", "plan"},
 		{"old daemon", protocol.Envelope{ClientType: protocol.ClientCLI, ClientInfo: &protocol.HelloClientInfo{Name: "Kaji host link"}}, "default", "", "default"},
 	} {
 		c := &wsClient{}
