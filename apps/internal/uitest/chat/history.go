@@ -81,21 +81,23 @@ func WorkspaceArchivedHistory(t *testing.T) {
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	fixture.RevealRow(app, res.Workspace.ID)
 	app.Press("id:ws-row-" + res.Workspace.ID)
-	row := "id:resume-" + id
-	app.WaitFor(row, 8*time.Second)
-	app.Press(row)
-	app.WaitFor("id:session-archived-callout", 5*time.Second)
+	// The card opens the conversation that it shows.
+	app.WaitFor("id:session-archived-callout", 8*time.Second)
 	app.WaitFor("id:session-tab-"+id, 5*time.Second)
 	app.WaitFor("id:session-conversation >> text:Follow-up 01 >> nth=0", 8*time.Second)
 	if a, err := cl.GetSession(t.Context(), id); err != nil || !a.Archived {
 		t.Fatalf("reading history changed the archive: archived=%v, err=%v", a.Archived, err)
 	}
+	// A new one in the same workspace lists it once, and opens it from there too.
 	app.Press("id:workbench-new-chat")
+	row := "id:resume-" + id
 	app.WaitFor(row, 8*time.Second)
 	app.Settle()
 	if n := len(app.Query(row)); n != 1 {
 		t.Fatalf("the archive appears %d times after returning to the draft", n)
 	}
+	app.Press(row)
+	app.WaitFor("id:session-archived-callout", 5*time.Second)
 }
 
 // transcriptKeepsItsPlace grows the message box under a transcript that is at its end, whose last line must stay in view, and under one scrolled up, which must not move.

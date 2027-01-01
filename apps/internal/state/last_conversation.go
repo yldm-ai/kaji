@@ -3,8 +3,10 @@ package state
 import (
 	"context"
 	"maps"
+	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -63,4 +65,21 @@ func (s *AppState) OpenConversation(workspaceID, sessionID string) {
 	s.ActivePane.Set(PaneChat)
 	s.RecordUserActivity()
 	s.readSession(sessionID)
+}
+
+// openCard opens a workspace by a key, as a press on its card does: on the session that waits for the user, or on the conversation that the card shows. A list without cards opens what the workspace had on screen last.
+func (s *AppState) openCard(workspaceID string) {
+	w := s.workspaceByID(workspaceID)
+	if s.OpenAttention(workspaceID) || w == nil || w.Archived || !s.Workbench() || strings.TrimSpace(s.SidebarFilter.GetUntracked()) != "" {
+		return
+	}
+	id := core.Untracked(s.Scope, func() string { return s.WorkspaceSessionID(workspaceID) })
+	if id == "" {
+		if last := s.lastConversations.GetUntracked()[lastConversationKey{s.ActiveHostID.GetUntracked(), workspaceID}]; last != nil {
+			id = last.ID
+		}
+	}
+	if id != "" {
+		s.OpenConversation(workspaceID, id)
+	}
 }

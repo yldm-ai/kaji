@@ -292,3 +292,34 @@ func TestACardKeepsTheTitleOfAnArchivedConversation(t *testing.T) {
 		t.Errorf("the card opens %q", id)
 	}
 }
+
+// Enter and the jump keys open what a press on the card opens, and not the conversation that the daemon happens to list first.
+func TestTheKeysOpenTheConversationOnTheCard(t *testing.T) {
+	gone := restingSession("gone", time.Minute)
+	gone.Archived = true
+	for _, c := range []struct {
+		name     string
+		sessions []protocol.SessionSnapshot
+		want     string
+	}{
+		{"the newest", []protocol.SessionSnapshot{restingSession("older", time.Hour), restingSession("newest", time.Minute)}, "newest"},
+		{"an archived one", []protocol.SessionSnapshot{gone}, "gone"},
+	} {
+		for key, press := range map[string]func(*state.AppState){
+			"enter": func(s *state.AppState) { s.Shell.RunSidebarKey("list.open") },
+			"jump":  func(s *state.AppState) { s.Shell.JumpToWorkspace(1) },
+		} {
+			app, s := listOf(t, c.sessions...)
+			app.Post(func() {
+				s.Workspaces.Set(s.Workspaces.GetUntracked()[:1])
+				s.Shell.SidebarCursor.Set("w")
+			})
+			app.Settle()
+			app.Post(func() { press(s) })
+			app.Settle()
+			if id := s.SelectedSessionID.GetUntracked(); id != c.want {
+				t.Errorf("%s: %s opens %q", c.name, key, id)
+			}
+		}
+	}
+}
