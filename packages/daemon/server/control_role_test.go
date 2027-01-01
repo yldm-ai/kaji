@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,6 +12,8 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/hub"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -221,6 +224,86 @@ func TestQueuedWorkOfAWorkerOutlivesItsClient(t *testing.T) {
 	})
 	if list, _ := b.store.ListWorkspaces(true); len(list) != 1 {
 		t.Errorf("the host has %d workspaces, want one", len(list))
+	}
+}
+
+// Work that waits at the control computer goes on with the next one, whether the former one answers or is gone, and starts once.
+func TestWaitingWorkFollowsTheControlComputer(t *testing.T) {
+	defer func(d time.Duration) { hostRelink = d }(hostRelink)
+	for name, gone := range map[string]bool{"handed over": false, "gone": true} {
+		t.Run(name, func(t *testing.T) {
+			hostRelink = 2 * time.Second
+			if !gone {
+				hostRelink = 2 * time.Minute
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+			defer cancel()
+			control, a, b := newControlledHosts(t, ctx)
+			for _, h := range []*placedHost{control, a, b} {
+				h.cpu.Store(95)
+			}
+			control.conn.placer.Refresh(ctx)
+			type answer struct {
+				resp protocol.CreateWorkspaceResponse
+				err  error
+			}
+			done := make(chan answer, 1)
+			go func() {
+				resp, err := a.placeWorkspace(ctx, nil, a.request("Hello"))
+				done <- answer{resp, err}
+			}()
+			waitFor(t, 20*time.Second, "the work to wait at the control computer", func() bool {
+				control.conn.asks.mu.Lock()
+				defer control.conn.asks.mu.Unlock()
+				return len(control.conn.asks.ends) == 1
+			})
+			if gone {
+				control.Close()
+			}
+			if _, err := b.cl.ControlPromote(ctx); err != nil {
+				t.Fatal(err)
+			}
+			b.cpu.Store(5)
+			got := <-done
+			if got.err != nil || got.resp.Host == nil || got.resp.Host.ServerID != b.ServerID() {
+				t.Fatalf("placed on %+v, %v; want the new control computer", got.resp.Host, got.err)
+			}
+			records, err := a.store.OwnTaskRecords(a.ServerID())
+			if err != nil || len(records) != 1 || records[0].Status == protocol.TaskFailed {
+				t.Errorf("records %+v, %v", records, err)
+			}
+			for _, h := range []*placedHost{a, b} {
+				want := 0
+				if h == b {
+					want = 1
+				}
+				if list, err := h.store.ListWorkspaces(true); err != nil || len(list) != want {
+					t.Errorf("%d workspaces, %v; want %d", len(list), err, want)
+				}
+			}
+		})
+	}
+}
+
+// Work for which the lost control computer had found a host may be at work there, so it is not started again.
+func TestStartedWorkIsNotPlacedAgain(t *testing.T) {
+	d := newFleetDaemon(t).start(t)
+	lost := fmt.Errorf("the control computer was asked for a host: %w", hub.ErrHostNotConnected)
+	if err := d.store.SavePlacementReceipt("k", store.PlacementReceipt{HostID: "c", ByControl: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !d.notPlaced(t.Context(), lost, "c", "k") {
+		t.Error("work that only waited is lost")
+	}
+	d.noteStarting("k")
+	if d.notPlaced(t.Context(), lost, "c", "k") {
+		t.Error("work that had a host would start twice")
+	}
+	if !d.notPlaced(t.Context(), errControlMoved, "c", "k") {
+		t.Error("the former control computer says that it did not start the work")
+	}
+	if d.notPlaced(t.Context(), errors.New("no host has room"), "c", "k") {
+		t.Error("a refusal is asked for again")
 	}
 }
 

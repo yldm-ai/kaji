@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/placement"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -210,6 +212,18 @@ func (d *Daemon) placeByControl(ctx context.Context, c *wsClient, req protocol.C
 	return d.askToPlace(ctx, c, h, ask, job)
 }
 
+// noteStarting notes in the receipt of key that the control computer chose a host for the work.
+func (d *Daemon) noteStarting(key string) {
+	r, ok, err := d.store.GetPlacementReceipt(key)
+	if err == nil && ok && r.ByControl && !r.Starting {
+		r.Starting = true
+		err = d.store.SavePlacementReceipt(key, r)
+	}
+	if err != nil {
+		d.logger().Error("note that work has a host", "key", key, "error", err)
+	}
+}
+
 // knownHosts lists the serverIds of the hosts that this daemon can reach, by itself or through the control computer.
 func (d *Daemon) knownHosts() (ids []string) {
 	list, err := d.fleetHosts()
@@ -226,6 +240,9 @@ func (d *Daemon) knownHosts() (ids []string) {
 
 func (d *Daemon) askToPlace(ctx context.Context, c *wsClient, h protocol.ConnectedHost, ask protocol.PlacementPlaceRequest, job *placeJob) (resp protocol.CreateWorkspaceResponse, err error) {
 	key := ask.Workspace.IdempotencyKey
+	if job.key != "" {
+		job.news.starting = func() { d.noteStarting(job.key) }
+	}
 	d.conn.placeNews.Store(key, job.news)
 	defer d.conn.placeNews.Delete(key)
 	var res protocol.PlacementPlaceResponse
@@ -256,8 +273,55 @@ func (d *Daemon) askToPlace(ctx context.Context, c *wsClient, h protocol.Connect
 	return resp, err
 }
 
-// errControlAway means that the control computer was not asked, so nothing was started.
-var errControlAway = errors.New("the control computer does not answer")
+var (
+	// errControlAway means that the control computer was not asked, so nothing was started.
+	errControlAway = errors.New("the control computer does not answer")
+	// errControlMoved is the answer to a daemon whose work was not started before the role moved to another computer.
+	errControlMoved = errors.New(protocol.ControlMovedText)
+	// errControlBack means that there is a control computer again for work that was placed without one.
+	errControlBack = errors.New("the control computer answers again")
+)
+
+// controlMoved reports whether err is errControlMoved of another daemon.
+func controlMoved(err error) bool {
+	return err != nil && strings.Contains(err.Error(), protocol.ControlMovedText)
+}
+
+// notPlaced reports whether work that the control computer with the ID control was asked to place can be placed anew: that one says that it did not start it, or is gone for good without having told of a host for it. When it told of one, the work may be at work there, and starting it again could do it twice.
+func (d *Daemon) notPlaced(ctx context.Context, err error, control, key string) bool {
+	switch {
+	case err == nil || ctx.Err() != nil || d.stopping():
+		return false
+	case controlMoved(err):
+		return true
+	case !errors.Is(err, hub.ErrHostNotConnected) && !errors.Is(err, client.ErrConnectionLost):
+		return false
+	}
+	r, ok, rerr := d.store.GetPlacementReceipt(key)
+	if rerr != nil || !ok || r.Starting {
+		return false
+	}
+	d.logger().Warn("the control computer is gone, so work that it had not started is placed without it", "control", control, "key", key)
+	return true
+}
+
+// controlAfter waits until this daemon knows of another control computer than before, and reports whether it does.
+func (d *Daemon) controlAfter(ctx context.Context, before string) bool {
+	if h, ok := d.conn.links.Resolve(before); ok {
+		d.conn.fleet.Pull(h.ID)
+	}
+	for end := time.Now().Add(hostRelink); d.conn.fleet.Control() == before; {
+		if time.Now().After(end) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(hostResend):
+		}
+	}
+	return true
+}
 
 // giveUpTimeout bounds the word to the control computer that nobody waits for a host any more.
 const giveUpTimeout = 5 * time.Second
@@ -312,8 +376,6 @@ func (d *Daemon) placeFor(ctx context.Context, c *wsClient, ask protocol.Placeme
 	switch {
 	case err != nil:
 		return res, err
-	case !d.isControl():
-		return res, errors.New("this daemon is not the control computer any more")
 	case ask.ServerID == "" || key == "" || ask.Want.RemoteURL == "":
 		return res, errors.New("serverId, idempotencyKey and want.remoteUrl are required")
 	}
@@ -339,6 +401,10 @@ func (d *Daemon) placeForKeyed(ctx context.Context, c *wsClient, ask protocol.Pl
 	r, ok, err := d.store.GetPlacementReceipt(receiptKey)
 	if err != nil {
 		return res, err
+	}
+	if !ok && !d.isControl() {
+		// What was started before the role moved is still answered from its receipt.
+		return res, errControlMoved
 	}
 	if !ok {
 		tier := ask.TierDecision
