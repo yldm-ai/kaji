@@ -133,6 +133,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 	var stderrBuf lockedBuffer
 	cmd.Stderr = &stderrBuf
 
+	counter := newClaudeCost(req)
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, fmt.Errorf("start claude: %w", err)
 	}
@@ -208,7 +209,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 				failure, _ = ev["result"].(string)
 			}
 			if cost, ok := ev["total_cost_usd"].(float64); ok {
-				u := protocol.SessionUsage{TotalCostUSD: claudeSessionCost(req.CostSoFar, cost)}
+				u := protocol.SessionUsage{TotalCostUSD: counter.total(cost)}
 				claudeResultUsage(ev, &u)
 				result.Usage = &u
 				sink.OnUsage(u)
