@@ -19,10 +19,6 @@ import (
 func deciderBot(t *testing.T, tg *fakeTelegram, turn func(ctx context.Context, ask providers.TurnRequest) string) (*groupFixture, protocol.Bot) {
 	t.Helper()
 	f, b, _ := telegramBot(t, tg, nil, protocol.BotConnector{})
-	ask := protocol.BotPermAsk
-	if _, err := f.svc.UpdateBot(protocol.BotUpdateRequest{BotID: b.ID, PermissionMode: &ask}); err != nil {
-		t.Fatal(err)
-	}
 	f.provider.turn = turn
 	allowTelegram(t, f, b, "8")
 	if _, err := f.svc.AddAccessRule(protocol.BotAccessRule{BotID: b.ID, Source: protocol.BotConnectorTelegram, Principal: "7", MayDecide: true}); err != nil {
@@ -276,10 +272,6 @@ func TestOnlyKajiDecides(t *testing.T) {
 func TestNobodyDecidesByDefault(t *testing.T) {
 	tg := newFakeTelegram(t)
 	f, b, _ := telegramBot(t, tg, nil, protocol.BotConnector{})
-	ask := protocol.BotPermAsk
-	if _, err := f.svc.UpdateBot(protocol.BotUpdateRequest{BotID: b.ID, PermissionMode: &ask}); err != nil {
-		t.Fatal(err)
-	}
 	f.provider.turn = func(ctx context.Context, ask providers.TurnRequest) string {
 		r, err := ask.AskPermissionResponse(ctx, bash("make release"))
 		if err != nil {

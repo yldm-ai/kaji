@@ -22,10 +22,7 @@ type ringProvider struct {
 func (p *ringProvider) ID() string { return p.id }
 
 func (p *ringProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntry {
-	return protocol.ProviderSnapshotEntry{
-		Provider: p.id, Status: protocol.ProviderStatusReady, Enabled: true,
-		Modes: []protocol.SessionMode{{ID: protocol.SessionModeDefault}, {ID: protocol.SessionModeFullAccess}},
-	}
+	return protocol.ProviderSnapshotEntry{Provider: p.id, Status: protocol.ProviderStatusReady, Enabled: true, Modes: []protocol.SessionMode{{ID: "default"}}}
 }
 
 func (p *ringProvider) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
