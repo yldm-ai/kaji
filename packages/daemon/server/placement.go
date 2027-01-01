@@ -458,7 +458,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(pro
 		labels[protocol.LabelPlaced] = "true"
 		labelTask(&req, labels)
 	}
-	job := &placeJob{movable: movable, tier: tierTel, key: key, task: task, labels: labels, news: d.placementNews(tell)}
+	job := &placeJob{movable: movable, tier: tierTel, key: key, task: task, fleeting: req.InitialSession != nil && len(req.InitialSession.Env) > 0, labels: labels, news: d.placementNews(tell)}
 	job.want, job.pushed = want, func() bool { return d.isPushed(ctx, req, want) }
 	away := ""
 	if job.movable && !d.isControl() {
@@ -538,10 +538,12 @@ type placeJob struct {
 	// key is where the receipt goes, "" for none.
 	key string
 	// task is its ID in the task ledger, "" for work without a session.
-	task   string
-	labels map[string]string
-	news   *placementNews
-	work   *placementWork
+	task string
+	// fleeting says that the work is lost with this daemon, because its environment is never written to disk.
+	fleeting bool
+	labels   map[string]string
+	news     *placementNews
+	work     *placementWork
 }
 
 // tellPlacement returns a function that tells the client what work waits for, if that wants to know.
@@ -787,7 +789,11 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 		}
 		if job.task != "" && !queued {
 			queued = true
-			say("The work is queued as task %s and starts by itself, also when nobody waits for it here", job.task)
+			if job.fleeting {
+				say("The work is queued as task %s", job.task)
+			} else {
+				say("The work is queued as task %s and starts by itself, also when nobody waits for it here", job.task)
+			}
 		}
 		if coming {
 			node := cmp.Or(d.cloud.Coming(), "asking for its price")
