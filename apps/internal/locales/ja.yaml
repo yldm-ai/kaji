@@ -1124,6 +1124,16 @@ settingsProviderPathSaved:
   message: "{name} のバイナリパスを保存しました"
 settingsPluginInstall:
   message: プラグインをインストール
+settingsPluginAgent:
+  message: "{name} をコーディングエージェントとして追加します"
+settingsPluginUsage:
+  message: "{name} の使用量と上限を表示します"
+settingsPluginCloudflared:
+  message: "ローカルサーバーを trycloudflare.com の一時アドレスで公開します"
+settingsPluginFunnel:
+  message: "ローカルサーバーを Tailscale の固定アドレスで公開します"
+settingsPluginWorktreeInclude:
+  message: ".worktreeinclude に書かれた無視ファイルを新しいワークツリーにコピーします"
 settingsPluginEmpty:
   message: プラグインは未インストールです
 actionSave:
