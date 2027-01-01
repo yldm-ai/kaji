@@ -369,8 +369,8 @@ func printRollout(ro rollout.Rollout, pub *rollout.Publication) {
 			fmt.Printf("Upload:   %s failed and is tried again: %s\n", pub.Build.Version, pub.Error)
 		}
 		if pub.Acceptance != nil {
-			for _, c := range pub.Acceptance.Checks {
-				fmt.Printf("          %s\n", c)
+			for _, line := range pub.Acceptance.Lines() {
+				fmt.Printf("          %s\n", line)
 			}
 		}
 	}

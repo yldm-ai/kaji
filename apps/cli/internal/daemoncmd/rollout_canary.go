@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -269,25 +270,51 @@ func (f canaryFleet) StartMode(ctx context.Context, host string, as protocol.Cli
 const askTimeout = 5 * time.Minute
 
 func (f canaryFleet) Ask(ctx context.Context, host, provider, prompt string) (id, answer string, err error) {
+	// Chosen here, so that it is known also when the host starts the session and its answer does not arrive.
+	id = "se-" + uuid.NewString()[:8]
 	err = f.on(ctx, askTimeout+cmdutil.RequestTimeout, host, protocol.ClientCLI, func(ctx context.Context, cl *client.Client) error {
-		s, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{Cwd: "/tmp", Prompt: prompt, Config: protocol.SessionConfig{Provider: provider, Title: "Canary acceptance"}})
-		if err != nil {
+		if _, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{SessionID: id, Cwd: "/tmp", Prompt: prompt, Config: protocol.SessionConfig{Provider: provider, Title: "Canary acceptance"}}); err != nil {
 			return err
 		}
-		id = s.ID
-		res, err := cl.WaitForFinish(ctx, id, int(askTimeout/time.Millisecond))
-		switch {
-		case err != nil:
-			return err
-		case res.TimedOut:
-			return fmt.Errorf("%s did not end within %s", id, askTimeout)
-		case res.Canceled:
-			return fmt.Errorf("%s was stopped", id)
-		case res.Session.Status == protocol.SessionStatusError || res.Session.LastError != "":
-			return fmt.Errorf("%s failed: %s", id, res.Session.LastError)
-		}
-		answer = res.LastMessage
-		return nil
+		answer, err = answerOf(ctx, cl, id)
+		return err
 	})
 	return id, answer, err
+}
+
+func (f canaryFleet) Again(ctx context.Context, host, session, prompt string) (answer string, err error) {
+	err = f.on(ctx, askTimeout+cmdutil.RequestTimeout, host, protocol.ClientCLI, func(ctx context.Context, cl *client.Client) error {
+		if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: session, Text: prompt}); err != nil {
+			return err
+		}
+		answer, err = answerOf(ctx, cl, session)
+		return err
+	})
+	return answer, err
+}
+
+// answerOf waits for the end of the turn that runs in a session and returns what the agent said last.
+func answerOf(ctx context.Context, cl *client.Client, id string) (string, error) {
+	res, err := cl.WaitForFinish(ctx, id, int(askTimeout/time.Millisecond))
+	switch {
+	case err != nil:
+		return "", err
+	case res.TimedOut:
+		return "", fmt.Errorf("%s did not end within %s", id, askTimeout)
+	case res.Canceled:
+		return "", fmt.Errorf("%s was stopped", id)
+	case res.Session.Status == protocol.SessionStatusError || res.Session.LastError != "":
+		return "", fmt.Errorf("%s failed: %s", id, res.Session.LastError)
+	}
+	return res.LastMessage, nil
+}
+
+func (f canaryFleet) Stop(ctx context.Context, host, session string) error {
+	return f.on(ctx, cmdutil.RequestTimeout, host, protocol.ClientCLI, func(ctx context.Context, cl *client.Client) error {
+		list, err := cl.ListSessions(ctx, "", true)
+		if err != nil || !slices.ContainsFunc(list, func(s protocol.SessionSnapshot) bool { return s.ID == session }) {
+			return err
+		}
+		return cl.AbortSession(ctx, session)
+	})
 }

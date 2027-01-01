@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	jsonv2 "github.com/go-json-experiment/json"
@@ -39,12 +40,18 @@ const (
 // A check looks only at what the canary does on the new node, never at code of the control computer. That still runs the release before, so a defect there would fail every canary, also the one that repairs it.
 var AcceptanceChecks = []string{CheckHost, CheckInstall, CheckOnline, CheckProviders, CheckModes, CheckSession, CheckHook}
 
+// recordedAgents are asked before and after the update, each in a session that lives through it. What comes of it is in Acceptance.Recorded, which decides nothing. To require one, have it added to the Checks and its name to AcceptanceChecks.
+// Note: see .agents/notes/implemented/process/2026-12-30-two-release-channels.md.
+var recordedAgents = []string{protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID}
+
 // Check is the result of one check, with what was seen.
 type Check struct {
-	Name   string    `json:"name"`
-	Passed bool      `json:"passed"`
-	Detail string    `json:"detail,omitempty"`
-	At     time.Time `json:"at"`
+	Name   string `json:"name"`
+	Passed bool   `json:"passed"`
+	// Skipped says that nothing could be learned about the canary.
+	Skipped bool      `json:"skipped,omitempty"`
+	Detail  string    `json:"detail,omitempty"`
+	At      time.Time `json:"at"`
 }
 
 // Acceptance is how a canary did on a cloud host that was created for it.
@@ -55,6 +62,20 @@ type Acceptance struct {
 	Host      string    `json:"host,omitempty"`
 	StartedAt time.Time `json:"startedAt"`
 	Checks    []Check   `json:"checks,omitempty"`
+	// Recorded are results that do not count, one for each of recordedAgents. They are there once every check passed.
+	Recorded []Check `json:"recorded,omitempty"`
+}
+
+// Lines says each result in a line, in the order in which they came.
+func (a *Acceptance) Lines() []string {
+	var out []string
+	for _, c := range a.Checks {
+		out = append(out, c.String())
+	}
+	for _, c := range a.Recorded {
+		out = append(out, "recorded, not required: "+c.String())
+	}
+	return out
 }
 
 // Accepts reports whether every check passed for version. One that is missing did not.
@@ -94,8 +115,12 @@ type CanaryFleet interface {
 	Providers(ctx context.Context, host string) ([]protocol.ProviderSnapshotEntry, error)
 	// StartMode creates a session without a prompt on the host, as a client of the type as does, deletes it again and returns the mode it had. An empty mode names none.
 	StartMode(ctx context.Context, host string, as protocol.ClientType, provider, mode string) (string, error)
-	// Ask runs one turn in a new session on the host and returns the session's ID and its answer.
+	// Ask runs one turn in a new session on the host and returns the session's ID and its answer. The ID is there also when the turn failed or did not end.
 	Ask(ctx context.Context, host, provider, prompt string) (session, answer string, err error)
+	// Again runs another turn in a session of the host and returns its answer.
+	Again(ctx context.Context, host, session, prompt string) (string, error)
+	// Stop ends what runs in a session of the host. One that is not there is no error.
+	Stop(ctx context.Context, host, session string) error
 	Events(ctx context.Context, req protocol.ControlEventsRequest) (protocol.ControlEventsResponse, error)
 }
 
@@ -111,6 +136,11 @@ const (
 	modesTimeout = 2 * time.Minute
 	askTimeout   = 10 * time.Minute
 	hookTimeout  = 2 * time.Minute
+	// turnTimeout is how long one of recordedAgents has for an answer, and recordTimeout how long all of them have after the update, with a second try after recordPause.
+	turnTimeout   = 90 * time.Second
+	recordTimeout = 3 * time.Minute
+	recordPause   = 15 * time.Second
+	stopTimeout   = 2 * time.Minute
 	// clearTimeout is how long the node of an earlier acceptance may take to go. Until then it counts against the quota of its account.
 	clearTimeout = 5 * time.Minute
 	// A canary whose cloud host did not come up gets another one after hostRetry, hostTries times in all, which outlasts most outages of a provider or gateway. Each host costs money while it starts.
@@ -141,8 +171,13 @@ func Accept(ctx context.Context, f CanaryFleet, b Build, note func(Acceptance)) 
 		t.a.Checks = append(t.a.Checks, Check{Name: AcceptanceChecks[i], Passed: err == nil, Detail: detail, At: time.Now().UTC()})
 		note(t.a)
 		if err != nil {
-			break
+			return t.a
 		}
+	}
+	// One that was cut off says nothing about the agents.
+	if recorded := t.record(ctx); ctx.Err() == nil {
+		t.a.Recorded = recorded
+		note(t.a)
 	}
 	return t.a
 }
@@ -158,6 +193,15 @@ type trialRun struct {
 	ready, after []string
 	cursor       protocol.ControlEventsRequest
 	sessionID    string
+	talks        []talk
+}
+
+// talk is the session of one of recordedAgents from before the update.
+type talk struct {
+	agent, session string
+	took           time.Duration
+	// err is why the agent gave no answer, which the canary has nothing to do with.
+	err error
 }
 
 // until calls look every few seconds until it is done, fails for good or limit is over. What it says last is why it took too long.
@@ -227,6 +271,7 @@ func (t *trialRun) create(ctx context.Context) (string, error) {
 	if t.ready, err = t.readyProviders(ctx, nil); err != nil {
 		return "", fmt.Errorf("before the canary: %w", err)
 	}
+	t.askBefore(ctx)
 	return fmt.Sprintf("%s, a new %s in %s", n.ID, n.Spec.InstanceType, cmp.Or(n.Spec.Zone, n.Spec.Region, n.Spec.Provider)), nil
 }
 
@@ -517,6 +562,97 @@ func (t *trialRun) hook(ctx context.Context) (detail string, err error) {
 		return false, "the control computer told of no end of " + t.sessionID, nil
 	})
 	return detail, err
+}
+
+// repeat has an agent repeat a new word and returns how long that took.
+func repeat(ctx context.Context, ask func(ctx context.Context, prompt string) (string, error)) (time.Duration, error) {
+	ctx, cancel := context.WithTimeout(ctx, turnTimeout)
+	defer cancel()
+	began, word := time.Now(), "kaji-"+strings.ToLower(rand.Text()[:10])
+	answer, err := ask(ctx, "Reply with this word and nothing else: "+word)
+	took := time.Since(began).Round(time.Second)
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return took, fmt.Errorf("no answer within %s", took)
+	case err != nil:
+		return took, err
+	case !strings.Contains(answer, word):
+		return took, fmt.Errorf("the answer was %q, not %s", firstLine(answer), word)
+	}
+	return took, nil
+}
+
+// ask has an agent answer in a new session.
+func (t *trialRun) ask(ctx context.Context, agent string) talk {
+	n := talk{agent: agent}
+	n.took, n.err = repeat(ctx, func(ctx context.Context, prompt string) (answer string, err error) {
+		n.session, answer, err = t.f.Ask(ctx, t.host, agent, prompt)
+		return answer, err
+	})
+	return n
+}
+
+// askBefore has each of recordedAgents that is ready answer once before the update. The release before runs there, so nothing that goes wrong fails the canary.
+func (t *trialRun) askBefore(ctx context.Context) {
+	t.talks = make([]talk, len(recordedAgents))
+	var all sync.WaitGroup
+	for i, agent := range recordedAgents {
+		if !slices.Contains(t.ready, agent) {
+			t.talks[i] = talk{agent: agent, err: errors.New("it was not ready")}
+			continue
+		}
+		all.Go(func() {
+			n := t.ask(ctx, agent)
+			if n.err != nil && n.session != "" {
+				// A turn that no agent worker has taken keeps the daemon from being replaced, and then the install would fail because of it. One in a worker would go on into the canary.
+				_ = until(ctx, stopTimeout, func(ctx context.Context) (bool, string, error) {
+					return t.f.Stop(ctx, t.host, n.session) == nil, "", nil
+				})
+			}
+			t.talks[i] = n
+		})
+	}
+	all.Wait()
+}
+
+// record has the agents that answered before the update go on with the same session.
+func (t *trialRun) record(ctx context.Context) []Check {
+	ctx, cancel := context.WithTimeout(ctx, recordTimeout)
+	defer cancel()
+	checks := make([]Check, len(t.talks))
+	var all sync.WaitGroup
+	for i, before := range t.talks {
+		all.Go(func() {
+			checks[i] = t.goOn(ctx, before)
+			checks[i].Name, checks[i].At = before.agent, time.Now().UTC()
+		})
+	}
+	all.Wait()
+	return checks
+}
+
+// goOn asks an agent in the session from before the update and, when that fails, once more in a new one.
+func (t *trialRun) goOn(ctx context.Context, before talk) Check {
+	if before.err != nil {
+		return Check{Skipped: true, Detail: "before the update: " + before.err.Error()}
+	}
+	took, err := repeat(ctx, func(ctx context.Context, prompt string) (string, error) {
+		return t.f.Again(ctx, t.host, before.session, prompt)
+	})
+	if err == nil {
+		return Check{Passed: true, Detail: fmt.Sprintf("%s answered in %s before the update and in %s after it", before.session, before.took, took)}
+	}
+	// An agent or its gateway can fail once.
+	select {
+	case <-ctx.Done():
+	case <-time.After(recordPause):
+	}
+	detail := fmt.Sprintf("%s answered in %s before the update and not after it: %v", before.session, before.took, err)
+	after := t.ask(ctx, before.agent)
+	if after.err != nil {
+		return Check{Detail: detail + "; nor did a new session: " + after.err.Error()}
+	}
+	return Check{Passed: true, Detail: fmt.Sprintf("%s; %s, a new session, answered in %s", detail, after.session, after.took)}
 }
 
 // destroy ends the node, also when ctx is over. One that stays destroys itself once it was idle, and the next acceptance removes it.

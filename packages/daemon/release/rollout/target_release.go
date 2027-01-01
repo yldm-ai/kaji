@@ -111,10 +111,11 @@ func PromoteCanary(ctx context.Context, t Channels, version string, accept func(
 	ev := protocol.HookRollout{Repository: backendrelease.Repository, Commit: b.Commit, Version: version, URL: "https://" + gitHubHost + "/" + backendrelease.Repository + "/releases/tag/" + b.releaseTag()}
 	seen := 0
 	a := accept(ctx, b, func(a Acceptance) {
-		for _, c := range a.Checks[min(seen, len(a.Checks)):] {
-			log("%s", c)
+		lines := a.Lines()
+		for _, line := range lines[min(seen, len(lines)):] {
+			log("%s", line)
 		}
-		seen = len(a.Checks)
+		seen = len(lines)
 	})
 	if err = ctx.Err(); err != nil {
 		return a, err
