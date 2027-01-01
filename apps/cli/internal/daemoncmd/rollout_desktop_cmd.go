@@ -149,7 +149,7 @@ func desktopRunner(release *rollout.Release, src rollout.Source, home string, lo
 	}
 }
 
-// watchDesktop builds the clients beside a watch that releases the daemon, which goes on whatever becomes of them. The function it returns waits for the end after ctx.
+// watchDesktop builds the clients beside a watch that releases the daemon, which goes on whatever becomes of them. The function it returns ends that (see beside).
 func watchDesktop(ctx context.Context, release *rollout.Release, src rollout.Source, home string, log func(string, ...any)) func() {
 	if runtime.GOOS != "darwin" {
 		log("the desktop app, Studio, Muse and Ops are not built here, as that takes a Mac: run `kaji rollout desktop watch` on one")
@@ -160,15 +160,26 @@ func watchDesktop(ctx context.Context, release *rollout.Release, src rollout.Sou
 		log("the desktop app, Studio, Muse and Ops are not built by this watch: %v", err)
 		return func() {}
 	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
+	return beside(ctx, func(ctx context.Context) {
 		defer lock.Release()
 		if err := desktopRunner(release, src, home, log).Watch(ctx); err != nil {
 			log("the desktop app, Studio, Muse and Ops are not built by this watch: %v", err)
 		}
+	})
+}
+
+// beside runs work next to the caller. The function it returns ends work and waits for it. It does not count on the end of ctx, which goes on when the caller returns an error.
+func beside(ctx context.Context, work func(context.Context)) func() {
+	ctx, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		work(ctx)
 	}()
-	return func() { <-done }
+	return func() {
+		stop()
+		<-done
+	}
 }
 
 func printDesktop(st rollout.DesktopState) {
