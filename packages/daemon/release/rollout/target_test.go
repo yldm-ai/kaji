@@ -421,6 +421,76 @@ func TestGitHub(t *testing.T) {
 	}
 }
 
+// uploads answers the n-th upload (from 0) with the n-th status. A release has no files.
+type uploads struct {
+	status []int
+	n      int
+}
+
+func (u *uploads) RoundTrip(r *http.Request) (*http.Response, error) {
+	code, body := http.StatusOK, "[]"
+	if r.Method == http.MethodPost {
+		code, body = u.status[u.n], "{}"
+		u.n++
+	}
+	return &http.Response{StatusCode: code, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+}
+
+func TestGitHubUploadsAFileAgainAfterAFault(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "kaji")
+	if err := os.WriteFile(file, []byte("kaji"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const pause = 5 * time.Second
+	stopped := errors.New("the rollout was stopped")
+	for name, tc := range map[string]struct {
+		status []int
+		stop   time.Duration // when the context ends, if it does
+		took   time.Duration
+		fails  int // the status in the error, or 0
+	}{
+		"taken":                  {status: []int{201}},
+		"refused":                {status: []int{422}, fails: 422},
+		"a fault":                {status: []int{503, 201}, took: pause},
+		"two faults":             {status: []int{503, 502}, took: pause, fails: 502},
+		"refused after a fault":  {status: []int{503, 422}, took: pause, fails: 422},
+		"stopped before a retry": {status: []int{503}, stop: time.Second, took: time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// One upload too many fails as out of range and panics.
+				got := &uploads{status: tc.status}
+				client, err := github.NewClient(github.WithTransport(got))
+				if err != nil {
+					t.Fatal(err)
+				}
+				ctx, cancel := context.WithCancelCause(t.Context())
+				defer cancel(nil)
+				if tc.stop > 0 {
+					time.AfterFunc(tc.stop, func() { cancel(stopped) })
+				}
+				start := time.Now()
+				err = (&gitHub{client: client, owner: "o", repo: "r", pause: pause}).attach(ctx, 1, file, "kaji")
+				if took := time.Since(start); got.n != len(tc.status) || took != tc.took {
+					t.Errorf("%d uploads in %s, want %d in %s", got.n, took, len(tc.status), tc.took)
+				}
+				switch fault, ok := errors.AsType[*github.ErrorResponse](err); {
+				case tc.stop > 0:
+					if err != stopped {
+						t.Errorf("error %v, want the cause of the context", err)
+					}
+				case tc.fails == 0:
+					if err != nil {
+						t.Error(err)
+					}
+				case !ok || fault.Response.StatusCode != tc.fails || err.Error() != fault.Error():
+					t.Errorf("error %v, want GitHub's own with status %d", err, tc.fails)
+				}
+			})
+		})
+	}
+}
+
 func TestNewTargetSaysWhatIsMissing(t *testing.T) {
 	setR2Credentials(t, "", "")
 	t.Setenv("GH_TOKEN", "gh-token")

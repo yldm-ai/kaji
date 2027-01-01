@@ -65,6 +65,19 @@ func TestChatComesBackAfterALostConnection(t *testing.T) {
 }
 
 // After a long time only the end of what was missed is shown, as when the chat opens.
+func TestChatRetryWaitsLongerEachTime(t *testing.T) {
+	retry := newChatRetry()
+	for range 2 {
+		for i, interval := range []time.Duration{500 * time.Millisecond, time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 15 * time.Second, 15 * time.Second} {
+			if wait := retry.NextBackOff(); wait < interval/2 || wait > interval*3/2+time.Microsecond {
+				t.Errorf("wait %d is %s, want %s and up to half more or less", i, wait, interval)
+			}
+		}
+		// The next lost connection starts over.
+		retry.Reset()
+	}
+}
+
 func TestChatShowsTheEndOfALongAbsence(t *testing.T) {
 	x := startChat(t, protocol.SessionSnapshot{Title: "T", Status: protocol.SessionStatusIdle}, chatText1(1, protocol.TimelineUserMessage, "one", false))
 	x.c.dial = func(int64) (chatLink, error) {
