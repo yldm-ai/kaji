@@ -695,7 +695,7 @@ func (t workTeam) line(cx *core.Scope, e companydata.ControlEmployee) teamLine {
 		out.Badge = phone.NoBadge
 	}
 	switch {
-	case ok && r.Waits():
+	case ok && r.NeedsSomebody():
 		out.Waits = true
 		out.Text = locales.PhWorkWaitsApprove(cx, work)
 		if len(r.Requests) > 0 {

@@ -88,7 +88,8 @@ func TestControlClassifies(t *testing.T) {
 		filter  ControlFilter
 	}{
 		{"asks for a permission", controlSession("a", "w", 5, working, asksAgo("p", 5)), AttentionPermission, ControlWaiting},
-		{"asks before its request has arrived", controlSession("a", "w", 5, unread(protocol.AttentionPermission, 5)), AttentionPermission, ControlWaiting},
+		{"marked by a request that is gone", controlSession("a", "w", 5, unread(protocol.AttentionPermission, 5)), AttentionIdle, ControlDone},
+		{"works with the mark of a request that is gone", controlSession("a", "w", 5, working, unread(protocol.AttentionPermission, 5)), AttentionWorking, ControlRunning},
 		{"works", controlSession("a", "w", 5, working), AttentionWorking, ControlRunning},
 		{"finished, unread", controlSession("a", "w", 5, unread(protocol.AttentionFinished, 5)), AttentionReady, ControlDone},
 		{"failed, unread", controlSession("a", "w", 5, unread(protocol.AttentionError, 5)), AttentionFailed, ControlFailed},
@@ -104,14 +105,14 @@ func TestControlClassifies(t *testing.T) {
 		{"with a paused goal", controlSession("a", "w", 5, func(a *protocol.SessionSnapshot) { a.Goal = &protocol.SessionGoal{Status: protocol.GoalPaused} }), AttentionIdle, ControlDone},
 		{"reported progress need", controlSession("a", "w", 5, func(a *protocol.SessionSnapshot) {
 			a.Progress = &protocol.SessionProgress{Needs: []protocol.SessionNeed{{Kind: protocol.NeedDecision, Text: "Ship this now?", Since: minutesAgo(5)}}}
-		}), AttentionIdle, ControlWaiting},
+		}), AttentionIdle, ControlBlocked},
 	} {
 		rows := buildControl(ControlInput{Workspaces: controlSpaces("w"), Sessions: []protocol.SessionSnapshot{tt.session}})
 		if len(rows) != 1 || rows[0].Kind != tt.kind {
 			t.Fatalf("%s: rows = %+v, want one of kind %v", tt.name, rows, tt.kind)
 		}
 		for _, f := range append([]ControlFilter{ControlActive, ControlAll, ControlSnoozed}, ControlStatuses...) {
-			want := f == ControlAll || f == tt.filter || f == ControlActive && (tt.filter == ControlRunning || tt.filter == ControlWaiting)
+			want := f == ControlAll || f == tt.filter || f == ControlActive && (tt.filter == ControlRunning || tt.filter == ControlWaiting || tt.filter == ControlBlocked)
 			if rows[0].In(f) != want {
 				t.Fatalf("%s: under filter %q = %v, want %v", tt.name, f, !want, want)
 			}
@@ -322,8 +323,8 @@ func TestControlHosts(t *testing.T) {
 	if len(deck) != 2 || deck[0].Card.HostID != "online" || deck[0].Card.ServerID != "srv-online" || deck[0].Card.Origin != "local" || deck[0].Key == deck[1].Key {
 		t.Fatalf("deck = %+v, want the online host's and then the active one's", deck)
 	}
-	if n := CountControl(rows)[ControlWaiting]; n != 3 {
-		t.Fatalf("waiting = %d, want what a lost host asked to count too", n)
+	if n := CountControl(rows); n[ControlWaiting] != 2 || n[ControlBlocked] != 1 || n[ControlActive] != 3 {
+		t.Fatalf("counts = %v, want what a lost host asked under Blocked", n)
 	}
 	wantKeys(t, "rows below the deck", ControlThreads(rows, ControlAll, deck), "workspace:away:w")
 }
@@ -331,7 +332,7 @@ func TestControlHosts(t *testing.T) {
 func TestControlDeckAndThreads(t *testing.T) {
 	spaces := controlSpaces("two", "one", "look", "run", "pin")
 	spaces[4].Pinned = true
-	rows := buildControl(ControlInput{Workspaces: spaces, Sessions: []protocol.SessionSnapshot{
+	rows := buildControl(ControlInput{Kept: true, Workspaces: spaces, Sessions: []protocol.SessionSnapshot{
 		controlSession("a", "two", 1, asksAgo("a-new", 2), asksAgo("a-old", 30)),
 		controlSession("b", "one", 1, asksAgo("b", 10)),
 		controlSession("c", "look", 1, unread(protocol.AttentionPermission, 40)),
@@ -500,5 +501,49 @@ func TestControlRowIndexTakesTheLocalRowThatNeedsMost(t *testing.T) {
 	}
 	if got := ix.byLocalBot["bot-1"]; got != 2 {
 		t.Fatalf("byLocalBot[bot-1] = %d, want 2", got)
+	}
+}
+
+// The phone once said that 23 waited while no question and no permission was open anywhere.
+func TestWaitingIsWhatTheControlCenterCounts(t *testing.T) {
+	needs := func(a *protocol.SessionSnapshot) {
+		a.Progress = &protocol.SessionProgress{Phase: protocol.PhaseBlocked, Needs: []protocol.SessionNeed{{Kind: protocol.NeedApproval, Text: "Start CI", Since: minutesAgo(5)}}}
+	}
+	var spaces []protocol.Workspace
+	var sessions []protocol.SessionSnapshot
+	add := func(n int, name string, change ...func(*protocol.SessionSnapshot)) {
+		for i := range n {
+			id := name + string(rune('a'+i))
+			spaces = append(spaces, controlSpaces(id)...)
+			sessions = append(sessions, controlSession("s-"+id, id, 5, change...))
+		}
+	}
+	add(20, "blocked-", needs)
+	add(2, "left-", unread(protocol.AttentionPermission, 5))
+	away := RemoteHost{ID: "instabox", ServerID: "srv-instabox", Name: "instabox", Status: RemoteOffline, Workspaces: controlSpaces("w"), Sessions: []protocol.SessionSnapshot{controlSession("a", "w", 9, asksAgo("p", 9))}}
+	check := func(what string, waiting, blocked int) {
+		t.Helper()
+		open := 0
+		for _, a := range sessions {
+			if protocol.SessionHookState(a) == protocol.HookStateNeedsInput {
+				open++
+			}
+		}
+		rows := CountControl(buildControl(ControlInput{Workspaces: spaces, Sessions: sessions, Remote: []RemoteHost{away}}))
+		list := CountSessions(mergeSessions([]sessionSource{{serverID: "home", active: true, sessions: sessions}, {serverID: "srv-instabox", offline: true, sessions: away.Sessions}}))
+		if open != waiting || rows[ControlWaiting] != waiting || list[SessionsNeedsInput] != waiting || rows[ControlBlocked] != blocked || list[SessionsBlocked] != blocked {
+			t.Fatalf("%s: %d open requests, Activity %v, All sessions %v, want %d waiting and %d blocked", what, open, rows, list, waiting, blocked)
+		}
+	}
+	check("nothing asked", 0, 21)
+	add(1, "asks-", working, asksAgo("q", 1))
+	check("one asked", 1, 21)
+}
+
+// A copy has no requests, so their marks are all that it knows of them.
+func TestACopyKeepsWhatWaited(t *testing.T) {
+	in := ControlInput{Workspaces: controlSpaces("w"), Sessions: []protocol.SessionSnapshot{controlSession("a", "w", 5, unread(protocol.AttentionPermission, 5))}, Kept: true}
+	if n := CountControl(buildControl(in))[ControlWaiting]; n != 1 {
+		t.Fatalf("waiting = %d, want 1", n)
 	}
 }

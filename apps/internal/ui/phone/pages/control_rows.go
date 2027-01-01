@@ -85,6 +85,8 @@ func (r controlRowState) showStatus() bool {
 		return row.Kind != state.AttentionPermission && row.Kind != state.AttentionQuestion
 	case protocol.TaskFailed:
 		return row.Kind != state.AttentionFailed
+	case state.StatusBlocked:
+		return true
 	case protocol.TaskArchived:
 		return true
 	}
@@ -438,7 +440,7 @@ func (c *controlPage) unsent(row state.ControlRow) string {
 
 func (r controlRowState) tone() phone.Tone {
 	switch row := r.row(); {
-	case row.Waits():
+	case row.NeedsSomebody():
 		return phone.ToneWaiting
 	case r.unsent(r.row()) != "":
 		return phone.ToneQueued
@@ -487,7 +489,7 @@ func (r controlRowState) preview() string {
 			protocol.PlainMarkdown(said),
 			controlWaitingTaskTitle(row),
 			theme.AttentionLabel(cx, row.Kind),
-			phone.StatusLabel(cx, protocol.TaskNeedsInput),
+			phone.StatusLabel(cx, row.Status),
 		)
 	case phone.ToneQueued:
 		return locales.PhControlToSend(cx, protocol.PreviewText(r.unsent(r.row())))
