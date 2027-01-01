@@ -244,6 +244,9 @@ func (d *Daemon) handleCloudRPC(ctx context.Context, client *wsClient, sm protoc
 func (d *Daemon) cloudActivity(ctx context.Context) (protocol.CloudActivity, error) {
 	var a protocol.CloudActivity
 	last, inspecting := d.gate.turnActivity()
+	if at := d.sandbox.LastEnd(); at.After(last) {
+		last = at
+	}
 	busy := d.daemonBusy()
 	if busy.Busy {
 		a.Working = append(a.Working, busy.Reasons...)
@@ -258,6 +261,7 @@ func (d *Daemon) cloudActivity(ctx context.Context) (protocol.CloudActivity, err
 	add(busy.DetachedTurns, "turn", "turns")
 	add(busy.Terminals, "terminal", "terminals")
 	add(len(d.scripts.Running()), "script", "scripts")
+	add(d.sandbox.Active(), "command for another host", "commands for other hosts")
 	load := d.hostLoad(ctx)
 	a.DiskFull = load.Reason == protocol.PlacementDisk
 	add(load.Queued, "queued message or run", "queued messages or runs")

@@ -1,0 +1,50 @@
+//go:build !js
+
+package sandbox
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+func TestSignIns(t *testing.T) {
+	for _, tc := range []struct {
+		name, file, text string
+		found            bool
+	}{
+		{"claude subscription", ".claude/.credentials.json", `{"claudeAiOauth":{"accessToken":"x"}}`, true},
+		{"claude profile", ".claude-work/.credentials.json", `{"claudeAiOauth":{"accessToken":"x"}}`, true},
+		{"claude signed out", ".claude/.credentials.json", `{"claudeAiOauth":null}`, false},
+		{"codex subscription", ".codex/auth.json", `{"OPENAI_API_KEY":null,"tokens":{"refresh_token":"x"}}`, true},
+		{"codex key", ".codex/auth.json", `{"OPENAI_API_KEY":"sk","tokens":null}`, false},
+		{"google account", ".gemini/oauth_creds.json", `{"refresh_token":"x"}`, true},
+		{"opencode subscription", ".local/share/opencode/auth.json", `{"everyapi":{"type":"api"},"anthropic":{"type":"oauth"}}`, true},
+		{"opencode key", ".local/share/opencode/auth.json", `{"everyapi":{"type":"api"}}`, false},
+		{"broken file", ".codex/auth.json", `{`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, name := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "CLAUDE_CODE_OAUTH_TOKEN"} {
+				t.Setenv(name, "")
+			}
+			home := t.TempDir()
+			file := filepath.Join(home, tc.file)
+			if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte(tc.text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if got := SignIns(home); slices.Contains(got, file) != tc.found || len(got) > 1 {
+				t.Errorf("found %v", got)
+			}
+		})
+	}
+	t.Run("token in the environment", func(t *testing.T) {
+		t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "x")
+		if got := SignIns(t.TempDir()); !slices.Contains(got, "$CLAUDE_CODE_OAUTH_TOKEN") {
+			t.Errorf("found %v", got)
+		}
+	})
+}

@@ -651,6 +651,9 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 		}
 		req.Config.SystemPrompt = strings.TrimSpace(req.Config.SystemPrompt + "\n\n" + ruleBlock(rule))
 	}
+	if withStoredRules && m.limitConfig().Placement.BuildsElsewhere {
+		req.Config.SystemPrompt = strings.TrimSpace(req.Config.SystemPrompt + "\n\n" + buildsElsewhere)
+	}
 	if !req.Config.NoRules && withStoredRules {
 		if idxBlock, err := m.knowledgeIndexFor(req); err != nil {
 			return protocol.SessionSnapshot{}, err
@@ -3102,3 +3105,8 @@ func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.S
 		})
 	}
 }
+
+// buildsElsewhere tells an agent where it builds on a host with placement.builds_elsewhere. The host counts on that when it takes more sessions than it could build for.
+const buildsElsewhere = `<kaji-sandbox>
+This computer runs many agents and is not meant for heavy work. Run builds, test suites, linters and other long or CPU-heavy commands on a cloud node: kaji sandbox run -- '<command>'. It takes the files of this Git checkout as they are now, uncommitted changes and new files included, and returns the output and the exit code. Files that Git ignores and files that the command makes are not transferred. Read, search, edit and use Git here as usual. If the connection or your command tool ends first, the command goes on there: read the rest with the kaji sandbox attach line that was printed. If no cloud node can take it, run only what is small here, and say so.
+</kaji-sandbox>`

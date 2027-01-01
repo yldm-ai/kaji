@@ -45,6 +45,8 @@ type CloudPoolConfig struct {
 	SessionsPerNode *int `yaml:"sessions_per_node,omitempty"`
 	// Providers are the agent providers a node is meant for. It takes work once at least one is ready, and only for those that are.
 	Providers *[]string `yaml:"providers,omitempty"`
+	// OverflowOnly keeps sessions on the user's own computers, where the agents are signed in to their subscriptions. A node gets one only while none of them has a free slot, and runs its agent through EveryAPI (see OverflowProvider). Builds of those sessions run on the nodes all the same, see SandboxJob.
+	OverflowOnly bool `yaml:"overflow_only,omitempty"`
 	// Projects are repositories every node clones, besides the one of the work it is created for.
 	Projects *[]string `yaml:"projects,omitempty"`
 	// GitHub is deploy_key, which gives each node a key of its own for each of its repositories, or off.
@@ -103,6 +105,7 @@ type CloudPool struct {
 	IdleDestroy     time.Duration
 	SessionsPerNode int
 	Providers       []string
+	OverflowOnly    bool
 	Projects        []string
 	GitHub          string
 	GitHubApp       CloudGitHubApp
@@ -597,6 +600,8 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 		}
 	}
 	list("providers", c.Providers, &p.Providers)
+	p.OverflowOnly = c.OverflowOnly
+	add("overflow_only", c.OverflowOnly, strconv.FormatBool(c.OverflowOnly))
 	list("projects", c.Projects, &p.Projects)
 	text("github", c.GitHub, &p.GitHub)
 	if p.GitHub != CloudGitHubDeployKey && p.GitHub != CloudGitHubOff {

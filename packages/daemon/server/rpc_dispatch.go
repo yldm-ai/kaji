@@ -785,6 +785,15 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgSwarmMessageReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleSandboxRPC(ctx, c, sm)
+	},
+		protocol.MsgSandboxPrepareReq,
+		protocol.MsgSandboxStartReq,
+		protocol.MsgSandboxReadReq,
+		protocol.MsgSandboxStopReq,
+		protocol.MsgSandboxListReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleCloudRPC(ctx, c, sm)
 	},
 		protocol.MsgCloudStatusReq,

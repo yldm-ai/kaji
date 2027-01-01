@@ -55,9 +55,15 @@ func ruleTierDetail(said, project TaskTier, prompt string) (tier TaskTier, becau
 	return TaskTierStandard, "nothing says otherwise", true
 }
 
-// OrderFor puts the hosts of order that suit work of a tier first, and otherwise keeps their order: large ones for heavy work, and small ones for light work, so that the others stay free. fit is how many of them suit it; the rest are too small.
+// OrderFor puts the hosts of order that suit work of a tier first, and otherwise keeps their order: large ones for heavy work, and small ones for light work, so that the others stay free. Hosts for overflow come after all others that are large enough. fit is how many of them suit it; the rest are too small.
 func OrderFor(tier TaskTier, order []Candidate) (fit int) {
-	slices.SortStableFunc(order, func(a, b Candidate) int { return cmp.Compare(FitOf(tier, &a.Load), FitOf(tier, &b.Load)) })
+	slices.SortStableFunc(order, func(a, b Candidate) int {
+		fa, fb := FitOf(tier, &a.Load), FitOf(tier, &b.Load)
+		if a.Overflow != b.Overflow && (fa == FitTooSmall) == (fb == FitTooSmall) {
+			return overflowLast(a.Overflow)
+		}
+		return cmp.Compare(fa, fb)
+	})
 	for _, c := range order {
 		if FitOf(tier, &c.Load) != FitTooSmall {
 			fit++
@@ -78,6 +84,9 @@ const (
 // FitOf is how well a host suits work of a tier.
 func FitOf(tier TaskTier, l *protocol.HostLoad) Fit {
 	switch {
+	case l.Caps.BuildsElsewhere:
+		// Its size is no matter for work that only thinks here.
+		return FitRight
 	case !tier.Suits(l.Cores):
 		return FitTooSmall
 	case tier == TaskTierLight && !small(l):

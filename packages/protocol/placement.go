@@ -46,6 +46,9 @@ const (
 	DefaultPlacementSessionCores    = 1.0
 	DefaultPlacementSessionMemoryGB = 2.0
 	DefaultPlacementSessionDiskGB   = 2.0
+	// What a session takes whose builds run elsewhere. Claude Code with its launcher was measured at 0.25 GB and below 0.01 cores over four hours on 2027-01-01; the rest is for the tools it runs beside the builds, such as git and searches.
+	BrainSessionCores    = 0.25
+	BrainSessionMemoryGB = 0.75
 	// SmallHostCores is the most cores of a machine that is too small for builds: it runs one session at once unless its configuration says otherwise, and gets placed work only while no larger host has room.
 	SmallHostCores = 2
 	// A machine with up to StandardHostCores runs at most StandardHostSessions at once, unless its configuration says otherwise.
@@ -81,6 +84,8 @@ type PlacementConfig struct {
 	Standby bool `json:"standby" yaml:"standby,omitempty"`
 	// KeepSessions leaves the sessions at work on this machine when it is overloaded, instead of moving some to other hosts. It is sent when it is false too, like Labels.
 	KeepSessions bool `json:"keepSessions" yaml:"keep_sessions,omitempty"`
+	// BuildsElsewhere says that the sessions of this machine build and test in sandboxes on cloud nodes (see SandboxJob). What is left of a session here is its agent, which mostly waits for the model, so the defaults of MaxSessions, SessionCores and SessionMemoryGB follow BrainSession*. It is sent when it is false too, like Labels.
+	BuildsElsewhere bool `json:"buildsElsewhere" yaml:"builds_elsewhere,omitempty"`
 }
 
 // Roles of a host. Which host is the control computer at the moment is a matter of the fleet, see FleetControl.
@@ -181,6 +186,12 @@ func (p PlacementChange) Apply(c PlacementConfig) (PlacementConfig, error) {
 
 // Effective is the config with its defaults filled in and its caps in range, for a machine with that many cores and bytes of memory.
 func (c PlacementConfig) Effective(cores int, memoryTotal uint64) PlacementConfig {
+	if c.MaxSessions <= 0 && c.BuildsElsewhere {
+		c.MaxSessions = max(int(float64(cores)/BrainSessionCores), 1)
+		if memoryTotal > 0 {
+			c.MaxSessions = max(min(c.MaxSessions, int(float64(memoryTotal)/(BrainSessionMemoryGB*(1<<30)))), 1)
+		}
+	}
 	if c.MaxSessions <= 0 {
 		c.MaxSessions = max(cores, 1)
 		switch {
@@ -216,6 +227,9 @@ func (c PlacementConfig) Effective(cores int, memoryTotal uint64) PlacementConfi
 	}
 	// A small machine would have no room for a session of the default size even while it is idle.
 	sessionCores, sessionMemoryGB := DefaultPlacementSessionCores, DefaultPlacementSessionMemoryGB
+	if c.BuildsElsewhere {
+		sessionCores, sessionMemoryGB = BrainSessionCores, BrainSessionMemoryGB
+	}
 	if cores > 0 {
 		sessionCores = min(sessionCores, float64(cores)*float64(c.MaxCPUPercent)/100/2)
 	}
@@ -361,6 +375,8 @@ type HostLoad struct {
 	Workers int `json:"workers"`
 	// Queued counts the messages and schedule runs that wait for their turn.
 	Queued int `json:"queued"`
+	// SandboxJobs counts the commands that run or wait here for workspaces of other hosts, see SandboxJob.
+	SandboxJobs int `json:"sandboxJobs,omitempty"`
 	// Caps are the caps in effect, with all labels and taints of the host.
 	Caps PlacementConfig `json:"caps"`
 	// Slots is how many more sessions fit into what the machine has left now of its caps, whatever uses the rest. Caps.MaxSessions is only its upper limit. It is 0 for a machine that does not accept work and nil from a daemon that predates it.
@@ -460,6 +476,8 @@ type PlacementHost struct {
 	Load *HostLoad `json:"load,omitempty"`
 	// Reason says why the host gets no work now; empty means that it can.
 	Reason string `json:"reason,omitempty"`
+	// Overflow marks a host that gets sessions only while no other one has a free slot, see CloudPoolConfig.OverflowOnly.
+	Overflow bool `json:"overflow,omitempty"`
 	// Next marks the host that gets the next work.
 	Next bool `json:"next,omitempty"`
 }

@@ -473,6 +473,23 @@ const (
 	EveryAPIOpenCodeProviderID    = "everyapi-opencode"
 )
 
+// OverflowProvider is the agent that does the work of provider where nobody is signed in to a subscription: the same one through EveryAPI. Any other provider stays.
+func OverflowProvider(provider string) string {
+	switch provider {
+	case "claude":
+		return EveryAPIClaudeProviderID
+	case "codex":
+		return EveryAPICodexProviderID
+	case "antigravity":
+		return EveryAPIAntigravityProviderID
+	case "pi":
+		return EveryAPIPiProviderID
+	case "opencode":
+		return EveryAPIOpenCodeProviderID
+	}
+	return provider
+}
+
 // NeedsNoProgram reports whether the provider is set up with a service to reach instead of a program to install.
 func (p ProviderSnapshotEntry) NeedsNoProgram() bool { return p.IsKajiAgent() || p.IsNSGoBot() }
 

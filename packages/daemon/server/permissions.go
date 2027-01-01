@@ -466,6 +466,11 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgFileContentSearchReq:  reqWorkspaceRead,
 	protocol.MsgDirectoryChangesReq:   reqWorkspaceRead,
 	protocol.MsgDirSuggestReq:         reqWorkspaceRead,
+	protocol.MsgSandboxPrepareReq:     reqWorkspaceWrite, // a command in a sandbox can do what one in a terminal can
+	protocol.MsgSandboxStartReq:       reqWorkspaceWrite,
+	protocol.MsgSandboxStopReq:        reqWorkspaceWrite,
+	protocol.MsgSandboxReadReq:        reqWorkspaceRead,
+	protocol.MsgSandboxListReq:        reqWorkspaceRead,
 	protocol.MsgTerminalListReq:       reqWorkspaceRead,
 	protocol.MsgTerminalCreateReq:     reqWorkspaceWrite,
 	protocol.MsgTerminalAttachReq:     reqWorkspaceRead,
