@@ -219,9 +219,16 @@ func TestQuestionWithoutAnswerIsNotRenewed(t *testing.T) {
 		return ev, StandingOver
 	}, quiet, 100, time.Millisecond)
 	s.asking.client.Timeout = 50 * time.Millisecond
-	old := time.Now().UTC().Add(10*time.Second - protocol.StaleEventAge)
-	s.Emit(wait("stuck", protocol.HookSessionQuestion, "old", old, old))
-	for i := range maxTries + 1 {
+	first := time.Now().UTC()
+	s.Emit(wait("stuck", protocol.HookSessionQuestion, "old", first, first))
+	// The receiver had it often enough once it took others after maxTries attempts. How long that takes depends on the computer, so the question gets old only then.
+	tried := func() bool {
+		s.asking.mu.Lock()
+		defer s.asking.mu.Unlock()
+		p := s.asking.passed["stuck"]
+		return p != nil && p.unanswered && p.refused >= maxTries
+	}
+	for i := 0; !tried(); i++ {
 		n := stuck()
 		waitUntil(t, func() bool { return stuck() > n })
 		now := time.Now().UTC()
@@ -231,6 +238,13 @@ func TestQuestionWithoutAnswerIsNotRenewed(t *testing.T) {
 			t.Errorf("a new question took %s", took)
 		}
 	}
+	s.asking.mu.Lock()
+	for i := range s.asking.queue {
+		if ev := &s.asking.queue[i]; ev.ID == "stuck" {
+			ev.Time = ev.Time.Add(-protocol.StaleEventAge)
+		}
+	}
+	s.asking.mu.Unlock()
 	waitUntil(t, func() bool { return s.Delivery().Waiting == 0 })
 	s.Close(0)
 	if asked {
