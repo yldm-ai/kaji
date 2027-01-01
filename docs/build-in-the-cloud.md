@@ -58,7 +58,7 @@ A node with a command is not idle, so it is not destroyed meanwhile. Commands an
 ## Credentials
 
 - No part of `kaji sandbox` sends a sign-in, a key of an agent or a token for Git. What you pass with `--env` goes to the node, and is removed from its disk when the command ends.
-- Before each command the node looks for sign-ins to subscriptions: those of Claude Code, Codex, Gemini and OpenCode in the home folder, and `CLAUDE_CODE_OAUTH_TOKEN`. If it finds one it refuses and names the file. It does not look into the keychain of macOS, which no cloud node has.
+- Before each command the node looks for sign-ins to subscriptions: those of Claude Code, Codex, Gemini, Antigravity and OpenCode in the home folder, and `CLAUDE_CODE_OAUTH_TOKEN`. If it finds one it refuses and names the file. It does not look into the keychain of macOS, which no cloud node has.
 - Commands run as the user of the daemon there, without a container around them. They can read what that user can, such as the node's own EveryAPI token and deploy keys, and each other's files. Do not run code there that you would not run in a session on that node.
 - `cloud.<provider>.everyapi_quota_usd` set to 0 makes nodes without an EveryAPI token. Then they only run commands, and there is no overflow.
 

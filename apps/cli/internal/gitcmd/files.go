@@ -98,6 +98,9 @@ func NewFileCmd() *cobra.Command {
 					if res.RegexError != "" {
 						fmt.Fprintf(os.Stderr, "invalid regular expression, searched as text: %s\n", res.RegexError)
 					}
+					if len(res.Matches) == 0 {
+						fmt.Println("No matches.")
+					}
 					for _, m := range res.Matches {
 						fmt.Printf("%s:%d:%d: %s\n", m.Path, m.Line, m.Column+1, m.Text)
 					}

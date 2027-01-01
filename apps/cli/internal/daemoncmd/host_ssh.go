@@ -181,7 +181,7 @@ func letIn(ctx context.Context, t sshtunnel.Target, person sshAsker, work func()
 				asked = sshtunnel.SignInOnce(ctx, t, password)
 				var refused *sshtunnel.BootstrapError
 				if errors.As(asked, &refused) && refused.Code == sshtunnel.ErrAuthFailed {
-					fmt.Fprintln(os.Stderr, "Not accepted: "+refused.Detail)
+					fmt.Fprintln(cmdutil.Stderr, "Not accepted: "+refused.Detail)
 					continue
 				}
 				if asked != nil {

@@ -27,6 +27,9 @@ func TestErrorsDriveNoTerminal(t *testing.T) {
 			return nil, errors.New("clone: " + output)
 		}),
 		protocol.MsgReviewChecksReq: protocol.ReviewChecksResponse{RepoError: output},
+		// The name of a computer and the error of a file in a repository come from elsewhere too.
+		protocol.MsgTaskBoardReq:  protocol.TaskBoard{Hosts: []protocol.TaskHost{{Name: output}}},
+		protocol.MsgPromptListReq: protocol.PromptListResponse{RepoError: output},
 	})
 	for _, c := range []struct {
 		args []string
@@ -36,6 +39,8 @@ func TestErrorsDriveNoTerminal(t *testing.T) {
 		{[]string{"plugin", "run", "lint"}, 0},
 		{[]string{"project", "import", "acme/shop", "acme/ledger"}, 1},
 		{[]string{"review", "checks", "--workspace", "ws-1"}, 0},
+		{[]string{"tasks", "board"}, 0},
+		{[]string{"prompt", "ls"}, 0},
 	} {
 		got, code := cliErrors(t, true, append([]string{"--host", addr}, c.args...)...)
 		if code != c.code || !strings.Contains(got, "\x1b[31mred") || !strings.Contains(got, " done") {

@@ -44,7 +44,7 @@ func EachAskingHost(ctx context.Context, cl *client.Client, fn func(RequestHost,
 		seen[w.HostID] = true
 		sessions, err := sessionsOn(ctx, cl, w.HostID)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "The requests on %s are missing here: %v\n", w.HostName, err)
+			fmt.Fprintf(Stderr, "The requests on %s are missing here: %v\n", w.HostName, err)
 			continue
 		}
 		fn(RequestHost{w.HostID, w.HostName}, sessions)

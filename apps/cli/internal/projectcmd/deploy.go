@@ -229,7 +229,7 @@ func changeDeploy(verb, workspaceID, target string, req protocol.DeployPlanReque
 	quiet := cmdutil.StructuredOutput() || cmdutil.FlagQuiet
 	ask := !yes && len(out.Plan.Changes) > 0
 	if ask || !quiet {
-		fmt.Fprint(os.Stderr, describeDeployPlan(out.Plan, out.Release))
+		fmt.Fprint(cmdutil.Stderr, describeDeployPlan(out.Plan, out.Release))
 	}
 	switch {
 	case ask && req.Kind == protocol.DeployPlanDestroy:
@@ -258,7 +258,7 @@ func changeDeploy(verb, workspaceID, target string, req protocol.DeployPlanReque
 			e.Message = "undone: " + change.Action + " " + change.Resource
 		}
 		if e.Message != "" && !quiet {
-			fmt.Fprintln(os.Stderr, e.Message)
+			fmt.Fprintln(cmdutil.Stderr, e.Message)
 		}
 	})
 	if errors.Is(err, deployer.ErrPending) {

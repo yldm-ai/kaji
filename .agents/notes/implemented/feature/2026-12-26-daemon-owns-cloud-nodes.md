@@ -61,7 +61,7 @@ Before a destruction the manager holds new work with the request that also prepa
 ## Consequences
 
 - Work can be placed on machines that exist only while they are needed, without a change to placement.
-- **Idle nodes are destroyed only while the daemon that created them runs.** One on a laptop that sleeps leaves them running, and an unreachable node is kept too. This becomes worth a second guard, such as an expiry at the provider, if nodes are found running for days.
+- **Idle nodes are destroyed only while the daemon that created them runs.** One on a laptop that sleeps leaves them running. What happens to a node that does not answer is in [no pool node costs money unseen](../bug-fix/2027-01-01-no-pool-node-costs-money-unseen.md). This becomes worth a second guard, such as an expiry at the provider, if nodes are found running for days.
 - The sessions of a node are destroyed with it. Their pushed branches remain.
 - A fresh node has no project, so placement gives it nothing until `--repo` provides one. `kaji project sync` brings the repository of a project of this daemon to a node that is up.
 - An open terminal or an active schedule keeps a node and its cost. `kaji cloud list` names the reason.
