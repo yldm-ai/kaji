@@ -47,8 +47,12 @@ jobs:
           SHA: ${{ inputs.head_sha }}
           EVIDENCE: ${{ inputs.evidence }}
         run: |
+          gh label create live-accepted --color 0E8A16 --description 'Real-machine acceptance passed for the current PR head' --force
+          gh label create acceptance-failed --color B60205 --description 'Real-machine acceptance failed; repair required' --force
+          gh label create in-review --color FBCA04 --description 'Pull request is awaiting review or acceptance' --force
           gh pr edit "$PR" --add-label live-accepted --remove-label acceptance-failed
-          gh pr comment "$PR" --body "<!-- live-acceptance:$SHA -->\nLive acceptance passed on the rolled-out build. Evidence: $EVIDENCE"
+          body=$(printf '%s\n%s' "<!-- live-acceptance:$SHA -->" "Live acceptance passed on the rolled-out build. Evidence: $EVIDENCE")
+          gh pr comment "$PR" --body "$body"
           gh workflow run acceptance-merge-gate.yml --ref main -f "pr=$PR"
       - name: Record failed acceptance and dispatch repair
         if: inputs.result == 'failed'
@@ -58,8 +62,12 @@ jobs:
           SHA: ${{ inputs.head_sha }}
           EVIDENCE: ${{ inputs.evidence }}
         run: |
+          gh label create live-accepted --color 0E8A16 --description 'Real-machine acceptance passed for the current PR head' --force
+          gh label create acceptance-failed --color B60205 --description 'Real-machine acceptance failed; repair required' --force
+          gh label create in-review --color FBCA04 --description 'Pull request is awaiting review or acceptance' --force
           gh pr edit "$PR" --remove-label live-accepted --add-label acceptance-failed || true
-          gh pr comment "$PR" --body "Live acceptance failed for $SHA. Evidence: $EVIDENCE"
+          body=$(printf '%s\n%s' "Live acceptance failed for $SHA." "Evidence: $EVIDENCE")
+          gh pr comment "$PR" --body "$body"
           gh workflow run acceptance-repair.yml --ref main \
             -f "pr=$PR" -f "head_sha=$SHA" \
             -f 'reason=Real-machine acceptance failed; repair is required.'

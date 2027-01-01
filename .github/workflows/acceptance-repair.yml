@@ -28,7 +28,11 @@ jobs:
           SHA: ${{ inputs.head_sha }}
           REASON: ${{ inputs.reason }}
         run: |
+          gh label create live-accepted --color 0E8A16 --description 'Real-machine acceptance passed for the current PR head' --force
+          gh label create acceptance-failed --color B60205 --description 'Real-machine acceptance failed; repair required' --force
+          gh label create in-review --color FBCA04 --description 'Pull request is awaiting review or acceptance' --force
           gh pr edit "$PR" --remove-label live-accepted --add-label acceptance-failed || true
-          gh pr comment "$PR" --body "Acceptance repair dispatched for $SHA. $REASON"
+          body=$(printf '%s\n%s' "Acceptance repair dispatched for $SHA." "$REASON")
+          gh pr comment "$PR" --body "$body"
           author=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.user.login')
           gh pr edit "$PR" --add-assignee "$author" || true
