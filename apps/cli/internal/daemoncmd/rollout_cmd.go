@@ -42,7 +42,10 @@ type rolloutFlags struct {
 }
 
 // NewRolloutCmd builds what is merged on this computer and rolls it in on all hosts.
-func NewRolloutCmd() *cobra.Command {
+func NewRolloutCmd() *cobra.Command { return newRolloutCmd(withRunner) }
+
+// newRolloutCmd has run in place of withRunner, which tests replace.
+func newRolloutCmd(run func(context.Context, string, rolloutFlags, func(context.Context, *rollout.Runner) error) error) *cobra.Command {
 	var f rolloutFlags
 	cmd := &cobra.Command{
 		Use:   "rollout",
@@ -61,6 +64,7 @@ func NewRolloutCmd() *cobra.Command {
 		c.Flags().BoolVar(&f.replacePinned, "replace-pinned", false, "Also replace a build that was selected with `kaji daemon swap`")
 		return c
 	}
+	var desktop bool
 	watch := build(&cobra.Command{Use: "watch", Short: "Roll out what is merged from now on, until this command ends", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		if f.poll < time.Second {
 			return errors.New("--poll must be at least 1s")
@@ -71,15 +75,17 @@ func NewRolloutCmd() *cobra.Command {
 		if f.limit < 0 {
 			return errors.New("--max-wait must not be negative")
 		}
-		return withRunner(cmd.Context(), "kaji rollout watch", f, func(ctx context.Context, r *rollout.Runner) error { return r.Watch(ctx) })
+		// Not a default of f, which the other commands share: one that ends by itself builds no clients.
+		f.desktop = desktop
+		return run(cmd.Context(), "kaji rollout watch", f, func(ctx context.Context, r *rollout.Runner) error { return r.Watch(ctx) })
 	}})
 	watch.Flags().DurationVar(&f.quiet, "quiet-period", rollout.DefaultQuiet, "Wait until nothing was merged for this long so rapid merges coalesce into one build (0 rolls out immediately)")
 	watch.Flags().DurationVar(&f.limit, "max-wait", rollout.DefaultLimit, "Roll out after this long although merges keep coming")
 	watch.Flags().DurationVar(&f.poll, "poll", rollout.DefaultPoll, "How often to look at the branch")
-	watch.Flags().BoolVar(&f.desktop, "desktop", true, "On a Mac, also build and publish the desktop app, Studio, Muse and Ops for each signed release")
+	watch.Flags().BoolVar(&desktop, "desktop", true, "On a Mac, also build and publish the desktop app, Studio, Muse and Ops for each signed release")
 
 	now := build(&cobra.Command{Use: "now", Short: "Roll out the newest commit without waiting, also when it failed before", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		err := withRunner(cmd.Context(), "kaji rollout now", f, func(ctx context.Context, r *rollout.Runner) error {
+		err := run(cmd.Context(), "kaji rollout now", f, func(ctx context.Context, r *rollout.Runner) error {
 			ro, err := r.Now(ctx)
 			if err != nil {
 				return err

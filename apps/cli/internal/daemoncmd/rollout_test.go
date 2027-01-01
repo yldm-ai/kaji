@@ -4,12 +4,14 @@ package daemoncmd
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
@@ -213,6 +215,51 @@ func TestRolloutWatchDefaultsAndFlagValidation(t *testing.T) {
 			t.Errorf("%v: expected error for negative duration", args)
 		}
 	}
+}
+
+// The flags of all subcommands are in one struct, so the default of one is easily that of all.
+func TestOnlyARolloutWatchBuildsTheClients(t *testing.T) {
+	for _, tt := range []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"watch"}, true},
+		{[]string{"watch", "--desktop=false"}, false},
+		{[]string{"now"}, false},
+	} {
+		ran := errors.New("ran")
+		var got rolloutFlags
+		cmd := newRolloutCmd(func(_ context.Context, _ string, f rolloutFlags, _ func(context.Context, *rollout.Runner) error) error {
+			got = f
+			return ran
+		})
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		cmd.SetArgs(tt.args)
+		if err := cmd.Execute(); !errors.Is(err, ran) {
+			t.Fatalf("%q: %v", tt.args, err)
+		}
+		if got.desktop != tt.want {
+			t.Errorf("%q builds the clients: %v, want %v", tt.args, got.desktop, tt.want)
+		}
+	}
+}
+
+// A rollout that returns an error leaves the context of the command as it is. What runs beside it has to end all the same, or the command never does.
+func TestARolloutThatFailsEndsWhatRunsBesideIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		failed, ended := errors.New("the state cannot be read"), false
+		err := func(ctx context.Context) error {
+			defer beside(ctx, func(ctx context.Context) {
+				<-ctx.Done()
+				ended = true
+			})()
+			synctest.Wait()
+			return failed
+		}(t.Context())
+		if !errors.Is(err, failed) || !ended {
+			t.Fatalf("%v, ended: %v", err, ended)
+		}
+	})
 }
 
 func TestRolloutStatusSurfacesWaitAndRetryReason(t *testing.T) {
