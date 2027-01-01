@@ -57,6 +57,10 @@ func ShipRestackVisualAcceptance(t *testing.T) {
 		fixture.RunGitT(t, cwd, "commit", "-q", "-m", c.msg)
 	}
 	oldHead := fixture.ShipGitOutput(t, cwd, "rev-parse", "HEAD")
+	// Without a remote there is nothing to ship to, and the daemon refuses it.
+	origin := t.TempDir()
+	fixture.RunGitT(t, origin, "init", "-q", "--bare", "-b", "main")
+	fixture.RunGitT(t, cwd, "remote", "add", "origin", origin)
 
 	fixture.ShowDocument(app, "diff")
 	fixture.ShowDocument(app, "git")
