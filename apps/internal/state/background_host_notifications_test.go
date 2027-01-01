@@ -506,6 +506,17 @@ func TestDesktopNotifiesForALinkedHost(t *testing.T) {
 		return made.Session.ID
 	}
 	old := ask("Asked before")
+	// A list from before it asks would make its request news.
+	for {
+		snap, err := linkedOwner.GetSession(ctx, old)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(snap.PendingPermissions) > 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	if _, err := controlOwner.AddHubHost(ctx, protocol.ConnectedHost{Name: "Mill", URL: linked.WSURL()}); err != nil {
 		t.Fatal(err)
 	}
