@@ -225,3 +225,27 @@ func TestASafeStartTouchesNothing(t *testing.T) {
 	app.Press("id:connect-a")
 	app.WaitUntil(5*time.Second, func() bool { return calls.Load() > 0 })
 }
+
+// An app without a chosen appearance follows the device, and so does the page that comes before it.
+func TestTheSafeStartFollowsTheDevice(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		s := newStarter(t)
+		s.env.Dark = dark
+		for range 2 {
+			s.end(s.start())
+		}
+		var scope *core.Scope
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			scope = cx
+			return RootWithOptions(cx, every, s.opts)
+		}, nsgotest.Size(390, 844), nsgotest.Environment(s.env), nsgotest.Secrets(map[string]string{}), nsgotest.Storage(maps.Clone(s.storage)))
+		app.Settle()
+		s.offered(app, true, "after two broken starts")
+		app.Post(func() {
+			if got := scope.Dark(); got != dark {
+				t.Errorf("on a device that is dark %v the page is dark %v", dark, got)
+			}
+		})
+		app.Settle()
+	}
+}
