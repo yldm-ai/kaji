@@ -441,3 +441,161 @@ func TestTaskBoardFollowsAHostThatIsBack(t *testing.T) {
 		t.Errorf("a task that is worked on stands at %+v", r.Card)
 	}
 }
+
+// Priority, labels, assignee, due date, overdue counts, filters, failure reason, evidence merge and HookSessionFailed ordering all hold end-to-end.
+func TestTaskBoardMetadataFiltersAndFailure(t *testing.T) {
+	center, cl, _ := startControlCenter(t, "")
+	pastDue := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
+	futureDue := time.Now().UTC().Add(48 * time.Hour).Truncate(time.Second)
+
+	urgent, err := cl.CreateTask(t.Context(), protocol.TaskCreateRequest{
+		Title:         "Patch auth timeout",
+		Column:        protocol.TaskColumnToDo,
+		Priority:      "p0",
+		Labels:        []string{"Security", "backend", "security"},
+		Assignee:      "alice",
+		DueAt:         &pastDue,
+		FailureReason: "TLS handshake fails on staging",
+		By:            "Evan",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if urgent.Card == nil || urgent.Card.Priority != protocol.TaskPriorityUrgent || !slices.Equal(urgent.Card.Labels, []string{"Security", "backend"}) || urgent.Card.Assignee != "alice" || urgent.Card.DueAt == nil || !urgent.Card.DueAt.Equal(pastDue) || urgent.Card.FailureReason != "TLS handshake fails on staging" || urgent.Attention() != protocol.TaskAttentionFailed {
+		t.Fatalf("created urgent task: %+v card=%+v", urgent, urgent.Card)
+	}
+
+	low, err := cl.CreateTask(t.Context(), protocol.TaskCreateRequest{
+		Title:    "Polish docs",
+		Column:   protocol.TaskColumnBacklog,
+		Priority: protocol.TaskPriorityLow,
+		Labels:   []string{"docs"},
+		Assignee: "bob",
+		DueAt:    &futureDue,
+		By:       "Evan",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Board filters and overdue count.
+	all, err := cl.TaskBoard(t.Context(), protocol.TaskBoardRequest{})
+	if err != nil || all.Overdue != 1 || all.Attention[protocol.TaskAttentionFailed] != 1 {
+		t.Fatalf("all board: %+v, %v", all, err)
+	}
+	byPriority, err := cl.TaskBoard(t.Context(), protocol.TaskBoardRequest{Priorities: []string{"urgent"}})
+	if err != nil || byPriority.Column(protocol.TaskColumnToDo).Total != 1 || byPriority.Column(protocol.TaskColumnBacklog).Total != 0 {
+		t.Fatalf("byPriority: %+v, %v", byPriority, err)
+	}
+	byLabel, err := cl.TaskBoard(t.Context(), protocol.TaskBoardRequest{Labels: []string{"SECURITY"}})
+	if err != nil || byLabel.Column(protocol.TaskColumnToDo).Total != 1 || byLabel.Column(protocol.TaskColumnBacklog).Total != 0 {
+		t.Fatalf("byLabel: %+v, %v", byLabel, err)
+	}
+	byAssignee, err := cl.TaskBoard(t.Context(), protocol.TaskBoardRequest{Assignee: "ALICE"})
+	if err != nil || byAssignee.Column(protocol.TaskColumnToDo).Total != 1 || byAssignee.Column(protocol.TaskColumnBacklog).Total != 0 {
+		t.Fatalf("byAssignee: %+v, %v", byAssignee, err)
+	}
+	byOverdue, err := cl.TaskBoard(t.Context(), protocol.TaskBoardRequest{Overdue: true})
+	if err != nil || byOverdue.Column(protocol.TaskColumnToDo).Total != 1 || byOverdue.Column(protocol.TaskColumnBacklog).Total != 0 || byOverdue.Overdue != 1 {
+		t.Fatalf("byOverdue: %+v, %v", byOverdue, err)
+	}
+	if _, err := cl.TaskBoard(t.Context(), protocol.TaskBoardRequest{Priorities: []string{"bogus"}}); err == nil {
+		t.Error("invalid priority filter should fail")
+	}
+
+	// Control digest includes overdue count without leaking failure reason text.
+	digest, err := cl.ControlDigest(t.Context(), false)
+	if err != nil || digest.TaskLedger.Board == nil || digest.TaskLedger.Board.Overdue != 1 {
+		t.Fatalf("digest board: %+v, %v", digest.TaskLedger.Board, err)
+	}
+	if text, err := marshalSessionEvent("x", digest); err != nil || strings.Contains(string(text), "TLS handshake") {
+		t.Errorf("digest leaked failure reason: %s, %v", text, err)
+	}
+
+	// Atomic update: moving to Done without evidence must not mutate priority or assignee.
+	if _, err := cl.UpdateTask(t.Context(), protocol.TaskUpdateRequest{
+		ID:       urgent.ID,
+		Column:   protocol.TaskColumnDone,
+		Priority: new("low"),
+		Assignee: new("nobody"),
+	}); err == nil || !strings.Contains(err.Error(), "evidence") {
+		t.Fatalf("expected evidence error, got %v", err)
+	}
+	afterRefused, err := cl.GetTask(t.Context(), urgent.ID)
+	if err != nil || afterRefused.Card.Priority != protocol.TaskPriorityUrgent || afterRefused.Card.Assignee != "alice" {
+		t.Fatalf("failed update mutated card: %+v, %v", afterRefused.Card, err)
+	}
+
+	// Edit and clear fields.
+	empty := ""
+	emptyLabels := []string{}
+	updated, err := cl.UpdateTask(t.Context(), protocol.TaskUpdateRequest{
+		ID:            urgent.ID,
+		Priority:      new("high"),
+		Assignee:      new("carol"),
+		Labels:        &emptyLabels,
+		ClearDueAt:    true,
+		FailureReason: &empty,
+		By:            "Evan",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Card.Priority != protocol.TaskPriorityHigh || updated.Card.Assignee != "carol" || len(updated.Card.Labels) != 0 || updated.Card.DueAt != nil || updated.Card.FailureReason != "" || updated.Attention() != "" {
+		t.Fatalf("cleared fields: %+v", updated.Card)
+	}
+	if afterClear, err := cl.TaskBoard(t.Context(), protocol.TaskBoardRequest{}); err != nil || afterClear.Overdue != 0 {
+		t.Fatalf("overdue after clear: %+v, %v", afterClear, err)
+	}
+
+	// Export carries the new fields on kaji.tasks/v1.
+	exp, err := cl.ExportTasks(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(exp.Tasks, func(x protocol.ExportedTask) bool { return x.ID == low.ID })
+	if i < 0 || exp.Tasks[i].Priority != protocol.TaskPriorityLow || exp.Tasks[i].Assignee != "bob" || !slices.Equal(exp.Tasks[i].Labels, []string{"docs"}) || exp.Tasks[i].DueAt == nil || !exp.Tasks[i].DueAt.Equal(futureDue) {
+		t.Fatalf("exported low task: %+v", exp.Tasks)
+	}
+
+	// mergeCards unions evidence from both copies while taking newer metadata.
+	t1 := time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
+	t2 := t1.Add(time.Minute)
+	wRec := protocol.TaskRecord{
+		Card: &protocol.TaskCard{
+			Column: protocol.TaskColumnReview, Priority: protocol.TaskPriorityLow, Assignee: "alice",
+			Labels: []string{"old"}, EditedAt: &t1, MovedAt: t1,
+			Evidence: []protocol.TaskEvidence{{Text: "from-old", By: "A", At: t1}},
+		},
+	}
+	rRec := protocol.TaskRecord{
+		Card: &protocol.TaskCard{
+			Column: protocol.TaskColumnDone, Priority: protocol.TaskPriorityUrgent, Assignee: "bob",
+			Labels: []string{"new"}, DueAt: &futureDue, FailureReason: "none", EditedAt: &t2, MovedAt: t2,
+			Evidence: []protocol.TaskEvidence{{Text: "from-new", By: "B", At: t2}},
+		},
+	}
+	mergeCards(&wRec, &rRec)
+	if wRec.Card.Priority != protocol.TaskPriorityUrgent || wRec.Card.Assignee != "bob" || len(wRec.Card.Evidence) != 2 || wRec.Card.DueAt == nil {
+		t.Fatalf("mergeCards lost fields or evidence: %+v", wRec.Card)
+	}
+
+	// HookSessionFailed arriving ahead of HookSessionState(failed) preserves Failure, and clears when session runs again.
+	now := time.Now().UTC()
+	rec := protocol.TaskRecord{
+		ID: "tk-fail-order", ServerID: center.ServerID(), SessionID: "se-fail-order",
+		Status: protocol.TaskRunning, CreatedAt: now, UpdatedAt: now,
+	}
+	center.tasks.apply(&rec, protocol.HookEvent{Type: protocol.HookSessionFailed, Time: now, Turn: &protocol.HookTurn{Error: "out of memory"}})
+	if rec.Failure != "out of memory" {
+		t.Fatalf("HookSessionFailed before state change lost error: %+v", rec)
+	}
+	center.tasks.apply(&rec, protocol.HookEvent{Type: protocol.HookSessionState, State: protocol.HookStateFailed, Time: now.Add(time.Second)})
+	if rec.Status != protocol.TaskFailed || rec.Failure != "out of memory" {
+		t.Fatalf("after failed state: %+v", rec)
+	}
+	center.tasks.apply(&rec, protocol.HookEvent{Type: protocol.HookSessionState, State: protocol.HookStateRunning, Time: now.Add(2 * time.Second)})
+	if rec.Status != protocol.TaskRunning || rec.Failure != "" {
+		t.Fatalf("after retry running state: %+v", rec)
+	}
+}

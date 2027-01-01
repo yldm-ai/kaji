@@ -153,4 +153,52 @@ func TestCLITaskBoard(t *testing.T) {
 	if out, err := runCLI(t, "--host", addr, "tasks", "show", task.ID); err != nil || !strings.Contains(out, "It said hello") || !strings.Contains(out, "Column:") {
 		t.Errorf("the record is\n%s%v", out, err)
 	}
+
+	// Priority, labels, assignee, due date, failure reason, filters, paired evidence and stale-evidence markers.
+	overdue := cliJSON[protocol.TaskRecord](t, addr, "tasks", "create", "Rotate cert",
+		"--column", "todo",
+		"--priority", "urgent",
+		"--label", "ops,security",
+		"--assignee", "alice",
+		"--due", "2020-01-01",
+		"--failure", "certbot timeout")
+	if overdue.Card == nil || overdue.Card.Priority != protocol.TaskPriorityUrgent || overdue.Card.Assignee != "alice" || !slices.Equal(overdue.Card.Labels, []string{"ops", "security"}) || overdue.Card.DueAt == nil || overdue.Card.FailureReason != "certbot timeout" {
+		t.Fatalf("created overdue task: %+v card=%+v", overdue, overdue.Card)
+	}
+	if b := cliJSON[protocol.TaskBoard](t, addr, "tasks", "board", "--priority", "urgent", "--label", "security", "--assignee", "alice", "--overdue"); b.Column(protocol.TaskColumnToDo).Total != 1 || b.Column(protocol.TaskColumnDone).Total != 0 || b.Overdue != 1 {
+		t.Fatalf("filtered board: %+v", b)
+	}
+	if out, err := runCLI(t, "--host", addr, "tasks", "board", "--overdue"); err != nil || !strings.Contains(out, "Urgent") || !strings.Contains(out, "alice") || !strings.Contains(out, "(overdue)") || !strings.Contains(out, "FAILED: certbot timeout") {
+		t.Errorf("overdue board output:\n%s%v", out, err)
+	}
+	// Paired --evidence + --evidence-url in tasks edit zips into one TaskEvidence item.
+	edited := cliJSON[protocol.TaskRecord](t, addr, "tasks", "edit", overdue.ID,
+		"--priority", "high",
+		"--assignee", "bob",
+		"--failure", "",
+		"--evidence", "Cert rotated on edge",
+		"--evidence-url", "https://example.com/cert.png",
+		"--by", "Ops")
+	if edited.Card.Priority != protocol.TaskPriorityHigh || edited.Card.Assignee != "bob" || edited.Card.FailureReason != "" || len(edited.Card.Evidence) != 1 || edited.Card.Evidence[0].Text != "Cert rotated on edge" || edited.Card.Evidence[0].URL != "https://example.com/cert.png" {
+		t.Fatalf("edited overdue task: %+v", edited.Card)
+	}
+	if got := cliJSON[protocol.TaskRecord](t, addr, "tasks", "move", overdue.ID, "done", "--by", "Ops"); got.Card.Column != protocol.TaskColumnDone {
+		t.Fatalf("moved to done with existing evidence: %+v", got.Card)
+	}
+	if got := cliJSON[protocol.TaskRecord](t, addr, "tasks", "reject", overdue.ID, "--by", "QA", "--note", "Staging still old"); got.Card.Column != protocol.TaskColumnToDo {
+		t.Fatalf("rejected task: %+v", got.Card)
+	}
+	if out, err := runCLI(t, "--host", addr, "tasks", "show", overdue.ID); err != nil || !strings.Contains(out, "Priority:") || !strings.Contains(out, "Assignee:") || !strings.Contains(out, "Due:") || !strings.Contains(out, "Labels:") || !strings.Contains(out, "[before rejection]") {
+		t.Errorf("show after rejection:\n%s%v", out, err)
+	}
+	// Re-accept without fresh evidence is refused; with fresh evidence succeeds.
+	cliFails(t, addr, "evidence", "tasks", "move", overdue.ID, "done")
+	if got := cliJSON[protocol.TaskRecord](t, addr, "tasks", "accept", overdue.ID, "--evidence", "Staging updated", "--evidence-url", "https://example.com/staging.png", "--by", "QA"); got.Card.Column != protocol.TaskColumnDone || len(got.Card.Evidence) != 2 {
+		t.Fatalf("re-accepted: %+v", got.Card)
+	}
+	// Clearing due date, labels, priority and assignee.
+	cleared := cliJSON[protocol.TaskRecord](t, addr, "tasks", "edit", overdue.ID, "--priority", "", "--assignee", "", "--due", "", "--label", "")
+	if cleared.Card.Priority != "" || cleared.Card.Assignee != "" || cleared.Card.DueAt != nil || len(cleared.Card.Labels) != 0 {
+		t.Fatalf("cleared fields: %+v", cleared.Card)
+	}
 }

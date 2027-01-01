@@ -296,6 +296,18 @@ func taskHost(t protocol.TaskRecord) string {
 
 func taskTime(at time.Time) string { return at.Local().Format("2006-01-02 15:04") }
 
+func taskDue(t protocol.TaskRecord, now time.Time) string {
+	due := t.DueAt()
+	if due == nil {
+		return ""
+	}
+	s := taskTime(*due)
+	if t.IsOverdue(now) {
+		s += " (overdue)"
+	}
+	return s
+}
+
 // taskAge is a wait in minutes.
 func taskAge(seconds int64) string {
 	return waitedFor(protocol.ControlNeedsInput{AgeSeconds: seconds})
@@ -312,9 +324,16 @@ func printTask(t protocol.TaskRecord) {
 	line("Title", t.Title)
 	line("Prompt", t.Prompt)
 	line("Status", taskState(t))
-	line("Failure", t.Failure)
+	line("Failure", t.FailureText())
+	if t.Card != nil && t.Card.FailureReason != "" && t.Failure != "" && t.Card.FailureReason != t.Failure {
+		line("Session error", t.Failure)
+	}
 	if c := t.Card; c != nil {
 		line("Column", protocol.TaskColumnName(c.Column))
+		line("Priority", protocol.TaskPriorityName(c.Priority))
+		line("Assignee", c.Assignee)
+		line("Due", taskDue(t, time.Now()))
+		line("Labels", strings.Join(c.Labels, ", "))
 		line("Description", c.Body)
 		line("Planned for", c.Host)
 		for _, i := range c.Issues {
@@ -359,7 +378,11 @@ func printTask(t protocol.TaskRecord) {
 	line("Acceptance", accepted)
 	if t.Card != nil {
 		for _, e := range t.Card.Evidence {
-			line("Evidence", strings.TrimSpace(fmt.Sprintf("%s %s (%s, %s)", e.Text, e.URL, cmp.Or(e.By, "unknown"), taskTime(e.At))))
+			ev := strings.TrimSpace(fmt.Sprintf("%s %s (%s, %s)", e.Text, e.URL, cmp.Or(e.By, "unknown"), taskTime(e.At)))
+			if !t.EvidenceCounts(e) {
+				ev += " [before rejection]"
+			}
+			line("Evidence", ev)
 		}
 	}
 	line("Created", taskTime(t.CreatedAt))
