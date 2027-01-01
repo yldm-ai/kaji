@@ -383,6 +383,34 @@ func (r *DesktopRunner) overtaken(ctx context.Context, name string) bool {
 	return err == nil && rel.Version != r.state.Version && !rel.HasApp
 }
 
+// untilOvertaken returns a context for the tests of the client of name, which ends with errGivesWay when a newer release comes out meanwhile. Only one part of the tests runs at once, so the desktop app of that release would wait for all of these. The caller calls stop when they ended.
+func (r *DesktopRunner) untilOvertaken(ctx context.Context, name string) (testing context.Context, stop func()) {
+	if !r.giveWay || name == desktopApp {
+		return ctx, func() {}
+	}
+	testing, cancel := context.WithCancelCause(ctx)
+	watched := make(chan struct{})
+	go func() {
+		defer close(watched)
+		tick := time.NewTicker(r.Poll)
+		defer tick.Stop()
+		for {
+			select {
+			case <-testing.Done():
+				return
+			case <-tick.C:
+				if r.overtaken(testing, name) {
+					cancel(errGivesWay)
+				}
+			}
+		}
+	}()
+	return testing, func() {
+		cancel(nil)
+		<-watched
+	}
+}
+
 // due returns the clients that have no version from the commit of rel, the desktop app first, and for each the parts of the tests it has to pass.
 func (r *DesktopRunner) due(ctx context.Context, rel DesktopRelease, tree string) (clients []*DesktopClient, parts [][]string, err error) {
 	add := func(name, version, part string) {
@@ -451,11 +479,15 @@ func (r *DesktopRunner) client(ctx context.Context, c *DesktopClient, parts []st
 		return false, err
 	}
 	for _, part := range parts {
-		if err := r.test(ctx, part, tree); err != nil {
+		testing, stop := r.untilOvertaken(ctx, c.Name)
+		err := r.test(testing, part, tree)
+		stop()
+		gaveWay := ctx.Err() == nil && errors.Is(context.Cause(testing), errGivesWay)
+		if err != nil && !gaveWay {
 			return fail(protocol.HookRolloutBuildFailed, err, true)
 		}
 		// A newer release can have come out during the tests.
-		if r.overtaken(ctx, c.Name) {
+		if gaveWay || r.overtaken(ctx, c.Name) {
 			c.Phase, c.Tries = "", c.Tries-1
 			return false, errGivesWay
 		}
