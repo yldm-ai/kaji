@@ -46,3 +46,25 @@ func TestPairingLinkSaysPairedOnlyWhenItIs(t *testing.T) {
 		}
 	})
 }
+
+// A pairing link that is cut off or was never one says so in the language of the user, not what the decoder found in it.
+func TestABrokenPairingLinkSaysSoInTheLanguageOfTheUser(t *testing.T) {
+	var s *AppState
+	nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.SetLocale("ja")
+		s = NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		return core.View{}
+	})
+	want := locales.In("ja").PairingBadLink()
+	for what, link := range map[string]string{
+		"without an offer":  "kaji://pair",
+		"no base64":         "kaji://pair?offer=!!",
+		"cut off":           "kaji://pair?offer=eyJzZXJ2ZXJJZCI6ImFi",
+		"of something else": "mailto:pair@example.com",
+		"with a broken key": `{"serverId":"srv","tailnetUrl":"ws://100.64.0.1:6767/relay/ws","token":"t","publicKey":"!"}`,
+	} {
+		if err := s.OpenPairingLink(link); err == nil || err.Error() != want {
+			t.Errorf("a link %s says %v, want %q", what, err, want)
+		}
+	}
+}
