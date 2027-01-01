@@ -204,6 +204,10 @@ func (t *Table) restore() error {
 	}
 	t.mu.Unlock()
 	for ref := range sessions {
+		if !t.isLocalServer(ref.serverID) {
+			// No other computer is connected yet when the daemon starts. The checks ask them later.
+			continue
+		}
 		if _, active, known := t.sessionState(context.Background(), ref.serverID, ref.sessionID); known && !active {
 			t.DropRemote(ref.serverID, ref.sessionID)
 		}

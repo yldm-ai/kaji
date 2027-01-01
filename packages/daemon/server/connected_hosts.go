@@ -126,6 +126,8 @@ func (d *Daemon) startConnectedHosts() {
 	if err := d.conn.fleet.Load(d.cfgMgr.Config().ControlCenter.Enabled && d.sharesHosts()); err != nil {
 		d.logger().Error("read which computer is the control computer", "error", err)
 	}
+	// Sessions of other computers hold locks too, so it needs the links, and before a computer connects and asks for one.
+	d.startLocks()
 	d.conn.links.Sync()
 	// Before the fleet starts, which tells the others where this node is.
 	if !d.opts.StudioPractice {

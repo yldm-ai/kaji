@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -194,5 +195,42 @@ func TestLockOfARemovedHost(t *testing.T) {
 	control.conn.links.Sync()
 	if _, active, known := control.remoteLockSessionState(ctx, a.ServerID(), sa); active || !known {
 		t.Errorf("a session of a removed computer: active %v, known %v", active, known)
+	}
+}
+
+// A control computer starts again while sessions of other computers hold and wait for locks. Which of them still live is asked once those computers are connected.
+func TestLocksOfOtherComputersOutliveARestart(t *testing.T) {
+	home := t.TempDir()
+	start := func() *Daemon {
+		t.Helper()
+		d, err := Start(Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(d.Close)
+		return d
+	}
+	d := start()
+	if _, err := d.store.SaveConnectedHost(protocol.ConnectedHost{ID: "away", ServerID: "kaji-away", Name: "Away", URL: "ws://127.0.0.1:1/ws"}); err != nil {
+		t.Fatal(err)
+	}
+	for key, data := range map[string]string{
+		"resource:held":    `{"kind":"resource","name":"held","holder":{"sessionId":"se-1","serverId":"kaji-away"}}`,
+		"resource:granted": `{"kind":"resource","name":"granted","holder":{"sessionId":"se-2","serverId":"kaji-away","untold":true}}`,
+		"resource:mine":    `{"kind":"resource","name":"mine","holder":{"sessionId":"se-gone"},"queue":[{"sessionId":"se-3","serverId":"kaji-away"}]}`,
+	} {
+		if err := d.store.SaveSessionLock(key, []byte(data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.Close()
+
+	holders := map[string]string{}
+	for _, l := range start().locks.List() {
+		holders[l.Name] = l.Holder.SessionID
+	}
+	want := map[string]string{"held": "se-1", "granted": "se-2", "mine": "se-3"}
+	if !maps.Equal(holders, want) {
+		t.Errorf("holders after the restart = %v, want %v", holders, want)
 	}
 }
