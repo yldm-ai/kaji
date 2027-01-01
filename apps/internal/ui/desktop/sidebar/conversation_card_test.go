@@ -2,6 +2,7 @@ package sidebar
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -320,6 +321,36 @@ func TestTheKeysOpenTheConversationOnTheCard(t *testing.T) {
 			if id := s.SelectedSessionID.GetUntracked(); id != c.want {
 				t.Errorf("%s: %s opens %q", c.name, key, id)
 			}
+		}
+	}
+}
+
+func TestACardLeavesOutOnlyWhatItsTitleSays(t *testing.T) {
+	long := strings.Repeat("word ", 60)
+	for name, c := range map[string]struct{ title, prompt, answer, want string }{
+		"an answer that begins as the title":  {"修复登录", "修复登录", "修复登录完成，三项测试通过。", "修复登录完成，三项测试通过。"},
+		"an answer in the same words":         {"Fix", "Fix", "Fixed the retry.", "Fixed the retry."},
+		"an answer that is the title":         {"Release notes", "", "Release notes.", ""},
+		"the prompt behind a title cut short": {"Make the checkout one st…", "Make the checkout one step for guests", "", ""},
+		"a long answer":                       {"Notes", "", long, strings.TrimSpace(long[:cardSaysRunes]) + "…"},
+	} {
+		s := &protocol.SessionSnapshot{Title: c.title, LastUserText: c.prompt, LastAssistantText: c.answer}
+		if got := cardSays(s, state.AttentionIdle, c.title); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+func TestACardNamesItsBranchOnlyWhereTheListDoes(t *testing.T) {
+	named := protocol.Workspace{Title: "Guests", Branch: "feat/checkout"}
+	same := protocol.Workspace{Title: "feat/checkout", Branch: "feat/checkout"}
+	for _, c := range []struct {
+		w      protocol.Workspace
+		branch bool
+		want   string
+	}{{named, true, "feat/checkout"}, {named, false, "Guests"}, {same, false, ""}} {
+		if got := cardWhere(c.w, "shop", "One step", c.branch); got != c.want {
+			t.Errorf("%s with the branch %v: %q, want %q", c.w.Title, c.branch, got, c.want)
 		}
 	}
 }
