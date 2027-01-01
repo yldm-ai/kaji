@@ -19,6 +19,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -571,7 +572,7 @@ func connectMCPServer(ctx context.Context, cwd string, cfg protocol.McpServerCon
 		cfg = McpServerFromHome(cfg)
 		cmd := exec.Command(cfg.Command, cfg.Args...)
 		cmd.Dir = cwd
-		cmd.Env = baseSubprocessEnv()
+		cmd.Env = childenv.Environ()
 		for k, v := range cfg.Env {
 			cmd.Env = append(cmd.Env, k+"="+v)
 		}

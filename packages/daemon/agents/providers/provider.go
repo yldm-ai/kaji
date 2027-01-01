@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -788,7 +789,7 @@ func (r *Registry) InstallProvider(ctx context.Context, providerID string) (stri
 	tctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(tctx, "sh", "-c", snap.InstallCommand)
-	cmd.Env = baseSubprocessEnv()
+	cmd.Env = childenv.Environ()
 	procgroup.KillOnCancel(cmd)
 	// What the installer left running in the background may hold its output for good, which is not the installer's failure.
 	cmd.WaitDelay = installOutputGrace

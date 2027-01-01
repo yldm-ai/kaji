@@ -21,6 +21,7 @@ import (
 	"github.com/nsgo-dev/nsgo-agio/agent"
 	"github.com/nsgo-dev/nsgo-agio/agent/builtin"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/toolhooks"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -284,7 +285,7 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	driver := &builtin.Driver{
 		Models:         func() []builtin.ModelConfig { return []builtin.ModelConfig{config} },
 		SessionsDir:    dir,
-		Env:            os.Environ(),
+		Env:            childenv.Environ(),
 		ShellEnvPolicy: &builtin.ShellEnvPolicy{Set: given},
 		// Kaji alone offers dozens of tools, whose descriptions would fill a small model's context.
 		MCPDiscovery: "lazy",

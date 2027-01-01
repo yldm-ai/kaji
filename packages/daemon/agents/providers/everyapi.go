@@ -20,6 +20,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -377,7 +378,7 @@ func programVersion(bin, path string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), toolVersionTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "--version")
-	cmd.Env = append(os.Environ(), "PATH="+appendPath(path, binaryDirs(bin)...))
+	cmd.Env = append(childenv.Environ(), "PATH="+appendPath(path, binaryDirs(bin)...))
 	cmd.WaitDelay = time.Second
 	out, err := versionOutput(cmd)
 	return firstLine(out), cmp.Or(ctx.Err(), err)

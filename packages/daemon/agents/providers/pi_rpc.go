@@ -23,6 +23,7 @@ import (
 	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/toolhooks"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -201,7 +202,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	applyLaunch(cmd, req)
 	if routed && req.Model != "" && req.Model != "default" {
 		if cmd.Env == nil {
-			cmd.Env = os.Environ()
+			cmd.Env = childenv.Environ()
 		}
 		cmd.Env = append(cmd.Env, piEveryAPIModelEnv+"="+req.Model)
 	}
