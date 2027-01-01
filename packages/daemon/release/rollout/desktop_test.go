@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -27,6 +28,7 @@ type desktopWorld struct {
 	fail    map[string]int // how often a call fails
 	keySeen map[string]bool
 	onCall  func(call string)
+	mu      sync.Mutex // for a test that runs several scripts at once
 }
 
 func newDesktopWorld(t *testing.T) *desktopWorld {
@@ -74,6 +76,11 @@ func (w *desktopWorld) run(ctx context.Context, tree, script string, env []strin
 	if w.fail[call] > 0 {
 		w.fail[call]--
 		return "", errors.New("broken")
+	}
+	if script == "build-client.sh" && len(args) == 2 {
+		if err := os.MkdirAll(distPath(tree, args[0]), 0o755); err != nil {
+			return "", err
+		}
 	}
 	if script == "publish-client.sh" {
 		if args[0] == desktopApp {

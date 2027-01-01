@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -17,9 +18,15 @@ import (
 // rollout writes what the rollout in the same directory does.
 func (w *desktopWorld) rollout(commit, version, phase string) {
 	w.t.Helper()
-	if err := devrelease.WriteJSON(statePath(w.r.Dir), State{Rollout: &Rollout{Commit: commit, Version: version, Phase: phase, StartedAt: time.Now()}}); err != nil {
+	st := State{Rollout: &Rollout{Commit: commit, Version: version, Phase: phase, StartedAt: time.Now()}}
+	if err := errors.Join(os.MkdirAll(w.r.Dir, 0o700), devrelease.WriteJSON(statePath(w.r.Dir), st)); err != nil {
 		w.t.Fatal(err)
 	}
+}
+
+func (w *desktopWorld) releasedAlready() bool {
+	st, err := LoadState(w.r.Dir)
+	return err == nil && st.Rollout != nil && st.Rollout.Phase == PhaseRolling
 }
 
 func (w *desktopWorld) building(commit string) (done func()) {
@@ -41,12 +48,19 @@ func TestTheDesktopAppIsTestedWhileItsDaemonIsBuilt(t *testing.T) {
 	if got := w.r.candidate(); got != w.rel.Commit {
 		t.Errorf("candidate %q while %q is built", got, w.rel.Commit)
 	}
-	if err := w.r.testAhead(t.Context(), w.r.candidate()); err != nil {
+	// The checks of the daemon end while the last part of the tests runs, and its version is known.
+	w.onCall = func(call string) {
+		if call == "test-clients.sh --own-home shared" {
+			done()
+			w.rollout(w.rel.Commit, w.rel.Version, PhaseUploading)
+		}
+	}
+	if err := w.r.prepareApp(t.Context(), w.r.candidate()); err != nil {
 		t.Fatal(err)
 	}
 	w.expect("tested ahead", w.ran("test-clients.sh --own-home"), "ade", "shared")
-	w.expect("nothing is built before the release", w.ran("build-client.sh"), "--check")
-	done()
+	w.expect("packed ahead", w.ran("build-client.sh"), "--check", "ade 0.2.0.8")
+	w.expect("nothing is public before the release", w.ran("publish-client.sh"))
 	w.rollout(w.rel.Commit, w.rel.Version, PhaseCanary)
 	if got := w.r.candidate(); got != w.rel.Commit {
 		t.Errorf("candidate %q while %q is a canary", got, w.rel.Commit)
@@ -57,11 +71,73 @@ func TestTheDesktopAppIsTestedWhileItsDaemonIsBuilt(t *testing.T) {
 	}
 
 	// Another process goes on with the release, as after a restart.
-	w.calls = nil
+	w.calls, w.onCall = nil, nil
 	w.r = &DesktopRunner{Dir: w.r.Dir, URL: w.r.URL, Branch: w.r.Branch, Release: w.r.Release, Poll: w.r.Poll, Log: w.r.Log, Tell: w.r.Tell, latest: w.r.latest, run: w.r.run}
 	w.step()
 	w.expect("only the rest is tested", w.ran("test-clients.sh --own-home"), "others", "studio")
+	w.expect("the app is not packed again", w.ran("build-client.sh"), "--check", "muse 0.1.0.104", "ops 0.1.0.104", "studio 0.1.0.104")
 	w.expect("published", w.ran("publish-client.sh"), "ade 0.2.0.8", "muse 0.1.0.104", "ops 0.1.0.104", "studio 0.1.0.104")
+	if left, _ := os.ReadDir(packedPath(w.r.Dir)); len(left) > 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
+// Only what was packed from the commit and as the version of the release goes out.
+func TestAnotherPackedAppIsNotPublished(t *testing.T) {
+	w := newDesktopWorld(t)
+	w.due = nil
+	w.rollout(w.rel.Commit, "0.2.0.7", PhaseCanary)
+	if err := w.r.prepareApp(t.Context(), w.rel.Commit); err != nil {
+		t.Fatal(err)
+	}
+	w.step()
+	w.expect("built", w.ran("build-client.sh"), "--check", "ade 0.2.0.7", "--check", "ade 0.2.0.8")
+	w.expect("published", w.ran("publish-client.sh"), "ade 0.2.0.8")
+}
+
+// An app that did not get ready is packed by the release.
+func TestAnAppThatFailsAheadIsPackedForTheRelease(t *testing.T) {
+	w := newDesktopWorld(t)
+	w.due = nil
+	w.fail["build-client.sh ade 0.2.0.8"] = 1
+	w.rollout(w.rel.Commit, w.rel.Version, PhaseCanary)
+	if err := w.r.prepareApp(t.Context(), w.rel.Commit); err == nil {
+		t.Fatal("a failed build is no error")
+	}
+	w.step()
+	w.expect("published", w.ran("publish-client.sh"), "ade 0.2.0.8")
+}
+
+// The release waits for the app that is packed at that moment, and does not pack it twice.
+func TestAReleaseWaitsForTheAppThatIsPacked(t *testing.T) {
+	w := newDesktopWorld(t)
+	w.due = nil
+	w.rollout(w.rel.Commit, w.rel.Version, PhaseCanary)
+	packing, goOn, ready := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	w.r.run = func(ctx context.Context, tree, script string, env []string, args ...string) (string, error) {
+		if script == "build-client.sh" && args[0] == desktopApp {
+			close(packing)
+			<-goOn
+		}
+		if script == "publish-client.sh" {
+			if _, err := os.Stat(distPath(tree, desktopApp)); err != nil {
+				t.Errorf("nothing to publish: %v", err)
+			}
+		}
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return w.run(ctx, tree, script, env, args...)
+	}
+	go func() { ready <- w.r.prepareApp(t.Context(), w.rel.Commit) }()
+	<-packing
+	w.rollout(w.rel.Commit, w.rel.Version, PhaseRolling)
+	time.AfterFunc(50*time.Millisecond, func() { close(goOn) })
+	w.step()
+	if err := <-ready; err != nil {
+		t.Error(err)
+	}
+	w.expect("built once", w.ran("build-client.sh ade"), "0.2.0.8")
+	w.expect("published", w.ran("publish-client.sh"), "ade 0.2.0.8")
 }
 
 // The computer is busy with the daemon then, so a failure is no result.
@@ -70,7 +146,7 @@ func TestATestThatFailsAheadRunsAgainForTheRelease(t *testing.T) {
 	w.notOnGitHub()
 	w.due = nil
 	w.fail["test-clients.sh --own-home ade"] = 1
-	if err := w.r.testAhead(t.Context(), w.rel.Commit); err == nil {
+	if err := w.r.prepareApp(t.Context(), w.rel.Commit); err == nil {
 		t.Fatal("a failed test is no error")
 	}
 	w.calls = nil
@@ -85,14 +161,15 @@ func TestATestAheadEndsWithItsCommit(t *testing.T) {
 		name    string
 		then    func(w *desktopWorld)
 		dropped bool
+		packed  bool
 	}{
-		{"its checks failed", func(w *desktopWorld) { w.rollout(w.rel.Commit, "", PhaseFailed) }, true},
-		{"another commit is built instead", func(w *desktopWorld) { w.building(other) }, true},
-		{"it waits for another try", func(w *desktopWorld) { w.rollout(w.rel.Commit, "", PhaseWaiting) }, false},
+		{"its checks failed", func(w *desktopWorld) { w.rollout(w.rel.Commit, "", PhaseFailed) }, true, false},
+		{"another commit is built instead", func(w *desktopWorld) { w.building(other) }, true, false},
+		{"it waits for another try", func(w *desktopWorld) { w.rollout(w.rel.Commit, "", PhaseWaiting) }, false, true},
 		{"the next is built while it is rolled out", func(w *desktopWorld) {
 			w.rollout(w.rel.Commit, w.rel.Version, PhaseRolling)
 			w.building(other)
-		}, false},
+		}, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newDesktopWorld(t)
@@ -107,11 +184,17 @@ func TestATestAheadEndsWithItsCommit(t *testing.T) {
 					case <-time.After(100 * w.r.Poll):
 					}
 				}
+				if script == "test-clients.sh" && args[1] == sharedPart && !w.releasedAlready() {
+					w.rollout(w.rel.Commit, w.rel.Version, PhaseCanary)
+				}
 				return out, err
 			}
-			err := w.r.testAhead(t.Context(), w.rel.Commit)
+			err := w.r.prepareApp(t.Context(), w.rel.Commit)
 			if tc.dropped != errors.Is(err, errDropped) || !tc.dropped && err != nil {
 				t.Errorf("error %v", err)
+			}
+			if packed := len(w.ran("build-client.sh ade")) > 0; packed != tc.packed {
+				t.Errorf("packed: %v", packed)
 			}
 			if w.r.passed(w.rel.Commit, desktopApp) == tc.dropped {
 				t.Errorf("passed: %v", !tc.dropped)
@@ -270,6 +353,7 @@ func TestAHoldWaitsForTheTestsAheadAndKeepsOthersFromStarting(t *testing.T) {
 			t.Errorf("the tests of %s do not count", want)
 		}
 	}
+	w.rollout(w.rel.Commit, w.rel.Version, PhaseRolling)
 	for deadline := time.Now().Add(time.Minute); !w.r.Hold(true); time.Sleep(w.r.Poll) {
 		if time.Now().After(deadline) {
 			t.Fatal("tests that ended still count")

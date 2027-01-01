@@ -20,6 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/internal/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"golang.org/x/mod/modfile"
 )
 
 // newOrigin creates a repository shaped like Kaji's, whose desktop app needs a module nobody can get.
@@ -323,6 +324,114 @@ func TestCheckReusesUnchangedTestBinaries(t *testing.T) {
 	}
 	if err := s.Check(t.Context(), c6); err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Fatalf("c6 second: %v", err)
+	}
+}
+
+// A module that is upgraded matters to the packages that import it. Half of the merges upgrade one.
+func TestCheckSkipsPackagesWithoutAnUpgradedModule(t *testing.T) {
+	origin, run := newOrigin(t)
+	commit := func(files map[string]string) string {
+		t.Helper()
+		for name, content := range files {
+			p := filepath.Join(origin, name)
+			if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, []byte(content), 0o644)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		run("add", ".")
+		run("commit", "--quiet", "-m", "update")
+		return run("rev-parse", "HEAD")
+	}
+	// A module that this one has too, so that nothing is fetched.
+	own, err := os.ReadFile("../../go.sum")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod, err := os.ReadFile("../../go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := modfile.Parse("go.mod", mod, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const module = "golang.org/x/mod"
+	i := slices.IndexFunc(parsed.Require, func(r *modfile.Require) bool { return r.Mod.Path == module })
+	version := parsed.Require[i].Mod.Version
+	sums := ""
+	for line := range strings.Lines(string(own)) {
+		if strings.HasPrefix(line, module+" "+version) {
+			sums += line
+		}
+	}
+	const name = "packages/daemon/go.mod"
+	plain := "module github.com/yldm-ai/kaji/packages/daemon\n\ngo 1.27\n"
+	passing := func(pkg string) string {
+		return "package " + pkg + "\n\nimport \"testing\"\n\nfunc TestIt(t *testing.T) {}\n"
+	}
+	commits := []struct {
+		name, commit, want string
+	}{
+		{"first", commit(map[string]string{
+			"go.work": "go 1.27\n\nuse (\n\t./apps/cli\n\t./apps/kaji\n\t./packages/daemon\n)\n", name: plain,
+			"packages/daemon/a/a_test.go": passing("a"), "packages/daemon/b/b_test.go": passing("b"),
+		}), "2 compiled, 0 cached, 0 unchanged"},
+		{"a module that no package imports", commit(map[string]string{
+			name: plain + "\nrequire " + module + " " + version + "\n", "packages/daemon/go.sum": sums,
+		}), "0 compiled, 0 cached, 2 unchanged"},
+		{"a package that imports it", commit(map[string]string{
+			"packages/daemon/b/b_test.go": "package b\n\nimport (\n\t\"testing\"\n\n\t\"" + module + "/semver\"\n)\n\nfunc TestIt(t *testing.T) { _ = semver.IsValid(\"v1\") }\n",
+		}), "1 compiled, 0 cached, 1 unchanged"},
+		{"a setting for all packages", commit(map[string]string{
+			name: plain + "\ngodebug panicnil=1\n\nrequire " + module + " " + version + "\n",
+		}), "2 compiled, 0 cached, 0 unchanged"},
+	}
+	var logged string
+	s := Source{
+		URL: origin, Branch: "main", Dir: filepath.Join(t.TempDir(), "rollouts"),
+		Log: func(format string, args ...any) { logged += fmt.Sprintf(format, args...) + "\n" },
+	}
+	if _, err := s.Head(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Fetch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range commits {
+		logged = ""
+		if err := s.Check(t.Context(), c.commit); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if !strings.Contains(logged, "("+c.want+")") {
+			t.Errorf("%s: want %s, got %q", c.name, c.want, logged)
+		}
+	}
+}
+
+// A version of an imported module, and the module files beside a package, are part of what its tests depend on.
+func TestKeysOfAPackageFollowItsModules(t *testing.T) {
+	key := func(version, sum, pkg string) (bin, pass string) {
+		blobs := map[string]string{"m/go.mod": "mod " + version, "m/go.sum": "sum " + sum, "m/m.go": "m", "m/p/p.go": "p"}
+		infos := map[string]listPkgInfo{
+			"x/m": {importPath: "x/m", dir: "/src/m"}, "x/m.test": {deps: []string{"x/m"}},
+			"x/m/p": {importPath: "x/m/p", dir: "/src/m/p"}, "x/m/p.test": {deps: []string{"x/m/p", "dep"}},
+			"dep": {importPath: "dep", dir: "/mod/dep@" + version, module: "dep@" + version},
+			"github.com/yldm-ai/kaji/packages/daemon/release/rollout":      {importPath: "github.com/yldm-ai/kaji/packages/daemon/release/rollout", dir: "/src/r"},
+			"github.com/yldm-ai/kaji/packages/daemon/release/rollout.test": {deps: []string{}},
+		}
+		files := map[string][]string{"m": {"m/go.mod", "m/go.sum", "m/m.go"}, "m/p": {"m/p/p.go"}}
+		bin = testBinaryKey([]byte("base"), pkg, infos, "/src", "/mod", blobs, files)
+		return bin, testPassKey(pkg, bin, nil, "", infos, "/src", blobs, nil)
+	}
+	for _, tc := range []struct {
+		pkg       string
+		bin, pass bool // whether an upgrade changes the key
+	}{{"x/m", false, true}, {"x/m/p", true, true}, {"github.com/yldm-ai/kaji/packages/daemon/release/rollout", false, true}} {
+		bin, pass := key("v1", "1", tc.pkg)
+		bin2, pass2 := key("v2", "2", tc.pkg)
+		if bin == "" || pass == "" || (bin != bin2) != tc.bin || (pass != pass2) != tc.pass {
+			t.Errorf("%s: an upgrade changes the program %v and the result %v, want %v and %v", tc.pkg, bin != bin2, pass != pass2, tc.bin, tc.pass)
+		}
 	}
 }
 
