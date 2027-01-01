@@ -597,6 +597,8 @@ func ArchiveUndoKeepsWorktree(t *testing.T) {
 	}
 
 	archive()
+	// The clock moves only once the toast is there: its lifetime starts with it, and the row can go before.
+	app.WaitFor("text:Undo", 5*time.Second)
 	app.Advance(7 * time.Second)
 	if !fixture.PollSettle(app, 15*time.Second, func() bool {
 		_, err := os.Stat(wt)
