@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"slices"
 	"time"
 
 	"github.com/coder/websocket"
@@ -112,6 +113,11 @@ func (s *AppState) SilentResuming() bool {
 // Unreachable reports whether the active host is out of reach for longer than getting the connection back takes (tracked). What needs the connection asks ConnStatus.
 func (s *AppState) Unreachable() bool {
 	return s.ConnStatus.Get() != "connected" && !s.regaining.Get()
+}
+
+// ActiveHostAway reports that the active host itself is gone (tracked): the app cannot reach it while another host answers it directly. While none does, it may be only this device that is offline, and nobody has said that the host is.
+func (s *AppState) ActiveHostAway() bool {
+	return s.Unreachable() && slices.ContainsFunc(s.RemoteHosts(), func(h RemoteHost) bool { return !h.Hub && h.Status == RemoteOnline })
 }
 
 // ShownStatus is ConnStatus as the user reads it: "connected" during a silent resume reconnect, "connecting" while a lost connection is being regained (tracked).

@@ -36,7 +36,11 @@ const (
 
 // hostStatusOfKind is statusOfKind for a workspace of another host. What waits on one that is away can be given no answer, so it does not count as waiting, as in the control center.
 func hostStatusOfKind(kind state.AttentionKind, away bool) spaceStatus {
-	st := statusOfKind(kind, false, false)
+	return answerable(statusOfKind(kind, false, false), away)
+}
+
+// answerable is st for a workspace of a host that is away or not.
+func answerable(st spaceStatus, away bool) spaceStatus {
 	if away && st == spaceStatusWaiting {
 		return spaceStatusAll
 	}
@@ -457,7 +461,7 @@ func phoneProjectsOverview(cx *core.Scope, app *state.AppState, idx *sidebar.Sid
 			out = append(out, projectOverview{id: p.ID, name: cmp.Or(p.Name, p.ID)})
 		}
 		workspaces := app.Workspaces.Get()
-		completed := sh.CompletedSet()
+		completed, away := sh.CompletedSet(), app.ActiveHostAway()
 		idx.TrackSummaries()
 		now := time.Now()
 		// A card counts what the list shows of its project, since a tap on it opens just that.
@@ -475,7 +479,7 @@ func phoneProjectsOverview(cx *core.Scope, app *state.AppState, idx *sidebar.Sid
 			}
 			sum := idx.SummaryUntracked(w.ID)
 			kind := sidebar.KindFromSummaryPtr(w, sum, now)
-			out[slot].counts.add(statusOfKind(kind, false, completed[w.ID]))
+			out[slot].counts.add(answerable(statusOfKind(kind, false, completed[w.ID]), away))
 			at := w.UpdatedAt
 			if sAt := sum.LatestAt(); sAt.After(at) {
 				at = sAt

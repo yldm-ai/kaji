@@ -105,8 +105,8 @@ type sessionSource struct {
 	workspace      string
 	serverID, name string
 	offline        bool
-	// active marks the host the app is connected to. While it is offline nobody has said that the host is.
-	active bool
+	// away says that the host itself is, and not only the app's connection to the active one.
+	away bool
 	// unasked marks a host that cannot be asked until the active one has listed it (AppState.asks).
 	unasked  bool
 	sessions []protocol.SessionSnapshot
@@ -141,7 +141,7 @@ func mergeSessions(sources []sessionSource) []SessionEntry {
 			if s.workspace != "" && (r.WorkspaceID != s.workspace || r.HostID != "" || r.ServerID != "" && r.ServerID != s.serverID) {
 				continue
 			}
-			e := SessionEntry{ServerID: cmp.Or(r.ServerID, s.serverID), HostName: r.HostName, ID: r.SessionID, Title: r.Title, Provider: r.Provider, State: r.State, Offline: r.HostOffline || s.offline, Away: r.HostOffline || s.offline && !s.active}
+			e := SessionEntry{ServerID: cmp.Or(r.ServerID, s.serverID), HostName: r.HostName, ID: r.SessionID, Title: r.Title, Provider: r.Provider, State: r.State, Offline: r.HostOffline || s.offline, Away: r.HostOffline || s.away}
 			switch {
 			case r.UpdatedAt != nil:
 				e.Updated = *r.UpdatedAt
@@ -160,7 +160,7 @@ func mergeSessions(sources []sessionSource) []SessionEntry {
 			if s.workspace != "" && a.WorkspaceID != s.workspace {
 				continue
 			}
-			add(SessionEntry{ServerID: s.serverID, HostName: s.name, ID: a.ID, Title: a.Title, Provider: a.Provider, State: protocol.SessionHookState(*a), Updated: a.UpdatedAt, Offline: s.offline, Away: s.offline && !s.active})
+			add(SessionEntry{ServerID: s.serverID, HostName: s.name, ID: a.ID, Title: a.Title, Provider: a.Provider, State: protocol.SessionHookState(*a), Updated: a.UpdatedAt, Offline: s.offline, Away: s.away})
 		}
 	}
 	out := make([]SessionEntry, 0, len(byKey))
@@ -274,12 +274,12 @@ func (l *SessionList) sources() []sessionSource {
 	if i := slices.IndexFunc(reports[id], func(r protocol.ControlSessionReport) bool { return r.HostID == "" && r.ServerID != "" }); server == "" && i >= 0 {
 		server = reports[id][i].ServerID
 	}
-	out := []sessionSource{{workspace: l.workspace, serverID: cmp.Or(server, id), name: s.ActiveHostName(), offline: s.Unreachable(), active: true, sessions: s.Sessions.Get(), reports: reports[id]}}
+	out := []sessionSource{{workspace: l.workspace, serverID: cmp.Or(server, id), name: s.ActiveHostName(), offline: s.Unreachable(), away: s.ActiveHostAway(), sessions: s.Sessions.Get(), reports: reports[id]}}
 	if l.workspace != "" {
 		return out
 	}
 	for _, h := range s.RemoteHosts() {
-		out = append(out, sessionSource{serverID: cmp.Or(h.ServerID, h.ID), name: h.Name, offline: h.Status == RemoteOffline, unasked: !s.asks(h), sessions: h.Sessions, reports: reports[h.ID]})
+		out = append(out, sessionSource{serverID: cmp.Or(h.ServerID, h.ID), name: h.Name, offline: h.Status == RemoteOffline, away: h.Status == RemoteOffline, unasked: !s.asks(h), sessions: h.Sessions, reports: reports[h.ID]})
 	}
 	return out
 }

@@ -53,7 +53,7 @@ type ControlRow struct {
 	// Key identifies the row: "workspace:", "mission:" or "bot:" and the owner's ID, a remote host's under its RemoteHostKey.
 	Key   string
 	Owner ControlOwner
-	// HostID is the remote host the row belongs to, "" for the active one, and Offline marks a remote host the app cannot reach.
+	// HostID is the remote host the row belongs to, "" for the active one, and Offline marks a host that is away, the active one only as AppState.ActiveHostAway has it.
 	HostID  string
 	Offline bool
 	// Workspace is the zero one for a mission still waiting for its own.
@@ -128,14 +128,20 @@ type ControlInput struct {
 	// Completed are the active host's workspaces the user marked Done.
 	Completed map[string]bool
 	// Kept says that the lists of the active host can be the phone's copy, which has no requests. The mark of one counts as a request then.
-	Kept  bool
+	Kept bool
+	// Away says that the active host itself is gone (AppState.ActiveHostAway), so that no answer reaches what waits there.
+	Away  bool
 	Clock *TurnClock
 	Now   time.Time
 }
 
 // BuildControlList builds the rows of every host, the last turn event first.
 func BuildControlList(in ControlInput) []ControlRow {
-	rows := controlHost(in, RemoteHost{Workspaces: in.Workspaces, Sessions: in.Sessions})
+	active := RemoteHost{Workspaces: in.Workspaces, Sessions: in.Sessions}
+	if in.Away {
+		active.Status = RemoteOffline
+	}
+	rows := controlHost(in, active)
 	in.Missions, in.Staff, in.Bots, in.Completed = nil, nil, nil, nil
 	for _, h := range in.Remote {
 		rows = append(rows, controlHost(in, h)...)
