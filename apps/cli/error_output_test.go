@@ -23,6 +23,10 @@ func TestErrorsDriveNoTerminal(t *testing.T) {
 			return nil, errors.New("install claude: " + output + " (exit status 1)")
 		}),
 		protocol.MsgPluginExecCommandReq: protocol.PluginCommandResult{Stdout: "out", Stderr: output},
+		protocol.MsgProjectImportReq: scriptedReply(func(json.RawMessage) (any, error) {
+			return nil, errors.New("clone: " + output)
+		}),
+		protocol.MsgReviewChecksReq: protocol.ReviewChecksResponse{RepoError: output},
 	})
 	for _, c := range []struct {
 		args []string
@@ -30,6 +34,8 @@ func TestErrorsDriveNoTerminal(t *testing.T) {
 	}{
 		{[]string{"provider", "install", "claude"}, 1},
 		{[]string{"plugin", "run", "lint"}, 0},
+		{[]string{"project", "import", "acme/shop", "acme/ledger"}, 1},
+		{[]string{"review", "checks", "--workspace", "ws-1"}, 0},
 	} {
 		got, code := cliErrors(t, true, append([]string{"--host", addr}, c.args...)...)
 		if code != c.code || !strings.Contains(got, "\x1b[31mred") || !strings.Contains(got, " done") {

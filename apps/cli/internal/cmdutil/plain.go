@@ -123,6 +123,18 @@ func ProgramOutput(s string) string { return outputFor(os.Stdout, s) }
 // ProgramErrors is ProgramOutput for what goes to the standard error, such as an error that holds the output of a program that failed.
 func ProgramErrors(s string) string { return outputFor(os.Stderr, s) }
 
+// Stderr is the standard error for a notice or a warning with text of others in it, such as the error of one of several repositories. Each write goes through ProgramErrors, so it takes whole texts, as fmt.Fprint writes them.
+var Stderr io.Writer = programErrors{}
+
+type programErrors struct{}
+
+func (programErrors) Write(b []byte) (int, error) {
+	if _, err := os.Stderr.WriteString(ProgramErrors(string(b))); err != nil {
+		return 0, err
+	}
+	return len(b), nil
+}
+
 func outputFor(out *os.File, s string) string {
 	if !term.IsTerminal(int(out.Fd())) {
 		return s

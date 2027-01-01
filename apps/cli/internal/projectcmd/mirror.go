@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -68,7 +67,7 @@ func NewMirrorCmd() *cobra.Command {
 				return nil
 			}
 			if !cmdutil.StructuredOutput() {
-				fmt.Fprintf(os.Stderr, "Mirroring %s on %s into %s (%s)\n", mirrorWorkspaceName(snap), snap.SourceHostName, snap.TargetDir, snap.MirrorBranch)
+				fmt.Fprintf(cmdutil.Stderr, "Mirroring %s on %s into %s (%s)\n", mirrorWorkspaceName(snap), snap.SourceHostName, snap.TargetDir, snap.MirrorBranch)
 			}
 			for {
 				select {
@@ -78,7 +77,7 @@ func NewMirrorCmd() *cobra.Command {
 					}
 					snap = ev
 					if !cmdutil.StructuredOutput() {
-						fmt.Fprintln(os.Stderr, mirrorStatusLine(snap))
+						fmt.Fprintln(cmdutil.Stderr, mirrorStatusLine(snap))
 					}
 					switch {
 					case snap.State == protocol.MirrorStopped:
@@ -102,7 +101,7 @@ func NewMirrorCmd() *cobra.Command {
 						return err
 					}
 					if !cmdutil.StructuredOutput() {
-						fmt.Fprintf(os.Stderr, "Stopped; %s stays on %s\n", snap.TargetDir, snap.MirrorBranch)
+						fmt.Fprintf(cmdutil.Stderr, "Stopped; %s stays on %s\n", snap.TargetDir, snap.MirrorBranch)
 					}
 					return nil
 				}

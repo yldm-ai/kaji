@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -76,7 +75,7 @@ func NewSearchCmd() *cobra.Command {
 			}
 			if !cmdutil.StructuredOutput() {
 				for _, w := range res.Warnings {
-					fmt.Fprintln(os.Stderr, "warning:", w)
+					fmt.Fprintln(cmdutil.Stderr, "warning:", w)
 				}
 			}
 			ids := make([]string, 0, len(res.Matches))
