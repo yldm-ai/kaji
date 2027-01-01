@@ -5,6 +5,7 @@ package eventhooks
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/automation/schedule"
@@ -129,6 +131,63 @@ func TestSenderGivesUp(t *testing.T) {
 			if delivered, lost := s.Totals(); delivered != 0 || lost != 1 {
 				t.Fatalf("%d delivered and %d lost, want one lost event however often it was tried", delivered, lost)
 			}
+		})
+	}
+}
+
+// answers gives the n-th request (from 0) the n-th status, or no connection for 0, and notes when each came.
+type answers struct {
+	status []int
+	at     []time.Time
+}
+
+func (a *answers) RoundTrip(r *http.Request) (*http.Response, error) {
+	code := a.status[len(a.at)]
+	a.at = append(a.at, time.Now())
+	if code == 0 {
+		return nil, io.ErrUnexpectedEOF
+	}
+	return &http.Response{StatusCode: code, Body: http.NoBody, Request: r}, nil
+}
+
+func TestSenderTriesAgainOnSchedule(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status []int
+		err    string
+	}{
+		"a permanent error":        {[]int{400}, "the receiver answered 400"},
+		"permanent after an error": {[]int{500, 400}, "the receiver answered 400"},
+		"keeps failing":            {[]int{500, 500, 500, 500, 500}, "the receiver answered 500"},
+		"out of reach for a while": {[]int{0, 0, 0, 0, 0, 0, 0, 0, 0, 204}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				cfg := protocol.EventWebhookConfig{URL: "http://receiver.test/"}
+				// A lane that does not run has only the delivery made here.
+				s := newLane(nil, "srv", "", func() protocol.EventWebhookConfig { return cfg }, slog.New(slog.DiscardHandler), 10, time.Second, maxRetryDelay)
+				defer s.cancel()
+				// One request too many fails as out of range and panics.
+				got := &answers{status: tc.status}
+				s.client.Transport = got
+				err := s.deliver(delivery{id: "1", eventType: protocol.HookSessionIdle, body: []byte("{}"), at: time.Now()})
+				if len(got.at) != len(tc.status) {
+					t.Fatalf("%d attempts, want %d", len(got.at), len(tc.status))
+				}
+				if recorded := s.Delivery().Error; recorded != tc.err {
+					t.Errorf("recorded %q, want %q", recorded, tc.err)
+				}
+				if (err != nil || tc.err != "") && (err == nil || err.Error() != tc.err || errors.Unwrap(err) != nil) {
+					t.Errorf("error %#v, want the original %q", err, tc.err)
+				}
+				// Each wait is within half of the interval, which grows by half up to maxRetryDelay.
+				interval := time.Second
+				for i := 1; i < len(got.at); i++ {
+					if wait := got.at[i].Sub(got.at[i-1]); wait < interval/2 || wait > interval*3/2+time.Microsecond {
+						t.Errorf("wait %d is %s, want %s and up to half more or less", i, wait, interval)
+					}
+					interval = min(interval*3/2, maxRetryDelay)
+				}
+			})
 		})
 	}
 }
@@ -307,8 +366,8 @@ func TestSenderTest(t *testing.T) {
 	url, got := receiver(t, func(int) int { return 418 })
 	s := testSender(t, protocol.EventWebhookConfig{URL: url, Secret: "s3cret", Events: []string{protocol.HookSessionIdle}}, io.Discard, 10)
 	ev, code, err := s.Test(t.Context(), protocol.HookEvent{Type: protocol.HookPRMerged})
-	if code != 418 || err == nil || s.Sequence() != 0 {
-		t.Fatalf("test = %d, %v", code, err)
+	if code != 418 || err == nil || err.Error() != "the receiver answered 418" || errors.Unwrap(err) != nil || s.Sequence() != 0 {
+		t.Fatalf("test = %d, %#v", code, err)
 	}
 	r := next(t, got)
 	if !r.ev.Test || r.ev.ID != ev.ID || r.ev.Type != protocol.HookPRMerged {
