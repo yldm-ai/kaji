@@ -391,6 +391,9 @@ func TestCLINoWaitStaysWithAnEnvironment(t *testing.T) {
 	if out := read(); strings.Count(out, "The daemon never writes --env to disk") != 1 {
 		t.Errorf("the command said %q", out)
 	}
+	if out := read(); !strings.Contains(out, "The work is queued as task tk-") || strings.Contains(out, "nobody waits for it here") {
+		t.Errorf("the command that has to stay said %q", out)
+	}
 }
 
 // Work that kaji run leaves to the daemon is a task while it still waits for a host, and the command follows it from there.
