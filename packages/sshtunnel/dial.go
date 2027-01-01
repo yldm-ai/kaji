@@ -68,7 +68,7 @@ func (c *stdioConn) Read(p []byte) (int, error) {
 	if err == io.EOF && n == 0 {
 		<-c.done
 		if code, ok := ClassifySSHFailure(c.cmd.stderr.String()); ok {
-			return 0, &BootstrapError{Code: code, Detail: lastLine(c.cmd.stderr.String())}
+			return 0, &BootstrapError{Code: code, Detail: failureDetail(c.cmd.stderr.String())}
 		}
 	}
 	return n, err

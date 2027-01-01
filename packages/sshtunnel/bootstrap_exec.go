@@ -40,13 +40,23 @@ func runSSH(ctx context.Context, args []string, script io.Reader, stdout io.Writ
 // sshError turns a failed ssh run into a typed error.
 func sshError(stderr string, err error) error {
 	if code, ok := ClassifySSHFailure(stderr); ok {
-		return &BootstrapError{Code: code, Detail: lastLine(stderr)}
+		return &BootstrapError{Code: code, Detail: failureDetail(stderr)}
 	}
 	detail := lastLine(withoutKnownHostsNotices(stderr))
 	if detail == "" && err != nil {
 		detail = err.Error()
 	}
 	return &BootstrapError{Code: ErrSSHFailed, Detail: detail}
+}
+
+// failureDetail returns the line of ssh's stderr that says why it failed. That is the last one, except that ssh -W ends with words of its own after the reason of a gateway.
+func failureDetail(stderr string) string {
+	for line := range strings.Lines(stderr) {
+		if reason := sleepingHost(line); reason != "" {
+			return reason
+		}
+	}
+	return lastLine(stderr)
 }
 
 func lastLine(s string) string {

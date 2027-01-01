@@ -187,7 +187,10 @@ func ClassifySSHFailure(stderr string) (BootstrapErrorCode, bool) {
 		if !hasPermDenied && containsFoldASCII(line, "permission denied") {
 			hasPermDenied = true
 		}
-		if !hasAdminProhib && containsFoldASCII(line, "administratively prohibited") {
+		if containsFoldASCII(line, "administratively prohibited") {
+			if sleepingHost(line) != "" {
+				return ErrUnreachable, true
+			}
 			hasAdminProhib = true
 		}
 		if !hasOpenFailed && containsFoldASCII(line, "open failed") {
@@ -219,6 +222,22 @@ func ClassifySSHFailure(stderr string) (BootstrapErrorCode, bool) {
 		return ErrUnreachable, true
 	}
 	return "", false
+}
+
+// sleepingHost returns what the SSH gateway of a cloud machine says when it refuses a connection because the machine is paused, and "" for any other line. Such a gateway signs the client in itself, so the refusal arrives as that of a channel, which for an ordinary sshd means that it forbids forwarding.
+func sleepingHost(line string) string {
+	const prohibited = "administratively prohibited: "
+	i := strings.Index(strings.ToLower(line), prohibited)
+	if i < 0 {
+		return ""
+	}
+	reason := strings.TrimSpace(line[i+len(prohibited):])
+	for _, state := range []string{"is suspended", "is paused", "is stopped", "is not running", "is waking up"} {
+		if containsFoldASCII(reason, state) {
+			return reason
+		}
+	}
+	return ""
 }
 
 // withoutKnownHostsNotices drops what ssh says about recording a new host's key, whether it could or not: it connects all the same, so none of it is why a connection failed.
