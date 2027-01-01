@@ -168,7 +168,7 @@ func run(o runOptions) error {
 			return err
 		}
 		last, _ := os.ReadFile(affinity)
-		hosts = order(found, strings.TrimSpace(string(last)))
+		hosts = order(found, strings.TrimSpace(string(last)), func(host string) bool { return runsNothing(ctx, host) })
 		if len(hosts) == 0 {
 			return errors.New("no cloud node can run the command now; kaji cloud create makes one, and --on names another host")
 		}
@@ -200,17 +200,30 @@ func run(o runOptions) error {
 	return fmt.Errorf("no host took the command: %w", errors.Join(refused...))
 }
 
-// order names the hosts to ask, the best first. The one of the last run goes before the others while it runs nothing for anyone, because it has the results of that build.
-func order(hosts []protocol.PlacementHost, last string) []string {
+// order names the hosts to ask, the best first. The one of the last run goes before the others while it runs nothing for anyone, because it has the results of that build. idle asks a host about that when its load says that it is in use: that load is some seconds old, and a command that just ended still counts in it.
+func order(hosts []protocol.PlacementHost, last string, idle func(host string) bool) []string {
 	out := make([]string, 0, len(hosts))
 	for _, h := range hosts {
-		if h.ID == last && h.Load.SandboxJobs == 0 {
+		if h.ID == last && (h.Load.SandboxJobs == 0 || idle(h.ID)) {
 			out = slices.Insert(out, 0, h.ID)
 		} else {
 			out = append(out, h.ID)
 		}
 	}
 	return out
+}
+
+// runsNothing asks the host itself whether all its commands have ended.
+func runsNothing(ctx context.Context, host string) bool {
+	r := &remote{host: host}
+	defer r.close()
+	ctx, cancel := context.WithTimeout(ctx, cmdutil.RequestTimeout)
+	defer cancel()
+	if r.dial(ctx) != nil {
+		return false
+	}
+	jobs, err := r.cl.ListSandbox(ctx)
+	return err == nil && !slices.ContainsFunc(jobs, func(j protocol.SandboxJob) bool { return !j.Ended() })
 }
 
 // begin brings the files to the host and starts the command there. Every step can be repeated, so a connection that ends in between costs only the step.

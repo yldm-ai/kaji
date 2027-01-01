@@ -158,7 +158,7 @@ func newLsCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				hosts = order(found, "")
+				hosts = order(found, "", nil)
 			}
 			list := []hostJob{}
 			var ids []string
