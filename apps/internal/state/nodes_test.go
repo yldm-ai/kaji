@@ -258,6 +258,37 @@ func TestAComputerSaysInPlainWordsWhyItDoesNotAnswer(t *testing.T) {
 	})
 }
 
+// The address that was dialed fills the card of a computer, which already has its name, so that nobody could read what to do about it.
+func TestAnOfflineComputerLeadsWithTheReason(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	var s *AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = NewAppState(cx, BootOptions{SkipFirstRun: true})
+		return core.View{}
+	})
+	says := map[string]string{
+		"dial ssh://someone@ssh.example.com:2222: the host is unreachable: the machine is suspended": "the host is unreachable: the machine is suspended",
+		"dial tcp 192.0.2.1:22: connect: connection refused":                                         "dial tcp 192.0.2.1:22: connect: connection refused",
+		"dial ssh://someone@ssh.example.com:2222":                                                    "dial ssh://someone@ssh.example.com:2222",
+	}
+	var hosts []protocol.ConnectedHost
+	for raw := range says {
+		for _, status := range []string{"offline", "error"} {
+			id := status + " " + raw
+			hosts = append(hosts, protocol.ConnectedHost{ID: id, Name: id, ServerID: "s " + id, Status: status, Error: raw})
+		}
+	}
+	app.Post(func() { s.HubHosts.Set(hosts) })
+	app.Settle()
+	s.Scope.Untrack(func() {
+		for _, h := range hosts {
+			if n, ok := s.Nodes.Node(h.ID); !ok || n.Error != says[h.Error] {
+				t.Errorf("%s says %q, want %q", h.ID, n.Error, says[h.Error])
+			}
+		}
+	})
+}
+
 // A linked computer whose daemon answers too late is described in the language of the app, and not in the words of the daemon that is linked to it.
 func TestABusyComputerIsDescribedInTheUsersLanguage(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
