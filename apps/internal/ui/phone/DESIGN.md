@@ -159,7 +159,11 @@ Swiping left shows two actions (Done and Snooze; Stop and Snooze while running).
 
 **Strip** (`Strip`). Whom to write to: columns of 70 with a 58 avatar on an empty Activity page, 66 with 46 in Compose, where the chosen one has an ink ring 2.5, 5 out. Several people at once, a department or everyone, are a mark in a circle. Horizontal scroll.
 
-**Sheet** (`Sheet`). Glass, corners 34, grabber, a title of its own instead of the system's bar, at most 90% high, one vertical scroll. The buttons that end a sheet with long content stand below the scroll (`Foot`).
+**Sheet** (`Sheet`). Glass, corners 34, grabber, a title of its own instead of the system's bar, at most 90% high, one vertical scroll. The buttons that end a sheet with long content stand below the scroll (`Foot`). Without a foot the scroll runs on to the sheet's lower edge, and its last row ends clear of the home indicator.
+
+**Switch** (`Switch`, `OrderSwitch`). The track is the accent when it is on and the text color at 18% when it is off, so it shows on a card and on glass alike; a fixed color disappears on one of them.
+
+**Notice** (`Toasts`). In the middle, above the tab bar or the composer, and at the top while a sheet is open.
 
 **Offline bar** (`OfflineBar`). Under the header, 52, surface2: `wifi-off`, "Disconnected 12 min ago", Reconnect with a spinner while it dials. It keeps the page's last content in place at full contrast.
 

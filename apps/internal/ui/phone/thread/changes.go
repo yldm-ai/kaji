@@ -969,7 +969,7 @@ func (c *phoneChanges) menuRows(cx *core.Scope) core.Node {
 				}},
 			}}
 		}},
-		core.View{Style: core.Style{Height: core.Pt(8)}, StyleFunc: theme.Filled(c.colors.Background)},
+		core.View{Style: core.Style{Height: core.Pt(8)}, StyleFunc: theme.Filled(c.colors.Line)},
 		phone.Actions(cx,
 			closing(c.menu, phone.ActionRow{TestID: "diff-all-comments", Icon: lucide.MessageSquare, Text: func() string { return locales.DiffComments(cx, len(notes.Comments())) }, Push: true, OnPress: func() { c.comments.Set(true) }}),
 			closing(c.menu, phone.ActionRow{TestID: "btn-review-session", Icon: lucide.ScanSearch, Text: reviewdata.Saying(cx, locales.DiffReviewSessionRun), Push: true, Disabled: func() bool {

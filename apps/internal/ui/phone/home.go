@@ -64,7 +64,8 @@ func (s Switch) Render(cx *core.Scope) core.Node {
 
 // track and knob are a switch's parts: the ink under a knob of the ground while it is on.
 func track(colors Colors, on bool) core.Style {
-	s := core.Style{Width: core.Pt(46), Height: core.Pt(28), CornerRadius: 14, Padding: core.All(2), Background: colors.Surface3()}
+	// See-through, as a sheet's glass is as light as any fixed color would be and would hide the track.
+	s := core.Style{Width: core.Pt(46), Height: core.Pt(28), CornerRadius: 14, Padding: core.All(2), Background: colors.Text().Faded(.18)}
 	if on {
 		s.Background = colors.AccentFill()
 	}

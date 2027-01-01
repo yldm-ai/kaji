@@ -51,6 +51,20 @@ func TestTheKeysOfTheArchiveStandInOneLine(t *testing.T) {
 	}
 }
 
+// TestANoticeStandsInTheMiddle has as much room on both sides of a notice on a phone that is wider than one.
+func TestANoticeStandsInTheMiddle(t *testing.T) {
+	app, s := startRoot(t, nsgotest.Size(402, 874), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, OSVersion: core.OSVersion{Major: 26}, HeaderHeight: 44, SafeArea: core.Edges{Top: 47, Bottom: 34}}))
+	app.Post(func() { s.NotifyInfo("Copied") })
+	v := app.WaitFor("text:Copied", 3*time.Second)
+	for v.Style.Glass == core.GlassNone {
+		v = v.Parent
+	}
+	app.Settle()
+	if f := v.WindowFrame(); f.Origin.X != 402-f.Origin.X-f.Size.Width {
+		t.Errorf("the notice has %v at its left and %v at its right", f.Origin.X, 402-f.Origin.X-f.Size.Width)
+	}
+}
+
 // The controls over a remote screen and the app's toasts, which the desktop has too, are the phone's glass.
 func TestSharedOverlaysOfThePhoneAreGlass(t *testing.T) {
 	app, s := startRoot(t, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, OSVersion: core.OSVersion{Major: 26}, HeaderHeight: 44, SafeArea: core.Edges{Top: 47, Bottom: 34}}))

@@ -46,7 +46,7 @@ func (s Sheet) Render(cx *core.Scope) core.Node {
 	if s.Fill {
 		style.Height = core.Pct(90)
 	} else {
-		content = sheetScroll(cx, kids)
+		content = sheetScroll(cx, kids, s.Foot == nil)
 	}
 	parts := []core.Node{content}
 	if s.Foot != nil {
@@ -55,15 +55,25 @@ func (s Sheet) Render(cx *core.Scope) core.Node {
 	return ui.Sheet{TestID: s.TestID, Open: s.Open, OnClose: s.OnClose, CloseOnSwipe: true, LabelFunc: s.Title, Style: style, StyleFunc: func() core.Style { return SheetStyle(cx, colors) }, Children: parts}
 }
 
-// sheetScroll scrolls what a sheet holds once that is higher than the sheet. While all of it fits, nothing in it moves.
-func sheetScroll(cx *core.Scope, kids []core.Node) core.Node {
+// sheetScroll scrolls what a sheet holds once that is higher than the sheet. While all of it fits, nothing in it moves. With last it runs on to the sheet's lower edge and ends clear of the home indicator, in place of being cut off above it.
+func sheetScroll(cx *core.Scope, kids []core.Node, last bool) core.Node {
+	env := cx.Env()
+	// What ui.Sheet keeps free below its content.
+	clear := func() core.Points {
+		if !last {
+			return 0
+		}
+		return max(env.SafeArea().Bottom-max(env.KeyboardHeight(), 0), 0) + 16
+	}
 	height, content := core.NewSignal(cx, core.Points(0)), core.NewSignal(cx, core.Points(0))
-	return core.Scroll{Style: core.Style{FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Margin: core.Symmetric(0, -Inset)},
+	return core.Scroll{Style: core.Style{FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)}, StyleFunc: func() core.Style {
+		return core.Style{Margin: core.Edges{Left: -Inset, Right: -Inset, Bottom: -clear()}}
+	},
 		OnLayout: func(b core.Bounds) { height.Set(b.Size.Height) },
 		BehaviorFunc: func() core.ScrollBehavior {
 			b := Typing
 			b.NoScroll = content.Get() <= height.Get()+1
 			return b
 		},
-		Children: []core.Node{core.View{OnLayout: func(b core.Bounds) { content.Set(b.Size.Height) }, Children: kids}}}
+		Children: []core.Node{core.View{StyleFunc: func() core.Style { return core.Style{Padding: core.Edges{Bottom: clear()}} }, OnLayout: func(b core.Bounds) { content.Set(b.Size.Height) }, Children: kids}}}
 }

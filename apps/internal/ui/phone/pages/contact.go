@@ -18,7 +18,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone/navigation"
 	orderui "github.com/yldm-ai/kaji/apps/internal/ui/phone/orders"
 	prefsui "github.com/yldm-ai/kaji/apps/internal/ui/phone/preferences"
-	"github.com/yldm-ai/kaji/apps/internal/ui/screens"
 	companydata "github.com/yldm-ai/kaji/apps/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
@@ -426,7 +425,7 @@ func (c workContact) team(cx *core.Scope) core.Node {
 			id := a().ID
 			return phone.ActionRow{TestID: "contact-session-" + id, Leading: core.Dynamic(func(cx *core.Scope) core.Node {
 				return theme.Icon(theme.ProviderIcon(cx, a().Provider, app.ProviderExtends(a().Provider)), 21, colors.Text)
-			}), Text: func() string { return cmp.Or(a().Title, a().Provider) }, Value: func() string { return screens.BotSessionStatusLabel(cx, a().Status) }, Push: true, OnPress: func() { app.OpenSession(id) }}
+			}), Text: func() string { return cmp.Or(a().Title, a().Provider) }, Value: func() string { return sessionStateText(cx, protocol.SessionHookState(a())) }, Push: true, OnPress: func() { app.OpenSession(id) }}
 		}),
 		phone.ActionRow{TestID: "contact-new-session", Icon: lucide.Plus, Text: func() string { return locales.PhWorkNewSession(cx) }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() {
 			app.SelectWorkspace(c.workspace(cx).ID)
