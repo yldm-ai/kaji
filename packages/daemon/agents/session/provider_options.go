@@ -31,13 +31,23 @@ func patchProviderOptions(current, patch map[string]any) map[string]any {
 	return merged
 }
 
+// isPlanMode reports whether id names a read-only planning mode.
+func isPlanMode(id string) bool {
+	for _, alias := range protocol.SessionModeAliases(protocol.SessionModePlan) {
+		if strings.EqualFold(alias, strings.TrimSpace(id)) {
+			return true
+		}
+	}
+	return false
+}
+
 // OnSessionInfo applies provider-reported session changes (a session-initiated mode switch or a generated title) to the session snapshot.
 func (s *managerSink) OnSessionInfo(info providers.SessionInfo) {
 	s.mcpFailed(info.McpFailed)
 	s.la.mu.Lock()
 	changed := false
 	keepMode := (s.la.snap.Mode == protocol.SessionModeAuto && providers.IsDefaultLikeMode(info.ModeID)) ||
-		(s.la.snap.Mode == protocol.SessionModeFullAccess && (providers.IsDefaultLikeMode(info.ModeID) || providers.IsFullAccessMode(info.ModeID)))
+		(providers.IsFullAccessMode(s.la.snap.Mode) && !isPlanMode(info.ModeID))
 	if info.ModeID != "" && info.ModeID != s.la.snap.Mode && !keepMode {
 		s.la.snap.Mode = info.ModeID
 		changed = true

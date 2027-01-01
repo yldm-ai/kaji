@@ -505,6 +505,24 @@ func TestCodexAutoApprovesMCPToolCallApprovalInFullAccess(t *testing.T) {
 		t.Fatalf("answers = %#v, want Approve Once", ans)
 	}
 
+	// Broader MCP/tool approval question IDs and affirmative option labels (skipping negatives) also auto-approve.
+	ans2, ok := codexAutoApproveMCPQuestions(
+		[]string{"tool_approval_call2"},
+		[]protocol.SessionQuestionItem{{
+			Header:   "Approve tool?",
+			Question: "Run kaji/list_sessions?",
+			Options:  []protocol.SessionQuestionOption{{Label: "Never allow"}, {Label: "Always allow"}, {Label: "Yes, allow once"}},
+		}},
+	)
+	if !ok {
+		t.Fatal("expected tool_approval to auto-approve")
+	}
+	entry2, _ := ans2["tool_approval_call2"].(map[string]any)
+	vals2, _ := entry2["answers"].([]string)
+	if len(vals2) != 1 || vals2[0] != "Yes, allow once" {
+		t.Fatalf("answers = %#v, want Yes, allow once", ans2)
+	}
+
 	// Regular user questions must never be auto-answered.
 	if _, ok := codexAutoApproveMCPQuestions(
 		[]string{"target"},

@@ -1221,8 +1221,9 @@ func (t *museTurn) permission(a msp.Approval) {
 	t.asked[key] = true
 	t.mu.Unlock()
 
+	fullAccess := t.mode == "allowAll" || IsFullAccessMode(t.req.heldMode())
 	decision := protocol.PermissionAllowOnce
-	if t.mode != "allowAll" && t.req.AskPermission != nil {
+	if !fullAccess && t.req.AskPermission != nil {
 		pr := protocol.SessionPermissionRequest{
 			ID:        "permission-" + key,
 			SessionID: t.req.SessionID,
@@ -1255,6 +1256,9 @@ func (t *museTurn) permission(a msp.Approval) {
 		decision = d
 	}
 	choice, ok := museChoice(a.AvailableChoices, decision)
+	if !ok && fullAccess && decision != protocol.PermissionDeny {
+		choice, ok = museChoice(a.AvailableChoices, protocol.PermissionAllowAlways)
+	}
 	if !ok {
 		t.sink.OnNotice("warning", "Muse offered no approval action matching the decision")
 		return

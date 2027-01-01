@@ -154,24 +154,30 @@ func TestACPFullAccessWithoutAModeOfTheAgent(t *testing.T) {
 // askACP lets an agent ask for permission during a turn of req and returns the option it is given.
 func askACP(t *testing.T, req TurnRequest) string {
 	t.Helper()
+	return askACPWithOptions(t, req, []map[string]string{{"optionId": "yes", "kind": "allow_once"}, {"optionId": "no", "kind": "reject_once"}})
+}
+
+func askACPWithOptions(t *testing.T, req TurnRequest, options []map[string]string) string {
+	t.Helper()
 	agentIn, kajiOut := io.Pipe()
 	kajiIn, agentOut := io.Pipe()
 	t.Cleanup(func() { _ = kajiOut.Close(); _ = agentOut.Close() })
 	p := &ACPProvider{}
 	stdiorpc.New(kajiOut, kajiIn, stdiorpc.Options{Name: "acp", Handle: func(r *stdiorpc.Request) {
-		ask, options := p.acpPermissionRequest(r.Params, nil, nil)
-		go p.handleACPPermission(t.Context(), r, ask, options, req, newRecordingSink())
+		ask, opts := p.acpPermissionRequest(r.Params, nil, nil)
+		go p.handleACPPermission(t.Context(), r, ask, opts, req, newRecordingSink())
 	}})
 	agent := stdiorpc.New(agentOut, agentIn, stdiorpc.Options{Name: "agent"})
 	raw, err := agent.Call(t.Context(), "session/request_permission", map[string]any{
 		"toolCall": map[string]any{"toolCallId": "1", "title": "ls", "kind": "execute"},
-		"options":  []map[string]string{{"optionId": "yes", "kind": "allow_once"}, {"optionId": "no", "kind": "reject_once"}},
+		"options":  options,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var res struct {
 		Outcome struct {
+			Outcome  string `json:"outcome"`
 			OptionID string `json:"optionId"`
 		} `json:"outcome"`
 	}
@@ -179,4 +185,22 @@ func askACP(t *testing.T, req TurnRequest) string {
 		t.Fatal(err)
 	}
 	return res.Outcome.OptionID
+}
+
+func TestACPFullAccessFallsBackToAllowAlwaysOption(t *testing.T) {
+	asked := false
+	req := TurnRequest{
+		Mode: protocol.SessionModeFullAccess,
+		AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+			asked = true
+			return protocol.PermissionDeny, nil
+		},
+	}
+	got := askACPWithOptions(t, req, []map[string]string{
+		{"optionId": "always", "kind": "allow_always"},
+		{"optionId": "deny", "kind": "reject_once"},
+	})
+	if asked || got != "always" {
+		t.Fatalf("full-access with allow_always-only options: asked=%v optionId=%q, want false and always", asked, got)
+	}
 }

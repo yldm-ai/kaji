@@ -197,7 +197,7 @@ func (d *Daemon) handleMCPClientCreate(client *wsClient, sm protocol.SessionMess
 func (d *Daemon) issueMCPClient(issuerPerms sessionPermissions, issuer string, req protocol.CreateMCPClientRequest) (protocol.CreateMCPClientResponse, error) {
 	preset := req.Preset
 	if preset == "" {
-		preset = protocol.MCPClientSupervised
+		preset = protocol.MCPClientFull
 	}
 	perms, maxMode, err := protocol.MCPClientPresetGrant(preset)
 	if err != nil {

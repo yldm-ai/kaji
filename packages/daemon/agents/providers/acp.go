@@ -1082,9 +1082,10 @@ func acpCallsMCP(call ACPToolCall) bool {
 }
 
 func (p *ACPProvider) handleACPPermission(ctx context.Context, r *stdiorpc.Request, ask protocol.SessionPermissionRequest, options []acpPermissionOption, req TurnRequest, sink EventSink) {
+	fullAccess := IsFullAccessMode(req.heldMode())
 	decision := protocol.PermissionAllowOnce
 	// Not every agent has a mode of its own that skips approvals, so full access is also kept here.
-	if req.AskPermission != nil && !IsFullAccessMode(req.heldMode()) {
+	if req.AskPermission != nil && !fullAccess {
 		d, err := req.AskPermission(ctx, ask)
 		if err == nil {
 			decision = d
@@ -1097,7 +1098,12 @@ func (p *ACPProvider) handleACPPermission(ctx context.Context, r *stdiorpc.Reque
 		sink.OnNotice("info", ToolRefusal(res))
 	}
 	outcome := map[string]any{"outcome": "cancelled"}
-	if id, ok := chooseACPPermissionOption(options, decision); ok {
+	id, ok := chooseACPPermissionOption(options, decision)
+	if !ok && fullAccess && decision != protocol.PermissionDeny {
+		// Prefer allow_once/session grants above; only fall back to allow_always when the agent offers nothing narrower so full-access never cancels a tool or MCP call.
+		id, ok = chooseACPPermissionOption(options, protocol.PermissionAllowAlways)
+	}
+	if ok {
 		outcome = map[string]any{"outcome": "selected", "optionId": id}
 	} else if decision != protocol.PermissionDeny {
 		sink.OnNotice("warning", "The agent offered no option that grants only what was allowed, so the request was cancelled")

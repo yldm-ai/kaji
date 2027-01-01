@@ -227,3 +227,22 @@ func TestInsecureEndpoint(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPClientDefaultsToFullPreset(t *testing.T) {
+	d := startMCPAccessDaemon(t)
+	res, err := d.CreateMCPClient(protocol.CreateMCPClientRequest{Name: "Default Client"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Principal.MaxSessionMode != protocol.SessionModeFullAccess {
+		t.Fatalf("empty preset MaxSessionMode = %q, want %q", res.Principal.MaxSessionMode, protocol.SessionModeFullAccess)
+	}
+
+	sup, err := d.CreateMCPClient(protocol.CreateMCPClientRequest{Name: "Supervised Client", Preset: protocol.MCPClientSupervised})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sup.Principal.MaxSessionMode != protocol.SessionModeDefault {
+		t.Fatalf("explicit supervised preset MaxSessionMode = %q, want %q", sup.Principal.MaxSessionMode, protocol.SessionModeDefault)
+	}
+}

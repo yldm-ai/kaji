@@ -82,6 +82,9 @@ func newProfileProvider(id, kind string, base Provider, conf protocol.ProviderUs
 
 func (p *profileProvider) ID() string { return p.id }
 
+// Unwrap returns the underlying adapter wrapped by this profile.
+func (p *profileProvider) Unwrap() Provider { return p.base }
+
 // autoRefreshEnabled reports whether listing providers may start background catalog discovery. KAJI_PROVIDER_CATALOG_REFRESH=manual limits discovery to explicit refreshes (Settings > Providers > Refresh, `kaji provider refresh`).
 func autoRefreshEnabled() bool {
 	return !strings.EqualFold(strings.TrimSpace(os.Getenv("KAJI_PROVIDER_CATALOG_REFRESH")), "manual")

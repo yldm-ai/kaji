@@ -163,9 +163,11 @@ func (m *Manager) SyncProviders(reg *providers.Registry, cfg protocol.DaemonConf
 	}
 	for _, bp := range builtinProviderPlugins {
 		if enabled[bp.pluginID] && bp.newProvider != nil {
-			reg.Register(bp.newProvider(cfg.Providers[bp.spec.ID]))
+			conf := cfg.Providers[bp.spec.ID]
+			reg.RegisterProfile(bp.spec.ID, bp.spec.ID, bp.newProvider(conf), conf)
 		} else if enabled[bp.pluginID] {
-			reg.Register(providers.NewACPProvider(bp.spec, cfg.Providers[bp.spec.ID]))
+			conf := cfg.Providers[bp.spec.ID]
+			reg.RegisterProfile(bp.spec.ID, "acp", providers.NewACPProvider(bp.spec, conf), conf)
 		} else {
 			reg.Unregister(bp.spec.ID)
 		}
@@ -210,7 +212,8 @@ func (m *Manager) syncProcessProviders(reg *providers.Registry, cfg protocol.Dae
 			for _, md := range pc.Models {
 				spec.Models = append(spec.Models, protocol.AgentModelDefinition{Provider: pc.ID, ID: md.ID, Label: nonEmpty(md.Label, md.ID), IsDefault: md.IsDefault, IsSelectable: true})
 			}
-			reg.Register(providers.NewACPProvider(spec, cfg.Providers[pc.ID]))
+			conf := cfg.Providers[pc.ID]
+			reg.RegisterProfile(pc.ID, "acp", providers.NewACPProvider(spec, conf), conf)
 			next[pc.ID] = true
 		}
 	}

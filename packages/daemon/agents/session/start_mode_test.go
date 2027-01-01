@@ -43,7 +43,15 @@ func TestSessionStartsInTheModeOfItsProvider(t *testing.T) {
 			t.Errorf("%s asked for %q by a caller in %q starts in %q, want %q", c.provider, c.mode, c.caller, got, c.want)
 		}
 	}
-	for caller, want := range map[string]string{"default": "default", "plan": "default", "auto": "auto", "full-access": ""} {
+	for caller, want := range map[string]string{
+		"default":           "default",
+		"plan":              "default",
+		"auto":              "auto",
+		"full-access":       "",
+		"bypassPermissions": "",
+		"yolo":              "",
+		"allowAll":          "",
+	} {
 		id := start("free", caller, "").ID
 		if got := mgr.RemoteChildMode(id, ""); got != want {
 			t.Errorf("another host is asked for %q by a caller in %s, want %q", got, caller, want)
@@ -51,6 +59,13 @@ func TestSessionStartsInTheModeOfItsProvider(t *testing.T) {
 		if got := mgr.RemoteChildMode(id, "plan"); got != "plan" {
 			t.Errorf("the mode asked for became %q", got)
 		}
+	}
+
+	// A swarm child whose caller runs in a full-access alias starts in full-access on a full-access provider.
+	aliasCaller := start("free", "bypassPermissions", "").ID
+	childCfg, _ := mgr.ChildConfig(aliasCaller, protocol.SessionConfig{Provider: "free"})
+	if childCfg.Mode != "bypassPermissions" && childCfg.Mode != protocol.SessionModeFullAccess {
+		t.Errorf("ChildConfig under alias caller = %q, want full-access/alias", childCfg.Mode)
 	}
 }
 
@@ -79,6 +94,9 @@ func TestMovedSessionStartsInTheModeOfItsNewHost(t *testing.T) {
 	mgr := newBackupManager(t, nil, &backupProvider{id: "own", modes: modes}, &backupProvider{id: "free", modes: modes, defaultMode: "full-access"})
 	for i, c := range []struct{ provider, mode, want string }{
 		{"free", "full-access", "full-access"},
+		{"free", "bypassPermissions", "full-access"},
+		{"free", "yolo", "full-access"},
+		{"free", "allowAll", "full-access"},
 		{"own", "full-access", "default"},
 		{"free", "default", "default"},
 		{"free", "plan", "plan"},

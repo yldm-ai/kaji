@@ -321,3 +321,42 @@ func TestProjectAgentKeepsWhatWasChosen(t *testing.T) {
 	s.setProviders(providers, s.providerReads)
 	is("the list of agents came late", "codex", "codex-1", "default")
 }
+
+func TestUnchosenDefaultModeNeverPersistsOrOverridesProviderDefault(t *testing.T) {
+	modes := []protocol.SessionMode{{ID: "default"}, {ID: "plan"}, {ID: "full-access"}}
+	s := newComposerTestState(mapBackend{})
+	const id = "codex"
+
+	// Before providers load, picking a model while ComposerMode holds the initial "default" must not mark the mode chosen or persist "default".
+	s.ComposerProvider.Set(id)
+	s.ComposerMode.Set("default")
+	s.SelectComposerModel("gpt-5")
+	if got := s.Chat.Preferences.GetUntracked().ProviderPreferences[id].Mode; got != "" {
+		t.Fatalf("picking a model before providers loaded persisted mode %q, want empty", got)
+	}
+	if got := s.newSessionComposerMode(); got != "" {
+		t.Fatalf("unchosen composer mode sent %q, want empty so daemon uses provider default", got)
+	}
+
+	// Once providers arrive with full-access default, the composer follows full-access even though a model was picked.
+	s.setProviders([]protocol.ProviderSnapshotEntry{{
+		Provider: id, Enabled: true, Status: protocol.ProviderStatusReady,
+		DefaultModeID: protocol.SessionModeFullAccess, Modes: modes,
+		Models: []protocol.AgentModelDefinition{{ID: "gpt-5"}},
+	}}, 0)
+	if got := s.ComposerMode.GetUntracked(); got != protocol.SessionModeFullAccess {
+		t.Fatalf("ComposerMode after providers loaded = %q, want full-access", got)
+	}
+	if got := s.newSessionComposerMode(); got != "" {
+		t.Fatalf("unchosen full-access composer mode sent %q, want empty", got)
+	}
+
+	// Explicit user choice of default still marks mode chosen, persists "default", and sends "default".
+	s.SelectComposerMode(protocol.SessionModeDefault)
+	if got := s.Chat.Preferences.GetUntracked().ProviderPreferences[id].Mode; got != protocol.SessionModeDefault {
+		t.Fatalf("explicit default choice persisted %q, want default", got)
+	}
+	if got := s.newSessionComposerMode(); got != protocol.SessionModeDefault {
+		t.Fatalf("explicit default choice sent %q, want default", got)
+	}
+}

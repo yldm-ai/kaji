@@ -185,7 +185,7 @@ func (s *AppState) StartWorkspaceFromIssue(issue protocol.ForgeIssue) {
 			ProfileID:       profileID,
 			Provider:        s.ComposerProvider.GetUntracked(),
 			Model:           s.ComposerModel.GetUntracked(),
-			Mode:            s.ComposerMode.GetUntracked(),
+			Mode:            s.newSessionComposerMode(),
 			ThinkingOption:  s.ComposerThinking.GetUntracked(),
 			ProviderOptions: s.ComposerOptions.GetUntracked(),
 		},

@@ -360,8 +360,11 @@ func (m *Manager) ChildConfig(callerID string, cfg protocol.SessionConfig) (prot
 	req := protocol.CreateSessionRequest{CallerSessionID: callerID, WorkspaceID: caller.WorkspaceID, Config: cfg}
 	m.inheritFromCaller(&req)
 	req.Config.Mode = caller.Mode
+	if req.Config.Mode == "" && req.Config.Provider != "" {
+		req.Config.Mode = m.startMode(req.Config.Provider, callerID)
+	}
 	if cfg.Mode != "" {
-		req.Config.Mode = profileModeUnder(cfg.Mode, caller.Mode)
+		req.Config.Mode = profileModeUnder(cfg.Mode, req.Config.Mode)
 	}
 	if req.Config.Provider == "" {
 		return cfg, ErrNoProvider

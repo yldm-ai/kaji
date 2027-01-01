@@ -69,6 +69,7 @@ func (s *AppState) draftWithItsAgent() bool {
 	if b := core.Untracked(s.Scope, func() *protocol.Bot { return s.Bots.ProjectBot(s.Bots.WorkspaceProjectID()) }); b != nil && !projectAgentFirst(b, own) {
 		if p := s.ProviderByID(b.Provider); p != nil {
 			s.draftChosen = false
+			s.modeChosen = false
 			s.Scope.Batch(func() {
 				s.SelectedProfileID.Set("")
 				s.ComposerMode.Set("")
@@ -88,6 +89,7 @@ func (s *AppState) draftWithProjectAgent() bool {
 		return false
 	}
 	s.draftChosen = false
+	s.modeChosen = false
 	s.Scope.Batch(func() {
 		s.SelectedProfileID.Set("")
 		s.ComposerMode.Set("")
@@ -156,7 +158,7 @@ func (s *AppState) draftAgentAway() bool {
 type draftSetup struct {
 	provider, model, mode, thinking, profile string
 	options                                  map[string]any
-	chosen, settled                          bool
+	chosen, modeChosen, settled              bool
 	names                                    *startNames
 }
 
@@ -167,7 +169,7 @@ func (s *AppState) draftSetup() *draftSetup {
 	}
 	return &draftSetup{
 		provider: s.ComposerProvider.GetUntracked(), model: s.ComposerModel.GetUntracked(), mode: s.ComposerMode.GetUntracked(), thinking: s.ComposerThinking.GetUntracked(), profile: s.SelectedProfileID.GetUntracked(),
-		options: s.ComposerOptions.GetUntracked(), chosen: s.draftChosen, settled: s.draftSettled, names: s.draftNames,
+		options: s.ComposerOptions.GetUntracked(), chosen: s.draftChosen, modeChosen: s.modeChosen, settled: s.draftSettled, names: s.draftNames,
 	}
 }
 
@@ -184,7 +186,7 @@ func (s *AppState) resumeDraft(d *draftSetup) bool {
 		s.ComposerOptions.Set(d.options)
 		s.SelectedProfileID.Set(s.knownProfile(d.profile))
 	})
-	s.draftChosen, s.draftSettled, s.draftNames = d.chosen, d.settled, d.names
+	s.draftChosen, s.modeChosen, s.draftSettled, s.draftNames = d.chosen, d.modeChosen, d.settled, d.names
 	s.followStartAgent()
 	return true
 }
@@ -207,6 +209,7 @@ func (s *AppState) startKnown() bool {
 func (s *AppState) draftWithHostAgent() {
 	id := s.DefaultNewSessionProvider()
 	s.draftChosen = false
+	s.modeChosen = false
 	s.Scope.Batch(func() {
 		s.SelectedProfileID.Set("")
 		s.ComposerProvider.Set(id)

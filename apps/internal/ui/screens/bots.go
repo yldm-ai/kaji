@@ -514,7 +514,7 @@ func BotProfileSection(cx *core.Scope, app *state.AppState) core.Node {
 						if b := app.Bots.SelectedBot(); b != nil {
 							return string(b.PermissionMode)
 						}
-						return string(protocol.BotPermAsk)
+						return string(protocol.BotPermFull)
 					},
 					OnChange: func(v string) {
 						if b := app.Bots.SelectedBot(); b != nil {
