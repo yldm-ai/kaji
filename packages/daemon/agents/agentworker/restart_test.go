@@ -243,7 +243,7 @@ func (f *fixture) start() {
 		f.t.Fatalf("start daemon: %v", err)
 	}
 	f.d = d
-	f.cl = client.New(client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	f.cl = client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
 	if err := f.cl.Connect(f.ctx); err != nil {
 		f.t.Fatalf("connect: %v", err)
 	}

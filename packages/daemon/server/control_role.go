@@ -66,18 +66,14 @@ func (c *wsClient) viaLink() bool {
 	return c.clientType == protocol.ClientCLI && c.meta.clientInfo != nil && c.meta.clientInfo.Name == "Kaji host link"
 }
 
-// dropUnchosenMode leaves the mode of a new session to its provider when it comes from a command line that sends the mode that asks although nobody chose it. The app and other daemons only send it when it is meant.
+// dropUnchosenMode leaves the mode of a new session to its provider when it comes from a command line or an app that sends the mode that asks although nobody chose it. Newer ones announce that they only send it when it is meant, and other daemons always mean it.
 // Note: see .agents/notes/implemented/bug-fix/2026-12-27-everyapi-sessions-do-not-ask.md.
 func (c *wsClient) dropUnchosenMode(cfg *protocol.SessionConfig) {
 	if cfg == nil || c.viaLink() {
 		return
 	}
 	c.mu.Lock()
-	// The desktop never exposes a choice to ask for every operation. Its
-	// historical default value is still "default", so leave that value to the
-	// provider just like an old CLI does. Explicit supervised/plan choices keep
-	// their modes.
-	old := (c.clientType == protocol.ClientCLI && !c.chosenModes) || c.clientType == protocol.ClientDesktop
+	old := (c.clientType == protocol.ClientCLI || c.clientType == protocol.ClientDesktop) && !c.chosenModes
 	c.mu.Unlock()
 	if !old {
 		return
