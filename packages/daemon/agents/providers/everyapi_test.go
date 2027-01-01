@@ -815,6 +815,34 @@ func TestEveryAPIStartsTheOpenCode2BehindAnOldOne(t *testing.T) {
 	}
 }
 
+// TestAProgramTooSlowToSayItsVersionIsAskedAgain: on a busy computer OpenCode 2 took longer to start than it was waited for, and stayed unknown behind version 1 until the daemon restarted.
+func TestAProgramTooSlowToSayItsVersionIsAskedAgain(t *testing.T) {
+	timeout, retry := versionProbeTimeout, versionProbeRetry
+	t.Cleanup(func() { versionProbeTimeout, versionProbeRetry = timeout, retry })
+	versionProbeTimeout, versionProbeRetry = 500*time.Millisecond, 20*time.Millisecond
+	dir := useEveryAPI(t, true)
+	writeScript(t, filepath.Join(dir, "opencode"), "#!/bin/sh\necho 1.19.6\n")
+	newer := t.TempDir()
+	asked := filepath.Join(newer, "asked")
+	writeScript(t, filepath.Join(newer, "opencode"), "#!/bin/sh\nmkdir '"+asked+"' 2>/dev/null && exec sleep 30\necho 'opencode v2.7.0'\n")
+	t.Setenv("PATH", dir+":"+newer+":/usr/bin:/bin")
+	r := everyAPIRegistry(t, nil)
+	var snap protocol.ProviderSnapshotEntry
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		// Until version 1 is known it counts as ready, and version 2 is not asked.
+		_, err := os.Stat(asked)
+		if snap = everyAPISnapshot(t, r, protocol.EveryAPIOpenCodeProviderID); err == nil && snap.Status == protocol.ProviderStatusReady {
+			break
+		}
+	}
+	if snap.Status != protocol.ProviderStatusReady || snap.Error != "" {
+		t.Errorf("status %s, %q", snap.Status, snap.Error)
+	}
+	if _, err := os.Stat(asked); err != nil {
+		t.Errorf("version 2 was not slow in this test: %v", err)
+	}
+}
+
 // TestEveryAPIOpenCodeWaitsForItsModels: OpenCode opens a session with its own free models and sends those of EveryAPI later.
 func TestEveryAPIOpenCodeWaitsForItsModels(t *testing.T) {
 	dir := useEveryAPI(t, true)

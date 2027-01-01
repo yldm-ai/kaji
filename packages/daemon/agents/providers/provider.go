@@ -1030,6 +1030,13 @@ func binaryStamp(bin string) string {
 	return stamp
 }
 
+// A program is asked for its version in the background, where nobody waits for it. On a busy computer a large one takes seconds to start, so one that gave no answer in time is asked again later. Variables only for tests.
+// Note: see .agents/notes/implemented/bug-fix/2026-12-29-opencode-2-behind-an-older-one.md.
+var (
+	versionProbeTimeout = 10 * time.Second
+	versionProbeRetry   = 30 * time.Second
+)
+
 // probeBinaryVersion returns a cached binary version immediately without blocking RPC responses,
 // and warms the cache asynchronously in the background on first encounter.
 func probeBinaryVersion(_ context.Context, bin string) string {
@@ -1049,12 +1056,15 @@ func probeBinaryVersion(_ context.Context, bin string) string {
 		if !verProbing[key] {
 			verProbing[key] = true
 			go func(path string) {
-				tctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				tctx, cancel := context.WithTimeout(context.Background(), versionProbeTimeout)
 				defer cancel()
 				ver := ""
 				cmd := exec.CommandContext(tctx, path, "--version")
 				addBinaryDirs(cmd)
-				if out, err := versionOutput(cmd); err == nil {
+				// What it started may hold its output after it was stopped.
+				cmd.WaitDelay = time.Second
+				out, err := versionOutput(cmd)
+				if err == nil {
 					line := firstLine(out)
 					if len(line) > 48 {
 						line = line[:48]
@@ -1064,6 +1074,9 @@ func probeBinaryVersion(_ context.Context, bin string) string {
 				verCacheMu.Lock()
 				verCache[key] = ver
 				delete(verProbing, key)
+				if err != nil && tctx.Err() != nil {
+					time.AfterFunc(versionProbeRetry, func() { forgetMissingVersion(key) })
+				}
 				verCacheGen.Add(1)
 				verCacheMu.Unlock()
 			}(bin)
@@ -1071,6 +1084,16 @@ func probeBinaryVersion(_ context.Context, bin string) string {
 		verCacheMu.Unlock()
 	}
 	return ""
+}
+
+// forgetMissingVersion lets the program behind key be asked for its version again, unless it is known by now.
+func forgetMissingVersion(key string) {
+	verCacheMu.Lock()
+	defer verCacheMu.Unlock()
+	if ver, ok := verCache[key]; ok && ver == "" {
+		delete(verCache, key)
+		verCacheGen.Add(1)
+	}
 }
 
 var defaultSessionModes = []protocol.SessionMode{
