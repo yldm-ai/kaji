@@ -298,7 +298,18 @@ func (f *fixture) send(id, text string) {
 
 func (f *fixture) sessionOf(provider, prompt string) string {
 	f.t.Helper()
-	a, err := f.cl.CreateSession(f.ctx, protocol.CreateSessionRequest{Cwd: f.cwd, Config: protocol.SessionConfig{Provider: provider}, Prompt: prompt})
+	return f.createSession(protocol.SessionConfig{Provider: provider}, prompt)
+}
+
+// askingSessionOf starts a session that asks for permissions, which none does by itself.
+func (f *fixture) askingSessionOf(provider, prompt string) string {
+	f.t.Helper()
+	return f.createSession(protocol.SessionConfig{Provider: provider, Mode: protocol.SessionModeDefault}, prompt)
+}
+
+func (f *fixture) createSession(config protocol.SessionConfig, prompt string) string {
+	f.t.Helper()
+	a, err := f.cl.CreateSession(f.ctx, protocol.CreateSessionRequest{Cwd: f.cwd, Config: config, Prompt: prompt})
 	if err != nil {
 		f.t.Fatalf("create session: %v", err)
 	}
@@ -415,7 +426,7 @@ func TestTurnThatEndedWithoutADaemonIsSettledOnce(t *testing.T) {
 
 func TestPermissionRequestSurvivesARestart(t *testing.T) {
 	f := newFixture(t)
-	id := f.session("ask")
+	id := f.askingSessionOf("claude", "ask")
 	pending := func(a protocol.SessionSnapshot) bool { return len(a.PendingPermissions) == 1 }
 	first := f.await(id, "the permission request", pending).PendingPermissions[0]
 	f.restart()
