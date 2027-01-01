@@ -171,6 +171,7 @@ type Manager struct {
 	orch         *orchestration
 	profiles     *profiles.Manager
 	pictureDir   string
+	stateDir     string // set before the first turn, see SetStateDir
 	bg           backgroundWorkStore
 	lifecycle    LifecycleHooks
 	// usageObserver receives account usage providers observe mid-turn (see usage_observer.go).
@@ -1256,6 +1257,11 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveSession, turnID strin
 	snap := la.snap
 	sysPrompt := la.systemPrompt
 	sessionEnv := la.env
+	var ended []string
+	if !strings.HasPrefix(prompt, "/") {
+		// A command of the agent has to stand first, so the turn after it is told. The end of the turn saves that it was.
+		ended, la.snap.EndedWork = la.snap.EndedWork, nil
+	}
 	handoff := la.pendingHandoff
 	lazyFork := la.lazyForkHandoff
 	if handoff != "" {
@@ -1282,9 +1288,9 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveSession, turnID strin
 		}
 	}
 
-	effectivePrompt := prompt
+	effectivePrompt := providers.EndedWorkNote(ended) + prompt
 	if handoff != "" {
-		effectivePrompt = handoff + prompt
+		effectivePrompt = handoff + effectivePrompt
 	}
 
 	m.broadcastStream(protocol.SessionStreamEvent{
@@ -1551,6 +1557,15 @@ func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sy
 	if folders := protocol.WorkspaceFoldersPrompt(dirs); folders != "" {
 		sysPrompt = strings.TrimSpace(sysPrompt + "\n\n" + folders)
 	}
+	env := mergeTurnEnv(m.withSecretEnv(snap.WorkspaceID, m.withWorktreeEnv(snap.WorkspaceID, sessionEnv)), turnEnv(snap))
+	if dir := m.openStateDir(snap.WorkspaceID, snap.ID); dir != "" {
+		env[EnvStateDir] = dir
+		if !snap.ReadOnly {
+			sysPrompt = strings.TrimSpace(sysPrompt + "\n\n" + stateDirPrompt)
+			// A sandbox that writes only to the workspace has to let the sign-in be saved.
+			dirs = append(slices.Clip(dirs), dir)
+		}
+	}
 	req := providers.TurnRequest{
 		SessionID:      snap.ID,
 		TurnID:         turnID,
@@ -1561,7 +1576,7 @@ func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sy
 		ThinkingOption: snap.ThinkingOption,
 		SystemPrompt:   sysPrompt,
 		McpServers:     m.turnMcpServers(snap),
-		Env:            mergeTurnEnv(m.withSecretEnv(snap.WorkspaceID, m.withWorktreeEnv(snap.WorkspaceID, sessionEnv)), turnEnv(snap)),
+		Env:            env,
 		Resume:         snap.Persistence,
 		Options:        snap.ProviderOptions,
 		Background:     &sessionReporter{m: m, sessionID: snap.ID, provider: snap.Provider},
@@ -2214,7 +2229,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		m.finishProviderSwitch(saved, switchFrom, switchResumed)
 	}
 	if backupFrom != "" {
-		m.releaseProviderSession(saved.ID, backupFrom)
+		m.replaceProviderSession(saved.ID, backupFrom)
 	}
 	if goalAchieved != nil {
 		m.recordGoalAchieved(saved, turnID, goalAchieved)
@@ -2489,9 +2504,10 @@ func (m *Manager) Delete(sessionID string) error {
 	m.deleteSideChats(sessionID)
 	m.releaseOrchestration(sessionID)
 	_ = m.Abort(sessionID)
-	cwd := ""
+	cwd, workspaceID := "", ""
 	if la, ok := m.lookup(sessionID); ok {
 		la.mu.Lock()
+		workspaceID = la.snap.WorkspaceID
 		la.deleted = true
 		m.stops.set(sessionID, false)
 		// A turn that is still ending finds nothing to go on with.
@@ -2504,7 +2520,7 @@ func (m *Manager) Delete(sessionID string) error {
 		la.mu.Unlock()
 		m.forgetSessionRuntime(sessionID, providerID)
 	} else if snap, ok, _ := m.store.GetSession(sessionID); ok {
-		cwd = snap.Cwd
+		cwd, workspaceID = snap.Cwd, snap.WorkspaceID
 	}
 	m.mu.Lock()
 	delete(m.sessions, sessionID)
@@ -2512,6 +2528,7 @@ func (m *Manager) Delete(sessionID string) error {
 	if err := m.deleteStored(sessionID, cwd); err != nil {
 		return err
 	}
+	m.deleteStateDir(workspaceID, sessionID)
 	m.broadcastDeleted(sessionID)
 	return nil
 }

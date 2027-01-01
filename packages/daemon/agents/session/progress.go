@@ -115,21 +115,29 @@ func (m *Manager) Dispatched(snap protocol.SessionSnapshot) bool {
 	return protocol.SessionDispatched(snap, ws)
 }
 
-// NoteTrailingAsk has a session that was given its work wait for an answer when turn turnID ended with a question in plain text: nobody reads its reply, and without this the session would count as done. A session that says it is done, or said so before news woke it, or that has a session above it which reads the reply, waits only when the ask is routine.
+// NoteTrailingAsk has a session that was given its work wait for an answer when turn turnID ended with a question in plain text: nobody reads its reply, and without this the session would count as done. A session that says it is done, or said so before news woke it, or that has a session above it which reads the reply, waits only when the ask is routine. An approval outside of Kaji, such as the code of a device sign-in, counts in every session, also as a plain sentence: the work is not done without it.
 func (m *Manager) NoteTrailingAsk(sessionID, turnID string) {
 	la, ok := m.lookup(sessionID)
 	if !ok {
 		return
 	}
 	snap, ok := m.Get(sessionID)
-	if !ok || !m.Dispatched(snap) || !m.ReadyForChecks(sessionID) {
+	if !ok || !m.ReadyForChecks(sessionID) {
 		return
 	}
 	if m.lastTurnReply(sessionID, turnID) == "" {
 		return
 	}
 	// All of the reply counts, which a provider may have streamed in several rows.
-	ask, routine := protocol.TrailingAsk(m.LastReply(sessionID))
+	reply := m.LastReply(sessionID)
+	ask, code := protocol.PendingApproval(reply)
+	routine := false
+	if ask == "" {
+		if !m.Dispatched(snap) {
+			return
+		}
+		ask, routine = protocol.TrailingAsk(reply)
+	}
 	if ask == "" {
 		return
 	}
@@ -137,12 +145,17 @@ func (m *Manager) NoteTrailingAsk(sessionID, turnID string) {
 	p := la.snap.Progress
 	done := p != nil && p.Phase == protocol.PhaseDone || la.newsWhenDone && (p == nil || p.Phase == "")
 	if la.lastTurnID != turnID || !la.checksReadyLocked() || la.snap.WaitingOn != nil || len(la.snap.LaterMessages) > 0 || p.NeedsSince() != nil ||
-		!routine && (snap.ParentSessionID != "" || done) {
+		code == "" && !routine && (snap.ParentSessionID != "" || done) {
 		la.mu.Unlock()
 		return
 	}
 	changed := la.snap
-	changed.Progress = p.Asked(m.redactorFor(la.snap).Redact(ask), routine, time.Now().UTC())
+	ask = m.redactorFor(la.snap).Redact(ask)
+	if code != "" {
+		changed.Progress = p.AwaitsApproval(ask, code, time.Now().UTC())
+	} else {
+		changed.Progress = p.Asked(ask, routine, time.Now().UTC())
+	}
 	saved, err := m.store.SaveSession(changed)
 	if err != nil {
 		la.mu.Unlock()

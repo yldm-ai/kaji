@@ -150,7 +150,7 @@ A worktree stays when it has uncommitted changes, commits that are nowhere else 
 | `needs_input` | asked a question or for a permission that is still open: `kaji-cli question ls` or `kaji-cli permit ls` has it |
 | `blocked` | ended its turn and said what it needs from somebody. A message to it is the answer |
 | `waiting_input` | goes on only when you say so: it has no message yet, its goal is paused or blocked, it stopped at a limit, or it proposed a move or a project rule |
-| `waiting`, `waiting_reset` | goes on by itself, after its subagents, a lock, a later message or the reset of a usage limit |
+| `waiting`, `waiting_reset` | goes on by itself, after its subagents, a command that it left running, a lock, a later message or the reset of a usage limit |
 | `failed` | ended its turn with an error |
 | `done`, `closed` | has nothing left to do, and is left out of the counts of active sessions |
 | `archived` | is out of the list; `kaji-cli search` still finds it |

@@ -3,6 +3,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -833,6 +834,34 @@ func (m *Manager) releaseProviderSession(sessionID, providerID string) {
 	}
 }
 
+// noteEndedWork keeps the commands that the session left running and that end now although nobody stopped them, so that its next turn hears of them.
+func noteEndedWork(a *protocol.SessionSnapshot) {
+	// Snapshots handed out before share the list.
+	ended := slices.Clone(a.EndedWork)
+	for _, it := range a.BackgroundWork {
+		if !it.Idle && !isDaemonBackgroundWorkID(it.ID) {
+			ended = append(ended, cmp.Or(it.Command, it.Description, it.Kind))
+		}
+	}
+	a.EndedWork = ended
+}
+
+// replaceProviderSession is releaseProviderSession for a session that goes on with its work in another process.
+func (m *Manager) replaceProviderSession(sessionID, providerID string) {
+	if la, ok := m.lookup(sessionID); ok {
+		la.mu.Lock()
+		if before := len(la.snap.EndedWork); !la.deleted {
+			if noteEndedWork(&la.snap); len(la.snap.EndedWork) != before {
+				if saved, err := m.saveLocked(la); err == nil {
+					la.snap = saved
+				}
+			}
+		}
+		la.mu.Unlock()
+	}
+	m.releaseProviderSession(sessionID, providerID)
+}
+
 // releaseIdleRuntime closes an archived session's provider session unless a turn is still running.
 func (m *Manager) releaseIdleRuntime(snap protocol.SessionSnapshot) {
 	if !snap.Archived || snap.Status == protocol.SessionStatusRunning || snap.Status == protocol.SessionStatusInitializing {
@@ -865,6 +894,9 @@ func (m *Manager) forgetSessionRuntime(sessionID, providerID string) {
 // settleRecoveredRuntime clears live state that did not survive a daemon restart: the provider processes are gone, so their background work ended and their running subagents were lost. A session that goes on in a worker (live) keeps its subagents and reports its background work again. It returns whether the snapshot changed.
 func settleRecoveredRuntime(a *protocol.SessionSnapshot, live bool) bool {
 	changed := len(a.BackgroundWork) > 0
+	if !live {
+		noteEndedWork(a)
+	}
 	a.BackgroundWork = nil
 	if live {
 		return changed

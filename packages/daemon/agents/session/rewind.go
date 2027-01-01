@@ -130,6 +130,10 @@ func (m *Manager) Rewind(req protocol.RewindSessionRequest) (protocol.SessionSna
 	if rewindConversation && plan.native() && snap.Persistence != nil && plan.dropTurns > 0 {
 		if prov, ok := m.getRegistry().Get(snap.Provider); ok {
 			if rw, ok := prov.(providers.ConversationRewinder); ok {
+				if len(snap.BackgroundWork) > 0 {
+					// Its process has the conversation open, which Codex lets nobody else write to then.
+					m.replaceProviderSession(snap.ID, snap.Provider)
+				}
 				ctx, cancel := context.WithTimeout(context.Background(), providerRewindTimeout)
 				handle, rerr := rw.RewindConversation(ctx, providers.RewindRequest{
 					Cwd:             snap.Cwd,

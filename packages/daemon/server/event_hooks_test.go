@@ -114,7 +114,7 @@ func TestEventWebhookReportsSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	asked := until(t, events, ag.ID, func(ev protocol.HookEvent) bool { return ev.State == protocol.HookStateNeedsInput })
+	asked := until(t, events, ag.ID, func(ev protocol.HookEvent) bool { return ev.Type == protocol.HookSessionQuestion })
 	if !slices.Contains(describe(asked), "session.started") {
 		t.Fatalf("events before the question = %v, want session.started", describe(asked))
 	}

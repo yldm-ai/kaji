@@ -462,6 +462,10 @@ func (d *Daemon) askedNeeds(snap protocol.SessionSnapshot) []protocol.ControlNee
 	add := func(list, id, kind string, since time.Time, routine bool, req *protocol.ControlRequest, text ...string) {
 		out = append(out, protocol.ControlNeed{RequestID: id, List: list, Request: req, SessionNeed: protocol.SessionNeed{Kind: kind, Routine: routine, Text: protocol.PreviewText(redactDiagnostic(d.sessionRedactor(snap).Redact(cmp.Or(text...)))), Since: since.UTC()}})
 	}
+	// The code is read before the text is shortened.
+	code := func(texts ...string) {
+		out[len(out)-1].Code = protocol.ApprovalCode(strings.Join(texts, "\n"))
+	}
 	for _, p := range snap.PendingPermissions {
 		tool := protocol.ToolLabel(p.ToolName)
 		what := cmp.Or(p.Command, p.FilePath, p.Description, p.Title)
@@ -478,6 +482,7 @@ func (d *Daemon) askedNeeds(snap protocol.SessionSnapshot) []protocol.ControlNee
 			what = tool + ": " + what
 		}
 		add(protocol.ListPermit, p.ID, protocol.NeedApproval, p.CreatedAt, false, d.permissionAsked(snap, p), what, tool, "a permission")
+		code(p.Title, p.Description)
 	}
 	for _, q := range snap.PendingQuestions {
 		kind, text := protocol.NeedInput, q.Title
@@ -495,6 +500,11 @@ func (d *Daemon) askedNeeds(snap protocol.SessionSnapshot) []protocol.ControlNee
 		}
 		_, routine := protocol.RoutineAnswers(q)
 		add(protocol.ListQuestion, q.ID, kind, q.CreatedAt, routine, d.questionAsked(snap, q), text, "a question")
+		asked := []string{q.Title}
+		for _, item := range q.Questions {
+			asked = append(asked, item.Question)
+		}
+		code(asked...)
 	}
 	return out
 }

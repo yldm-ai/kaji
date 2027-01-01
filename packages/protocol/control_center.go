@@ -45,7 +45,7 @@ const (
 	MsgControlTestResp = "control.test.response"
 )
 
-// Event types only the control center sends. control_center.events does not list the last five: session.resolved ends what an event before it told, two have switches of their own, control.moved is the last one a receiver gets, and the test is sent when asked for.
+// Event types of the control center. Only it sends them, except for session.question, which the event webhook of a daemon has for its own sessions. control_center.events does not list the last five: session.resolved ends what an event before it told, two have switches of their own, control.moved is the last one a receiver gets, and the test is sent when asked for.
 const (
 	HookSessionQuestion = "session.question" // the session waits for a permission or an answer, said that it needs something, or came to a stop and goes on only when somebody says so (HookStateWaitingInput)
 	HookHostOffline     = "host.offline"     // the control center lost a host, or never reached it
@@ -58,7 +58,7 @@ const (
 )
 
 // ControlEventTypes lists every event type of control_center.events.
-var ControlEventTypes = append(slices.Clone(EventWebhookTypes), HookSessionQuestion, HookHostOffline, HookHostOnline)
+var ControlEventTypes = append(slices.Clone(EventWebhookTypes), HookHostOffline, HookHostOnline)
 
 // DefaultControlEvents are the events sent at once unless control_center.events names others: all but session.state and session.finished, which repeat what the more precise events say.
 var DefaultControlEvents = slices.DeleteFunc(slices.Clone(ControlEventTypes), func(e string) bool { return e == HookSessionState || e == HookSessionFinished })

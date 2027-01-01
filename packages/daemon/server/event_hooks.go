@@ -128,10 +128,15 @@ func (d *Daemon) standingWait(old protocol.HookEvent) (protocol.HookEvent, event
 		return old, eventhooks.StandingUnknown
 	}
 	snap, ok := d.sessions.Get(old.Session.ID)
-	if !ok || !protocol.StateAsks(protocol.SessionHookState(snap)) {
+	if !ok {
 		return old, eventhooks.StandingOver
 	}
-	return stillWaits(old, d.controlSession(snap)), eventhooks.StandingOpen
+	s := d.controlSession(snap)
+	// What it asked for while it works on is open too, when that is what old told.
+	if !protocol.StateAsks(s.State) && (old.Type != protocol.HookSessionQuestion || s.AskedSince() == nil) {
+		return old, eventhooks.StandingOver
+	}
+	return stillWaits(old, s), eventhooks.StandingOpen
 }
 
 // stillWaits is old, which says that s waits, as news: with all that s waits for now and since when.
@@ -415,6 +420,10 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 		// After the state, which the session is in because of it.
 		defer h.publish(protocol.HookEvent{Type: protocol.HookSessionPermission, Session: &next.HookSession, State: state, NeedsInputSince: &n.Since, Needs: protocol.WithAges([]protocol.ControlNeed{n}, time.Now())})
 	}
+	if h.asksAnew(last, next) {
+		// After the state too. The control centers find it out by themselves and answer what is routine.
+		defer h.question(next, prev)
+	}
 	if last.ProgressAt != nil && last.ProgressAt.After(*next.ProgressAt) {
 		next.ProgressAt = last.ProgressAt
 	}
@@ -443,6 +452,32 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 		ev.Type = protocol.HookSessionIdle
 		h.publish(ev)
 	}
+}
+
+// asksAnew reports whether next waits for something from somebody that was not told of in last, apart from permissions, which have an event of their own when that is sent.
+func (h *eventHooks) asksAnew(last, next protocol.ControlSession) bool {
+	if next.AskedSince() == nil {
+		return false
+	}
+	// A need that was told while the session worked on is told again once it stops for it.
+	stopped := protocol.StateAsks(next.State) && !protocol.StateAsks(last.State)
+	return slices.ContainsFunc(next.AllNeeds(), func(n protocol.ControlNeed) bool {
+		if n.List == protocol.ListPermit && h.sender.Wants(protocol.HookSessionPermission) {
+			return false
+		}
+		return stopped || !slices.ContainsFunc(last.AllNeeds(), func(l protocol.ControlNeed) bool {
+			return l.RequestID == n.RequestID && l.SessionNeed == n.SessionNeed
+		})
+	})
+}
+
+// question tells the event webhook at once what s waits for: the session, each question and the code of an approval outside of Kaji.
+func (h *eventHooks) question(s protocol.ControlSession, prev string) {
+	now := time.Now().UTC()
+	h.sender.Emit(protocol.HookEvent{
+		ID: uuid.NewString(), Time: now, Type: protocol.HookSessionQuestion, Session: &s.HookSession, State: s.State, PreviousState: prev,
+		NeedsInputSince: s.AskedSince(), Needs: protocol.WithAges(protocol.WithCommands(s.AllNeeds(), s.ID, ""), now), Progress: s.Progress,
+	})
 }
 
 // publishProgress sends session.progress for the session of ev, a session.state event. A pull request that the session names for the first time is linked to it as if the daemon had seen it being opened.
