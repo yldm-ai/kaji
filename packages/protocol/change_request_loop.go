@@ -218,7 +218,7 @@ func ExtractChangeRequestRefs(text string) []ChangeRequestRef {
 			break
 		}
 		rest = rest[i:]
-		end, slashes := len(rest), 0
+		end, slashes, wideHost := len(rest), 0, false
 		for j := 0; j < len(rest); j++ {
 			c := rest[j]
 			// Chinese and Japanese follow a URL without a space. Only the host, between the second slash and the third, can have such characters.
@@ -226,6 +226,12 @@ func ExtractChangeRequestRefs(text string) []ChangeRequestRef {
 				end = j
 				break
 			}
+			// Such text can also follow a URL that is only a host, and lead to the next URL.
+			if wideHost && c == 'h' && (strings.HasPrefix(rest[j:], "https://") || strings.HasPrefix(rest[j:], "http://")) {
+				end = j
+				break
+			}
+			wideHost = wideHost || c >= 128
 			if c == '/' {
 				slashes++
 			}
