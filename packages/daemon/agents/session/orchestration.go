@@ -262,19 +262,27 @@ func (m *Manager) SetSessionTokenKey(key []byte) {
 
 // SessionToken returns the capability token a session presents to the daemon's MCP endpoint. Mixing the session's creation timestamp ensures reusing a deleted session ID does not resurrect an earlier token while surviving daemon restarts.
 func (m *Manager) SessionToken(sessionID string) string {
+	var created time.Time
+	if snap, ok := m.Get(sessionID); ok {
+		created = snap.CreatedAt
+	}
+	return m.sessionToken(sessionID, created)
+}
+
+func (m *Manager) sessionToken(sessionID string, created time.Time) string {
 	m.orch.mu.Lock()
 	secret := m.orch.secret
 	m.orch.mu.Unlock()
 	mac := hmac.New(sha256.New, secret)
 	mac.Write([]byte(sessionID))
-	if snap, ok := m.Get(sessionID); ok && !snap.CreatedAt.IsZero() {
+	if !created.IsZero() {
 		mac.Write([]byte{0})
-		mac.Write([]byte(snap.CreatedAt.UTC().Format(time.RFC3339Nano)))
+		mac.Write([]byte(created.UTC().Format(time.RFC3339Nano)))
 	}
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// VerifySessionToken reports whether token authenticates sessionID and the session is still active (neither deleted, archived nor closed).
+// VerifySessionToken reports whether token authenticates sessionID and the session is still active (neither deleted, archived nor closed). An agent that outlived the daemon that started it may hold the token of a version before the creation time was part of it, and keeps that one until its program ends.
 func (m *Manager) VerifySessionToken(sessionID, token string) bool {
 	if sessionID == "" || token == "" {
 		return false
@@ -283,7 +291,17 @@ func (m *Manager) VerifySessionToken(sessionID, token string) bool {
 	if !ok || snap.Archived || snap.Status == protocol.SessionStatusClosed {
 		return false
 	}
-	return hmac.Equal([]byte(m.SessionToken(sessionID)), []byte(token))
+	if hmac.Equal([]byte(m.sessionToken(sessionID, snap.CreatedAt)), []byte(token)) {
+		return true
+	}
+	la, ok := m.lookup(sessionID)
+	if !ok {
+		return false
+	}
+	la.mu.Lock()
+	outlived := la.outlived
+	la.mu.Unlock()
+	return outlived && hmac.Equal([]byte(m.sessionToken(sessionID, time.Time{})), []byte(token))
 }
 
 // ownKajiServer reports whether snap receives the daemon's own MCP server under the name "kaji" rather than a user-configured server with that name.

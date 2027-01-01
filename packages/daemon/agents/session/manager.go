@@ -140,6 +140,8 @@ type liveSession struct {
 	// reattaching is set after a daemon restart until everything the agent's worker did meanwhile is applied; prompts wait in the queue until then, and reattachHeld records that one did (see reattach.go).
 	reattaching  bool
 	reattachHeld bool
+	// outlived is set when the agent's program was started by an earlier daemon, which may have given it the older kind of token (see VerifySessionToken).
+	outlived bool
 	// turnStartedAt is when the latest turn started (zero until one starts in this daemon), so a finished notification can tell whether the workspace status changed during it (see mute.go).
 	turnStartedAt time.Time
 	// parked is set when the session is archived, until somebody speaks to it: what waits in its queue then does not start by itself (see queueParkedLocked).
@@ -329,6 +331,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			askedBefore:     askedBefore,
 			scheduleRun:     a.Labels[protocol.LabelScheduleRun],
 			reattaching:     live,
+			outlived:        live,
 			parked:          a.Archived,
 		}
 		if a.Labels[protocol.LabelStopped] != "" {
