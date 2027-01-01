@@ -45,6 +45,11 @@ func registerChangeRequestTools(c *catalog, watches *prwatch.Watches) {
 		if err != nil {
 			return nil, nil, err
 		}
+		if c.owner != nil && c.owner.sessions != nil {
+			if err := c.checkSessionMode(c.owner.sessions, sessionID); err != nil {
+				return nil, nil, err
+			}
+		}
 		res, err := watches.Subscribe(ctx, sessionID, in.URL)
 		if err != nil {
 			return nil, nil, err
@@ -59,6 +64,11 @@ func registerChangeRequestTools(c *catalog, watches *prwatch.Watches) {
 		sessionID, err := callerSessionID(c.caller, req, in.SessionID)
 		if err != nil {
 			return nil, nil, err
+		}
+		if c.owner != nil && c.owner.sessions != nil {
+			if err := c.checkSessionMode(c.owner.sessions, sessionID); err != nil {
+				return nil, nil, err
+			}
 		}
 		res, err := watches.Unsubscribe(sessionID, in.URL)
 		if err != nil {

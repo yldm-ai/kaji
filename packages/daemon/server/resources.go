@@ -100,7 +100,17 @@ func (d *Daemon) handleResourcesSessionRPC(ctx context.Context, client *wsClient
 			d.sendSessionReply(client, protocol.MsgResourcesEndResp, sm.RequestID, nil, err)
 			return true
 		}
+		var done func(error)
+		switch req.Kind {
+		case protocol.ResourceKindSession:
+			done = d.recordAccess(client.actor(), sessionEntry(protocol.AccessSessionStopped, req.ID))
+		case protocol.ResourceKindTerminal:
+			done = d.recordAccess(client.actor(), protocol.AccessLogEntry{Action: protocol.AccessTerminalKilled, Target: req.ID})
+		default:
+			done = func(error) {}
+		}
 		err := d.endResource(ctx, req)
+		done(err)
 		d.sendSessionReply(client, protocol.MsgResourcesEndResp, sm.RequestID, map[string]bool{"ended": err == nil}, err)
 	default:
 		return false

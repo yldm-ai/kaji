@@ -111,6 +111,12 @@ func (l *taskLedger) watchBoard(c *wsClient) {
 	l.boardWatchers[c] = struct{}{}
 }
 
+func (l *taskLedger) unwatchBoard(c *wsClient) {
+	l.syncMu.Lock()
+	defer l.syncMu.Unlock()
+	delete(l.boardWatchers, c)
+}
+
 // announceBoard tells the clients that show the board to read it again.
 func (l *taskLedger) announceBoard() {
 	l.syncMu.Lock()
@@ -130,7 +136,7 @@ func tellTasksChanged(watchers map[*wsClient]struct{}) {
 		c.mu.Lock()
 		gone := c.closed
 		c.mu.Unlock()
-		if gone {
+		if gone || !c.permissions().allowsOutbound(protocol.MsgTasksChangedEvent) {
 			delete(watchers, c)
 			continue
 		}

@@ -32,13 +32,19 @@ func resumedMCPSession(ctx context.Context) string {
 	return id
 }
 
+// maxResumedSessionsPerCaller bounds how many synthetic MCP sessions one in-daemon caller may recreate, so forged Mcp-Session-Id headers cannot exhaust daemon memory.
+const maxResumedSessionsPerCaller = 8
+
 // resumeMCPSession starts the MCP session that r belongs to again when it is one of the daemon before. Only the sessions of this daemon get that, which have proved who they are; an outside client is told that its session is gone.
-func (s *Server) resumeMCPSession(r *http.Request) {
+func (s *Server) resumeMCPSession(r *http.Request, owner string) {
 	id := r.Header.Get(mcpSessionHeader)
 	if CallerFrom(r.Context()) == "" || r.Method == http.MethodDelete || !mcpSessionID.MatchString(id) {
 		return
 	}
 	if _, known := s.mcpSessions.Load(id); known {
+		return
+	}
+	if _, known := s.sessionOwner(id); known {
 		return
 	}
 	// The stream and a call can arrive at the same time.
@@ -47,6 +53,16 @@ func (s *Server) resumeMCPSession(r *http.Request) {
 	if _, known := s.mcpSessions.Load(id); known {
 		return
 	}
+	s.sessionOwnerMu.Lock()
+	if _, known := s.sessionOwners[id]; known {
+		s.sessionOwnerMu.Unlock()
+		return
+	}
+	if s.resumedByOwner[owner] >= maxResumedSessionsPerCaller {
+		s.sessionOwnerMu.Unlock()
+		return
+	}
+	s.sessionOwnerMu.Unlock()
 	version := r.Header.Get(mcpVersionHeader)
 	if version == "" {
 		version = mcpVersionUnsaid
@@ -66,6 +82,16 @@ func (s *Server) resumeMCPSession(r *http.Request) {
 		"protocolVersion": version, "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "kaji-resumed", "version": "1"},
 	}})
 	send(r.Context(), id, map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"})
+	s.sessionOwnerMu.Lock()
+	if s.sessionOwners == nil {
+		s.sessionOwners = make(map[string]string)
+	}
+	if s.resumedByOwner == nil {
+		s.resumedByOwner = make(map[string]int)
+	}
+	s.sessionOwners[id] = owner
+	s.resumedByOwner[owner]++
+	s.sessionOwnerMu.Unlock()
 }
 
 // unreadResponse takes the answers that the agent got from the daemon before.

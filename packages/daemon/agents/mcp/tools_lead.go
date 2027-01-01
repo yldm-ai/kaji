@@ -96,6 +96,9 @@ func (s *Server) registerLeadTools(c *catalog) {
 		Name:        "remove_queued_message",
 		Description: "Withdraw a message still waiting in a session's queue. Fails with QUEUE_CHANGED and the current queue when the message already ran.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in queuedMessageInput) (*sdkmcp.CallToolResult, any, error) {
+		if err := c.checkSessionMode(am, in.SessionID); err != nil {
+			return nil, nil, err
+		}
 		snap, err := am.WithdrawQueuedMessage(in.SessionID, c.caller, in.MessageID)
 		return queueResult(snap, c.caller, err)
 	})
@@ -104,6 +107,9 @@ func (s *Server) registerLeadTools(c *catalog) {
 		Name:        "move_queued_message",
 		Description: "Move a waiting message to another position in a session's queue (0 runs next). Fails with QUEUE_CHANGED and the current queue when the message already ran.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in moveQueuedInput) (*sdkmcp.CallToolResult, any, error) {
+		if err := c.checkSessionMode(am, in.SessionID); err != nil {
+			return nil, nil, err
+		}
 		snap, err := am.MoveQueuedMessage(in.SessionID, c.caller, in.MessageID, in.Position)
 		return queueResult(snap, c.caller, err)
 	})
@@ -112,6 +118,9 @@ func (s *Server) registerLeadTools(c *catalog) {
 		Name:        "merge_queued_messages",
 		Description: "Join adjacent waiting messages into the earliest one so the session reads one order. The earliest keeps its ID and position and the queue is never reordered. Lists that are not adjacent and in queue order change nothing and fail with QUEUE_CHANGED and the current queue.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in mergeQueuedInput) (*sdkmcp.CallToolResult, any, error) {
+		if err := c.checkSessionMode(am, in.SessionID); err != nil {
+			return nil, nil, err
+		}
 		snap, err := am.MergeQueuedMessages(in.SessionID, c.caller, in.MessageIDs)
 		return queueResult(snap, c.caller, err)
 	})
@@ -120,6 +129,9 @@ func (s *Server) registerLeadTools(c *catalog) {
 		Name:        "send_queued_now",
 		Description: "Run a waiting message at once: a running turn is interrupted and the message starts the next one. Fails with QUEUE_CHANGED and the current queue when the message already ran.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in queuedMessageInput) (*sdkmcp.CallToolResult, any, error) {
+		if err := c.checkSessionMode(am, in.SessionID); err != nil {
+			return nil, nil, err
+		}
 		snap, err := am.SendQueuedNow(in.SessionID, c.caller, in.MessageID)
 		return queueResult(snap, c.caller, err)
 	})

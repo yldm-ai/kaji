@@ -225,8 +225,11 @@ type Server struct {
 	toolNamesCache map[sessionCacheKey][]string
 
 	// mcpSessions are the IDs of the MCP sessions that sessions of this daemon opened with it, and resumeMu orders the return of those from before (see resumeMCPSession).
-	mcpSessions sync.Map
-	resumeMu    sync.Mutex
+	mcpSessions    sync.Map
+	resumeMu       sync.Mutex
+	sessionOwnerMu sync.Mutex
+	sessionOwners  map[string]string
+	resumedByOwner map[string]int
 }
 
 type callerKey struct{}
@@ -282,9 +285,105 @@ func (s *Server) ResumeSwarms() {
 func (s *Server) Close() { s.stopOnce.Do(func() { close(s.done) }) }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	s.resumeMCPSession(r)
-	s.handler.ServeHTTP(w, r)
+	owner := sessionOwnerKey(r.Context())
+	if id := r.Header.Get(mcpSessionHeader); id != "" {
+		if knownOwner, ok := s.sessionOwner(id); ok {
+			if knownOwner != owner {
+				http.Error(w, "session not found", http.StatusNotFound)
+				return
+			}
+			s.handler.ServeHTTP(w, r)
+			if r.Method == http.MethodDelete {
+				s.deleteSessionOwner(id)
+			}
+			return
+		}
+		s.resumeMCPSession(r, owner)
+		s.handler.ServeHTTP(w, r)
+		return
+	}
+	cw := &sessionCaptureWriter{ResponseWriter: w, onSession: func(id string) { s.recordSessionOwner(id, owner) }}
+	s.handler.ServeHTTP(cw, r)
+	cw.capture()
 }
+
+func sessionOwnerKey(ctx context.Context) string {
+	if p := PrincipalFrom(ctx); p != nil {
+		return "principal:" + p.ID
+	}
+	if caller := CallerFrom(ctx); caller != "" {
+		return "caller:" + caller
+	}
+	return "owner"
+}
+
+func (s *Server) sessionOwner(id string) (string, bool) {
+	s.sessionOwnerMu.Lock()
+	defer s.sessionOwnerMu.Unlock()
+	owner, ok := s.sessionOwners[id]
+	return owner, ok
+}
+
+func (s *Server) recordSessionOwner(id, owner string) {
+	if id == "" {
+		return
+	}
+	s.sessionOwnerMu.Lock()
+	if s.sessionOwners == nil {
+		s.sessionOwners = make(map[string]string)
+	}
+	s.sessionOwners[id] = owner
+	s.sessionOwnerMu.Unlock()
+}
+
+func (s *Server) deleteSessionOwner(id string) {
+	s.mcpSessions.Delete(id)
+	s.sessionOwnerMu.Lock()
+	if owner, ok := s.sessionOwners[id]; ok {
+		delete(s.sessionOwners, id)
+		if s.resumedByOwner[owner] > 0 {
+			s.resumedByOwner[owner]--
+			if s.resumedByOwner[owner] == 0 {
+				delete(s.resumedByOwner, owner)
+			}
+		}
+	}
+	s.sessionOwnerMu.Unlock()
+}
+
+type sessionCaptureWriter struct {
+	http.ResponseWriter
+	onSession func(string)
+	captured  bool
+}
+
+func (w *sessionCaptureWriter) capture() {
+	if w.captured {
+		return
+	}
+	if id := w.Header().Get(mcpSessionHeader); id != "" {
+		w.captured = true
+		w.onSession(id)
+	}
+}
+
+func (w *sessionCaptureWriter) WriteHeader(code int) {
+	w.capture()
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *sessionCaptureWriter) Write(p []byte) (int, error) {
+	w.capture()
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *sessionCaptureWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *sessionCaptureWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (s *Server) config() protocol.DaemonConfig {
 	if s.deps.Config == nil {

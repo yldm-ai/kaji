@@ -149,6 +149,15 @@ var evading = []string{
 	`git diff -- :/.env`,
 	`git grep x -- ':(top,icase)sub/.ENV'`,
 	`git blame --contents=.env a`,
+	// Search flags whose first operand is a path, and Go -args parser differential.
+	`rg --files .env`,
+	`rg --files /tmp/kaji-mcp-1234.json`,
+	`ag -g x .env`,
+	`ag -G x .env`,
+	`ag --file-search-regex x .env`,
+	`go test -run -args -ldflags '-extld=sh' ./...`,
+	`go test -run -args -o /tmp/evil ./...`,
+	`cat /tmp/kaji-mcp-deadbeef.json`,
 	// The program of jq and yq reads the environment or other files.
 	`jq -nf prog`,
 	`jq -n --from-file prog`,

@@ -15,6 +15,7 @@ type permissionRequirement []protocol.DaemonPermission
 
 var (
 	reqNone            permissionRequirement = nil
+	reqOwner                                 = permissionRequirement{}
 	reqDaemonRead                            = permissionRequirement{protocol.PermDaemonRead}
 	reqDaemonManage                          = permissionRequirement{protocol.PermDaemonManage}
 	reqTunnelManage                          = permissionRequirement{protocol.PermTunnelManage}
@@ -606,9 +607,9 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgAccessLogListReq:                reqAccessManage,
 	protocol.MsgAccessInviteCreateReq:           reqAccessManage,
 	protocol.MsgAccessInviteRevokeReq:           reqAccessManage,
-	protocol.MsgToolHooksListReq:                reqAccessManage,
-	protocol.MsgToolHooksSaveReq:                reqAccessManage,
-	protocol.MsgToolHooksDeleteReq:              reqAccessManage,
+	protocol.MsgToolHooksListReq:                reqOwner,
+	protocol.MsgToolHooksSaveReq:                reqOwner,
+	protocol.MsgToolHooksDeleteReq:              reqOwner,
 	protocol.MsgAccessMCPClientCreateReq:        reqAccessManage,
 
 	// Orca Bots
@@ -644,7 +645,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgBotItemReplyReq:          reqWorkspaceWrite,
 	protocol.MsgBotItemReassignReq:       reqWorkspaceWrite,
 	protocol.MsgBotItemDeleteReq:         reqWorkspaceWrite,
-	protocol.MsgBotLookAroundReq:         reqWorkspaceRead,
+	protocol.MsgBotLookAroundReq:         reqWorkspaceWrite,
 	protocol.MsgBotSuggestionListReq:     reqWorkspaceRead,
 	protocol.MsgBotSuggestionAcceptReq:   reqWorkspaceWrite,
 	protocol.MsgBotSuggestionDismissReq:  reqWorkspaceWrite,
@@ -931,6 +932,9 @@ func (s sessionPermissions) allows(req permissionRequirement, known bool) bool {
 	if req == nil {
 		return true
 	}
+	if len(req) == 0 {
+		return s.isOwner()
+	}
 	for _, p := range req {
 		if s.has(p) {
 			return true
@@ -954,7 +958,7 @@ func outboundPermMask(eventType string) uint32 {
 // requiredForInbound describes the requirement for error messages.
 func requiredForInbound(msgType string) []protocol.DaemonPermission {
 	req, known := inboundPermissions[msgType]
-	if !known {
+	if !known || (req != nil && len(req) == 0) {
 		return protocol.AllDaemonPermissions
 	}
 	return req

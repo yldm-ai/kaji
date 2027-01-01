@@ -67,7 +67,8 @@ func matchesCredentialPath(cand string) bool {
 	}
 	s = folded(s)
 	// Rules 1, 3, 6, 9 and 10 are about the name of the file alone.
-	if secretfile.Named(s[strings.LastIndexByte(s, '/')+1:]) {
+	base := s[strings.LastIndexByte(s, '/')+1:]
+	if secretfile.Named(base) || (strings.HasPrefix(base, "kaji-mcp-") && strings.HasSuffix(base, ".json")) {
 		return true
 	}
 	// Rule 11: ^/proc/[^/]+/environ$ (exact case-sensitive)

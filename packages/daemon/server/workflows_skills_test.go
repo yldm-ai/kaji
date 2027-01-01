@@ -165,7 +165,7 @@ states:
 			t.Fatal(err)
 		}
 		if runs[0].Status == "completed" {
-			if runs[0].Outputs["note"] != "ship it" || runs[0].Gate == nil || runs[0].Gate.Actor != "tester" {
+			if runs[0].Outputs["note"] != "ship it" || runs[0].Gate == nil || runs[0].Gate.Actor != "owner (desktop)" {
 				t.Fatalf("completed run = %+v", runs[0])
 			}
 			return

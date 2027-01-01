@@ -49,12 +49,23 @@ func TestReads(t *testing.T) {
 		{"Bash", "ls $(touch notes.txt)", false},
 		{"Bash", "cat .env", false},
 		{"Bash", "cat .env && rm notes.txt", false},
+		{"Bash", "cat /tmp/kaji-mcp-12345.json", false},
+		{"Bash", "rg --files .env", false},
+		{"Bash", "ag -g secret .env", false},
 		{"Bash", "sudo ls", false},
 		{"Bash", "", false},
 	} {
 		req := protocol.SessionPermissionRequest{ToolName: tc.tool, Command: tc.command}
 		if _, got := Reads(req, dir); got != tc.want {
 			t.Errorf("Reads(%s %q) = %v, want %v", tc.tool, tc.command, got, tc.want)
+		}
+	}
+
+	// Read tool calls targeting credential files (including Kaji's ephemeral MCP config) must not be treated as safe reads.
+	for _, path := range []string{".env", filepath.Join(dir, ".env.local"), "/tmp/kaji-mcp-999.json"} {
+		req := protocol.SessionPermissionRequest{ToolName: "Read", FilePath: path, Input: map[string]any{"file_path": path}}
+		if _, got := Reads(req, dir); got {
+			t.Errorf("Reads(Read %q) = true, want false", path)
 		}
 	}
 }

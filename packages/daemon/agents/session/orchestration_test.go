@@ -707,3 +707,93 @@ func TestWaitForFinishReportsAStoppedTurnWithoutAnOldReply(t *testing.T) {
 		t.Fatalf("stopped turn: canceled %v, message %q", res.Canceled, res.LastMessage)
 	}
 }
+
+func TestSessionTokenLifecycleAndWaiterCleanup(t *testing.T) {
+	mgr, sp, _ := newOrchestrationManager(t)
+	dir := t.TempDir()
+	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: dir, Config: protocol.SessionConfig{Provider: "scripted"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok := mgr.SessionToken(ag.ID)
+	if !mgr.VerifySessionToken(ag.ID, tok) {
+		t.Fatal("active session token should verify")
+	}
+
+	// Archiving invalidates token verification until unarchived.
+	if _, err := mgr.Archive(ag.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if mgr.VerifySessionToken(ag.ID, tok) {
+		t.Fatal("archived session token must not verify")
+	}
+	if _, err := mgr.Archive(ag.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if !mgr.VerifySessionToken(ag.ID, tok) {
+		t.Fatal("unarchived session token should verify again")
+	}
+
+	// Closing invalidates token verification.
+	la, ok := mgr.lookup(ag.ID)
+	if !ok {
+		t.Fatal("missing live session")
+	}
+	la.mu.Lock()
+	la.snap.Status = protocol.SessionStatusClosed
+	la.mu.Unlock()
+	if mgr.VerifySessionToken(ag.ID, tok) {
+		t.Fatal("closed session token must not verify")
+	}
+
+	// Deleting and recreating with the same explicit session ID produces a different token (bound to CreatedAt).
+	if err := mgr.Delete(ag.ID); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Millisecond)
+	reborn, err := mgr.Create(protocol.CreateSessionRequest{SessionID: ag.ID, Cwd: dir, Config: protocol.SessionConfig{Provider: "scripted"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mgr.VerifySessionToken(reborn.ID, tok) {
+		t.Fatal("token from deleted session must not verify for recreated session with same ID")
+	}
+
+	// waitForFinish ctx cancellation must clean up finishChans and followers.
+	sp.gate(reborn.ID)
+	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: reborn.ID, Text: "hold"}); err != nil {
+		t.Fatal(err)
+	}
+	waitStarted(t, sp, reborn.ID)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if res, err := mgr.WaitForFinish(ctx, reborn.ID); err != nil || !res.TimedOut {
+		t.Fatalf("WaitForFinish timeout = %+v, err = %v, want TimedOut=true", res, err)
+	}
+	liveReborn, _ := mgr.lookup(reborn.ID)
+	liveReborn.mu.Lock()
+	fcLen, fol := len(liveReborn.finishChans), liveReborn.followers
+	liveReborn.mu.Unlock()
+	if fcLen != 0 || fol != 0 {
+		t.Fatalf("WaitForFinish leaked waiters after timeout: finishChans=%d followers=%d", fcLen, fol)
+	}
+
+	// Delete must unblock a waiting AskApp call immediately.
+	askDone := make(chan error, 1)
+	go func() {
+		_, err := mgr.AskApp(context.Background(), reborn.ID, protocol.ComputerApp{Name: "Finder"})
+		askDone <- err
+	}()
+	waitFor(t, "pending app permission", func() bool {
+		return len(mgr.PendingPermissions()) > 0
+	})
+	sp.release(reborn.ID)
+	if err := mgr.Delete(reborn.ID); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-askDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Delete did not unblock pending AskApp waiter")
+	}
+}

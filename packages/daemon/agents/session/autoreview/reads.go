@@ -8,7 +8,14 @@ import "github.com/yldm-ai/kaji/packages/protocol"
 func Reads(req protocol.SessionPermissionRequest, cwd string) (Kind, bool) {
 	a := FromRequest(req, cwd)
 	switch a.Kind {
-	case KindRead, KindNetwork:
+	case KindRead:
+		for _, p := range a.Paths {
+			if isCredentialPath(absPath(p, a.Cwd)) || dotDotAfterLink(p, a.Cwd) {
+				return a.Kind, false
+			}
+		}
+		return a.Kind, true
+	case KindNetwork:
 		return a.Kind, true
 	case KindShell:
 		// Without roots there is nowhere to write to.
