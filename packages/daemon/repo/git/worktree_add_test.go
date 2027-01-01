@@ -5,7 +5,9 @@ package git
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -194,6 +196,43 @@ func TestWorktreeAddWaitsForAnotherOneBeingWritten(t *testing.T) {
 			t.Error("the branch is still there and the error does not say that something was left")
 		}
 	})
+}
+
+// A commit in another worktree can start a prune, which takes the record of a worktree that is being added for one whose folder is gone. git has made the branch by then.
+func TestWorktreeAddWaitsForAPrune(t *testing.T) {
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := os.Getenv("PATH")
+	for _, message := range []string{
+		"could not open '.git/worktrees/wt/locked' for writing: No such file or directory",
+		"could not open '.git/worktrees/wt/gitdir' for writing: No such file or directory",
+		"could not create directory of '.git/worktrees/wt': No such file or directory",
+		"Invalid path '/repo/.git/worktrees': No such file or directory",
+		"gitfile does not point to a valid repository: /repo/wt/.git",
+	} {
+		t.Run(message, func(t *testing.T) {
+			t.Setenv("PATH", path)
+			r := newTestRepo(t)
+			bin := t.TempDir()
+			script := fmt.Sprintf("#!/bin/sh\nif [ \"$1 $2\" = 'worktree add' ] && mkdir %[1]q 2>/dev/null; then\n  %[2]q branch feat/new main\n  echo %[3]q >&2\n  exit 128\nfi\nexec %[2]q \"$@\"\n", filepath.Join(bin, "pruned"), realGit, "fatal: "+message)
+			if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+path)
+			dir := filepath.Join(r.root, "wt")
+			if err := r.svc.addWorktree(r.ctx, r.dir, dir, "feat/new", true, "-b", "feat/new", dir, "main"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(bin, "pruned")); err != nil {
+				t.Fatal("git did not fail first, so this covers nothing")
+			}
+			if got := r.gitIn(dir, "branch", "--show-current"); got != "feat/new" {
+				t.Errorf("the worktree is on %q", got)
+			}
+		})
+	}
 }
 
 func TestFailedWorktreeAddKeepsWhatWasThereBefore(t *testing.T) {

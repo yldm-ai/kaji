@@ -188,11 +188,19 @@ func waitForOtherGit(ctx context.Context, attempt int) bool {
 	}
 }
 
-var halfWrittenWorktreeRe = regexp.MustCompile(`(?m)^fatal: (?:failed to read .*[/\\]worktrees[/\\].*[/\\]commondir\b|bad object worktrees/.*/HEAD$)`)
+var (
+	halfWrittenWorktreeRe = regexp.MustCompile(`(?m)^fatal: (?:failed to read .*[/\\]worktrees[/\\].*[/\\]commondir\b|bad object worktrees/.*/HEAD$)`)
+	prunedWorktreeRe      = regexp.MustCompile(`(?m)^fatal: (?:could not (?:create directory of|open) '.*[/\\]worktrees[/\\].*|Invalid path '.*[/\\]worktrees'): No such file or directory$|^fatal: gitfile does not point to a valid repository: `)
+)
 
 // halfWrittenWorktree reports that git gave up because another git process was adding a worktree to the repository. git reads the records of all worktrees when it creates or deletes a branch or a worktree, and one that is being written has an empty commondir file for a moment, and then a HEAD that is no commit yet, which a fetch trips over.
 func (e *gitCmdError) halfWrittenWorktree() bool {
 	return halfWrittenWorktreeRe.MatchString(e.stderr)
+}
+
+// prunedWorktree reports that git worktree add gave up because the record it was writing was gone. For a moment a worktree that is being added looks like one whose folder was deleted, and another git process that prunes worktrees then takes its record away. Since Git 2.54 every commit can start such a prune in the background (git maintenance).
+func (e *gitCmdError) prunedWorktree() bool {
+	return prunedWorktreeRe.MatchString(e.stderr)
 }
 
 // gitEnv is the environment for the daemon's git commands. GIT_OPTIONAL_LOCKS=0 keeps status from refreshing the index, which takes index.lock: a background status would otherwise make a user's commit, stage or checkout fail with "Unable to create index.lock". diff still refreshes the index whenever it can take the lock (diff.autoRefreshIndex, which also keeps stat-only changes out of its output), so runGit runs a command whose lock was taken again. Commands that must write the index still lock it. LANGUAGE=C keeps git's messages in English whatever the user's locale, because failures are recognized by their text; unlike LC_ALL it leaves the encoding that hooks run with alone.
