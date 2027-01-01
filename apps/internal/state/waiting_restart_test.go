@@ -1,6 +1,7 @@
 package state
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -118,6 +119,8 @@ func TestWaitingOfALinkedAwayComputerOutlivesARestart(t *testing.T) {
 	})
 
 	entry.target.Store(&address)
+	// The daemon really has no links. Its empty list would say that the link was removed, so only the lists of the test count.
+	app.Post(func() { s.hubHostsRefreshed, s.hubRefreshed = math.MaxUint64, math.MaxUint64 })
 	go s.ConnectHost(host)
 	app.WaitUntil(20*time.Second, func() bool { return s.ConnStatus.GetUntracked() == "connected" && s.PhoneCopy.landed["entry"] })
 	app.Post(func() {
