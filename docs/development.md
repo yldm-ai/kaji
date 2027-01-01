@@ -68,8 +68,11 @@ Every new version starts as a canary. It becomes the release only when a cloud c
 2. **install**: it downloads the canary from GitHub, checks its SHA-256, and its daemon runs that version.
 3. **hosts online**: the new computer is online, and so is every other host that was before, except a cloud computer that the pool destroyed meanwhile because it had no work.
 4. **providers**: at least one agent is ready, and every one that was ready before the canary.
-5. **session**: an agent answers a real question in a new session.
-6. **hook**: the event that this session ended reaches the control center.
+5. **modes**: every ready agent gets new sessions as from the app and as from a command line. One that is started in the mode that asks has that mode, and one without a mode has the default of the agent. These sessions get no prompt, so no agent runs.
+6. **session**: an agent answers a real question in a new session.
+7. **hook**: the event that this session ended reaches the control center.
+
+The checks are those of the `kaji` that runs the rollout, not those of the canary. When you change what the mode `default` means, change the check in the same pull request and update the computer that runs the rollout by hand: it refuses every canary with the change until then.
 
 The cloud computer is removed afterwards, whatever came out. When a check fails, nothing is promoted and no host is touched: the version stays a canary, `kaji rollout status` shows the check and its reason, and the control center sends `rollout.failed`. The next merge brings the next canary. When no cloud computer comes up, the canary was not tried at all: the rollout makes another one every 20 minutes, up to 18 times, or goes on with the next merge.
 

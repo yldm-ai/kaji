@@ -3,6 +3,7 @@
 package rollout
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -31,6 +32,13 @@ type testFleet struct {
 	install []Result
 	broken  []string // agents that the canary breaks
 	noAgent bool
+	// defaultMode is the mode in which the agents start, or "" for full access.
+	defaultMode string
+	// lateModes leaves the modes of the agents out until a session was started.
+	lateModes bool
+	// startMode is the mode in which the canary starts a session; nil does it right. looks counts the sessions.
+	startMode func(f *testFleet, as protocol.ClientType, mode string) (string, error)
+	looks     int
 
 	// cloud is what the control computer says about its accounts, stuck those whose machines stay booting, and lateFailure those whose machines start and fail then.
 	cloud              protocol.CloudStatus
@@ -119,13 +127,26 @@ func (f *testFleet) Install(_ context.Context, _ string, b Build) Result {
 func (f *testFleet) Providers(context.Context, string) ([]protocol.ProviderSnapshotEntry, error) {
 	list := []protocol.ProviderSnapshotEntry{{Provider: "demo", Enabled: true, Status: protocol.ProviderStatusReady}, {Provider: "cursor", Enabled: true, Status: protocol.ProviderStatusUnavailable}}
 	for _, p := range []string{"everyapi-claude", "everyapi-codex"} {
-		e := protocol.ProviderSnapshotEntry{Provider: p, Enabled: true, Status: protocol.ProviderStatusReady}
+		e := protocol.ProviderSnapshotEntry{Provider: p, Enabled: true, Status: protocol.ProviderStatusReady, DefaultModeID: f.agentMode(), Modes: []protocol.SessionMode{{ID: "build"}, {ID: "full-access"}}}
+		if f.lateModes && f.looks == 0 {
+			e.Modes = nil
+		}
 		if f.noAgent || f.runs == "0.2.0.171" && slices.Contains(f.broken, p) {
 			e.Status, e.Error = protocol.ProviderStatusError, "crashed"
 		}
 		list = append(list, e)
 	}
 	return list, nil
+}
+
+func (f *testFleet) agentMode() string { return cmp.Or(f.defaultMode, "full-access") }
+
+func (f *testFleet) StartMode(_ context.Context, _ string, as protocol.ClientType, _, mode string) (string, error) {
+	f.looks++
+	if f.startMode != nil {
+		return f.startMode(f, as, mode)
+	}
+	return cmp.Or(mode, f.agentMode()), nil
 }
 
 func (f *testFleet) Ask(_ context.Context, _, provider, prompt string) (string, string, error) {
@@ -152,6 +173,37 @@ func (f *testFleet) Events(_ context.Context, req protocol.ControlEventsRequest)
 }
 
 func TestACanaryIsTriedOnANewCloudHost(t *testing.T) {
+	// 0.2.5.122 was released like this: the app could choose the mode that asks, and its sessions ran with full access.
+	appIsNotHeard := func(f *testFleet, as protocol.ClientType, mode string) (string, error) {
+		if as == protocol.ClientDesktop {
+			mode = ""
+		}
+		return cmp.Or(mode, f.agentMode()), nil
+	}
+	alwaysAsks := func(_ *testFleet, _ protocol.ClientType, mode string) (string, error) {
+		return cmp.Or(mode, "default"), nil
+	}
+	atFirst := func(f *testFleet, _ protocol.ClientType, mode string) (string, error) {
+		switch {
+		case f.looks == 1:
+			return "", errors.New("the connection broke off")
+		case f.looks == 3 && mode == "":
+			return "default", nil
+		}
+		return cmp.Or(mode, f.agentMode()), nil
+	}
+	choiceLostOnce := func(f *testFleet, _ protocol.ClientType, mode string) (string, error) {
+		if f.looks == 1 {
+			mode = ""
+		}
+		return cmp.Or(mode, f.agentMode()), nil
+	}
+	ownName := func(f *testFleet, _ protocol.ClientType, mode string) (string, error) {
+		if mode == "default" {
+			mode = "build"
+		}
+		return cmp.Or(mode, f.agentMode()), nil
+	}
 	leftover := protocol.CloudNode{ID: "n0", HostID: "cloud-n0", Phase: protocol.CloudNodeReady, Spec: protocol.CloudNodeSpec{Name: "canary-0-2-0-169"}}
 	users := protocol.CloudNode{ID: "u1", HostID: "cloud-u1", Phase: protocol.CloudNodeReady, Spec: protocol.CloudNodeSpec{Name: "canary-of-mine"}}
 	for name, c := range map[string]struct {
@@ -175,6 +227,13 @@ func TestACanaryIsTriedOnANewCloudHost(t *testing.T) {
 		"a cloud node goes offline":   {testFleet{pool: true}, CheckOnline, "missing gcp-p1", false},
 		"a host is removed":           {testFleet{removed: "mini"}, CheckOnline, "missing mini", false},
 		"an agent stops working":      {testFleet{broken: []string{"everyapi-codex"}}, CheckProviders, "everyapi-codex (error crashed)", false},
+		"the agents ask by default":   {fleet: testFleet{defaultMode: "default"}},
+		"and call it by their name":   {fleet: testFleet{defaultMode: "build", startMode: alwaysAsks}},
+		"a wrong default at first":    {fleet: testFleet{startMode: atFirst}},
+		"a choice is lost once":       {testFleet{startMode: choiceLostOnce}, CheckModes, `everyapi-claude, started in the mode default by the client desktop, runs in the mode "full-access", not "default"`, false},
+		"the modes are known late":    {fleet: testFleet{lateModes: true, startMode: ownName}},
+		"the app is not heard":        {testFleet{startMode: appIsNotHeard}, CheckModes, `everyapi-claude, started in the mode default by the client desktop, runs in the mode "full-access", not "default"`, false},
+		"all sessions ask":            {testFleet{startMode: alwaysAsks}, CheckModes, `started without a mode by the client desktop, runs in the mode "default", not "full-access"`, false},
 		"the session answers nothing": {testFleet{wrongAnswer: true}, CheckSession, "I cannot", false},
 		"the event does not arrive":   {testFleet{silent: true}, CheckHook, "told of no end of se-1", false},
 	} {
