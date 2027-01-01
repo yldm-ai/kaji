@@ -1528,14 +1528,14 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 					TitleFunc: func() string { return locales.SettingsAcpProviderId(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, Value: acpID.Get, OnChange: acpID.Set, Placeholder: "e.g. my-agent", LabelFunc: func() string { return locales.SettingsAcpProviderId(cx) }}},
+						Children:  []core.Node{motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, Value: acpID.Get, OnChange: acpID.Set, Placeholder: "my-agent", LabelFunc: func() string { return locales.SettingsAcpProviderId(cx) }}},
 					},
 				},
 				motion.FormRow{
 					TitleFunc: func() string { return locales.SettingsAcpCommand(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, Value: acpCmd.Get, OnChange: acpCmd.Set, Placeholder: "e.g. my-agent --acp", LabelFunc: func() string { return locales.SettingsAcpCommand(cx) }}},
+						Children:  []core.Node{motion.Input{NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, Value: acpCmd.Get, OnChange: acpCmd.Set, Placeholder: "my-agent --acp", LabelFunc: func() string { return locales.SettingsAcpCommand(cx) }}},
 					},
 				},
 				core.View{

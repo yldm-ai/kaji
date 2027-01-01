@@ -106,7 +106,7 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 						TestID: "bot-worker-row-" + item().ID,
 						Avatar: orderui.BotAvatar(app, selected, 0, func() phone.Badge { return sessionBadge(item()) }),
 						Title:  func() string { return item().Title },
-						Detail: func() string { return screens.BotSessionStatusLabel(cx, item().Status) },
+						Detail: func() string { return sessionStateText(cx, protocol.SessionHookState(item())) },
 						OnPress: func() {
 							app.OpenSession(item().ID)
 						},
@@ -166,7 +166,7 @@ func botPhoneActivity(cx *core.Scope, app *state.AppState, selected func() proto
 					return phone.Lined(cx, phone.Row{
 						TestID:  "bot-activity-worker-" + item().ID,
 						Title:   func() string { return item().Title },
-						Detail:  func() string { return screens.BotSessionStatusLabel(cx, item().Status) },
+						Detail:  func() string { return sessionStateText(cx, protocol.SessionHookState(item())) },
 						OnPress: func() { app.OpenSession(item().ID) },
 					})
 				})}},

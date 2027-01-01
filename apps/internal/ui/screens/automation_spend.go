@@ -23,6 +23,7 @@ func automationSpend(cx *core.Scope, app *state.AppState) core.Node {
 		return protocol.AutomationSpend{}
 	}
 	stopped := func() bool { return spend().StoppedUntil != nil }
+	compact := compactMemo(cx)
 	colors := ui.ColorsOf(cx)
 	return core.Show{
 		When: func() bool { s := spend(); return s.LimitUSD > 0 || s.SpentUSD > 0 || s.Turns > 0 },
@@ -30,6 +31,13 @@ func automationSpend(cx *core.Scope, app *state.AppState) core.Node {
 			return core.View{
 				TestID: "automation-spend",
 				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 6, Padding: core.Symmetric(2, 16), FlexShrink: core.NoShrink},
+				StyleFunc: func() core.Style {
+					if compact.Get() {
+						// Under the action of the page, which stands at the start of a phone's line.
+						return core.Style{JustifyContent: core.JustifyStart}
+					}
+					return core.Style{}
+				},
 				Children: []core.Node{
 					core.View{
 						Style: core.Style{Gap: 2, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},

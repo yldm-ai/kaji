@@ -281,6 +281,18 @@ func TestLeadsPageChangesTheirOwnSession(t *testing.T) {
 	}
 }
 
+// TestAWorkspacesPageSaysWhatItsSessionsWaitFor has a session that goes on by itself once its account may work again: that is no error.
+func TestAWorkspacesPageSaysWhatItsSessionsWaitFor(t *testing.T) {
+	resets := time.Now().Add(time.Hour)
+	limited := controlTalk("w", 5, func(a *protocol.SessionSnapshot) {
+		a.Status, a.UsageLimit = protocol.SessionStatusError, &protocol.SessionUsageLimit{ResetAt: &resets, AutoResume: true}
+	})
+	r := startPhoneHost(t, []protocol.SessionSnapshot{limited}, func(*phoneHost) {}, func(cx *core.Scope, s *state.AppState, studio *orderui.PhoneStudio) core.Node {
+		return PhoneContact(cx, s, studio, state.WorkspaceContact("w"))
+	})
+	r.WaitFor("id:contact-session-session-w >> text:Waiting for its limit", 5*time.Second)
+}
+
 func startCompose(t *testing.T, to navigation.ComposeTarget) *phoneHostRig {
 	t.Helper()
 	sessions, ready := phoneCompany()
