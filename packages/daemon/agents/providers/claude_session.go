@@ -53,6 +53,16 @@ type claudeSessionStore struct {
 	bySession map[string]*claudeSession
 	// noPartial are the commands of Claude Code releases that refused --include-partial-messages; their replies come a block at a time.
 	noPartial map[string]bool
+	// ended are the commands that ended with a process that was replaced, by session, until a prompt tells of them.
+	ended map[string][]string
+}
+
+func (s *claudeSessionStore) takeEnded(sessionID string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ended := s.ended[sessionID]
+	delete(s.ended, sessionID)
+	return ended
 }
 
 type claudeTurn struct {
@@ -240,7 +250,7 @@ func claudeInteractiveArgs(prefix []string, req TurnRequest, partial bool) []str
 	return append(args, claudeModeArgs(req)...)
 }
 
-// acquire returns the session's live process when it matches the turn, replacing it otherwise.
+// acquireSession returns the session's live process when it matches the turn, replacing it otherwise. Claude Code ends the commands it left running with itself, so those of a replaced process are kept for the next prompt (takeEnded).
 func (c *ClaudeProvider) acquireSession(bin string, prefix []string, req TurnRequest) (*claudeSession, error) {
 	command := claudeCommand(bin, prefix)
 	store := &c.sessions
@@ -251,10 +261,22 @@ func (c *ClaudeProvider) acquireSession(bin string, prefix []string, req TurnReq
 	if existing != nil && !existing.reusableFor(key, req) {
 		delete(store.bySession, req.SessionID)
 		store.mu.Unlock()
+		var ended []string
+		existing.mu.Lock()
+		for _, it := range existing.buildInventoryLocked() {
+			ended = append(ended, cmp.Or(it.Command, it.Description, it.ID))
+		}
+		existing.mu.Unlock()
 		existing.close()
 		// The next process resumes the same conversation, so this one must be gone first.
 		<-existing.exited
 		store.mu.Lock()
+		if len(ended) > 0 {
+			if store.ended == nil {
+				store.ended = make(map[string][]string)
+			}
+			store.ended[req.SessionID] = append(store.ended[req.SessionID], ended...)
+		}
 		existing = store.bySession[req.SessionID]
 	}
 	if existing != nil {
@@ -397,6 +419,7 @@ func (c *ClaudeProvider) CloseSession(sessionID string) {
 	c.sessions.mu.Lock()
 	s := c.sessions.bySession[sessionID]
 	delete(c.sessions.bySession, sessionID)
+	delete(c.sessions.ended, sessionID)
 	c.sessions.mu.Unlock()
 	if s != nil {
 		s.close()

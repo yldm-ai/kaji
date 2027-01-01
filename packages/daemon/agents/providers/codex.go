@@ -39,6 +39,24 @@ func NewCodexProvider(conf protocol.ProviderUserConf) *CodexProvider {
 
 func (c *CodexProvider) ID() string { return "codex" }
 
+// CloseSession ends what the session left running.
+func (c *CodexProvider) CloseSession(sessionID string) {
+	if sessionID != "" {
+		closeCodexSession(sessionID)
+	}
+}
+
+// StopBackgroundWork ends one command that the session left running.
+func (c *CodexProvider) StopBackgroundWork(ctx context.Context, sessionID, itemID string) error {
+	return codexLeft.stop(ctx, sessionID, itemID)
+}
+
+func (c *CodexProvider) stopHelpers(force bool) {
+	if force {
+		closeCodexSession("")
+	}
+}
+
 func (c *CodexProvider) Capabilities() protocol.AgentCapabilityFlags {
 	return protocol.AgentCapabilityFlags{
 		SupportsStreaming:          true,
@@ -94,6 +112,9 @@ func (c *CodexProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 		return TurnResult{}, errors.New("codex CLI not found on PATH; install Codex or choose another provider")
 	}
 
+	endCodexAppUnlessFits(ctx, codexAppKey(bin, prefix, req), req)
+	// Commands that still run are in the conversation of the app-server that the turn gets, which can read and write to them.
+	req.Prompt = codexLeft.noteEnded(req.SessionID) + req.Prompt
 	// Prefer the interactive `codex app-server` JSON-RPC transport unless explicitly disabled.
 	if strings.ToLower(strings.TrimSpace(os.Getenv("KAJI_CODEX_TRANSPORT"))) != "exec" {
 		res, fallback, err := c.runListedModel(ctx, bin, prefix, req, sink, nil)
@@ -129,51 +150,25 @@ var (
 // runAppServerTurn drives `codex app-server` over bidirectional stdio JSON-RPC 2.0, supporting interactive command/file approval dialogs and request_user_input forms. A non-nil compact compacts the resumed thread with thread/compact/start instead of starting a turn. Returns fallback=true only if startup/initialize failed before any turn work began.
 // pick turns a model named by its family into one that Codex lists.
 func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix []string, req TurnRequest, sink EventSink, compact *CompactRequest, pick *codexModelPick) (TurnResult, bool, error) {
-	args := append(slices.Clone(prefix), "app-server")
-	var hooks map[string]any
-	if compact == nil {
-		var removeHooks func()
+	app := takeCodexApp(ctx, req)
+	reused := app != nil
+	if !reused {
+		var fallback bool
 		var err error
-		if hooks, removeHooks, err = codexHooks(req, sink); err != nil {
-			return TurnResult{}, false, err
+		if app, fallback, err = startCodexApp(ctx, bin, prefix, req, sink, compact != nil); err != nil {
+			return TurnResult{}, fallback, err
 		}
-		defer removeHooks()
-		args = append(args, codexHookFlags(hooks)...)
 	}
-	cmd, end := harnessCommand(ctx, bin, args...)
-	defer end()
-	cmd.Dir = req.Cwd
-	req.Launch.apply(cmd)
-	applyTurnEnv(cmd, req.Env)
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return TurnResult{}, true, err
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return TurnResult{}, true, err
-	}
-	var stderrBuf lockedBuffer
-	cmd.Stderr = &stderrBuf
-
-	applyLaunch(cmd, req)
-	if err := cmd.Start(); err != nil {
-		return TurnResult{}, true, err
-	}
-	trackHarness(cmd, req.SessionID)
-	defer untrackHarness(cmd)
 	defer func() {
-		_ = stdin.Close()
-		// Codex ends the commands of a stopped turn only when it exits by itself at the end of its input: they go on after turn/interrupt, and after a kill nobody can find them.
-		if ctx.Err() == nil {
-			_ = cmd.Process.Kill()
+		if !app.leave(ctx, req) {
+			// Codex ends the commands of a stopped turn only when it exits by itself at the end of its input: they go on after turn/interrupt, and after a kill nobody can find them.
+			app.finish(ctx.Err() == nil)
 		}
-		_ = cmd.Wait()
 	}()
+	conn := app.conn
 
 	// nextID numbers the item ids Kaji makes up for requests that carry none.
 	var nextID atomic.Int64
-	var conn *stdiorpc.Conn
 	callRPC := func(callCtx context.Context, method string, params any) (json.RawMessage, error) {
 		res, err := conn.Call(callCtx, method, params)
 		// An error answer keeps its code, so a compaction can tell an app-server that lacks thread/compact/start (codexCompactThread).
@@ -204,7 +199,6 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	// streamed is set once the message being written has sent text; only the read loop uses it.
 	streamed := false
 	turnDone := make(chan error, 1)
-
 	signalDone := func(err error) {
 		select {
 		case turnDone <- err:
@@ -650,15 +644,21 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}
 
 	// Notifications are handled in order on the read goroutine; server requests wait on the user, so each replies from its own goroutine.
-	conn = stdiorpc.New(stdin, stdout, stdiorpc.Options{Name: "codex app-server", StringIDs: true, Handle: func(r *stdiorpc.Request) {
+	app.beginTurn(func(r *stdiorpc.Request) {
 		if r.Notif {
 			handleNotification(r)
 			return
 		}
 		go handleServerRequest(r)
-	}})
+	})
+	turnOver := make(chan struct{})
+	defer close(turnOver)
 	go func() {
-		<-conn.Drained()
+		select {
+		case <-conn.Drained():
+		case <-turnOver:
+			return
+		}
 		if err := conn.Err(); err != nil {
 			signalDone(err)
 			return
@@ -666,28 +666,30 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		signalDone(io.EOF)
 	}()
 	exitError := func(err error) error {
-		return harnessExitError(ctx, "codex app-server", err, cmd, conn.Drained(), &stderrBuf)
+		return harnessExitReason(ctx, "codex app-server", err, app.cmd, app.wait, conn.Drained(), &app.stderr)
 	}
 
-	// 1. Handshake (`initialize` + `initialized`). If this fails, fall back cleanly to `codex exec`.
-	initTimeout := codexStartLimit
-	routed := everyAPITool(req.Launch.Command) != ""
-	if routed {
-		// EveryAPI fetches its model catalog before it starts Codex.
-		initTimeout = codexRoutedStartLimit
-	}
-	initCtx, cancelInit := context.WithTimeout(ctx, initTimeout)
-	defer cancelInit()
-	if _, err := callRPC(initCtx, "initialize", map[string]any{
-		"clientInfo": map[string]any{"name": codexClientName, "version": "0.1.0"},
-	}); err != nil {
-		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-			// It runs, but a loaded computer has not got round to it. `codex exec` would start no faster and could not ask for approval. IsPassingError knows the wording, so the turn is tried again.
-			return TurnResult{}, false, fmt.Errorf("Codex did not start: the first request timed out after %s, and this computer may be overloaded", initTimeout)
+	// 1. Handshake (`initialize` + `initialized`). If this fails, fall back cleanly to `codex exec`. An app-server that stayed has done it.
+	if !reused {
+		initTimeout := codexStartLimit
+		routed := everyAPITool(req.Launch.Command) != ""
+		if routed {
+			// EveryAPI fetches its model catalog before it starts Codex.
+			initTimeout = codexRoutedStartLimit
 		}
-		return TurnResult{}, true, exitError(err)
+		initCtx, cancelInit := context.WithTimeout(ctx, initTimeout)
+		defer cancelInit()
+		if _, err := callRPC(initCtx, "initialize", map[string]any{
+			"clientInfo": map[string]any{"name": codexClientName, "version": "0.1.0"},
+		}); err != nil {
+			if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+				// It runs, but a loaded computer has not got round to it. `codex exec` would start no faster and could not ask for approval. IsPassingError knows the wording, so the turn is tried again.
+				return TurnResult{}, false, fmt.Errorf("Codex did not start: the first request timed out after %s, and this computer may be overloaded", initTimeout)
+			}
+			return TurnResult{}, true, exitError(err)
+		}
+		_ = conn.Notify("initialized", nil)
 	}
-	_ = conn.Notify("initialized", nil)
 	req.Model = pick.resolve(ctx, callRPC, req.Model)
 	resMu.Lock()
 	result.Model = pick.picked
@@ -704,86 +706,100 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		sandbox = "danger-full-access"
 	}
 
-	threadConfig := codexThreadConfig(req)
-	// Kaji MCP servers share the thread "config" object with the profile/provider overrides, so merge them instead of letting one replace the other.
-	if mcpConfig := codexMcpConfig(req.McpServers); mcpConfig != nil {
-		if threadConfig == nil {
-			threadConfig = map[string]any{}
-		}
-		for k, v := range mcpConfig {
-			threadConfig[k] = v
-		}
-	}
-	if len(hooks) > 0 {
-		if threadConfig == nil {
-			threadConfig = map[string]any{}
-		}
-		if err := trustCodexHooks(ctx, callRPC, req.Cwd, hooks, threadConfig); err != nil {
-			if err := req.ToolHooks.Missing(sink, "Codex does not call them: "+err.Error()); err != nil {
-				return TurnResult{}, false, err
+	openThread := func() error {
+		threadConfig := codexThreadConfig(req)
+		// Kaji MCP servers share the thread "config" object with the profile/provider overrides, so merge them instead of letting one replace the other.
+		if mcpConfig := codexMcpConfig(req.McpServers); mcpConfig != nil {
+			if threadConfig == nil {
+				threadConfig = map[string]any{}
+			}
+			for k, v := range mcpConfig {
+				threadConfig[k] = v
 			}
 		}
+		if len(app.hooks) > 0 {
+			if threadConfig == nil {
+				threadConfig = map[string]any{}
+			}
+			if err := trustCodexHooks(ctx, callRPC, req.Cwd, app.hooks, threadConfig); err != nil {
+				if err := req.ToolHooks.Missing(sink, "Codex does not call them: "+err.Error()); err != nil {
+					return err
+				}
+			}
+		}
+		instructions := codexDeveloperInstructions(ctx, callRPC, req)
+		var threadRaw json.RawMessage
+		var err error
+		if req.Resume != nil && req.Resume.ProviderSessionID != "" {
+			resumeParams := map[string]any{
+				"threadId":       codexThreadID(req.Resume.ProviderSessionID),
+				"cwd":            req.Cwd,
+				"approvalPolicy": approvalPolicy,
+				"sandbox":        sandbox,
+			}
+			if req.Model != "" {
+				resumeParams["model"] = req.Model
+			}
+			if threadConfig != nil {
+				resumeParams["config"] = threadConfig
+			}
+			if instructions != "" {
+				resumeParams["developerInstructions"] = instructions
+			}
+			if threadRaw, err = callRPC(ctx, "thread/resume", resumeParams); codexLostThread(err) {
+				err = &SessionLostError{Message: err.Error()}
+			}
+		} else {
+			params := map[string]any{
+				"cwd":            req.Cwd,
+				"approvalPolicy": approvalPolicy,
+				"sandbox":        sandbox,
+			}
+			if threadConfig != nil {
+				params["config"] = threadConfig
+			}
+			if req.Model != "" {
+				params["model"] = req.Model
+			}
+			if instructions != "" {
+				params["developerInstructions"] = instructions
+			}
+			if req.TextOnly {
+				params["ephemeral"] = true // Codex saves no record of the thread.
+			}
+			threadRaw, err = callRPC(ctx, "thread/start", params)
+		}
+		if err != nil {
+			return exitError(err)
+		}
+		var threadResp struct {
+			Thread struct {
+				ID string `json:"id"`
+			} `json:"thread"`
+			ThreadID string `json:"threadId"`
+		}
+		_ = jsonv2.Unmarshal(threadRaw, &threadResp, jsonv2Compat)
+		tid := threadResp.Thread.ID
+		if tid == "" {
+			tid = threadResp.ThreadID
+		}
+		if tid != "" {
+			resMu.Lock()
+			threadID = tid
+			result.Persistence = &protocol.SessionPersistenceHandle{Provider: "codex", ProviderSessionID: tid}
+			resMu.Unlock()
+			app.openedThread(tid)
+		}
+		return nil
 	}
-	instructions := codexDeveloperInstructions(ctx, callRPC, req)
-	var threadRaw json.RawMessage
-	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
-		resumeParams := map[string]any{
-			"threadId":       codexThreadID(req.Resume.ProviderSessionID),
-			"cwd":            req.Cwd,
-			"approvalPolicy": approvalPolicy,
-			"sandbox":        sandbox,
-		}
-		if req.Model != "" {
-			resumeParams["model"] = req.Model
-		}
-		if threadConfig != nil {
-			resumeParams["config"] = threadConfig
-		}
-		if instructions != "" {
-			resumeParams["developerInstructions"] = instructions
-		}
-		if threadRaw, err = callRPC(ctx, "thread/resume", resumeParams); codexLostThread(err) {
-			err = &SessionLostError{Message: err.Error()}
-		}
-	} else {
-		params := map[string]any{
-			"cwd":            req.Cwd,
-			"approvalPolicy": approvalPolicy,
-			"sandbox":        sandbox,
-		}
-		if threadConfig != nil {
-			params["config"] = threadConfig
-		}
-		if req.Model != "" {
-			params["model"] = req.Model
-		}
-		if instructions != "" {
-			params["developerInstructions"] = instructions
-		}
-		if req.TextOnly {
-			params["ephemeral"] = true // Codex saves no record of the thread.
-		}
-		threadRaw, err = callRPC(ctx, "thread/start", params)
-	}
-	if err != nil {
-		return TurnResult{}, false, exitError(err)
-	}
-	var threadResp struct {
-		Thread struct {
-			ID string `json:"id"`
-		} `json:"thread"`
-		ThreadID string `json:"threadId"`
-	}
-	_ = jsonv2.Unmarshal(threadRaw, &threadResp, jsonv2Compat)
-	tid := threadResp.Thread.ID
-	if tid == "" {
-		tid = threadResp.ThreadID
-	}
-	if tid != "" {
+	if reused {
+		// It has the thread open, with the settings that the turn wants.
 		resMu.Lock()
-		threadID = tid
-		result.Persistence = &protocol.SessionPersistenceHandle{Provider: "codex", ProviderSessionID: tid}
+		threadID = app.threadID
+		result.Persistence = &protocol.SessionPersistenceHandle{Provider: "codex", ProviderSessionID: threadID}
 		resMu.Unlock()
+	} else if err := openThread(); err != nil {
+		return TurnResult{}, false, err
 	}
 
 	if compact != nil {
@@ -797,6 +813,9 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	turnParams := map[string]any{
 		"threadId": threadID,
 		"input":    input,
+	}
+	if reused && req.Model != "" {
+		turnParams["model"] = req.Model
 	}
 	if req.ThinkingOption != "" {
 		turnParams["effort"] = req.ThinkingOption
@@ -813,6 +832,10 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}
 	turnRaw, err := callRPC(ctx, "turn/start", turnParams)
 	if err != nil {
+		if ctx.Err() != nil {
+			// The turn may have begun, and nobody knows its ID to stop it.
+			app.close()
+		}
 		return result, false, exitError(err)
 	}
 	var turnResp struct {
@@ -900,11 +923,15 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		resMu.Unlock()
 		if tidCopy != "" && turnCopy != "" {
 			intCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			_, _ = callRPC(intCtx, "turn/interrupt", map[string]any{
+			_, err := callRPC(intCtx, "turn/interrupt", map[string]any{
 				"threadId": tidCopy,
 				"turnId":   turnCopy,
 			})
 			cancel()
+			if err != nil {
+				// Its turn may go on, so no other one can run in it.
+				app.close()
+			}
 		}
 		// The answer comes after everything Codex said before it stopped, so the result is taken only now.
 		resMu.Lock()

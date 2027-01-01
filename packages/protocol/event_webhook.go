@@ -40,14 +40,14 @@ const (
 var PullRequestEventTypes = []string{HookPROpened, HookPRMerged, HookPRClosed, HookPRReviewRequested, HookPRChecksFailed, HookPRChecksPassed, HookPRConflict, HookPRConflictSolved, HookPRReady, HookPRReviewComment, HookPRBehind}
 
 // EventWebhookTypes lists every event type of the outbound webhook.
-var EventWebhookTypes = slices.Concat([]string{HookSessionCreated, HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookSessionPhase, HookSessionProgress, HookSessionPermission, HookSessionAnswered, HookSessionPromptCut, HookSessionArchived, HookHostPressure, HookHostGC, HookWorktreeCleanup}, PullRequestEventTypes, RolloutEventTypes, FleetEventTypes)
+var EventWebhookTypes = slices.Concat([]string{HookSessionCreated, HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookSessionPhase, HookSessionProgress, HookSessionQuestion, HookSessionPermission, HookSessionAnswered, HookSessionPromptCut, HookSessionArchived, HookHostPressure, HookHostGC, HookWorktreeCleanup}, PullRequestEventTypes, RolloutEventTypes, FleetEventTypes)
 
 // Session states of session.state events. Unlike the state buckets of the sidebar they do not depend on what the user has read.
 const (
 	HookStateRunning      = "running"
 	HookStateNeedsInput   = "needs_input"   // a permission or question is open: kaji permit ls or kaji question ls has it
 	HookStateBlocked      = "blocked"       // between turns, after it said what it needs and nothing of it goes on; no request is open, and a message is the answer
-	HookStateWaiting      = "waiting"       // between turns, waiting for its subagents, other sessions, a lock or the time of a later message
+	HookStateWaiting      = "waiting"       // between turns, waiting for its subagents, a command it left running, other sessions, a lock or the time of a later message
 	HookStateWaitingInput = "waiting_input" // goes on only when someone says so: no message yet, a stopped goal, a limit it reached, a turn that was cut off, or a proposal
 	HookStateWaitingReset = "waiting_reset" // continues by itself when the account's usage limit resets
 	HookStateFailed       = "failed"
@@ -83,6 +83,8 @@ func SessionHookState(a SessionSnapshot) string {
 		return HookStateWaitingInput
 	case a.Status == SessionStatusClosed:
 		return HookStateClosed
+	case hasRunningCommand(a):
+		return HookStateWaiting
 	}
 	return HookStateDone
 }
@@ -92,15 +94,23 @@ func leftOverAttention(a SessionSnapshot) bool {
 	return len(a.PendingPermissions) == 0 && len(a.PendingQuestions) == 0
 }
 
-// goesOnWithNeeds reports whether a session between turns works on although it said that it needs something: its subagents work, it waits for what starts its next turn, or a command that it left running does. That one may be a development server, which never ends, so it does not count for a session that is blocked, that ended its reply with the question, or that asks for something routine, which is answered at once.
+// goesOnWithNeeds reports whether a session between turns works on although it said that it needs something: its subagents work, it waits for what starts its next turn, or a command that it left running does. That one may be a development server, which never ends, so it does not count for a session that is blocked, that ended its reply with the question, or that asks for something routine, which is answered at once. With a code to confirm elsewhere the command is the sign-in that waits for it, and goes on by itself.
 func goesOnWithNeeds(a SessionSnapshot) bool {
 	if SessionWorking(a) {
 		return true
 	}
 	p := a.Progress
+	if p.PendingCode() != "" {
+		return hasRunningCommand(a)
+	}
 	if p.Phase == PhaseBlocked || p.ReportedAt == nil || slices.ContainsFunc(p.Needs, func(n SessionNeed) bool { return n.Routine || n.Since.After(*p.ReportedAt) }) {
 		return false
 	}
+	return hasRunningCommand(a)
+}
+
+// hasRunningCommand reports whether something that the session left running goes on. A heartbeat between two runs does not.
+func hasRunningCommand(a SessionSnapshot) bool {
 	return slices.ContainsFunc(a.BackgroundWork, func(w BackgroundWorkItem) bool { return !w.Idle })
 }
 
@@ -139,8 +149,10 @@ func SessionStateFinished(state string) bool {
 }
 
 // SessionOver reports whether nothing goes on in the session any more, so that the daemon may put it away after a time: it is done or closed, or it failed and nothing brings it back. A failed session still counts as active, since somebody may want to look at it.
+// A command that it left running does not hold it: a development server never ends, and would keep the session and its worktree for good. The time until the session is put away is what such a command has.
 // For failed sessions, HookStateFailed hides Progress.Needs and recheck skips SessionStatusError (except sign-in errors, handled separately), so stale needs or proposals do not keep a failed session from finishing.
 func SessionOver(a SessionSnapshot) bool {
+	a.BackgroundWork = nil
 	state := SessionHookState(a)
 	if state != HookStateFailed {
 		return SessionStateFinished(state)

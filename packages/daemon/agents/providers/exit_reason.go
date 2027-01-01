@@ -48,6 +48,11 @@ func waitHarness(cmd *exec.Cmd) error {
 
 // harnessExitError replaces err, when it only says that the process went away (io.EOF), with why: what the process wrote to stderr, else how it exited. It reaps the process once drained says that its output was read to the end, so stderr is complete. Other errors are returned as they are, and a canceled turn stays canceled.
 func harnessExitError(ctx context.Context, label string, err error, cmd *exec.Cmd, drained <-chan struct{}, stderr *lockedBuffer) error {
+	return harnessExitReason(ctx, label, err, cmd, func() error { return waitHarness(cmd) }, drained, stderr)
+}
+
+// harnessExitReason is harnessExitError for a process that somebody else may reap as well, with wait.
+func harnessExitReason(ctx context.Context, label string, err error, cmd *exec.Cmd, wait func() error, drained <-chan struct{}, stderr *lockedBuffer) error {
 	if !errors.Is(err, io.EOF) {
 		return err
 	}
@@ -56,7 +61,7 @@ func harnessExitError(ctx context.Context, label string, err error, cmd *exec.Cm
 	}
 	kill := time.AfterFunc(harnessExitGrace, func() { procgroup.Kill(cmd) })
 	<-drained
-	waitErr := waitHarness(cmd)
+	waitErr := wait()
 	kill.Stop()
 	if ctx.Err() != nil {
 		return ctx.Err()

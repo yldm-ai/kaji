@@ -5,6 +5,7 @@ package providers
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -26,6 +27,7 @@ const acpTerminalMaxOutput = 4 << 20
 // acpTerminal is one command an ACP agent runs through the client's terminal capability (terminal/create).
 type acpTerminal struct {
 	cmd       *exec.Cmd
+	line      string // what was asked for, to show
 	mu        sync.Mutex
 	buf       []byte   // limited mode: lazy slice up to limit, circular ring once truncated
 	head      int      // limited mode: ring read head once truncated
@@ -195,7 +197,7 @@ func (t *acpTerminal) exitStatus() map[string]any {
 	return status
 }
 
-// acpTerminals tracks the terminals created during one ACP turn; every terminal is killed when the turn ends.
+// acpTerminals tracks the terminals created during one ACP turn; one that still runs when the turn ends goes on (leave), and is killed when the turn was stopped or failed.
 type acpTerminals struct {
 	mu sync.Mutex
 	m  map[string]*acpTerminal
@@ -297,7 +299,7 @@ func (ts *acpTerminals) create(command string, args []string, cwd string, limit 
 	if limit <= 0 || limit > acpTerminalMaxOutput {
 		limit = acpTerminalMaxOutput
 	}
-	term := &acpTerminal{cmd: cmd, limit: limit, running: true, done: make(chan struct{})}
+	term := &acpTerminal{cmd: cmd, line: strings.TrimSpace(command + " " + strings.Join(args, " ")), limit: limit, running: true, done: make(chan struct{})}
 	cmd.Stdout = term
 	cmd.Stderr = term
 	tid := "term-" + uuid.NewString()[:8]
@@ -337,6 +339,42 @@ func (t *acpTerminal) kill() {
 	t.mu.Unlock()
 	if running {
 		procgroup.Kill(t.cmd)
+	}
+}
+
+// leave hands the commands that still run as the turn ends over to l, so that closeAll leaves them alone. The agent has released the others.
+func (ts *acpTerminals) leave(l *leftRunning, sessionID string, reporter BackgroundReporter) {
+	ts.mu.Lock()
+	ts.closed = true
+	var commands []*leftCommand
+	for id, t := range ts.m {
+		select {
+		case <-t.done:
+			continue
+		default:
+		}
+		delete(ts.m, id)
+		command := &leftCommand{id: id, command: t.line, end: t.kill}
+		commands = append(commands, command)
+		// An agent worker stays for as long as a process is known.
+		trackHarness(t.cmd, sessionID)
+		defer func() {
+			go func() {
+				<-t.done
+				untrackHarness(t.cmd)
+				t.mu.Lock()
+				how, output := "was ended", t.outputString()
+				if t.exitCode != nil {
+					how = fmt.Sprintf("exit code %d", *t.exitCode)
+				}
+				t.mu.Unlock()
+				l.ended(sessionID, command, how, output)
+			}()
+		}()
+	}
+	ts.mu.Unlock()
+	if len(commands) > 0 {
+		l.keep(sessionID, reporter, commands...)
 	}
 }
 

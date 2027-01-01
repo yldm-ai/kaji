@@ -239,10 +239,10 @@ func (sh *structHasher) writeStringMap(m map[string]string, omitempty bool) {
 var (
 	projectTypedFast   = reflect.TypeOf(protocol.Project{}).NumField() == 19
 	workspaceTypedFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 46
-	sessionTypedFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 64 &&
+	sessionTypedFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 65 &&
 		reflect.TypeOf(protocol.SessionProgress{}).NumField() == 11 &&
 		reflect.TypeOf(protocol.SessionRecheck{}).NumField() == 3 &&
-		reflect.TypeOf(protocol.SessionNeed{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.SessionNeed{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.SessionTestResults{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.SessionTodoProgress{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionLimits{}).NumField() == 7 &&
@@ -482,6 +482,7 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 	} else {
 		sh.hashValue(reflect.ValueOf(&a.BackgroundWork).Elem(), true)
 	}
+	sh.writeStringSlice(a.EndedWork, true)
 	if len(a.ProviderSubagents) == 0 {
 		sh.writeByte(0)
 	} else {
@@ -532,6 +533,7 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 				sh.writeString(p.Needs[i].Text)
 				sh.writeTime(p.Needs[i].Since)
 				sh.writeBool(p.Needs[i].Routine)
+				sh.writeString(p.Needs[i].Code)
 			}
 		}
 		sh.writeString(p.PullRequest)

@@ -384,6 +384,7 @@ func equalSessionNeed(a, b protocol.SessionNeed) bool {
 	return a.Kind == b.Kind &&
 		a.Text == b.Text &&
 		EqualTime(a.Since, b.Since) &&
+		a.Code == b.Code &&
 		a.Routine == b.Routine
 }
 
@@ -526,6 +527,7 @@ func EqualSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		EqualPtr(a.CostBeforeTurn, b.CostBeforeTurn) &&
 		EqualTimePtr(a.QuietSince, b.QuietSince) &&
 		a.Activity == b.Activity &&
+		slices.Equal(a.EndedWork, b.EndedWork) &&
 		slices.EqualFunc(a.BackgroundWork, b.BackgroundWork, EqualBackgroundWorkItem) &&
 		slices.EqualFunc(a.ProviderSubagents, b.ProviderSubagents, EqualProviderSubagent) &&
 		equalWaitingOnPtr(a.WaitingOn, b.WaitingOn) &&

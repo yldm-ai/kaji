@@ -70,6 +70,27 @@ type ACPProvider struct {
 
 	cmdMu        sync.Mutex
 	lastCommands []protocol.SlashCommand
+
+	// left are the commands that go on after their turn. Kaji runs them itself, so they need no agent.
+	left leftRunning
+}
+
+// CloseSession ends what the session left running.
+func (p *ACPProvider) CloseSession(sessionID string) {
+	if sessionID != "" {
+		p.left.close(sessionID)
+	}
+}
+
+// StopBackgroundWork ends one command that the session left running.
+func (p *ACPProvider) StopBackgroundWork(ctx context.Context, sessionID, itemID string) error {
+	return p.left.stop(ctx, sessionID, itemID)
+}
+
+func (p *ACPProvider) stopHelpers(force bool) {
+	if force {
+		p.left.close("")
+	}
 }
 
 func NewACPProvider(spec ACPProviderSpec, conf protocol.ProviderUserConf) *ACPProvider {
@@ -180,6 +201,10 @@ func (p *ACPProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSi
 	bin, args, env, ok := p.launch(req.Launch)
 	if !ok {
 		return TurnResult{}, fmt.Errorf("%s CLI (%s) not found on PATH", p.spec.Label, p.spec.Command)
+	}
+	if !strings.HasPrefix(req.Prompt, "/") {
+		// A command of the agent has to stand first.
+		req.Prompt = p.left.note(req.SessionID) + req.Prompt
 	}
 	if p.usesJSONRPC(args, req.Launch) {
 		return p.runACPTurn(ctx, bin, args, env, req, sink)
@@ -479,6 +504,9 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 		promptErr = ctx.Err()
 	} else if promptErr == nil {
 		promptErr = acpStopError(p.spec.Label, promptRaw)
+	}
+	if promptErr == nil && req.Background != nil && !req.TextOnly {
+		terminals.leave(&p.left, req.SessionID, req.Background)
 	}
 	promptErr = exitError(promptErr)
 	_ = conn.Close()

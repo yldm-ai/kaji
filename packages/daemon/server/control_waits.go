@@ -175,6 +175,11 @@ func (h *controlHost) waitingSince(s protocol.ControlSession) (time.Time, bool) 
 		if s.NeedsInputSince != nil {
 			return *s.NeedsInputSince, true
 		}
+	case protocol.HookStateWaiting:
+		// A sign-in that waits for somebody to confirm its code.
+		if s.Progress.PendingCode() != "" {
+			return *s.Progress.NeedsSince(), true
+		}
 	case protocol.HookStateWaitingInput:
 		if w, ok := h.told[s.ID]; ok && w.State == s.State {
 			return w.Since, true

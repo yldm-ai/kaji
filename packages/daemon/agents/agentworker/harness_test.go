@@ -149,6 +149,11 @@ func (h *harness) codex(msg obj) {
 			}
 			notify("turn/completed", obj{"turn": obj{"id": "t-1", "status": "completed"}})
 		}()
+	default:
+		// Codex refuses requests that it does not know, and a turn waits for the answer.
+		if msg["id"] != nil {
+			h.emit(obj{"jsonrpc": "2.0", "id": msg["id"], "error": obj{"code": -32600, "message": "unknown request"}})
+		}
 	}
 }
 
