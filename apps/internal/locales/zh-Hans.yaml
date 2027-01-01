@@ -1124,6 +1124,16 @@ settingsProviderPathSaved:
   message: "已保存 {name} 的可执行文件路径"
 settingsPluginInstall:
   message: 安装插件
+settingsPluginAgent:
+  message: "把 {name} 添加为编程智能体"
+settingsPluginUsage:
+  message: "显示 {name} 的用量和额度"
+settingsPluginCloudflared:
+  message: "用 trycloudflare.com 的临时地址公开本地服务"
+settingsPluginFunnel:
+  message: "用固定的 Tailscale 地址公开本地服务"
+settingsPluginWorktreeInclude:
+  message: "把 .worktreeinclude 列出的忽略文件复制到新工作树"
 settingsPluginEmpty:
   message: 尚未安装插件
 actionSave:

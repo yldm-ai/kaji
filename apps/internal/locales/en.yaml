@@ -1166,6 +1166,16 @@ settingsProviderPathSaved:
   message: "Saved the binary path of {name}"
 settingsPluginInstall:
   message: Install plugin
+settingsPluginAgent:
+  message: "Adds {name} as a coding agent"
+settingsPluginUsage:
+  message: "Shows the usage and limits of {name}"
+settingsPluginCloudflared:
+  message: "Opens local servers over temporary trycloudflare.com addresses"
+settingsPluginFunnel:
+  message: "Opens local servers over fixed Tailscale addresses"
+settingsPluginWorktreeInclude:
+  message: "Copies the ignored files that .worktreeinclude lists into new worktrees"
 settingsPluginEmpty:
   message: No plugins installed
 actionSave:

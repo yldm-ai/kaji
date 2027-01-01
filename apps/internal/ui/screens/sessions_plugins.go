@@ -261,7 +261,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 										if p.StatusError != "" {
 											return p.StatusError
 										}
-										return p.Description
+										return pluginAbout(cx, p)
 									},
 									Control: control,
 								}
@@ -426,4 +426,26 @@ func PressedSwitch(cx *core.Scope, actual func() bool) (checked func() bool, pre
 		return actual()
 	}
 	return checked, func(on bool) { want.Set(&on) }, func() { want.Set(nil) }
+}
+
+// pluginAbout says what a plugin does. The daemon describes its own plugins in English, so the app says it in the user's language.
+func pluginAbout(cx *core.Scope, p protocol.PluginManifest) string {
+	if p.Source != "builtin" {
+		return p.Description
+	}
+	switch p.ID {
+	case "cloudflared-tunnel":
+		return locales.SettingsPluginCloudflared(cx)
+	case "tailscale-funnel":
+		return locales.SettingsPluginFunnel(cx)
+	case "worktree-include":
+		return locales.SettingsPluginWorktreeInclude(cx)
+	}
+	switch p.Metadata["kind"] {
+	case "provider":
+		return locales.SettingsPluginAgent(cx, strings.TrimSuffix(p.Name, " Provider"))
+	case "usage":
+		return locales.SettingsPluginUsage(cx, strings.TrimSuffix(p.Name, " Usage"))
+	}
+	return p.Description
 }
