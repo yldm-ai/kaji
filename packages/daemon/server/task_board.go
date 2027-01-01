@@ -216,8 +216,12 @@ func (l *taskLedger) changeTask(ctx context.Context, req protocol.TaskUpdateRequ
 		if err != nil {
 			return r, err
 		}
-		// What another record of the task has goes along, because the edited one counts from now on.
-		if c := r.Card; c != nil {
+		// What a newer record of the task has goes along, because the edited one counts from now on. Without one, the fields stay as its host has them: the copy of them here can be behind.
+		own, known, err := l.d.store.TaskRecord(r.ServerID, r.ID)
+		if err != nil {
+			return r, err
+		}
+		if c := r.Card; c != nil && !(known && own.Card != nil && sameTime(own.Card.EditedAt, c.EditedAt)) {
 			if req.Title == nil && c.Title != "" {
 				req.Title = &c.Title
 			}

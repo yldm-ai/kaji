@@ -235,6 +235,16 @@ func TestTaskBoardAcrossHosts(t *testing.T) {
 	if c := ledgerTask(t, a, task.ID).Card; len(c.Labels) != 0 || len(c.Issues) != 0 || c.DueAt != nil {
 		t.Errorf("alpha still has labels %v, issues %v, due %v", c.Labels, c.Issues, c.DueAt)
 	}
+	// The copy of a task here is a moment behind, and a change here leaves alone what it does not name.
+	if _, err := there.UpdateTask(t.Context(), protocol.TaskUpdateRequest{ID: task.ID, Title: new("Say good morning"), Labels: &[]string{"web"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.UpdateTask(t.Context(), protocol.TaskUpdateRequest{ID: task.ID, Assignee: new("Evan")}); err != nil {
+		t.Fatal(err)
+	}
+	if r := ledgerTask(t, a, task.ID); r.Title != "Say good morning" || !slices.Equal(r.Card.Labels, []string{"web"}) || r.Card.Assignee != "Evan" {
+		t.Errorf("alpha has %q with labels %v of %q, and not what was written there", r.Title, r.Card.Labels, r.Card.Assignee)
+	}
 	// A turn after that, and a restart, leave the record of the session as the task's.
 	a.tasks.reconcile(nil)
 	if n, err := a.store.OwnTaskRecords(a.ServerID()); err != nil || len(n) != 2 {
