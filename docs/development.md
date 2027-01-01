@@ -168,6 +168,8 @@ make dev-phone                                                        # the app,
 go tool nsgo mcp -target ios_simulator -automation apps/companion     # the app, for an agent to press and photograph
 ```
 
+**On a real computer.** The demo is tidy. Pair the simulator with a Kaji in daily use too, because names that are too long, dozens of projects and computers that are away only show there. Look at what is there and change nothing of it: write messages, approve and commit only in a session of a temporary folder. Afterwards delete the session and its project, and revoke the simulator with `kaji daemon devices revoke`. Pictures of it stay out of the repository.
+
 **Changing the phone without a new build.** A phone can show the interface that its computer hands out in place of the one it was installed with. Publish a checkout on that computer:
 
 ```sh
