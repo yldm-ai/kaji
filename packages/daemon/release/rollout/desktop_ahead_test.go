@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -370,6 +371,8 @@ func TestAClientGivesWayAfterItsTests(t *testing.T) {
 	w := newDesktopWorld(t)
 	w.notOnGitHub()
 	w.r.giveWay, w.rel.HasApp = true, true
+	// So the newer release is seen only after the tests.
+	w.r.Poll = time.Hour
 	w.due = []string{"studio studio"}
 	w.onCall = func(call string) {
 		if strings.HasPrefix(call, "test-clients.sh --own-home studio") {
@@ -382,6 +385,42 @@ func TestAClientGivesWayAfterItsTests(t *testing.T) {
 	w.step()
 	w.expect("published with the next release", w.ran("publish-client.sh"), "ade 0.2.0.9", "studio 0.1.0.104")
 	w.expect("what passed is not tested again", w.ran("test-clients.sh --own-home"), "studio", "ade", "shared")
+}
+
+func TestAClientGivesWayDuringItsTests(t *testing.T) {
+	w := newDesktopWorld(t)
+	w.notOnGitHub()
+	w.r.giveWay, w.rel.HasApp = true, true
+	w.due = []string{"studio studio"}
+	var newer atomic.Bool
+	w.r.latest = func(context.Context) (DesktopRelease, error) {
+		rel := w.rel
+		if newer.Load() {
+			rel.Version, rel.HasApp = "0.2.0.9", false
+		}
+		return rel, nil
+	}
+	run := w.r.run
+	w.r.run = func(ctx context.Context, tree, script string, env []string, args ...string) (string, error) {
+		if script == "test-clients.sh" && !newer.Load() {
+			newer.Store(true)
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(20 * time.Second):
+				return "", errors.New("the tests went on")
+			}
+		}
+		return run(ctx, tree, script, env, args...)
+	}
+	w.step()
+	c := w.r.state.Clients[0]
+	if c.Phase != "" || c.Tries != 0 || w.r.state.GivenWay != 1 || len(w.r.state.Tested) != 0 {
+		t.Errorf("the tests that were ended count: %+v of %+v", c, w.r.state)
+	}
+	w.step()
+	w.expect("published with the next release", w.ran("publish-client.sh"), "ade 0.2.0.9", "studio 0.1.0.104")
+	w.expect("tested", w.ran("test-clients.sh --own-home"), "ade", "shared", "studio")
 }
 
 // Somebody who builds the clients by hand gets all of them.
