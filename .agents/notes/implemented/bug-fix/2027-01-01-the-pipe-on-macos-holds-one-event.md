@@ -26,9 +26,12 @@ How the manager in the report reads is not known: no reader of the file or of th
 ## Consequences
 
 - A slow reader is behind by the one event it works on. What got over 30 minutes old meanwhile comes as one `events.backlog`.
+- Errors of the last 30 minutes still go before a question, which is a warning.
 - A program that reads the file itself, that queues the lines, or that runs the command through `ssh` still has events ahead that nothing sorts again. `docs/control-center.md` says so.
 - On Windows the pipe is written ahead as before.
 
 ## Verification
 
 `TestFollowKeepsTheBacklogOutOfThePipe` in `apps/cli/internal/sessioncmd` has a reader that holds one event while 49 get too old and a question arrives. `unread_test.go` in `packages/daemon/automation/eventhooks` covers a pipe with and without a reader. Both run on macOS and Linux, and failed on macOS before.
+
+On a Mac, with the processes of `kaji control receive` and `kaji control follow`, 100 errors that got too old after 22 seconds, a question 3 seconds before that, and a reader that takes 0.5 seconds for each event: release 0.2.6.100 told all 100 one by one, 64 of them too old, and the question last, after 35.6 seconds. With the change 37 came one by one, the question after 3.7 seconds and the other 63 as one summary.
