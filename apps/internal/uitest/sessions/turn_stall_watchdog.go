@@ -64,7 +64,7 @@ func TurnStallWatchdog(t *testing.T) {
 		t.Fatalf("turn was not stopped: timedOut=%v status=%s", wait.TimedOut, wait.Session.Status)
 	}
 	msgs := locales.In("en")
-	app.WaitFor("text:"+msgs.SessionTurnStalled("1"), 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:"+msgs.SessionTurnStalled("1"), 5*time.Second)
 	app.WaitFor("text:"+msgs.SessionTurnStalledTools("Bash"), 5*time.Second)
 	app.Settle()
 	app.Screenshot("turn-stall-error-row")

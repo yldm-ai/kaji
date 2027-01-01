@@ -18,7 +18,7 @@ A row of the workspace list has room for one line. A longer title is cut, and th
 ## Alternatives considered
 
 - The tooltip every shortened text could have: it repeats the title alone.
-- Two or three lines per row: the list would show half as many workspaces.
+- Two or three lines per row: the list would show half as many workspaces. Conversations have [cards of their own](2027-01-01-conversations-are-cards.md).
 
 ## Consequences
 

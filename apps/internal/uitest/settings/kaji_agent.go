@@ -269,7 +269,7 @@ func KajiAgentSetup(t *testing.T) {
 	app.Screenshot("kaji-agent/permission")
 	app.Advance(state.CardGuard)
 	app.Press("id:perm-allow-once")
-	app.WaitFor("text:The notes file is in place.", 15*time.Second)
+	app.WaitFor("id:workspace-surface >> text:The notes file is in place.", 15*time.Second)
 	if _, err := os.Stat(filepath.Join(workDir, "notes.txt")); err != nil {
 		t.Fatalf("the allowed command did not run: %v (session %s)", err, session.ID)
 	}
@@ -286,7 +286,7 @@ func KajiAgentSetup(t *testing.T) {
 	app.WaitFor("id:session-tab-"+second.ID, 5*time.Second)
 	app.Press("id:session-tab-" + second.ID)
 	app.WaitFor("id:cost-unknown-notice >> text:The cost limits don't hold here: the cost of studio-small is not known.", 15*time.Second)
-	app.WaitFor("text:The notes file is in place.", 15*time.Second)
+	app.WaitFor("id:workspace-surface >> text:The notes file is in place.", 15*time.Second)
 	app.Settle()
 	app.Screenshot("kaji-agent/cost-unknown")
 	app.Press("id:cost-enter-price")
@@ -329,7 +329,7 @@ func KajiAgentPriceOnPhone(t *testing.T) {
 	fixture.RevealRow(app, ws.Workspace.ID)
 	app.Press("id:ws-row-" + ws.Workspace.ID)
 	app.WaitFor("id:cost-unknown-notice >> text:The cost limits don't hold here: the cost of studio-small is not known.", 15*time.Second)
-	app.WaitFor("text:The notes file is in place.", 15*time.Second)
+	app.WaitFor("id:workspace-surface >> text:The notes file is in place.", 15*time.Second)
 	app.Settle()
 	app.Screenshot("kaji-agent/phone-cost-unknown")
 	app.Press("id:cost-enter-price")

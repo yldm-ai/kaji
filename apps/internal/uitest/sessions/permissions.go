@@ -41,7 +41,7 @@ func SessionPermissionPromptFlow(t *testing.T) {
 	app.Advance(state.CardGuard)
 	app.Press("id:perm-allow-once")
 	app.WaitForGone("id:permission-card", 15*time.Second)
-	app.WaitFor("text:Analysis for", 20*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 20*time.Second)
 }
 
 func SessionToolsSettingsVisual(t *testing.T) {
@@ -85,7 +85,7 @@ func BackgroundWorkAndSubagentTracks(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 5*time.Second)
 
 	// The demo agent delegates a survey to a subagent and leaves a watcher running in the background. The prompt goes through the daemon so the flow also runs on targets without keyboard focus.
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

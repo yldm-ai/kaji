@@ -161,6 +161,10 @@ func TestRewindConversationRewindsProviderSessionNatively(t *testing.T) {
 	if rewound.Labels[handoffPendingLabel] != "" {
 		t.Fatal("a native rewind must not seed a chat-history handoff")
 	}
+	reply := mgr.lastAssistantPreview(ag.ID)
+	if rewound.LastUserText != "one" || reply == "" || rewound.LastAssistantText != reply {
+		t.Fatalf("the last words after the rewind are %q and %q, want %q and %q", rewound.LastUserText, rewound.LastAssistantText, "one", reply)
+	}
 	for _, r := range activeRows(t, mgr, ag.ID) {
 		if r.Item.Type == protocol.TimelineUserMessage && r.Item.Text != "one" {
 			t.Fatalf("prompt %q should have been retired", r.Item.Text)
@@ -729,6 +733,9 @@ func TestRewindForgetsTheUsageLimitOfARemovedTurn(t *testing.T) {
 	got, err := mgr.Rewind(protocol.RewindSessionRequest{SessionID: ag.ID, ToSequence: userRow(t, activeRows(t, mgr, ag.ID), "one").Sequence, Mode: "conversation"})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got.LastUserText != "" || got.LastAssistantText != "" {
+		t.Errorf("a conversation without a turn keeps the words %q and %q", got.LastUserText, got.LastAssistantText)
 	}
 	if _, waits := mgr.PendingResume(ag.ID); waits || got.UsageLimit != nil || got.Goal.Status != protocol.GoalPaused {
 		t.Fatalf("after the rewind: limit %+v, goal %+v", got.UsageLimit, got.Goal)

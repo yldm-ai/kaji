@@ -27,7 +27,7 @@ func DesktopSessionActivity(t *testing.T) {
 		clock = cx.Now
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 		return fixture.RootOf(cx, st)
-	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.ByStatus())
+	}, nsgotest.Size(1280, 1500), nsgotest.Idiom(core.IdiomDesktop), fixture.ByStatus())
 	fixture.WaitState(t, app, 8*time.Second, func() bool { return len(st.Providers.GetUntracked()) > 0 })
 	app.Settle()
 	fixture.SeedSpaces(app, st, clock, "Mac Studio")

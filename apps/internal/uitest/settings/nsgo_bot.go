@@ -82,7 +82,7 @@ func NSGoBotSetup(t *testing.T) {
 	app.Press("id:btn-settings-back")
 	app.WaitFor("id:ws-row-"+ws.Workspace.ID, 5*time.Second)
 	app.Press("id:ws-row-" + ws.Workspace.ID)
-	app.WaitFor("text:There are 42 photos in the album.", 15*time.Second)
+	app.WaitFor("id:workspace-surface >> text:There are 42 photos in the album.", 15*time.Second)
 	app.Settle()
 	app.Screenshot("nsgo-bot/chat")
 	if got := bot.Prompts(); len(got) != 1 || got[0] != "How many photos are there?" {

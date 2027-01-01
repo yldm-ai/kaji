@@ -161,7 +161,7 @@ func SessionRecap(t *testing.T) {
 	if _, err := cl.WaitForFinish(ctx, "se-webhooks", 20000); err != nil {
 		t.Fatal(err)
 	}
-	app.WaitFor("text:A declined card now ends the checkout without a retry.", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:A declined card now ends the checkout without a retry.", 5*time.Second)
 	app.WaitForGone("id:session-recap", 3*time.Second)
 
 	app.Press("id:nav-settings")

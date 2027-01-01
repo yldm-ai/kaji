@@ -24,7 +24,7 @@ func SchedulesAndScriptsVisual(t *testing.T) {
 	started := time.Now().Add(-time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 5*time.Second)
 
 	kajiYAML := "scripts:\n  - id: web\n    type: service\n    command: python3 web.py\n  - id: worker\n    type: service\n    command: sleep 600\n  - id: test\n    command: go test ./...\n"
 	// `python3 -m http.server` looks up its own host name before it listens, which takes longer than the health wait on a machine with slow reverse DNS. A plain TCPServer skips the lookup.

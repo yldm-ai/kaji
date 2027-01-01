@@ -49,7 +49,7 @@ func TestCoordinateTasks(t *testing.T) {
 	app.Key("escape")
 	app.WaitForGone("id:new-workspace-dialog", wait)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("text:Analysis for", fixture.DemoStart)
+	app.WaitFor("id:session-conversation >> text:Analysis for", fixture.DemoStart)
 	app.Type("id:session-composer", "Plan the next release")
 	start := func(task, previous string, write bool) protocol.SessionSnapshot {
 		t.Helper()

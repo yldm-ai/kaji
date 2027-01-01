@@ -56,7 +56,7 @@ func TurnDiffFileTree(t *testing.T) {
 	write("internal/feature/feature_test.go", "package feature\n\nimport \"testing\"\n\nfunc TestFeature(t *testing.T) {}\n")
 	app.Advance(state.CardGuard)
 	app.Press("id:perm-allow-once")
-	app.WaitFor("text:Analysis for", 8*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 8*time.Second)
 
 	// The daemon stored the turn's end checkpoint and stat on the prompt row, and the finished turn's reply carries its change chip.
 	turnID := finishedTurnID(t, d, 3, 10, 0)

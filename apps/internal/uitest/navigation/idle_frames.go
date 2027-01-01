@@ -61,7 +61,7 @@ func IdleScreens(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 5*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 5*time.Second)
 	// The clock of a turn that still runs draws too.
 	app.WaitForGone("id:turn-elapsed", 8*time.Second)
 	rests("thread")

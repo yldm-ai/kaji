@@ -17,7 +17,7 @@ func WindowPartsByKey(t *testing.T) {
 	st := get()
 	app.WaitFor("id:welcome-start-demo", 5*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("text:Analysis for", fixture.DemoStart)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", fixture.DemoStart)
 	app.Settle()
 	parts := &st.Shell.Parts
 	at := func(want *state.WindowPart, key string) {

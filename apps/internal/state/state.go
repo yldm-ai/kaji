@@ -2406,6 +2406,15 @@ func (s *AppState) selectedWorkspaceRef() *protocol.Workspace {
 	return nil
 }
 
+// WorkspaceByID returns workspace id, or nil (tracked). Callers share it and must not write to it.
+func (s *AppState) WorkspaceByID(id string) *protocol.Workspace {
+	list := s.Workspaces.Get()
+	if idx := s.wsIdx.findWorkspace(list, id); idx >= 0 {
+		return &list[idx]
+	}
+	return nil
+}
+
 // SelectedWorkspace returns the currently selected workspace (tracked). It stays as it is when the selection or the workspace changes; callers share it and must not write to it.
 func (s *AppState) SelectedWorkspace() *protocol.Workspace {
 	if s.selectedWorkspace != nil {

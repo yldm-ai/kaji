@@ -370,9 +370,9 @@ func MotionIsolation(t *testing.T) {
 	st := get()
 	app.WaitFor("id:welcome-start-demo", 5*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("text:Analysis for", fixture.DemoStart)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", fixture.DemoStart)
 	fixture.NewSessionDraft(app)
-	app.WaitForGone("text:Analysis for", 5*time.Second)
+	app.WaitForGone("id:workspace-surface >> text:Analysis for", 5*time.Second)
 	app.Advance(350 * time.Millisecond)
 	if fixture.Headless() {
 		app.LayoutAnimation = nil
@@ -521,9 +521,9 @@ func DesktopNavigation(t *testing.T) {
 	}
 	capture("ide-home")
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("text:Analysis for", fixture.DemoStart)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", fixture.DemoStart)
 	fixture.NewSessionDraft(app)
-	app.WaitForGone("text:Analysis for", 5*time.Second)
+	app.WaitForGone("id:workspace-surface >> text:Analysis for", 5*time.Second)
 	fixture.ShowDocument(app, "design")
 	app.WaitFor("id:design-brief", 5*time.Second)
 	capture("ide-design")
@@ -574,7 +574,7 @@ func DesktopNavigation(t *testing.T) {
 	app.Press("id:scope-sessions")
 	app.WaitFor("id:command-center-palette >> role:option >> nth=0", 3*time.Second)
 	app.Key("enter")
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 5*time.Second)
 	app.Press("id:nav-back")
 	app.WaitFor("id:design-brief", 3*time.Second)
 	fixture.ShowDocument(app, "chat")

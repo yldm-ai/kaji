@@ -23,7 +23,7 @@ func ReviewCommentColumn(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 5*time.Second)
 
 	cl := fixture.DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -184,7 +184,7 @@ func ReviewThreadsMovedToReview(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 5*time.Second)
 	demoDir := fixture.DemoWorkspaceCwd(t, d)
 	originDir := filepath.Join(t.TempDir(), "origin.git")
 	fixture.RunGitT(t, demoDir, "init", "--bare", "-b", "main", originDir)

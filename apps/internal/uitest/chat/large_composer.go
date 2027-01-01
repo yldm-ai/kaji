@@ -16,7 +16,7 @@ func LargeComposer(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 5*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 10*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 10*time.Second)
 
 	lines := []string{"Plan the release of the storefront.", "- Freeze the catalog on Monday", "- Try the checkout with a card that is refused", "- Write to the customers with open orders"}
 	// write opens the box id on the page surface and fills it line by line. Return starts the next item of the list, so its marker is typed once.

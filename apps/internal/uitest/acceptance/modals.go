@@ -87,7 +87,7 @@ func AcceptModals(t *testing.T) {
 	if ws.Cwd != dir {
 		t.Fatalf("created workspace cwd = %q, want %q", ws.Cwd, dir)
 	}
-	app.WaitFor("text:Analysis for", 10*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 10*time.Second)
 
 	// Reopening starts from empty fields.
 	fixture.OpenNewWorkspaceDialog(app)

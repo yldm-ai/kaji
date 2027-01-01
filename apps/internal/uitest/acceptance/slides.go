@@ -30,9 +30,9 @@ func SlidesStayInTheirPlace(t *testing.T) {
 	st := get()
 	app.WaitFor("id:welcome-start-demo", 5*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("text:Analysis for", fixture.DemoStart)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", fixture.DemoStart)
 	fixture.NewSessionDraft(app)
-	app.WaitForGone("text:Analysis for", 5*time.Second)
+	app.WaitForGone("id:workspace-surface >> text:Analysis for", 5*time.Second)
 	section := fixture.ReadState(app, func() string { return st.Shell.SidebarSections()[0].Key })
 	const composer, pane = "id:session-composer", "id:primary-pane-host"
 	group := "id:sidebar-group-" + section

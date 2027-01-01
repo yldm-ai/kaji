@@ -86,7 +86,7 @@ func MutableHooks(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 5*time.Second)
 	composerText := func() string { return app.Find("id:session-composer-input").Text }
 
 	// tool.permission.before approves the demo's git status run with an extra flag, and the timeline names the plugin instead of the user.

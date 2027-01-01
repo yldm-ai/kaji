@@ -398,7 +398,7 @@ func (s *AppState) MentionSession(sessionID string) {
 	s.UpdateComposerDraft(draft + SessionMention(sessionID) + " ")
 }
 
-// WorkspaceSessionID is the session a workspace row stands for: its most recently updated active top-level session, else its most recently updated session (an archived workspace keeps its archived sessions).
+// WorkspaceSessionID is the session a workspace row stands for: its most recently updated active top-level session that is no side chat, else its most recently updated session (an archived workspace keeps its archived sessions).
 func (s *AppState) WorkspaceSessionID(wsID string) string {
 	var best, fallback *protocol.SessionSnapshot
 	sessions := s.Sessions.Get()
@@ -410,7 +410,7 @@ func (s *AppState) WorkspaceSessionID(wsID string) string {
 		if fallback == nil || a.UpdatedAt.After(fallback.UpdatedAt) {
 			fallback = a
 		}
-		if !a.Archived && a.ParentSessionID == "" && (best == nil || a.UpdatedAt.After(best.UpdatedAt)) {
+		if !a.Archived && a.ParentSessionID == "" && a.SideChatOf == "" && (best == nil || a.UpdatedAt.After(best.UpdatedAt)) {
 			best = a
 		}
 	}
