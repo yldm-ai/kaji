@@ -213,7 +213,7 @@ func NewWorkspaceCmd() *cobra.Command {
 	}
 	lsCmd.Flags().BoolVarP(&includeArchived, "all", "a", false, "Include archived workspaces")
 
-	var path, project, title, isolation, mode, slug, newBranch, base, branch, parent string
+	var path, project, title, isolation, mode, slug, newBranch, base, branch, parent, fixes string
 	var prNumber int
 	var issue issueStart
 	createCmd := &cobra.Command{
@@ -243,6 +243,7 @@ func NewWorkspaceCmd() *cobra.Command {
 				return err
 			}
 			req.ProjectID = project
+			req.FixesTask = strings.TrimSpace(fixes)
 			req.ParentWorkspaceID = strings.TrimSpace(parent)
 			return cmdutil.WithClient(cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
 				req.CallerSessionID = cmdutil.ResolveCallerSessionID(ctx, cl)
@@ -274,6 +275,7 @@ func NewWorkspaceCmd() *cobra.Command {
 	cmdutil.BranchVar(cf, &branch, "branch", "Existing branch (checkout-branch)")
 	cf.IntVar(&prNumber, "pr-number", 0, "Pull request number (checkout-pr)")
 	cf.StringVar(&parent, "parent", "", "Nest the workspace under this workspace ID (same project)")
+	cf.StringVar(&fixes, "fixes", "", "The work repairs this task, which is In Review or was rejected; such work starts while new work is paused")
 	issue.bind(cf)
 	createCmd.MarkFlagsMutuallyExclusive("issue", "pr-number")
 

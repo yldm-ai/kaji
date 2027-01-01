@@ -45,6 +45,7 @@ type createSessionInput struct {
 	Labels           map[string]string `json:"labels,omitempty" jsonschema:"Optional string labels. Give a session that only looks at a cloud node, such as to check or accept work there, kaji.inspection: true, so that it does not keep the node from being destroyed for being idle"`
 	ServerID         string            `json:"server_id,omitempty" jsonschema:"Optional connected host serverId (from list_hosts); remote creation needs workspaceId and provider. auto starts the session in a new worktree of your (or the cwd or workspaceId) project on the least loaded host that has room; a host without the project clones it first"`
 	Tier             string            `json:"tier,omitempty" jsonschema:"With server_id auto: how large a machine the work needs. light for texts and other work without builds, standard for most work, heavy for full builds, whole test suites and emulators. Omitted: the project's kaji.yaml or the words of the prompt decide"`
+	FixesTask        string            `json:"fixesTask,omitempty" jsonschema:"With server_id auto: ID of the task In Review, or rejected, that this work repairs. Needed while the project pauses new work because too much waits for acceptance"`
 	Budget           *budgetInput      `json:"budget,omitempty" jsonschema:"From a session: what the subagent may spend (turns, tokens, costUsd); it is told when it runs low and stops when it runs out. Omitted: the daemon's default child budget"`
 }
 
@@ -346,7 +347,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 			return nil, nil, errors.New("tier needs server_id auto; any other host is already chosen")
 		}
 		if in.ServerID == serverAuto {
-			return s.placeSession(ctx, c, createReq, protocol.TaskTier(in.Tier), boolOr(in.NotifyOnFinish, true))
+			return s.placeSession(ctx, c, createReq, protocol.TaskTier(in.Tier), in.FixesTask, boolOr(in.NotifyOnFinish, true))
 		}
 		if !s.remote.isLocal(in.ServerID) {
 			// The caller lives on this daemon, which asks the other host about the end of the session.
@@ -787,7 +788,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 }
 
 // placeSession starts the session of req in a new worktree on the least loaded host. It is not a child of the caller, which may be on another host, but with notify the caller hears of its end.
-func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.CreateSessionRequest, tier protocol.TaskTier, notify bool) (*sdkmcp.CallToolResult, any, error) {
+func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.CreateSessionRequest, tier protocol.TaskTier, fixes string, notify bool) (*sdkmcp.CallToolResult, any, error) {
 	place := s.remote.placer()
 	if place == nil {
 		return nil, nil, errors.New("this daemon cannot choose a host")
@@ -809,7 +810,7 @@ func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.Crea
 	if req.Config.Provider == "" {
 		return nil, nil, errors.New("provider is required")
 	}
-	ws := protocol.CreateWorkspaceRequest{Cwd: req.Cwd, CreateWorktree: true, InitialSession: &req.Config, InitialPrompt: req.Prompt, Placement: &protocol.PlacementRequest{Tier: tier}}
+	ws := protocol.CreateWorkspaceRequest{Cwd: req.Cwd, CreateWorktree: true, InitialSession: &req.Config, InitialPrompt: req.Prompt, Placement: &protocol.PlacementRequest{Tier: tier}, FromSession: c.caller, FixesTask: fixes}
 	if req.WorkspaceID != "" {
 		w, ok, err := s.st.GetWorkspace(req.WorkspaceID)
 		if err != nil {

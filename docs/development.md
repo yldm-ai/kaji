@@ -49,6 +49,24 @@ gh workflow run ci.yml --ref <branch>      # backend, CLI, Docker image and stag
 gh workflow run site.yml --ref <branch>    # website; with -f deploy=true on main it is also deployed
 ```
 
+### Evidence before a merge
+
+Green checks are not enough to merge: every pull request shows that its newest commit ran on a real device or host and worked. Its description has this section:
+
+```md
+## Acceptance
+
+- Commit: 0123456789
+- Device: iPhone 18 Pro with iOS 27, or a Linux host with the daemon of this commit
+- Steps: what was done there
+- Result: PASS
+- Evidence: the address of a screenshot, recording or log, or the output in a code block below
+```
+
+`acceptance.evidence` in `kaji.yaml` turns this on. Kaji then refuses to merge without it, from the app, `kaji` and the tools of agents, and never turns on auto-merge. The check `Acceptance evidence` on GitHub says the same for everybody else. A new commit needs new evidence, so try it last, after you have merged `main`. Write PASS only for what you saw. A phone change also needs [its acceptance in the simulator](#the-phone-app) before a build.
+
+`acceptance.reviewLimit` is 20: while more than 20 tasks are In Review on the task board, agents, the control center and the auto-run of boards start no new branch here. Accept tasks with `kaji tasks accept <id> --evidence "..."`, or repair one with `kaji run --fixes <id>` or on its pull request. New work goes on by itself after that.
+
 ### Canary and release
 
 A version of Kaji is in one of exactly two channels:

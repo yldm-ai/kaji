@@ -252,6 +252,21 @@ func (r *TaskRecord) evidenceCounts(e TaskEvidence) bool {
 	return r.Acceptance == nil || r.Acceptance.Status != TaskRejected || e.At.After(r.Acceptance.At)
 }
 
+// DropOldEvidence takes what was brought before the last rejection off the card, before another acceptance takes the place of the rejection that made it void. The history keeps it.
+func (r *TaskRecord) DropOldEvidence() {
+	if r.Card == nil || !slices.ContainsFunc(r.Card.Evidence, func(e TaskEvidence) bool { return !r.evidenceCounts(e) }) {
+		return
+	}
+	c := *r.Card
+	c.Evidence = slices.DeleteFunc(slices.Clone(c.Evidence), func(e TaskEvidence) bool { return !r.evidenceCounts(e) })
+	r.Card = &c
+}
+
+// AwaitsAcceptance reports whether the task was done and is not accepted: it is In Review, or was rejected and is to be repaired.
+func (r *TaskRecord) AwaitsAcceptance() bool {
+	return r.OnBoard() && (r.Card.Column == TaskColumnReview || r.Card.Column != TaskColumnDone && r.Acceptance != nil && r.Acceptance.Status == TaskRejected)
+}
+
 // FollowAcceptance moves the card after an acceptance check: to Done with evidence, and back to To Do when the task was rejected.
 func (r *TaskRecord) FollowAcceptance(at time.Time) {
 	switch {
@@ -509,6 +524,7 @@ func (r *TaskRecord) Apply(req TaskUpdateRequest, at time.Time) error {
 				return ErrTaskEvidence
 			}
 			if r.Acceptance == nil || r.Acceptance.Status != TaskAccepted {
+				r.DropOldEvidence()
 				r.Acceptance = &TaskAcceptance{Status: TaskAccepted, By: cmp.Or(req.By, "somebody"), At: at}
 				r.AddEvent(TaskEvent{At: at, Type: TaskEventAccepted, Detail: "by " + r.Acceptance.By})
 			}

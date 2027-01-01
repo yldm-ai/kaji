@@ -1,0 +1,37 @@
+name: Acceptance
+
+# Fails while the description of a pull request does not show that its newest commit was tried on a real device or host. Kaji refuses to merge by the same rule (acceptance.evidence in kaji.yaml); this says it to those who merge on GitHub.
+#
+# pull_request_target takes the rule from main, so a pull request cannot change the rule it is checked by. Nothing here checks out or runs code of a pull request.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  evidence:
+    name: Acceptance evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: false
+      - name: Read the description
+        working-directory: packages/daemon
+        env:
+          # The workspace has private modules, which this does not need.
+          GOWORK: 'off'
+          BODY: ${{ github.event.pull_request.body }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: go run ./repo/acceptance/check

@@ -58,6 +58,12 @@ Imports go one way: `protocol` and `sshtunnel` import nothing else of Kaji, `rel
 
 - Name a test file after what it tests (`pull_requests.go` has `pull_requests_test.go`), and its benchmarks `perf_bench_test.go`, never after the round of work that adds them (`perf_pass21_test.go`). `packages/daemon/release/devrelease` refuses such a name.
 
+## Acceptance
+
+- A pull request is merged only with evidence from a real device or host for its newest commit, in the section `## Acceptance` of its description. `docs/development.md` has the format under "Evidence before a merge". CI, a merge or a rollout is no evidence, and never write PASS for something that did not run.
+- While more than 20 tasks are In Review, start no new features: check, accept or repair those. Kaji holds new branches by itself (`kaji.yaml`).
+- A task is Done on the task board only with evidence.
+
 ## Phone UI
 
 - Every change that the phone shows is run in the iOS simulator, tapped through and photographed before a build goes to TestFlight. Headless tests and a merge are no acceptance, and TestFlight is not where a change is tried first.

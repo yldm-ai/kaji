@@ -1,0 +1,4 @@
+# What Kaji asks for in this project. docs/development.md says how, under "Evidence before a merge".
+acceptance:
+  evidence: true
+  reviewLimit: 20

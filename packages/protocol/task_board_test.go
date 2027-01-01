@@ -123,6 +123,9 @@ func TestTaskIsDoneOnlyWithEvidence(t *testing.T) {
 	if err := r.Apply(TaskUpdateRequest{ID: "tk-1", Column: TaskColumnDone, Evidence: []TaskEvidence{{URL: "https://example.com/shot.png"}}}, next()); err != nil || r.Acceptance.Status != TaskAccepted {
 		t.Errorf("accepted again: %+v, %v", r.Acceptance, err)
 	}
+	if len(r.Card.Evidence) != 1 || r.Card.Evidence[0].URL == "" {
+		t.Errorf("the evidence from before the rejection counts again: %+v", r.Card.Evidence)
+	}
 	if err := r.Apply(TaskUpdateRequest{ID: "tk-1", Column: TaskColumnToDo}, next()); err != nil || r.Acceptance != nil {
 		t.Errorf("taken out of Done: %+v, %v", r.Acceptance, err)
 	}

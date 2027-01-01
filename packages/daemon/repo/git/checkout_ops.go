@@ -839,6 +839,9 @@ func (s *Service) SetPRAutoMerge(ctx context.Context, cwd string, number int, en
 		if err != nil {
 			return err
 		}
+		if err := s.refuseAutoMerge(ctx, cwd); err != nil {
+			return err
+		}
 		args = append(args, "--auto", "--"+m)
 	} else {
 		if strings.TrimSpace(method) != "" {

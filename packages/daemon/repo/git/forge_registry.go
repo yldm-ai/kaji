@@ -640,7 +640,7 @@ func (s *Service) CreateChangeRequest(ctx context.Context, cwd, title, body, bas
 	return stampPR(pr, f.ID()), err
 }
 
-// MergeChangeRequest merges a change request with method ("merge", "squash", "rebase"; empty means squash). A non-empty expectedHeadSHA refuses the merge when the head moved from that commit: it is checked before merging and passed to the forge, which re-checks it atomically where it can.
+// MergeChangeRequest merges a change request with method ("merge", "squash", "rebase"; empty means squash). A non-empty expectedHeadSHA refuses the merge when the head moved from that commit: it is checked before merging and passed to the forge, which re-checks it atomically where it can. A project that asks for acceptance evidence has none merged without it.
 func (s *Service) MergeChangeRequest(ctx context.Context, cwd string, number int, method, expectedHeadSHA string) error {
 	method, err := normalizeMergeMethod(method)
 	if err != nil {
@@ -650,7 +650,13 @@ func (s *Service) MergeChangeRequest(ctx context.Context, cwd string, number int
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(expectedHeadSHA) == "" {
+	tried, err := s.requireEvidence(ctx, f, cwd, number)
+	if err != nil {
+		return err
+	}
+	// What was tried is merged, and nothing that is pushed meanwhile.
+	expectedHeadSHA = cmp.Or(strings.TrimSpace(expectedHeadSHA), tried)
+	if expectedHeadSHA == "" {
 		return f.MergePR(ctx, cwd, number, method, "")
 	}
 	head, err := s.requireHead(ctx, f, cwd, number, expectedHeadSHA)
@@ -672,6 +678,11 @@ func (s *Service) SetChangeRequestAutoMerge(ctx context.Context, cwd string, num
 	method, err = normalizeMergeMethod(method)
 	if err != nil {
 		return err
+	}
+	if enabled {
+		if err := s.refuseAutoMerge(ctx, cwd); err != nil {
+			return err
+		}
 	}
 	return f.SetAutoMerge(ctx, cwd, number, method, enabled)
 }

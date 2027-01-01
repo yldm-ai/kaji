@@ -234,6 +234,16 @@ kaji-cli tasks move <task-id> done --evidence "Logged in on staging, the redirec
 
 A task is done only when somebody accepts it with evidence. A merge or a rollout is not enough, and the daemon refuses the move without it. `tasks reject` sends a task back to To Do, and it then needs new evidence. `digest.board` has the number of tasks in each column and those that need somebody.
 
+A project can stop new work while too much waits for acceptance, in its `kaji.yaml`:
+
+```yaml
+acceptance:
+  evidence: true     # merge only pull requests that show that their newest commit was tried
+  reviewLimit: 20    # start nothing new while more tasks than this are In Review
+```
+
+The limit counts the tasks In Review of the whole fleet. Above it, sessions, `control register` and the auto-run of project boards start no new branch in that project and say why. What goes on is work on an existing branch or pull request, and on a task that is In Review or was rejected, which `kaji run --fixes <task-id>` names. People still start what they want. New work is possible again as soon as enough tasks are accepted. The section for the evidence is described in [development.md](development.md#evidence-before-a-merge).
+
 #### A copy of the board in another program
 
 Kaji has the board, and a program such as a manager agent can show a copy of it. `kaji-cli tasks export` prints the whole board as JSON in a format that stays the same, whether or not `--json` is given. Over the socket it is `task.export.request`, which needs no more than the right to read. Both return the board of the whole fleet from the control center.

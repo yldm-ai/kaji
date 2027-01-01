@@ -152,6 +152,9 @@ func (d *Daemon) startConnectedHosts() {
 	d.sessions.SetBranchFetcher(d.fetchSwarmBranch)
 	d.mcp.SetPlacer(func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
 		req.CreatedBy, req.OpenRepos = protocol.ProvenanceMCPSession, true
+		if err := d.holdAgentWork(ctx, req); err != nil {
+			return protocol.CreateWorkspaceResponse{}, err
+		}
 		return d.placeWorkspace(ctx, nil, req)
 	})
 	d.sessions.SetRemoteSessions(mcpRemoteHosts{d: d})

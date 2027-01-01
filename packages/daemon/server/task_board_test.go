@@ -441,3 +441,23 @@ func TestTaskBoardFollowsAHostThatIsBack(t *testing.T) {
 		t.Errorf("a task that is worked on stands at %+v", r.Card)
 	}
 }
+
+// An acceptance after a rejection does not bring back what was seen before it.
+func TestAcceptAfterARejectionNeedsNewEvidence(t *testing.T) {
+	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	cl := dialTestClient(t, t.Context(), client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	fillReview(t, d, 1)
+	check := func(status, column string, evidence ...protocol.TaskEvidence) {
+		t.Helper()
+		if _, err := cl.AcceptTask(t.Context(), protocol.TaskAcceptRequest{ID: "tk-review-0", Status: status, By: "QA", Evidence: evidence}); err != nil {
+			t.Fatal(err)
+		}
+		if r := ledgerTask(t, d, "tk-review-0"); !inColumn(column)(r) {
+			t.Errorf("%s with %v: in %s, want %s", status, evidence, r.Card.Column, column)
+		}
+	}
+	check(protocol.TaskAccepted, protocol.TaskColumnDone, protocol.TaskEvidence{Text: "The page loads"})
+	check(protocol.TaskRejected, protocol.TaskColumnToDo)
+	check(protocol.TaskAccepted, protocol.TaskColumnToDo)
+	check(protocol.TaskAccepted, protocol.TaskColumnDone, protocol.TaskEvidence{URL: "https://example.com/shot.png"})
+}

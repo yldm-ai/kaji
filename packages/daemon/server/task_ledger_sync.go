@@ -541,6 +541,8 @@ func (l *taskLedger) accept(ctx context.Context, req protocol.TaskAcceptRequest)
 		req.ID, req.ServerID = id, serverID
 		return req
 	}, func(r *protocol.TaskRecord, now time.Time) error {
+		// Against the last rejection, which the new acceptance takes the place of.
+		r.DropOldEvidence()
 		r.Acceptance = &protocol.TaskAcceptance{Status: req.Status, By: req.By, Note: req.Note, At: now}
 		typ := protocol.TaskEventAccepted
 		if req.Status == protocol.TaskRejected {

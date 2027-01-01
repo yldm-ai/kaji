@@ -214,7 +214,7 @@ func newControlTestCmd() *cobra.Command {
 
 func newControlRegisterCmd() *cobra.Command {
 	var (
-		title, eta, session, on                             string
+		title, eta, session, on, fixes                      string
 		provider, model, mode, thinking, profile, cwd       string
 		isolation, worktreeMode, slug, newBranch, base, ref string
 		options, labels                                     []string
@@ -304,6 +304,7 @@ func newControlRegisterCmd() *cobra.Command {
 						}
 					}
 					ws.InitialSession, ws.InitialPrompt = &cfg, prompt
+					ws.FixesTask = strings.TrimSpace(fixes)
 					ws.CallerSessionID = cmdutil.ResolveCallerSessionID(ctx, cl)
 					req.Workspace = &ws
 				}
@@ -318,6 +319,7 @@ func newControlRegisterCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&title, "title", "", "Title of the task and its session")
+	f.StringVar(&fixes, "fixes", "", "Repair this task of the board, which is In Review or was rejected; such work starts while new work is paused")
 	f.StringVar(&eta, "eta", "", "When the task should be done: a duration from now such as 2h, or an RFC 3339 time")
 	f.StringVar(&session, "session", "", "Give the task to this session of the control center or of a connected host")
 	f.BoolVar(&override, "override", false, "Start a new session even if the task has one, which goes on")
