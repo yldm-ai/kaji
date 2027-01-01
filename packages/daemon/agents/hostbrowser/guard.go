@@ -252,7 +252,11 @@ func (g *guard) checkName(ctx context.Context, address string) error {
 	if g.publicOnly() && webaddr.LocalName(host, net.InterfaceAddrs) {
 		return errLocalAddress
 	}
-	for _, ip := range webaddr.LookUp(ctx, host) {
+	ips := webaddr.LookUp(ctx, host)
+	if localhostName(host) {
+		ips = append(ips, netip.AddrFrom4([4]byte{127, 0, 0, 1}))
+	}
+	for _, ip := range ips {
 		if err := g.check(ip, uint16(port)); err != nil {
 			return err
 		}
@@ -260,14 +264,16 @@ func (g *guard) checkName(ctx context.Context, address string) error {
 	return nil
 }
 
+// localhostName reports whether host, in lower case, is a name that browsers and proxies take for their own computer, although not every system can look it up.
+func localhostName(host string) bool { return strings.HasSuffix(host, ".localhost") }
+
 // connect connects to address and looks at where that leads after the name was looked up.
 func (g *guard) connect(ctx context.Context, address string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {
 		return nil, err
 	}
-	// Browsers take these names for their own computer, and not every system knows them.
-	if name := strings.ToLower(strings.TrimSuffix(host, ".")); strings.HasSuffix(name, ".localhost") {
+	if localhostName(strings.ToLower(strings.TrimSuffix(host, "."))) {
 		address = net.JoinHostPort("localhost", port)
 	}
 	d := net.Dialer{Timeout: dialTimeout, Control: func(_, address string, _ syscall.RawConn) error {
