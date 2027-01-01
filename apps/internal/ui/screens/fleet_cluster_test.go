@@ -108,7 +108,7 @@ func TestFleetShowsClusterWideWorkspacesAndKPIs(t *testing.T) {
 	}
 }
 
-// TestFleetCountsLikeTheControlDigest puts each session under the one state that the digest gives it.
+// TestFleetCountsLikeTheControlDigest puts each session under the one state that the digest gives it. What is blocked needs attention like what has a request open.
 func TestFleetCountsLikeTheControlDigest(t *testing.T) {
 	sessions := []protocol.SessionSnapshot{
 		{ID: "run", Status: protocol.SessionStatusRunning, LastSequence: 3},
@@ -127,7 +127,7 @@ func TestFleetCountsLikeTheControlDigest(t *testing.T) {
 	for host, key := range map[string]string{"": "w", "build": state.RemoteHostKey("build", "w")} {
 		got := map[string]fleetWSStats{}
 		fillFleetHostSessionStats(got, host, sessions)
-		if st := got[key]; st.running != digest[protocol.HookStateRunning] || st.attention != digest[protocol.HookStateNeedsInput] || st.running != 2 || st.attention != 2 || st.total != 6 || st.rank != 0 || !st.hasCompleted {
+		if st := got[key]; st.running != digest[protocol.HookStateRunning] || st.attention != digest[protocol.HookStateNeedsInput]+digest[protocol.HookStateBlocked] || st.running != 2 || st.attention != 2 || st.total != 6 || st.rank != 0 || !st.hasCompleted {
 			t.Errorf("host %q counts %+v, the digest %v", host, st, digest)
 		}
 	}
