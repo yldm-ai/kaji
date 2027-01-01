@@ -43,3 +43,43 @@ func TestNestedSwitchActsOnTheRowsThatShow(t *testing.T) {
 		}
 	}
 }
+
+// A conversation that waits for the user stays in the list of conversations when the parent of its workspace is folded, and a filter still takes it out.
+func TestAFoldedParentKeepsItsConversations(t *testing.T) {
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Projects.Set([]protocol.Project{{ID: "p", Name: "Project"}})
+		s.Workspaces.Set([]protocol.Workspace{
+			{ID: "parent", Title: "Parent", ProjectID: "p", LabelIDs: []string{"l"}},
+			{ID: "child", Title: "Child", ProjectID: "p", ParentWorkspaceID: "parent"},
+			{ID: "labelled", Title: "Labelled", ProjectID: "p", ParentWorkspaceID: "parent", LabelIDs: []string{"l"}},
+		})
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "se", Title: "Approve the migration", WorkspaceID: "child", AttentionRequired: true, AttentionReason: string(protocol.AttentionPermission)}})
+		return dragdrop.Area{Children: []core.Node{View{App: s}}}
+	}, nsgotest.Size(342, 840), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Storage(map[string]string{"kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
+	app.Settle()
+	app.Find("id:sidebar-quick-se")
+	app.Press("id:ws-tree-toggle-parent")
+	app.Settle()
+	if app.Exists("id:ws-row-child") {
+		t.Fatal("the parent did not fold")
+	}
+	if !app.Exists("id:sidebar-quick-se") {
+		t.Error("folding the parent took a waiting conversation out of the list")
+	}
+	app.Post(func() { s.SidebarFilter.Set("migration") })
+	app.Settle()
+	if !app.Exists("id:sidebar-hit-se") {
+		t.Error("the search does not find a conversation in a folded workspace")
+	}
+	app.Post(func() {
+		s.SidebarFilter.Set("")
+		s.SelectedLabelID.Set("l")
+	})
+	app.Settle()
+	if app.Exists("id:sidebar-quick-se") {
+		t.Error("a label filter must still leave out the conversation")
+	}
+}
