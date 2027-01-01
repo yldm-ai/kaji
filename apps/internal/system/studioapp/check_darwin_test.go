@@ -24,9 +24,7 @@ func TestCheckRefusesOtherApps(t *testing.T) {
 		t.Fatal(err)
 	}
 	image := filepath.Join(dir, "studio.dmg")
-	if out, err := exec.Command("/usr/bin/hdiutil", "create", "-srcfolder", filepath.Join(dir, "in"), "-format", "UDZO", image).CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
+	makeImage(t, filepath.Join(dir, "in"), image)
 	if err := check(t.Context(), image); err == nil || !strings.Contains(err.Error(), "codesign") {
 		t.Fatalf("an unsigned app answers %v", err)
 	}
@@ -43,9 +41,7 @@ func TestCheckTriesAnImageThatNeverMountsAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	image := filepath.Join(dir, "studio.dmg")
-	if out, err := exec.Command("/usr/bin/hdiutil", "create", "-srcfolder", filepath.Join(dir, "in"), "-format", "UDZO", image).CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
+	makeImage(t, filepath.Join(dir, "in"), image)
 	// The first attach leaves the image without a mount point and a process that holds the output open.
 	fake := filepath.Join(dir, "hdiutil")
 	script := fmt.Sprintf(`#!/bin/sh
@@ -94,6 +90,14 @@ image-alias     : /private/var/T/001/studio : beta.dmg
 		if got := diskOf(info, path); got != want {
 			t.Errorf("%s is on %q, want %q", path, got, want)
 		}
+	}
+}
+
+// makeImage writes an image of dir without a disk of its own. "hdiutil create" formats a new one, and macOS sometimes never opens that: the test, the build slot it held and a release behind it once waited for 28 minutes.
+func makeImage(t *testing.T, dir, image string) {
+	t.Helper()
+	if out, err := exec.Command("/usr/bin/hdiutil", "makehybrid", "-hfs", "-default-volume-name", "Kaji Studio", "-o", image, dir).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
 	}
 }
 
