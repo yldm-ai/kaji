@@ -86,7 +86,7 @@ func WorkspaceRequest(isolationFlag, modeFlag, cwd, title, isolation, mode, slug
 // WarnUntrusted says what of a new workspace waits for the user: its setup and scripts for `kaji pr trust`, when it is a checkout from outside the repository, or the setup commands of the repository for their first approval.
 func WarnUntrusted(ws protocol.Workspace) {
 	if src := ws.UntrustedSource; src != nil {
-		fmt.Fprintf(os.Stderr, "Scripts are blocked for PR #%d from %s; run `kaji pr trust %s` to allow them\n", src.Number, src.HeadRepository, ws.ID+OnArg())
+		fmt.Fprintf(Stderr, "Scripts are blocked for PR #%d from %s; run `kaji pr trust %s` to allow them\n", src.Number, src.HeadRepository, ws.ID+OnArg())
 	} else if ws.SetupBlocked {
 		fmt.Fprintf(os.Stderr, "Setup has not run: the commands come from the repository and wait for your approval. `kaji workspace setup-status %[1]s` lists them, `kaji workspace setup %[1]s` allows and runs them\n", ws.ID+OnArg())
 	}
@@ -95,7 +95,7 @@ func WarnUntrusted(ws protocol.Workspace) {
 // NoteOtherBranch says that the new workspace ws is on a branch of its own rather than on the one asked for, which another checkout has.
 func NoteOtherBranch(req protocol.CreateWorkspaceRequest, ws protocol.Workspace) {
 	if req.WorktreeAction == protocol.WorktreeActionCheckout && req.CheckoutSource == nil && ws.Branch != "" && ws.Branch != req.BranchName {
-		fmt.Fprintf(os.Stderr, "Branch %s is checked out elsewhere, so the workspace is on %s, a new branch at the same commit\n", req.BranchName, ws.Branch)
+		fmt.Fprintf(Stderr, "Branch %s is checked out elsewhere, so the workspace is on %s, a new branch at the same commit\n", req.BranchName, ws.Branch)
 	}
 }
 

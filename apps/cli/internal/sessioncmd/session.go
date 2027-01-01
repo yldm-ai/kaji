@@ -219,7 +219,7 @@ func NewRunCmd() *cobra.Command {
 				}
 				h.OnPlacementUpdate = func(up protocol.PlacementUpdate) {
 					if !cmdutil.FlagQuiet {
-						fmt.Fprintln(os.Stderr, up.Message)
+						fmt.Fprintln(cmdutil.Stderr, up.Message)
 					}
 					if up.TaskID != "" && !up.Starting {
 						select {
@@ -362,9 +362,9 @@ func NewRunCmd() *cobra.Command {
 				if ws.Branch != "" && ws.Branch != ws.Title {
 					label += " (" + ws.Branch + ")"
 				}
-				fmt.Fprintf(os.Stderr, "Created workspace %s - %s%s\n", ws.ID, label, where)
+				fmt.Fprintf(cmdutil.Stderr, "Created workspace %s - %s%s\n", ws.ID, label, where)
 				if resp.PlacedBecause != "" {
-					fmt.Fprintln(os.Stderr, "Placed there because:", resp.PlacedBecause)
+					fmt.Fprintln(cmdutil.Stderr, "Placed there because:", resp.PlacedBecause)
 				}
 				cmdutil.NoteOtherBranch(wsReq, ws)
 				cmdutil.WarnUntrusted(ws)
@@ -485,7 +485,7 @@ func NewRunCmd() *cobra.Command {
 					// The session may have said something before this command was connected to its host.
 					rows, err := fetchAllTimeline(rctx, cl.Client, ag.ID)
 					if err != nil {
-						fmt.Fprintf(os.Stderr, "Warning: failed to fetch existing timeline: %v\n", err)
+						fmt.Fprintf(cmdutil.Stderr, "Warning: failed to fetch existing timeline: %v\n", err)
 					} else {
 						tw.writeHistory(rows)
 					}
@@ -1528,7 +1528,7 @@ func NewAttachCmd() *cobra.Command {
 			dcancel()
 			tw := newTimelineWriter(cmdutil.Stdout, "", jsonMode, true)
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "Warning: failed to fetch existing timeline: %v\n", err)
+				fmt.Fprintf(cmdutil.Stderr, "Warning: failed to fetch existing timeline: %v\n", err)
 			} else {
 				tw.writeHistory(rows)
 			}

@@ -132,7 +132,7 @@ func importSeveral(org string, repos []string, proto string) error {
 			if err != nil {
 				failed++
 				results = append(results, importResult{Repo: repo, Error: err.Error()})
-				fmt.Fprintf(os.Stderr, "%s: %v\n", repo, err)
+				fmt.Fprintf(cmdutil.Stderr, "%s: %v\n", repo, err)
 				continue
 			}
 			results = append(results, importResult{Repo: repo, ProjectImportResponse: &resp})

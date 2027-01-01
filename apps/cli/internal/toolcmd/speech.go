@@ -293,7 +293,7 @@ func newSpeechDictateCmd() *cobra.Command {
 				Language: language,
 				Site:     site,
 				OnPartial: func(text string) {
-					fmt.Fprintf(os.Stderr, "… %s\n", text)
+					fmt.Fprintf(cmdutil.Stderr, "… %s\n", text)
 				},
 			})
 			if err != nil {

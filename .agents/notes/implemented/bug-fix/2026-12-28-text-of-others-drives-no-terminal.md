@@ -13,7 +13,7 @@ Status: implemented
 - What somebody is asked to allow never loses a part: `kaji permit ls` writes control characters out, and `kaji run` takes only the characters and leaves the rest of a sequence to be seen.
 - A message that is still being written may be cut inside a sequence. Only its control characters are taken out then (`PlainChunk`); without them the rest is plain text.
 - Logs of a deployment and output of a script, which are printed while they run, go through `ProgramOutput`.
-- The standard error is a terminal of its own, often while the output goes to a file. The error a command ends with, which can hold the whole output of an installer that failed, and what a plugin's command wrote to its standard error go through `ProgramErrors`.
+- The standard error is a terminal of its own, often while the output goes to a file. The error a command ends with, which can hold the whole output of an installer that failed, and what a plugin's command wrote to its standard error go through `ProgramErrors`. A notice or a warning with text of others in it, such as the error of one of several repositories that are imported, is written to `cmdutil.Stderr`, which does the same with each write.
 
 ## Alternatives considered
 
