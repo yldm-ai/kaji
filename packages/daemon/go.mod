@@ -12,8 +12,8 @@ require (
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources v1.2.0
 	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.3
 	github.com/abadojack/whatlanggo v1.0.1
-	github.com/alibabacloud-go/darabonba-openapi/v2 v2.2.7
-	github.com/alibabacloud-go/ecs-20140526/v7 v7.11.9
+	github.com/alibabacloud-go/darabonba-openapi/v2 v2.2.8
+	github.com/alibabacloud-go/ecs-20140526/v7 v7.12.1
 	github.com/alibabacloud-go/tea v1.5.4
 	github.com/aws/aws-sdk-go-v2 v1.51.2
 	github.com/aws/aws-sdk-go-v2/config v1.33.9
@@ -83,7 +83,7 @@ require (
 	github.com/tidwall/gjson v1.22.2
 	github.com/tidwall/sjson v1.2.12
 	github.com/tklauser/go-sysconf v0.4.0
-	github.com/volcengine/volcengine-go-sdk v1.2.77
+	github.com/volcengine/volcengine-go-sdk v1.2.79
 	github.com/xtaci/smux v1.5.63
 	github.com/yldm-ai/kaji/packages/client v0.0.0
 	github.com/yldm-ai/kaji/packages/protocol v0.0.0
