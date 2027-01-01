@@ -579,3 +579,68 @@ func TestQuoteTellsTheCostOfASession(t *testing.T) {
 		}
 	})
 }
+
+// TestStoppedNodeWhoseMachineWasDeleted: the providers start a machine that is gone without an error, so nothing but the list tells that a stopped node has none any more.
+func TestStoppedNodeWhoseMachineWasDeleted(t *testing.T) {
+	for name, limit := range map[string]float64{"without budget": 1, "with budget": 100} {
+		t.Run(name, func(t *testing.T) {
+			poolBubble(t, func(t *testing.T, w *world, m *Manager) {
+				w.set(func() { w.activity.Working = []string{"1 running session"} })
+				w.limit("aws", 1)
+				n := poolNode(t, m)
+				pass(5 * time.Hour)
+				onlyNode(t, m, protocol.CloudNodePaused)
+
+				// A list that lacks the machine once ends nothing, and nothing is started meanwhile.
+				w.set(func() { w.unlisted = true })
+				w.limit("aws", limit)
+				pass(5 * time.Minute)
+				if got := onlyNode(t, m, protocol.CloudNodePaused); !w.stopped[n.ID] {
+					t.Fatalf("started without a machine: %+v", got)
+				}
+				w.set(func() {
+					w.unlisted = false
+					w.activity = protocol.CloudActivity{Working: []string{"1 running session"}}
+				})
+				pass(6 * time.Minute)
+				if want := map[float64]protocol.CloudNodePhase{1: protocol.CloudNodePaused, 100: protocol.CloudNodeReady}[limit]; onlyNode(t, m, want).ID != n.ID {
+					t.Fatal("another node")
+				}
+
+				w.limit("aws", 1)
+				pass(2 * time.Minute)
+				onlyNode(t, m, protocol.CloudNodePaused)
+				w.set(func() { clear(w.machines) })
+				w.limit("aws", limit)
+				pass(15 * time.Minute)
+				if got := onlyNode(t, m, protocol.CloudNodeFailed); !strings.Contains(got.Error, "outside Kaji") {
+					t.Fatalf("node = %+v", got)
+				}
+				if b := providerOf(t, m, "aws").Budget; b.HourlyUSD != 0 {
+					t.Errorf("a machine that is gone costs %v an hour", b.HourlyUSD)
+				}
+			})
+		})
+	}
+}
+
+// TestDeletedMachineIsNotStartedAfterACrash: a daemon that ended while it started a node again finds no machine, and does not count one that runs.
+func TestDeletedMachineIsNotStartedAfterACrash(t *testing.T) {
+	poolBubble(t, func(t *testing.T, w *world, m *Manager) {
+		n := poolNode(t, m)
+		pass(time.Minute)
+		m.Close()
+		w.set(func() {
+			rec := w.records[n.ID]
+			rec.Node.Phase = protocol.CloudNodeBooting
+			w.records[n.ID] = rec
+			clear(w.machines)
+		})
+		again := w.manager(t, m.o.Dir)
+		defer again.Close()
+		pass(time.Second)
+		onlyNode(t, again, protocol.CloudNodePaused)
+		pass(15 * time.Minute)
+		onlyNode(t, again, protocol.CloudNodeFailed)
+	})
+}
