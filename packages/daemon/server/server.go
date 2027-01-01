@@ -1074,7 +1074,6 @@ func (d *Daemon) Close() {
 	if d.placements != nil {
 		d.placements.interrupt()
 	}
-	d.sandbox.Close()
 	if d.cloud != nil {
 		d.cloud.Close()
 	}
@@ -1138,6 +1137,7 @@ func (d *Daemon) Close() {
 	}
 	// After the clients are gone, so that they resend the request instead of being told that it failed.
 	d.creationService().close()
+	d.sandbox.Close()
 	if d.placements != nil {
 		d.placements.close()
 	}
