@@ -761,6 +761,9 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		if instructions != "" {
 			params["developerInstructions"] = instructions
 		}
+		if req.TextOnly {
+			params["ephemeral"] = true // Codex saves no record of the thread.
+		}
 		threadRaw, err = callRPC(ctx, "thread/start", params)
 	}
 	if err != nil {

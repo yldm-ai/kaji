@@ -27,7 +27,7 @@ func runFakeCodexInstructionsServer() {
 		case "thread/start", "thread/resume":
 			var params map[string]any
 			_ = json.Unmarshal(msg.Params, &params)
-			for _, k := range []string{"baseInstructions", "developerInstructions"} {
+			for _, k := range []string{"baseInstructions", "developerInstructions", "ephemeral"} {
 				if v, ok := params[k]; ok {
 					told[k] = v
 				}
@@ -50,6 +50,7 @@ func TestCodexKeepsItsOwnInstructions(t *testing.T) {
 	resume := &protocol.SessionPersistenceHandle{Provider: "codex", ProviderSessionID: "codex-app-1"}
 	const both = `{"developerInstructions":"From config.toml.\n\nFrom Kaji."}`
 	for name, tc := range map[string]struct {
+		text   bool
 		prompt string
 		resume *protocol.SessionPersistenceHandle
 		want   string
@@ -58,11 +59,12 @@ func TestCodexKeepsItsOwnInstructions(t *testing.T) {
 		"resume":                     {prompt: "From Kaji.", resume: resume, want: both},
 		"start without instructions": {want: `{}`},
 		"resume without":             {resume: resume, want: `{}`},
+		"text only":                  {text: true, want: `{"ephemeral":true}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cx := NewCodexProvider(protocol.ProviderUserConf{BinaryPath: writeHelperWrapper(t, "codex-app-server-instructions")})
 			sink := newRecordingSink()
-			if _, err := cx.RunTurn(context.Background(), TurnRequest{Cwd: t.TempDir(), Prompt: "go", SystemPrompt: tc.prompt, Resume: tc.resume}, sink); err != nil {
+			if _, err := cx.RunTurn(context.Background(), TurnRequest{Cwd: t.TempDir(), Prompt: "go", SystemPrompt: tc.prompt, Resume: tc.resume, TextOnly: tc.text}, sink); err != nil {
 				t.Fatal(err)
 			}
 			if sink.assistant != tc.want {

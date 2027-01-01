@@ -125,6 +125,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 	applyClaudeDeprecatedAdvisorDefault(cmd)
 	req.Launch.apply(cmd)
 	applyTurnEnv(cmd, req.Env)
+	applyClaudeText(cmd, req)
 	applyLaunch(cmd, req)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

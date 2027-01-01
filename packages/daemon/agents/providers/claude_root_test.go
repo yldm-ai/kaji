@@ -138,3 +138,44 @@ done
 		})
 	}
 }
+
+// A turn that only writes a text starts without what a whole agent carries, and not in plan mode, where Claude Code answers for Haiku with Sonnet.
+func TestClaudeTextOnlyTurnCarriesNothing(t *testing.T) {
+	bin := scriptedAgent(t, `printf '%s\n' "$@" "mds=$CLAUDE_CODE_DISABLE_CLAUDE_MDS" > "$OUT"
+echo '{"type":"result","subtype":"success","session_id":"s"}'
+`)
+	deny := func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+		return protocol.PermissionDeny, nil
+	}
+	lean := strings.Join(claudeTextArgs, "\n") + "\n--settings\n{\"disableAllHooks\":true}\n"
+	for _, tc := range []struct {
+		name               string
+		text, instructions bool
+		mode, mds          string
+	}{
+		{name: "agent", mode: "plan"},
+		{name: "text", text: true, mode: "default", mds: "1"},
+		{name: "text that follows instructions", text: true, instructions: true, mode: "default"},
+	} {
+		for kind, ask := range map[string]func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error){"one-shot": nil, "interactive": deny} {
+			t.Run(tc.name+"/"+kind, func(t *testing.T) {
+				t.Setenv("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "")
+				out := filepath.Join(t.TempDir(), "out")
+				cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin})
+				t.Cleanup(func() { cl.CloseSession("a") })
+				req := TurnRequest{SessionID: "a", Cwd: t.TempDir(), Prompt: "hi", Model: "haiku", Mode: "plan", TextOnly: tc.text, Instructions: tc.instructions, AskPermission: ask, Env: map[string]string{"OUT": out}}
+				if _, err := cl.RunTurn(t.Context(), req, newRecordingSink()); err != nil {
+					t.Fatal(err)
+				}
+				b, err := os.ReadFile(out)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := string(b)
+				if strings.Contains(got, lean) != tc.text || !strings.Contains(got, "--permission-mode\n"+tc.mode+"\n") || !strings.HasSuffix(got, "mds="+tc.mds+"\n") {
+					t.Errorf("started with\n%s", got)
+				}
+			})
+		}
+	}
+}

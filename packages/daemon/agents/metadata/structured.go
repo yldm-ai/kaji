@@ -39,14 +39,24 @@ const DefaultMaxRetries = 2
 
 // Schema describes the JSON a generation must return: Name labels it in logs and errors, JSON is the JSON Schema shown to the model.
 type Schema struct {
-	Name      string
-	JSON      map[string]any
+	Name string
+	JSON map[string]any
+	// Instructions has the model read the instructions of the user and the project, for texts that have to follow them.
+	Instructions bool
+	// Agent runs the prompt as a whole agent in plan mode, with all that it carries, instead of a model that only writes.
+	Agent     bool
 	marshaled string
 }
 
 func newStaticSchema(name string, schema map[string]any) Schema {
 	b, _ := json.MarshalIndent(schema, "", "  ")
 	return Schema{Name: name, JSON: schema, marshaled: string(b)}
+}
+
+// followingInstructions is the schema for a text that has to follow the instructions of the user and the project.
+func (s Schema) followingInstructions() Schema {
+	s.Instructions = true
+	return s
 }
 
 // Caller sends one prompt to a model and returns its final reply text.
@@ -376,7 +386,7 @@ func GenerateWithFallback[T any](ctx context.Context, src ProviderSource, cwd, p
 			log.Printf("metadata: %s skipping unavailable provider %s: %s", schema.Name, c.Provider, reason)
 			continue
 		}
-		out, err := Generate(ctx, providerCaller(p, cwd, c), prompt, schema, validate, DefaultMaxRetries)
+		out, err := Generate(ctx, providerCaller(p, cwd, c, schema), prompt, schema, validate, DefaultMaxRetries)
 		if err == nil {
 			if len(attempts) > 0 {
 				log.Printf("metadata: %s succeeded with %s %s after %d failed candidates", schema.Name, c.Provider, c.Model, len(attempts))
@@ -437,7 +447,7 @@ func VerifyProvider(ctx context.Context, src ProviderSource, req protocol.Provid
 		return protocol.ProviderVerification{Reason: protocol.VerifyFailed}
 	}
 	defer os.RemoveAll(dir)
-	call := providerCaller(p, dir, Candidate{Provider: req.Provider, Model: req.Model})
+	call := providerCaller(p, dir, Candidate{Provider: req.Provider, Model: req.Model}, Schema{})
 	reply, err := call(ctx, "Reply with exactly KAJI_OK and nothing else. Do not use tools.")
 	if ctx.Err() != nil {
 		return protocol.ProviderVerification{Reason: protocol.VerifyTimeout}
@@ -452,7 +462,7 @@ func VerifyProvider(ctx context.Context, src ProviderSource, req protocol.Provid
 }
 
 // providerCaller runs each prompt as a fresh, read-only, non-persisted provider turn. Permission requests are denied: metadata generation must never read or write files or run tools.
-func providerCaller(p providers.Provider, cwd string, c Candidate) Caller {
+func providerCaller(p providers.Provider, cwd string, c Candidate, schema Schema) Caller {
 	return func(ctx context.Context, prompt string) (string, error) {
 		sink := &collectSink{}
 		id := "metadata-" + uuid.NewString()[:8]
@@ -467,6 +477,8 @@ func providerCaller(p providers.Provider, cwd string, c Candidate) Caller {
 			Model:          c.Model,
 			ThinkingOption: c.ThinkingOptionID,
 			Mode:           "plan",
+			TextOnly:       !schema.Agent,
+			Instructions:   schema.Instructions,
 			AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 				return protocol.PermissionDeny, nil
 			},

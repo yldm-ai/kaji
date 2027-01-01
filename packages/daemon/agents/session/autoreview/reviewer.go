@@ -34,6 +34,8 @@ type ModelVerdict struct {
 // Schema is the reviewer's reply schema for metadata.GenerateWithFallback.
 var Schema = metadata.Schema{
 	Name: "AutoReviewDecision",
+	// The verdict takes the place of the user's approval, so it keeps the stronger model that plan mode brings.
+	Agent: true,
 	JSON: map[string]any{
 		"type":                 "object",
 		"additionalProperties": false,

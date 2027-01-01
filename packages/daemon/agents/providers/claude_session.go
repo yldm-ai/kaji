@@ -321,6 +321,7 @@ func (c *ClaudeProvider) startSession(bin string, prefix []string, key string, r
 	applyClaudeDeprecatedAdvisorDefault(cmd)
 	req.Launch.apply(cmd)
 	applyTurnEnv(cmd, req.Env)
+	applyClaudeText(cmd, req)
 	applyLaunch(cmd, req)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
