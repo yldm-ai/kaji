@@ -26,7 +26,7 @@ func SectionWorkspaces(app *state.AppState, section state.SidebarSection) []prot
 	rows := section.Workspaces
 	for _, w := range section.Workspaces {
 		if section.Children[w.ID] > 0 && app.Shell.SectionCollapsed(state.WorkspaceTreeKey(w.ID)) {
-			rows = slices.Concat(rows, state.NestedUnder(app.Workspaces.Get(), w.ID))
+			rows = slices.Concat(rows, app.Shell.FoldedUnder(w.ID))
 		}
 	}
 	return rows
@@ -38,7 +38,7 @@ func (idx *SidebarIndex) NestedWaits(cx *core.Scope, wsID string) func() state.A
 		if !idx.app.Shell.SectionCollapsed(state.WorkspaceTreeKey(wsID)) {
 			return nil
 		}
-		return state.NestedUnder(idx.app.Workspaces.Get(), wsID)
+		return idx.app.Shell.FoldedUnder(wsID)
 	})
 }
 
