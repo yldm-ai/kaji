@@ -89,12 +89,16 @@ func RunDaemon(listen string, serviceManaged bool, web WebUI) error {
 		}
 		return err
 	}
+	// The daemon works already, so from here on a signal closes it in order, also one that comes before run waits for it. Reading the daemon's own build alone takes seconds on a busy computer.
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(sigs)
 	if serviceManaged {
 		if err := service.RaisePriority(home); err != nil {
 			slog.Warn("give the installed service normal priority", "err", err)
 		}
 	}
-	return r.run(d)
+	return r.run(d, sigs)
 }
 
 // healthTimeout is how long a daemon that took over has to answer the first request.
@@ -205,8 +209,8 @@ func (r *standalone) start() (*server.Daemon, error) {
 	return d, err
 }
 
-// run serves until the daemon is to end. work, which offers replacements and collects garbage, ends as soon as the daemon starts to hand over.
-func (r *standalone) run(d *server.Daemon) error {
+// run serves until the daemon is to end, as by one of sigs. work, which offers replacements and collects garbage, ends as soon as the daemon starts to hand over.
+func (r *standalone) run(d *server.Daemon, sigs <-chan os.Signal) error {
 	work, stopWork := context.WithCancel(context.Background())
 	defer stopWork()
 	self, err := devrelease.Digest(r.exe)
@@ -245,9 +249,6 @@ func (r *standalone) run(d *server.Daemon) error {
 		d.StartGC(work)
 	}
 
-	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
-	defer signal.Stop(sigs)
 	settle := func() {
 		if err := r.replacer.Settle(); err != nil {
 			slog.Warn("record that the daemon ended on request", "err", err)
