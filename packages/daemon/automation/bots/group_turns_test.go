@@ -577,10 +577,10 @@ func TestAStopVoidsAWakeOnItsWay(t *testing.T) {
 		t.Fatal(err)
 	}
 	msg := protocol.BotGroupMessage{ID: "gmsg-late", GroupID: g.ID, SenderType: "bot", SenderID: bots[0].ID, Content: "@ben your turn"}
-	if _, sessions := f.svc.wakeGroupBots(g, bots, msg, bots[1:], 2, before, false); len(sessions) > 0 {
+	if _, sessions := f.svc.wakeGroupBots(g, bots, msg, bots[1:], 2, before, false, ""); len(sessions) > 0 {
 		t.Fatal("a bot woke after the group was stopped")
 	}
-	if _, sessions := f.svc.wakeGroupBots(g, bots, msg, bots[1:], 2, f.svc.currentGroupRunGen(g.ID), false); len(sessions) != 1 {
+	if _, sessions := f.svc.wakeGroupBots(g, bots, msg, bots[1:], 2, f.svc.currentGroupRunGen(g.ID), false, ""); len(sessions) != 1 {
 		t.Fatal("a wake that nobody stopped did not arrive")
 	}
 }
