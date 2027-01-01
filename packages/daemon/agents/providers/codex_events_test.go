@@ -533,4 +533,61 @@ func TestCodexAutoApprovesMCPToolCallApprovalInFullAccess(t *testing.T) {
 	); ok {
 		t.Fatal("regular question must not auto-approve")
 	}
+
+	// Negative phrasings that contain affirmative or preference words must never be picked.
+	negCases := []struct {
+		name    string
+		options []string
+		want    string
+	}{
+		{
+			name:    "never allow before always allow",
+			options: []string{"Never allow", "Always allow"},
+			want:    "Always allow",
+		},
+		{
+			name:    "dont run this tool before run this tool",
+			options: []string{"Don't run this tool", "Run this tool"},
+			want:    "Run this tool",
+		},
+		{
+			name:    "curly apostrophe and do not and disallow",
+			options: []string{"Don\u2019t allow", "Do not allow", "Disallow", "Allow"},
+			want:    "Allow",
+		},
+		{
+			name:    "only negative options returns none",
+			options: []string{"Never allow", "Don't run this tool", "Do not allow", "Cancel", "No"},
+			want:    "",
+		},
+	}
+	for _, tc := range negCases {
+		opts := make([]protocol.SessionQuestionOption, len(tc.options))
+		for i, lbl := range tc.options {
+			opts[i] = protocol.SessionQuestionOption{Label: lbl}
+		}
+		got := pickCodexApprovalOption(opts)
+		if got != tc.want {
+			t.Errorf("%s: pickCodexApprovalOption(%v) = %q, want %q", tc.name, tc.options, got, tc.want)
+		}
+		ans, ok := codexAutoApproveMCPQuestions(
+			[]string{"mcp_tool_call_approval_neg"},
+			[]protocol.SessionQuestionItem{{Header: "Approve?", Options: opts}},
+		)
+		if tc.want == "" {
+			if ok {
+				t.Errorf("%s: expected ok=false when only negative options exist, got %#v", tc.name, ans)
+			}
+			continue
+		}
+		if !ok {
+			t.Errorf("%s: expected ok=true, got false", tc.name)
+			continue
+		}
+		entry, _ := ans["mcp_tool_call_approval_neg"].(map[string]any)
+		vals, _ := entry["answers"].([]string)
+		if len(vals) != 1 || vals[0] != tc.want {
+			t.Errorf("%s: answers = %#v, want %q", tc.name, ans, tc.want)
+		}
+	}
 }

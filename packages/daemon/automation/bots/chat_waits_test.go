@@ -17,10 +17,6 @@ import (
 func larkBot(t *testing.T, fs *fakeFeishu, decides bool, turn func(ctx context.Context, ask providers.TurnRequest) string) *groupFixture {
 	t.Helper()
 	f, b, _ := chatBot(t, fs.URL, nil, nil, protocol.BotConnector{Kind: protocol.BotConnectorLark, AppID: feishuApp, SigningSecret: feishuSecret})
-	ask := protocol.BotPermAsk
-	if _, err := f.svc.UpdateBot(protocol.BotUpdateRequest{BotID: b.ID, PermissionMode: &ask}); err != nil {
-		t.Fatal(err)
-	}
 	f.provider.turn = turn
 	if _, err := f.svc.AddAccessRule(protocol.BotAccessRule{BotID: b.ID, Source: protocol.BotConnectorLark, Principal: "ou_7", MayDecide: decides}); err != nil {
 		t.Fatal(err)

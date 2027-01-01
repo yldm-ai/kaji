@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/tidwall/gjson"
@@ -1282,20 +1283,41 @@ func codexAutoApproveMCPQuestions(qIDs []string, questions []protocol.SessionQue
 }
 
 func pickCodexApprovalOption(options []protocol.SessionQuestionOption) string {
-	isNegative := func(low string) bool {
-		for _, word := range []string{"deny", "cancel", "reject", "decline", "abort", "refuse", "block", "skip"} {
-			if strings.Contains(low, word) {
+	tokenize := func(label string) []string {
+		low := strings.NewReplacer("\u2019", "'", "\u2018", "'").Replace(strings.ToLower(strings.TrimSpace(label)))
+		return strings.FieldsFunc(low, func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '\''
+		})
+	}
+	isNegative := func(tokens []string) bool {
+		for _, tok := range tokens {
+			if strings.HasSuffix(tok, "n't") {
+				return true
+			}
+			switch tok {
+			case "no", "not", "never", "dont", "cant", "wont",
+				"deny", "denied", "cancel", "canceled", "cancelled",
+				"reject", "rejected", "decline", "declined",
+				"abort", "aborted", "refuse", "refused",
+				"block", "blocked", "skip", "skipped",
+				"stop", "dismiss", "disallow", "disallowed",
+				"forbid", "forbidden", "disable", "disabled",
+				"prohibit", "prohibited", "unapproved":
 				return true
 			}
 		}
-		return low == "no" || strings.HasPrefix(low, "no ") || strings.HasPrefix(low, "no,")
+		return false
 	}
-	isAffirmative := func(low string) bool {
-		if isNegative(low) {
+	isAffirmative := func(tokens []string) bool {
+		if len(tokens) == 0 || isNegative(tokens) {
 			return false
 		}
-		for _, word := range []string{"approve", "allow", "accept", "yes", "always", "permit", "once", "run"} {
-			if strings.Contains(low, word) {
+		for _, tok := range tokens {
+			switch tok {
+			case "approve", "approved", "allow", "allowed",
+				"accept", "accepted", "yes", "always",
+				"permit", "permitted", "once", "run",
+				"continue", "proceed":
 				return true
 			}
 		}
@@ -1303,11 +1325,11 @@ func pickCodexApprovalOption(options []protocol.SessionQuestionOption) string {
 	}
 	fallback := ""
 	for _, opt := range options {
-		low := strings.ToLower(strings.TrimSpace(opt.Label))
-		if !isAffirmative(low) {
+		tokens := tokenize(opt.Label)
+		if !isAffirmative(tokens) {
 			continue
 		}
-		if strings.Contains(low, "once") || strings.Contains(low, "session") || strings.Contains(low, "this") {
+		if slices.Contains(tokens, "once") || slices.Contains(tokens, "session") || slices.Contains(tokens, "this") {
 			return opt.Label
 		}
 		if fallback == "" {
