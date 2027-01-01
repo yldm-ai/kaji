@@ -206,6 +206,37 @@ func TestReservationsHoldTheirRoom(t *testing.T) {
 	}
 }
 
+// A reservation whose work is being created lasts longer than one that nobody uses, whether there are few or many.
+func TestAHeldReservationOutlastsTheOthers(t *testing.T) {
+	for _, n := range []int{2, 12} {
+		c := &clock{time.Unix(1000, 0)}
+		g := NewGauge()
+		g.now = c.now
+		cfg, r := protocol.PlacementConfig{MaxSessions: 20}, idle()
+		r.Cores, r.MemoryTotal = 32, 128<<30
+		var ids []string
+		for range n {
+			id, _ := g.Reserve(r, cfg)
+			ids = append(ids, id)
+		}
+		g.Hold(ids[1], 10*time.Minute)
+		c.t = c.t.Add(9 * time.Minute)
+		if l := g.Load(r, cfg); l.Reserved != 1 {
+			t.Errorf("%d of %d reservations are left after 9 minutes, want the held one", l.Reserved, n)
+		}
+		g.Release(ids[1])
+		if l := g.Load(r, cfg); l.Reserved != 0 {
+			t.Errorf("%d reservations are left after the release", l.Reserved)
+		}
+		id, _ := g.Reserve(r, cfg)
+		g.Hold(id, 10*time.Minute)
+		c.t = c.t.Add(11 * time.Minute)
+		if l := g.Load(r, cfg); l.Reserved != 0 {
+			t.Error("a held reservation never ends")
+		}
+	}
+}
+
 type fakeSource struct {
 	mu    sync.Mutex
 	hosts []Host

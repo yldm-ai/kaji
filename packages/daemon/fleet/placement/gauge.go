@@ -187,6 +187,23 @@ func (g *Gauge) Reserve(r Reading, cfg protocol.PlacementConfig) (id string, loa
 	return id, load
 }
 
+// Hold keeps a reservation for as long as most, because its work is being created. Release still ends it.
+func (g *Gauge) Hold(id string, most time.Duration) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	// A reservation counts as made at the time that lets it end after most.
+	until := g.now().Add(most - reservationTTL)
+	if _, ok := g.reserved[id]; ok {
+		g.reserved[id] = until
+		return
+	}
+	for i := range g.inlineN {
+		if g.inlineRes[i].id == id {
+			g.inlineRes[i].at = until
+		}
+	}
+}
+
 // Release ends a reservation, because its session runs now or never will.
 func (g *Gauge) Release(id string) {
 	g.mu.Lock()
