@@ -633,7 +633,8 @@ func (m *Manager) PoolStatus(kindFilter string) protocol.ProviderPoolStatus {
 					break
 				}
 			}
-		} else if enabled && summary.Overflow != nil && summary.Overflow.Ready {
+		} else if enabled && summary.Overflow != nil && summary.Overflow.Ready && slices.ContainsFunc(entries, func(e protocol.AccountPoolEntry) bool { return e.Ready && e.Exhausted }) {
+			// As for a new session, only a used-up account leads to EveryAPI, not one that is signed out.
 			summary.ActiveAccount = summary.Overflow.Provider
 			summary.OverflowActive = true
 		}

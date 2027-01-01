@@ -335,6 +335,9 @@ func TestAccountPoolCreateOverflowsOnlyForAUsedUpAccount(t *testing.T) {
 			if s.Provider != tc.want {
 				t.Fatalf("provider = %q, want %q", s.Provider, tc.want)
 			}
+			if pool := mgr.PoolStatus("claude").Pools[0]; pool.OverflowActive != (tc.want == protocol.EveryAPIClaudeProviderID) {
+				t.Errorf("the status says that the overflow is active: %v, but a new session starts on %s", pool.OverflowActive, s.Provider)
+			}
 		})
 	}
 }
