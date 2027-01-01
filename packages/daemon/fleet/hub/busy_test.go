@@ -61,6 +61,38 @@ func TestABusyHostIsNotAway(t *testing.T) {
 	}
 }
 
+// An attempt ends by its own deadline, whose error names neither the address nor what happened.
+func TestAHostThatLetsTheTimeRunOutSaysWhyInPlainWords(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	gone, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = gone.Close()
+	late := fmt.Errorf("dial: failed to WebSocket dial: %w", context.DeadlineExceeded)
+	for _, tc := range []struct {
+		name, url string
+		since     time.Duration
+		want      string
+	}{
+		{"nobody there", "ws://" + gone.Addr().String() + "/ws", 0, "nothing answers at " + gone.Addr().String()},
+		{"on, but silent for too long", "ws://" + ln.Addr().String() + "/ws", linkBusyLimit, busyMessage},
+		{"over ssh", "ssh://nobody@" + gone.Addr().String(), 0, late.Error()},
+	} {
+		l := &hostLink{cfg: protocol.ConnectedHost{ID: "h", URL: tc.url}, settled: make(chan struct{})}
+		if tc.since > 0 {
+			l.busySince = time.Now().Add(-tc.since)
+		}
+		if l.lost(t.Context(), late); l.status != LinkOffline || l.err != tc.want {
+			t.Errorf("%s: %s (%s), want %s", tc.name, l.status, l.err, tc.want)
+		}
+	}
+}
+
 // While a host that never answers is tried again, its status still says why the last attempt failed.
 func TestALinkThatIsTriedAgainSaysWhy(t *testing.T) {
 	l := &hostLink{cfg: protocol.ConnectedHost{ID: "h", URL: "nonsense"}, settled: make(chan struct{})}
