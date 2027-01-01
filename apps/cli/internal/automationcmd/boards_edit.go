@@ -274,7 +274,7 @@ func (t boardTarget) card(ctx context.Context, cl *client.Client, cardID string)
 	if boardIDs[0] == "" {
 		projectID, err := t.project(ctx, cl)
 		if err != nil {
-			return protocol.Board{}, protocol.BoardCard{}, nil, err
+			return protocol.Board{}, protocol.BoardCard{}, nil, fmt.Errorf("%w, or --board to name the board of the card", err)
 		}
 		list, err := cl.ListBoards(ctx, projectID)
 		if err != nil {
@@ -541,6 +541,10 @@ func newBoardMoveCmd() *cobra.Command {
 				}
 				saved, err := cl.MoveBoardCard(ctx, req)
 				if err != nil {
+					// Without a position the card was not looked up, so the ID of a board is only found out here.
+					if res, boardErr := cl.ListBoardCards(ctx, args[0]); boardErr == nil {
+						return isBoardError{res.Board}
+					}
 					return err
 				}
 				printBoardCards([]protocol.BoardCard{saved})
