@@ -89,6 +89,10 @@ func StartAnswering(t *testing.T, idiom core.Idiom, kind string, answer protocol
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws", SkipFirstRun: true})
 		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{dialog(cx, st)}}
 	}, nsgotest.Size(1100, 860), nsgotest.Environment(core.Environment{Idiom: idiom, Locale: "en"}))
-	app.WaitUntil(10*time.Second, func() bool { return st.ConnStatus.GetUntracked() == "connected" })
+	// What the app reads on connecting replaces what a test puts in its place, so it has to be there first.
+	app.WaitUntil(10*time.Second, func() (read bool) {
+		st.Scope.Untrack(func() { read = st.ConnStatus.Get() == "connected" && st.ConfigKnown() })
+		return read
+	})
 	return app, st, release, asked
 }
