@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -74,6 +75,23 @@ func runStandaloneHelper(args []string) int {
 		}
 		if server.Version == "0.6.0.0" {
 			trialLife = 100 * time.Millisecond
+		}
+		if server.Version == "0.6.5.0" {
+			// It is told to stop while it reads its own build, which is after the daemon started.
+			build := filepath.Join(cmdutil.FlagHome, "build")
+			if err := syscall.Mkfifo(build, 0o600); err != nil {
+				return err
+			}
+			daemonExecutable = func() (string, error) { return build, nil }
+			go func() {
+				f, err := os.OpenFile(build, os.O_WRONLY, 0)
+				if err != nil {
+					return
+				}
+				_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+				time.Sleep(200 * time.Millisecond)
+				_ = f.Close()
+			}()
 		}
 		if server.Version == "0.8.0.0" {
 			// It passes the rehearsal and cannot start.
@@ -411,6 +429,18 @@ func TestATrialKeepsToItself(t *testing.T) {
 	}
 	if log, _ := os.ReadFile(filepath.Join(home, "daemon.log")); !strings.Contains(string(log), "nobody ended this trial") {
 		t.Errorf("the trial did not end by itself: %s", log)
+	}
+}
+
+// The signal ended the process at once, so a mirror that was being written was taken for one that the user had edited.
+func TestASignalClosesADaemonThatJustStarted(t *testing.T) {
+	first, _, _ := makeSwapTestBinaries(t)
+	t.Setenv(standaloneHelperEnv, "1")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, versionOf(t, first, "0.6.5.0").Binary, "daemon", "run", "--home", t.TempDir(), "--listen", "127.0.0.1:0").CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "Shutting down Kaji daemon") {
+		t.Fatalf("the daemon did not close: %v\n%s", err, out)
 	}
 }
 
