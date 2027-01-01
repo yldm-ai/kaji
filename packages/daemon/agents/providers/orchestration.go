@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -41,7 +42,7 @@ func applyTurnEnv(cmd *exec.Cmd, env map[string]string) {
 	}
 	base := cmd.Env
 	if base == nil {
-		base = baseSubprocessEnv()
+		base = childenv.Environ()
 	}
 	keys := make([]string, 0, len(env))
 	for k := range env {

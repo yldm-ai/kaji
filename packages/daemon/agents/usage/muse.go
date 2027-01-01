@@ -16,6 +16,7 @@ import (
 
 	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/msp"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -507,7 +508,7 @@ func (s *Service) askAntigravity(ctx context.Context, a Account, snap reading, a
 		return fallbackLocal(snap, agg, protocol.UsageErrorNotInstalled, "Antigravity (agy) is not installed")
 	}
 	cmd := exec.CommandContext(ctx, bin, "-p", "/usage", "--output-format", "json")
-	env := append(os.Environ(), "AGY_CLI_DISABLE_AUTO_UPDATE=true")
+	env := append(childenv.Environ(), "AGY_CLI_DISABLE_AUTO_UPDATE=true")
 	if a.Dir != "" {
 		shimHome, err := os.MkdirTemp("", "kaji-agy-usage-*")
 		if err != nil {

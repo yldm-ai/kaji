@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -50,20 +51,6 @@ func (l LaunchOverride) resolveBinary(confBinary, defaultBinary string) (bin str
 	return lookupBinary(confBinary, defaultBinary)
 }
 
-// baseSubprocessEnv returns the daemon environment with daemon-auth password variables stripped so agent harnesses, MCP servers, and installers cannot inherit them.
-func baseSubprocessEnv() []string {
-	raw := os.Environ()
-	out := make([]string, 0, len(raw))
-	for _, kv := range raw {
-		name, _, _ := strings.Cut(kv, "=")
-		if name == "KAJI_PASSWORD" || name == "PASEO_PASSWORD" {
-			continue
-		}
-		out = append(out, kv)
-	}
-	return out
-}
-
 // dedupeEnv collapses duplicate environment keys keeping the last assignment (matching os/exec semantics) so callers scanning env slices observe the effective value.
 func dedupeEnv(env []string) []string {
 	seen := make(map[string]int, len(env))
@@ -87,7 +74,7 @@ func dedupeEnv(env []string) []string {
 // apply adds the profile environment on top of the command's environment (or the daemon's when unset), and the folders of its program to the PATH.
 func (l LaunchOverride) apply(cmd *exec.Cmd) {
 	if cmd.Env == nil {
-		cmd.Env = baseSubprocessEnv()
+		cmd.Env = childenv.Environ()
 	}
 	if len(l.Env) > 0 {
 		env := cmd.Env
@@ -107,14 +94,14 @@ func (l LaunchOverride) applyPath(cmd *exec.Cmd) {
 		return
 	}
 	if cmd.Env == nil {
-		cmd.Env = baseSubprocessEnv()
+		cmd.Env = childenv.Environ()
 	}
 	cmd.Env = prependPath(cmd.Env, l.ShimDir)
 }
 
 // environ returns the daemon environment with the profile environment applied, for probes that build their own command.
 func (l LaunchOverride) environ(extra map[string]string) []string {
-	env := baseSubprocessEnv()
+	env := childenv.Environ()
 	for k, v := range l.Env {
 		env = append(env, k+"="+expandHome(v))
 	}
@@ -256,7 +243,7 @@ func (p *PiRPCProvider) SupportsLaunchWrap() bool  { return true }
 func applyLaunch(cmd *exec.Cmd, req TurnRequest) {
 	if len(req.LaunchEnv) > 0 {
 		if cmd.Env == nil {
-			cmd.Env = baseSubprocessEnv()
+			cmd.Env = childenv.Environ()
 		}
 		for k, v := range req.LaunchEnv {
 			cmd.Env = append(cmd.Env, k+"="+v)

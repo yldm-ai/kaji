@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -86,7 +87,7 @@ func withPathDirs(env []string, dirs ...string) []string {
 	}
 	all := env
 	if all == nil {
-		all = os.Environ()
+		all = childenv.Environ()
 	}
 	path := pathOf(all)
 	if next := appendPath(path, dirs...); next != path {
