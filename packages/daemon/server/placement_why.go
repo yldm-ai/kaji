@@ -55,7 +55,7 @@ func whyNext(st protocol.PlacementStatus) string {
 		if h.Reason != "" {
 			continue
 		}
-		c := placement.Candidate{Host: placement.Host{ID: h.ID, ServerID: h.ServerID, Name: h.Name}, Load: *h.Load}
+		c := placement.Candidate{Host: placement.Host{ID: h.ID, ServerID: h.ServerID, Name: h.Name, Overflow: h.Overflow}, Load: *h.Load}
 		if h.Next {
 			ready = slices.Insert(ready, 0, c)
 		} else {
@@ -84,6 +84,10 @@ func whyPlaced(chosen placement.Candidate, ready []placement.Candidate, st proto
 		words := c.Name + " " + usedWords(&c.Load)
 		if why, ok := passed[c.ID]; ok {
 			parts = append(parts, words+" was passed over: "+why)
+			continue
+		}
+		if c.Overflow && !chosen.Overflow {
+			parts = append(parts, words+" is only for what the others have no room for")
 			continue
 		}
 		if fit := placement.FitOf(tier, &c.Load); fit > placement.FitOf(tier, &chosen.Load) {

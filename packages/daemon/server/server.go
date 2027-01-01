@@ -53,6 +53,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/nettunnel"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/nodecreds"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/placement"
+	"github.com/yldm-ai/kaji/packages/daemon/fleet/sandbox"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/tunnels"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/proxyenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/trash"
@@ -115,6 +116,8 @@ type Options struct {
 	ResourceThresholds     *resources.Thresholds
 	// MachineLoad overrides the machine status that placement and swarms measure and that clients are told (tests).
 	MachineLoad func() protocol.MachineStatus
+	// SandboxHome replaces the home folder that is searched for sign-ins before this host runs a command for another one (tests).
+	SandboxHome string
 	// TierClassifier replaces the Jev-backed task tier classifier used by placement (tests).
 	TierClassifier *placement.TierClassifier
 	// GCBuildCaches and GCDiskFree replace the build caches of the computer and the free space of its disks for garbage collection (tests).
@@ -313,6 +316,9 @@ type Daemon struct {
 	diffSubs checkoutDiffSubs
 	// reviewNotesMu serializes the read-modify-write of diff review notes across clients.
 	reviewNotesMu sync.Mutex
+
+	// sandbox runs commands here for workspaces of other hosts.
+	sandbox *sandbox.Manager
 
 	kiln         kilnState
 	gitHost      *githost.Service
@@ -865,6 +871,7 @@ func Start(opts Options) (*Daemon, error) {
 		return d.git.DiscardUnfinishedWorktree(ctx, journal, d.startedAt)
 	})
 	d.placements = newPlacementQueue(d)
+	d.startSandbox()
 	d.startConnectedHosts()
 	// Placement asks it which hosts take work.
 	if err := d.startCloud(); err != nil {
@@ -1067,6 +1074,7 @@ func (d *Daemon) Close() {
 	if d.placements != nil {
 		d.placements.interrupt()
 	}
+	d.sandbox.Close()
 	if d.cloud != nil {
 		d.cloud.Close()
 	}

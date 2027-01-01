@@ -73,6 +73,7 @@ func (s placementSource) Hosts() []placement.Host {
 	if err != nil {
 		return out
 	}
+	overflow := s.d.cloudPool().OverflowOnly
 	seen, online := map[string]bool{self: true}, map[string]bool{}
 	for _, h := range hosts {
 		online[h.ServerID] = online[h.ServerID] || !h.Disabled && h.Status == "online"
@@ -83,7 +84,7 @@ func (s placementSource) Hosts() []placement.Host {
 			continue
 		}
 		seen[h.ServerID] = true
-		out = append(out, placement.Host{ID: h.ID, ServerID: h.ServerID, Name: cmp.Or(h.Name, h.ID), Online: h.Status == hub.LinkOnline, Busy: h.Status == hub.LinkBusy || s.d.conn.links.Reconnecting(h.ID)})
+		out = append(out, placement.Host{ID: h.ID, ServerID: h.ServerID, Name: cmp.Or(h.Name, h.ID), Online: h.Status == hub.LinkOnline, Busy: h.Status == hub.LinkBusy || s.d.conn.links.Reconnecting(h.ID), Overflow: overflow && s.d.cloud.OwnsHost(h.ID)})
 	}
 	return out
 }
@@ -99,7 +100,9 @@ func (d *Daemon) hostLoad(ctx context.Context) protocol.HostLoad {
 	// Placement sizing is a daemon-only hot path. It reads machine/session
 	// counters and cached provider readiness; it must never start or wait for an
 	// agent session or ask a model to decide capacity.
-	return d.gauge.Load(d.loadReading(ctx), d.cfgMgr.Config().Placement)
+	load := d.gauge.Load(d.loadReading(ctx), d.cfgMgr.Config().Placement)
+	load.SandboxJobs = d.sandbox.Active()
+	return load
 }
 
 func (d *Daemon) loadReading(ctx context.Context) placement.Reading {
@@ -159,7 +162,7 @@ func placementFromClient(data json.RawMessage, current protocol.PlacementConfig)
 		return current, err
 	}
 	// The current config shares its memory with everyone who reads it, so nothing is decoded into it.
-	next := protocol.PlacementConfig{Labels: maps.Clone(current.Labels), Taints: slices.Clone(current.Taints), Role: current.Role, Standby: current.Standby, KeepSessions: current.KeepSessions, SessionCores: current.SessionCores, SessionMemoryGB: current.SessionMemoryGB, SessionDiskGB: current.SessionDiskGB}
+	next := protocol.PlacementConfig{Labels: maps.Clone(current.Labels), Taints: slices.Clone(current.Taints), Role: current.Role, Standby: current.Standby, KeepSessions: current.KeepSessions, BuildsElsewhere: current.BuildsElsewhere, SessionCores: current.SessionCores, SessionMemoryGB: current.SessionMemoryGB, SessionDiskGB: current.SessionDiskGB}
 	var lists struct {
 		Labels json.RawMessage `json:"labels"`
 		Taints json.RawMessage `json:"taints"`
@@ -651,6 +654,11 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 				}
 				continue
 			}
+			// Nobody is signed in to a subscription there.
+			want := want
+			if h.Overflow {
+				want.Provider = protocol.OverflowProvider(want.Provider)
+			}
 			res, err := d.reserveOn(ctx, h, want, job.askedBy != nil)
 			if err != nil {
 				refused[h.ID] = protocol.PlacementNoAnswer
@@ -712,6 +720,9 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 				continue
 			}
 			receipt = store.PlacementReceipt{HostID: h.ID, HostName: h.Name, ProjectID: res.ProjectID, BaseBranch: want.BaseBranch, Why: "the work can only run on this host", TaskLabels: job.labels, HostRules: want.HostRules}
+			if want.Provider != job.want.Provider {
+				receipt.Provider = want.Provider
+			}
 			if movable {
 				st := d.conn.placer.StatusFor(want.HostRules)
 				receipt.Why = whyPlaced(c, order, st, passedOver(st, refused, noClone, want.HostRules), want.HostRules, want.Tier)
@@ -719,6 +730,9 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 					receipt.Why += "; " + job.tier.Reason
 				} else if want.Tier == protocol.TaskTierLight || want.Tier == protocol.TaskTierHeavy {
 					receipt.Why += "; this is " + string(want.Tier) + " work"
+				}
+				if receipt.Provider != "" {
+					receipt.Why += "; " + receipt.Provider + " does the work of " + job.want.Provider + " there, as no computer with the subscription takes it now"
 				}
 			}
 			if job.key != "" {
@@ -845,7 +859,11 @@ func (d *Daemon) growCloud(key string, want protocol.HostReserveRequest, st prot
 			return false, h.Name + " could not take it, and another node would be the same"
 		}
 	}
-	return d.cloud.Grow(cloud.Want{Key: key, Repo: want.RemoteURL, Provider: want.Provider, Tier: want.Tier, Suits: suits})
+	provider := want.Provider
+	if d.cloudPool().OverflowOnly {
+		provider = protocol.OverflowProvider(provider)
+	}
+	return d.cloud.Grow(cloud.Want{Key: key, Repo: want.RemoteURL, Provider: provider, Tier: want.Tier, Suits: suits})
 }
 
 // describeMove fills in what another host needs to start the same work, and reports whether another host can: the work has to begin in a new worktree of a project with an origin, on a new branch or on a pull request, and to need nothing else from this host.
@@ -933,6 +951,11 @@ func (d *Daemon) reserveOn(ctx context.Context, h placement.Host, want protocol.
 func placedElsewhere(req protocol.CreateWorkspaceRequest, r store.PlacementReceipt, reservation string) protocol.CreateWorkspaceRequest {
 	req.ProjectID, req.Cwd, req.BaseBranch, req.Reservation = r.ProjectID, "", r.BaseBranch, reservation
 	req.Subscribe, req.CallerSessionID, req.Issue = false, "", nil
+	if r.Provider != "" && req.InitialSession != nil {
+		initial := *req.InitialSession
+		initial.Provider = r.Provider
+		req.InitialSession = &initial
+	}
 	return req
 }
 

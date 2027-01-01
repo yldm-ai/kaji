@@ -541,12 +541,15 @@ func (d *Daemon) beginMoveUpload(meta protocol.FileBeginMeta) (*moveUpload, erro
 	if !moveIDPattern.MatchString(meta.MoveID) {
 		return nil, errors.New("invalid move id")
 	}
-	if !slices.Contains(protocol.SessionMovePartNames, meta.Path) {
+	if meta.Path != protocol.SandboxPartBundle && !slices.Contains(protocol.SessionMovePartNames, meta.Path) {
 		return nil, fmt.Errorf("unknown move part %q", meta.Path)
 	}
 	limit := protocol.MaxSessionMoveBytes
-	if meta.Path == protocol.SessionMovePartTimeline {
+	switch meta.Path {
+	case protocol.SessionMovePartTimeline:
 		limit = protocol.MaxSessionMoveTimelineBytes
+	case protocol.SandboxPartBundle:
+		limit = protocol.MaxSandboxBundleBytes
 	}
 	if meta.Size < 0 || meta.Size > limit {
 		return nil, fmt.Errorf("move part %s is %d bytes, over the %d limit", meta.Path, meta.Size, limit)

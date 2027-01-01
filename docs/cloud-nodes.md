@@ -48,6 +48,7 @@ kaji cloud destroy <node>
 - **An idle node that is kept for too long shows it.** `kaji cloud list` has `OVERDUE by` in the column IDLE, the reason, and what the node has cost so far. `cloud.step_failed` tells you once, with the cost, when the copy fails or the node cannot be destroyed three times in a row.
 - **Only a running daemon destroys its idle nodes.** While it is off, or cannot reach a node, the machine goes on costing money. `--idle never` turns the automatic destruction off.
 - SSH on the node is open to the internet and accepts only the daemon's key. Alibaba Cloud, Tencent Cloud and Volcengine use a security group of yours (`--security-group`), which has to allow port 22 from the daemon. Alibaba Cloud and Volcengine also need a `--subnet`.
+- Nodes can also only build and test for agents that stay on your own computers: see [Agents here, builds in the cloud](build-in-the-cloud.md).
 - Use credentials that may only manage virtual machines; for AWS there is [a policy](#aws), and for Azure [a role](#azure). Temporary AWS credentials are not supported.
 
 Region, machine type, allowed types, budget and images of each provider are set in `config.yaml` on the daemon's computer:

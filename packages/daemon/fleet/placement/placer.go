@@ -30,6 +30,8 @@ type Host struct {
 	Online             bool
 	// Busy marks a host that is not online because it is too slow to answer, not because it is away.
 	Busy bool
+	// Overflow marks a host that gets work only while no other one takes it.
+	Overflow bool
 }
 
 // Source lists the hosts, this daemon first, and reads their load.
@@ -339,12 +341,23 @@ func (p *Placer) orderLocked(now time.Time, rules protocol.HostRules) []Candidat
 	}
 	// Among equal hosts the order of the list stays, which begins with this daemon.
 	slices.SortStableFunc(out, func(a, b Candidate) int {
+		if a.Overflow != b.Overflow {
+			return overflowLast(a.Overflow)
+		}
 		if c, _ := Compare(&a.Load, &b.Load); c != 0 {
 			return c
 		}
 		return cmp.Compare(p.tieRankLocked(a.ID), p.tieRankLocked(b.ID))
 	})
 	return out
+}
+
+// overflowLast orders two hosts of which only one is for overflow, and a tells whether the first is that.
+func overflowLast(a bool) int {
+	if a {
+		return 1
+	}
+	return -1
 }
 
 // tieStartLocked returns the index in p.hosts just after the host that most
@@ -424,7 +437,7 @@ func (p *Placer) statusLocked(now time.Time, rules protocol.HostRules) protocol.
 	start := p.tieStartLocked()
 	for i, h := range p.hosts {
 		r := p.hostReadings[i]
-		out := protocol.PlacementHost{ID: h.ID, ServerID: h.ServerID, Name: h.Name, Reason: reasonFor(h, r, now, rules)}
+		out := protocol.PlacementHost{ID: h.ID, ServerID: h.ServerID, Name: h.Name, Overflow: h.Overflow, Reason: reasonFor(h, r, now, rules)}
 		if r != nil && !r.at.IsZero() {
 			loads = append(loads, r.load)
 			out.Load = &loads[len(loads)-1]
@@ -435,7 +448,11 @@ func (p *Placer) statusLocked(now time.Time, rules protocol.HostRules) protocol.
 		}
 		rank := (i - start + len(p.hosts)) % len(p.hosts)
 		if next >= 0 {
-			if c, _ := Compare(out.Load, st.Hosts[next].Load); c > 0 || c == 0 && rank >= nextRank {
+			c, _ := Compare(out.Load, st.Hosts[next].Load)
+			if out.Overflow != st.Hosts[next].Overflow {
+				c = overflowLast(out.Overflow)
+			}
+			if c > 0 || c == 0 && rank >= nextRank {
 				continue
 			}
 		}

@@ -67,6 +67,7 @@ The command is called `kaji-cli` in the downloads. `kaji-cli daemon link-cli` ma
 | [Several computers](docs/fleet.md) | The control computer, automatic placement, roles, credentials, disk space |
 | [Swarms](docs/swarm.md) | One task among many workers: how many run, their budget, painting one picture together |
 | [Cloud nodes](docs/cloud-nodes.md) | Machines in your own cloud account, their budget and images |
+| [Agents here, builds in the cloud](docs/build-in-the-cloud.md) | Building and testing on cloud nodes while the agents and their sign-ins stay on your computers |
 | [Control center and events](docs/control-center.md) | Following all sessions, approvals, webhooks and pull requests |
 | [Skyport](docs/skyport.md) | The 3D world of Kaji Studio, an app of its own for macOS |
 | [Architecture](docs/architecture.md) | What each part of the repository does |

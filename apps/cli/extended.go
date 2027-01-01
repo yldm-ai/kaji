@@ -8,6 +8,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/gitcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/projectcmd"
+	"github.com/yldm-ai/kaji/apps/cli/internal/sandboxcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/sessioncmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/toolcmd"
 )
@@ -24,6 +25,7 @@ func registerExtendedCommands(root *cobra.Command) {
 		daemoncmd.NewPushCmd(),
 		daemoncmd.NewClusterCmd(),
 		daemoncmd.NewCloudCmd(),
+		sandboxcmd.NewSandboxCmd(),
 		daemoncmd.NewRolloutCmd(),
 		daemoncmd.NewOnboardCmd(),
 		projectcmd.NewOpenCmd(),
