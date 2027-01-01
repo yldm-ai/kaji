@@ -48,6 +48,7 @@ var SessionNeedKinds = []string{NeedInput, NeedApproval, NeedCredentials, NeedDe
 const (
 	maxProgressLine = 200
 	maxNeedText     = 500
+	maxNeedCode     = 64
 	maxNeeds        = 10
 	maxSteps        = 10000
 )
@@ -84,6 +85,20 @@ type SessionNeed struct {
 	Since time.Time `json:"since"`
 	// Routine says that it only asks whether to push, to open a pull request or to go on, which the standing policy answers. The session's daemon sets it.
 	Routine bool `json:"routine,omitempty"`
+	// Code is the code that somebody has to confirm outside of Kaji, such as the one of a device sign-in. It is read from Text when the session does not name it.
+	Code string `json:"code,omitempty"`
+}
+
+// PendingCode is the code of an approval outside of Kaji that the session waits for, empty without one.
+func (p *SessionProgress) PendingCode() string {
+	if p != nil {
+		for _, n := range p.Needs {
+			if n.Code != "" {
+				return n.Code
+			}
+		}
+	}
+	return ""
 }
 
 // SessionTestResults sums up the last test run a session told about.
@@ -221,8 +236,12 @@ func mergeNeeds(last, given []SessionNeed, now time.Time) ([]SessionNeed, error)
 		if n.Text == "" {
 			return nil, fmt.Errorf("say in text what the %s is about", n.Kind)
 		}
-		n.Routine = n.Kind != NeedCredentials && RoutineAsk(n.Text)
-		same := func(o SessionNeed) bool { return o.Kind == n.Kind && o.Text == n.Text }
+		if n.Code = oneLine(n.Code, maxNeedCode); n.Code == "" {
+			n.Code = ApprovalCode(n.Text)
+		}
+		n.Routine = n.Kind != NeedCredentials && n.Code == "" && RoutineAsk(n.Text)
+		// Another code is another request, which somebody has to hear of.
+		same := func(o SessionNeed) bool { return o.Kind == n.Kind && o.Text == n.Text && o.Code == n.Code }
 		if i := slices.IndexFunc(last, same); i >= 0 {
 			n.Since = last[i].Since
 		}
@@ -253,6 +272,13 @@ func (p *SessionProgress) Asked(ask string, routine bool, now time.Time) *Sessio
 		need.Text = "…" + string(r[len(r)-maxNeedText+1:])
 	}
 	next.Needs = []SessionNeed{need}
+	return &next
+}
+
+// AwaitsApproval returns p with the approval outside of Kaji that the session asked for at the end of its reply, as if it had reported that itself.
+func (p *SessionProgress) AwaitsApproval(ask, code string, now time.Time) *SessionProgress {
+	next := *p.Asked(ask, false, now)
+	next.Needs[0].Kind, next.Needs[0].Code = NeedApproval, code
 	return &next
 }
 

@@ -86,6 +86,10 @@ func (c *ClaudeProvider) RunTurn(ctx context.Context, req TurnRequest, sink Even
 			if err != nil {
 				return TurnResult{}, err
 			}
+			if !strings.HasPrefix(req.Prompt, "/") {
+				// A command has to stand first, so the turn after it is told.
+				req.Prompt = EndedWorkNote(c.sessions.takeEnded(req.SessionID)) + req.Prompt
+			}
 			res, err := sess.runTurn(ctx, req, sink)
 			if errors.Is(err, errClaudeSessionGone) && attempt == 0 {
 				continue

@@ -29,6 +29,7 @@ type reportProgressInput struct {
 type progressNeed struct {
 	Kind string `json:"kind" jsonschema:"input (information), approval, credentials or decision"`
 	Text string `json:"text" jsonschema:"What exactly you need and what for, so that it can be answered without reading the conversation. Never put a secret here"`
+	Code string `json:"code,omitempty" jsonschema:"The code that a person has to confirm outside of Kaji, such as the one that a device sign-in shows; say the address of the page in text. The person gets both at once"`
 }
 
 type progressTestInput struct {
@@ -51,7 +52,7 @@ func (s *Server) registerProgressTools(c *catalog) {
 		if in.Needs != nil {
 			report.Needs = []protocol.SessionNeed{}
 			for _, n := range in.Needs {
-				report.Needs = append(report.Needs, protocol.SessionNeed{Kind: n.Kind, Text: n.Text})
+				report.Needs = append(report.Needs, protocol.SessionNeed{Kind: n.Kind, Text: n.Text, Code: n.Code})
 			}
 		}
 		if t := in.Tests; t != nil {

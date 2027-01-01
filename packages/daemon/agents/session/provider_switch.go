@@ -151,7 +151,7 @@ func (m *Manager) applyProviderSwitchLocked(la *liveSession, from string, budget
 
 // finishProviderSwitch closes the session of the provider the session left and records the switch in its timeline.
 func (m *Manager) finishProviderSwitch(snap protocol.SessionSnapshot, from string, resumed bool) {
-	m.releaseProviderSession(snap.ID, from)
+	m.replaceProviderSession(snap.ID, from)
 	text := fmt.Sprintf("Switched provider from %s to %s (chat history handed off)", from, snap.Provider)
 	if resumed {
 		text = fmt.Sprintf("Switched provider from %s to %s (earlier %s session resumed)", from, snap.Provider, snap.Provider)

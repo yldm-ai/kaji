@@ -612,6 +612,7 @@ func Start(opts Options) (*Daemon, error) {
 	am.SetSessionTokenKey(secret[:])
 	am.SetSecretSource(sessionSecrets{d: d})
 	am.SetPictureDir(filepath.Join(cfgMgr.HomeDir(), "session-pictures"))
+	am.SetStateDir(filepath.Join(cfgMgr.HomeDir(), "workspace-state"))
 	am.SetWorktreeEnv(d.sessionWorktreeEnv)
 	am.SetWorkspaceFolders(d.workspaceFolders)
 	d.files.SetExtraDirs(d.extraDirsOf)

@@ -490,6 +490,10 @@ func (c *controlCenter) stallLocked(h *controlHost, cfg protocol.ControlCenterCo
 			s.State != protocol.HookStateDone && s.State != protocol.HookStateWaitingInput {
 			continue
 		}
+		if s.State == protocol.HookStateWaiting && phaseOf(s.Progress) == protocol.PhaseDone {
+			// It is finished, and what it left running, such as a development server, makes no progress.
+			continue
+		}
 		if s.State == protocol.HookStateDone || s.State == protocol.HookStateWaitingInput {
 			phase := phaseOf(s.Progress)
 			if phase == "" || phase == protocol.PhaseDone {
@@ -1280,7 +1284,7 @@ func (c *controlCenter) applyLocked(h *controlHost, ce protocol.ControlEvent) {
 	c.stateRev++
 	ev := ce.Event
 	// A host reports on its sessions and its machine only; whether it is online, and what waits for an answer, is for the center to say.
-	if !slices.Contains(protocol.EventWebhookTypes, ev.Type) {
+	if ev.Type == protocol.HookSessionQuestion || !slices.Contains(protocol.EventWebhookTypes, ev.Type) {
 		return
 	}
 	switch {

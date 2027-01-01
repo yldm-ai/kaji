@@ -345,6 +345,9 @@ func (ev *HookEvent) describeSession() string {
 	needs := ""
 	for _, n := range ev.Needs {
 		needs += fmt.Sprintf(" It needs %s, asked %s ago: %s.", needWords(n.Kind), PlainAge(time.Duration(n.AgeSeconds)*time.Second), strings.TrimRight(oneLine(n.Text, maxEventError), "."))
+		if n.Code != "" && !strings.Contains(oneLine(n.Text, maxEventError), n.Code) {
+			needs += " The code to confirm is " + n.Code + "."
+		}
 	}
 	switch ev.Type {
 	case HookSessionCreated:

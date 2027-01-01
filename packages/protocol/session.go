@@ -429,6 +429,8 @@ type SessionSnapshot struct {
 	QuietSince *time.Time `json:"quietSince,omitempty"`
 	// BackgroundWork is the live inventory of work the session keeps running outside its foreground turn; it is never restored across daemon restarts.
 	BackgroundWork []BackgroundWorkItem `json:"backgroundWork,omitempty"`
+	// EndedWork are commands the session had left running that ended with the agent's process, such as in a restart of the computer. The agent is told with its next turn, which clears them.
+	EndedWork []string `json:"endedWork,omitempty"`
 	// ProviderSubagents are subagents spawned inside the provider harness, oldest first.
 	ProviderSubagents []ProviderSubagent `json:"providerSubagents,omitempty"`
 	// WaitingOn is what a session without a running turn still waits for, so its last turn was not the end of its work; nil while it works and once it is done.

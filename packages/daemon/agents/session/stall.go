@@ -319,7 +319,7 @@ func (m *Manager) stopTurn(la *liveSession, sessionID, turnID string, settled <-
 		settle()
 		return
 	}
-	m.releaseProviderSession(sessionID, providerID)
+	m.replaceProviderSession(sessionID, providerID)
 	finish(cause)
 }
 
