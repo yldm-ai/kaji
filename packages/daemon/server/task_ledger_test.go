@@ -260,14 +260,17 @@ func TestTaskLedgerAcrossHosts(t *testing.T) {
 	waitFor(t, 15*time.Second, "alpha to go offline", func() bool { return !watched() })
 	waitTask(t, center, r.ID, "the offline mark", func(r protocol.TaskRecord) bool { return r.HostOffline && r.Status == protocol.TaskDone })
 	check := protocol.TaskAcceptRequest{ID: r.ID, Status: protocol.TaskRejected, By: "me"}
-	if _, err := cl.AcceptTask(t.Context(), check); err == nil || !strings.Contains(err.Error(), "offline") {
-		t.Errorf("a check while alpha is away: %v", err)
+	if got, err := cl.AcceptTask(t.Context(), check); err != nil || got.Acceptance.By != "me" {
+		t.Errorf("a check while alpha is away: %+v, %v", got, err)
 	}
 
 	// What changed while the link was down is read once it is back.
 	a = startMockDaemon(t, homeA, addrA)
 	late := runTurn(t, a, "hello")
 	waitTask(t, center, late, "the record made meanwhile", hasStatus(protocol.TaskDone))
+	if r := ledgerTask(t, center, r.ID); r.Acceptance == nil || r.Acceptance.By != "me" {
+		t.Errorf("the check while alpha was away is gone: %+v", r.Acceptance)
+	}
 
 	hosts, err := cl.ListHubHosts(t.Context())
 	if err != nil {

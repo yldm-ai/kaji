@@ -600,7 +600,8 @@ func (l *taskLedger) edit(ctx context.Context, id, serverID, msgType string, req
 	}
 	hosts := l.hostList()
 	i := slices.IndexFunc(hosts, func(h protocol.TaskHost) bool { return h.ServerID == r.ServerID })
-	if i < 0 || !hosts[i].Online && protocol.TaskStatusEnded(r.Status) {
+	// Of an edit here, only the card and the acceptance outlive the next copy from the host (CopyTaskRecords), so a host that may come back keeps the word on the rest.
+	if i < 0 || !hosts[i].Online && protocol.TaskStatusEnded(r.Status) && msgType != protocol.MsgTaskArchiveReq {
 		// Its host is gone, or offline after the task already ended, so record the edit on this copy.
 		now := time.Now().UTC()
 		if err := set(&r, now); err != nil {

@@ -263,6 +263,10 @@ func (s *Store) CopyTaskRecords(serverID string, records []protocol.TaskRecord, 
 				}
 				if last := ed.card; last != nil && last.EditedAt != nil && (r.Card == nil || r.Card.EditedAt == nil || r.Card.EditedAt.Before(*last.EditedAt)) {
 					c := *last
+					// What a session did to the task since then moves it, except out of Done, where only a person takes it from.
+					if at := r.Card; at != nil && at.MovedAt.After(*last.EditedAt) && last.Column != protocol.TaskColumnDone {
+						c.Column, c.Order, c.MovedAt = at.Column, at.Order, at.MovedAt
+					}
 					r.Card = &c
 					if c.Title != "" {
 						r.Title = c.Title
