@@ -319,12 +319,19 @@ func TestUnsignedReleaseBecomesTheLatest(t *testing.T) {
 	}
 }
 
-// TestSignedIndexIsAccepted signs with the NSGo command that a release build uses.
-func TestSignedIndexIsAccepted(t *testing.T) {
+// signTool builds the NSGo command that signs a release.
+func signTool(t *testing.T) string {
+	t.Helper()
 	tool := filepath.Join(t.TempDir(), "nsgo")
 	if out, err := exec.Command("go", "build", "-o", tool, "github.com/nsgo-dev/nsgo/cmd/nsgo").CombinedOutput(); err != nil {
 		t.Skipf("the NSGo command does not build here: %v\n%s", err, out)
 	}
+	return tool
+}
+
+// TestSignedIndexIsAccepted signs with the NSGo command that a release build uses.
+func TestSignedIndexIsAccepted(t *testing.T) {
+	tool := signTool(t)
 	_, key := testKey(t)
 	b := releaseBuild(t, commit(0), "0.2.0.171")
 	b.Index = filepath.Join(t.TempDir(), backendrelease.Index)

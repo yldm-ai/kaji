@@ -13,7 +13,7 @@ A computer that runs `kaji rollout watch` beside virtual machines ran out of mem
 
 ## Decision
 
-- **One budget**: `devrelease.Budget` replaces `Lanes`. The builds for the platforms, the linking, every test program, vet and the rest of a release that is built later (`Source.complete`) each take what they are expected to need before they start, and give it back afterwards. All rollouts of a process share `SharedBudget`. The tests get no more than half of it, so that the last programs can be compiled while the first ones run.
+- **One budget**: `devrelease.Budget` replaces `Lanes`. The builds for the platforms, the linking, every test program, vet and the rest of a release (`Source.buildRest`) each take what they are expected to need before they start, and give it back afterwards. All rollouts of a process share `SharedBudget`. The tests get no more than half of it, so that the last programs can be compiled while the first ones run.
 - **What the budget is**: the smaller of half of the memory that the computer has available, and what `memory.high` and `memory.max` of the own cgroup and of all above it leave. The cache of files on a disk does not count as used there, because the kernel takes it back; files in a tmpfs do.
 - **It is read again** before each command. While others on the computer use the memory, new commands wait. One of them always runs, so a rollout becomes slow and never stands still.
 - **Temporary files on the disk**: `TMPDIR` and `GOTMPDIR` of the go commands and of the tests are in the directory of the rollout, in `.check-*/t` and in `builds/*/.temp-*`. They go with the check and the build. `rollout.Sweep` removes what a killed rollout left, when the next one starts and holds the lock.

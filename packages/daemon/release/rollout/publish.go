@@ -112,7 +112,7 @@ func (r *Runner) release(ctx context.Context, b Build) (bool, error) {
 			return false, err
 		}
 		r.Log("publishing %s as a canary to %s", b.Version, r.Target)
-		// The rest of the release is a build like any other, which may wait behind the tests of the clients. That is no time of the upload.
+		// What the build lacks for a release is a build like any other, which may wait behind the tests of the clients. That is no time of the upload.
 		full, err := promoter.Complete(ctx, pub.Build)
 		if err == nil {
 			pub.Build = full
