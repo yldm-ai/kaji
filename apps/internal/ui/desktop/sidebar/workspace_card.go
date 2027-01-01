@@ -43,13 +43,15 @@ func spokesman(app *state.AppState, wsID, rowSessionID string, kind state.Attent
 	if row == nil || state.SessionAttention(*row) == kind || kind == state.AttentionIdle || kind == state.AttentionSnoozed {
 		return row
 	}
+	// Of several it is the one that was active last, which a press on the card opens (AppState.OpenAttention).
+	var speaks *protocol.SessionSnapshot
 	all := app.Sessions.Get()
 	for i := range all {
-		if s := &all[i]; s.WorkspaceID == wsID && state.SessionAttention(*s) == kind {
-			return s
+		if s := &all[i]; s.WorkspaceID == wsID && state.SessionAttention(*s) == kind && (speaks == nil || s.UpdatedAt.After(speaks.UpdatedAt)) {
+			speaks = s
 		}
 	}
-	return row
+	return cmp.Or(speaks, row)
 }
 
 func (c workspaceCard) render(cx *core.Scope, app *state.AppState) core.Node {

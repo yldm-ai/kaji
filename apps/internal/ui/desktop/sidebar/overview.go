@@ -586,14 +586,11 @@ func (p overviewParts) line(cx *core.Scope, prefix string, item func() overviewR
 		testID: prefix + core.Untracked(cx, item).id,
 		name:   title, title: title,
 		hint: func() string {
-			host := item().hostName
-			if says == nil {
-				return host
+			host, status := item().hostName, text.Get().status
+			if host == "" || status == "" {
+				return cmp.Or(status, host)
 			}
-			if host == "" {
-				return says()
-			}
-			return says() + ", " + host
+			return status + ", " + host
 		},
 		age: func() string {
 			r := item()
