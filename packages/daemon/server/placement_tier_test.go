@@ -352,10 +352,11 @@ func TestWorkerPlacementForwardsJevTelemetryToControl(t *testing.T) {
 	})
 
 	control.link(t, ctx, "Worker", worker)
-	worker.link(t, ctx, "Control", control)
+	// Whoever adds the first host becomes the control computer. The worker adds one too, so it has to know of the other's choice before.
 	waitFor(t, 10*time.Second, "worker knows control", func() bool {
 		return !worker.isControl() && control.isControl()
 	})
+	worker.link(t, ctx, "Control", control)
 	control.conn.placer.Refresh(ctx)
 
 	req := worker.request("Polish the empty-state microcopy for onboarding")
