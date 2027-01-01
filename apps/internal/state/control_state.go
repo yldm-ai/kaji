@@ -169,7 +169,7 @@ func newControlState(cx *core.Scope, s *AppState) *ControlState {
 		}
 		in := ControlInput{
 			Origin: s.ActiveHostID.Get(), Workspaces: s.Workspaces.Get(), Sessions: s.Sessions.Get(), Remote: s.RemoteHosts(),
-			Bots: s.Bots.Bots.Get(), Completed: s.Shell.completedWorkspaces(), Kept: s.ConnStatus.Get() != "connected", Clock: c.clock, Now: cx.Now(),
+			Bots: s.Bots.Bots.Get(), Completed: s.Shell.completedWorkspaces(), Kept: s.ConnStatus.Get() != "connected", Away: s.ActiveHostAway(), Clock: c.clock, Now: cx.Now(),
 		}
 		if studio := s.Shell.Studio.Get(); studio != nil {
 			in.Missions, in.Staff = studio.Items(), studio.Staff.Get()

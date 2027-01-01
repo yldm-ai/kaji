@@ -452,7 +452,7 @@ func phoneWorkspaces(
 			return inProject.Get()
 		}
 		secs := inProject.Get()
-		completed := sh.CompletedSet()
+		completed, away := sh.CompletedSet(), app.ActiveHostAway()
 		idx.TrackSummaries()
 		nowT := time.Now()
 		out := make([]state.SidebarSection, 0, len(secs))
@@ -462,7 +462,7 @@ func phoneWorkspaces(
 			for wi := range sec.Workspaces {
 				w := &sec.Workspaces[wi]
 				kind := sidebar.KindFromSummaryPtr(w, idx.SummaryUntracked(w.ID), nowT)
-				if statusOfKind(kind, w.Archived, completed[w.ID]) == sf {
+				if answerable(statusOfKind(kind, w.Archived, completed[w.ID]), away) == sf {
 					matched = append(matched, *w)
 				}
 			}
@@ -540,7 +540,7 @@ func phoneWorkspaces(
 			return c
 		}
 		secs := inProject.Get()
-		completed := sh.CompletedSet()
+		completed, away := sh.CompletedSet(), app.ActiveHostAway()
 		idx.TrackSummaries()
 		nowT := time.Now()
 		var seen map[string]struct{}
@@ -562,7 +562,7 @@ func phoneWorkspaces(
 					seen[w.ID] = struct{}{}
 				}
 				kind := sidebar.KindFromSummaryPtr(w, idx.SummaryUntracked(w.ID), nowT)
-				c.add(statusOfKind(kind, w.Archived, completed[w.ID]))
+				c.add(answerable(statusOfKind(kind, w.Archived, completed[w.ID]), away))
 			}
 		}
 		for _, h := range hostsInProject() {
@@ -710,10 +710,11 @@ func phoneHead(cx *core.Scope, app *state.AppState, item func() state.SidebarSec
 		if sec := item(); app.ShowArchived.Get() || sec.Kind == "inbox" && sec.Name != state.InboxPinned {
 			return c
 		}
+		away := app.ActiveHostAway()
 		for _, w := range sidebar.SectionWorkspaces(app, item()) {
 			sum := idx.SummarySnapshot(w.ID)
 			kind := sidebar.KindFromSummaryNow(w, sum)
-			c.add(statusOfKind(kind, w.Archived, sh.IsCompleted(w.ID)))
+			c.add(answerable(statusOfKind(kind, w.Archived, sh.IsCompleted(w.ID)), away))
 		}
 		return c
 	}).Get

@@ -75,6 +75,31 @@ func TestWaitingOfAnAwayComputerOutlivesTheSwitchAfterARestart(t *testing.T) {
 	}
 }
 
+// What the active computer asked can be given no answer once it is gone, and another computer that answers shows that it is not the phone that is offline.
+func TestWaitingOfTheActiveComputerIsBlockedWhileAnotherAnswers(t *testing.T) {
+	d, _ := startPairingDaemon(t)
+	away, other, dir := startSwitchedHost(t), startSwitchedHost(t), t.TempDir()
+	address := strings.TrimPrefix(strings.TrimSuffix(d.WSURL(), "/ws"), "ws://")
+	keepsWaiting(t, dir, "far")
+	s, app := startKeepingPhone(t, dir, "far", HostEntry{ID: "far", Name: "Laptop", URL: "ws://" + away.addr + "/ws"}, HostEntry{ID: "there", Name: "Studio", URL: "ws://" + other.addr + "/ws"})
+	app.WaitUntil(20*time.Second, func() bool { return s.ConnStatus.GetUntracked() == "error" })
+	count := func() (waits, blocked int) {
+		n := CountControl(core.Untracked(s.Scope, s.Control.Rows.Get))
+		return n[ControlWaiting], n[ControlBlocked]
+	}
+	if waits, blocked := count(); waits != 1 || blocked != 0 {
+		t.Fatalf("%d wait and %d are blocked while no computer answers, want 1 and 0", waits, blocked)
+	}
+	other.target.Store(&address)
+	app.WaitUntil(40*time.Second, func() bool {
+		waits, blocked := count()
+		return waits == 0 && blocked == 1
+	})
+	if !core.Untracked(s.Scope, s.ActiveHostAway) {
+		t.Fatal("the active computer does not count as away")
+	}
+}
+
 // A computer the phone did not start with counts too.
 func TestWaitingOfAnotherAwayComputerOutlivesARestart(t *testing.T) {
 	d, _ := startPairingDaemon(t)

@@ -530,7 +530,7 @@ func TestWaitingIsWhatTheControlCenterCounts(t *testing.T) {
 			}
 		}
 		rows := CountControl(buildControl(ControlInput{Workspaces: spaces, Sessions: sessions, Remote: []RemoteHost{away}}))
-		list := CountSessions(mergeSessions([]sessionSource{{serverID: "home", active: true, sessions: sessions}, {serverID: "srv-instabox", offline: true, sessions: away.Sessions}}))
+		list := CountSessions(mergeSessions([]sessionSource{{serverID: "home", sessions: sessions}, {serverID: "srv-instabox", offline: true, away: true, sessions: away.Sessions}}))
 		if open != waiting || rows[ControlWaiting] != waiting || list[SessionsNeedsInput] != waiting || rows[ControlBlocked] != blocked || list[SessionsBlocked] != blocked {
 			t.Fatalf("%s: %d open requests, Activity %v, All sessions %v, want %d waiting and %d blocked", what, open, rows, list, waiting, blocked)
 		}
