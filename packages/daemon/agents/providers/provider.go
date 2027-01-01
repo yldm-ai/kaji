@@ -36,11 +36,13 @@ type TurnRequest struct {
 	ThinkingOption string
 	SystemPrompt   string
 	McpServers     map[string]protocol.McpServerConfig
-	Env            map[string]string // extra environment for the provider process (KAJI_SESSION_ID, KAJI_SESSION_CWD, KAJI_WORKSPACE_ID)
-	Resume         *protocol.SessionPersistenceHandle
-	SteerCh        <-chan string // optional channel delivering mid-turn steer instructions (e.g. Codex turn/steer)
-	AskPermission  func(ctx context.Context, req protocol.SessionPermissionRequest) (protocol.PermissionDecision, error)
-	AskQuestion    func(ctx context.Context, req protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error)
+	// OwnKajiMCP reports whether the MCP server named "kaji" in McpServers is Kaji's own daemon server rather than a user-configured server with that name.
+	OwnKajiMCP    bool
+	Env           map[string]string // extra environment for the provider process (KAJI_SESSION_ID, KAJI_SESSION_CWD, KAJI_WORKSPACE_ID)
+	Resume        *protocol.SessionPersistenceHandle
+	SteerCh       <-chan string // optional channel delivering mid-turn steer instructions (e.g. Codex turn/steer)
+	AskPermission func(ctx context.Context, req protocol.SessionPermissionRequest) (protocol.PermissionDecision, error)
+	AskQuestion   func(ctx context.Context, req protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error)
 	// Options are the agent's provider options (feature toggles and provider-specific keys), already deep-merged over the provider profile defaults.
 	Options map[string]any
 	// Launch carries a provider profile's command and environment overrides.

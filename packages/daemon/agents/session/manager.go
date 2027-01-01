@@ -1604,6 +1604,7 @@ func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sy
 		ThinkingOption: snap.ThinkingOption,
 		SystemPrompt:   sysPrompt,
 		McpServers:     m.turnMcpServers(snap),
+		OwnKajiMCP:     m.ownServer(snap),
 		Env:            mergeTurnEnv(m.withSecretEnv(snap.WorkspaceID, m.withWorktreeEnv(snap.WorkspaceID, sessionEnv)), turnEnv(snap)),
 		Resume:         snap.Persistence,
 		Options:        snap.ProviderOptions,

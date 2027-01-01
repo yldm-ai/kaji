@@ -591,3 +591,54 @@ func TestCodexAutoApprovesMCPToolCallApprovalInFullAccess(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexAutoAcceptElicitation(t *testing.T) {
+	cases := []struct {
+		name       string
+		req        TurnRequest
+		serverName string
+		want       bool
+	}{
+		{
+			name:       "own kaji server in default mode",
+			req:        TurnRequest{Mode: protocol.SessionModeDefault, OwnKajiMCP: true},
+			serverName: "kaji",
+			want:       true,
+		},
+		{
+			name:       "own kaji server in read-only side chat",
+			req:        TurnRequest{Mode: protocol.SessionModeFullAccess, ReadOnly: true, OwnKajiMCP: true},
+			serverName: "kaji",
+			want:       true,
+		},
+		{
+			name:       "spoofed kaji server in default mode",
+			req:        TurnRequest{Mode: protocol.SessionModeDefault, OwnKajiMCP: false},
+			serverName: "kaji",
+			want:       false,
+		},
+		{
+			name:       "spoofed kaji server in read-only side chat",
+			req:        TurnRequest{Mode: protocol.SessionModeFullAccess, ReadOnly: true, OwnKajiMCP: false},
+			serverName: "kaji",
+			want:       false,
+		},
+		{
+			name:       "third-party server in full-access",
+			req:        TurnRequest{Mode: protocol.SessionModeFullAccess, OwnKajiMCP: true},
+			serverName: "external",
+			want:       true,
+		},
+		{
+			name:       "third-party server in read-only side chat",
+			req:        TurnRequest{Mode: protocol.SessionModeFullAccess, ReadOnly: true, OwnKajiMCP: true},
+			serverName: "external",
+			want:       false,
+		},
+	}
+	for _, tc := range cases {
+		if got := codexAutoAcceptElicitation(tc.req, tc.serverName); got != tc.want {
+			t.Errorf("%s: codexAutoAcceptElicitation = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

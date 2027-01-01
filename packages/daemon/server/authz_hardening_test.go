@@ -83,7 +83,7 @@ func TestDuplicateHelloClosesConnectionWithPolicyViolation(t *testing.T) {
 	}
 }
 
-func TestViaLinkRequiresOwnerPermission(t *testing.T) {
+func TestViaOwnerLinkRequiresOwnerPermissionAndViaLinkPreventsLoops(t *testing.T) {
 	opPerms, _ := protocol.PresetPermissions(protocol.PresetOperator)
 	spoofed := &wsClient{}
 	spoofed.applyAdmission(admission{
@@ -93,8 +93,11 @@ func TestViaLinkRequiresOwnerPermission(t *testing.T) {
 		ClientType: protocol.ClientCLI,
 		ClientInfo: &protocol.HelloClientInfo{Name: "Kaji host link"},
 	})
-	if spoofed.viaLink() {
-		t.Fatal("non-owner client spoofing Kaji host link must not satisfy viaLink()")
+	if spoofed.viaOwnerLink() {
+		t.Fatal("non-owner client spoofing Kaji host link must not satisfy viaOwnerLink()")
+	}
+	if !spoofed.viaLink() {
+		t.Fatal("non-owner daemon host link must still satisfy viaLink() to prevent askControl loops")
 	}
 
 	realLink := &wsClient{}
@@ -102,8 +105,8 @@ func TestViaLinkRequiresOwnerPermission(t *testing.T) {
 		ClientType: protocol.ClientCLI,
 		ClientInfo: &protocol.HelloClientInfo{Name: "Kaji host link"},
 	})
-	if !realLink.viaLink() {
-		t.Fatal("owner host link must satisfy viaLink()")
+	if !realLink.viaOwnerLink() || !realLink.viaLink() {
+		t.Fatal("owner host link must satisfy both viaOwnerLink() and viaLink()")
 	}
 }
 

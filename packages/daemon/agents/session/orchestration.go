@@ -286,22 +286,6 @@ func (m *Manager) VerifySessionToken(sessionID, token string) bool {
 	return hmac.Equal([]byte(m.SessionToken(sessionID)), []byte(token))
 }
 
-// ownKajiServer reports whether snap receives the daemon's own MCP server under the name "kaji" rather than a user-configured server with that name.
-func (m *Manager) ownKajiServer(snap protocol.SessionSnapshot) bool {
-	m.orch.mu.Lock()
-	launch := m.orch.launch[snap.ID]
-	m.orch.mu.Unlock()
-	if _, overridden := launch.McpServers[KajiMCPServerName]; overridden {
-		return false
-	}
-	if shared := m.sharedMcp.Load(); shared != nil {
-		if _, overridden := (*shared)(snap.WorkspaceID, snap.ID)[KajiMCPServerName]; overridden {
-			return false
-		}
-	}
-	return true
-}
-
 func (m *Manager) saveLaunchConfig(sessionID string, cfg protocol.SessionConfig) error {
 	launch := store.SessionLaunchConfig{
 		SystemPrompt:    cfg.SystemPrompt,

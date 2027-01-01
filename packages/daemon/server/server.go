@@ -2581,7 +2581,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		written := req.Issue == nil || strings.TrimSpace(req.InitialPrompt) != ""
 		req = d.applyIssuePrompt(ctx, req)
 		req.CreatedBy, req.OpenRepos = workspaceCreator(client), written && client.permissions().mayStartWork()
-		if !client.viaLink() {
+		if !client.viaOwnerLink() {
 			// It says whether a pull request comes from a fork, whose scripts are held back.
 			req.ChangeRequestHead = nil
 		}
