@@ -301,6 +301,65 @@ func TestAccountPoolAllExhaustedOnCreateOverflowsToEveryAPI(t *testing.T) {
 	}
 }
 
+// EveryAPI is billed by use: an account that cannot be used for another reason than its quota must say so instead of starting there.
+func TestAccountPoolCreateOverflowsOnlyForAUsedUpAccount(t *testing.T) {
+	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	full := []protocol.UsageMetric{{ID: "weekly", UsedPercent: 100, ResetAt: future, DurationSeconds: 7 * 86400}}
+	for _, tc := range []struct {
+		name   string
+		own    *poolTestProvider
+		work   *poolTestProvider
+		quotas map[string][]protocol.UsageMetric
+		want   string
+	}{
+		{name: "signed out", own: &poolTestProvider{signedOut: true, status: protocol.ProviderStatusUnavailable}, want: "claude"},
+		{name: "signed out but reported ready", own: &poolTestProvider{signedOut: true}, want: "claude"},
+		{name: "not installed", own: &poolTestProvider{status: protocol.ProviderStatusUnavailable}, want: "claude"},
+		{name: "both signed out", own: &poolTestProvider{signedOut: true}, work: &poolTestProvider{signedOut: true}, want: "claude"},
+		{name: "signed out, other account used up", own: &poolTestProvider{signedOut: true}, work: &poolTestProvider{}, quotas: map[string][]protocol.UsageMetric{"claude-work": full}, want: protocol.EveryAPIClaudeProviderID},
+		{name: "used up", own: &poolTestProvider{}, quotas: map[string][]protocol.UsageMetric{"claude": full}, want: protocol.EveryAPIClaudeProviderID},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.own.id = "claude"
+			provs := []providers.Provider{tc.own, &poolTestProvider{id: protocol.EveryAPIClaudeProviderID, extends: "claude"}}
+			if tc.work != nil {
+				tc.work.id, tc.work.extends, tc.work.accountDir = "claude-work", "claude", "~/.claude-work"
+				provs = append(provs, tc.work)
+			}
+			mgr := newPoolTestManager(t, true, provs...)
+			mgr.SetUsageWindows(func(p string) []protocol.UsageMetric { return tc.quotas[p] })
+			s, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "claude", Model: "big"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s.Provider != tc.want {
+				t.Fatalf("provider = %q, want %q", s.Provider, tc.want)
+			}
+		})
+	}
+}
+
+func TestAccountPoolKeepsTheChosenModel(t *testing.T) {
+	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	quotas := map[string][]protocol.UsageMetric{
+		"claude":      {{ID: "five_hour", UsedPercent: 75, ResetAt: future, DurationSeconds: 18000}},
+		"claude-work": {{ID: "five_hour", UsedPercent: 20, ResetAt: future, DurationSeconds: 18000}},
+	}
+	mgr := newPoolTestManager(t, true,
+		&poolTestProvider{id: "claude", models: []string{"small", "big"}},
+		&poolTestProvider{id: "claude-work", extends: "claude", accountDir: "~/.claude-work", models: []string{"small"}})
+	mgr.SetUsageWindows(func(p string) []protocol.UsageMetric { return quotas[p] })
+	for model, want := range map[string]string{"big": "claude", "small": "claude-work"} {
+		s, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "claude", Model: model}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Provider != want || s.Model != model {
+			t.Errorf("%s started as %s/%s, want %s/%s", model, s.Provider, s.Model, want, model)
+		}
+	}
+}
+
 func TestAccountPoolStatusExcludesNonPoolProfiles(t *testing.T) {
 	c1 := &poolTestProvider{id: "claude"}
 	c2 := &poolTestProvider{id: "claude-work", extends: "claude", accountDir: "~/.claude-work"}
