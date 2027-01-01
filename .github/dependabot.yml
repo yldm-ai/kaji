@@ -1,4 +1,6 @@
-# Weekly pull requests for minor and patch updates. A major update is a decision of its own and is made by hand. Security updates are not held back by the ignore rules below, which only name version updates.
+# Weekly pull requests for minor and patch updates. A major update of a Go module or an npm package is a decision of its own and is made by hand. Security updates are not held back by the ignore rules below, which only name version updates.
+#
+# A major update of an action is proposed as well, in a pull request of its own: the workflows pin actions to commits, and with an ignore rule nobody would notice that these fall behind.
 #
 # apps/go.mod is missing: it needs private modules of other organizations, which Dependabot cannot read. .github/workflows/vulnerabilities.yml does check it.
 version: 2
@@ -39,3 +41,15 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+
+  # The directory / covers .github/workflows. The composite actions in .github/actions use no other action.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      actions:
+        update-types: [minor, patch]
