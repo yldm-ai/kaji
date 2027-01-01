@@ -108,18 +108,24 @@ func TestReaderGetsNoReplayOfYesterday(t *testing.T) {
 func TestWebhookGetsNoReplayOfYesterday(t *testing.T) {
 	url, got := receiver(t, func(int) int { return 200 })
 	file := filepath.Join(t.TempDir(), "queue.json")
-	cfg := func(url string) func() protocol.EventWebhookConfig {
-		return func() protocol.EventWebhookConfig { return protocol.EventWebhookConfig{URL: url} }
-	}
-	now := time.Now().UTC()
-	away := newSender("srv", file, cfg("http://127.0.0.1:1/"), quiet, 1000, 20*time.Millisecond)
-	for _, ev := range dayOld(now) {
+	// What a daemon left on the disk yesterday. A sender that is away would write it too, but try and sum up some of the events while the others are still added, depending on how fast the disk is.
+	var left []protocol.HookEvent
+	for _, ev := range dayOld(time.Now().UTC()) {
 		// Within the day that the sender keeps them.
-		away.Emit(shifted(ev, 2*time.Hour))
+		ev = shifted(ev, 2*time.Hour)
+		ev.Severity, ev.Summary = ev.Level(), ev.Describe()
+		left = append(left, ev)
 	}
-	away.Close(0)
-	s := newSender("srv", file, cfg(url), quiet, 1000, 20*time.Millisecond)
+	b, err := json.Marshal(left)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := newSender("srv", file, func() protocol.EventWebhookConfig { return protocol.EventWebhookConfig{URL: url} }, quiet, 1000, 20*time.Millisecond)
 	t.Cleanup(func() { s.Close(0) })
+	now := time.Now().UTC()
 	s.Emit(wait("fresh", protocol.HookSessionQuestion, "fresh", now, now))
 	var evs []protocol.HookEvent
 	for range 2 {
