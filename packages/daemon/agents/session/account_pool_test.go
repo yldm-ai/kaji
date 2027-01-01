@@ -323,3 +323,28 @@ func TestAccountPoolStatusExcludesNonPoolProfiles(t *testing.T) {
 		t.Fatalf("overflow = %+v, want ready everyapi-claude", status.Pools[0].Overflow)
 	}
 }
+
+// A subscription that still has quota is never left for another account or for the service that is billed by use.
+func TestAccountPoolKeepsAnAccountThatIsNotUsedUp(t *testing.T) {
+	for name, text := range map[string]string{
+		"connection": "dial tcp 192.0.2.1:443: connect: connection refused",
+		"overloaded": "API Error: 529 overloaded_error: Overloaded",
+		"sign-in":    "Invalid API key · Please run /login",
+	} {
+		t.Run(name, func(t *testing.T) {
+			own := &poolTestProvider{id: "claude", fail: errors.New(text)}
+			work := &poolTestProvider{id: "claude-work", extends: "claude", accountDir: "~/.claude-work"}
+			overflow := &poolTestProvider{id: protocol.EveryAPIClaudeProviderID, extends: "claude"}
+			mgr := newPoolTestManager(t, true, own, work, overflow)
+			s, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "claude", Model: "big"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sendAndWait(t, mgr, s.ID, "task")
+			got, _ := mgr.Get(s.ID)
+			if got.Provider != "claude" || got.LastError == "" || work.count() != 0 || overflow.count() != 0 {
+				t.Fatalf("provider=%s error=%q work=%d overflow=%d, want the error to stay on claude", got.Provider, got.LastError, work.count(), overflow.count())
+			}
+		})
+	}
+}
