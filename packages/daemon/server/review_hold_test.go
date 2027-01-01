@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -104,36 +104,28 @@ func TestNewWorkWaitsWhileReviewIsFull(t *testing.T) {
 	}
 }
 
-// Another daemon goes by the board of the control computer, not by its own.
+// Another daemon goes by the board of the control computer, and by what it knows itself while that one is away.
 func TestReviewBacklogIsThatOfTheFleet(t *testing.T) {
-	center, cl, _ := startControlCenter(t, "")
-	a := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
-	addControlHost(t, center, cl, "alpha", a)
-	fillReview(t, center, 3)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	control, a, _ := newControlledHosts(t, ctx)
+	fillReview(t, control.Daemon, 3)
 	repo := initRepo(t)
 	if err := os.WriteFile(filepath.Join(repo, "kaji.yaml"), []byte("acceptance:\n  reviewLimit: 2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for end := time.Now().Add(20 * time.Second); a.isControl() && time.Now().Before(end); {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if a.isControl() {
-		t.Fatal("alpha did not learn of the control computer")
-	}
-	there := dialTestClient(t, t.Context(), client.Options{URL: a.WSURL()}, client.EventHandlers{})
 	req := protocol.CreateWorkspaceRequest{Cwd: repo, CreateWorktree: true, FromSession: "se-agent"}
-	var err error
-	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
-		// The link back to the control computer comes up shortly after.
-		if _, _, lerr := a.controlLink(); lerr == nil {
-			break
-		}
+	if _, err := a.cl.CreateWorkspace(ctx, req); err == nil || !strings.Contains(err.Error(), "3 tasks are In Review") {
+		t.Errorf("a does not know the board of the fleet: %v", err)
 	}
-	if _, err = there.CreateWorkspace(t.Context(), req); err == nil || !strings.Contains(err.Error(), "3 tasks are In Review") {
-		t.Errorf("alpha does not know the board of the fleet: %v", err)
+	repair := req
+	repair.FixesTask = "tk-review-1"
+	if err := a.holdAgentWork(ctx, repair); err != nil {
+		t.Errorf("a repair is held on a: %v", err)
 	}
-	req.FixesTask = "tk-review-1"
-	if _, err := there.CreateWorkspace(t.Context(), req); err != nil {
-		t.Errorf("a repair is held on alpha: %v", err)
+	control.Close()
+	waitFor(t, 20*time.Second, "the loss of the control computer", func() bool { _, _, err := a.controlLink(); return err != nil })
+	if err := a.holdAgentWork(ctx, req); err != nil {
+		t.Errorf("a is held by a board that it cannot read: %v", err)
 	}
 }
