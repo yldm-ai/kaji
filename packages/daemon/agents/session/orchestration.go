@@ -81,6 +81,8 @@ type orchestration struct {
 	subs         map[string]store.FinishSubscription
 	subsByChild  map[string][]string
 	subsByCaller map[string][]string
+	// ending holds the subscriptions of single sessions whose end is being told. They stay in subs until then, and a second end that comes meanwhile is not told again.
+	ending map[string]bool
 	// following holds the subscriptions whose remote child is being followed (see swarm.go); remotePoll is the constant remotePollInterval, shorter in tests.
 	following   map[string]bool
 	remotePoll  time.Duration
@@ -119,6 +121,7 @@ func newOrchestration() *orchestration {
 		subs:         make(map[string]store.FinishSubscription),
 		subsByChild:  make(map[string][]string),
 		subsByCaller: make(map[string][]string),
+		ending:       make(map[string]bool),
 		timers:       make(map[string]*time.Timer),
 		followLimit:  FollowLimit,
 		following:    make(map[string]bool),
@@ -787,6 +790,7 @@ func (o *orchestration) putSubLocked(sub store.FinishSubscription) {
 }
 
 func (o *orchestration) deleteSubLocked(id string) {
+	delete(o.ending, id)
 	sub, ok := o.subs[id]
 	if !ok {
 		return

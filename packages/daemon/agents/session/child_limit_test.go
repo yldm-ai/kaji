@@ -4,6 +4,7 @@ package session
 
 import (
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -59,4 +60,26 @@ func TestChildWhoseWaitForTheResetIsCalledOffHasFailed(t *testing.T) {
 	waitFor(t, "the error", func() bool { return len(toolRows(t, mgr, parentID, "session_errored")) == 1 })
 	waitFor(t, "the subscription to end", func() bool { return len(mgr.FinishSubscriptions(parentID)) == 0 })
 	waitSettled(t, mgr, parentID)
+}
+
+// Calling the wait off and stopping the child both end it at the same moment, and the parent hears of it once.
+func TestAnEndThatIsReportedTwiceAtOnceIsToldOnce(t *testing.T) {
+	mgr, _, parentID, childID := limitedChild(t)
+	child, _ := mgr.Get(childID)
+	sub := mgr.subsForChild(childID)[0]
+	var ends sync.WaitGroup
+	for range 8 {
+		ends.Go(func() {
+			mgr.endSubscription(sub, child, finishNotice{reason: "was canceled", event: protocol.SessionNotificationErrored}, "")
+		})
+	}
+	ends.Wait()
+	waitFor(t, "the error", func() bool { return len(toolRows(t, mgr, parentID, "session_errored")) > 0 })
+	waitSettled(t, mgr, parentID)
+	if n := len(toolRows(t, mgr, parentID, "session_errored")); n != 1 {
+		t.Errorf("the parent was told %d times", n)
+	}
+	if left := mgr.FinishSubscriptions(parentID); len(left) != 0 {
+		t.Errorf("%d subscriptions are left", len(left))
+	}
 }

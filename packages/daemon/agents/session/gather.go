@@ -126,11 +126,12 @@ func (m *Manager) endSubscription(sub store.FinishSubscription, child protocol.S
 	cost, unknown := m.workerCost(sub, child)
 	m.orch.mu.Lock()
 	cur, ok := m.orch.subs[sub.ID]
-	if !ok || cur.Done {
+	if !ok || cur.Done || m.orch.ending[cur.ID] {
 		m.orch.mu.Unlock()
 		return
 	}
 	if cur.GroupID == "" {
+		m.orch.ending[cur.ID] = true
 		m.orch.mu.Unlock()
 		n.turnID = turnID
 		m.deliverTurnNotice(cur, child, n)
