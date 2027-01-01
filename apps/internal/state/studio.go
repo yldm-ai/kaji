@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -515,14 +516,16 @@ func (b *BotsState) notifyStudio(item protocol.BotItem) {
 	if !s.NotificationPreferences().ShouldDeliver(protocol.NotificationKind{Kind: "session", Reason: reason}) {
 		return
 	}
-	s.NotifyInfo(body)
+	// Several projects can wait at once, so the notice says which one it is about.
+	project := PromptStashSnippet(PromptStashEntry{Text: item.Title})
+	s.Toasts.Show(ui.ToastContent{Title: body, Description: project})
 	if m.Provider == "demo" {
 		return
 	}
 	host := s.ActiveHostID.GetUntracked()
 	s.Scope.NotificationPermission(func(p core.NotificationPermission) {
 		if p == core.NotificationsGranted && s.ActiveHostID.GetUntracked() == host {
-			s.showNotification(core.Notification{ID: "studio:" + item.ID, Title: locales.StudioDeskOperations(s.Scope), Body: body}, nil)
+			s.showNotification(core.Notification{ID: "studio:" + item.ID, Title: body, Body: project}, nil)
 		}
 	})
 }
