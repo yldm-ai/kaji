@@ -1,6 +1,5 @@
 name: CI
-# Pull requests run the backend, CLI, image and stage checks automatically. The
-# workflow_dispatch entry remains useful for a focused rerun and for main.
+# Pull requests run the backend, CLI, image and stage checks automatically. The workflow_dispatch entry remains useful for a focused rerun and for main.
 
 on:
   pull_request:
@@ -32,6 +31,7 @@ jobs:
           cache: false
       - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
       - run: .github/scripts/next-version_test.sh
+      - run: .github/scripts/acceptance-merge-gate_test.sh
       - run: .github/scripts/phone-version_test.sh
       - run: .github/scripts/phone-accepted_test.sh
       - run: .github/scripts/backend-version_test.sh

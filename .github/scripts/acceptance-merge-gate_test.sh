@@ -17,7 +17,11 @@ expect_pending() { printf '%s' "$1" > "$tmp/pr.json"; expect_code 2; }
 
 expect_pass
 expect_pending '{"number":7,"title":"fix: button","head":{"sha":"abc"},"labels":[]}'
+printf '%s' '[{"user":{"login":"github-actions[bot]"},"body":"<!-- live-acceptance:abc -->"},{"user":{"login":"github-actions[bot]"},"body":"<!-- live-acceptance-failed:abc -->"}]' > "$tmp/comments.json"
 expect_fail '{"number":7,"title":"fix: button","head":{"sha":"abc"},"labels":[{"name":"acceptance-failed"}]}'
+# A push after a failed acceptance waits for a new one instead of staying failed.
+expect_pending '{"number":7,"title":"fix: button","head":{"sha":"def"},"labels":[{"name":"acceptance-failed"}]}'
+expect_pending '{"number":7,"title":"fix: button","head":{"sha":"def"},"labels":[{"name":"live-accepted"}]}'
 expect_policy_fail '{"number":1835,"title":"fix","head":{"sha":"abc"},"labels":[{"name":"live-accepted"}]}'
 printf '%s' '{"number":7,"title":"fix: button","head":{"sha":"abc"},"labels":[{"name":"live-accepted"}]}' > "$tmp/pr.json"
 printf '%s' '[{"user":{"login":"someone"},"body":"<!-- live-acceptance:abc -->"}]' > "$tmp/comments.json"

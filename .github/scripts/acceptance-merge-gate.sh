@@ -16,7 +16,14 @@ if [[ "$number" == "1835" ]]; then
   exit 3
 fi
 
-if grep -Fxq acceptance-failed <<<"$labels"; then
+# A marker counts only for the head it names, so that a push after either result asks for a new acceptance.
+has_marker() {
+  jq -e --arg marker "<!-- $1:$head_sha -->" '
+    any(.[]; .user.login == "github-actions[bot]" and ((.body // "") | contains($marker)))
+  ' <<<"$comments_json" >/dev/null
+}
+
+if grep -Fxq acceptance-failed <<<"$labels" && has_marker live-acceptance-failed; then
   echo "recorded live acceptance failed; repair is required" >&2
   exit 1
 fi
@@ -26,11 +33,7 @@ if ! grep -Fxq live-accepted <<<"$labels"; then
   exit 2
 fi
 
-if ! jq -e --arg sha "$head_sha" '
-  any(.[];
-    .user.login == "github-actions[bot]" and
-    ((.body // "") | contains("<!-- live-acceptance:" + $sha + " -->")))
-' <<<"$comments_json" >/dev/null; then
+if ! has_marker live-acceptance; then
   echo "live acceptance is pending: no bot evidence is bound to head $head_sha" >&2
   exit 2
 fi
