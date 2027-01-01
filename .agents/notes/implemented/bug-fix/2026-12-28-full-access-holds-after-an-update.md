@@ -13,7 +13,7 @@ The agent worker outlives the daemon, so it keeps the mode of the latest turn a 
 ## Alternatives considered
 
 - Storing the mode with the session: another field in every hand-written encoder of the snapshot, for something only the worker needs to know.
-- Allowing every request of a session in full access: at the time, a turn that began in full access was to go on asking for what the harness wants the user to decide. Since 2026-12-29 the adapters of Claude Code, Codex and Pi allow that too ([2026-12-27-everyapi-sessions-do-not-ask](2026-12-27-everyapi-sessions-do-not-ask.md)). The mode a turn began in still matters for a turn that began in plan mode, which goes on asking.
+- Allowing every request of a session in full access: initially avoided when a turn that began in full access was left to the harness. Updated on 2027-01-01 ([2026-12-28-full-access-counts-at-once](2026-12-28-full-access-counts-at-once.md)): `requestPermission` now also allows requests for turns that began in full access, so a turn started in full access no longer asks across restarts or on adapters that forward callbacks. `attachState.Mode` still matters so a turn that began in `plan` mode goes on asking after a daemon restart even if the session was later switched to full access.
 
 ## Consequences
 

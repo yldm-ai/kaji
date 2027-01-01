@@ -1791,8 +1791,8 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 			return resp, nil
 		}
 	}
-	if mode == protocol.SessionModeFullAccess && began != mode && began != protocol.SessionModePlan {
-		// The user chose full access while the turn runs. Its agent still has the mode the turn began in and goes on asking.
+	if !readOnly && providers.IsFullAccessMode(mode) && began != protocol.SessionModePlan && req.ToolKind != "switch_mode" {
+		// Full access approves tool requests without prompting, whether the turn began in or switched to full access.
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionAllowOnce}, nil
 	}
 	grant := grantOf(rules, req, cwd)

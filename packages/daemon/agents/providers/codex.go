@@ -241,7 +241,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				Whole:       wholeCall("CodexBash", params),
 			}
 			var decision protocol.PermissionDecision = protocol.PermissionAllowOnce
-			if req.AskPermission != nil && req.heldMode() != protocol.SessionModeFullAccess {
+			if req.AskPermission != nil && !IsFullAccessMode(req.heldMode()) {
 				if d, err := req.AskPermission(ctx, permReq); err == nil {
 					decision = d
 				} else {
@@ -279,7 +279,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				CreatedAt:   time.Now().UTC(),
 			}
 			var decision protocol.PermissionDecision = protocol.PermissionAllowOnce
-			if req.AskPermission != nil && req.heldMode() != protocol.SessionModeFullAccess {
+			if req.AskPermission != nil && !IsFullAccessMode(req.heldMode()) {
 				if d, err := req.AskPermission(ctx, permReq); err == nil {
 					decision = d
 				} else {
@@ -336,6 +336,12 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 					qReq.Questions = append(qReq.Questions, field)
 				}
 			}
+			if IsFullAccessMode(req.heldMode()) {
+				if answers, ok := codexAutoApproveMCPQuestions(qIDs, qReq.Questions); ok {
+					reply(map[string]any{"answers": answers})
+					return
+				}
+			}
 			if req.AskQuestion == nil {
 				reply(map[string]any{"answers": map[string]any{}})
 				return
@@ -382,7 +388,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			serverName := firstString(params, "serverName")
 			// Auto-accept in full-access mode and for Kaji's own built-in MCP server
 			// (which already enforces Kaji's guardrails and read-only role filters).
-			if req.heldMode() == "full-access" || serverName == "kaji" {
+			if IsFullAccessMode(req.heldMode()) || serverName == "kaji" {
 				reply(map[string]any{"action": "accept", "content": map[string]any{}, "_meta": nil})
 				return
 			}
@@ -690,10 +696,10 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	// 2. Start or resume thread. Auto keeps default's on-request approvals in the workspace-write sandbox, so approval requests reach Kaji's auto review.
 	approvalPolicy := "on-request"
 	sandbox := "workspace-write"
-	switch req.heldMode() {
-	case "plan":
+	switch mode := req.heldMode(); {
+	case mode == "plan":
 		sandbox = "read-only"
-	case "full-access":
+	case IsFullAccessMode(mode):
 		approvalPolicy = "never"
 		sandbox = "danger-full-access"
 	}
@@ -983,10 +989,10 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 	}
 	mcpArgs, mcpEnv := codexMcpConfigArgs(req.McpServers)
 	args = append(args, mcpArgs...)
-	switch req.heldMode() {
-	case "plan":
+	switch mode := req.heldMode(); {
+	case mode == "plan":
 		args = append(args, "--sandbox", "read-only")
-	case "full-access":
+	case IsFullAccessMode(mode):
 		args = append(args, "--dangerously-bypass-approvals-and-sandbox")
 	}
 	files, prompt, nonImageAttachments, removePictures := pictureFiles(req.Cwd, req.Prompt, req.Attachments)
@@ -1246,4 +1252,32 @@ func withoutExtendedPrefix(dir string) string {
 		return `\\` + share
 	}
 	return strings.TrimPrefix(dir, `\\?\`)
+}
+
+// codexAutoApproveMCPQuestions auto-approves Codex's mcp_tool_call_approval prompts in full-access mode.
+// Returns false if any question is not an MCP tool approval or lacks an approval option.
+func codexAutoApproveMCPQuestions(qIDs []string, questions []protocol.SessionQuestionItem) (map[string]any, bool) {
+	if len(qIDs) == 0 || len(qIDs) != len(questions) {
+		return nil, false
+	}
+	answers := make(map[string]any, len(qIDs))
+	for i, qid := range qIDs {
+		if !strings.HasPrefix(qid, "mcp_tool_call_approval") {
+			return nil, false
+		}
+		chosen := ""
+		for _, opt := range questions[i].Options {
+			low := strings.ToLower(strings.TrimSpace(opt.Label))
+			if (strings.Contains(low, "approve") || strings.Contains(low, "allow")) &&
+				!strings.Contains(low, "deny") && !strings.Contains(low, "cancel") && !strings.Contains(low, "reject") {
+				chosen = opt.Label
+				break
+			}
+		}
+		if chosen == "" {
+			return nil, false
+		}
+		answers[qid] = map[string]any{"answers": []string{chosen}}
+	}
+	return answers, true
 }

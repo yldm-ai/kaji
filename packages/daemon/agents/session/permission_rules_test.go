@@ -249,7 +249,7 @@ func (p *twiceProvider) RunTurn(ctx context.Context, req providers.TurnRequest, 
 }
 
 func TestFullAccessCountsForTheRunningTurn(t *testing.T) {
-	for began, wantAsked := range map[string]int{protocol.SessionModeDefault: 1, protocol.SessionModePlan: 2, protocol.SessionModeFullAccess: 2} {
+	for began, wantAsked := range map[string]int{protocol.SessionModeDefault: 1, protocol.SessionModePlan: 2, protocol.SessionModeFullAccess: 0} {
 		t.Run(began, func(t *testing.T) {
 			r := newRuleTest(t, began)
 			prov := &twiceProvider{commandProvider{Provider: r.prov.Provider}}
@@ -276,5 +276,28 @@ func TestFullAccessCountsForTheRunningTurn(t *testing.T) {
 				t.Fatalf("asked again: %d, answers %v", len(r.perms), prov.answers)
 			}
 		})
+	}
+}
+
+// An ACP harness reporting its asking or native full-access mode alias during a full-access session must not downgrade the session out of full-access.
+func TestFullAccessIgnoresDefaultLikeAndAliasSessionInfoUpdates(t *testing.T) {
+	r := newRuleTest(t, protocol.SessionModeFullAccess)
+	r.mgr.mu.RLock()
+	la := r.mgr.sessions[r.id]
+	r.mgr.mu.RUnlock()
+	sink := &managerSink{mgr: r.mgr, la: la}
+
+	for _, mode := range []string{"default", "build", "code", "agent", "yolo", "bypassPermissions", "allowAll"} {
+		sink.OnSessionInfo(providers.SessionInfo{ModeID: mode})
+		snap, ok := r.mgr.Get(r.id)
+		if !ok || snap.Mode != protocol.SessionModeFullAccess {
+			t.Fatalf("OnSessionInfo(%q) changed mode to %q, want %q", mode, snap.Mode, protocol.SessionModeFullAccess)
+		}
+	}
+
+	// A genuine switch into plan mode still applies.
+	sink.OnSessionInfo(providers.SessionInfo{ModeID: protocol.SessionModePlan})
+	if snap, ok := r.mgr.Get(r.id); !ok || snap.Mode != protocol.SessionModePlan {
+		t.Fatalf("OnSessionInfo(plan) mode = %q, want plan", snap.Mode)
 	}
 }

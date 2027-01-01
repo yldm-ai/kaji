@@ -8,9 +8,9 @@ An agent gets the mode of its session when a turn begins. A session switched to 
 
 ## Decision
 
-**The session manager allows what a running turn asks for once its session has full access** (`requestPermission`). A request that waits already keeps waiting: the user sees it and can answer it.
+**The session manager allows what a running turn asks for whenever its session has full access** (`requestPermission`), whether the turn began in full access or switched to it mid-turn. A request that waits already keeps waiting: the user sees it and can answer it.
 
-- A turn that began in full access is left alone by the session manager. Since 2026-12-29 the adapters of Claude Code, Codex and Pi allow what the agent asks for in such a turn before it gets there, also when a rule of the agent's own settings asks ([2026-12-27-everyapi-sessions-do-not-ask](2026-12-27-everyapi-sessions-do-not-ask.md)). Questions, plans and choices still go to the user.
+- Updated on 2027-01-01: previously a turn that began in full access was left alone by the session manager (`began != mode`), relying solely on each adapter to intercept callbacks. Any adapter, plugin, or custom harness that still sent a permission request on a turn started in full access therefore raised an approval card. `requestPermission` now auto-approves any non-`readOnly`, non-`switch_mode` request in `full-access` (or a native full-access alias) whenever the turn did not begin in `plan`, while `tool_hooks` (`before`) still run beforehand. Questions, plans and choices still go to the user.
 - A turn that began in plan mode goes on asking, because the agent was told only to plan.
 - A session held to reading is decided before.
 
@@ -21,8 +21,9 @@ An agent gets the mode of its session when a turn begins. A session switched to 
 
 ## Consequences
 
-- After a restart of the daemon the mode a surviving turn began in is not known. The daemon takes the present one for it, so such a turn asks again until it ends.
+- A turn started in full access no longer stalls on an approval card even if a provider adapter or plugin forwards a tool permission request.
+- After a restart of the daemon, a turn that began in `plan` mode still relies on `attachState.Mode` ([2026-12-28-full-access-holds-after-an-update](2026-12-28-full-access-holds-after-an-update.md)) so it keeps asking until it ends.
 
 ## Verification
 
-`TestFullAccessCountsForTheRunningTurn` switches the mode between two requests of one turn, for turns that began in default, plan and full access.
+`TestFullAccessCountsForTheRunningTurn` verifies switching into full access mid-turn for `default` (1 prompt) and `plan` (2 prompts), and 0 prompts for a turn that began in `full-access`.

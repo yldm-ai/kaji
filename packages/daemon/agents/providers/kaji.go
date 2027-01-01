@@ -561,7 +561,7 @@ func (t *kajiTurn) approve(ctx context.Context, call builtin.ToolCall) (err erro
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if t.req.Mode == "full-access" && !t.req.ReadOnly {
+	if IsFullAccessMode(t.req.heldMode()) && !t.req.ReadOnly {
 		return nil
 	}
 	if t.takeChangedCall(tool, input) {

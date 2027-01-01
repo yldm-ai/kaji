@@ -241,7 +241,7 @@ func claudeInteractiveArgs(prefix []string, req TurnRequest, partial bool) []str
 	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
 		args = append(args, "--resume", req.Resume.ProviderSessionID)
 	}
-	if req.heldMode() == protocol.SessionModeFullAccess && claudeRefusesFullAccess(req) {
+	if IsFullAccessMode(req.heldMode()) && claudeRefusesFullAccess(req) {
 		// Claude Code asks for each tool instead, and handleClaudeControlTool allows it without asking the user.
 		return append(args, "--permission-mode", "default")
 	}

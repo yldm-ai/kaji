@@ -486,3 +486,33 @@ func TestAgentsTellWhichMcpServersFailed(t *testing.T) {
 		t.Errorf("Claude Code: %v", sink.failed)
 	}
 }
+
+func TestCodexAutoApprovesMCPToolCallApprovalInFullAccess(t *testing.T) {
+	ans, ok := codexAutoApproveMCPQuestions(
+		[]string{"mcp_tool_call_approval_call1"},
+		[]protocol.SessionQuestionItem{{
+			Header:   "Approve MCP tool?",
+			Question: "Allow docs/search?",
+			Options:  []protocol.SessionQuestionOption{{Label: "Cancel"}, {Label: "Approve Once"}, {Label: "Approve this session"}},
+		}},
+	)
+	if !ok {
+		t.Fatal("expected mcp_tool_call_approval to auto-approve")
+	}
+	entry, _ := ans["mcp_tool_call_approval_call1"].(map[string]any)
+	vals, _ := entry["answers"].([]string)
+	if len(vals) != 1 || vals[0] != "Approve Once" {
+		t.Fatalf("answers = %#v, want Approve Once", ans)
+	}
+
+	// Regular user questions must never be auto-answered.
+	if _, ok := codexAutoApproveMCPQuestions(
+		[]string{"target"},
+		[]protocol.SessionQuestionItem{{
+			Header:  "Target",
+			Options: []protocol.SessionQuestionOption{{Label: "Approve Once"}},
+		}},
+	); ok {
+		t.Fatal("regular question must not auto-approve")
+	}
+}
