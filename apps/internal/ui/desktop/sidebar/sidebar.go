@@ -685,11 +685,25 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 
 	// The status glyph shows the workspace's place in the attention ranking, by shape and color: an unread finish shows a green check until read, a read workspace a small dot.
 	summary := heldSummary(cx, app, lv, wsID)
+	// An archived conversation is in no list, and still what its workspace was for.
+	rowSession := func() *protocol.SessionSnapshot {
+		if s := app.Session(summary().RowSessionID); s != nil {
+			return s
+		}
+		last, _ := app.LastConversation(wsID)
+		return last
+	}
+	rowSessionTitle := func() string {
+		if s := rowSession(); s != nil {
+			return s.Title
+		}
+		return ""
+	}
 	// Match the branch and checkout against the full title, before localizing or shortening its label.
 	useTaskTitle := func() bool { return app.Workbench() && strings.TrimSpace(app.SidebarFilter.Get()) == "" }
 	fullTitle := core.NewMemo(cx, func() string {
 		if useTaskTitle() {
-			return desktopRowTitle(item(), summary().RowSessionTitle)
+			return desktopRowTitle(item(), rowSessionTitle())
 		}
 		return item().Title
 	}).Get
@@ -711,14 +725,14 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		return colors.Faint()
 	}
 
-	// A workspace with a conversation is the card of it. It stays a row in the archive, in the results of a search and above its conversations.
-	carded := core.NewMemo(cx, func() bool {
-		if lv.flat || !useTaskTitle() || item().Archived {
-			return false
+	// A workspace is the card of its conversation. It stays a row in the archive, in the results of a search and above its conversations.
+	carded := core.NewMemo(cx, func() bool { return !lv.flat && useTaskTitle() && !item().Archived }).Get
+	alone := core.NewMemo(cx, func() bool { return !item().Archived && summary().RowSessionID == "" })
+	cx.Effect(func() {
+		if alone.Get() && app.Workbench() && app.ConnStatus.Get() == "connected" {
+			app.ReadLastConversation(wsID)
 		}
-		s := app.Session(summary().RowSessionID)
-		return s != nil && !s.Archived
-	}).Get
+	})
 
 	identity := func() string {
 		if lv.qualifiers == nil || fullTitle() != item().Title {
@@ -813,7 +827,9 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 			}
 			// A card opens the conversation that it shows, and a row what the workspace had on screen last.
 			if !app.OpenAttention(item().ID) && core.Untracked(cx, carded) {
-				app.OpenSession(core.Untracked(cx, summary).RowSessionID)
+				if s := core.Untracked(cx, rowSession); s != nil {
+					app.OpenConversation(item().ID, s.ID)
+				}
 			}
 			if lv.onDismiss != nil {
 				lv.onDismiss()
@@ -836,7 +852,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 			return s
 		},
 		Children: []core.Node{rowTint(cx, lv.idx, item), core.Show{When: carded, Then: func(cx *core.Scope) core.Node {
-			return workspaceCard{item: item, kind: kind, summary: summary, title: title, fullTitle: fullTitle, identity: identity, quiet: quiet, lead: lead, status: status, counts: rowLineCounts(cx, item), placed: nest != nil}.render(cx, app)
+			return workspaceCard{item: item, kind: kind, summary: summary, session: rowSession, title: title, fullTitle: fullTitle, identity: identity, quiet: quiet, lead: lead, status: status, counts: rowLineCounts(cx, item), placed: nest != nil}.render(cx, app)
 		}, Else: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: padding, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
 				lead,
@@ -916,7 +932,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		return core.Group(sidebar.RowMenu(cx, app, item, bucket, summary, lv.idx))
 	})}}
 	if lv.onDismiss == nil {
-		card := newDetailsCard(cx, app, item, kind, summary, isSelected)
+		card := newDetailsCard(cx, app, item, kind, summary, rowSession, isSelected)
 		trigger = sessionDragSource(cx, app, item, summary, card.hold, trigger)
 		// Without a pointer to rest, a press on the row would open the card.
 		if core.Untracked(cx, cx.Env().Desktop) {

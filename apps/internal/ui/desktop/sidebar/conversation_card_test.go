@@ -79,7 +79,7 @@ func TestAConversationCardSaysWhatGoesOn(t *testing.T) {
 	}
 }
 
-// A workspace with a conversation is its card, so the groups above leave it out until its section folds. Who waits for the user stands in both.
+// Every workspace is a card, and that of a conversation takes it out of the groups above until its section folds. Who waits for the user stands in both.
 func TestAWorkspaceIsTheCardOfItsConversation(t *testing.T) {
 	now := time.Now()
 	spaces := []protocol.Workspace{{ID: "w", ProjectID: "shop", Title: "feat/checkout", Branch: "feat/checkout", UpdatedAt: now}, {ID: "asks", ProjectID: "shop", Title: "fix/login", Branch: "fix/login", UpdatedAt: now}, {ID: "empty", ProjectID: "shop", Title: "trunk", Branch: "trunk", UpdatedAt: now}}
@@ -114,8 +114,8 @@ func TestAWorkspaceIsTheCardOfItsConversation(t *testing.T) {
 	has(true, `id:ws-row-w >> text:"One step checkout"`, `id:ws-row-w >> text:"The form is done."`, "id:ws-branch-w", "id:sidebar-quick-older",
 		`id:ws-row-asks >> text:"Repair the login"`, `id:ws-row-asks >> text:"make check"`)
 	has(false, "id:sidebar-quick-works", "id:sidebar-running", "id:sidebar-quick-lead")
-	if card, row := app.Find("id:ws-row-w").WindowFrame().Size.Height, app.Find("id:ws-row-empty").WindowFrame().Size.Height; row*2 > card {
-		t.Errorf("a workspace without a conversation takes %v, and a card %v", row, card)
+	if card, empty := app.Find("id:ws-row-w").WindowFrame().Size, app.Find("id:ws-row-empty").WindowFrame().Size; empty.Width != card.Width || empty.Height < 46 {
+		t.Errorf("a workspace without a conversation is %v, which is no card like %v", empty, card)
 	}
 	app.Post(func() { s.OpenSession("older") })
 	app.Settle()
@@ -267,6 +267,28 @@ func TestACardAsksForTheConversationThatItOpens(t *testing.T) {
 	app.Press("id:ws-row-w")
 	app.Settle()
 	if id := s.SelectedSessionID.GetUntracked(); id != "newer" {
+		t.Errorf("the card opens %q", id)
+	}
+}
+
+// Once the last conversation of a workspace is archived its card still says what it was about, and not the number that Kaji gave the branch.
+func TestACardKeepsTheTitleOfAnArchivedConversation(t *testing.T) {
+	gone := restingSession("gone", time.Hour)
+	gone.Archived = true
+	app, s := listOf(t, gone)
+	app.Post(func() {
+		name := "kaji/workspace-49844af1"
+		s.Workspaces.Set([]protocol.Workspace{{ID: "w", ProjectID: "shop", Title: name, Branch: name}})
+	})
+	app.Settle()
+	for _, want := range []string{"Title of gone", "Said by gone"} {
+		if !app.Exists(`id:ws-row-w >> text:"` + want + `"`) {
+			t.Errorf("the card does not say %q", want)
+		}
+	}
+	app.Press("id:ws-row-w")
+	app.Settle()
+	if id := s.SelectedSessionID.GetUntracked(); id != "gone" {
 		t.Errorf("the card opens %q", id)
 	}
 }

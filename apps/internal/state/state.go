@@ -335,6 +335,9 @@ type AppState struct {
 	refreshes                                  uint64
 	// labelEdits are the labels being assigned to workspaces, by workspace. UI goroutine only.
 	labelEdits map[string][]string
+	// lastConversations are what LastConversation tells, and readingConversations the workspaces whose answer is on its way.
+	lastConversations    *core.Signal[map[lastConversationKey]*protocol.SessionSnapshot]
+	readingConversations map[lastConversationKey]bool
 	// sessionLists counts the session lists RefreshAll has read.
 	sessionLists int
 	// pluginPushes counts the plugin lists the daemon pushed; a RefreshAll list read before the latest push is older than it and dropped.
@@ -984,6 +987,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		PaneFindQuery:        core.NewSignal(cx, ""),
 		EditorReveal:         core.NewSignal(cx, EditorReveal{}),
 		sourceViews:          core.NewSignalFunc(cx, map[string]bool{}, nil),
+		lastConversations:    core.NewSignalFunc(cx, map[lastConversationKey]*protocol.SessionSnapshot{}, nil),
+		readingConversations: map[lastConversationKey]bool{},
 		OpenWorkspaceTabs:    core.NewSignalFunc(cx, []string(nil), nil),
 		LabelManagerOpen:     core.NewSignal(cx, false),
 		ActiveBrowserCmd:     core.NewSignal[*protocol.BrowserCommand](cx, nil),
