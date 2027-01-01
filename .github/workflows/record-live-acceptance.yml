@@ -1,0 +1,65 @@
+name: Record live acceptance
+
+# Run this only after the rolled-out build has been exercised on a real machine.
+# The recorded marker is tied to the exact PR head, so a later push invalidates it.
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+        type: number
+      head_sha:
+        description: Exact rolled-out PR head SHA
+        required: true
+        type: string
+      result:
+        description: Result of the real-machine acceptance
+        required: true
+        type: choice
+        options: [passed, failed]
+      evidence:
+        description: Short evidence or link to the acceptance report
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify the head did not move
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          SHA: ${{ inputs.head_sha }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)" = "$SHA"
+      - name: Record passed acceptance
+        if: inputs.result == 'passed'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          SHA: ${{ inputs.head_sha }}
+          EVIDENCE: ${{ inputs.evidence }}
+        run: |
+          gh pr edit "$PR" --add-label live-accepted --remove-label acceptance-failed
+          gh pr comment "$PR" --body "<!-- live-acceptance:$SHA -->\nLive acceptance passed on the rolled-out build. Evidence: $EVIDENCE"
+          gh workflow run acceptance-merge-gate.yml --ref main -f "pr=$PR"
+      - name: Record failed acceptance and dispatch repair
+        if: inputs.result == 'failed'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          SHA: ${{ inputs.head_sha }}
+          EVIDENCE: ${{ inputs.evidence }}
+        run: |
+          gh pr edit "$PR" --remove-label live-accepted --add-label acceptance-failed || true
+          gh pr comment "$PR" --body "Live acceptance failed for $SHA. Evidence: $EVIDENCE"
+          gh workflow run acceptance-repair.yml --ref main \
+            -f "pr=$PR" -f "head_sha=$SHA" \
+            -f 'reason=Real-machine acceptance failed; repair is required.'

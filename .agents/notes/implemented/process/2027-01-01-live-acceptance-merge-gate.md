@@ -1,0 +1,25 @@
+# Agent Note: Live acceptance is a merge prerequisite
+
+Status: implemented
+
+## Problem
+
+The repository had CI that was manually started and had no merge check tying a pull request to a real-machine acceptance after rollout. A passing build or an older acceptance could therefore be mistaken for evidence for the current pull-request head. There was also no automatic repair handoff when acceptance failed, and the review queue had no feature freeze at twenty items.
+
+## Decision
+
+The repository uses three GitHub workflows and one trusted shell check. `acceptance-merge-gate.yml` runs from trusted metadata, never checks out or executes pull-request code, and fails unless the PR has `live-accepted` plus a comment marker containing its exact head SHA. `record-live-acceptance.yml` verifies that the rolled-out SHA is still the PR head before recording pass or failure. A later push therefore invalidates the evidence automatically.
+
+Failed gates dispatch `acceptance-repair.yml`, which removes stale acceptance, adds `acceptance-failed`, comments the reason, and assigns the PR back to its author. Open PRs labelled `in-review` (or `status:in-review`) are counted; once the count reaches 20, feature PRs are rejected by the gate. PR #1835 is an explicit merge-train exclusion.
+
+The existing CI workflow now runs on pull-request updates as well as manual dispatch. The live gate must be configured as a required status check on `main`; labels are repository configuration and are documented rather than created implicitly by an untrusted PR.
+
+## Alternatives considered
+
+- Running the acceptance workflow with `pull_request` and checking out the PR would make the gate simpler, but it would expose write-capable credentials to fork code. Trusted metadata plus a checkout of `main` keeps the gate script and mutation steps out of the PR execution boundary.
+- Binding acceptance only to a label would be easy to operate, but a label can remain after a new push. The SHA marker and head verification prevent that stale-evidence bypass.
+- Automatically editing source code after failure was rejected: the repair handoff is explicit and reviewable, while the merge gate remains deterministic and does not create an AI-authored change.
+
+## Consequences
+
+The merge train requires a real-machine rollout and an operator-supplied evidence string before every changed head can merge. This adds a deliberate human checkpoint, but makes the acceptance proof auditable, prevents unaccepted merges, and gives a failed acceptance a repeatable repair path. The repository still needs the required-check and label setup on GitHub, and the note/workflow checks require Node 22.18 or newer locally.

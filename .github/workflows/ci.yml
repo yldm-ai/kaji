@@ -1,7 +1,10 @@
 name: CI
-# The tests run only when somebody starts them: `gh workflow run ci.yml --ref <branch>`. A release of the daemon does not wait for them, and one of a client does (clients.yml).
+# Pull requests run the backend, CLI, image and stage checks automatically. The
+# workflow_dispatch entry remains useful for a focused rerun and for main.
 
 on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
