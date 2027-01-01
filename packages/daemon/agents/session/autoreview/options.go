@@ -46,12 +46,14 @@ type options struct {
 type parsed struct {
 	// operands counts the words that are no options and no values, and first is where the first of them stands, or -1.
 	operands, first int
+	// stopIdx is where o.stop appeared as an option (not a flag value), or len(args) if it did not.
+	stopIdx int
 	// known reports that every option is in the list.
 	known bool
 }
 
 func (o *options) parse(args []string) parsed {
-	p := parsed{first: -1}
+	p := parsed{first: -1, stopIdx: len(args)}
 	operand := func(i int) {
 		if p.operands++; p.first < 0 {
 			p.first = i
@@ -73,6 +75,7 @@ func (o *options) parse(args []string) parsed {
 			break
 		}
 		if o.stop != "" && a == o.stop {
+			p.stopIdx = i
 			break
 		}
 		values := 0

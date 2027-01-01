@@ -112,7 +112,7 @@ func TestServerHTTPHookAndTerminalActivityParity(t *testing.T) {
 	// 3. handleTerminalActivity rejects oversized (>4096 bytes) body -> 400
 	oversized := `{"terminalId":"t1","token":"` + strings.Repeat("a", 4100) + `","state":"busy"}`
 	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, terminalActivityPath, strings.NewReader(oversized))
+	req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1"+terminalActivityPath, strings.NewReader(oversized))
 	req.RemoteAddr = "127.0.0.1:12345"
 	d.handleTerminalActivity(rec, req)
 	if rec.Code != http.StatusBadRequest {

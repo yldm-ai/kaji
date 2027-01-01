@@ -33,6 +33,9 @@ func registerMoveTools(c *catalog, s *Server) {
 		if sessionID == "" {
 			return nil, nil, errCallerOnly
 		}
+		if err := c.checkSessionMode(s.sessions, sessionID); err != nil {
+			return nil, nil, err
+		}
 		mode := strings.TrimSpace(in.Mode)
 		if mode == "" {
 			mode = protocol.SessionMoveModeMove

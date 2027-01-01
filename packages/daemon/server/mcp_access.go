@@ -190,6 +190,7 @@ func (d *Daemon) handleMCPClientCreate(client *wsClient, sm protocol.SessionMess
 	issuer := client.principalID
 	client.mu.Unlock()
 	res, err := d.issueMCPClient(client.permissions(), issuer, req)
+	d.recordAccess(client.actor(), deviceEntry(protocol.AccessPaired, res.Principal))(err)
 	d.sendSessionReply(client, protocol.MsgAccessMCPClientCreateResp, sm.RequestID, res, err)
 }
 

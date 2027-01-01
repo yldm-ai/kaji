@@ -114,6 +114,8 @@ type ExecuteInput struct {
 	RequestID     string
 	Timeout       time.Duration
 	BrowserHostID string
+	// SpareOnly restricts routing to spare (isolated daemon-owned) browser hosts, never connected desktop apps.
+	SpareOnly bool
 }
 
 type registeredHost struct {
@@ -284,6 +286,19 @@ func (b *Broker) ListHosts() []protocol.BrowserHostTarget {
 	return out
 }
 
+// ListSpareHosts returns only spare (daemon-owned isolated) browser hosts in registration order.
+func (b *Broker) ListSpareHosts() []protocol.BrowserHostTarget {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]protocol.BrowserHostTarget, 0, len(b.order))
+	for _, id := range b.order {
+		if h := b.hosts[id]; h.client.Spare {
+			out = append(out, h.target)
+		}
+	}
+	return out
+}
+
 // appShowsPagesLocked reports whether an app is connected that has a web view. An app without one opens an address in the browser of its system and knows nothing about the page.
 func (b *Broker) appShowsPagesLocked() bool {
 	for _, h := range b.hosts {
@@ -321,16 +336,16 @@ func (b *Broker) Execute(ctx context.Context, in ExecuteInput) protocol.BrowserA
 		timeout = b.defaultTimeout
 	}
 	if cmd.Command == protocol.BrowserCmdListTabs {
-		return b.executeListTabs(ctx, req, timeout)
+		return b.executeListTabs(ctx, req, timeout, in.SpareOnly)
 	}
 
 	b.mu.Lock()
 	var host *registeredHost
 	var fail *protocol.BrowserAutomationResponse
 	if cmd.Command == protocol.BrowserCmdNewTab {
-		host, fail = b.selectHostForNewTabLocked(reqID, in.BrowserHostID)
+		host, fail = b.selectHostForNewTabLocked(reqID, in.BrowserHostID, in.SpareOnly)
 	} else {
-		host, fail = b.selectHostForTabLocked(reqID, cmd.BrowserID)
+		host, fail = b.selectHostForTabLocked(reqID, cmd.BrowserID, in.SpareOnly)
 	}
 	if fail == nil {
 		fail = unsupportedFailure(host, cmd.Command, reqID)
@@ -372,32 +387,34 @@ func (b *Broker) Receive(resp protocol.BrowserAutomationResponse, connectionID s
 	return true
 }
 
-func (b *Broker) executeListTabs(ctx context.Context, req protocol.BrowserAutomationRequest, timeout time.Duration) protocol.BrowserAutomationResponse {
+func (b *Broker) executeListTabs(ctx context.Context, req protocol.BrowserAutomationRequest, timeout time.Duration, spareOnly bool) protocol.BrowserAutomationResponse {
 	b.mu.Lock()
-	n := len(b.order)
-	if n == 0 {
-		b.mu.Unlock()
-		return noHostFailure(req.RequestID)
-	}
-	if n == 1 {
-		h := b.hosts[b.order[0]]
+	var hosts []*registeredHost
+	for _, id := range b.order {
+		h := b.hosts[id]
+		if spareOnly && !h.client.Spare {
+			continue
+		}
 		if f := unsupportedFailure(h, protocol.BrowserCmdListTabs, req.RequestID); f != nil {
 			b.mu.Unlock()
 			return *f
 		}
+		hosts = append(hosts, h)
+	}
+	n := len(hosts)
+	if n == 0 {
+		b.mu.Unlock()
+		if spareOnly {
+			return protocol.BrowserFailure(req.RequestID, protocol.BrowserErrNoHost, "The host's isolated browser is not enabled for this session.", false)
+		}
+		return noHostFailure(req.RequestID)
+	}
+	if n == 1 {
+		h := hosts[0]
 		ch := make(chan protocol.BrowserAutomationResponse, 1)
 		b.pending[req.RequestID] = pendingRequest{host: h, command: req.Command.Command, remember: true, ch: ch}
 		b.mu.Unlock()
 		return b.sendPending(ctx, h, req, ch, timeout)
-	}
-	hosts := make([]*registeredHost, n)
-	for i, id := range b.order {
-		h := b.hosts[id]
-		if f := unsupportedFailure(h, protocol.BrowserCmdListTabs, req.RequestID); f != nil {
-			b.mu.Unlock()
-			return *f
-		}
-		hosts[i] = h
 	}
 	// Register all sub-requests under the same lock acquisition so fan-out goroutines skip redundant locking.
 	subReqs := make([]protocol.BrowserAutomationRequest, n)
@@ -450,7 +467,23 @@ func (b *Broker) executeListTabs(ctx context.Context, req protocol.BrowserAutoma
 	return protocol.BrowserSuccess(req.RequestID, protocol.BrowserAutomationResult{Command: protocol.BrowserCmdListTabs, Tabs: tabs})
 }
 
-func (b *Broker) selectHostForNewTabLocked(reqID, hostID string) (*registeredHost, *protocol.BrowserAutomationResponse) {
+func (b *Broker) selectHostForNewTabLocked(reqID, hostID string, spareOnly bool) (*registeredHost, *protocol.BrowserAutomationResponse) {
+	if spareOnly {
+		if hostID != "" {
+			if h := b.hosts[hostID]; h != nil && h.client.Spare {
+				return h, nil
+			}
+			f := protocol.BrowserFailure(reqID, protocol.BrowserErrNoHost, "The host's isolated browser is not connected.", false)
+			return nil, &f
+		}
+		for _, id := range b.order {
+			if h := b.hosts[id]; h.client.Spare {
+				return h, nil
+			}
+		}
+		f := protocol.BrowserFailure(reqID, protocol.BrowserErrNoHost, "The host's isolated browser is not enabled for this session.", false)
+		return nil, &f
+	}
 	pages := b.appShowsPagesLocked()
 	if hostID != "" {
 		if h := b.hosts[hostID]; h != nil && (!h.client.Spare || !pages) {
@@ -498,7 +531,23 @@ func (b *Broker) selectHostForNewTabLocked(reqID, hostID string) (*registeredHos
 	return nil, &f
 }
 
-func (b *Broker) selectHostForTabLocked(reqID, browserID string) (*registeredHost, *protocol.BrowserAutomationResponse) {
+func (b *Broker) selectHostForTabLocked(reqID, browserID string, spareOnly bool) (*registeredHost, *protocol.BrowserAutomationResponse) {
+	if spareOnly {
+		if hostID, ok := b.hostByBrowserID[browserID]; ok {
+			if h := b.hosts[hostID]; h != nil && h.client.Spare {
+				return h, nil
+			}
+			f := protocol.BrowserFailure(reqID, protocol.BrowserErrTabNotFound, "Browser tab "+browserID+" is not accessible from this session.", false)
+			return nil, &f
+		}
+		for _, id := range b.order {
+			if h := b.hosts[id]; h.client.Spare {
+				return h, nil
+			}
+		}
+		f := protocol.BrowserFailure(reqID, protocol.BrowserErrNoHost, "The host's isolated browser is not enabled for this session.", false)
+		return nil, &f
+	}
 	if hostID, ok := b.hostByBrowserID[browserID]; ok {
 		if h := b.hosts[hostID]; h != nil {
 			return h, nil

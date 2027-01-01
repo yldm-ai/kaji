@@ -161,6 +161,10 @@ func (d *Daemon) handleWorktreeLifecycleRPC(ctx context.Context, client *wsClien
 			wtDir, branch, err = d.createWorktreeWithPlugins(ctx, req.RepoRoot, req.Branch, req.BaseBranch, req.TargetDir)
 			res = protocol.WorktreeCreateResult{Path: wtDir, Branch: branch, BaseBranch: req.BaseBranch}
 		} else {
+			if !client.viaLink() {
+				// Only a peer host link may pass a pre-resolved change-request head; clients must let this host inspect fork trust itself.
+				req.Head = nil
+			}
 			res, err = d.git.CreateWorktreeFromRequest(ctx, req)
 			if err == nil && res.UntrustedSource == nil {
 				// A fork's PR is untrusted: its setup hooks wait until the user trusts the checkout.

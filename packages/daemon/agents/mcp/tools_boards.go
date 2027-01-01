@@ -111,12 +111,17 @@ func (s *Server) registerBoardTools(c *catalog) {
 		}
 		return list[0], nil
 	}
-	// A card a supervised client writes keeps its mode within the client's ceiling, because the card may later start without the client: from the board's auto-run or by a person. An empty mode follows the mode somebody chose for the board. Without one the provider would choose, which is full access for most, so the limit of a supervised client and of a session that asks is written into the card.
+	// A card a supervised client or asking session writes keeps its mode within the caller's ceiling, because the card may later start without the caller: from the board's auto-run or by a person. An empty mode follows the board's mode only when the board's mode itself is within the caller's ceiling; otherwise the ceiling is written into the card.
 	cardMode := func(b protocol.Board, card protocol.BoardCard) (string, error) {
-		if card.ModeID == "" && protocol.BoardCardSessionConfig(b, card, protocol.ProjectAgent{}).Mode != "" {
+		effective := protocol.BoardCardSessionConfig(b, card, protocol.ProjectAgent{}).Mode
+		clamped, err := c.clampMode(s.sessions.RemoteChildMode(c.caller, effective))
+		if err != nil {
+			return "", err
+		}
+		if card.ModeID == "" && effective != "" && clamped == effective {
 			return "", nil
 		}
-		return c.clampMode(s.sessions.RemoteChildMode(c.caller, card.ModeID))
+		return clamped, nil
 	}
 
 	addTool(c, g, &sdkmcp.Tool{

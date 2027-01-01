@@ -75,8 +75,16 @@ func (s *Server) registerReviewTools(c *catalog) {
 		Name:        "add_review_note",
 		Description: "Record one review finding as a review note on the reviewed session's diff, anchored to the lines it is about. Call it once per problem",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in addReviewNoteInput) (*sdkmcp.CallToolResult, any, error) {
+		reviewID := strings.TrimSpace(in.ReviewID)
+		if c.principal != nil && reviewID != "" {
+			if sessID, ok := runner.ReviewSessionID(reviewID); ok {
+				if err := c.checkSessionMode(s.sessions, sessID); err != nil {
+					return nil, nil, err
+				}
+			}
+		}
 		note, run, err := runner.AddNote(ctx, review.NoteInput{
-			ReviewID:  strings.TrimSpace(in.ReviewID),
+			ReviewID:  reviewID,
 			Caller:    c.caller,
 			Path:      in.Path,
 			StartLine: in.StartLine,
@@ -100,7 +108,15 @@ func (s *Server) registerReviewTools(c *catalog) {
 		if verdict == "" {
 			return nil, nil, errors.New("verdict is required")
 		}
-		run, err := runner.Finish(strings.TrimSpace(in.ReviewID), c.caller, in.Summary, verdict)
+		reviewID := strings.TrimSpace(in.ReviewID)
+		if c.principal != nil && reviewID != "" {
+			if sessID, ok := runner.ReviewSessionID(reviewID); ok {
+				if err := c.checkSessionMode(s.sessions, sessID); err != nil {
+					return nil, nil, err
+				}
+			}
+		}
+		run, err := runner.Finish(reviewID, c.caller, in.Summary, verdict)
 		if err != nil {
 			return nil, nil, err
 		}

@@ -85,3 +85,14 @@ func TestSideChatOnlyReads(t *testing.T) {
 		t.Errorf("a side chat that may change things has readOnly %v, %v", free.ReadOnly, err)
 	}
 }
+
+// TestReadOnlyRefusesSpoofedKajiMCP ensures a read-only side chat only auto-approves mcp__kaji__* when Kaji's own MCP server is actually attached to the session.
+func TestReadOnlyRefusesSpoofedKajiMCP(t *testing.T) {
+	req := protocol.SessionPermissionRequest{ToolName: "mcp__kaji__create_session"}
+	if resp, done := readOnlyDecision(req, protocol.SessionModeFullAccess, t.TempDir(), false); !done || resp.Decision != protocol.PermissionDeny {
+		t.Fatalf("spoofed mcp__kaji__* without own Kaji server got %+v (done=%v), want deny", resp, done)
+	}
+	if resp, done := readOnlyDecision(req, protocol.SessionModeFullAccess, t.TempDir(), true); !done || resp.Decision != protocol.PermissionAllowOnce {
+		t.Fatalf("real mcp__kaji__* with own Kaji server got %+v (done=%v), want allow_once", resp, done)
+	}
+}

@@ -496,6 +496,15 @@ func (r *Runner) runFor(reviewID, caller string) (protocol.ReviewRun, error) {
 	return run, nil
 }
 
+// ReviewSessionID returns the reviewed session ID for reviewID.
+func (r *Runner) ReviewSessionID(reviewID string) (string, bool) {
+	run, ok, err := r.store.GetReviewRun(reviewID)
+	if err != nil || !ok {
+		return "", false
+	}
+	return run.SessionID, true
+}
+
 // AddNote writes a reviewer's finding as a durable review note on the reviewed session's diff, anchored to the text of its lines.
 func (r *Runner) AddNote(ctx context.Context, in NoteInput) (protocol.ReviewNote, protocol.ReviewRun, error) {
 	r.mu.Lock()

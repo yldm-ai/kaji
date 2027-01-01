@@ -42,7 +42,9 @@ func (t *idleTransport) Close(websocket.StatusCode, string) error {
 }
 
 func newIdleClient(id string) *wsClient {
-	return &wsClient{id: id, transport: newIdleTransport(), sendCh: make(chan outboundFrame, 1<<16), termDetach: map[string]func(){}, fileUploads: map[uint32]*pendingFileUpload{}}
+	c := &wsClient{id: id, transport: newIdleTransport(), sendCh: make(chan outboundFrame, 1<<16), termDetach: map[string]func(){}, fileUploads: map[uint32]*pendingFileUpload{}}
+	c.setAuthLocked(true, newSessionPermissions(protocol.AllDaemonPermissions))
+	return c
 }
 
 func sessionRequest(t *testing.T, typ string, data any) protocol.SessionMessage {

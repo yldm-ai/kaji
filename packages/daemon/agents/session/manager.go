@@ -1790,7 +1790,7 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 	snap := la.snap
 	la.mu.Unlock()
 	if readOnly {
-		if resp, done := readOnlyDecision(req, mode, cwd); done {
+		if resp, done := readOnlyDecision(req, mode, cwd, m.ownKajiServer(snap)); done {
 			return resp, nil
 		}
 	}
@@ -1917,6 +1917,14 @@ func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) erro
 		return fmt.Errorf("session %q not found", req.SessionID)
 	}
 	la.mu.Lock()
+	if req.DisallowApp {
+		for _, p := range la.snap.PendingPermissions {
+			if p.ID == req.PermissionID && p.App != nil {
+				la.mu.Unlock()
+				return errors.New("only the user can answer this request")
+			}
+		}
+	}
 	waits := la.permWaiters[req.PermissionID]
 	// Only the first answer counts, and whoever comes next hears it.
 	delete(la.permWaiters, req.PermissionID)
@@ -2491,17 +2499,29 @@ func (m *Manager) Delete(sessionID string) error {
 	_ = m.Abort(sessionID)
 	cwd := ""
 	if la, ok := m.lookup(sessionID); ok {
+		var droppedPerms []answerWaiter[protocol.PermissionResponseRequest]
 		la.mu.Lock()
 		la.deleted = true
 		m.stops.set(sessionID, false)
 		// A turn that is still ending finds nothing to go on with.
 		la.snap.QueuedMessages = nil
+		la.snap.PendingPermissions = nil
+		for id, w := range la.permWaiters {
+			droppedPerms = append(droppedPerms, w)
+			delete(la.permWaiters, id)
+		}
 		pauseGoalLocked(&la.snap)
 		la.usage.settle(false)
 		m.armLaterLocked(la, 0)
 		providerID := la.snap.Provider
 		cwd = la.snap.Cwd
 		la.mu.Unlock()
+		for _, w := range droppedPerms {
+			select {
+			case w.ch <- protocol.PermissionResponseRequest{SessionID: sessionID, Decision: protocol.PermissionDeny}:
+			default:
+			}
+		}
 		m.forgetSessionRuntime(sessionID, providerID)
 	} else if snap, ok, _ := m.store.GetSession(sessionID); ok {
 		cwd = snap.Cwd
@@ -2631,6 +2651,16 @@ func (m *Manager) waitForFinish(ctx context.Context, sessionID string, follows b
 		if ended != nil {
 			select {
 			case <-ctx.Done():
+				if running {
+					la.mu.Lock()
+					if idx := slices.Index(la.finishChans, ended); idx >= 0 {
+						la.finishChans = slices.Delete(la.finishChans, idx, idx+1)
+						if follows && la.followers > 0 {
+							la.followers--
+						}
+					}
+					la.mu.Unlock()
+				}
 				snap, _ := m.Get(sessionID)
 				return protocol.WaitForFinishResponse{Session: snap, TimedOut: true}, "", nil
 			case <-ended:

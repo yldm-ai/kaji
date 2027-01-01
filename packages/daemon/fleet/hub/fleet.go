@@ -382,8 +382,10 @@ func (f *Fleet) Receive(ctx context.Context, in protocol.FleetSync, owner bool) 
 	if in.ServerID == "" || in.ServerID == f.cfg.ServerID {
 		return protocol.FleetSync{}, errors.New("a fleet exchange needs the serverId of another daemon")
 	}
-	if err := f.apply(in); err != nil {
-		return protocol.FleetSync{}, err
+	if owner {
+		if err := f.apply(in); err != nil {
+			return protocol.FleetSync{}, err
+		}
 	}
 	members, err := f.members(ctx)
 	if err != nil {

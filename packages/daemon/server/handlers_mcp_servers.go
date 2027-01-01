@@ -90,6 +90,9 @@ func (d *Daemon) handleMcpServersRPC(ctx context.Context, client *wsClient, sm p
 		if err == nil {
 			err = d.checkMcpServer(client, &req.Server)
 		}
+		if err == nil && req.Server.Config.Command != "" && !client.permissions().has(protocol.PermWorkspaceWrite) && !client.permissions().has(protocol.PermDaemonManage) {
+			err = fmt.Errorf("permission denied: testing a command MCP server requires %s or %s", protocol.PermWorkspaceWrite, protocol.PermDaemonManage)
+		}
 		if err != nil {
 			d.sendSessionReply(client, protocol.MsgMcpServerTestResp, sm.RequestID, nil, err)
 			return true

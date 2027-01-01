@@ -103,13 +103,14 @@ func TestBoardCardModeCeiling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.ModeID = protocol.SessionModeFullAccess
+	// A board mode within the client's ceiling can be followed via an empty card mode.
+	b.ModeID = protocol.SessionModePlan
 	if _, err := bd.UpsertBoard(b); err != nil {
 		t.Fatal(err)
 	}
-	call(t, cs, "create_board_card", map[string]any{"projectId": "proj-1", "title": "Follow the board", "thinking": "low"}, &created)
+	call(t, cs, "create_board_card", map[string]any{"projectId": "proj-1", "title": "Follow the plan board", "thinking": "low"}, &created)
 	if card, _ = bd.Card(created.ID); card.ModeID != "" {
-		t.Fatalf("a card without a mode follows the board's, got %q", card.ModeID)
+		t.Fatalf("a card without a mode follows a board within ceiling, got %q", card.ModeID)
 	}
 	if card.ThinkingOptionID != "low" {
 		t.Fatalf("the card's thinking level is %q, want low", card.ThinkingOptionID)
@@ -117,6 +118,16 @@ func TestBoardCardModeCeiling(t *testing.T) {
 	call(t, cs, "update_board_card", map[string]any{"cardId": created.ID, "thinking": ""}, nil)
 	if card, _ = bd.Card(created.ID); card.ThinkingOptionID != "" {
 		t.Fatalf("the card's thinking level is %q after it was cleared", card.ThinkingOptionID)
+	}
+
+	// A board mode above the client's ceiling must not let a supervised client plant an approval-skipping card by omitting mode.
+	b.ModeID = protocol.SessionModeFullAccess
+	if _, err := bd.UpsertBoard(b); err != nil {
+		t.Fatal(err)
+	}
+	call(t, cs, "create_board_card", map[string]any{"projectId": "proj-1", "title": "Cannot inherit full-access"}, &created)
+	if card, _ = bd.Card(created.ID); card.ModeID != protocol.SessionModeDefault {
+		t.Fatalf("a supervised client's card on a full-access board must clamp to default, got %q", card.ModeID)
 	}
 
 	full := connectPrincipal(t, srv, presetPrincipal(t, protocol.MCPClientFull))

@@ -39,11 +39,8 @@ func (s *Server) registerGoalTools(c *catalog) {
 			err error
 		)
 		action := strings.ToLower(strings.TrimSpace(in.Action))
-		if action == "" || action == "set" || action == "resume" {
-			// A goal sends the session prompts, so a supervised client cannot drive an approval-skipping session this way either.
-			if err := c.checkSessionMode(am, sessionID); err != nil {
-				return nil, nil, err
-			}
+		if err := c.checkSessionMode(am, sessionID); err != nil {
+			return nil, nil, err
 		}
 		if snap, ok := am.Get(sessionID); ok && action != "pause" && snap.Goal != nil && snap.Goal.Check != "" {
 			// The check holds the agents to the goal, so none of them may take it away or go on past it.

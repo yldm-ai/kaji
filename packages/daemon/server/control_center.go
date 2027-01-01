@@ -1611,6 +1611,9 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 		err := center()
 		if err == nil {
 			res = d.control.readStatus(ctx, true, d.control.inboxRecords())
+			if !client.permissions().has(protocol.PermWorkspaceRead) {
+				scrubControlStatus(&res)
+			}
 		}
 		d.sendSessionReply(client, protocol.MsgControlStatusResp, sm.RequestID, res, err)
 	case protocol.MsgControlHostReq:
@@ -1639,6 +1642,9 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 		case err != nil:
 		case !req.Send:
 			res = d.control.digest(ctx)
+			if !client.permissions().has(protocol.PermWorkspaceRead) {
+				scrubControlDigest(&res)
+			}
 		case !client.permissions().has(protocol.PermDaemonManage):
 			err = errors.New("sending the digest needs the daemon.manage permission")
 		case d.control.config().Webhook().URL == "":
@@ -1653,6 +1659,9 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 		err := cmp.Or(center(), unmarshalWireJSON(sm.Data, &req))
 		if err == nil {
 			res, err = d.control.events(ctx, req)
+			if err == nil && !client.permissions().has(protocol.PermWorkspaceRead) {
+				res.Events = nil
+			}
 		}
 		d.sendSessionReply(client, protocol.MsgControlEventsResp, sm.RequestID, res, err)
 	case protocol.MsgControlTestReq:
@@ -1684,10 +1693,39 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 			issuer := client.principalID
 			client.mu.Unlock()
 			res, err = d.createControlLink(ctx, client.permissions(), issuer, req)
+			d.recordAccess(client.actor(), deviceEntry(protocol.AccessPaired, res.Principal))(err)
 		}
 		d.sendSessionReply(client, protocol.MsgControlLinkCreateResp, sm.RequestID, res, err)
 	default:
 		return false
 	}
 	return true
+}
+
+// scrubControlStatus strips session/request/task details for callers that hold daemon.read without workspace.read.
+func scrubControlStatus(st *protocol.ControlStatus) {
+	for i := range st.Hosts {
+		for n := range st.Hosts[i].Sessions {
+			st.Hosts[i].Sessions[n].Requests, st.Hosts[i].Sessions[n].Result = nil, nil
+		}
+	}
+	for i := range st.NeedsInput {
+		st.NeedsInput[i].Needs = nil
+	}
+	for i := range st.Blocked {
+		st.Blocked[i].Needs = nil
+	}
+	st.Inbox = nil
+}
+
+// scrubControlDigest strips session reports, prompt/request details and inbox items for callers without workspace.read.
+func scrubControlDigest(d *protocol.ControlDigest) {
+	d.Sessions = nil
+	for i := range d.NeedsInput {
+		d.NeedsInput[i].Needs = nil
+	}
+	for i := range d.Blocked {
+		d.Blocked[i].Needs = nil
+	}
+	d.Inbox = nil
 }

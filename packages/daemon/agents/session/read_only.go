@@ -16,9 +16,9 @@ const (
 )
 
 // readOnlyDecision settles what a session held to reading asks permission for. A call that may change something is refused, and one that only reads goes on without the user where mode would not have asked either, as do commands known to change nothing. Whatever else reads is left to the usual course (done is false).
-func readOnlyDecision(req protocol.SessionPermissionRequest, mode, cwd string) (resp protocol.PermissionResponseRequest, done bool) {
+func readOnlyDecision(req protocol.SessionPermissionRequest, mode, cwd string, ownKajiServer bool) (resp protocol.PermissionResponseRequest, done bool) {
 	resp = protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionAllowOnce}
-	if strings.HasPrefix(req.ToolName, "mcp__"+KajiMCPServerName+"__") {
+	if ownKajiServer && strings.HasPrefix(req.ToolName, "mcp__"+KajiMCPServerName+"__") {
 		// Kaji's own server knows which of its tools read.
 		return resp, true
 	}

@@ -100,7 +100,7 @@ func (d *Daemon) askControl(ctx context.Context, c *wsClient, sm protocol.Sessio
 	cli, h, err := d.controlLink()
 	if perms := c.permissions(); err == nil && !perms.isOwner() {
 		// The control computer checks the rights of the device itself.
-		cli, err = d.limitedSession(ctx, h, perms)
+		cli, err = d.limitedSession(ctx, h, perms, c.viaLink())
 	}
 	if err != nil {
 		return nil, false, nil

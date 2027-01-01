@@ -15,6 +15,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -44,8 +45,9 @@ import (
 
 // Manager manages Connected Hosts (Hub federation), Directory Sync, and Push Notification delivery.
 type Manager struct {
-	store   *store.Store
-	httpCli *http.Client
+	store         *store.Store
+	httpCli       *http.Client
+	publicHTTPCli *http.Client
 
 	pushMu      sync.RWMutex
 	pushLoaded  bool
@@ -54,15 +56,43 @@ type Manager struct {
 
 func NewManager(st *store.Store) *Manager {
 	var transport http.RoundTripper = http.DefaultTransport
+	var publicTransport http.RoundTripper = http.DefaultTransport
 	if base, ok := http.DefaultTransport.(*http.Transport); ok && base != nil {
 		tr := base.Clone()
 		tr.MaxIdleConns = 64
 		tr.MaxIdleConnsPerHost = 16
 		transport = tr
+
+		pub := base.Clone()
+		pub.MaxIdleConns = 32
+		pub.MaxIdleConnsPerHost = 8
+		dialer := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
+		pub.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+			if err != nil {
+				return nil, err
+			}
+			for _, ipAddr := range ips {
+				ip := ipAddr.IP
+				if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+					return nil, errors.New("webhook host resolves to a non-public address")
+				}
+			}
+			if len(ips) == 0 {
+				return nil, errors.New("webhook host did not resolve")
+			}
+			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
+		}
+		publicTransport = pub
 	}
 	return &Manager{
-		store:   st,
-		httpCli: &http.Client{Timeout: 6 * time.Second, Transport: transport, CheckRedirect: client.SameServerOnly},
+		store:         st,
+		httpCli:       &http.Client{Timeout: 6 * time.Second, Transport: transport, CheckRedirect: client.SameServerOnly},
+		publicHTTPCli: &http.Client{Timeout: 6 * time.Second, Transport: publicTransport, CheckRedirect: client.SameServerOnly},
 	}
 }
 
@@ -2069,6 +2099,26 @@ func (m *Manager) UnregisterPushDevice(token string) error {
 	return err
 }
 
+// UnregisterPushDevicesByOwner removes all push devices registered by principalID.
+func (m *Manager) UnregisterPushDevicesByOwner(principalID string) error {
+	if principalID == "" {
+		return nil
+	}
+	devs, err := m.ListPushDevices()
+	if err != nil {
+		return err
+	}
+	var firstErr error
+	for _, dev := range devs {
+		if dev.RegisteredBy == principalID {
+			if err := m.UnregisterPushDevice(dev.Token); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	return firstErr
+}
+
 func (m *Manager) ListPushDevices() ([]protocol.PushDevice, error) {
 	devs, err := m.listPushDevicesCached()
 	if err != nil {
@@ -2084,19 +2134,31 @@ func (m *Manager) SendPushNotification(ctx context.Context, title, body string, 
 
 // TestPush delivers a push alert to every registered device and says which did not take it, in the order of the list.
 func (m *Manager) TestPush(ctx context.Context, title, body string) (protocol.PushTestResult, error) {
+	return m.testPushFiltered(ctx, "", title, body)
+}
+
+// TestPushForOwner delivers a push alert only to devices registered by owner.
+func (m *Manager) TestPushForOwner(ctx context.Context, owner, title, body string) (protocol.PushTestResult, error) {
+	return m.testPushFiltered(ctx, owner, title, body)
+}
+
+func (m *Manager) testPushFiltered(ctx context.Context, owner, title, body string) (protocol.PushTestResult, error) {
 	devices, err := m.ListPushDevices()
 	if err != nil {
 		return protocol.PushTestResult{}, err
 	}
 	var mu sync.Mutex
 	why := map[string]string{}
-	sent, err := m.sendPush(ctx, pushMessage{title: title, body: body}, nil, func(token, reason string) {
+	sent, err := m.sendPushFiltered(ctx, pushMessage{title: title, body: body}, nil, owner, func(token, reason string) {
 		mu.Lock()
 		defer mu.Unlock()
 		why[token] = reason
 	})
 	res := protocol.PushTestResult{Sent: sent}
 	for _, dev := range devices {
+		if owner != "" && dev.RegisteredBy != owner {
+			continue
+		}
 		if reason := why[dev.Token]; reason != "" {
 			res.Failed = append(res.Failed, protocol.PushFailure{Name: pushDeviceName(dev), Platform: dev.Platform, Reason: reason})
 		}
@@ -2375,6 +2437,10 @@ func (m *Manager) refusedByExpo(answer io.Reader, token string) string {
 
 // sendPush sends msg to the devices that take kind, or to all when that is nil, and returns how many took it. failed, when set, hears from several goroutines at once why one did not.
 func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.NotificationKind, failed func(token, reason string)) (int, error) {
+	return m.sendPushFiltered(ctx, msg, kind, "", failed)
+}
+
+func (m *Manager) sendPushFiltered(ctx context.Context, msg pushMessage, kind *protocol.NotificationKind, owner string, failed func(token, reason string)) (int, error) {
 	if failed == nil {
 		failed = func(string, string) {}
 	}
@@ -2383,14 +2449,18 @@ func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.
 		return 0, err
 	}
 	type delivery struct {
-		rawURL string
-		parsed *url.URL
-		token  string
-		isExpo bool
+		rawURL     string
+		parsed     *url.URL
+		token      string
+		isExpo     bool
+		publicOnly bool
 	}
 	deliveries := make([]delivery, 0, len(devices))
 	var parsedURLs map[string]*url.URL
 	for _, dev := range devices {
+		if owner != "" && dev.RegisteredBy != owner {
+			continue
+		}
 		if kind != nil && !acceptsPush(dev, *kind) {
 			continue
 		}
@@ -2421,9 +2491,10 @@ func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.
 				}
 			}
 			deliveries = append(deliveries, delivery{
-				rawURL: dev.EndpointURL,
-				parsed: u,
-				token:  dev.Token,
+				rawURL:     dev.EndpointURL,
+				parsed:     u,
+				token:      dev.Token,
+				publicOnly: dev.RegisteredBy != "" && dev.RegisteredBy != protocol.OwnerPrincipalID,
 			})
 		default:
 			failed(dev.Token, "it has no address to send to")
@@ -2454,7 +2525,11 @@ func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.
 			ContentLength: int64(len(body)),
 			Host:          d.parsed.Host,
 		}).WithContext(ctx)
-		resp, err := m.httpCli.Do(req)
+		cli := m.httpCli
+		if d.publicOnly && m.publicHTTPCli != nil {
+			cli = m.publicHTTPCli
+		}
+		resp, err := cli.Do(req)
 		if err != nil {
 			// The error of the library begins with the whole address, which can hold a secret.
 			if u, ok := errors.AsType[*url.Error](err); ok {

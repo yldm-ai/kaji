@@ -11,10 +11,10 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// onlyReads reports whether c belongs to somebody who may look at the sessions of this host and change nothing.
+// onlyReads reports whether c belongs to somebody who may not change files in workspaces, so keys in conversation-bearing frames are masked for it.
 func (c *wsClient) onlyReads() bool {
 	perms := c.permissions()
-	return perms.has(protocol.PermWorkspaceRead) && !perms.has(protocol.PermWorkspaceWrite)
+	return perms != 0 && !perms.has(protocol.PermWorkspaceWrite)
 }
 
 // forReader returns a message as c may see it: in what comes from a conversation, a client that only reads finds the access keys masked. Whoever may write can read the same key from the disk, so they see it as it is and know what to replace.
@@ -26,9 +26,13 @@ func (c *wsClient) forReader(msgType websocket.MessageType, data []byte) []byte 
 }
 
 var (
-	sessionFrame       = []byte(`{"type":"session","payload":{"type":"`)
-	conversationTagSes = []byte("session")
-	conversationTagSwm = []byte("swarm")
+	sessionFrame          = []byte(`{"type":"session","payload":{"type":"`)
+	conversationTagSes    = []byte("session")
+	conversationTagSwm    = []byte("swarm")
+	conversationTagCtrl   = []byte("control.")
+	conversationTagTask   = []byte("task.")
+	conversationTagBotGrp = []byte("bot.group.")
+	conversationTagDirChg = []byte("directory.changes.response")
 )
 
 // fromConversation reports whether a frame holds messages, titles, requests or tool calls of sessions. Files and diffs go as they are: a reader may open them, and clients count on their length.
@@ -41,7 +45,12 @@ func fromConversation(frame []byte) bool {
 	if q := bytes.IndexByte(rest, '"'); q >= 0 {
 		name = rest[:q]
 	}
-	return bytes.Contains(name, conversationTagSes) || bytes.HasPrefix(name, conversationTagSwm)
+	return bytes.Contains(name, conversationTagSes) ||
+		bytes.HasPrefix(name, conversationTagSwm) ||
+		bytes.HasPrefix(name, conversationTagCtrl) ||
+		bytes.HasPrefix(name, conversationTagTask) ||
+		bytes.HasPrefix(name, conversationTagBotGrp) ||
+		bytes.Equal(name, conversationTagDirChg)
 }
 
 // readerEvent is ev for clients that only read: a key that is still being written is held back until it can be masked. It returns nil when nothing is left to say yet.

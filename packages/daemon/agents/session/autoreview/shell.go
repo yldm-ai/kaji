@@ -408,7 +408,10 @@ func (c *shellCheck) isCredentialOperand(p string) bool {
 // credentialOperands asks the user when any word may name a credential file, whatever the command does with it, and for a review when one goes up from a link. Which words are files is not known, so an option is looked at as a whole, behind its = and, as in -f.env, behind each of its letters.
 func (c *shellCheck) credentialOperands(name string, args []string) {
 	pattern := -1
-	if patternFirstBins[name] && !hasAnyFlag(args, "-e", "--regexp", "-f", "--file") {
+	noPositionalPattern := hasAnyFlag(args, "-e", "--regexp", "-f", "--file") ||
+		(name == "rg" && hasAnyFlag(args, "--files")) ||
+		(name == "ag" && hasAnyFlag(args, "-g", "-G", "--file-search-regex"))
+	if patternFirstBins[name] && !noPositionalPattern {
 		// The pattern may look like the name of a secret, but only when it is certain which word it is.
 		if p := binOptions[name].parse(args); p.known {
 			pattern = p.first
@@ -704,18 +707,17 @@ func (c *shellCheck) options(name, sub string, args []string) {
 			known = known && !strings.HasPrefix(a, "-")
 		}
 	case "go":
-		known = goOptions.parse(args).known
-		for i, a := range args {
-			if a == goOptions.stop {
-				break
-			}
+		p := goOptions.parse(args)
+		known = p.known
+		goArgs := args[:p.stopIdx]
+		for i, a := range goArgs {
 			if !strings.HasPrefix(a, "-") {
 				continue
 			}
 			// The go command accepts every flag with one or two dashes.
 			dashed, _, _ := strings.Cut(a, "=")
 			flag := strings.TrimLeft(dashed, "-")
-			value, ok := flagValue(args, i, dashed)
+			value, ok := flagValue(goArgs, i, dashed)
 			if !ok {
 				continue
 			}

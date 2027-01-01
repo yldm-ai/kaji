@@ -260,26 +260,46 @@ func (m *Manager) SetSessionTokenKey(key []byte) {
 	m.orch.mu.Unlock()
 }
 
-// SessionToken returns the capability token a session presents to the daemon's MCP endpoint.
+// SessionToken returns the capability token a session presents to the daemon's MCP endpoint. Mixing the session's creation timestamp ensures reusing a deleted session ID does not resurrect an earlier token while surviving daemon restarts.
 func (m *Manager) SessionToken(sessionID string) string {
 	m.orch.mu.Lock()
 	secret := m.orch.secret
 	m.orch.mu.Unlock()
 	mac := hmac.New(sha256.New, secret)
 	mac.Write([]byte(sessionID))
+	if snap, ok := m.Get(sessionID); ok && !snap.CreatedAt.IsZero() {
+		mac.Write([]byte{0})
+		mac.Write([]byte(snap.CreatedAt.UTC().Format(time.RFC3339Nano)))
+	}
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// VerifySessionToken reports whether token authenticates sessionID and the session still exists.
+// VerifySessionToken reports whether token authenticates sessionID and the session is still active (neither deleted, archived nor closed).
 func (m *Manager) VerifySessionToken(sessionID, token string) bool {
 	if sessionID == "" || token == "" {
 		return false
 	}
-	if !hmac.Equal([]byte(m.SessionToken(sessionID)), []byte(token)) {
+	snap, ok := m.Get(sessionID)
+	if !ok || snap.Archived || snap.Status == protocol.SessionStatusClosed {
 		return false
 	}
-	_, ok := m.Get(sessionID)
-	return ok
+	return hmac.Equal([]byte(m.SessionToken(sessionID)), []byte(token))
+}
+
+// ownKajiServer reports whether snap receives the daemon's own MCP server under the name "kaji" rather than a user-configured server with that name.
+func (m *Manager) ownKajiServer(snap protocol.SessionSnapshot) bool {
+	m.orch.mu.Lock()
+	launch := m.orch.launch[snap.ID]
+	m.orch.mu.Unlock()
+	if _, overridden := launch.McpServers[KajiMCPServerName]; overridden {
+		return false
+	}
+	if shared := m.sharedMcp.Load(); shared != nil {
+		if _, overridden := (*shared)(snap.WorkspaceID, snap.ID)[KajiMCPServerName]; overridden {
+			return false
+		}
+	}
+	return true
 }
 
 func (m *Manager) saveLaunchConfig(sessionID string, cfg protocol.SessionConfig) error {

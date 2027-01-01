@@ -2120,6 +2120,13 @@ func (d *Daemon) readTransfer(ctx context.Context, client *wsClient, meta protoc
 	case meta.Picture != "":
 		data, err = d.sessions.Pictures(meta.SessionID).Read(meta.Picture, meta.MaxSide)
 	case meta.Blob != "":
+		if !client.permissions().has(protocol.PermWorkspaceWrite) {
+			if root, rerr := d.git.RepoRoot(ctx, meta.Cwd); rerr == nil && root != "" {
+				if err := d.checkReadable(ctx, root, meta.Path); err != nil {
+					return nil, 0, err
+				}
+			}
+		}
 		data, err = d.git.FileVersion(ctx, meta.Cwd, meta.Path, meta.Blob, protocol.MaxFileDownloadBytes)
 	case meta.Length != 0:
 		return d.files.Through(d.readableTo(ctx, client)).ReadRange(meta.Cwd, meta.Path, meta.Offset, meta.Length)
@@ -2262,9 +2269,17 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 		}
 
 	case protocol.FileOpChunk:
+		perms := client.permissions()
 		client.mu.Lock()
 		up := client.fileUploads[frame.StreamID]
 		if up != nil && up.move != nil {
+			if !perms.has(protocol.PermWorkspaceManage) {
+				delete(client.fileUploads, frame.StreamID)
+				client.mu.Unlock()
+				up.move.abort()
+				sendErr("permission denied: session move upload requires workspace.manage")
+				return
+			}
 			if err := up.move.write(frame.Payload); err != nil {
 				delete(client.fileUploads, frame.StreamID)
 				client.mu.Unlock()
@@ -2272,26 +2287,38 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 				sendErr(err.Error())
 				return
 			}
-		} else if up != nil && up.add != nil {
-			if _, err := up.add.Write(frame.Payload); err != nil {
-				delete(client.fileUploads, frame.StreamID)
-				client.mu.Unlock()
-				up.add.Abort()
-				sendErr(err.Error())
-				return
-			}
 		} else if up != nil {
-			if len(up.buf)+len(frame.Payload) > 16*1024*1024 {
+			if !perms.has(protocol.PermWorkspaceWrite) {
 				delete(client.fileUploads, frame.StreamID)
 				client.mu.Unlock()
-				sendErr("upload exceeds 16 MiB limit")
+				if up.add != nil {
+					up.add.Abort()
+				}
+				sendErr("permission denied: file upload requires workspace.write")
 				return
 			}
-			up.buf = append(up.buf, frame.Payload...)
+			if up.add != nil {
+				if _, err := up.add.Write(frame.Payload); err != nil {
+					delete(client.fileUploads, frame.StreamID)
+					client.mu.Unlock()
+					up.add.Abort()
+					sendErr(err.Error())
+					return
+				}
+			} else {
+				if len(up.buf)+len(frame.Payload) > 16*1024*1024 {
+					delete(client.fileUploads, frame.StreamID)
+					client.mu.Unlock()
+					sendErr("upload exceeds 16 MiB limit")
+					return
+				}
+				up.buf = append(up.buf, frame.Payload...)
+			}
 		}
 		client.mu.Unlock()
 
 	case protocol.FileOpEnd:
+		perms := client.permissions()
 		client.mu.Lock()
 		up := client.fileUploads[frame.StreamID]
 		delete(client.fileUploads, frame.StreamID)
@@ -2301,11 +2328,23 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 			return
 		}
 		if up.move != nil {
+			if !perms.has(protocol.PermWorkspaceManage) {
+				up.move.abort()
+				sendErr("permission denied: session move upload requires workspace.manage")
+				return
+			}
 			if err := up.move.finish(); err != nil {
 				sendErr(err.Error())
 				return
 			}
 			client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpEnd, frame.StreamID, nil))
+			return
+		}
+		if !perms.has(protocol.PermWorkspaceWrite) {
+			if up.add != nil {
+				up.add.Abort()
+			}
+			sendErr("permission denied: file upload requires workspace.write")
 			return
 		}
 		if up.add != nil {

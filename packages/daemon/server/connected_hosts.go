@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -153,7 +154,8 @@ func (d *Daemon) startConnectedHosts() {
 	d.sessions.SetHostID(d.cfgMgr.ServerID())
 	d.sessions.SetBranchFetcher(d.fetchSwarmBranch)
 	d.mcp.SetPlacer(func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
-		req.CreatedBy, req.OpenRepos = protocol.ProvenanceMCPSession, true
+		req.CreatedBy = protocol.ProvenanceMCPSession
+		req.OpenRepos = !mcp.CallerIsLimited(ctx)
 		return d.placeWorkspace(ctx, nil, req)
 	})
 	d.sessions.SetRemoteSessions(mcpRemoteHosts{d: d})
@@ -180,11 +182,28 @@ func (m mcpRemoteHosts) Call(ctx context.Context, serverID, msgType string, req,
 	return withoutTokens(m.call(ctx, serverID, msgType, req, out))
 }
 func (m mcpRemoteHosts) call(ctx context.Context, serverID, msgType string, req, out any) error {
+	if mcp.CallerIsLimited(ctx) {
+		if p := mcp.PrincipalFrom(ctx); p != nil {
+			perms := newSessionPermissions(p.Permissions)
+			h, ok := m.d.conn.links.Resolve(serverID)
+			if !ok {
+				return fmt.Errorf("%w: %s", hub.ErrHostNotConnected, serverID)
+			}
+			if perms.mayStartWork() {
+				m.d.openReposOf(ctx, h.ID, msgType, req)
+			}
+			if !perms.isOwner() {
+				cli, err := m.d.limitedSession(ctx, h, perms, false)
+				if err != nil {
+					return err
+				}
+				return cli.Call(ctx, msgType, req, out)
+			}
+		}
+		return m.d.conn.links.Call(ctx, serverID, msgType, req, out)
+	}
 	if h, ok := m.d.conn.links.Resolve(serverID); ok {
 		m.d.openReposOf(ctx, h.ID, msgType, req)
-	}
-	if mcp.CallerIsLimited(ctx) {
-		return m.d.conn.links.Call(ctx, serverID, msgType, req, out)
 	}
 	reported := m.d.conn.links.HasReport()
 	h, err := m.d.entryHost(serverID)
@@ -628,6 +647,9 @@ func (d *Daemon) disconnectClients(current *wsClient, req protocol.DisconnectCli
 		if c == current {
 			return 0, errors.New("cannot disconnect the current session")
 		}
+		if current != nil && !current.permissions().covers(c.permissions().list()) {
+			return 0, errors.New("cannot disconnect a session with permissions this session does not hold")
+		}
 	}
 	if len(targets) == 0 {
 		return 0, errors.New("session not found")
@@ -946,6 +968,11 @@ func (d *Daemon) handleConnectedHostsRPC(ctx context.Context, client *wsClient, 
 		var req protocol.DisconnectClientRequest
 		_ = unmarshalWireJSON(sm.Data, &req)
 		n, err := d.disconnectClients(client, req)
+		d.recordAccess(client.actor(), protocol.AccessLogEntry{
+			Action:  protocol.AccessRevoked,
+			Target:  cmp.Or(req.SessionID, req.ClientID),
+			Subject: fmt.Sprintf("disconnected %d client(s)", n),
+		})(err)
 		d.sendSessionReply(client, protocol.MsgDaemonClientKickResp, sm.RequestID, map[string]int{"disconnected": n}, err)
 		return true
 
