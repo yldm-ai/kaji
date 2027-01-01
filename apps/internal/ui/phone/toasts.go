@@ -57,7 +57,7 @@ func Toasts(app *state.AppState) core.Node {
 	})
 }
 
-// toastLook puts a toast on the system's glass where there is any, over an opaque surface: the glass of a toast does not blur what is behind it, which would run into its text. Elsewhere it keeps NSGo's look.
+// toastLook puts a toast on the system's glass where there is any, over an opaque surface: glass this small hardly blurs, so a line behind it would stay sharp under its text. Elsewhere it keeps NSGo's look.
 func toastLook(cx *core.Scope) func() core.Style {
 	if !SystemBars(cx) {
 		return nil
