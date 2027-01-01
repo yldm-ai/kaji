@@ -179,7 +179,9 @@ func (d *Daemon) securityMiddleware(next http.Handler) http.Handler {
 				}
 				h["Access-Control-Allow-Methods"] = corsMethodsHeaderVal
 				h["Access-Control-Allow-Headers"] = corsHeadersHeaderVal
-				h["Access-Control-Allow-Credentials"] = corsCredentialsHeaderVal
+				if origin != "*" {
+					h["Access-Control-Allow-Credentials"] = corsCredentialsHeaderVal
+				}
 				if existing := h["Vary"]; len(existing) == 0 {
 					h["Vary"] = corsVaryOriginHeaderVal
 				} else {

@@ -6,6 +6,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -213,6 +214,14 @@ func (h *eventHooks) record(ev protocol.HookEvent, webhook bool) {
 			delete(h.watchers, c)
 			continue
 		}
+		perms := c.permissions()
+		if !perms.has(protocol.PermWorkspaceRead) {
+			delete(h.watchers, c)
+			continue
+		}
+		if !hookEventAllowed(perms, ev.Type) {
+			continue
+		}
 		if envBytes == nil {
 			var err error
 			envBytes, err = marshalSessionEvent(protocol.MsgControlEvent, ce)
@@ -221,6 +230,26 @@ func (h *eventHooks) record(ev protocol.HookEvent, webhook bool) {
 			}
 		}
 		c.enqueue(websocket.MessageText, envBytes)
+	}
+}
+
+// hookEventAllowed reports whether a control.watch subscriber with perms may receive an event of typ.
+func hookEventAllowed(perms sessionPermissions, typ string) bool {
+	s := typ
+	switch {
+	case strings.HasPrefix(s, "auth."):
+		return perms.has(protocol.PermAccessManage)
+	case strings.HasPrefix(s, "daemon."),
+		strings.HasPrefix(s, "cloud."),
+		strings.HasPrefix(s, "host."),
+		strings.HasPrefix(s, "rollout."),
+		strings.HasPrefix(s, "release."),
+		strings.HasPrefix(s, "control."),
+		strings.HasPrefix(s, "placement."),
+		strings.HasPrefix(s, "events."):
+		return perms.has(protocol.PermDaemonRead)
+	default:
+		return perms.has(protocol.PermWorkspaceRead)
 	}
 }
 
@@ -237,8 +266,12 @@ func (h *eventHooks) watch(client *wsClient, req protocol.ControlWatchRequest) p
 	defer h.mu.Unlock()
 	h.logMu.Lock()
 	defer h.logMu.Unlock()
+	perms := client.permissions()
 	h.watchers[client] = struct{}{}
-	res := protocol.ControlWatchResponse{Epoch: h.epoch, Sequence: h.seq, Sessions: h.activeSessionsLocked(), Load: h.load, GC: h.d.gc.lastFreed(), Progress: true}
+	res := protocol.ControlWatchResponse{Epoch: h.epoch, Sequence: h.seq, Sessions: h.activeSessionsLocked(), Progress: true}
+	if perms.has(protocol.PermDaemonRead) {
+		res.Load, res.GC = h.load, h.d.gc.lastFreed()
+	}
 	missed := h.seq - req.After
 	if req.Epoch == h.epoch && missed >= 0 && missed <= int64(h.logLen) {
 		res.Resumed = true
@@ -246,11 +279,18 @@ func (h *eventHooks) watch(client *wsClient, req protocol.ControlWatchRequest) p
 			n := int(missed)
 			res.Missed = make([]protocol.ControlEvent, 0, n)
 			start := (h.logHead + h.logLen - n) % eventLogSize
+			appendAllowed := func(evs []protocol.ControlEvent) {
+				for _, ce := range evs {
+					if hookEventAllowed(perms, ce.Event.Type) {
+						res.Missed = append(res.Missed, ce)
+					}
+				}
+			}
 			if start+n <= eventLogSize {
-				res.Missed = append(res.Missed, h.log[start:start+n]...)
+				appendAllowed(h.log[start : start+n])
 			} else {
-				res.Missed = append(res.Missed, h.log[start:]...)
-				res.Missed = append(res.Missed, h.log[:n-(eventLogSize-start)]...)
+				appendAllowed(h.log[start:])
+				appendAllowed(h.log[:n-(eventLogSize-start)])
 			}
 		}
 	}

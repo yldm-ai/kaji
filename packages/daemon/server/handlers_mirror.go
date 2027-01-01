@@ -401,7 +401,7 @@ func (d *Daemon) emitWorkspaceMirrorChange(workspaceID string) {
 	}
 	sub.timer = nil
 	for c := range sub.clients {
-		if c.closedFlag.Load() {
+		if c.closedFlag.Load() || !c.permissions().has(protocol.PermWorkspaceRead) {
 			delete(sub.clients, c)
 		}
 	}

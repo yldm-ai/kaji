@@ -151,7 +151,7 @@ func (p AccessPrincipal) SessionModeCeiling() string {
 // sessionModeRank orders modes by authority: read-only planning, approval-asking default, then anything else (full access and provider modes such as bypassPermissions, yolo or acceptEdits), which is treated as approval-skipping.
 func sessionModeRank(mode string) int {
 	switch mode {
-	case SessionModePlan, "read-only", "readonly":
+	case SessionModePlan, "read-only", "readonly", "denyUnmatched":
 		return 0
 	case SessionModeDefault:
 		return 1

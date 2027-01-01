@@ -310,6 +310,7 @@ func TestPass6EventHooksRingBufferWrapAround(t *testing.T) {
 
 	// Request missed events across wrap boundary.
 	client := &wsClient{id: "w1"}
+	client.applyAdmission(ownerAdmission(), protocol.Envelope{})
 	res := h.watch(client, protocol.ControlWatchRequest{Epoch: "ep-wrap", After: int64(total - 10)})
 	if !res.Resumed || len(res.Missed) != 10 {
 		t.Fatalf("resumed=%v len=%d", res.Resumed, len(res.Missed))

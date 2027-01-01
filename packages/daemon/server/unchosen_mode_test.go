@@ -28,7 +28,7 @@ func TestOldClientsLeaveTheModeToTheProvider(t *testing.T) {
 		{"old daemon", protocol.Envelope{ClientType: protocol.ClientCLI, ClientInfo: &protocol.HelloClientInfo{Name: "Kaji host link"}}, "default", "", "default"},
 	} {
 		c := &wsClient{}
-		c.applyAdmission(admission{}, tc.hello)
+		c.applyAdmission(ownerAdmission(), tc.hello)
 		cfg := protocol.SessionConfig{Mode: tc.mode, ProfileID: tc.profile}
 		c.dropUnchosenMode(&cfg)
 		if cfg.Mode != tc.want {

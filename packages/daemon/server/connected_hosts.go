@@ -684,8 +684,8 @@ func hostsFor(perms sessionPermissions, list []protocol.ConnectedHost) []protoco
 	for i := range out {
 		h := &out[i]
 		h.AuthToken, h.URL = "", protocol.URLWithoutPassword(anytls.Redact(h.URL))
-		// The query of a WebSocket address can hold a token of the proxy in front of the host.
-		if at := strings.IndexByte(h.URL, '?'); at >= 0 && strings.HasPrefix(h.URL, "ws") {
+		// The query of a WebSocket or HTTP address can hold a token of the proxy in front of the host.
+		if at := strings.IndexByte(h.URL, '?'); at >= 0 && (strings.HasPrefix(h.URL, "ws") || strings.HasPrefix(h.URL, "http")) {
 			h.Error = strings.ReplaceAll(h.Error, h.URL[at:], "")
 			h.Name = strings.ReplaceAll(h.Name, h.URL[at:], "")
 			h.URL = h.URL[:at]
@@ -860,6 +860,10 @@ func (d *Daemon) writeRoute(rt *hostRoute) {
 					return
 				}
 				f.Text = text
+			} else if !hello && !rt.limit.isOwner() && !f.IsBin && isRoutedHelloEnvelope(f.Text) {
+				d.logger().Warn("refused repeated hello on routed session", "host", rt.hostID)
+				_ = rt.transport.Close(websocket.StatusPolicyViolation, "a routed session cannot re-authenticate")
+				return
 			}
 			if hello && !f.IsBin && d.cloud.OwnsHost(rt.hostID) {
 				openRepos = helloMayStartWork(f.Text, rt.limit, rt.limited)
@@ -885,6 +889,21 @@ func (d *Daemon) writeRoute(rt *hostRoute) {
 			}
 		}
 	}
+}
+
+// isRoutedHelloEnvelope reports whether a text frame sent over a routed socket is a hello/re-authentication frame.
+func isRoutedHelloEnvelope(text string) bool {
+	var env struct {
+		Type protocol.EnvelopeType `json:"type"`
+	}
+	if unmarshalWireJSON([]byte(text), &env) != nil {
+		return false
+	}
+	switch env.Type {
+	case protocol.EnvelopeHello, protocol.EnvelopeTunnelHello, protocol.EnvelopeRemoteDesktopVideoHello:
+		return true
+	}
+	return false
 }
 
 // withLinkCredential adds the credential this daemon holds for a connected host to the hello that opens a routed session, because the client does not have it. A hello with a token of its own keeps it.

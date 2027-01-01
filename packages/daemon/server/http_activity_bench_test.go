@@ -114,6 +114,7 @@ func TestServerHTTPHookAndTerminalActivityParity(t *testing.T) {
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1"+terminalActivityPath, strings.NewReader(oversized))
 	req.RemoteAddr = "127.0.0.1:12345"
+	req.Host = "127.0.0.1:6767"
 	d.handleTerminalActivity(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("terminal oversized: code=%d", rec.Code)

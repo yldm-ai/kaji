@@ -11,8 +11,9 @@ import (
 
 // TestSideChatOnlyReads starts a side chat of a session with full access, lets it change things, and holds it back again.
 func TestSideChatOnlyReads(t *testing.T) {
-	prov := &recordingProvider{id: "plain"}
+	prov := &mcpRecordingProvider{recordingProvider: recordingProvider{id: "plain"}}
 	mgr, _ := newRewindTestManager(t, prov)
+	mgr.SetRuntimeTools(RuntimeTools{MCPURL: "http://127.0.0.1:6767" + KajiMCPPath})
 	parent := runTurns(t, mgr, "plain", "hi")
 	if _, err := mgr.Update(protocol.UpdateSessionRequest{SessionID: parent.ID, Mode: protocol.SessionModeFullAccess}); err != nil {
 		t.Fatal(err)

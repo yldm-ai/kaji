@@ -679,6 +679,8 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 	mode := req.Config.Mode
 	if mode == "" {
 		mode = m.startMode(providerID, req.CallerSessionID)
+	} else if req.CallerSessionID != "" {
+		mode = m.clampChildMode(req.CallerSessionID, mode)
 	}
 	sessionID := strings.TrimSpace(req.SessionID)
 	if sessionID == "" {
@@ -1790,7 +1792,7 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 	snap := la.snap
 	la.mu.Unlock()
 	if readOnly {
-		if resp, done := readOnlyDecision(req, mode, cwd, m.ownKajiServer(snap)); done {
+		if resp, done := readOnlyDecision(req, mode, cwd, m.ownServer(snap)); done {
 			return resp, nil
 		}
 	}
@@ -1799,10 +1801,10 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionAllowOnce}, nil
 	}
 	grant := grantOf(rules, req, cwd)
-	if !auto && grant == commandGranted {
+	if !auto && mode != protocol.SessionModePlan && grant == commandGranted {
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionAllowOnce}, nil
 	}
-	if !auto && grant == toolGranted {
+	if !auto && mode != protocol.SessionModePlan && grant == toolGranted {
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionAllowAlways}, nil
 	}
 	// Plugins see only the requests that would otherwise reach auto mode's review or the user.
@@ -2369,8 +2371,9 @@ func (m *Manager) Update(req protocol.UpdateSessionRequest) (protocol.SessionSna
 	switchNow := false
 	if req.Provider != "" && req.Provider != oldProvider {
 		la.snap.Provider = req.Provider
-		// Models and thinking levels belong to a provider, so the new one starts on its own defaults unless the request names others.
+		// Models, thinking levels and per-tool permission grants belong to a provider, so the new one starts clean unless the request names others.
 		la.snap.Model, la.snap.ThinkingOption = "", ""
+		la.snap.PermissionRules = nil
 		if la.cancelTurn != nil {
 			stageProviderSwitchLocked(la, oldProvider)
 		} else {

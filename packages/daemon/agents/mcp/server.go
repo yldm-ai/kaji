@@ -787,7 +787,7 @@ func (s *Server) buildCatalog(callerID string, principal *protocol.AccessPrincip
 	s.registerVisualTools(c)
 	s.registerPictureTools(c)
 	if s.deps.ChangeRequests != nil {
-		registerChangeRequestTools(c, s.deps.ChangeRequests)
+		registerChangeRequestTools(c, s.sessions, s.deps.ChangeRequests)
 	}
 	s.registerForgeTools(c)
 	registerToolSearch(c)

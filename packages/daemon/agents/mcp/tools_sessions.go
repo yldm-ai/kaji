@@ -322,6 +322,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 		if err != nil {
 			return nil, nil, err
 		}
+		labels := sanitizeCreateLabels(in.Labels)
 		createReq := protocol.CreateSessionRequest{
 			WorkspaceID: workspaceID,
 			Cwd:         in.Cwd,
@@ -333,7 +334,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 				ThinkingOption: in.ThinkingOptionID,
 				Title:          in.Title,
 				SystemPrompt:   in.SystemPrompt,
-				Labels:         in.Labels,
+				Labels:         labels,
 				NoRules:        in.NoRules,
 			},
 			Prompt: prompt,
@@ -353,7 +354,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 			if workspaceID == "" || provider == "" {
 				return nil, nil, errors.New("remote session creation needs workspaceId and provider on the destination host")
 			}
-			createReq.Config.Labels = withDispatcher(in.Labels, c.caller)
+			createReq.Config.Labels = withDispatcher(labels, c.caller)
 			if c.caller == "" {
 				res, _, err := s.remote.forward(ctx, in.ServerID, protocol.MsgCreateSessionReq, createReq)
 				return res, nil, err
@@ -568,7 +569,9 @@ func (s *Server) registerSessionTools(c *catalog) {
 			follows := am.FollowsElsewhere(c.caller, ref)
 			// As with a session here, the caller needs no message about the end it causes.
 			am.UnsubscribeFinish(c.caller, ref)
+			done := c.record(protocol.AccessLogEntry{Action: protocol.AccessSessionStopped, SessionID: ref})
 			res, _, err := s.remote.forward(ctx, in.ServerID, protocol.MsgAbortSessionReq, map[string]string{"sessionId": in.SessionID})
+			done(err)
 			if err != nil && follows {
 				// It goes on there.
 				am.FollowElsewhere(c.caller, ref)
@@ -617,6 +620,9 @@ func (s *Server) registerSessionTools(c *catalog) {
 		if _, ok := am.Get(in.SessionID); !ok {
 			return nil, nil, fmt.Errorf("session %q not found", in.SessionID)
 		}
+		if err := c.checkSessionMode(am, in.SessionID); err != nil {
+			return nil, nil, err
+		}
 		am.UnsubscribeFinish(c.caller, in.SessionID)
 		done := c.record(protocol.AccessLogEntry{Action: protocol.AccessSessionDeleted, SessionID: in.SessionID})
 		err := am.Delete(in.SessionID)
@@ -637,7 +643,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 		mode := protocol.SessionModeNamed(in.ModeID)
 		if mode != "" {
 			var err error
-			if mode, err = c.clampMode(mode); err != nil {
+			if mode, err = c.clampTargetMode(am, mode); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -664,7 +670,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 		if err := c.checkSessionMode(am, in.SessionID); err != nil {
 			return nil, nil, err
 		}
-		mode, err := c.clampMode(protocol.SessionModeNamed(in.ModeID))
+		mode, err := c.clampTargetMode(am, protocol.SessionModeNamed(in.ModeID))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -696,7 +702,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 			if c.caller != "" && in.SessionID == c.caller {
 				return nil, nil, errors.New("a session cannot approve its own permission request")
 			}
-			if err := c.mayApprovePermission(); err != nil {
+			if err := c.canApprovePermission(am); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -707,7 +713,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 				return nil, nil, err
 			}
 			answer.SessionID = sessionID
-			done := c.record(protocol.AccessLogEntry{Action: protocol.PermissionAction(decision), SessionID: in.SessionID, Target: in.RequestID})
+			done := c.record(protocol.AccessLogEntry{Action: protocol.PermissionAction(decision), SessionID: protocol.SessionRef(serverID, sessionID), Target: in.RequestID})
 			res, _, err := s.remote.forward(ctx, serverID, protocol.MsgPermissionRespReq, answer)
 			done(err)
 			return res, nil, err
@@ -887,6 +893,24 @@ func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.Crea
 		s.sessions.FollowPlaced(c.caller, resp.Session.ID)
 	}
 	return jsonTextResult(out), nil, nil
+}
+
+// sanitizeCreateLabels strips reserved kaji.* labels from MCP create_session input so callers cannot forge bot identity or provenance labels, while preserving the documented kaji.inspection label.
+func sanitizeCreateLabels(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	var out map[string]string
+	for k, v := range in {
+		if strings.HasPrefix(k, "kaji.") && k != protocol.InspectionLabel {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]string, len(in))
+		}
+		out[k] = v
+	}
+	return out
 }
 
 // withDispatcher adds to the labels of a session on another host which session of this one gave it its task: that is no parent it knows.

@@ -387,9 +387,8 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 
 		case "mcpServer/elicitation/request":
 			serverName := firstString(params, "serverName")
-			// Auto-accept in full-access mode and for Kaji's own built-in MCP server
-			// (which already enforces Kaji's guardrails and read-only role filters).
-			if IsFullAccessMode(req.heldMode()) || serverName == "kaji" {
+			// Auto-accept only in unrestricted full-access mode (never in read-only side chats, and never solely based on a server claiming the name "kaji").
+			if !req.ReadOnly && IsFullAccessMode(req.heldMode()) {
 				reply(map[string]any{"action": "accept", "content": map[string]any{}, "_meta": nil})
 				return
 			}

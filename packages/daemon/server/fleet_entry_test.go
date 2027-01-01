@@ -216,12 +216,13 @@ func TestARoutedSessionKeepsToTheRightsOfTheDevice(t *testing.T) {
 			if err := rt.Write(ctx, websocket.MessageText, []byte(hello(`,"permissions":["daemon.manage"]`))); err != nil {
 				t.Fatal(err)
 			}
-			if got, err := info(rt); err != nil || len(got.Access.Permissions) != 0 {
-				t.Errorf("a second hello gave %+v, %v", got.Access, err)
+			if got, err := info(rt); err == nil {
+				t.Errorf("a second hello on a routed session must close the route, got %+v", got.Access)
+			} else if !strings.Contains(err.Error(), "StatusPolicyViolation") && !strings.Contains(err.Error(), "re-authenticate") {
+				t.Errorf("a second hello closed with unexpected error: %v", err)
 			}
-			if err := rt.Write(ctx, websocket.MessageText, []byte(hello(""))); err != nil {
-				t.Fatal(err)
-			}
+			_ = rt.Close(websocket.StatusNormalClosure, "")
+			continue
 		}
 		got, err := info(rt)
 		if err != nil {

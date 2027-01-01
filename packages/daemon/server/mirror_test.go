@@ -450,6 +450,7 @@ func TestWorkspaceMirrorsHearOfTheSameChange(t *testing.T) {
 	subscribe := func(id string) *wsClient {
 		t.Helper()
 		c := newIdleClient(id)
+		c.applyAdmission(ownerAdmission(), protocol.Envelope{})
 		if _, err := d.packWorkspaceMirror(ctx, c, protocol.WorkspaceMirrorPackageRequest{WorkspaceID: created.Workspace.ID, Subscribe: true}); err != nil {
 			t.Fatal(err)
 		}
@@ -562,6 +563,7 @@ func TestAMirrorHearsOfAChangeThatCouldNotBeRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	mirror := newIdleClient("mirror")
+	mirror.applyAdmission(ownerAdmission(), protocol.Envelope{})
 	if _, err := d.packWorkspaceMirror(ctx, mirror, protocol.WorkspaceMirrorPackageRequest{WorkspaceID: created.Workspace.ID, Subscribe: true}); err != nil {
 		t.Fatal(err)
 	}

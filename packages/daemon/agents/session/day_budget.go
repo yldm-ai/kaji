@@ -98,7 +98,9 @@ func (b *dayBudget) tellLocked(reached bool) {
 			b.telling = false
 			fn := b.changed
 			b.mu.Unlock()
-			fn(false)
+			if fn != nil {
+				fn(false)
+			}
 		})
 	}
 }

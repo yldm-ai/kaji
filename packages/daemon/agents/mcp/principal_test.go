@@ -277,7 +277,7 @@ func TestPrincipalSessionModeCeilingCoversWaitingWork(t *testing.T) {
 		mode    string
 		refused bool
 	}{{protocol.SessionModeFullAccess, true}, {protocol.SessionModeDefault, false}} {
-		parent, err := am.Create(protocol.CreateSessionRequest{Cwd: dir, Config: protocol.SessionConfig{Provider: "demo"}})
+		parent, err := am.Create(protocol.CreateSessionRequest{Cwd: dir, Config: protocol.SessionConfig{Provider: "demo", Mode: tc.mode}})
 		if err != nil {
 			t.Fatal(err)
 		}
