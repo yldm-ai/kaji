@@ -4,6 +4,7 @@ package cloud
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -248,6 +249,25 @@ func TestGrowMakesOneNodeForSeveralSessions(t *testing.T) {
 	})
 }
 
+// TestALongQueueGetsAllItsNodes: a queue of 60 gets its 30 nodes in about a minute when the daily budget covers them, though they cost more than 3 USD per hour together.
+func TestALongQueueGetsAllItsNodes(t *testing.T) {
+	poolBubble(t, func(t *testing.T, w *world, m *Manager) {
+		w.limit("aws", 300)
+		w.set(func() { w.createTime = 3 * time.Minute })
+		for range 35 {
+			for i := range 60 {
+				if coming, why := m.Grow(Want{Key: fmt.Sprint(i), Repo: testRepo}); !coming {
+					t.Fatalf("nothing comes with %d nodes: %s", len(nodesOf(t, m)), why)
+				}
+			}
+			pass(2 * time.Second)
+		}
+		if n := len(nodesOf(t, m)); n != 30 {
+			t.Fatalf("%d nodes for 60 sessions, want 30", n)
+		}
+	})
+}
+
 // TestGrowWaitsForANodeThatJustBecameReady: placement learns a moment later that the node takes work, and a second node for the same work would only cost money.
 func TestGrowWaitsForANodeThatJustBecameReady(t *testing.T) {
 	poolBubble(t, func(t *testing.T, w *world, m *Manager) {
@@ -298,11 +318,11 @@ func providersOf(nodes []protocol.CloudNode, phase protocol.CloudNodePhase) (out
 	return out
 }
 
-// TestPoolGrowsAtGCPThenAzureThenAWS: a provider that refuses is left alone for a while, and work goes on to the next one.
-func TestPoolGrowsAtGCPThenAzureThenAWS(t *testing.T) {
+// TestPoolGrowsAtAWSThenGCPThenAzure: a provider that refuses is left alone for a while, and work goes on to the next one.
+func TestPoolGrowsAtAWSThenGCPThenAzure(t *testing.T) {
 	threeClouds(t, []string{"aws", "azure", "gcp"}, func(t *testing.T, w *world, m *Manager) {
 		var refused []string
-		for _, want := range []string{"gcp", "azure", "aws"} {
+		for _, want := range []string{"aws", "gcp", "azure"} {
 			w.set(func() { w.refuses = slices.Clone(refused) })
 			// Placement asks again and again while the work waits.
 			for range len(refused) + 1 {
@@ -377,7 +397,7 @@ func TestPoolTakesAnotherTypeWhenOneIsRefused(t *testing.T) {
 			}
 			pass(time.Minute)
 		}
-		if got := strings.Join(w.types, " "); got != "e2-standard-2 c7i.2xlarge n2-standard-2" {
+		if got := strings.Join(w.types, " "); got != "c7i.2xlarge e2-standard-2 n2-standard-2" {
 			t.Fatalf("asked for %s", got)
 		}
 		if coming, why := m.Grow(Want{Key: "a", Repo: testRepo}); coming || !strings.Contains(why, "not authorized") {
@@ -439,13 +459,13 @@ func threeTiers(t *testing.T, refs []string, fn func(t *testing.T, w *world, m *
 	})
 }
 
-// TestGrowGoesByTheTier: each tier gets its machine and disk, and light work goes where that is cheapest.
+// TestGrowGoesByTheTier: each tier gets its machine and disk, all at the preferred provider.
 func TestGrowGoesByTheTier(t *testing.T) {
 	for tier, want := range map[protocol.TaskTier]protocol.CloudNodeSpec{
-		"":                        {Provider: "gcp", InstanceType: "e2-standard-4", DiskGB: 100, Tier: protocol.TaskTierStandard},
-		protocol.TaskTierLight:    {Provider: "azure", InstanceType: "Standard_B2als_v2", DiskGB: 100, Tier: protocol.TaskTierLight},
-		protocol.TaskTierStandard: {Provider: "gcp", InstanceType: "e2-standard-4", DiskGB: 100, Tier: protocol.TaskTierStandard},
-		protocol.TaskTierHeavy:    {Provider: "gcp", InstanceType: "e2-standard-8", DiskGB: 160, Tier: protocol.TaskTierHeavy},
+		"":                        {Provider: "aws", InstanceType: "m7i.xlarge", DiskGB: 100, Tier: protocol.TaskTierStandard},
+		protocol.TaskTierLight:    {Provider: "aws", InstanceType: "t3.medium", DiskGB: 100, Tier: protocol.TaskTierLight},
+		protocol.TaskTierStandard: {Provider: "aws", InstanceType: "m7i.xlarge", DiskGB: 100, Tier: protocol.TaskTierStandard},
+		protocol.TaskTierHeavy:    {Provider: "aws", InstanceType: "c7i.2xlarge", DiskGB: 160, Tier: protocol.TaskTierHeavy},
 	} {
 		threeTiers(t, []string{"aws", "azure", "gcp"}, func(t *testing.T, w *world, m *Manager) {
 			if coming, why := m.Grow(Want{Key: "a", Repo: testRepo, Tier: tier}); !coming {
@@ -574,7 +594,7 @@ func TestQuoteTellsTheCostOfASession(t *testing.T) {
 			t.Error("an unknown tier got a quote")
 		}
 		st, err := m.Status()
-		if err != nil || len(st.Pool.Tiers) != 9 || st.Pool.Tiers[0].InstanceType != "Standard_B2als_v2" || st.Pool.Tiers[0].Sessions != 1 {
+		if err != nil || len(st.Pool.Tiers) != 9 || st.Pool.Tiers[0].InstanceType != "t3.medium" || st.Pool.Tiers[0].Sessions != 1 {
 			t.Errorf("tiers = %+v, %v", st.Pool.Tiers, err)
 		}
 	})

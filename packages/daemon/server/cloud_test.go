@@ -351,9 +351,6 @@ func poolMakesANode(t *testing.T, edit func(*protocol.CreateWorkspaceRequest)) p
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
-	grow := placementGrowAfter
-	placementGrowAfter = 100 * time.Millisecond
-	t.Cleanup(func() { placementGrowAfter = grow })
 	here, there, _ := newPlacedHosts(t, ctx, 4)
 	here.pullRequest(t, 7, "seven.txt")
 	here.cpu.Store(100)
@@ -422,9 +419,6 @@ func poolMakesANode(t *testing.T, edit func(*protocol.CreateWorkspaceRequest)) p
 func TestQueuedWorkerWorkGrowsAConfiguredGCPNode(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
-	grow := placementGrowAfter
-	placementGrowAfter = 100 * time.Millisecond
-	t.Cleanup(func() { placementGrowAfter = grow })
 	here, there, _ := newPlacedHosts(t, ctx, 4)
 	here.cpu.Store(100)
 	home := t.TempDir()
@@ -484,9 +478,6 @@ func TestQueuedWorkerWorkGrowsAConfiguredGCPNode(t *testing.T) {
 func TestQueuedWorkStartsOnANewNodeWithoutItsClient(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
-	grow := placementGrowAfter
-	placementGrowAfter = 100 * time.Millisecond
-	t.Cleanup(func() { placementGrowAfter = grow })
 	here, there, _ := newPlacedHosts(t, ctx, 4)
 	here.cpu.Store(100)
 	home := t.TempDir()

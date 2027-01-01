@@ -33,8 +33,6 @@ var (
 	placementBusyWait = 5 * time.Minute
 	// placementCloudWait takes its place while a cloud node is on its way, which takes minutes to start.
 	placementCloudWait = 30 * time.Minute
-	// placementGrowAfter is how long work waits for the existing hosts before it asks for a cloud node.
-	placementGrowAfter = 10 * time.Second
 )
 
 const (
@@ -787,8 +785,8 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 		if busy {
 			limit = max(limit, placementBusyWait)
 		}
-		// Only this daemon can reach a new cloud node.
-		if movable && !coming && (!waits || time.Since(start) > placementGrowAfter) {
+		// No host took the work at this look, so a node is asked for at once: it takes minutes to come up, and goes again once it was idle for a while. Only this daemon can reach it.
+		if movable && !coming {
 			coming, noNode = d.growCloud(waitKey, want, st, refused, false)
 		}
 		if coming {

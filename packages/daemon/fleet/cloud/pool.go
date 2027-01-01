@@ -206,7 +206,7 @@ func poolBlocked(pool protocol.CloudPool, all budgets, signedIn map[string]bool,
 	})
 }
 
-// candidates lists the accounts of the pool in the order in which they are tried: those that refused the fewest machine types first, so that a second type waits until every provider was asked for its first, then by cloud_pool.prefer, or for light work by where a small machine is cheapest, then the one with the most of today's budget left first, so that new nodes spread over the accounts of a provider, and among equals the order of cloud_pool.accounts.
+// candidates lists the accounts of the pool in the order in which they are tried: those that refused the fewest machine types first, so that a second type waits until every provider was asked for its first, then by cloud_pool.prefer, then the one with the most of today's budget left first, so that new nodes spread over the accounts of a provider, and among equals the order of cloud_pool.accounts.
 func (m *Manager) candidates(pool protocol.CloudPool, w Want) []protocol.CloudPoolAccount {
 	out := slices.Clone(pool.Accounts)
 	m.mu.RLock()
@@ -221,12 +221,11 @@ func (m *Manager) candidates(pool protocol.CloudPool, w Want) []protocol.CloudPo
 		return out // each of them will be refused with this error
 	}
 	left := func(a protocol.CloudPoolAccount) float64 { return a.DailyCapUSD - all.of(a.Ref()).ahead(budgetAhead) }
-	prefer := pool.PreferFor(w.Tier)
 	rank := func(a protocol.CloudPoolAccount) int {
-		if i := slices.Index(prefer, a.Provider); i >= 0 {
+		if i := slices.Index(pool.Prefer, a.Provider); i >= 0 {
 			return i
 		}
-		return len(prefer)
+		return len(pool.Prefer)
 	}
 	slices.SortStableFunc(out, func(a, b protocol.CloudPoolAccount) int {
 		return cmp.Or(cmp.Compare(refused[a.Ref()], refused[b.Ref()]), cmp.Compare(rank(a), rank(b)), cmp.Compare(left(b), left(a)))

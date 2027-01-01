@@ -170,15 +170,15 @@ func growFor(t *testing.T, m *Manager, keys ...string) {
 	}
 }
 
-// TestPoolPrefersProviders: the accounts of Google Cloud share the nodes until neither can have one, then come Azure and AWS, in the order that is configured.
+// TestPoolPrefersProviders: AWS goes first. With another order the accounts of Google Cloud share the nodes until neither can have one, then comes the next provider.
 func TestPoolPrefersProviders(t *testing.T) {
 	for name, tc := range map[string]struct {
 		prefer *[]string
 		want   string
 	}{
-		"by default": {nil, "gcp/work gcp/private azure"},
+		"by default": {nil, "aws aws aws"},
 		"configured": {&[]string{"gcp", "aws"}, "gcp/work gcp/private aws"},
-		"reversed":   {&[]string{"aws"}, "aws aws aws"},
+		"Azure next": {&[]string{"gcp", "azure"}, "gcp/work gcp/private azure"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			poolOf(t, func(t *testing.T, w *world, m *Manager) {
@@ -273,7 +273,7 @@ func TestAccountOfAFailedNodeWaits(t *testing.T) {
 		w.set(func() { w.failure = "no capacity" })
 		m.Grow(Want{Key: "a"})
 		pass(3 * time.Minute)
-		if n := onlyNode(t, m, protocol.CloudNodeFailed); n.Spec.AccountRef() != "gcp/work" {
+		if n := onlyNode(t, m, protocol.CloudNodeFailed); n.Spec.AccountRef() != "aws" {
 			t.Fatalf("node = %+v", n)
 		}
 		w.set(func() { w.failure = "" })
@@ -281,7 +281,7 @@ func TestAccountOfAFailedNodeWaits(t *testing.T) {
 			t.Fatalf("nothing comes: %s", why)
 		}
 		pass(time.Second)
-		if got := accountsOf(t, m); got != "gcp/work gcp/private" {
+		if got := accountsOf(t, m); got != "aws gcp/work" {
 			t.Fatalf("nodes in %q", got)
 		}
 	})

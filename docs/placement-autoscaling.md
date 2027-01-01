@@ -16,7 +16,7 @@ The daemon chooses the host by rules and from numbers it has already. No agent s
 
 ## Growing the pool
 
-- The pool creates one node at a time, in the order of `cloud_pool.prefer`: Google Cloud, Azure, AWS unless you change it, and for light work Azure first. An account without budget, credentials or a machine is passed over.
+- The pool creates one node at a time, in the order of `cloud_pool.prefer`: AWS, Google Cloud, Azure unless you change it. It is asked as soon as no host takes the work, and goes on until the nodes on their way have room for everything that waits. An account without budget, credentials or a machine is passed over.
 - Every provider names the zones to go on with. When a zone has no machine, what was made there is removed and the next zone is tried.
 - Creating a node goes on beside the decision, and work waits in the queue meanwhile. A node takes work once it is ready, has joined and answers.
 
