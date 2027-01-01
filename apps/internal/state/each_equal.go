@@ -1619,6 +1619,7 @@ func EqualSessionConfigPtr(a, b *protocol.SessionConfig) bool {
 		a.Provider == b.Provider &&
 		a.Model == b.Model &&
 		a.Mode == b.Mode &&
+		a.ModeDropped == b.ModeDropped &&
 		a.ThinkingOption == b.ThinkingOption &&
 		a.Title == b.Title &&
 		a.TitleSource == b.TitleSource &&
