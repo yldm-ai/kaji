@@ -28,6 +28,10 @@ permissions:
   pull-requests: write
   actions: write
 
+env:
+  # Without a checkout, gh takes the repository only from here.
+  GH_REPO: ${{ github.repository }}
+
 jobs:
   record:
     runs-on: ubuntu-latest
@@ -64,7 +68,7 @@ jobs:
           gh label create live-accepted --color 0E8A16 --description 'Real-machine acceptance passed for the current PR head' --force
           gh label create acceptance-failed --color B60205 --description 'Real-machine acceptance failed; repair required' --force
           gh label create in-review --color FBCA04 --description 'Pull request is awaiting review or acceptance' --force
-          gh pr edit "$PR" --remove-label live-accepted --add-label acceptance-failed || true
+          gh pr edit "$PR" --remove-label live-accepted --add-label acceptance-failed
           body=$(printf '%s\n%s' "<!-- live-acceptance-failed:$SHA -->" "Live acceptance failed for $SHA. Evidence: $EVIDENCE")
           gh pr comment "$PR" --body "$body"
           # Labels and comments of GITHUB_TOKEN start no workflow, so the status of an earlier pass would stay without this.
