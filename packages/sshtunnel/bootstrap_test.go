@@ -310,8 +310,23 @@ Offending ED25519 key in /home/dev/.ssh/known_hosts:3
 Host key for box has changed and you have requested strict checking.
 Host key verification failed.`
 
+// pausedMachine is what ssh -W says when the gateway of a cloud machine refuses because the machine is paused.
+const pausedMachine = "channel 0: open failed: administratively prohibited: machine m_1 is suspended; a background SSH token does not wake it\r\nstdio forwarding failed\r\n"
+
+func TestAPausedMachineSaysSo(t *testing.T) {
+	const want = "the host is unreachable: machine m_1 is suspended; a background SSH token does not wake it"
+	if err := sshError(pausedMachine, errors.New("exit status 255")); err.Error() != want {
+		t.Errorf("got  %v\nwant %s", err, want)
+	}
+	forbidden := "channel 0: open failed: administratively prohibited: open failed\r\nstdio forwarding failed\r\n"
+	if got := failureDetail(forbidden); got != "stdio forwarding failed" {
+		t.Errorf("the detail of an sshd that forbids forwarding is %q", got)
+	}
+}
+
 func TestClassifySSHFailure(t *testing.T) {
 	cases := map[string]BootstrapErrorCode{
+		pausedMachine: ErrUnreachable,
 		"@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@": ErrHostKeyChanged,
 		changedHostKey:                  ErrHostKeyChanged,
 		"Host key verification failed.": ErrHostKeyUnverified,
