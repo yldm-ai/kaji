@@ -167,7 +167,7 @@ func SessionAsksForAnApp(t *testing.T) {
 
 	fixture.WaitState(t, ui, 10*time.Second, func() bool { return app.OpenSession(ag.ID) })
 	ui.WaitFor("id:permission-card", 10*time.Second)
-	ui.WaitFor("text:Use Mail on this computer", 5*time.Second)
+	ui.WaitFor("id:workspace-surface >> text:Use Mail on this computer", 5*time.Second)
 	ui.WaitFor("text:Allow in this session", 5*time.Second)
 	ui.WaitFor("text:Always allow Mail", 5*time.Second)
 	ui.Advance(time.Second)

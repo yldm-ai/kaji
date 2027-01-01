@@ -1,0 +1,176 @@
+package sidebar
+
+import (
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/base/dragdrop"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// A card tells what a conversation asks for, what went wrong, what it works on or what it said last, and where, in the list of all tasks and in the overview.
+func TestAConversationCardSaysWhatGoesOn(t *testing.T) {
+	now := time.Now()
+	began := now.Add(-12 * time.Minute)
+	projects := []protocol.Project{{ID: "shop", Name: "shop-web"}}
+	spaces := []protocol.Workspace{{ID: "w", ProjectID: "shop", Title: "checkout", Branch: "feat/checkout", UpdatedAt: now, CheckoutStatus: &protocol.CheckoutStatus{Additions: 214, Deletions: 38}}}
+	session := func(id, title string, change func(*protocol.SessionSnapshot)) protocol.SessionSnapshot {
+		s := protocol.SessionSnapshot{ID: id, WorkspaceID: "w", Provider: "claude", Title: title, Status: protocol.SessionStatusIdle, UpdatedAt: now, LastUserText: "asked by " + id, LastAssistantText: "said by " + id}
+		change(&s)
+		return s
+	}
+	sessions := []protocol.SessionSnapshot{
+		session("asks", "One step checkout", func(s *protocol.SessionSnapshot) {
+			s.AttentionRequired, s.AttentionReason = true, protocol.AttentionPermission
+			s.PendingPermissions = []protocol.SessionPermissionRequest{{ID: "r", SessionID: s.ID, ToolName: "Bash", Command: "make *all*", CreatedAt: now}}
+		}),
+		session("failed", "Export as PDF", func(s *protocol.SessionSnapshot) {
+			s.Status, s.AttentionRequired, s.AttentionReason, s.LastError = protocol.SessionStatusError, true, protocol.AttentionError, "the stream ended"
+		}),
+		session("works", "Two displays", func(s *protocol.SessionSnapshot) {
+			s.Status, s.ActiveTurnID, s.TurnStartedAt, s.Activity = protocol.SessionStatusRunning, "t", &began, protocol.ActivityTesting
+		}),
+		session("rests", "Release notes", func(s *protocol.SessionSnapshot) { s.LastAssistantText = "Sorted by **module**.\n\nThree are open." }),
+	}
+	cards := map[string]map[string][]string{
+		"true": {
+			"sidebar-quick-asks":   {"Needs permission", "One step checkout", "make *all*", "shop-web · feat/checkout", "+214", "-38"},
+			"sidebar-quick-failed": {"Failed", "Export as PDF", "the stream ended"},
+			"sidebar-quick-works":  {"Two displays", "asked by works", "12m"},
+			"sidebar-quick-rests":  {"Release notes", "Sorted by module. Three are open."},
+		},
+		"false": {
+			"overview-decision-w":    {"Needs permission", "One step checkout", "make *all*", "shop-web · feat/checkout"},
+			"overview-running-works": {"Two displays", "asked by works", "12m"},
+			"overview-recent-rests":  {"Release notes", "Sorted by module. Three are open."},
+		},
+	}
+	for tasks, want := range cards {
+		t.Run("tasks "+tasks, func(t *testing.T) {
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+				s.UseWorkbench()
+				began = cx.Now().Add(-12 * time.Minute)
+				s.Projects.Set(projects)
+				s.Workspaces.Set(spaces)
+				s.Sessions.Set(sessions)
+				return dragdrop.Area{Children: []core.Node{View{App: s}}}
+			}, nsgotest.Size(316, 1200), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.desktop.sidebarTasks": `{"version":0,"value":` + tasks + `}`}))
+			app.Settle()
+			for id, texts := range want {
+				if !app.Exists("id:" + id) {
+					t.Errorf("there is no card %s", id)
+					continue
+				}
+				for _, text := range texts {
+					if !app.Exists("id:" + id + " >> text:" + strconv.Quote(text)) {
+						t.Errorf("%s does not say %q", id, text)
+					}
+				}
+				if f := app.Find("id:" + id).WindowFrame(); f.Origin.X < 0 || f.Origin.X+f.Size.Width > 316 {
+					t.Errorf("%s at %v leaves the sidebar", id, f)
+				}
+			}
+		})
+	}
+}
+
+// A workspace with a conversation is its card, so the groups above leave it out until its section folds. Who waits for the user stands in both.
+func TestAWorkspaceIsTheCardOfItsConversation(t *testing.T) {
+	now := time.Now()
+	spaces := []protocol.Workspace{{ID: "w", ProjectID: "shop", Title: "feat/checkout", Branch: "feat/checkout", UpdatedAt: now}, {ID: "asks", ProjectID: "shop", Title: "fix/login", Branch: "fix/login", UpdatedAt: now}, {ID: "empty", ProjectID: "shop", Title: "trunk", Branch: "trunk", UpdatedAt: now}}
+	idle := protocol.SessionSnapshot{Provider: "claude", Status: protocol.SessionStatusIdle, UpdatedAt: now}
+	works, older, asks, helper := idle, idle, idle, idle
+	works.ID, works.WorkspaceID, works.Title, works.Status, works.ActiveTurnID, works.LastUserText = "works", "w", "One step checkout", protocol.SessionStatusRunning, "t", "One step checkout for guests"
+	works.LastAssistantText = "The form is done."
+	older.ID, older.WorkspaceID, older.Title, older.UpdatedAt = "older", "w", "Compare the forms", now.Add(-time.Hour)
+	asks.ID, asks.WorkspaceID, asks.Title, asks.LastAssistantText = "lead", "asks", "Repair the login", "It is being repaired."
+	helper.ID, helper.WorkspaceID, helper.Title, helper.ParentSessionID = "helper", "asks", "Run the checks", "lead"
+	helper.AttentionRequired, helper.AttentionReason = true, protocol.AttentionPermission
+	helper.PendingPermissions = []protocol.SessionPermissionRequest{{ID: "r", SessionID: "helper", ToolName: "Bash", Command: "make check", CreatedAt: now}}
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Projects.Set([]protocol.Project{{ID: "shop", Name: "shop-web"}})
+		s.Workspaces.Set(spaces)
+		s.Sessions.Set([]protocol.SessionSnapshot{works, older, asks, helper})
+		return dragdrop.Area{Children: []core.Node{View{App: s}}}
+	}, nsgotest.Size(316, 1200), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
+	app.Settle()
+	has := func(want bool, queries ...string) {
+		t.Helper()
+		for _, q := range queries {
+			if app.Exists(q) != want {
+				t.Errorf("%s is there: %v, want %v", q, !want, want)
+			}
+		}
+	}
+	// The words that the title has already give way to the last reply, and a subagent that asks speaks for its workspace.
+	has(true, `id:ws-row-w >> text:"One step checkout"`, `id:ws-row-w >> text:"The form is done."`, "id:ws-branch-w", "id:sidebar-quick-older",
+		`id:ws-row-asks >> text:"Repair the login"`, `id:ws-row-asks >> text:"make check"`)
+	has(false, "id:sidebar-quick-works", "id:sidebar-running", "id:sidebar-quick-lead")
+	if card, row := app.Find("id:ws-row-w").WindowFrame().Size.Height, app.Find("id:ws-row-empty").WindowFrame().Size.Height; row*2 > card {
+		t.Errorf("a workspace without a conversation takes %v, and a card %v", row, card)
+	}
+	app.Post(func() { s.OpenSession("older") })
+	app.Settle()
+	app.Press("id:ws-row-w")
+	app.Settle()
+	if id := s.SelectedSessionID.GetUntracked(); id != "works" {
+		t.Errorf("the card opens %q, which it does not show", id)
+	}
+	app.Press("id:sidebar-section-" + s.Shell.SidebarSections()[0].Key)
+	app.HoverOut()
+	app.Settle()
+	has(false, "id:ws-row-w")
+	has(true, "id:sidebar-quick-works", "id:sidebar-quick-lead")
+}
+
+// A card keeps its height when its conversation starts, ends or asks, as the ones below it would move under the pointer.
+func TestAConversationCardKeepsItsHeight(t *testing.T) {
+	// The card of w stands for the newest conversation there, and that of v for the one that changes.
+	w := []protocol.Workspace{{ID: "w", ProjectID: "p", Title: "work", Branch: "main", UpdatedAt: time.Now()}, {ID: "v", ProjectID: "p", Title: "other", Branch: "next", UpdatedAt: time.Now()}}
+	idle := protocol.SessionSnapshot{ID: "s", WorkspaceID: "w", Provider: "claude", Title: "Release notes", Status: protocol.SessionStatusIdle, UpdatedAt: time.Now(), LastUserText: "Write them", LastAssistantText: "Written."}
+	newest := idle
+	newest.ID, newest.UpdatedAt = "newest", idle.UpdatedAt.Add(time.Minute)
+	both := func(a protocol.SessionSnapshot) []protocol.SessionSnapshot {
+		b := a
+		b.ID, b.WorkspaceID = "b", "v"
+		return []protocol.SessionSnapshot{newest, a, b}
+	}
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Projects.Set([]protocol.Project{{ID: "p", Name: "notes"}})
+		s.Workspaces.Set(w)
+		s.Sessions.Set(both(idle))
+		return dragdrop.Area{Children: []core.Node{View{App: s}}}
+	}, nsgotest.Size(316, 800), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
+	app.Settle()
+	height := func() [2]core.Points {
+		return [2]core.Points{app.Find("id:sidebar-quick-s").WindowFrame().Size.Height, app.Find("id:ws-row-v").WindowFrame().Size.Height}
+	}
+	rests := height()
+	for name, change := range map[string]func(*protocol.SessionSnapshot){
+		"works": func(a *protocol.SessionSnapshot) { a.Status, a.ActiveTurnID = protocol.SessionStatusRunning, "t" },
+		"asks": func(a *protocol.SessionSnapshot) {
+			a.AttentionRequired, a.AttentionReason = true, protocol.AttentionPermission
+		},
+	} {
+		app.Post(func() {
+			a := idle
+			change(&a)
+			s.Sessions.Set(both(a))
+		})
+		app.Settle()
+		if got := height(); got != rests {
+			t.Errorf("a conversation that %s is %v high, and %v while it rests", name, got, rests)
+		}
+	}
+}

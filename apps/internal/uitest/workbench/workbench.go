@@ -41,7 +41,7 @@ func openDemo(t *testing.T, app *nsgotest.App, d *server.Daemon) string {
 	app.WaitFor("id:welcome-start-demo", 5*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 10*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 10*time.Second)
 	cwd := fixture.DemoWorkspaceCwd(t, d)
 	if err := os.WriteFile(filepath.Join(cwd, "main.go"), []byte("package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"Kaji Desktop\")\n}\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func Workbench(t *testing.T) {
 	session := fixture.ReadState(app, st.SelectedSessionID.GetUntracked)
 	app.Press("id:workbench-new-chat")
 	app.WaitFor("id:session-start-mark", 5*time.Second)
-	app.Press("id:sidebar-quick-" + session)
+	app.Press("id:ws-row-" + fixture.ReadState(app, st.SelectedWorkspaceID.GetUntracked))
 	fixture.WaitState(t, app, 5*time.Second, func() bool { return st.SelectedSessionID.GetUntracked() == session })
 	app.WaitForGone("id:session-start-mark", 5*time.Second)
 	app.Press("id:right-explorer >> id:explorer-tab-ports")

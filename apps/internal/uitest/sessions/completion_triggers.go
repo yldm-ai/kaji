@@ -284,7 +284,7 @@ func CompletionForgeTrigger(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 5*time.Second)
 
 	// The composer loads the items when it takes the focus. A list asks for rows once per query, so they have to be in before "#" is typed.
 	app.Focus("id:session-composer-input")

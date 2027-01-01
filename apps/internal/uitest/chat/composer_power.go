@@ -23,7 +23,7 @@ func ComposerPowerTools(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 5*time.Second)
 	sessions, err := fixture.DialTestDaemon(t, d).ListSessions(context.Background(), "", false)
 	if err != nil || len(sessions) != 1 {
 		t.Fatalf("sessions = %+v, %v; want the demo agent", sessions, err)
@@ -186,7 +186,7 @@ func AttachmentsSentAlone(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 5*time.Second)
 	attach := func(name string) {
 		t.Helper()
 		app.Paste("id:session-composer-input", core.PasteEvent{Files: []core.PastedFile{{Name: name, MIME: "text/plain", Data: []byte("exit status 1\n")}}})
@@ -239,7 +239,7 @@ func ComposerPromptLinks(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 5*time.Second)
 	composerText := func() string { return app.Find("id:session-composer-input").Text }
 	waitComposer := func(want string) {
 		t.Helper()
@@ -308,7 +308,7 @@ func ComposerPromptLinks(t *testing.T) {
 	app.Clear("id:session-composer")
 
 	// A sent message's menu copies a prompt link for it.
-	app.Press("id:sidebar-quick-" + sessions[0].ID)
+	app.Press("id:ws-row-" + sessions[0].WorkspaceID)
 	app.WaitFor("id:chat-more", 3*time.Second)
 	app.RightClick("id:user-message >> nth=0 >> text:/Inspect the demo workspace/")
 	app.Press("id:message-copy-prompt-link")

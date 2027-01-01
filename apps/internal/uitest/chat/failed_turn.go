@@ -81,7 +81,7 @@ func FailedTurn(t *testing.T) {
 	// 1. The model cannot be reached: the same message goes out again.
 	id := open("Nightly build", protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Test fixer"}, "Fix the failing test during an outage")
 	app.WaitFor("text:"+locales.In("en").TurnServiceAway(), 15*time.Second)
-	app.WaitFor("text:API Error: 529 Overloaded", 3*time.Second)
+	app.WaitFor("id:session-conversation >> text:API Error: 529 Overloaded", 3*time.Second)
 	if app.Exists("id:chat-repair") {
 		t.Error("the error leads to settings that cannot help")
 	}
@@ -117,7 +117,7 @@ func FailedTurn(t *testing.T) {
 	open("Release notes", protocol.SessionConfig{Provider: "claude", Title: "Writer"}, "Write the release notes")
 	app.WaitFor("id:chat-sign-in", 20*time.Second)
 	app.WaitFor("text:"+locales.In("en").TurnSignIn("Claude Code"), 3*time.Second)
-	app.WaitFor("text:Invalid API key · Please run /login", 3*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Invalid API key · Please run /login", 3*time.Second)
 	app.Settle()
 	app.Screenshot("failed-turn/sign-in")
 	app.Press("id:chat-sign-in")
@@ -132,7 +132,7 @@ func FailedTurn(t *testing.T) {
 	// 3. The account is empty: the error says whose it is and leads to that agent.
 	open("Billing", protocol.SessionConfig{Provider: "claude", Title: "Bookkeeper"}, "Check the invoice")
 	app.WaitFor("text:"+locales.In("en").TurnNoCredit("Claude Code"), 20*time.Second)
-	app.WaitFor("text:Credit balance is too low", 3*time.Second)
+	app.WaitFor("id:session-conversation >> text:Credit balance is too low", 3*time.Second)
 	app.Press("id:chat-agent-account")
 	app.WaitFor("id:provider-detail-dialog", 10*time.Second)
 }

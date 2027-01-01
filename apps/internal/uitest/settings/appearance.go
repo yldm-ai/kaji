@@ -41,7 +41,7 @@ func DarkModeVisualAcceptance(t *testing.T) {
 	app.Screenshot("15-desktop-dark-welcome")
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 5*time.Second)
 	fixture.ToggleReviewSplit(app)
 	app.WaitFor("id:split-pane-host", 3*time.Second)
 	app.WaitFor("id:diff-file-main.go >> id:diff-viewer", 5*time.Second)
@@ -83,7 +83,7 @@ func ProviderCatalogVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 5*time.Second)
 
 	// The mode in the session configuration and the thinking effort beside it come from the provider snapshot.
 	app.Press("id:composer-config")
@@ -156,7 +156,7 @@ func VoiceDictationVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", 5*time.Second)
 
 	// 1. Realtime voice overlay, a long press on the composer's microphone.
 	app.LongPress("id:composer-mic")

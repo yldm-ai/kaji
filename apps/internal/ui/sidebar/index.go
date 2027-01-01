@@ -243,7 +243,7 @@ func fillSessionIndex(all []protocol.SessionSnapshot, byWS map[string]int, entri
 				}
 			}
 			if a.ParentSessionID == "" {
-				if !tr.hasRoot || a.UpdatedAt.After(tr.bestRootAt) {
+				if a.SideChatOf == "" && (!tr.hasRoot || a.UpdatedAt.After(tr.bestRootAt)) {
 					tr.hasRoot = true
 					tr.bestRootAt = a.UpdatedAt
 					e.RowSessionID = a.ID
@@ -677,7 +677,7 @@ func RowSessionFrom(wsSessions []protocol.SessionSnapshot) (string, string) {
 		if fallback == nil || a.UpdatedAt.After(fallback.UpdatedAt) {
 			fallback = a
 		}
-		if !a.Archived && a.ParentSessionID == "" && (best == nil || a.UpdatedAt.After(best.UpdatedAt)) {
+		if !a.Archived && a.ParentSessionID == "" && a.SideChatOf == "" && (best == nil || a.UpdatedAt.After(best.UpdatedAt)) {
 			best = a
 		}
 	}

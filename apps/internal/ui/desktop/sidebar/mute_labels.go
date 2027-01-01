@@ -14,8 +14,11 @@ import (
 // rowTextInset is how far a row's text starts from its edge: the row's padding, the status glyph's place and the gap after it.
 const rowTextInset = 8 + 14 + 8
 
+// cardInset is how far a card's text starts from its edge.
+const cardInset = 11
+
 // withLabelChips puts the workspace's labels under its row, lined up with the row's text, as chips that filter the sidebar when pressed. They sit beside the row button rather than in it, so a chip press never also opens the workspace.
-func withLabelChips(cx *core.Scope, app *state.AppState, idx *sidebar.SidebarIndex, item func() protocol.Workspace, nest func() sidebar.TreeSlot, trigger core.Node) core.Node {
+func withLabelChips(cx *core.Scope, app *state.AppState, idx *sidebar.SidebarIndex, item func() protocol.Workspace, nest func() sidebar.TreeSlot, carded func() bool, trigger core.Node) core.Node {
 	labels := func() []protocol.WorkspaceLabel { return idx.LabelsFor(item()) }
 	return core.View{
 		Style: core.Style{MinWidth: core.Pt(0)},
@@ -28,6 +31,9 @@ func withLabelChips(cx *core.Scope, app *state.AppState, idx *sidebar.SidebarInd
 						Style: core.Style{Padding: core.Edges{Right: 8, Bottom: 4}, MinWidth: core.Pt(0)},
 						StyleFunc: func() core.Style {
 							inset := rowTextInset
+							if carded() {
+								inset = cardInset
+							}
 							if nest != nil {
 								sl := nest()
 								inset += sl.Depth * treeIndent

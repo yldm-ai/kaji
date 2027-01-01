@@ -31,7 +31,7 @@ func ArchivedConversations(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitFor("text:Analysis for >> nth=0", 5*time.Second)
+	app.WaitFor("id:workspace-surface >> text:Analysis for >> nth=0", 5*time.Second)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -68,7 +68,7 @@ func ArchivedConversations(t *testing.T) {
 		app.Press(match)
 		app.WaitForGone("id:chat-search-dialog", 3*time.Second)
 		app.WaitFor("id:session-archived-callout", 5*time.Second)
-		app.WaitFor("text:Analysis for >> nth=0", 5*time.Second)
+		app.WaitFor("id:workspace-surface >> text:Analysis for >> nth=0", 5*time.Second)
 	}
 
 	// 1. Reading an archived conversation leaves it where it is, Restore brings it back.

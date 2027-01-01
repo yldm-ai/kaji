@@ -40,7 +40,7 @@ func designLogo(t *testing.T, appearance string) {
 	app, daemon := fixture.StartTestApp(t, 1280, 900, options...)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("text:Analysis for", fixture.DemoStart)
+	app.WaitFor("id:workspace-surface >> text:Analysis for", fixture.DemoStart)
 	fixture.ShowDocument(app, "design")
 	app.WaitFor("id:design-logo", 5*time.Second)
 	app.Press("id:design-logo")

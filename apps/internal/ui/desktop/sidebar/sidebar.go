@@ -41,6 +41,8 @@ type listView struct {
 	modHeld    func() bool
 	onDismiss  func()
 	idx        *sidebar.SidebarIndex
+	// flat draws every workspace as a row, as a heading of its conversations below it.
+	flat bool
 }
 
 func (v View) Render(cx *core.Scope) core.Node {
@@ -134,6 +136,7 @@ func (v View) list(cx *core.Scope) core.Node {
 	searching := func() bool { return app.Workbench() && strings.TrimSpace(app.SidebarFilter.Get()) != "" }
 	sessionsOnly := core.NewSignal(cx, false)
 	var pins *core.Persisted[[]sessionPin]
+	pinned := func() map[string]bool { return nil }
 	if app.Workbench() {
 		pins = core.NewPersisted(cx, "kaji.desktop.pinned-sessions", []sessionPin{}, core.PersistOptions{})
 		lv.pins = pins
@@ -178,7 +181,25 @@ func (v View) list(cx *core.Scope) core.Node {
 			}
 			return out
 		}, equalShortcutThreads)
-		lv.recent = recent.Get
+		// listed are the conversations that a workspace's card stands for, which hold still with the rows.
+		listed := core.NewMemoFunc(cx, func() map[string]bool {
+			if app.Shell.SidebarFrozen.Get() == nil {
+				return carriedSessions(app, lv, sections.Get(), recent.Get())
+			}
+			return core.Untracked(cx, func() map[string]bool { return carriedSessions(app, lv, sections.Get(), recent.Get()) })
+		}, maps.Equal)
+		pinned = pinnedSessions(cx, app, pins)
+		// Who waits for the user and who is pinned stand above the projects too.
+		lv.recent = core.NewMemoFunc(cx, func() []shortcutSession {
+			all, hidden, pins := recent.Get(), listed.Get(), pinned()
+			rows := make([]shortcutSession, 0, len(all))
+			for _, s := range all {
+				if !hidden[s.id] || shortcutGroupSlot(s.place, pins[s.id]) <= shortcutGroupPinned {
+					rows = append(rows, s)
+				}
+			}
+			return rows
+		}, equalShortcutSessions).Get
 		lv.threads = threads.Get
 	}
 	found := func() []sessionHit {
@@ -275,7 +296,7 @@ func (v View) list(cx *core.Scope) core.Node {
 								core.Show{When: func() bool { return !v.WithStripe && !app.Workbench() }, Then: func(cx *core.Scope) core.Node { return homeRow(cx, app, v.OnDismiss) }},
 								botsSidebarSection(cx, app, v.OnDismiss),
 								conversationHeading(cx, app, lv.recent),
-								sessionShortcuts(cx, app, pins, lv.recent, searching, idx.Now.Get, v.OnDismiss),
+								sessionShortcuts(cx, app, pins, pinned, lv.recent, searching, idx.Now.Get, v.OnDismiss),
 								core.Show{
 									When: isEmpty,
 									Then: func(cx *core.Scope) core.Node {
@@ -676,6 +697,15 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		return colors.Faint()
 	}
 
+	// A workspace with a conversation is the card of it. It stays a row in the archive, in the results of a search and above its conversations.
+	carded := core.NewMemo(cx, func() bool {
+		if lv.flat || !useTaskTitle() || item().Archived {
+			return false
+		}
+		s := app.Session(summary().RowSessionID)
+		return s != nil && !s.Archived
+	}).Get
+
 	identity := func() string {
 		if lv.qualifiers == nil || fullTitle() != item().Title {
 			return ""
@@ -751,8 +781,8 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		if nest != nil {
 			padding.Left = 15
 		}
-		// Share the trailing column so a diff never takes space from the task name.
-		status = core.View{Style: core.Style{AlignItems: core.AlignEnd, Gap: 2}, Children: []core.Node{status, counts}}
+		// Share the trailing column so a diff never takes space from the task name. A card has the diff in its last line.
+		status = core.View{Style: core.Style{AlignItems: core.AlignEnd, Gap: 2}, Children: []core.Node{status, core.Show{When: func() bool { return !carded() }, Then: func(*core.Scope) core.Node { return rowLineCounts(cx, item) }}}}
 		counts = core.Group{}
 	}
 	row := motion.Button{
@@ -767,7 +797,10 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 				app.RenameWorkspaceID.Set(item().ID)
 				return
 			}
-			app.OpenAttention(item().ID)
+			// A card opens the conversation that it shows, and a row what the workspace had on screen last.
+			if !app.OpenAttention(item().ID) && core.Untracked(cx, carded) {
+				app.OpenSession(core.Untracked(cx, summary).RowSessionID)
+			}
 			if lv.onDismiss != nil {
 				lv.onDismiss()
 			}
@@ -775,8 +808,6 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		Style: core.Style{
 			Direction:    core.Row,
 			AlignItems:   core.AlignCenter,
-			Gap:          8,
-			Padding:      padding,
 			CornerRadius: 8,
 			MinWidth:     core.Pt(0),
 		},
@@ -790,57 +821,60 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 			}
 			return s
 		},
-		Children: []core.Node{
-			rowTint(cx, lv.idx, item),
-			lead,
-			core.View{
-				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2},
-				Children: []core.Node{
-					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, MinWidth: core.Pt(0)},
-						Children: []core.Node{
-							core.Text{
-								ContentFunc: title,
-								MaxLines:    1,
-								Style:       core.Style{FontSize: 13, FlexShrink: core.Shrink(1)},
-								StyleFunc: func() core.Style {
-									if app.Workbench() {
-										if isSelected() {
-											return core.Style{Color: colors.Text(), FontWeight: ui.Semibold, LineHeight: 18}
+		Children: []core.Node{rowTint(cx, lv.idx, item), core.Show{When: carded, Then: func(cx *core.Scope) core.Node {
+			return workspaceCard{item: item, kind: kind, summary: summary, title: title, fullTitle: fullTitle, identity: identity, quiet: quiet, lead: lead, status: status, counts: rowLineCounts(cx, item), placed: nest != nil}.render(cx, app)
+		}, Else: func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: padding, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
+				lead,
+				core.View{
+					Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2},
+					Children: []core.Node{
+						core.View{
+							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, MinWidth: core.Pt(0)},
+							Children: []core.Node{
+								core.Text{
+									ContentFunc: title,
+									MaxLines:    1,
+									Style:       core.Style{FontSize: 13, FlexShrink: core.Shrink(1)},
+									StyleFunc: func() core.Style {
+										if app.Workbench() {
+											if isSelected() {
+												return core.Style{Color: colors.Text(), FontWeight: ui.Semibold, LineHeight: 18}
+											}
+											return core.Style{Color: colors.Text(), FontWeight: ui.Medium, LineHeight: 18}
 										}
-										return core.Style{Color: colors.Text(), FontWeight: ui.Medium, LineHeight: 18}
-									}
-									if isSelected() {
-										return core.Style{Color: colors.Text()}
-									}
-									return core.Style{Color: colors.Muted()}
+										if isSelected() {
+											return core.Style{Color: colors.Text()}
+										}
+										return core.Style{Color: colors.Muted()}
+									},
 								},
+								core.Show{When: func() bool { return identity() != "" }, Then: func(cx *core.Scope) core.Node {
+									return core.Text{TestID: "ws-identity-" + item().ID, ContentFunc: identity, MaxLines: 1, Style: core.Style{FontSize: 11, MaxWidth: core.Pct(36), FlexShrink: core.NoShrink}, StyleFunc: theme.Colored(quiet)}
+								}},
+								rowMutedGlyph(cx, item),
+								rowRunningGlyph(cx, app, item),
 							},
-							core.Show{When: func() bool { return identity() != "" }, Then: func(cx *core.Scope) core.Node {
-								return core.Text{TestID: "ws-identity-" + item().ID, ContentFunc: identity, MaxLines: 1, Style: core.Style{FontSize: 11, MaxWidth: core.Pct(36), FlexShrink: core.NoShrink}, StyleFunc: theme.Colored(quiet)}
-							}},
-							rowMutedGlyph(cx, item),
-							rowRunningGlyph(cx, app, item),
 						},
-					},
-					core.Show{
-						When: func() bool { return item().Comment != "" },
-						Then: func(cx *core.Scope) core.Node {
-							return core.Text{
-								TestID:      "ws-comment-" + item().ID,
-								ContentFunc: func() string { return item().Comment },
-								MaxLines:    1,
-								Style:       core.Style{FontSize: 11.5},
-								StyleFunc:   theme.Colored(colors.Muted),
-							}
+						core.Show{
+							When: func() bool { return item().Comment != "" },
+							Then: func(cx *core.Scope) core.Node {
+								return core.Text{
+									TestID:      "ws-comment-" + item().ID,
+									ContentFunc: func() string { return item().Comment },
+									MaxLines:    1,
+									Style:       core.Style{FontSize: 11.5},
+									StyleFunc:   theme.Colored(colors.Muted),
+								}
+							},
 						},
+						rowDetails(cx, app, item, kind, summary, quiet, fullTitle),
 					},
-					rowDetails(cx, app, item, kind, summary, quiet, fullTitle),
 				},
-			},
-			rowUnmergedGlyph(cx, item, quiet),
-			counts,
-		},
+				rowUnmergedGlyph(cx, item, quiet),
+				counts,
+			}}
+		}}},
 	}
 
 	var trigger core.Node
@@ -852,7 +886,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		}
 		trigger = row
 	} else {
-		frame := rowFrame(cx, app, item, kind, row, status, isCursor, lv.idx.SnoozeOpen)
+		frame := rowFrame(cx, app, item, kind, row, status, carded, isSelected, isCursor, lv.idx.SnoozeOpen)
 		if nest != nil {
 			frame.Style.FlexGrow = 1
 			frame.Style.FlexShrink = core.Shrink(1)
@@ -862,7 +896,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 	if nest != nil {
 		trigger = treeRow(cx, app, lv.idx, item, nest, trigger)
 	}
-	trigger = withLabelChips(cx, app, lv.idx, item, nest, trigger)
+	trigger = withLabelChips(cx, app, lv.idx, item, nest, carded, trigger)
 	// The row's session can be dragged onto the composer to mention it, and the row onto the chat's right edge to open the workspace's most recent session in the split (its menu's Add to split does the same); on compact screens the sidebar is a sheet over the composer and there is no split, so the row only scrolls.
 	menu := ui.ContextMenu{Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
 		return core.Group(sidebar.RowMenu(cx, app, item, bucket, summary, lv.idx))
@@ -1029,6 +1063,9 @@ func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 // rowHeight is about what a row of the list takes, until it was on screen.
 const rowHeight core.Points = 46
 
+// cardHeight is about what a card takes, and cardGap the space between two.
+const cardHeight, cardGap core.Points = 104, 7
+
 // Only repeated names need a second identifier. Derive these once per section so scrolling does not scan the list for each mounted row.
 func checkoutQualifiers(rows []protocol.Workspace) map[string]string {
 	type key struct{ title, folder string }
@@ -1075,7 +1112,11 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 	if app.Workbench() {
 		lv.qualifiers = core.NewMemoFunc(cx, func() map[string]string { return checkoutQualifiers(rows()) }, maps.Equal).Get
 	}
-	var list core.Node = motion.Near[protocol.Workspace, string]{Items: rows, Key: func(w protocol.Workspace) string { return w.ID }, Equal: state.EqualWorkspace, Height: rowHeight, Gap: 2,
+	height, gap := rowHeight, core.Points(2)
+	if app.Workbench() {
+		height, gap = cardHeight, cardGap
+	}
+	var list core.Node = motion.Near[protocol.Workspace, string]{Items: rows, Key: func(w protocol.Workspace) string { return w.ID }, Equal: state.EqualWorkspace, Height: height, Gap: gap,
 		Row: func(cx *core.Scope, w func() protocol.Workspace) core.Node {
 			var nest func() sidebar.TreeSlot
 			if nested {
@@ -1174,7 +1215,7 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 		headerNode = ui.ContextMenu{Trigger: header, Children: sidebar.TopicActions(cx, app, topic)}
 	}
 	if app.Workbench() && nested && item().ProjectID != "" {
-		key := func() string { return app.ActiveHostID.Get() + "\x00" + item().ProjectID }
+		key := func() string { return threadsKey(app, item().ProjectID) }
 		showThreads := func() bool { return slices.Contains(lv.projects.Get(), key()) }
 		workspaces := list
 		list = core.Show{When: func() bool {
@@ -1237,6 +1278,7 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 
 // The sidebar shares one index between expanded projects. Keep the workspace rows and their keyboard order even for empty checkouts.
 func projectConversations(cx *core.Scope, app *state.AppState, item func() state.SidebarSection, lv listView) core.Node {
+	lv.flat = true
 	return core.EachFunc(func() []protocol.Workspace { return item().Workspaces }, func(w protocol.Workspace) string { return w.ID }, state.EqualWorkspace, func(cx *core.Scope, w func() protocol.Workspace, _ func() int) core.Node {
 		id := w().ID
 		all := func() []shortcutSession { return lv.threads()[id] }
@@ -1259,7 +1301,7 @@ func projectConversations(cx *core.Scope, app *state.AppState, item func() state
 				colors := ui.ColorsOf(cx)
 				return core.View{Style: core.Style{Margin: core.Edges{Left: 16, Bottom: 4}, Padding: core.Edges{Left: 5}, Borders: core.Edges{Left: 1}}, StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Left: colors.Line()}} }, Children: []core.Node{
 					core.EachFunc(rows, func(r shortcutSession) string { return r.id }, equalShortcutSession, func(cx *core.Scope, r func() shortcutSession, _ func() int) core.Node {
-						return shortcutRow(cx, app, lv.pins, r, lv.idx.Now.Get, lv.onDismiss, "project-thread-", "project-actions-")
+						return conversationCard(cx, app, lv.pins, r, lv.idx.Now.Get, lv.onDismiss, "project-thread-", "project-actions-", true)
 					}),
 					core.Show{When: func() bool { return len(all()) > preview }, Then: func(cx *core.Scope) core.Node {
 						return motion.Action{TestID: "project-more-" + id, Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string {
