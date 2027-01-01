@@ -95,6 +95,41 @@ func TestPluginSettingsStayWithTheirComputer(t *testing.T) {
 	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgPluginSettingsGetReq)) == 2 })
 }
 
+// TestPluginPathOfAnotherComputerStaysOut has the first computer answer with its path only after the same plugin was opened on the second.
+func TestPluginPathOfAnotherComputerStaysOut(t *testing.T) {
+	asked, answer := make(chan struct{}, 4), make(chan struct{})
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Always(protocol.MsgPluginListReq, []protocol.PluginManifest{{ID: "deploy", Name: "Deploy", Source: "builtin", Metadata: map[string]string{"hasSettings": "true"}}})
+		first := true
+		h.Answer(protocol.MsgPluginSettingsGetReq, func(json.RawMessage) (any, string) {
+			if !first {
+				return map[string]any{}, ""
+			}
+			first = false
+			asked <- struct{}{}
+			<-answer
+			return map[string]any{"binaryPath": "/first/deploy"}, ""
+		})
+	}, func(cx *core.Scope, s *state.AppState) core.Node {
+		return core.Show{When: func() bool { return len(s.Plugins.Get()) > 0 }, Then: func(cx *core.Scope) core.Node { return settingsPlugins(cx, s) }}
+	})
+	r.WaitFor("id:plugin-settings-deploy", 5*time.Second)
+	r.Press("id:plugin-settings-deploy")
+	<-asked
+	r.Post(func() { r.State.ActiveHostID.Set("second") })
+	r.Settle()
+	r.Press("id:plugin-settings-deploy")
+	r.WaitFor("id:plugin-settings-binary-input", 3*time.Second)
+	close(answer)
+	for range 20 {
+		time.Sleep(50 * time.Millisecond)
+		r.Settle()
+		if got := r.Find("id:plugin-settings-binary-input").Text; got != "" {
+			t.Fatalf("the form of the second computer holds %q of the first", got)
+		}
+	}
+}
+
 // TestWorkflowEditorStaysWithItsComputer goes to another computer while a workflow of the first is edited, and while a new one is written, which belongs to neither yet.
 func TestWorkflowEditorStaysWithItsComputer(t *testing.T) {
 	list := []protocol.WorkflowSpec{{ID: "nightly", Name: "Nightly", YAMLSource: "name: Nightly\n", Paused: true}}

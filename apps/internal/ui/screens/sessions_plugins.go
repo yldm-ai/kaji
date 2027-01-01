@@ -24,8 +24,11 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 	editingPluginID := core.NewSignal(cx, "")
 	detailPluginID := core.NewSignal(cx, "")
 	binaryPathInput := core.NewSignal(cx, "")
+	// opened counts what closed or opened the settings, so that an answer finds only the form that asked for it.
+	opened := 0
 	// The next computer may have the same plugin. Settings read from one are not to be saved on the other.
 	onHostChange(cx, app, func() {
+		opened++
 		editingPluginID.Set("")
 		detailPluginID.Set("")
 	})
@@ -37,6 +40,8 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		editingPluginID.Set(pluginID)
 		binaryPathInput.Set("")
+		opened++
+		asked := opened
 		if p, ok := findPlugin(app, pluginID); ok && len(p.Settings) > 0 {
 			return
 		}
@@ -51,7 +56,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 				if bp, _ := vals["binaryPath"].(string); bp != "" {
 					// The saved path fills the field only while this plugin's settings are still open and nothing was typed meanwhile.
 					app.Scope.Post(func() {
-						if editingPluginID.GetUntracked() == pluginID && binaryPathInput.GetUntracked() == "" {
+						if opened == asked && editingPluginID.GetUntracked() == pluginID && binaryPathInput.GetUntracked() == "" {
 							binaryPathInput.Set(bp)
 						}
 					})
@@ -73,7 +78,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 		if cl == nil || pid == "" {
 			return
 		}
-		bp := strings.TrimSpace(binaryPathInput.GetUntracked())
+		bp, asked := strings.TrimSpace(binaryPathInput.GetUntracked()), opened
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 			defer cancel()
@@ -82,8 +87,8 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 				return
 			}
 			app.Scope.Post(func() {
-				// Another plugin's settings may have been opened since.
-				if editingPluginID.GetUntracked() == pid {
+				// Other settings may have been opened since, also those of the same plugin on another computer.
+				if opened == asked && editingPluginID.GetUntracked() == pid {
 					editingPluginID.Set("")
 				}
 				app.NotifyInfo(pid + ": " + locales.ActionSave(cx))
