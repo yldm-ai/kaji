@@ -480,6 +480,20 @@ func (m *Manager) inheritFromCaller(req *protocol.CreateSessionRequest) {
 	if cfg.Rules == nil && m.sameProject(caller.WorkspaceID, req.WorkspaceID) {
 		cfg.Rules = slices.Clone(caller.Rules)
 	}
+	// Propagate outside-sender taint and group-chat provenance so child sessions cannot launder outside input into trusted authority.
+	if isOutsideSession(caller) || caller.Labels["kaji.group_chat"] != "" {
+		if cfg.Labels == nil {
+			cfg.Labels = map[string]string{}
+		} else {
+			cfg.Labels = maps.Clone(cfg.Labels)
+		}
+		if isOutsideSession(caller) {
+			cfg.Labels["kaji.bot_outside"] = "true"
+		}
+		if g := caller.Labels["kaji.group_chat"]; g != "" && cfg.Labels["kaji.group_chat"] == "" {
+			cfg.Labels["kaji.group_chat"] = g
+		}
+	}
 }
 
 // providerReady reports whether a session can run on a provider now: it is known, switched on and installed.

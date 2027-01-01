@@ -353,7 +353,7 @@ func (s *Server) registerScheduleTools(c *catalog) {
 				return nil, nil, err
 			}
 			profile = p.ID
-			// The ceiling of an outside client or asking session also holds for the mode of a profile.
+			// The ceiling of an outside client or lower-mode session also holds for the mode of a profile.
 			if mode == "" && (c.principal != nil || c.caller != "") {
 				mode = p.Mode
 			}
@@ -565,6 +565,22 @@ func (s *Server) registerScheduleTools(c *catalog) {
 			if err := c.checkSessionMode(s.sessions, sc.TargetSessionID); err != nil {
 				return nil, nil, err
 			}
+		} else {
+			existingMode := sc.Mode
+			if existingMode == "" && sc.ProfileID != "" && s.deps.Profiles != nil {
+				if p, err := s.deps.Profiles.Find(sc.ProfileID); err == nil {
+					existingMode = p.Mode
+				}
+			}
+			if existingMode != "" {
+				clamped, err := c.clampMode(existingMode)
+				if err != nil {
+					return nil, nil, err
+				}
+				if clamped != existingMode {
+					return nil, nil, fmt.Errorf("schedule %s runs in %s mode, above caller's maximum (%s)", sc.ID, existingMode, clamped)
+				}
+			}
 		}
 		if in.Name != nil {
 			sc.Name = strings.TrimSpace(*in.Name)
@@ -598,7 +614,7 @@ func (s *Server) registerScheduleTools(c *catalog) {
 			sc.Mode = protocol.StartModeNamed(*in.ModeID, sc.ProfileID)
 		}
 		if !sc.TargetsSession() && (c.principal != nil || c.caller != "") {
-			// An outside client or asking session may not leave or put a schedule above its own session mode ceiling.
+			// An outside client or lower-mode session may not leave or put a schedule above its own session mode ceiling.
 			mode := sc.Mode
 			if mode == "" && sc.ProfileID != "" && s.deps.Profiles != nil {
 				// The profile would give its mode at the run.

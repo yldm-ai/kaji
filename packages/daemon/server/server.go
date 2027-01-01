@@ -1399,6 +1399,7 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 	rdPermMask := inboundPermMasks[protocol.MsgRemoteDesktopInput]
 	inWire := getInboundEnvelopeWire()
 	defer putInboundEnvelopeWire(inWire)
+	helloReceived := false
 
 	for {
 		msgType, data, err := transport.Read(ctx)
@@ -1429,6 +1430,11 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		}
 		switch inWire.Type {
 		case protocol.EnvelopeHello:
+			if helloReceived {
+				_ = transport.Close(websocket.StatusPolicyViolation, "duplicate hello")
+				return
+			}
+			helloReceived = true
 			env := inWire.envelope()
 			// The versions are compared first, so a hello that cannot work does not use up a pairing invitation.
 			version, err := protocol.NegotiateProtocol(protocol.AnnouncedProtocols(env.MinProtocolVersion, env.ProtocolVersion), protocol.SupportedProtocols())

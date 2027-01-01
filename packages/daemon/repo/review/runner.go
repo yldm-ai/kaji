@@ -505,6 +505,17 @@ func (r *Runner) ReviewSessionID(reviewID string) (string, bool) {
 	return run.SessionID, true
 }
 
+// ReviewedSession returns the reviewed session ID for an open review run so callers can enforce mode ceilings before mutating it.
+func (r *Runner) ReviewedSession(reviewID, caller string) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	run, err := r.runFor(reviewID, caller)
+	if err != nil {
+		return "", err
+	}
+	return run.SessionID, nil
+}
+
 // AddNote writes a reviewer's finding as a durable review note on the reviewed session's diff, anchored to the text of its lines.
 func (r *Runner) AddNote(ctx context.Context, in NoteInput) (protocol.ReviewNote, protocol.ReviewRun, error) {
 	r.mu.Lock()

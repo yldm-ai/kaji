@@ -186,6 +186,13 @@ func (c *shellCheck) name(name string, args []string) {
 	case readOnlyBins[name]:
 		if unsafeOption(name, args) {
 			c.review(reasonUnsafeOption)
+			return
+		}
+		for _, a := range args {
+			if c.leavesWorkspace(a) {
+				c.review(reasonOutsideWorkspace)
+				return
+			}
 		}
 		c.reads = append(c.reads, name)
 		return
@@ -208,7 +215,11 @@ func (c *shellCheck) name(name string, args []string) {
 	rest := args[words:]
 	switch {
 	case name == "git" && riskyGit(args[0], rest),
+		name == "git" && args[0] == "mv" && slices.ContainsFunc(operands(rest), func(op string) bool {
+			return isAgentConfigPath(resolvePath(absPath(op, c.cwd)), c.roots) || isAgentConfigPath(absPath(op, c.cwd), c.roots)
+		}),
 		name == "git" && gitOptions[args[0]] != nil && !gitOptions[args[0]].parse(rest).known,
+		name == "gh" && hasAnyFlag(rest, "--hostname", "-R", "--repo"),
 		name == "gofmt" && !gofmtOptions.parse(rest).known,
 		name == "swift" && hasAnyFlag(rest, swiftUnsafeFlags...):
 		c.review(reasonUnsafeOption)
@@ -270,7 +281,7 @@ func (c *shellCheck) targets(name string, args []string) {
 	}
 }
 
-// leavesWorkspace reports an argument that names a path outside the workspace, also as the value of an option.
+// leavesWorkspace reports an argument that names a path outside the workspace, also as the value of an option or via a relative symlink inside the workspace.
 func (c *shellCheck) leavesWorkspace(arg string) bool {
 	if strings.HasPrefix(arg, "-") {
 		_, v, ok := strings.Cut(arg, "=")
@@ -279,16 +290,22 @@ func (c *shellCheck) leavesWorkspace(arg string) bool {
 		}
 		arg = v
 	}
-	if !filepath.IsAbs(arg) && !strings.HasPrefix(arg, "/") && !strings.HasPrefix(arg, "~") && !hasDotDotSegment(arg) {
+	if arg == "" {
 		return false
+	}
+	if !filepath.IsAbs(arg) && !strings.HasPrefix(arg, "/") && !strings.HasPrefix(arg, "~") && !hasDotDotSegment(arg) {
+		// Relative names without ".." can still be symlinks pointing outside the workspace.
+		p := absPath(arg, c.cwd)
+		realP := resolvePath(p)
+		return realP != p && !insideResolvedRoots(realP, c.roots)
 	}
 	return !insideResolvedRoots(resolvePath(absPath(arg, c.cwd)), c.roots)
 }
 
-// joinedPath returns the path that follows a short option in the same word, as in -c../x, when it can lead out of a folder.
+// joinedPath returns the path that follows a short option in the same word, as in -c../x or -C.., when it can lead out of a folder.
 func joinedPath(option string) string {
 	for i := 2; i < len(option) && option[1] != '-'; i++ {
-		if option[i] == '~' || option[i] == '/' && i == 2 || strings.HasPrefix(option[i:], "../") {
+		if option[i] == '~' || option[i] == '/' || option[i:] == ".." || strings.HasPrefix(option[i:], "../") {
 			return option[i:]
 		}
 	}

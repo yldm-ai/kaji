@@ -659,8 +659,9 @@ func (d *Daemon) endUngranted(c *wsClient) {
 	}
 	if !perms.has(protocol.PermWorkspaceRead) {
 		d.eventHooks.unwatch(c)
-		d.dropCheckoutDiffs(c)
+		d.tasks.unwatch(c)
 		d.unsubscribeAllWorkspaceMirrors(c)
+		d.dropCheckoutDiffs(c)
 	}
 	if !perms.has(protocol.PermDaemonRead) || !perms.has(protocol.PermWorkspaceRead) {
 		d.tasks.unwatchBoard(c)

@@ -16,6 +16,8 @@ func TestClampSessionMode(t *testing.T) {
 		{"plan", SessionModeDefault, SessionModePlan},
 		{"default", SessionModePlan, SessionModePlan},
 		{"read-only", SessionModePlan, "read-only"},
+		{"denyUnmatched", SessionModePlan, "denyUnmatched"},
+		{"denyUnmatched", SessionModeDefault, "denyUnmatched"},
 		{"", SessionModePlan, SessionModePlan},
 		{"full-access", SessionModeFullAccess, "full-access"},
 		{"yolo", SessionModeFullAccess, "yolo"},

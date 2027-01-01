@@ -59,11 +59,11 @@ func (d *Daemon) promote() error {
 	return d.control.promote()
 }
 
-// viaLink reports whether c is another daemon. Its questions are answered here, never passed on, so that two daemons that disagree about the role do not ask each other forever.
+// viaLink reports whether c is another daemon authenticated with owner privileges. Its questions are answered here, never passed on, so that two daemons that disagree about the role do not ask each other forever, and paired non-owner devices cannot spoof a host link to bypass trust checks.
 func (c *wsClient) viaLink() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.clientType == protocol.ClientCLI && c.meta.clientInfo != nil && c.meta.clientInfo.Name == "Kaji host link"
+	return c.perms.isOwner() && c.clientType == protocol.ClientCLI && c.meta.clientInfo != nil && c.meta.clientInfo.Name == "Kaji host link"
 }
 
 // dropUnchosenMode leaves the mode of a new session to its provider when it comes from a command line or an app that sends the mode that asks although nobody chose it. Newer ones announce that they only send it when it is meant, and other daemons always mean it.

@@ -82,8 +82,8 @@ func remoteHost(r *http.Request) string {
 	return host
 }
 
-// forwardingHeaders are set by reverse proxies and tunnels (cloudflared, Tailscale serve/funnel, nginx); a request carrying one did not originate on this machine even when its TCP peer is loopback.
-var forwardingHeaders = []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip", "Cf-Connecting-Ip", "Tailscale-User-Login"}
+// forwardingHeaders are set by reverse proxies and tunnels (cloudflared, Tailscale serve/funnel, nginx, CDNs); a request carrying one did not originate on this machine even when its TCP peer is loopback.
+var forwardingHeaders = []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-Ip", "Cf-Connecting-Ip", "True-Client-Ip", "Fastly-Client-Ip", "Via", "Tailscale-User-Login"}
 
 // isLocalRequest reports whether r came straight from this machine: a loopback peer addressing a loopback host, with no proxy forwarding headers.
 func isLocalRequest(r *http.Request) bool {

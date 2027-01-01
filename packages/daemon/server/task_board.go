@@ -140,9 +140,23 @@ func (l *taskLedger) watchBoard(c *wsClient) {
 }
 
 func (l *taskLedger) unwatchBoard(c *wsClient) {
+	if l == nil {
+		return
+	}
 	l.syncMu.Lock()
 	defer l.syncMu.Unlock()
 	delete(l.boardWatchers, c)
+}
+
+// unwatch removes c from both board and sync task watchers (e.g. when its workspace.read grant is revoked).
+func (l *taskLedger) unwatch(c *wsClient) {
+	if l == nil {
+		return
+	}
+	l.syncMu.Lock()
+	defer l.syncMu.Unlock()
+	delete(l.boardWatchers, c)
+	delete(l.watchers, c)
 }
 
 // announceBoard tells the clients that show the board to read it again.

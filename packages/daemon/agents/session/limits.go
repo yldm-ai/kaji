@@ -497,6 +497,23 @@ func (m *Manager) SetLimits(req protocol.SessionLimitsSetRequest, callerSessionI
 		return protocol.SessionSnapshot{}, fmt.Errorf("session %q not found", req.SessionID)
 	}
 	cfg := m.limitConfig()
+	if callerSessionID != "" {
+		if req.ContinueOnce {
+			return protocol.SessionSnapshot{}, errors.New("only the user can waive a limit stop with continueOnce")
+		}
+		if req.Budget != nil && req.Budget.IsZero() && !cfg.ChildSessionDefaultBudget.IsZero() {
+			return protocol.SessionSnapshot{}, errors.New("a session cannot remove the child budget while a daemon default child budget is configured")
+		}
+		if req.TurnMaxMinutes != nil && cfg.TurnMaxMinutes > 0 && (*req.TurnMaxMinutes == 0 || *req.TurnMaxMinutes > cfg.TurnMaxMinutes) {
+			return protocol.SessionSnapshot{}, fmt.Errorf("a session cannot raise turnMaxMinutes above the daemon limit (%d)", cfg.TurnMaxMinutes)
+		}
+		if req.TurnMaxCostUSD != nil && cfg.TurnMaxCostUSD > 0 && (*req.TurnMaxCostUSD == 0 || *req.TurnMaxCostUSD > cfg.TurnMaxCostUSD) {
+			return protocol.SessionSnapshot{}, fmt.Errorf("a session cannot raise turnMaxCostUSD above the daemon limit (%g)", cfg.TurnMaxCostUSD)
+		}
+		if req.MaxCostUSD != nil && cfg.SessionMaxCostUSD > 0 && (*req.MaxCostUSD == 0 || *req.MaxCostUSD > cfg.SessionMaxCostUSD) {
+			return protocol.SessionSnapshot{}, fmt.Errorf("a session cannot raise maxCostUSD above the daemon limit (%g)", cfg.SessionMaxCostUSD)
+		}
+	}
 	la.mu.Lock()
 	if m.stops.has(callerSessionID) {
 		la.mu.Unlock()

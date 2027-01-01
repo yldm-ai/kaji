@@ -24,6 +24,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/agents/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
 	"github.com/yldm-ai/kaji/packages/daemon/automation/chatapp"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/cronwake"
@@ -362,10 +363,13 @@ func (s *Service) outsidePermissionMode(b protocol.Bot) protocol.BotPermissionMo
 // outsideLabel marks the session of a bot in a group that answers what came from outside. Those of the group that answer the user have the same role.
 const outsideLabel = "kaji.bot_outside"
 
-// WorksForOutside reports whether a session of a bot was started from outside and asks before it acts, or works for such a one.
+// WorksForOutside reports whether a session of a bot was started from outside and asks before it acts, or works for such a one. Once tainted with kaji.bot_outside, taint persists regardless of mode changes.
 func WorksForOutside(a protocol.SessionSnapshot) bool {
+	if a.Labels[outsideLabel] != "" {
+		return true
+	}
 	role := a.Labels["kaji.bot_role"]
-	return a.Mode == protocol.SessionModeDefault && (role == "incoming" || role == "worker" || a.Labels[outsideLabel] != "")
+	return (role == "incoming" || role == "worker") && !providers.IsFullAccessMode(a.Mode)
 }
 
 // calledFromOutside is WorksForOutside for the session whose tool asks for something, and false when the user does.
@@ -1421,15 +1425,17 @@ func (s *Service) MessageBot(ctx context.Context, callerBotID, callerSessionID, 
 			askedBy = caller.Name
 		}
 	}
-	// A bot that works for somebody outside gets no more by asking another one.
+	// A bot that works for somebody outside gets no more by asking another one, and its prompt stays marked untrusted.
+	outside := s.calledFromOutside(callerSessionID)
 	res, err := s.chatFor(ctx, protocol.BotChatRequest{
-		BotID:      target.ID,
-		Prompt:     prompt,
-		NewChat:    newChat,
-		Source:     source,
-		AskedBy:    askedBy,
-		Automation: s.automationOf(callerSessionID),
-	}, nil, nil, s.calledFromOutside(callerSessionID))
+		BotID:          target.ID,
+		Prompt:         prompt,
+		NewChat:        newChat,
+		Source:         source,
+		AskedBy:        askedBy,
+		Automation:     s.automationOf(callerSessionID),
+		UntrustedInput: outside,
+	}, nil, nil, outside)
 	if err != nil {
 		return protocol.BotChatResponse{}, "", err
 	}
@@ -1575,6 +1581,9 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 	}
 	// The parent hears what the worker says, and acts on it. That of a group is the session of the chat, because the bot's own conversation may work anywhere.
 	parent := b.HomeSessionID
+	if s.calledFromOutside(req.CallerSessionID) {
+		labels[outsideLabel] = "true"
+	}
 	if team.ID != "" {
 		labels["kaji.project_team"], parent = team.ID, req.CallerSessionID
 	}

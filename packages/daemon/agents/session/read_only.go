@@ -15,10 +15,10 @@ const (
 	readOnlyRefusal      = "This side chat only reads, so this was not run. Do not try it another way: answer from what you can read, or say that the user can allow changes with the switch of this side chat."
 )
 
-// readOnlyDecision settles what a session held to reading asks permission for. A call that may change something is refused, and one that only reads goes on without the user where mode would not have asked either, as do commands known to change nothing. Whatever else reads is left to the usual course (done is false).
-func readOnlyDecision(req protocol.SessionPermissionRequest, mode, cwd string, ownKajiServer bool) (resp protocol.PermissionResponseRequest, done bool) {
+// readOnlyDecision settles what a session held to reading asks permission for. A call that may change something is refused, and one that only reads goes on without the user where mode would not have asked either, as do commands known to change nothing. Credential reads and whatever else reads are left to the usual course (done is false).
+func readOnlyDecision(req protocol.SessionPermissionRequest, mode, cwd string, ownServer bool) (resp protocol.PermissionResponseRequest, done bool) {
 	resp = protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionAllowOnce}
-	if ownKajiServer && strings.HasPrefix(req.ToolName, "mcp__"+KajiMCPServerName+"__") {
+	if ownServer && strings.HasPrefix(req.ToolName, "mcp__"+KajiMCPServerName+"__") {
 		// Kaji's own server knows which of its tools read.
 		return resp, true
 	}
@@ -26,6 +26,10 @@ func readOnlyDecision(req protocol.SessionPermissionRequest, mode, cwd string, o
 	if !reads {
 		resp.Decision, resp.Message = protocol.PermissionDeny, readOnlyRefusal
 		return resp, true
+	}
+	if kind == autoreview.KindRead && autoreview.Classify(autoreview.FromRequest(req, cwd), nil).Outcome != autoreview.Allow {
+		// Never auto-approve credential file reads even in a read-only side chat.
+		return resp, false
 	}
 	skipsApproval := mode != protocol.SessionModeAuto && protocol.ClampSessionMode(mode, protocol.SessionModeDefault) != mode
 	return resp, kind == autoreview.KindShell || skipsApproval
