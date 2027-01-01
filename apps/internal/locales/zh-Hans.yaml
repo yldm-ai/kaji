@@ -1133,7 +1133,7 @@ settingsPluginCloudflared:
 settingsPluginFunnel:
   message: "用固定的 Tailscale 地址公开本地服务"
 settingsPluginWorktreeInclude:
-  message: "把 .worktreeinclude 列出的忽略文件复制到新工作树"
+  message: "把 .worktreeinclude 列出的忽略文件复制到新的 worktree"
 settingsPluginEmpty:
   message: 尚未安装插件
 actionSave:
