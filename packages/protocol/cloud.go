@@ -43,10 +43,10 @@ const (
 	CloudNodeBooting    CloudNodePhase = "booting"
 	CloudNodeInstalling CloudNodePhase = "installing"
 	CloudNodeReady      CloudNodePhase = "ready"
-	// CloudNodePaused is a node of the pool whose machine was stopped because the budget is used up. It keeps its disk and starts again when the budget allows.
+	// CloudNodePaused is a node of the pool whose machine was stopped because the budget is used up, or because it did not answer or start. It keeps its disk and starts again when the budget allows.
 	CloudNodePaused     CloudNodePhase = "paused"
 	CloudNodeDestroying CloudNodePhase = "destroying"
-	// CloudNodeFailed is a node that did not come up. Its machine is already destroyed; the record keeps the reason until it is dismissed with a destroy request.
+	// CloudNodeFailed is a node that did not come up. Its machine is already destroyed; the record keeps the reason until it is dismissed with a destroy request, or for a day when the pool made the node.
 	CloudNodeFailed CloudNodePhase = "failed"
 )
 

@@ -106,7 +106,7 @@ func newTasksListCmd() *cobra.Command {
 				if n := res.OutOfReach; n > 0 {
 					fmt.Fprintf(os.Stderr, "Not listed: %d waiting for an answer on offline hosts; --host NAME lists those of one.\n", n)
 				}
-				warnTaskHosts(os.Stderr, res.Hosts)
+				warnTaskHosts(cmdutil.Stderr, res.Hosts)
 				return nil
 			})
 		},

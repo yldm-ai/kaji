@@ -37,6 +37,10 @@ const (
 	alertedKey = "cloud.alerted."
 	// settling is how long a node that became ready still counts as on its way, until placement has seen it and given it the work it was made for.
 	settling = 30 * time.Second
+	// failedKept is how long a node of the pool that did not come up stays listed with the reason.
+	failedKept = 24 * time.Hour
+	// restMax bounds the pause between two attempts to bring up a node that was stopped.
+	restMax = time.Hour
 )
 
 // notAllowed reports why the pool's list of machine types does not cover a node.
@@ -230,10 +234,11 @@ func (m *Manager) candidates(pool protocol.CloudPool, w Want) []protocol.CloudPo
 	return out
 }
 
-// govern reports once a day that the budget is running out.
+// govern reports once a day that the budget is running out, and forgets old failures.
 func (m *Manager) govern() {
 	for {
 		m.alert()
+		m.forgetFailed(time.Now())
 		if sleep(m.ctx, budgetInterval) != nil {
 			return
 		}
@@ -282,7 +287,7 @@ func (m *Manager) overBudget(n *node) bool {
 	return err == nil && all.of(account.Ref()).ahead(budgetReserve) >= account.DailyCapUSD
 }
 
-// hold stops a ready node of the pool because the budget is used up: one without work or unsaved changes is destroyed, any other is stopped with its disk and goes on later.
+// hold stops a ready node of the pool because the budget is used up: one without work or unsaved changes is destroyed, any other is stopped with its disk and goes on later. One that cannot be destroyed now is stopped too, since the budget waits for no reason.
 func (m *Manager) hold(n *node, a protocol.CloudActivity) {
 	rec := m.record(n)
 	if len(a.Working)+len(a.Unsaved) == 0 {
@@ -299,38 +304,101 @@ func (m *Manager) hold(n *node, a protocol.CloudActivity) {
 		n.quiet.Unlock()
 		if err == nil {
 			m.o.Logger.Info("destroying cloud node, as the budget is used up", "node", rec.Node.ID)
+			return
 		}
-		return
-	}
-	p, err := m.provider(rec.Node.Spec)
-	if err == nil {
-		pauser, ok := p.(Pauser)
-		if !ok {
-			err = errors.New("its provider cannot stop machines")
-		} else {
-			ctx, cancel := context.WithTimeout(n.step, callTimeout)
-			err = pauser.Stop(ctx, m.request(rec))
-			cancel()
+		if n.step.Err() != nil {
+			return
 		}
+		m.o.Logger.Warn("cloud node over budget is stopped, as it could not be destroyed", "node", rec.Node.ID, "error", err)
 	}
-	if err != nil {
+	if err := m.stopMachine(n); err != nil {
+		if n.step.Err() != nil {
+			return
+		}
 		m.o.Logger.Error("stop cloud node over budget", "node", rec.Node.ID, "error", err)
+		if n.unstopped++; n.unstopped == refusalsToTell {
+			m.event(protocol.HookCloudStepFailed, rec.Node, protocol.HookCloud{Step: "stop the node over budget", Error: err.Error(), CostUSD: m.costOf(rec.Node.ID)})
+		}
 		return
 	}
-	if err := m.change(n, func(rec *store.CloudNodeRecord) {
-		// Its EveryAPI token works only from the address that the machine gives up now.
-		rec.Node.Phase, rec.Node.IdleSince, rec.Node.OverdueSince, rec.TokenDone = protocol.CloudNodePaused, nil, nil, false
-		rec.Node.Detail = "Stopped because today's budget is used up; it goes on when the budget allows"
-	}); err != nil && !errors.Is(err, errDestroying) {
-		m.o.Logger.Error("save cloud node", "node", rec.Node.ID, "error", err)
+	n.unstopped = 0
+	if m.paused(n, "Stopped because today's budget is used up; it goes on when the budget allows") != nil {
+		return // the next check tries again, and tells about it once it is saved
 	}
 	m.event(protocol.HookCloudPaused, rec.Node, protocol.HookCloud{CostUSD: m.costOf(rec.Node.ID)})
 	m.o.Logger.Info("stopped cloud node, as the budget is used up", "node", rec.Node.ID)
 }
 
+// stopMachine asks the provider to stop the machine of a node, which keeps its disk.
+func (m *Manager) stopMachine(n *node) error {
+	rec := m.record(n)
+	p, err := m.provider(rec.Node.Spec)
+	if err != nil {
+		return err
+	}
+	pauser, ok := p.(Pauser)
+	if !ok {
+		return errors.New("its provider cannot stop machines")
+	}
+	ctx, cancel := context.WithTimeout(n.step, callTimeout)
+	defer cancel()
+	return pauser.Stop(ctx, m.request(rec))
+}
+
+// paused saves that the machine of a node is stopped. waitForBudget starts it again. It fails also for a node that is being destroyed meanwhile.
+func (m *Manager) paused(n *node, detail string) error {
+	err := m.change(n, func(rec *store.CloudNodeRecord) {
+		// Its EveryAPI token works only from the address that the machine gives up now.
+		rec.Node.Phase, rec.Node.IdleSince, rec.Node.OverdueSince, rec.TokenDone = protocol.CloudNodePaused, nil, nil, false
+		rec.Node.Detail = detail
+	})
+	if err != nil && !errors.Is(err, errDestroying) {
+		m.o.Logger.Error("save cloud node", "node", m.record(n).Node.ID, "error", err)
+	}
+	return err
+}
+
+// restUp stops a node of the pool that did not come up again, so that it costs only its disk until the next attempt. The pause doubles up to restMax. It reports whether the node is stopped.
+func (m *Manager) restUp(n *node, failure error) bool {
+	if !m.record(n).Node.Pool {
+		return false
+	}
+	if err := m.stopMachine(n); err != nil {
+		m.o.Logger.Warn("stop cloud node that did not start again", "node", m.record(n).Node.ID, "error", err)
+		return false
+	}
+	n.rest = min(max(2*n.rest, lostInterval), restMax)
+	return m.paused(n, fmt.Sprintf("Stopped for %s, as it could not be started again: %v", n.rest, failure)) == nil
+}
+
+// forgetFailed drops the pool's nodes that never came up, once failedKept is over. Nobody asked for them one by one, so nobody would dismiss them either, and a provider without machines leaves one every few minutes.
+func (m *Manager) forgetFailed(now time.Time) {
+	var old []*node
+	m.mu.RLock()
+	for _, n := range m.nodes {
+		rec := n.rec
+		if rec.Node.Phase != protocol.CloudNodeFailed || !rec.Node.Pool || rec.Prepared {
+			continue
+		}
+		since := rec.FailedAt
+		if since.IsZero() {
+			since = rec.Node.CreatedAt // from before FailedAt was kept
+		}
+		if now.Sub(since) >= failedKept {
+			old = append(old, n)
+		}
+	}
+	m.mu.RUnlock()
+	for _, n := range old {
+		if err := m.drop(n); err != nil {
+			m.o.Logger.Warn("forget failed cloud node", "node", m.record(n).Node.ID, "error", err)
+		}
+	}
+}
+
 // waitForBudget returns once a stopped node may run again and its machine was started, or when the node is to be destroyed.
 func (m *Manager) waitForBudget(n *node) {
-	for sleep(n.step, budgetInterval) == nil {
+	for wait := max(n.rest, budgetInterval); sleep(n.step, wait) == nil; wait = budgetInterval {
 		rec := m.record(n)
 		p, err := m.provider(rec.Node.Spec)
 		if err != nil {

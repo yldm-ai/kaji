@@ -89,6 +89,9 @@ type world struct {
 	rates     []store.CloudSpend
 	ledgerErr error
 	stopped   map[string]bool
+	stops     int
+	stopErr   error
+	findErr   error
 	// onStart runs when the provider is asked to start a stopped machine, whose start fails with what it returns.
 	onStart func() error
 	alerts  int
@@ -190,6 +193,9 @@ func (p fakeProvider) Create(ctx context.Context, r Request) error {
 
 func (p fakeProvider) Find(_ context.Context, r Request) (*Machine, error) {
 	defer p.w.lock()()
+	if p.w.findErr != nil {
+		return nil, p.w.findErr
+	}
 	if p.w.machines[r.NodeID] != p.account || p.w.unlisted {
 		return nil, nil
 	}
@@ -201,6 +207,10 @@ func (p fakeProvider) Find(_ context.Context, r Request) (*Machine, error) {
 
 func (p fakeProvider) Stop(_ context.Context, r Request) error {
 	defer p.w.lock()()
+	p.w.stops++
+	if p.w.stopErr != nil {
+		return p.w.stopErr
+	}
 	p.w.stopped[r.NodeID] = true
 	return nil
 }

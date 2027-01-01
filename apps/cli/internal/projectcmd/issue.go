@@ -88,7 +88,7 @@ func (s *issueStart) tellStarted(ctx context.Context, cl *client.Client, issue p
 			}
 		}
 	}
-	fmt.Fprintf(os.Stderr, "Issue %s already has workspace %s%s (%s); this starts another one\n", s.issue.Ref, ws.ID, who, ws.Title)
+	fmt.Fprintf(cmdutil.Stderr, "Issue %s already has workspace %s%s (%s); this starts another one\n", s.issue.Ref, ws.ID, who, ws.Title)
 	return nil
 }
 

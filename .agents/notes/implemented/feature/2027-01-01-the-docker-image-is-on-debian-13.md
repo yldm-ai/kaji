@@ -11,6 +11,8 @@ The image was based on Debian 12, whose regular security support ended on 2026-0
 - **`deploy/docker/Dockerfile` builds on `golang:1.27-trixie` and runs on `debian:trixie-slim`.** The Debian packages it installs keep their names.
 - **`deploy/docker/Dockerfile.agents.example` copies Node 24 from `node:24-trixie-slim`**: the `node` program and the `npm` package, which also holds npx. The links in `/usr/local/bin` are made anew.
 - **The Node image must be of the same Debian release as the base.** The program is linked against the C and C++ libraries of the system. On amd64 and arm64 it needs only `libc6`, `libstdc++6` and `libgcc-s1`, which `debian:trixie-slim` has.
+- **OpenCode comes from the npm package `@opencode/cli`.** That is OpenCode 2. `opencode-ai`, which the example installed at first, stays at 1.x, and Kaji refuses that version.
+- **The installation ends with `chown -R kaji:kaji /home/kaji`.** npm runs as root with that home folder, and the setup of OpenCode leaves its data folders there. OpenCode 2 then ended at its start, because `kaji` could not open its log. The entrypoint hands over only the top folders.
 - **The tags are not pinned to a digest.** A rebuild after `docker pull` takes the patch releases of Debian and Node.
 
 ## Alternatives considered
@@ -38,3 +40,8 @@ By hand on 2027-01-01 on arm64:
 - `node`, `npm`, `claude`, `codex` and `opencode` print their versions as `kaji`.
 
 On amd64 only the installation of the Debian packages and the libraries of `node` were checked, under emulation. Agents were not signed in.
+
+The check of the versions missed that Kaji refused OpenCode 1. By hand on 2027-01-01 on amd64, with the program of release 0.2.6.100 in place of the compiled one:
+
+- In the example image `kaji provider ls` lists OpenCode 2.7.0 as ready, and a session with one of its free models answers. Nothing below `/home/kaji` belongs to root.
+- A volume with a project, a demo session and an SSH key from the image on Debian 12 reads the same in the example image on Debian 13.

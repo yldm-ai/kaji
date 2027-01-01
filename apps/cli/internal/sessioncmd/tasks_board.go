@@ -81,7 +81,7 @@ func newTasksBoardCmd() *cobra.Command {
 					}
 				}
 				cmdutil.PrintOutputIDs(b, ids, func() { printTaskBoard(b) })
-				warnTaskHosts(os.Stderr, b.Hosts)
+				warnTaskHosts(cmdutil.Stderr, b.Hosts)
 				return nil
 			})
 		},

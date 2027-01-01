@@ -5,7 +5,6 @@ package projectcmd
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -131,7 +130,7 @@ func addWorkspaceLifecycleCommands(cmd *cobra.Command) {
 			}
 			cmdutil.PrintOutput(ws, func() { fmt.Printf("%-12s archived\n", ws.ID) })
 			if note != "" {
-				fmt.Fprintln(os.Stderr, note)
+				fmt.Fprintln(cmdutil.Stderr, note)
 			}
 			return nil
 		})

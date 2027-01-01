@@ -176,7 +176,7 @@ func newLsCmd() *cobra.Command {
 					continue
 				}
 				if err != nil {
-					fmt.Fprintf(os.Stderr, "%s did not say what it runs: %v\n", host, err)
+					fmt.Fprintf(cmdutil.Stderr, "%s did not say what it runs: %v\n", host, err)
 				}
 			}
 			cmdutil.PrintOutputIDs(list, ids, func() {
