@@ -82,7 +82,7 @@ func detailsContent(cx *core.Scope, app *state.AppState, item func() protocol.Wo
 		}}
 	}
 	return core.View{TestID: "ws-card", Style: core.Style{Gap: 7}, Children: []core.Node{
-		core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 4, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}, StyleFunc: theme.Colored(colors.Text)},
+		core.Text{TestID: "ws-card-title", ContentFunc: func() string { return desktopRowTitle(item(), summary().RowSessionTitle) }, MaxLines: 4, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}, StyleFunc: theme.Colored(colors.Text)},
 		core.Show{When: func() bool { return item().Comment != "" }, Then: func(*core.Scope) core.Node {
 			return core.Text{TestID: "ws-card-comment", ContentFunc: func() string { return item().Comment }, MaxLines: 4, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Muted)}
 		}},
