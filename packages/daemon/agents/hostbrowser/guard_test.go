@@ -3,6 +3,7 @@
 package hostbrowser
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/base64"
 	"errors"
@@ -248,5 +249,25 @@ func TestListensOn(t *testing.T) {
 	_ = ln.Close()
 	if listensOn(port) {
 		t.Error("a port that is closed counts as one of this process")
+	}
+}
+
+// A system without a lookup of its own for these names finds no address for them, and the user's proxy would still lead to the daemon.
+func TestNamesOfThisComputerNeedNoLookUp(t *testing.T) {
+	usual := net.DefaultResolver
+	t.Cleanup(func() { net.DefaultResolver = usual })
+	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
+		return nil, errors.New("no name server")
+	}}
+	g := &guard{publicOnly: func() bool { return false }, ownPort: func(port uint16) bool { return port == 6767 }}
+	for address, want := range map[string]error{
+		"kaji.localhost:6767":  errDaemonAddress,
+		"KAJI.LocalHost.:6767": errDaemonAddress,
+		"kaji.localhost:3000":  nil,
+		"only.the.proxy:6767":  nil,
+	} {
+		if err := g.checkName(t.Context(), address); !errors.Is(err, want) {
+			t.Errorf("%s: %v, want %v", address, err, want)
+		}
 	}
 }
