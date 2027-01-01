@@ -15,7 +15,7 @@ func safeStart(cx *core.Scope, start func(safe bool)) core.Node {
 		return core.NewPersisted(cx, key, def, core.PersistOptions{}).GetUntracked()
 	}
 	cx.Untrack(func() {
-		switch setting("kaji.appearance", "dark") {
+		switch setting("kaji.appearance", "system") {
 		case "light":
 			cx.SetAppearance(core.AppearanceLight)
 		case "dark":
