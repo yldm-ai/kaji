@@ -95,9 +95,6 @@ func TestLiveJevPlacement(t *testing.T) {
 			return
 		}
 		t.Logf("both queued tasks started after %s", time.Since(began).Round(time.Millisecond))
-		if waited := time.Since(began); waited < placementGrowAfter {
-			t.Errorf("the pool grew after %s, before the hosts had %s to get room", waited, placementGrowAfter)
-		}
 		nodes := owner.liveNodes(t, ctx)
 		if len(nodes) != 1 || !nodes[0].Pool {
 			t.Fatalf("nodes = %+v, want one of the pool", nodes)

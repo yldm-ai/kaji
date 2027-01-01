@@ -16,7 +16,8 @@ import (
 var CloudPoolProviders = []string{"aws", "gcp", "azure"}
 
 // defaultCloudPrefer is the order in which the pool uses the providers unless cloud_pool.prefer names another.
-var defaultCloudPrefer = []string{"gcp", "azure", "aws"}
+// AWS and GCP are preferred so their available quota is used before Azure.
+var defaultCloudPrefer = []string{"aws", "gcp", "azure"}
 
 // CloudPoolConfig lets the daemon create and destroy cloud nodes by itself, within a list of machine types and the budgets of some accounts, which the user approves once. The region, the usual machine type and the daily budget are those of each account in DaemonConfig.Cloud. A setting that is left out takes its default, so config.yaml holds only what differs. All amounts are US dollars.
 type CloudPoolConfig struct {
@@ -37,7 +38,7 @@ type CloudPoolConfig struct {
 	AddressHourUSD *float64 `yaml:"address_hour_usd,omitempty"`
 	// DailyAlertUSD is reported once a day for each account that passes it; 0 reports nothing.
 	DailyAlertUSD *float64 `yaml:"daily_alert_usd,omitempty"`
-	// HourlyCapUSD bounds what the running nodes of all accounts cost together per hour.
+	// HourlyCapUSD bounds what the running nodes of all accounts cost together per hour. Without it the cap follows the daily budgets; see hourlyCapFor.
 	HourlyCapUSD *float64 `yaml:"hourly_cap_usd,omitempty"`
 	// IdleDestroy is how long a node may be without work, such as 30m.
 	IdleDestroy string `yaml:"idle_destroy,omitempty"`
@@ -89,9 +90,7 @@ type CloudPool struct {
 	Accounts []CloudPoolAccount
 	// Prefer lists providers; see CloudPoolConfig.
 	Prefer []string
-	// LightPrefer is Prefer for light work, which goes where a small machine is cheapest unless the user chose an order.
-	LightPrefer []string
-	Types       map[string]float64
+	Types  map[string]float64
 	// Tiers are the types that the configuration names for a tier; see TierTypes.
 	Tiers map[TaskTier][]string
 	// DiskGB is the disk of a node for standard work, and with DiskSet of every node.
@@ -251,14 +250,6 @@ func (p CloudPool) SessionCost(machineType string, hourly float64) CloudSessionC
 	return CloudSessionCost{Sessions: n, SessionHourlyUSD: hourly / float64(n)}
 }
 
-// PreferFor is the order of the providers for work of a tier.
-func (p CloudPool) PreferFor(tier TaskTier) []string {
-	if tier == TaskTierLight {
-		return p.LightPrefer
-	}
-	return p.Prefer
-}
-
 // TierType is the machine type for work of a tier in an account: the approved one, or else the default one of its provider, which a person can still approve. It is empty when Kaji knows none.
 func (p CloudPool) TierType(provider string, tier TaskTier) string {
 	if tier != TaskTierLight && tier != TaskTierHeavy {
@@ -279,12 +270,11 @@ func (p CloudPool) TierNodes() []CloudTier {
 	var out []CloudTier
 	for _, tier := range TaskTiers {
 		accounts := slices.Clone(p.Accounts)
-		order := p.PreferFor(tier)
 		rank := func(a CloudPoolAccount) int {
-			if i := slices.Index(order, a.Provider); i >= 0 {
+			if i := slices.Index(p.Prefer, a.Provider); i >= 0 {
 				return i
 			}
-			return len(order)
+			return len(p.Prefer)
 		}
 		slices.SortStableFunc(accounts, func(a, b CloudPoolAccount) int { return cmp.Compare(rank(a), rank(b)) })
 		for _, a := range accounts {
@@ -329,14 +319,26 @@ func (p CloudPool) TierTypes(a CloudPoolAccount, tier TaskTier) []string {
 	return out
 }
 
+// leastHourlyCapUSD is the hourly cap of a pool whose daily budgets are small, so that several nodes can run at once for a while.
+const leastHourlyCapUSD = 3
+
+// hourlyCapFor is the hourly cap unless cloud_pool.hourly_cap_usd names one: in whole dollars, what it takes to use the daily budgets of all accounts around the clock. A lower one would leave a part of what the user approved out of reach.
+func hourlyCapFor(accounts []CloudPoolAccount) float64 {
+	daily := 0.0
+	for _, a := range accounts {
+		daily += a.DailyCapUSD
+	}
+	return max(leastHourlyCapUSD, math.Ceil(daily/24))
+}
+
 func defaultCloudPool() CloudPool {
 	return CloudPool{
 		Types: map[string]float64{}, DiskGB: DefaultCloudDiskGB, DiskGBMonthUSD: map[string]float64{}, AddressHourUSD: map[string]float64{},
-		DailyAlertUSD: 20, HourlyCapUSD: 3,
+		DailyAlertUSD: 20, HourlyCapUSD: leastHourlyCapUSD,
 		IdleDestroy: 30 * time.Minute, SessionsPerNode: 2,
 		Providers: []string{EveryAPIClaudeProviderID, EveryAPICodexProviderID, EveryAPIAntigravityProviderID, EveryAPIPiProviderID, EveryAPIOpenCodeProviderID},
 		GitHub:    CloudGitHubDeployKey,
-		Prefer:    defaultCloudPrefer, LightPrefer: []string{"azure", "gcp", "aws"},
+		Prefer:    defaultCloudPrefer,
 	}
 }
 
@@ -407,7 +409,7 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 		add(key, set != "", *into)
 	}
 	if c.Prefer != nil {
-		p.Prefer, p.LightPrefer = *c.Prefer, *c.Prefer
+		p.Prefer = *c.Prefer
 	}
 	for i, provider := range p.Prefer {
 		switch {
@@ -573,6 +575,7 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 	perProvider("disk_gb_month_usd", c.DiskGBMonthUSD, p.DiskGBMonthUSD, func(provider string) float64 { return cloudPoolDefaults[provider].disk })
 	perProvider("address_hour_usd", c.AddressHourUSD, p.AddressHourUSD, func(provider string) float64 { return cloudPoolDefaults[provider].address })
 	amount("daily_alert_usd", c.DailyAlertUSD, &p.DailyAlertUSD)
+	p.HourlyCapUSD = hourlyCapFor(p.Accounts)
 	amount("hourly_cap_usd", c.HourlyCapUSD, &p.HourlyCapUSD)
 	idle := cmp.Or(c.IdleDestroy, "30m")
 	d, idleErr := ParseDuration(idle)

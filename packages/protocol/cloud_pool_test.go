@@ -24,7 +24,7 @@ func TestCloudPoolDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Enabled || !slices.Equal(p.AccountRefs(), []string{"gcp", "azure", "aws"}) || p.Accounts[2] != (CloudPoolAccount{Provider: "aws", Region: "ap-northeast-1", DefaultType: DefaultAWSInstanceType, DailyCapUSD: 30}) || p.DailyAlertUSD != 20 || p.HourlyCapUSD != 3 || p.IdleDestroy != 30*time.Minute {
+	if p.Enabled || !slices.Equal(p.AccountRefs(), []string{"aws", "gcp", "azure"}) || p.Accounts[0] != (CloudPoolAccount{Provider: "aws", Region: "ap-northeast-1", DefaultType: DefaultAWSInstanceType, DailyCapUSD: 30}) || p.DailyAlertUSD != 20 || p.HourlyCapUSD != 4 || p.IdleDestroy != 30*time.Minute {
 		t.Fatalf("defaults = %+v", p)
 	}
 	if p.Types["c7i.2xlarge"] != 0.4494 || p.Types[p.Accounts[0].DefaultType] == 0 || p.Types[p.Accounts[1].DefaultType] == 0 {
@@ -115,12 +115,12 @@ func TestCloudPoolCoversAllProvidersWhenOneIsConfigured(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(p.AccountRefs(), []string{"gcp", "azure", "aws"}) || p.Accounts[0].DailyCapUSD != 500 || p.Accounts[1].DailyCapUSD != 30 {
+	if !slices.Equal(p.AccountRefs(), []string{"aws", "gcp", "azure"}) || p.Accounts[1].DailyCapUSD != 500 || p.Accounts[0].DailyCapUSD != 30 {
 		t.Fatalf("accounts = %+v, want all three with GCP's budget", p.Accounts)
 	}
 }
 
-func TestCloudPoolPrefersGCPAmongConfiguredClouds(t *testing.T) {
+func TestCloudPoolPrefersAWSAmongConfiguredClouds(t *testing.T) {
 	p, _, err := CloudPoolConfig{}.Resolve(map[string]CloudProviderConfig{
 		"aws": {DailyBudgetUSD: new(30.0)},
 		"gcp": {DailyBudgetUSD: new(500.0)},
@@ -128,8 +128,8 @@ func TestCloudPoolPrefersGCPAmongConfiguredClouds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(p.AccountRefs(), []string{"gcp", "azure", "aws"}) {
-		t.Fatalf("accounts = %+v, want GCP, Azure and AWS", p.Accounts)
+	if !slices.Equal(p.AccountRefs(), []string{"aws", "gcp", "azure"}) {
+		t.Fatalf("accounts = %+v, want AWS, GCP and Azure", p.Accounts)
 	}
 }
 
@@ -142,11 +142,11 @@ func TestCloudPoolLeavesOutProvidersWithoutAType(t *testing.T) {
 		clouds map[string]CloudProviderConfig
 		want   []string
 	}{
-		{"{}", nil, []string{"gcp", "azure", "aws"}},
+		{"{}", nil, []string{"aws", "gcp", "azure"}},
 		{"types: {t3.medium: 0.06}", both, []string{"aws"}},
 		{"types: {t3.medium: 0.06}", gcp, []string{"aws"}},
 		{"types: {e2-medium: 0.05}", both, []string{"gcp"}},
-		{"types: {e2-medium: 0.05, t3.medium: 0.06}", both, []string{"gcp", "aws"}},
+		{"types: {e2-medium: 0.05, t3.medium: 0.06}", both, []string{"aws", "gcp"}},
 	} {
 		p, _, err := readCloudPool(t, tc.doc).Resolve(tc.clouds)
 		if err != nil || !slices.Equal(p.AccountRefs(), tc.want) {
@@ -160,14 +160,31 @@ func TestCloudPoolLeavesOutProvidersWithoutAType(t *testing.T) {
 	}
 }
 
+// TestCloudPoolHourlyCapFollowsTheDailyBudgets: with a fixed cap of 10 USD per hour, at most 240 of 800 approved dollars could be used in a day.
+func TestCloudPoolHourlyCapFollowsTheDailyBudgets(t *testing.T) {
+	clouds := map[string]CloudProviderConfig{"aws": {DailyBudgetUSD: new(300.0)}, "gcp": {DailyBudgetUSD: new(500.0)}}
+	for doc, want := range map[string]float64{
+		"{}":                   35, // Azure adds its 30
+		"accounts: [aws, gcp]": 34,
+		"accounts: [azure]":    3,
+		"hourly_cap_usd: 10":   10,
+		"hourly_cap_usd: 0":    0,
+	} {
+		p, _, err := readCloudPool(t, doc).Resolve(clouds)
+		if err != nil || p.HourlyCapUSD != want {
+			t.Errorf("%s: cap = %v, %v, want %v", doc, p.HourlyCapUSD, err, want)
+		}
+	}
+}
+
 // The pool uses every configured provider that it knows, in the order of cloud_pool.prefer.
 func TestCloudPoolPrefer(t *testing.T) {
 	clouds := map[string]CloudProviderConfig{"aws": {}, "azure": {}, "gcp": {}, "tencent": {}}
 	for doc, want := range map[string][]string{
-		"{}":                               {"gcp", "azure", "aws"},
+		"{}":                               {"aws", "gcp", "azure"},
 		"prefer: [gcp, aws]":               {"gcp", "aws", "azure"},
-		"prefer: [azure]":                  {"azure", "gcp", "aws"},
-		"prefer: []":                       {"gcp", "azure", "aws"},
+		"prefer: [azure]":                  {"azure", "aws", "gcp"},
+		"prefer: []":                       {"aws", "gcp", "azure"},
 		"types: {Standard_D2s_v5: 0.1}":    {"azure"},
 		"{prefer: [gcp], provider: azure}": {"azure"},
 	} {

@@ -12,7 +12,7 @@ On 2026-12-30 the fleet had room for 2 sessions, work was queued, and the pool c
 
 ## Decision
 
-- **Without `cloud_pool.accounts` the pool has the default account of Google Cloud, Azure and AWS**, in the order of [`cloud_pool.prefer`](2026-12-29-the-pool-works-with-azure-and-prefers-providers.md). The switch that lets money be spent is `cloud_pool.enabled`, with the budget of each account. A provider is left out by listing the others.
+- **Without `cloud_pool.accounts` the pool has the default account of AWS, Google Cloud and Azure**, in the order of [`cloud_pool.prefer`](2026-12-29-the-pool-works-with-azure-and-prefers-providers.md). The switch that lets money be spent is `cloud_pool.enabled`, with the budget of each account. A provider is left out by listing the others.
 - **An account without credentials is held back like one that just failed.** It costs no attempt, and when no account is left the work is told so instead of waiting for a node that cannot come.
 - **Only the newest ready pool node speaks for the next one** (`Manager.Newest`), and only about the work: what is wrong with that one machine, such as a missing agent or a taint, does not count.
 - **Every adapter names the zones to go on with** (`Offer.Zones`) and says which refusals another zone may lift (`noCapacityError`). AWS lists the zones that offer the type. Azure has the zones 1, 2 and 3 in every region with zones. A used up quota holds for all zones, so it leads to the next account at once.
@@ -40,4 +40,4 @@ On 2026-12-30 the fleet had room for 2 sessions, work was queued, and the pool c
 
 ## Verification
 
-`TestPoolGrowsAtGCPThenAzureThenAWS`, `TestPoolSkipsAccountsWithoutCredentials`, `TestPoolTakesAnotherTypeWhenOneIsRefused`, `TestZoneThatIsFullLaterIsCleared` and `TestFullZoneIsNoOtherRefusal` in `packages/daemon/fleet/cloud`, and `TestCloudPoolCoversAllProvidersWhenOneIsConfigured` in `packages/protocol`, run against fakes. With this build a real daemon without cloud settings lists `gcp, azure, aws` in `kaji cloud pool`. **No node was created at a real cloud**: that needs this build and the stored credentials on the control computer, and costs money. The first use has to confirm the error codes of AWS and Azure for a full zone.
+`TestPoolGrowsAtAWSThenGCPThenAzure`, `TestPoolSkipsAccountsWithoutCredentials`, `TestPoolTakesAnotherTypeWhenOneIsRefused`, `TestZoneThatIsFullLaterIsCleared` and `TestFullZoneIsNoOtherRefusal` in `packages/daemon/fleet/cloud`, and `TestCloudPoolCoversAllProvidersWhenOneIsConfigured` in `packages/protocol`, run against fakes. With this build a real daemon without cloud settings lists all three in `kaji cloud pool`. **No node was created at a real cloud**: that needs this build and the stored credentials on the control computer, and costs money. The first use has to confirm the error codes of AWS and Azure for a full zone.
