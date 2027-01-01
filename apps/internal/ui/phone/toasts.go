@@ -63,5 +63,7 @@ func toastLook(cx *core.Scope) func() core.Style {
 		return nil
 	}
 	colors := ColorsOf(cx)
-	return func() core.Style { return core.Style{BorderColor: core.Transparent}.Merge(SheetStyle(cx, colors)).Merge(core.Style{Background: colors.Surface()}) }
+	return func() core.Style {
+		return core.Style{BorderColor: core.Transparent}.Merge(SheetStyle(cx, colors)).Merge(core.Style{Background: colors.Surface()})
+	}
 }
