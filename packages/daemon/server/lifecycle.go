@@ -394,7 +394,8 @@ var (
 	diagLinkRe   = regexp.MustCompile(`(?i)\b(kaji|paseo)://\S+`)
 	diagQueryRe  = regexp.MustCompile(`(?i)([?&](?:password|token|secret|key|publicKey|daemonPublicKeyB64)=)[^&\s"']+`)
 	// The name may have anything before it, as in KAJI_PASSWORD or CF_API_TOKEN, and be quoted, as in JSON.
-	diagSecretRe = regexp.MustCompile(`(?i)((?:password|token|secret|authorization|api[_-]?key|daemonPublicKeyB64|relayKey)["']?\s*[:=]\s*)("[^"]+"|'[^']+'|[^\s,}]+)`)
+	// The log escapes the quotes of JSON in a message.
+	diagSecretRe = regexp.MustCompile(`(?i)((?:password|token|secret|authorization|api[_-]?key|daemonPublicKeyB64|relayKey)(?:\\*["'])?\s*[:=]\s*)(\\+"[^"\\]+\\+"|"[^"]+"|'[^']+'|(?:(?:bearer|basic)\s+)?[^\s,}]+)`)
 )
 
 // redactDiagnostic hides the listen endpoint, pairing links and credential-looking values, as Paseo's redactDiagnostic does.
