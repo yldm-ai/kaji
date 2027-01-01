@@ -71,7 +71,7 @@ func TestRecheckAsksASessionThatStillWaits(t *testing.T) {
 	}
 	// A turn that says nothing about the need leaves the session waiting.
 	got, _ := mgr.Get(a.ID)
-	if protocol.SessionHookState(got) != protocol.HookStateNeedsInput || got.Progress.Recheck == nil || got.Progress.Recheck.Times != 1 {
+	if protocol.SessionHookState(got) != protocol.HookStateBlocked || got.Progress.Recheck == nil || got.Progress.Recheck.Times != 1 {
 		t.Fatalf("after a recheck: %s, %+v", protocol.SessionHookState(got), got.Progress)
 	}
 	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: a.ID, Text: "yes"}); err != nil {
@@ -196,7 +196,7 @@ func TestReconcileStaleWaitingInput(t *testing.T) {
 	if settled, err := mgr.ReconcileStaleWaitingInput(asked.ID, now, StaleWaitingInputAfter, true); settled || err != nil {
 		t.Fatalf("session with reported need: settled = %v, %v", settled, err)
 	}
-	if got, _ := mgr.Get(asked.ID); protocol.SessionHookState(got) != protocol.HookStateNeedsInput {
+	if got, _ := mgr.Get(asked.ID); protocol.SessionHookState(got) != protocol.HookStateBlocked {
 		t.Errorf("reported need state changed to %s", protocol.SessionHookState(got))
 	}
 }
