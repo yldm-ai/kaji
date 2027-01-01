@@ -62,25 +62,28 @@ func (a ProjectAgent) Clean() ProjectAgent {
 }
 
 // AgentForDir is the agent of work that starts in the folder dir of a host and names none: that of the folder's project (see ProjectAgentForDir), and without one the host's default.
-func AgentForDir(cfg DaemonConfig, projects []Project, workspaces []Workspace, dir string) ProjectAgent {
-	if own := ProjectAgentForDir(projects, workspaces, dir); own.Provider != "" {
+func AgentForDir(cfg DaemonConfig, projects []Project, workspaces []Workspace, dir string, real func(string) string) ProjectAgent {
+	if own := ProjectAgentForDir(projects, workspaces, dir, real); own.Provider != "" {
 		return own
 	}
 	return ProjectAgent{Provider: cfg.DefaultProvider, Model: cfg.DefaultModel}
 }
 
-// ProjectAgentForDir is the agent of the project whose workspace the folder dir is, or else of the innermost project around it. It is empty when there is no such project or it has none of its own.
-func ProjectAgentForDir(projects []Project, workspaces []Workspace, dir string) ProjectAgent {
+// ProjectAgentForDir is the agent of the project whose workspace the folder dir is, or else of the innermost project around it. It is empty when there is no such project or it has none of its own. real gives the path of a folder of the host without the symbolic links in it, as the daemon finds the project of a new workspace by any path to its folder; where the links of the host cannot be read, it returns the path as it is.
+func ProjectAgentForDir(projects []Project, workspaces []Workspace, dir string, real func(string) string) ProjectAgent {
 	var found Project
-	if i := slices.IndexFunc(workspaces, func(w Workspace) bool { return w.Cwd == dir && w.ProjectID != "" }); i >= 0 {
+	around := ""
+	dir = real(dir)
+	if i := slices.IndexFunc(workspaces, func(w Workspace) bool { return w.ProjectID != "" && real(w.Cwd) == dir }); i >= 0 {
 		id := workspaces[i].ProjectID
 		if j := slices.IndexFunc(projects, func(p Project) bool { return p.ID == id }); j >= 0 {
 			found = projects[j]
 		}
 	} else {
 		for _, p := range projects {
-			if rel, err := filepath.Rel(p.Path, dir); err == nil && filepath.IsLocal(rel) && len(p.Path) > len(found.Path) {
-				found = p
+			path := real(p.Path)
+			if rel, err := filepath.Rel(path, dir); err == nil && filepath.IsLocal(rel) && len(path) > len(around) {
+				found, around = p, path
 			}
 		}
 	}

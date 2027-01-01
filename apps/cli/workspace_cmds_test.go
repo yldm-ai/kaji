@@ -1152,7 +1152,12 @@ func TestCLIDefaultAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.startsWith(t, "demo", "kaji-fast")
-	for at, want := range map[string]string{dir: "demo/kaji-careful", ws.Workspace.Cwd: "demo/kaji-careful", other: "demo/kaji-fast"} {
+	// The same folder by another path, as /tmp and /private/tmp on a Mac.
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	for at, want := range map[string]string{dir: "demo/kaji-careful", link: "demo/kaji-careful", ws.Workspace.Cwd: "demo/kaji-careful", other: "demo/kaji-fast"} {
 		sc := cliJSON[protocol.Schedule](t, addr, "schedule", "create", "tick", "--every", "1d", "--cwd", at)
 		if got := sc.Provider + "/" + sc.Model; got != want {
 			t.Errorf("a schedule in %s runs %s, want %s", at, got, want)
