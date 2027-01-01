@@ -167,7 +167,7 @@ func (s *Server) targetProjectID(projectID, cwd string) string {
 	if err != nil {
 		return ""
 	}
-	if p, ok, _ := s.st.FindProjectByPath(abs); ok {
+	if p, ok, _ := s.st.FindProjectAtFolder(abs); ok {
 		return p.ID
 	}
 	return ""

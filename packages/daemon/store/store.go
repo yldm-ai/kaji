@@ -636,6 +636,27 @@ func (s *Store) GetProject(id string) (protocol.Project, bool, error) {
 	return p, true, nil
 }
 
+// FindProjectAtFolder is FindProjectByPath that also finds the folder under another path to it, such as one through a symbolic link.
+func (s *Store) FindProjectAtFolder(path string) (protocol.Project, bool, error) {
+	if p, ok, err := s.FindProjectByPath(path); err != nil || ok {
+		return p, ok, err
+	}
+	folder, err := os.Stat(path)
+	if err != nil {
+		return protocol.Project{}, false, nil
+	}
+	list, err := s.ListProjects()
+	if err != nil {
+		return protocol.Project{}, false, err
+	}
+	for _, p := range list {
+		if other, err := os.Stat(p.Path); err == nil && os.SameFile(folder, other) {
+			return p, true, nil
+		}
+	}
+	return protocol.Project{}, false, nil
+}
+
 func (s *Store) FindProjectByPath(path string) (protocol.Project, bool, error) {
 	var gen uint64
 	if s.cache != nil {
