@@ -20,10 +20,10 @@ A pool node over the budget is `paused`: its machine is stopped and keeps its di
 ## Consequences
 
 - A stopped node costs one more request to the provider every 5 minutes.
-- A machine that is deleted in the minutes in which it starts is not noticed by this until the node is stopped again.
+- A machine that is deleted in the minutes in which it starts is noticed once that start failed and the node rests stopped (`Manager.restUp`).
 
 ## Verification
 
-`TestStoppedNodeWhoseMachineWasDeleted` and `TestDeletedMachineIsNotStartedAfterACrash` in `packages/daemon/fleet/cloud/pool_test.go` fail without the change. A real daemon went through both on a Linux computer, with the EC2 API played by a local server. No real cloud account was used.
+`TestStoppedNodeWhoseMachineWasDeleted`, `TestDeletedMachineIsNotStartedAfterACrash` and `TestMachineDeletedWhileItStartsEnds` in `packages/daemon/fleet/cloud/pool_test.go` fail without the change. A real daemon went through both on a Linux computer, with the EC2 API played by a local server. No real cloud account was used.
 
-Related: [the pool works within a budget](../feature/2026-12-26-the-cloud-pool-works-within-a-budget.md) owns the stop, [the daemon owns cloud nodes](../feature/2026-12-26-daemon-owns-cloud-nodes.md) the life of a node.
+Related: [no pool node costs money unseen](2027-01-01-no-pool-node-costs-money-unseen.md) owns the rest of a node that does not come up, [the pool works within a budget](../feature/2026-12-26-the-cloud-pool-works-within-a-budget.md) owns the stop, [the daemon owns cloud nodes](../feature/2026-12-26-daemon-owns-cloud-nodes.md) the life of a node.
