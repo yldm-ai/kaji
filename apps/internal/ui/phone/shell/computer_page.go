@@ -24,6 +24,7 @@ func computerPage(app *state.AppState) core.Node {
 			AllowNavigation:                 []string{"127.0.0.1"},
 			Media:                           core.WebMicrophone | core.WebCamera,
 			NoScroll:                        true,
+			NoKeyboardToolbar:               true,
 			OnMessage:                       from.PageMessage,
 			OnError:                         from.PageFailed,
 			OnOpenWindow:                    func(w core.WebWindowRequest) { cx.OpenURL(w.URL, nil) },
