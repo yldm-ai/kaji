@@ -120,6 +120,8 @@ func (t workTeam) projectSummaries() []projectTeamSummary {
 		}
 		out[i].Operations = len(app.ProjectSchedules(id))
 	}
+	// Projects that nobody works in come last.
+	slices.SortStableFunc(out, func(a, b projectTeamSummary) int { return cmp.Compare(min(b.Sessions, 1), min(a.Sessions, 1)) })
 	return out
 }
 
@@ -166,7 +168,15 @@ func (t workTeam) projects(cx *core.Scope) core.Node {
 					TestID: "team-projects",
 					Style:  core.Style{Gap: 12, Padding: core.Edges{Top: 8, Left: phone.Inset, Right: phone.Inset, Bottom: 24}},
 					Children: []core.Node{
-						phone.Label(func() string { return locales.NavProjects(cx) }, phone.TypeSection, colors.Text, 1),
+						core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8}, Children: []core.Node{
+							phone.Label(func() string { return locales.NavProjects(cx) }, phone.TypeSection, colors.Text, 1),
+							// Opening a session of another computer makes that one the active one, and its projects show here.
+							core.Show{When: func() bool { return len(app.Computers()) > 1 }, Then: func(cx *core.Scope) core.Node {
+								computer := phone.Label(app.ActiveHostName, phone.TypeMeta, colors.Muted, 1)
+								computer.TestID = "team-projects-computer"
+								return computer
+							}},
+						}},
 						core.EachFunc(projects, func(p projectTeamSummary) string { return p.Project.ID }, func(a, b projectTeamSummary) bool {
 							return a.Project.ID == b.Project.ID && a.Project.Name == b.Project.Name && a.Project.Path == b.Project.Path && a.Sessions == b.Sessions && a.Tasks == b.Tasks && a.Chat == b.Chat && a.Operations == b.Operations
 						}, func(cx *core.Scope, item func() projectTeamSummary, _ func() int) core.Node {
@@ -182,13 +192,8 @@ func (t workTeam) projects(cx *core.Scope) core.Node {
 										core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{phone.Label(name, phone.TypeName, colors.Text, 1), phone.PathLabel(path, phone.TypeMono, colors.Faint)}},
 										theme.IconOf(lucide.ChevronRight, 20, colors.Muted),
 									}},
-									core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
-										projectMetric(cx, "sessions", lucide.MessagesSquare, func() string { return locales.HomeSessionCount(cx, item().Sessions) }, colors),
-										projectMetric(cx, "tasks", lucide.ListTodo, func() string { return locales.TeamOpenTasks(cx, item().Tasks) }, colors),
-										projectMetric(cx, "chat", lucide.MessageCircleMore, func() string { return locales.DataFileBots(cx, item().Chat) }, colors),
-										projectMetric(cx, "ops", lucide.ChartNoAxesColumn, func() string { return locales.DataFileSchedules(cx, item().Operations) }, colors),
-									},
-									}},
+									projectMetrics(cx, item, colors),
+								},
 							}
 						}),
 					},
@@ -239,8 +244,25 @@ func teamProjectIcon(cx *core.Scope, app *state.AppState, prefix, id string, nam
 
 func (t workTeam) importOrganization() { t.app.Shell.TeamImportOpen.Set(true) }
 
-func projectMetric(cx *core.Scope, id string, icon phone.Icon, text func() string, colors phone.Colors) core.Node {
-	return core.View{TestID: "team-project-metric-" + id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Edges{Top: 6, Right: 9, Bottom: 6, Left: 9}, CornerRadius: 10}, StyleFunc: func() core.Style { return core.Style{Background: colors.Surface2()} }, Children: []core.Node{theme.IconOf(icon, 15, colors.Muted), phone.Label(text, phone.TypeMeta, colors.Muted, 1)}}
+// projectMetrics are the counts of p that are not zero.
+func projectMetrics(cx *core.Scope, p func() projectTeamSummary, colors phone.Colors) core.Node {
+	return core.Show{
+		When: func() bool { return p().Sessions+p().Tasks+p().Chat+p().Operations > 0 },
+		Then: func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
+				projectMetric("sessions", lucide.MessagesSquare, func() int { return p().Sessions }, locales.HomeSessionCount, colors),
+				projectMetric("tasks", lucide.ListTodo, func() int { return p().Tasks }, locales.TeamOpenTasks, colors),
+				projectMetric("chat", lucide.MessageCircleMore, func() int { return p().Chat }, locales.DataFileBots, colors),
+				projectMetric("ops", lucide.ChartNoAxesColumn, func() int { return p().Operations }, locales.DataFileSchedules, colors),
+			}}
+		},
+	}
+}
+
+func projectMetric(id string, icon phone.Icon, count func() int, text func(*core.Scope, int) string, colors phone.Colors) core.Node {
+	return core.Show{When: func() bool { return count() > 0 }, Then: func(cx *core.Scope) core.Node {
+		return core.View{TestID: "team-project-metric-" + id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Edges{Top: 6, Right: 9, Bottom: 6, Left: 9}, CornerRadius: 10}, StyleFunc: func() core.Style { return core.Style{Background: colors.Surface2()} }, Children: []core.Node{theme.IconOf(icon, 15, colors.Muted), phone.Label(func() string { return text(cx, count()) }, phone.TypeMeta, colors.Muted, 1)}}
+	}}
 }
 
 func (t workTeam) projectDetail(cx *core.Scope, id string) core.Node {
@@ -320,12 +342,9 @@ func (t workTeam) projectDetail(cx *core.Scope, id string) core.Node {
 					Style: core.Style{Gap: 16, Padding: core.All(phone.Inset)},
 					Children: []core.Node{
 						phone.PathLabel(func() string { return project.Path }, phone.TypeMono, colors.Faint),
-						core.View{Style: core.Style{Direction: core.Row, Gap: 8, Wrap: core.Wrap}, Children: []core.Node{
-							projectMetric(cx, "sessions", lucide.MessagesSquare, func() string { return locales.HomeSessionCount(cx, sessionCount()) }, colors),
-							projectMetric(cx, "tasks", lucide.ListTodo, func() string { return locales.TeamOpenTasks(cx, cardCount()) }, colors),
-							projectMetric(cx, "chat", lucide.MessageCircleMore, func() string { return locales.DataFileBots(cx, chatCount()) }, colors),
-							projectMetric(cx, "ops", lucide.ChartNoAxesColumn, func() string { return locales.DataFileSchedules(cx, opsCount()) }, colors),
-						}},
+						projectMetrics(cx, func() projectTeamSummary {
+							return projectTeamSummary{Sessions: sessionCount(), Tasks: cardCount(), Chat: chatCount(), Operations: opsCount()}
+						}, colors),
 						core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
 							phone.Label(func() string { return locales.NavSpaces(cx) }, phone.TypeSection, colors.Text, 1),
 							core.Show{When: func() bool { return len(workspaces()) == 0 }, Then: func(cx *core.Scope) core.Node {

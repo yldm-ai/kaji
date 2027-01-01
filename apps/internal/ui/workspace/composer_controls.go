@@ -257,7 +257,7 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 	if !app.Workbench() {
 		providers = motion.Submenu{
 			TestID:   "composer-provider",
-			TextFunc: func() string { return fmt.Sprintf("%s: %s", locales.ComposerProvider(cx), providerLabel()) },
+			TextFunc: func() string { return locales.ShellSwitchProvider(cx, providerLabel()) },
 			Icon:     lucide.Server,
 			BackFunc: func() string { return locales.ShellBack(cx) },
 			Children: []core.Node{providers},
@@ -412,7 +412,7 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 			core.Show{When: func() bool { return len(app.ApplicableProfiles()) > 0 }, Then: func(cx *core.Scope) core.Node {
 				return motion.Submenu{
 					TestID:   "composer-profile",
-					TextFunc: func() string { return fmt.Sprintf("%s: %s", locales.ProfilePickerLabel(cx), profileLabel()) },
+					TextFunc: func() string { return locales.ShellSwitchProfile(cx, profileLabel()) },
 					Icon:     lucide.UserCheck,
 					BackFunc: func() string { return locales.ShellBack(cx) },
 					Children: []core.Node{

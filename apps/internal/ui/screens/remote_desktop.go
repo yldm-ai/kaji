@@ -212,7 +212,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// remoteColors is the remote view's palette, one for the app's light theme and one for its dark theme.
+// remoteColors is the remote view's palette: the client's own colors (remoteTheme), and those that only this view has, for the app's light and its dark theme.
 type remoteColors struct {
 	Background, Surface, SurfaceHover, Hairline, Selected, Shadow core.Color
 	Text, Dim, Accent, OnAccent, Danger, Live, Starting           core.Color
@@ -223,31 +223,33 @@ type remoteColors struct {
 
 var (
 	remoteDark = remoteColors{
-		Background: core.RGB(0x000000), Surface: core.RGBA(0x2c2c2e, 0.78), SurfaceHover: core.RGB(0x3a3a3c), Hairline: core.RGBA(0xffffff, 0.10),
 		Selected: core.RGBA(0xffffff, 0.16), Shadow: core.RGBA(0x000000, 0.45),
-		Text: core.RGB(0xf5f5f7), Dim: core.RGB(0x98989f), Accent: core.RGB(0x0a84ff), OnAccent: core.RGB(0xffffff), Danger: core.RGB(0xff6961),
-		Live: core.RGB(0x30d158), Starting: core.RGB(0xffd60a),
+		Danger: core.RGB(0xff6961),
+		Live:   core.RGB(0x30d158), Starting: core.RGB(0xffd60a),
 		ErrorFill: core.RGBA(0xff453a, 0.16), ErrorBorder: core.RGBA(0xff453a, 0.35), ErrorText: core.RGB(0xffd1ce),
 		KeyBar: core.RGB(0x1c1c1e), Key: core.RGB(0x3a3a3c), KeyPressed: core.RGB(0x545458), KeyShadow: core.RGBA(0x000000, 0.5), Field: core.RGB(0x2c2c2e),
 		Capsule: core.RGBA(0x1c1c1e, 0.94), CapsuleBorder: core.RGBA(0xffffff, 0.14), CapsuleShadow: core.RGBA(0x000000, 0.35),
 	}
 	remoteLight = remoteColors{
-		Background: core.RGB(0xf2f2f7), Surface: core.RGBA(0xffffff, 0.85), SurfaceHover: core.RGB(0xe5e5ea), Hairline: core.RGBA(0x000000, 0.10),
 		Selected: core.RGBA(0x000000, 0.08), Shadow: core.RGBA(0x000000, 0.15),
-		Text: core.RGB(0x1c1c1e), Dim: core.RGB(0x6e6e73), Accent: core.RGB(0x007aff), OnAccent: core.RGB(0xffffff), Danger: core.RGB(0xd70015),
-		Live: core.RGB(0x248a3d), Starting: core.RGB(0xc93400),
+		Danger: core.RGB(0xd70015),
+		Live:   core.RGB(0x248a3d), Starting: core.RGB(0xc93400),
 		ErrorFill: core.RGBA(0xff3b30, 0.10), ErrorBorder: core.RGBA(0xff3b30, 0.30), ErrorText: core.RGB(0xa50e0e),
 		KeyBar: core.RGB(0xd1d3d9), Key: core.RGB(0xffffff), KeyPressed: core.RGB(0xbcc0c8), KeyShadow: core.RGBA(0x000000, 0.25), Field: core.RGB(0xffffff),
 		Capsule: core.RGBA(0xffffff, 0.94), CapsuleBorder: core.RGBA(0x000000, 0.10), CapsuleShadow: core.RGBA(0x000000, 0.18),
 	}
 )
 
-// remoteTheme is the palette for cx's theme; read inside a StyleFunc or a color func, it follows a change of theme.
+// remoteTheme is the palette for cx's theme; read inside a StyleFunc or a color func, it follows a change of theme. The ground, the surfaces, the text and the accent are the client's own.
 func remoteTheme(cx *core.Scope) remoteColors {
+	c := remoteLight
 	if cx.Dark() {
-		return remoteDark
+		c = remoteDark
 	}
-	return remoteLight
+	own := ui.ColorsOf(cx)
+	c.Background, c.Surface, c.SurfaceHover, c.Hairline = own.Background(), own.Surface(), own.Hover(), own.Border()
+	c.Text, c.Dim, c.Accent, c.OnAccent = own.Text(), own.Muted(), own.Accent(), own.OnAccent()
+	return c
 }
 
 // remoteCursorSVG is the host's pointer: a dark arrow outlined in white, so it shows on light and dark screens alike.
@@ -592,6 +594,9 @@ func remoteNotice(cx *core.Scope, app *state.AppState) core.Node {
 										return ""
 									case rd.Connected() && rd.Refused():
 										return locales.RemoteDesktopNotAllowedHint(cx)
+									case rd.Connected() && st(rd) != nil && !st(rd).Enabled:
+										// The title says it, in the user's language.
+										return ""
 									}
 									return rd.EndReason.Get()
 								}, 13, ui.Regular, dim))

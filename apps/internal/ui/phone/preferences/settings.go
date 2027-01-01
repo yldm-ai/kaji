@@ -82,7 +82,9 @@ func SettingsList(cx *core.Scope, app *state.AppState, info func(*core.Scope, st
 			own = append(own, SettingsNav(cx, app, sec, info))
 		}
 	}
-	cards := []core.Node{SettingsComputers(cx, app), settingsUsageCard(cx, app), phone.Card(cx, "", computer...)}
+	cards := []core.Node{SettingsComputers(cx, app), settingsUsageCard(cx, app)}
+	// These rows are about the active computer, which changes when a session of another one is opened.
+	cards = append(cards, core.Show{When: func() bool { return len(app.Computers()) > 1 }, Then: func(cx *core.Scope) core.Node { return phone.CardTitle(cx, app.ActiveHostName) }}, phone.Card(cx, "", computer...))
 	var accountsRows []core.Node
 	if app.ProviderAuth != nil {
 		connectedCount := func() int {

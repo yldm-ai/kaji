@@ -17,9 +17,11 @@ build:
   # iOS only. The Android settings below are unused, and stay for the day Android is built again.
   targets: [ios]
 
-# The app starts in its dark look unless the user picks another (state.AppearancePref), whatever the system's is, so both launch screens are the phone's dark ground (theme.PhoneTheme).
+# The phone's ground in both looks (palette.PhoneTheme). The app follows the system's look until the user picks another (state.AppearancePref).
 launch_screen:
-  background: "#161412"
+  background: "#F3F6FB"
+  dark:
+    background: "#10151E"
 
 resources: [../internal/resources]
 

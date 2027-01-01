@@ -7324,6 +7324,10 @@ shellSwitchMode:
   message: "Mode: {name}"
 shellSwitchModel:
   message: "Model: {name}"
+shellSwitchProfile:
+  message: "Profile: {name}"
+shellSwitchProvider:
+  message: "Provider: {name}"
 shellSwitchThinking:
   message: "Thinking: {name}"
 shellTabClone:

@@ -842,7 +842,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		PetCharacter:         core.NewPersisted(cx, "kaji.pet.character", "mira", core.PersistOptions{}),
 		PetPlace:             core.NewPersisted(cx, "kaji.pet.place", PetPlace{}, core.PersistOptions{}),
 		PetHidden:            core.NewSignal(cx, false),
-		AppearancePref:       core.NewPersisted(cx, "kaji.appearance", "dark", core.PersistOptions{}),
+		AppearancePref:       core.NewPersisted(cx, "kaji.appearance", "system", core.PersistOptions{}),
 		LanguagePref:         core.NewPersisted(cx, "kaji.language", "", core.PersistOptions{}),
 		TranslateReplies:     core.NewPersisted(cx, "kaji.translateReplies", false, core.PersistOptions{}),
 		TranslateInto:        core.NewPersisted(cx, "kaji.translateInto", "", core.PersistOptions{}),
