@@ -45,14 +45,14 @@ func TestWaysToAPairedComputer(t *testing.T) {
 	// A pairing of an older daemon goes on as it was until that computer says where it is.
 	old := HostEntry{ID: "old", URL: "ws://192.168.1.6:6767/ws", PubKey: key}
 	old.useAddresses(protocol.PairingOffer{DirectURL: old.URL})
-	if old.URL != "ws://192.168.1.6:6767/ws" || s.hostDialer(old, false) != nil {
+	if old.URL != "ws://192.168.1.6:6767/ws" || s.hostDialer(old) != nil {
 		t.Errorf("an old pairing became %+v", old)
 	}
 	// Without the key, or through a tunnel, nothing says who answers at another address.
 	for _, h := range []HostEntry{{ID: "a", URL: "ws://192.168.1.5:6767/ws"}, {ID: "b", URL: "anytls://example.com", Transport: HostTransportAnyTLS, PubKey: key}, {ID: "c", URL: "ws://192.168.1.5:6767/ws", PubKey: "no key"}} {
 		before := h
 		h.useAddresses(protocol.PairingOffer{Addresses: addrs})
-		if h != before || s.hostDialer(h, false) != nil {
+		if h != before || s.hostDialer(h) != nil {
 			t.Errorf("%s became %+v", h.ID, h)
 		}
 	}

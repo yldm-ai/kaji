@@ -432,7 +432,7 @@ func (s *AppState) dialBeside(ctx context.Context, host HostEntry) (relay.Transp
 	if err != nil {
 		return nil, err
 	}
-	if dial := s.hostDialer(host, false); dial != nil {
+	if dial := s.hostDialer(host); dial != nil {
 		return dial(ctx)
 	}
 	return client.DialTransport(ctx, url)
@@ -469,9 +469,9 @@ func (x *hostExtState) takeReady(hostID string, only relay.Transport) relay.Tran
 }
 
 // dialerFor is hostDialer, or takes the connection that checkConnection made.
-func (s *AppState) dialerFor(host HostEntry, noLAN bool) func(context.Context) (relay.Transport, error) {
+func (s *AppState) dialerFor(host HostEntry) func(context.Context) (relay.Transport, error) {
 	if transport := s.hostExt.takeReady(host.ID, nil); transport != nil {
 		return func(context.Context) (relay.Transport, error) { return transport, nil }
 	}
-	return s.hostDialer(host, noLAN)
+	return s.hostDialer(host)
 }

@@ -769,8 +769,7 @@ type AppState struct {
 	connStopped     bool           // the last dial failed and is not tried again by itself (UI goroutine)
 	// unansweredSideChats holds, by parent session, the last question whose answer got lost, since its side chat may exist. The question is back in the composer then, and goes out under the same ID when it is sent again unchanged (UI goroutine).
 	unansweredSideChats map[string]protocol.SideChatCreateRequest
-	// localNetworkOK records that Local Network access was granted in this run, so later connections skip asking.
-	localNetworkOK bool
+	localNetwork        localNetworkAccess
 	// scheduleRunsFor is the schedule whose history ScheduleRuns shows, and scheduleRunsSeq the newest load of it, so an older reply never replaces a newer one.
 	scheduleRunsFor string
 	scheduleRunsSeq uint64
@@ -1704,8 +1703,9 @@ func (s *AppState) dialHost(host HostEntry, attempt int, after uint64) {
 			lan = cmp.Or(lan, lanHost(way.Name))
 		}
 	}
-	noLAN := lan != "" && !s.localNetworkAllowed()
-	if noLAN && (!host.sealed() || len(s.waysTo(host, true)) == 0) {
+	// A computer with other ways is dialed at once, and only its way over the local network waits for the access (overLAN).
+	onlyLAN := lan != "" && (!host.sealed() || len(s.waysTo(host, true)) == 0)
+	if onlyLAN && !s.localNetworkAllowed(context.Background(), lanOnlyWait) {
 		s.Scope.Post(func() {
 			s.RefusedHostID.Set("")
 			help := locales.ConnLocalNetworkDenied(s.Scope, lan)
@@ -1715,7 +1715,7 @@ func (s *AppState) dialHost(host HostEntry, attempt int, after uint64) {
 		return
 	}
 
-	cl := s.newHostClient(host, dialURL, s.dialerFor(host, noLAN), func(err error) {
+	cl := s.newHostClient(host, dialURL, s.dialerFor(host), func(err error) {
 		s.handleHostDisconnect(host, seq, err)
 	})
 

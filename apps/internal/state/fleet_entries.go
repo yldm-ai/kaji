@@ -165,16 +165,12 @@ func (s *AppState) enterElsewhere(host HostEntry) {
 func (s *AppState) firstToAnswer(hosts []HostEntry) (HostEntry, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), entryTimeout)
 	defer cancel()
-	home := slices.ContainsFunc(hosts, func(h HostEntry) bool {
-		return h.sealed() && slices.ContainsFunc(s.waysTo(h, false), func(w client.Road) bool { return lanHost(w.Name) != "" })
-	})
-	noLAN := home && !s.localNetworkAllowed()
 	answers := make(chan *HostEntry, len(hosts))
 	for _, h := range hosts {
 		go func() {
 			url, err := s.resolveDialURL(h)
 			if err == nil {
-				cl := client.New(client.Options{URL: url, ClientType: protocol.ClientDesktop, AuthToken: s.authTokenFor(h, url), Dialer: s.hostDialer(h, noLAN), ClientName: deviceName()}, client.EventHandlers{})
+				cl := client.New(client.Options{URL: url, ClientType: protocol.ClientDesktop, AuthToken: s.authTokenFor(h, url), Dialer: s.hostDialer(h), ClientName: deviceName()}, client.EventHandlers{})
 				err = cl.Connect(ctx)
 				_ = cl.Close()
 			}

@@ -76,7 +76,7 @@ func (s *AppState) noteAddresses(host HostEntry, addresses string) {
 	})
 }
 
-// waysTo are the ways to a sealed host: the address at home, the one it was paired with, and the others. An app without access to the local network leaves out what is there.
+// waysTo are the ways to a sealed host: the address at home, the one it was paired with, and the others. noLAN leaves out those over the local network.
 func (s *AppState) waysTo(host HostEntry, noLAN bool) []client.Road {
 	roads := s.roadsOf(host)
 	s.hostExt.mu.Lock()
@@ -96,7 +96,7 @@ func (s *AppState) waysTo(host HostEntry, noLAN bool) []client.Road {
 		ways = slices.Insert(ways, min(1, len(ways)), paired)
 	}
 	for i := range ways {
-		ways[i] = s.overTailnet(host, ways[i])
+		ways[i] = s.overLAN(s.overTailnet(host, ways[i]))
 	}
 	return slices.DeleteFunc(ways, func(w client.Road) bool { return noLAN && lanHost(w.Name) != "" })
 }
@@ -111,7 +111,7 @@ func (s *AppState) overTailnet(host HostEntry, way client.Road) client.Road {
 }
 
 // hostDialer connects to a host that has more than the one address its URL names, or whose URL needs more than a plain connection. It is nil for the others.
-func (s *AppState) hostDialer(host HostEntry, noLAN bool) func(context.Context) (relay.Transport, error) {
+func (s *AppState) hostDialer(host HostEntry) func(context.Context) (relay.Transport, error) {
 	switch host.Transport {
 	case HostTransportDemo:
 		return s.demoDialer(host)
@@ -122,7 +122,7 @@ func (s *AppState) hostDialer(host HostEntry, noLAN bool) func(context.Context) 
 		return s.tailnetDialer(host)
 	}
 	roads := s.roadsOf(host)
-	return func(ctx context.Context) (relay.Transport, error) { return roads.ways.Dial(ctx, s.waysTo(host, noLAN)) }
+	return func(ctx context.Context) (relay.Transport, error) { return roads.ways.Dial(ctx, s.waysTo(host, false)) }
 }
 
 // onlyPairedWay reports that nothing but the URL of host is known, which needs no key.
