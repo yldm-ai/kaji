@@ -248,15 +248,14 @@ func (l *taskLedger) changeTask(ctx context.Context, req protocol.TaskUpdateRequ
 				req.Priority = &c.Priority
 			}
 			if req.Labels == nil {
-				labels := slices.Clone(c.Labels)
+				labels := append([]string{}, c.Labels...) // not nil, which another daemon reads as no change
 				req.Labels = &labels
 			}
 			if req.Assignee == nil {
 				req.Assignee = &c.Assignee
 			}
-			if req.DueAt == nil && !req.ClearDueAt && c.DueAt != nil {
-				u := c.DueAt.UTC()
-				req.DueAt = &u
+			if req.DueAt == nil && !req.ClearDueAt {
+				req.DueAt, req.ClearDueAt = c.DueAt, c.DueAt == nil
 			}
 			if req.Blocked == nil {
 				req.Blocked = &c.Blocked
@@ -265,7 +264,7 @@ func (l *taskLedger) changeTask(ctx context.Context, req protocol.TaskUpdateRequ
 				req.FailureReason = &c.FailureReason
 			}
 			if req.Issues == nil {
-				issues := slices.Clone(c.Issues)
+				issues := append([]string{}, c.Issues...)
 				req.Issues = &issues
 			}
 		}
