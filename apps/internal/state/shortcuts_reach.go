@@ -66,6 +66,9 @@ func inWorkspace(app *AppState) bool {
 	return app.ActiveNav.Get() == NavWorkspace && app.SelectedWorkspaceID.Get() != ""
 }
 
+// hasWorkspace reports whether a workspace is selected, also while another page shows (tracked).
+func hasWorkspace(app *AppState) bool { return app.SelectedWorkspaceID.Get() != "" }
+
 func inSession(app *AppState) bool { return inWorkspace(app) && app.SelectedSessionID.Get() != "" }
 
 // EditorReaches reports whether ed can open the active host's folders (tracked). Those of a remote host live on that machine, where only editors that open SSH folders get.

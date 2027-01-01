@@ -230,6 +230,18 @@ func (s *AppState) SelectedSessionRunning() bool {
 	return a != nil && (a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing)
 }
 
+// turnOnScreen reports whether a session on screen runs a turn that can be interrupted: the workspace's, or the one in the split beside it (tracked).
+func (s *AppState) turnOnScreen() bool {
+	if !inWorkspace(s) {
+		return false
+	}
+	if s.FocusedChatPane.Get() == ChatPaneSplit && s.SessionSplitVisible() {
+		a := s.SplitSession()
+		return a != nil && (a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing)
+	}
+	return s.SelectedSessionRunning()
+}
+
 // SelectedSessionSteers reports whether a message can join the running turn of the session on screen (tracked). One sent into any other goes first among those that wait for the turn's end.
 func (s *AppState) SelectedSessionSteers() bool {
 	a := s.SelectedSession()
