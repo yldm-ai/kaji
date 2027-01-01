@@ -418,9 +418,20 @@ func (s *Service) Duplicate(root, rel string) (string, error) {
 			}
 			return "", err
 		}
-		_ = os.RemoveAll(target)
+		removeCopy(target)
 		return "", err
 	}
+}
+
+// removeCopy removes what a failed copy made. Folders in it that were already filled have the mode of their originals, which may not let the owner remove what is in them.
+func removeCopy(target string) {
+	_ = filepath.WalkDir(target, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			_ = os.Chmod(path, 0o700)
+		}
+		return nil
+	})
+	_ = os.RemoveAll(target)
 }
 
 // copyEntry copies src to dst, reporting whether dst itself was created so a failed copy only cleans up what it made.

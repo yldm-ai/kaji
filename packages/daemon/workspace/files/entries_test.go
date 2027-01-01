@@ -4,6 +4,7 @@ package files
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -261,5 +262,40 @@ func TestSuggestionsHaveFilesThatGitIgnores(t *testing.T) {
 	writeFile(t, filepath.Join(root, ".gitignore"), "node_modules\ngenerated/\n*.o\n")
 	if got := find("web/.env"); !slices.Equal(got, []string{"web/.env"}) {
 		t.Errorf("suggestions for a file that is not ignored any more = %q", got)
+	}
+}
+
+// A folder without write permission that was copied before the failure must not keep the unfinished copy there.
+func TestDuplicateThatFailsLeavesNothing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no such folders")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root may read every file")
+	}
+	root := t.TempDir()
+	locked := filepath.Join(root, "module", "a")
+	writeFile(t, filepath.Join(locked, "file.go"), "package a\n")
+	writeFile(t, filepath.Join(root, "module", "b"), "secret\n")
+	if err := os.Chmod(filepath.Join(root, "module", "b"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	// The clean-up of the test must be able to remove them.
+	defer func() {
+		for _, dir := range []string{locked, filepath.Join(root, "module copy", "a")} {
+			_ = os.Chmod(dir, 0o755)
+		}
+	}()
+	if made, err := NewService().Duplicate(root, "module"); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("Duplicate = %q, %v; want that a file cannot be read", made, err)
+	}
+	if _, err := os.Lstat(filepath.Join(root, "module copy")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the unfinished copy is still there: %v", err)
+	}
+	if info, err := os.Stat(locked); err != nil || info.Mode().Perm() != 0o555 {
+		t.Errorf("the original has the mode %v, %v", info.Mode(), err)
 	}
 }
