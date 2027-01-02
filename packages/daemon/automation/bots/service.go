@@ -1289,12 +1289,15 @@ func (s *Service) chatFor(ctx context.Context, req protocol.BotChatRequest, outs
 	if b.IsPrimary {
 		wantPrimaryLabel = "true"
 	}
-	private := !req.UntrustedInput && (req.Source == "" || strings.HasPrefix(req.Source, "schedule:") || strings.HasPrefix(req.Source, "group_handoff:"))
+	peer := req.Source == "bot" || strings.HasPrefix(req.Source, "bot:")
+	// Another bot of the owner works for the owner too. What it passes on from somebody outside is marked untrusted.
+	private := !req.UntrustedInput && (req.Source == "" || peer || strings.HasPrefix(req.Source, "schedule:") || strings.HasPrefix(req.Source, "group_handoff:"))
 	if private && !req.NewChat && b.HomeSessionID != "" {
 		if existing, ok := s.deps.Sessions.Get(b.HomeSessionID); ok && !existing.Archived &&
 			usesModelOf(existing, b.Provider, b.Model) &&
 			existing.Mode == wantMode &&
-			existing.Labels["kaji.bot_is_primary"] == wantPrimaryLabel {
+			existing.Labels["kaji.bot_is_primary"] == wantPrimaryLabel &&
+			(!peer || s.freeForPeer(existing)) {
 			if req.SentFor != "" && s.deps.Sessions.Stopped(existing.ID) {
 				return protocol.BotChatResponse{}, session.ErrStopped
 			}
@@ -1394,7 +1397,8 @@ func (s *Service) chatFor(ctx context.Context, req protocol.BotChatRequest, outs
 			sent, err := s.askSession(created.ID, turnPrompt, outside)
 			return protocol.BotChatResponse{Bot: b, Session: sent}, err
 		}
-		if private {
+		// A chat started for another bot leaves the owner's conversation with this bot where it is.
+		if private && (!peer || !s.hasHome(b)) {
 			saved, saveErr := s.updateBot(b.ID, func(b *protocol.Bot) { b.HomeSessionID = ag.ID })
 			if saveErr != nil {
 				return protocol.BotChatResponse{}, saveErr
@@ -1405,6 +1409,17 @@ func (s *Service) chatFor(ctx context.Context, req protocol.BotChatRequest, outs
 	}
 
 	return protocol.BotChatResponse{Bot: b, Session: ag, ItemID: req.ItemID}, nil
+}
+
+// freeForPeer reports whether a message of another bot can go on in the home session a. While it works, the one who asked would get the answer to something else, and one that the owner stopped stays stopped.
+func (s *Service) freeForPeer(a protocol.SessionSnapshot) bool {
+	return a.Status != protocol.SessionStatusRunning && a.Status != protocol.SessionStatusInitializing && len(a.QueuedMessages) == 0 && !s.deps.Sessions.Stopped(a.ID)
+}
+
+// hasHome reports whether b has a home session that is not archived.
+func (s *Service) hasHome(b protocol.Bot) bool {
+	home, ok := s.deps.Sessions.Get(b.HomeSessionID)
+	return ok && !home.Archived
 }
 
 // MessageBot lets one bot (typically the Primary Bot) delegate a task or ask another bot directly,
