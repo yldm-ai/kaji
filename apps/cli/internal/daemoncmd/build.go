@@ -86,7 +86,7 @@ func HomeBuild(ctx context.Context, home string) (Build, bool) {
 	if err != nil || !ok || !inst.Healthy {
 		return Build{}, false
 	}
-	if b, ok := URLBuild(ctx, home, "ws://"+inst.ListenAddr+"/ws"); ok {
+	if b, ok := URLBuild(ctx, home, config.LocalWSURL(inst.ListenAddr)); ok {
 		return b, true
 	}
 	// It is running but does not let this CLI in; its PID record still names the version.

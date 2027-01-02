@@ -14,6 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/mcp/signintest"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -88,7 +89,7 @@ func TestSignInToMcpServer(t *testing.T) {
 
 	// What the session gets leads to the daemon, with the session's own credential.
 	got := d.sharedMcpServers(ws.ID, session)["docs"]
-	if b, _ := json.Marshal(got); strings.Contains(string(b), signintest.Prefix) || !strings.HasPrefix(got.URL, "http://"+loopbackAddr(d.listenAddr)+"/") {
+	if b, _ := json.Marshal(got); strings.Contains(string(b), signintest.Prefix) || !strings.HasPrefix(got.URL, "http://"+config.LoopbackAddr(d.listenAddr)+"/") {
 		t.Fatalf("a session gets %s", b)
 	}
 	call := func() error {

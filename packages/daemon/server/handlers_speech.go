@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/cloud"
 	"github.com/yldm-ai/kaji/packages/daemon/media/speech"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -162,7 +163,7 @@ func (d *Daemon) ensureVoiceSession(req protocol.VoiceSessionEnsureRequest) (pro
 		provider, model = strings.TrimSpace(vm.LLM.Provider), strings.TrimSpace(vm.LLM.Model)
 	}
 	mcpServers := map[string]protocol.McpServerConfig{
-		"kaji": {Type: "http", URL: "http://" + loopbackAddr(d.listenAddr) + session.KajiMCPPath},
+		"kaji": {Type: "http", URL: "http://" + config.LoopbackAddr(d.listenAddr) + session.KajiMCPPath},
 	}
 	return d.sessions.Create(protocol.CreateSessionRequest{
 		WorkspaceID: req.WorkspaceID,

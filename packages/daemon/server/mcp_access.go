@@ -260,7 +260,7 @@ func (d *Daemon) mcpEndpointURL() (string, string) {
 			}
 		}
 	}
-	return "http://" + loopbackAddr(d.listenAddr) + session.KajiMCPPath, protocol.MCPURLSourceListen
+	return "http://" + config.LoopbackAddr(d.listenAddr) + session.KajiMCPPath, protocol.MCPURLSourceListen
 }
 
 // insecureEndpoint reports a plain-http URL whose host is not loopback, where the bearer token would cross the network unencrypted.

@@ -20,6 +20,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/oauth2"
 	"golang.org/x/sync/semaphore"
@@ -407,7 +408,7 @@ func isLoopbackHost(host string) bool {
 func (d *Daemon) signedInMcpServer(srv protocol.SharedMcpServer, sessionID string) protocol.McpServerConfig {
 	return protocol.McpServerConfig{
 		Type:       "http",
-		URL:        "http://" + loopbackAddr(d.listenAddr) + mcpServersPath + string(srv.Scope) + "/" + srv.Name + "?callerSessionId=" + url.QueryEscape(sessionID),
+		URL:        "http://" + config.LoopbackAddr(d.listenAddr) + mcpServersPath + string(srv.Scope) + "/" + srv.Name + "?callerSessionId=" + url.QueryEscape(sessionID),
 		Headers:    map[string]string{"Authorization": "Bearer " + d.sessions.SessionToken(sessionID)},
 		AlwaysLoad: srv.Config.AlwaysLoad,
 	}

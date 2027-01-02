@@ -24,7 +24,7 @@ const trialStartTimeout = time.Minute
 
 // Connect signs in to inst, the daemon of home, as its owner. One that has a password or listens on every address admits nobody without a credential.
 func Connect(ctx context.Context, home string, inst control.Instance) (*client.Client, error) {
-	cl := client.New(client.Options{URL: "ws://" + inst.ListenAddr + "/ws", AuthToken: config.ReadLocalCredentialForTarget(home, inst.ListenAddr), ClientType: protocol.ClientDesktop}, client.EventHandlers{})
+	cl := client.New(client.Options{URL: config.LocalWSURL(inst.ListenAddr), AuthToken: config.ReadLocalCredentialForTarget(home, inst.ListenAddr), ClientType: protocol.ClientDesktop}, client.EventHandlers{})
 	if err := cl.Connect(ctx); err != nil {
 		return nil, err
 	}

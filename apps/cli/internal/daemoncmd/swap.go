@@ -274,7 +274,7 @@ func SwapDaemon(ctx context.Context, opts SwapOptions) (SwapResult, error) {
 
 	var liveClient *client.Client
 	if running && inst.Healthy {
-		wsURL := "ws://" + inst.ListenAddr + "/ws"
+		wsURL := config.LocalWSURL(inst.ListenAddr)
 		cl := client.New(client.Options{
 			URL:        wsURL,
 			ClientType: protocol.ClientCLI,
@@ -339,7 +339,7 @@ func SwapDaemon(ctx context.Context, opts SwapOptions) (SwapResult, error) {
 					_, serr := liveClient.ShutdownServer(sctx, true)
 					return serr
 				}
-				wsURL := "ws://" + cur.ListenAddr + "/ws"
+				wsURL := config.LocalWSURL(cur.ListenAddr)
 				cl := client.New(client.Options{
 					URL:        wsURL,
 					ClientType: protocol.ClientCLI,

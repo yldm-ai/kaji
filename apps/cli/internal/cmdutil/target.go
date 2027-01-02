@@ -128,7 +128,7 @@ func localWSURL() (string, error) {
 			// Only the next version publishes the credential this command needs.
 			_, _, _ = control.Find(home)
 		}
-		return "ws://" + rec.ListenAddr + "/ws", nil
+		return config.LocalWSURL(rec.ListenAddr), nil
 	}
 	if !config.Exists(home) {
 		return "ws://127.0.0.1:6767/ws", nil
@@ -138,7 +138,7 @@ func localWSURL() (string, error) {
 		return "", err
 	}
 	if addr := mgr.Config().ListenAddr; addr != "" {
-		return "ws://" + addr + "/ws", nil
+		return config.LocalWSURL(addr), nil
 	}
 	return "ws://127.0.0.1:6767/ws", nil
 }
@@ -163,7 +163,7 @@ func resolveDaemonTarget() (client.Options, error) {
 		if !ok || !inst.Healthy && !inst.Answers(slowDaemonTimeout) {
 			return client.Options{}, fmt.Errorf("the daemon of the running Kaji app is not running (home %s)", FlagHome)
 		}
-		return client.Options{URL: "ws://" + inst.ListenAddr + "/ws", ClientType: protocol.ClientCLI, AuthToken: FlagToken}, nil
+		return client.Options{URL: config.LocalWSURL(inst.ListenAddr), ClientType: protocol.ClientCLI, AuthToken: FlagToken}, nil
 	}
 	if home := chosenHome(); home != "" {
 		// The configured port says nothing about whose daemon answers there: a new home is configured with the default port, which the user's main daemon has.
@@ -178,7 +178,7 @@ func resolveDaemonTarget() (client.Options, error) {
 			// The record outlives a crash, after which the process may be any other one and the port another daemon's.
 			return client.Options{}, fmt.Errorf("the daemon recorded for the Kaji home %s (PID %d, %s) does not answer; start it with kaji daemon start, or choose a daemon with --host", home, inst.PID, inst.ListenAddr)
 		}
-		return client.Options{URL: "ws://" + inst.ListenAddr + "/ws", ClientType: protocol.ClientCLI, AuthToken: FlagToken}, nil
+		return client.Options{URL: config.LocalWSURL(inst.ListenAddr), ClientType: protocol.ClientCLI, AuthToken: FlagToken}, nil
 	}
 	url, err := localWSURL()
 	if err != nil {

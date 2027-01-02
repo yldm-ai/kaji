@@ -430,7 +430,7 @@ func newDaemonStopCmd() *cobra.Command {
 
 // dialInstance connects to the daemon that control found for this home. DialClient would reach another one when $KAJI_HOST names it.
 func dialInstance(ctx context.Context, inst control.Instance) (*client.Client, error) {
-	wsURL := "ws://" + inst.ListenAddr + "/ws"
+	wsURL := config.LocalWSURL(inst.ListenAddr)
 	cl := client.New(client.Options{URL: wsURL, ClientType: protocol.ClientCLI, AuthToken: cmdutil.LocalAuthToken(wsURL)}, client.EventHandlers{})
 	if err := cl.Connect(ctx); err != nil {
 		return nil, err

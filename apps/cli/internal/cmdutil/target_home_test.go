@@ -49,3 +49,26 @@ func TestLookingForTheDaemonMakesNoHome(t *testing.T) {
 		t.Fatalf("it made the home (%v)", err)
 	}
 }
+
+// A daemon that listens on every address, as in the Docker image, refuses what only its own computer may do to a request for the wildcard.
+func TestDaemonOnEveryAddressIsCalledOnLoopback(t *testing.T) {
+	old := FlagHome
+	t.Cleanup(func() { FlagHome = old })
+	FlagHome = t.TempDir()
+	mgr, err := config.OpenRecords(FlagHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for listen, want := range map[string]string{
+		"[::]:6767":        "ws://[::1]:6767/ws",
+		"0.0.0.0:6767":     "ws://127.0.0.1:6767/ws",
+		"192.168.0.4:6767": "ws://192.168.0.4:6767/ws",
+	} {
+		if err := mgr.WritePID(config.PIDRecord{PID: os.Getpid(), ListenAddr: listen}); err != nil {
+			t.Fatal(err)
+		}
+		if url, err := localWSURL(); err != nil || url != want {
+			t.Errorf("listening on %s, target = %s, %v; want %s", listen, url, err, want)
+		}
+	}
+}
