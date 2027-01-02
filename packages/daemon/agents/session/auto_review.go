@@ -91,9 +91,17 @@ func (m *Manager) recentUserIntent(sessionID string) []string {
 	if err != nil {
 		return nil
 	}
+	byBrain := false
+	if snap, ok := m.Get(sessionID); ok {
+		byBrain = protocol.ParseTaskDispatcher(snap.Labels[protocol.LabelDispatchedBy]).Kind == protocol.TaskByBrain
+	}
 	var out []string
 	for i := len(rows) - 1; i >= 0 && len(out) < 3; i-- {
 		if text := strings.TrimSpace(m.userWords(rows[i].Item, i == 0)); text != "" {
+			if i == 0 && byBrain {
+				// It begins with what the owner allows (brain.Allowed), and quotes what other sessions wrote after that.
+				text, _, _ = strings.Cut(text, "\n\n")
+			}
 			out = append(out, text)
 		}
 	}

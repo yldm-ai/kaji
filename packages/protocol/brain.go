@@ -19,6 +19,9 @@ const (
 	SentForBrain = "brain"
 	// TaskByBrain is a session that the brain started to repair or to check something. The brain follows it itself, so it is not on the task board.
 	TaskByBrain = "brain"
+
+	// HookBrainPerson is the event of the control center that the brain leaves something to a person. HookEvent.Brain says what.
+	HookBrainPerson = "brain.person"
 )
 
 const (
@@ -26,6 +29,8 @@ const (
 	MinBrainInterval     = 30 * time.Second
 	DefaultBrainWorkers  = 3
 	MaxBrainWorkers      = 20
+	// MaxBrainRules bounds BrainConfig.Rules, which goes into every prompt.
+	MaxBrainRules = 8000
 )
 
 // BrainConfig lets the control center act by itself. It rests on every computer that is not the control computer.
@@ -39,7 +44,9 @@ type BrainConfig struct {
 	Repos []string `yaml:"repos,omitempty"`
 	// Merge has the control computer merge a pull request that passed its check on a real machine, at the commit that was checked. Without it the pull request is left to a person.
 	Merge bool `yaml:"merge,omitempty"`
-	// MaxWorkers bounds the sessions of the brain that are open at a time; 0 means DefaultBrainWorkers.
+	// Rules are what the owner wants kept everywhere, such as "Do not start CI". The model that answers and the sessions of the brain get them.
+	Rules []string `yaml:"rules,omitempty"`
+	// MaxWorkers bounds the sessions of the brain that are at work at a time; 0 means DefaultBrainWorkers. Those that wait for a person do not count, up to as many again.
 	MaxWorkers int `yaml:"max_workers,omitempty"`
 	// Provider and Model are for these sessions; empty means the default of the daemon.
 	Provider string `yaml:"provider,omitempty"`
@@ -82,12 +89,22 @@ func (c BrainConfig) Validate() error {
 		return err
 	}
 	if c.MaxWorkers < 0 || c.MaxWorkers > MaxBrainWorkers {
-		return fmt.Errorf("control_center.brain.max_workers must be between 1 and %d", MaxBrainWorkers)
+		return fmt.Errorf("control_center.brain.max_workers must be between 1 and %d, or 0 for the default", MaxBrainWorkers)
 	}
 	for _, r := range c.Repos {
 		if owner, name, ok := strings.Cut(r, "/"); !ok || owner == "" || name == "" || strings.ContainsAny(r, " \t") || strings.Contains(name, "/") {
 			return fmt.Errorf("control_center.brain.repos: %q is not owner/name", r)
 		}
+	}
+	size := 0
+	for _, r := range c.Rules {
+		if strings.TrimSpace(r) == "" {
+			return errors.New("control_center.brain.rules has an empty rule")
+		}
+		size += len(r)
+	}
+	if size > MaxBrainRules {
+		return fmt.Errorf("control_center.brain.rules is longer than %d bytes", MaxBrainRules)
 	}
 	if c.Merge && len(c.Repos) == 0 {
 		return errors.New("control_center.brain.merge needs control_center.brain.repos")
@@ -145,6 +162,8 @@ type BrainWorker struct {
 type ControlBrainRequest struct {
 	// Look has it look around at once, after it answered.
 	Look bool `json:"look,omitempty"`
+	// Retry is a case (BrainCase.Case) that the brain takes up again as if it had not tried anything yet. It looks around at once.
+	Retry string `json:"retry,omitempty"`
 }
 
 // ControlBrainStatus is what the brain follows and what it did, the newest first.

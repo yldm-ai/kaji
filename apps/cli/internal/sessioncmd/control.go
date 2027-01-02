@@ -114,7 +114,7 @@ func newControlStatusCmd() *cobra.Command {
 						}
 						hosts = append(hosts, sum)
 					}
-					printControl(hosts, st.Tasks, st.NeedsInput, st.Blocked, st.Inbox)
+					printControl(hosts, st.Tasks, st.NeedsInput, st.Blocked, st.Inbox, st.Brain)
 					printLedger(st.TaskLedger)
 					printHostDetails(hosts)
 					if len(kept) > 0 {
@@ -155,7 +155,7 @@ func newControlDigestCmd() *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(digest, func() {
-					printControl(digest.Hosts, digest.Tasks, digest.NeedsInput, digest.Blocked, digest.Inbox)
+					printControl(digest.Hosts, digest.Tasks, digest.NeedsInput, digest.Blocked, digest.Inbox, digest.Brain)
 					printLedger(digest.TaskLedger)
 					printHostDetails(digest.Hosts)
 					fmt.Println()
@@ -381,7 +381,7 @@ func printRollout(r *protocol.HookRollout) {
 	}
 }
 
-func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTask, waiting, blocked []protocol.ControlNeedsInput, inbox *protocol.ControlInbox) {
+func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTask, waiting, blocked []protocol.ControlNeedsInput, inbox *protocol.ControlInbox, left []protocol.BrainCase) {
 	rows := make([][]string, 0, len(hosts))
 	for _, h := range hosts {
 		state, load := "online", "-"
@@ -431,6 +431,9 @@ func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTa
 		}
 		cmdutil.PrintTable([]string{list.title, "TITLE", "SESSION", "HOST", "TASK", "WAITS FOR"}, rows)
 		fmt.Println()
+	}
+	if len(left) > 0 {
+		fmt.Printf("The brain leaves %d things to you: kaji control brain\n\n", len(left))
 	}
 	if inbox != nil {
 		fmt.Println(inboxText(inbox, len(waiting)) + waitingKinds(waiting))

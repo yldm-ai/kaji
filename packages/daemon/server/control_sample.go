@@ -165,6 +165,8 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 		case protocol.HookDaemonConfigError:
 			ev.Daemon.Error = "a sample error"
 		}
+	case "brain":
+		ev.Brain = &protocol.BrainCase{Case: "asks:" + session.ID, Subject: "a sample session", Why: "it needs credentials", Since: now}
 	case "auth":
 		ev.Auth = &protocol.HookAuth{Kind: protocol.AuthDevice, ID: "sample", Name: "the access of a sample device", ExpiresAt: &now}
 		if eventType == protocol.HookAuthExpiring || eventType == protocol.HookAuthIssued {

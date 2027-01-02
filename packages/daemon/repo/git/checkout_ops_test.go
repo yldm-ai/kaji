@@ -780,3 +780,18 @@ func TestDiffNamesBothVersionsOfAnImage(t *testing.T) {
 		t.Error("a version over the limit must be refused")
 	}
 }
+
+// A repository may refuse squash merges, and says so in its settings.
+func TestMergeMethodsAreThoseOfTheRepository(t *testing.T) {
+	for _, c := range []struct{ settings, want string }{
+		{`{"allow_squash_merge":true,"allow_rebase_merge":true,"allow_merge_commit":true}`, "squash rebase merge"},
+		{`{"allow_squash_merge":false,"allow_rebase_merge":true,"allow_merge_commit":false}`, "rebase"},
+		{`{}`, ""},
+	} {
+		fakeGHScript(t, "echo '"+c.settings+"'\n")
+		got, err := NewService().MergeMethods(t.Context(), t.TempDir())
+		if strings.Join(got, " ") != c.want || (err == nil) != (c.want != "") {
+			t.Errorf("%s: %q, %v", c.settings, got, err)
+		}
+	}
+}

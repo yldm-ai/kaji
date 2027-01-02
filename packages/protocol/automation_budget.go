@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// The automations of a host share a budget for each day: what its schedules, workflows, boards and bots start by themselves. What the user starts or asks for counts as the user's own work and is neither counted nor held.
+// The automations of a host share a budget for each day: what its schedules, workflows, boards, bots and brain start by themselves. What the user starts or asks for counts as the user's own work and is neither counted nor held.
 
 // LabelAutomation names what started the work that a session does now without the user, one of the Automation* values below. Sessions that it starts inherit it, and a message of the user takes it away.
 const LabelAutomation = "kaji.automation"
@@ -18,6 +18,8 @@ const (
 	AutomationByWorkflow = "workflow"
 	AutomationByBoard    = "board"
 	AutomationByBot      = "bot"
+	// AutomationByBrain is a session that the brain of the control center started.
+	AutomationByBrain = "brain"
 	// AutomationByHand is a prompt that looks like one of an automation and that the user asked for, such as a schedule run started by hand.
 	AutomationByHand = "hand"
 )

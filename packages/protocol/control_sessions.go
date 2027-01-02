@@ -88,6 +88,10 @@ type ControlSessionReport struct {
 
 	// State is one of the HookState constants: what the session does as the daemon sees it.
 	State string `json:"state"`
+	// Over says that nothing goes on in the session but what it left running, such as a development server (SessionOver). An older Kaji leaves it out.
+	Over bool `json:"over,omitempty"`
+	// HeldUntil is when a session goes on by itself that the daily budget of automations holds.
+	HeldUntil *time.Time `json:"heldUntil,omitempty"`
 	// Phase is one of SessionPhases. PhaseReported says that the session named it; otherwise it is what its tool calls look like.
 	Phase         string `json:"phase,omitempty"`
 	PhaseReported bool   `json:"phaseReported,omitempty"`

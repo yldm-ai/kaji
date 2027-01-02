@@ -62,7 +62,7 @@ func (p *askingProvider) heard() []string {
 func startAskingHost(t *testing.T, stubborn bool) (center, host *Daemon, p *askingProvider, events <-chan protocol.HookEvent) {
 	t.Helper()
 	p = &askingProvider{MockProvider: providers.NewMockProvider(), stubborn: stubborn}
-	host, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{p}})
+	host, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", MachineLoad: idleMachine, Providers: []providers.Provider{p}})
 	if err != nil {
 		t.Fatal(err)
 	}

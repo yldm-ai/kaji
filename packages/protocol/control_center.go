@@ -58,7 +58,7 @@ const (
 )
 
 // ControlEventTypes lists every event type of control_center.events.
-var ControlEventTypes = append(slices.Clone(EventWebhookTypes), HookHostOffline, HookHostOnline)
+var ControlEventTypes = append(slices.Clone(EventWebhookTypes), HookHostOffline, HookHostOnline, HookBrainPerson)
 
 // DefaultControlEvents are the events sent at once unless control_center.events names others: all but session.state and session.finished, which repeat what the more precise events say.
 var DefaultControlEvents = slices.DeleteFunc(slices.Clone(ControlEventTypes), func(e string) bool { return e == HookSessionState || e == HookSessionFinished })
@@ -449,6 +449,8 @@ type ControlStatus struct {
 	Blocked []ControlNeedsInput `json:"blocked,omitempty"`
 	// Inbox is what the control page counts as its inbox; nil from an older version, and when the task ledger could not be read.
 	Inbox *ControlInbox `json:"inbox,omitempty"`
+	// Brain is what the brain leaves to a person, the longest first (control.brain.request has all that it does).
+	Brain []BrainCase `json:"brain,omitempty"`
 	// Repositories are the GitHub repositories whose pull requests are watched.
 	Repositories []WatchedRepository `json:"repositories,omitempty"`
 	// Rollout is the newest version on its way to the hosts, and where it is live by now.
@@ -470,6 +472,8 @@ type ControlDigest struct {
 	Blocked []ControlNeedsInput `json:"blocked,omitempty"`
 	// Inbox is what the control page counts as its inbox; nil from an older version, and when the task ledger could not be read.
 	Inbox *ControlInbox `json:"inbox,omitempty"`
+	// Brain is what the brain leaves to a person, the longest first (control.brain.request has all that it does).
+	Brain []BrainCase `json:"brain,omitempty"`
 	// Sessions has the sessions in the same shape as control.sessions.response, apart from those that finished more than a day ago, which FinishedEarlier counts.
 	Sessions        []ControlSessionReport `json:"sessions"`
 	FinishedEarlier int                    `json:"finishedEarlier,omitempty"`

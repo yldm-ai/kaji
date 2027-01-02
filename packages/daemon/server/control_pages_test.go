@@ -220,10 +220,12 @@ func TestControlPagesThrottleGuesses(t *testing.T) {
 // control_center.listen serves the pages and nothing else, and follows the config.
 func TestControlPagesListener(t *testing.T) {
 	center, cl, _ := startControlCenter(t, "")
-	runTurn(t, center, "hello")
-	waitFor(t, 20*time.Second, "the session to be known", func() bool {
+	id := runTurn(t, center, "hello")
+	// The board changes until the record of the task says that its turn is over.
+	waitFor(t, 20*time.Second, "the session and its task to be known", func() bool {
 		st, err := cl.ControlStatus(t.Context())
-		return err == nil && len(st.Hosts) == 1 && len(st.Hosts[0].Sessions) == 1
+		r, _, _ := center.store.TaskRecordOfSession(center.ServerID(), id)
+		return err == nil && r.Status == protocol.TaskDone && len(st.Hosts) == 1 && len(st.Hosts[0].Sessions) == 1
 	})
 	_, port, _ := net.SplitHostPort(freeAddr(t, "0.0.0.0"))
 	setControlListen(t, center, "0.0.0.0:"+port)
