@@ -344,3 +344,39 @@ func TestAProjectKeepsTheSessionsOfAwayComputersAfterARestart(t *testing.T) {
 		t.Errorf("%d sessions that wait for a reset count as failed after the restart", n)
 	}
 }
+
+// What was at work on a computer that is away is so after a restart too, and does not count as done. On the computer the phone starts with, the kept list never claims that.
+func TestWorkOfAnAwayComputerOutlivesARestart(t *testing.T) {
+	dir, now := t.TempDir(), time.Now()
+	works := protocol.SessionSnapshot{ID: "works", WorkspaceID: "w", Status: protocol.SessionStatusRunning, ActiveTurnID: "turn", CreatedAt: now, UpdatedAt: now}
+	rests := protocol.SessionSnapshot{ID: "rests", WorkspaceID: "w", Status: protocol.SessionStatusIdle, CreatedAt: now, UpdatedAt: now}
+	sessions := []protocol.SessionSnapshot{works, rests}
+	kept := []protocol.SessionSnapshot{keepSession(&works), keepSession(&rests)}
+	if got := kept[0].Status; got == protocol.SessionStatusRunning {
+		t.Fatalf("the copy itself is %s", got)
+	}
+	k := &PhoneCopyState{dir: dir}
+	if err := os.MkdirAll(k.hostDir("there"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	k.put(filepath.Join(k.hostDir("there"), "list.json"), copiedList{Version: copiedVersion, Host: "there", At: now, Workspaces: []protocol.Workspace{{ID: "w"}}, Sessions: kept, Working: workingIDs(sessions),
+		Linked: []copiedLinked{{ID: "far", Name: "Laptop", ServerID: "srv-far", At: now, Workspaces: []protocol.Workspace{{ID: "w"}}, Sessions: kept, Working: workingIDs(sessions)}}})
+	gone := startSwitchedHost(t)
+	s, app := startKeepingPhone(t, dir, "there", HostEntry{ID: "there", Name: "Studio", URL: "ws://" + gone.addr + "/ws"})
+	app.WaitUntil(20*time.Second, func() bool { return len(s.RemoteSessions.GetUntracked()["far"].Sessions) == 2 })
+	app.Settle()
+	running := func(list []protocol.SessionSnapshot) (ids []string) {
+		for _, a := range list {
+			if CategoryOf(protocol.SessionHookState(a)) == SessionsRunning {
+				ids = append(ids, a.ID)
+			}
+		}
+		return ids
+	}
+	if got := running(s.RemoteSessions.GetUntracked()["far"].Sessions); !slices.Equal(got, []string{"works"}) {
+		t.Errorf("at work on the computer that is away: %v, want works", got)
+	}
+	if got := running(s.Sessions.GetUntracked()); len(got) != 0 {
+		t.Errorf("the kept list of the first computer claims work: %v", got)
+	}
+}
