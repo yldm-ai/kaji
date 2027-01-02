@@ -35,8 +35,10 @@ func TestEventsOfAKajiAreNotReplayedToASchedule(t *testing.T) {
 	}
 	t.Cleanup(r.Close)
 	r.SetKajiEvents(eventhooks.Next)
-	slots := 1
-	r.SetLimits(func() protocol.SchedulesConfig { return protocol.SchedulesConfig{MaxConcurrentRuns: slots} })
+	allow := func(runs int) {
+		r.SetLimits(func() protocol.SchedulesConfig { return protocol.SchedulesConfig{MaxConcurrentRuns: runs} })
+	}
+	allow(1)
 	create := func(prompt string) protocol.Schedule {
 		t.Helper()
 		sc, err := r.Create(protocol.Schedule{Name: prompt, Prompt: prompt, Provider: "demo", Cwd: t.TempDir(), Webhook: &protocol.ScheduleWebhookTrigger{}})
@@ -75,8 +77,10 @@ func TestEventsOfAKajiAreNotReplayedToASchedule(t *testing.T) {
 	for i := range 2 {
 		send(other.ID, fmt.Sprint("other", i), "alert", map[string]any{"n": i, "time": old})
 	}
-	slots = 3
 	event("fresh", protocol.HookSessionStuck, "se-fresh", now)
+	// Only now: an earlier event whose run is still on its way to a slot would start with the old ones.
+	allow(3)
+	r.LimitsChanged()
 	settled := func(id string, n int) []protocol.ScheduleRun {
 		t.Helper()
 		for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
