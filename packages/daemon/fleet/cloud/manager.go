@@ -159,6 +159,8 @@ type Options struct {
 	OnCredential func(issued bool, c protocol.NodeCredential)
 	// OnAlert reports that the day's cost of an account of the pool passed cloud_pool.daily_alert_usd.
 	OnAlert func(protocol.HookCloud)
+	// OnRefused hears that the stored credentials of an account create nothing, because they belong to another account than the configured one. It hears it once until they are replaced or accepted again; it may be nil.
+	OnRefused func(ref, title string, err error)
 	// PollInterval is how often a node that starts is looked at; 0 is every 5 seconds.
 	PollInterval time.Duration
 	Logger       *slog.Logger
@@ -188,6 +190,8 @@ type Manager struct {
 	growWaits map[string]growWait
 	// typeWaits holds back single machine types that an account refused, by typeKey.
 	typeWaits map[string]growWait
+	// refusedAs has the accounts whose stored credentials belong to another one, with the error that OnRefused heard.
+	refusedAs map[string]string
 }
 
 // growWait is why the pool creates nothing in an account until a time.
@@ -255,7 +259,7 @@ func NewManager(o Options) *Manager {
 	if o.Pool == nil {
 		o.Pool = func() protocol.CloudPool { return protocol.CloudPool{} }
 	}
-	m := &Manager{o: o, quotes: map[string]quote{}, nodes: map[string]*node{}, waiting: map[string]waitingWork{}, growWaits: map[string]growWait{}, typeWaits: map[string]growWait{}}
+	m := &Manager{o: o, quotes: map[string]quote{}, nodes: map[string]*node{}, waiting: map[string]waitingWork{}, growWaits: map[string]growWait{}, typeWaits: map[string]growWait{}, refusedAs: map[string]string{}}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	return m
 }
@@ -507,10 +511,35 @@ func (m *Manager) Login(ctx context.Context, req protocol.CloudLoginRequest) err
 	m.mu.Lock()
 	// The reason may have been the credentials.
 	delete(m.growWaits, e.Ref())
+	delete(m.refusedAs, e.Ref())
 	maps.DeleteFunc(m.typeWaits, func(key string, _ growWait) bool { return strings.HasPrefix(key, typeKey(e.Ref(), "")) })
 	m.mu.Unlock()
 	m.o.OnChange()
 	return nil
+}
+
+// checkAccount is catalogEntry.checkAccount for the stored credentials. Work that waits goes to another provider meanwhile, so nobody would see the refusal: OnRefused tells about it.
+func (m *Manager) checkAccount(ctx context.Context, e catalogEntry, p Provider, c protocol.CloudProviderConfig) error {
+	err := e.checkAccount(ctx, p, c)
+	wrong := errors.As(err, new(wrongAccountError))
+	if err != nil && !wrong {
+		return err // such as STS out of reach, which says nothing about the account
+	}
+	m.mu.Lock()
+	told := m.refusedAs[e.Ref()]
+	if wrong {
+		m.refusedAs[e.Ref()] = err.Error()
+	} else {
+		delete(m.refusedAs, e.Ref())
+	}
+	m.mu.Unlock()
+	if wrong && told != err.Error() {
+		m.o.Logger.Error("cloud credentials of the wrong account are refused", "account", e.Ref(), "error", err)
+		if m.o.OnRefused != nil {
+			m.o.OnRefused(e.Ref(), e.title(), err)
+		}
+	}
+	return err
 }
 
 // Logout forgets the credentials of an account without machines. One that was taken out of the configuration can still have some.
@@ -640,7 +669,7 @@ func (m *Manager) quote(ctx context.Context, pool protocol.CloudPool, req protoc
 	if err != nil {
 		return protocol.CloudQuote{}, err
 	}
-	if err := e.checkAccount(ctx, p, c); err != nil {
+	if err := m.checkAccount(ctx, e, p, c); err != nil {
 		return protocol.CloudQuote{}, err
 	}
 	offer, err := p.Offer(ctx, spec)
@@ -1321,7 +1350,7 @@ func (m *Manager) create(ctx context.Context, n *node, p Provider) error {
 			return err
 		}
 		e, c, _ := m.configured(e, rec.Node.Spec.Account)
-		if err := e.checkAccount(ctx, p, c); err != nil {
+		if err := m.checkAccount(ctx, e, p, c); err != nil {
 			return err
 		}
 		// Saved first, so that a machine from a request whose answer is lost is looked for and destroyed.

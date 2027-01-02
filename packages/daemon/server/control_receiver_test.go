@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -246,6 +247,11 @@ func TestControlEventsReachTheReceiverOnce(t *testing.T) {
 	recv.wait("the node's token", about(protocol.HookAuthIssued, signed))
 	recv.wait("the end of the node's token", about(protocol.HookAuthRevoked, signed))
 	node(protocol.HookCloudDestroyed, "signed")
+
+	d.hostEvents.cloudRefused("aws", "AWS", errors.New("the credentials for AWS belong to account 222222222222"))
+	if ev = recv.wait("the key of the wrong account", about(protocol.HookAuthExpired, "aws")); ev.Auth.Kind != protocol.AuthCloud || ev.Severity != protocol.SeverityError || !strings.Contains(ev.Summary, "the sign-in to AWS has ended or is refused") || !strings.Contains(ev.Summary, "222222222222") {
+		t.Errorf("refused: %+v, %q, %q", ev.Auth, ev.Severity, ev.Summary)
+	}
 
 	// the budget is used up
 	now := time.Now()

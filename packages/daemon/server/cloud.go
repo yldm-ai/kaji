@@ -53,6 +53,7 @@ func (d *Daemon) startCloud() error {
 		OnEvent:      d.hostEvents.cloudEvent,
 		OnCredential: d.hostEvents.nodeCredential,
 		OnAlert:      d.hostEvents.budgetEvent,
+		OnRefused:    d.hostEvents.cloudRefused,
 	}
 	if t := d.opts.Cloud; t != nil {
 		// Without tokens and keys of its own a test gets none: the real ones would be created in the account of whoever runs it.
@@ -204,7 +205,15 @@ func (d *Daemon) handleCloudRPC(ctx context.Context, client *wsClient, sm protoc
 		})
 	case protocol.MsgCloudLoginReq:
 		var req protocol.CloudLoginRequest
-		serve(protocol.MsgCloudLoginResp, &req, func() (any, error) { return nil, d.cloud.Login(ctx, req) })
+		serve(protocol.MsgCloudLoginResp, &req, func() (any, error) {
+			err := d.cloud.Login(ctx, req)
+			if err == nil {
+				// The stored credentials show nobody who replaced them.
+				by := client.actor()
+				d.logger().Info("cloud credentials were stored", "provider", req.Provider, "account", req.Account, "by", by.PrincipalID, "client", by.ClientType, "from", by.RemoteAddr)
+			}
+			return nil, err
+		})
 	case protocol.MsgCloudLogoutReq:
 		var req protocol.CloudLogoutRequest
 		serve(protocol.MsgCloudLogoutResp, &req, func() (any, error) { return nil, d.cloud.Logout(req) })

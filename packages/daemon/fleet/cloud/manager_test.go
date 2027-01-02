@@ -93,8 +93,9 @@ type world struct {
 	stopErr   error
 	findErr   error
 	// onStart runs when the provider is asked to start a stopped machine, whose start fails with what it returns.
-	onStart func() error
-	alerts  int
+	onStart  func() error
+	alerts   int
+	refusals []string // what OnRefused heard
 
 	scripts    []string
 	androidErr error
@@ -558,6 +559,10 @@ func (w *world) manager(t *testing.T, dir string) *Manager {
 		OnAlert: func(protocol.HookCloud) {
 			defer w.lock()()
 			w.alerts++
+		},
+		OnRefused: func(ref, _ string, err error) {
+			defer w.lock()()
+			w.refusals = append(w.refusals, ref+": "+err.Error())
 		},
 	})
 	if err := m.Start(); err != nil {
