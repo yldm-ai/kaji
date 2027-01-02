@@ -534,6 +534,12 @@ func (m *Manager) WriteInput(id string, data []byte) error {
 	if !ok {
 		return fmt.Errorf("terminal %q not found", id)
 	}
+	s.mu.Lock()
+	exited := s.closed
+	s.mu.Unlock()
+	if exited {
+		return fmt.Errorf("the program in terminal %q has ended, so nothing reads its input", id)
+	}
 	if isInterruptInput(data) {
 		m.updateActivity(s, func(a *activityTracker) bool { return a.interrupt() })
 	}
