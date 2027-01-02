@@ -70,7 +70,7 @@ Every new version starts as a canary. It becomes the release only when a cloud c
 
 1. **cloud host**: the control computer makes a new cloud computer, within the budget of the pool. One that does not start within minutes is replaced by one in another zone, and then by one of the next account of the pool, Google Cloud first.
 2. **install**: it downloads the canary from GitHub, checks its SHA-256, and its daemon runs that version.
-3. **hosts online**: the new computer is online, and so is every other host that was before, except a cloud computer that the pool destroyed meanwhile because it had no work.
+3. **hosts online**: the new computer is online, and so is every other host that was before, except a cloud computer that the pool destroyed meanwhile because it had no work. In a fleet of at least four, one single computer that went offline meanwhile is only noted.
 4. **providers**: at least one agent is ready, and every one that was ready before the canary.
 5. **modes**: every ready agent gets new sessions as from the app and as from a command line. One that is started in the mode that asks has that mode, and one without a mode has the default of the agent. These sessions get no prompt, so no agent runs.
 6. **session**: an agent answers a real question in a new session.

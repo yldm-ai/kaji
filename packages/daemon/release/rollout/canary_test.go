@@ -30,6 +30,8 @@ type testFleet struct {
 	// pool is a node of the cloud pool that is offline once the canary runs, and removed the ID of a host that is gone by then.
 	pool    bool
 	removed string
+	// others is the number of further hosts, which stay online.
+	others  int
 	install []Result
 	broken  []string // agents that the canary breaks
 	noAgent bool
@@ -60,6 +62,10 @@ func (f *testFleet) Status(context.Context) (protocol.ControlStatus, error) {
 	st := protocol.ControlStatus{Hosts: []protocol.ControlHost{{Name: "control", Online: true}, {HostID: "mini", Name: "mini", Online: !f.lostHost || f.runs != "0.2.0.171"}, {HostID: "laptop", Name: "laptop"}}}
 	if f.pool {
 		st.Hosts = append(st.Hosts, protocol.ControlHost{HostID: "cloud-p1", Name: "gcp-p1", Online: f.runs != "0.2.0.171"})
+	}
+	for i := range f.others {
+		name := fmt.Sprintf("other-%d", i)
+		st.Hosts = append(st.Hosts, protocol.ControlHost{HostID: name, Name: name, Online: true})
 	}
 	if f.runs == "0.2.0.171" {
 		st.Hosts = slices.DeleteFunc(st.Hosts, func(h protocol.ControlHost) bool { return h.HostID != "" && h.HostID == f.removed })
@@ -285,6 +291,9 @@ func TestACanaryIsTriedOnANewCloudHost(t *testing.T) {
 		"another version runs there":  {testFleet{oldVersion: true}, CheckOnline, "runs 0.2.0.170", false},
 		"a host goes offline":         {testFleet{lostHost: true}, CheckOnline, "missing mini", false},
 		"a cloud node goes offline":   {testFleet{pool: true}, CheckOnline, "missing gcp-p1", false},
+		"one of many goes offline":    {fleet: testFleet{lostHost: true, others: 2}},
+		"two of many go offline":      {testFleet{lostHost: true, pool: true, others: 2}, CheckOnline, "missing gcp-p1, mini", false},
+		"and not the node itself":     {testFleet{oldVersion: true, lostHost: true, others: 2}, CheckOnline, "runs 0.2.0.170", false},
 		"a host is removed":           {testFleet{removed: "mini"}, CheckOnline, "missing mini", false},
 		"an agent stops working":      {testFleet{broken: []string{"everyapi-codex"}}, CheckProviders, "everyapi-codex (error crashed)", false},
 		"the agents ask by default":   {fleet: testFleet{defaultMode: "default"}},
