@@ -593,52 +593,39 @@ func TestCodexAutoApprovesMCPToolCallApprovalInFullAccess(t *testing.T) {
 }
 
 func TestCodexAutoAcceptElicitation(t *testing.T) {
-	cases := []struct {
-		name       string
-		req        TurnRequest
-		serverName string
-		want       bool
+	for _, tc := range []struct {
+		name string
+		req  TurnRequest
+		want bool
 	}{
-		{
-			name:       "own kaji server in default mode",
-			req:        TurnRequest{Mode: protocol.SessionModeDefault, OwnKajiMCP: true},
-			serverName: "kaji",
-			want:       true,
-		},
-		{
-			name:       "own kaji server in read-only side chat",
-			req:        TurnRequest{Mode: protocol.SessionModeFullAccess, ReadOnly: true, OwnKajiMCP: true},
-			serverName: "kaji",
-			want:       true,
-		},
-		{
-			name:       "spoofed kaji server in default mode",
-			req:        TurnRequest{Mode: protocol.SessionModeDefault, OwnKajiMCP: false},
-			serverName: "kaji",
-			want:       false,
-		},
-		{
-			name:       "spoofed kaji server in read-only side chat",
-			req:        TurnRequest{Mode: protocol.SessionModeFullAccess, ReadOnly: true, OwnKajiMCP: false},
-			serverName: "kaji",
-			want:       false,
-		},
-		{
-			name:       "third-party server in full-access",
-			req:        TurnRequest{Mode: protocol.SessionModeFullAccess, OwnKajiMCP: true},
-			serverName: "external",
-			want:       true,
-		},
-		{
-			name:       "third-party server in read-only side chat",
-			req:        TurnRequest{Mode: protocol.SessionModeFullAccess, ReadOnly: true, OwnKajiMCP: true},
-			serverName: "external",
-			want:       false,
-		},
-	}
-	for _, tc := range cases {
-		if got := codexAutoAcceptElicitation(tc.req, tc.serverName); got != tc.want {
+		{"supervised", TurnRequest{Mode: protocol.SessionModeDefault}, false},
+		{"auto", TurnRequest{Mode: protocol.SessionModeAuto}, false},
+		{"full access", TurnRequest{Mode: protocol.SessionModeFullAccess}, true},
+		{"read-only side chat", TurnRequest{Mode: protocol.SessionModeFullAccess, ReadOnly: true}, false},
+	} {
+		if got := codexAutoAcceptElicitation(tc.req); got != tc.want {
 			t.Errorf("%s: codexAutoAcceptElicitation = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestCodexElicitationNamesKajisTools(t *testing.T) {
+	ask := func(message, kind string) map[string]any {
+		return map[string]any{"message": message, "_meta": map[string]any{"codex_approval_kind": kind}}
+	}
+	for _, tc := range []struct {
+		server string
+		params map[string]any
+		want   string
+	}{
+		{"kaji", ask(`Allow the kaji MCP server to run tool "list_hosts"?`, "mcp_tool_call"), "mcp__kaji__list_hosts"},
+		{"other", ask(`Allow the other MCP server to run tool "list_hosts"?`, "mcp_tool_call"), "CodexMcpElicitation"},
+		{"kaji", ask(`Allow the kaji MCP server to run tool "list_hosts"?`, ""), "CodexMcpElicitation"},
+		{"kaji", ask("Which host?", "mcp_tool_call"), "CodexMcpElicitation"},
+		{"kaji", map[string]any{"message": "Which host?"}, "CodexMcpElicitation"},
+	} {
+		if got := codexElicitationTool(tc.server, tc.params); got != tc.want {
+			t.Errorf("codexElicitationTool(%q, %v) = %q, want %q", tc.server, tc.params, got, tc.want)
 		}
 	}
 }

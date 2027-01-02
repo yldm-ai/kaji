@@ -36,8 +36,6 @@ type TurnRequest struct {
 	ThinkingOption string
 	SystemPrompt   string
 	McpServers     map[string]protocol.McpServerConfig
-	// OwnKajiMCP reports whether the MCP server named "kaji" in McpServers is Kaji's own daemon server rather than a user-configured server with that name.
-	OwnKajiMCP    bool
 	Env           map[string]string // extra environment for the provider process (KAJI_SESSION_ID, KAJI_SESSION_CWD, KAJI_WORKSPACE_ID)
 	Resume        *protocol.SessionPersistenceHandle
 	SteerCh       <-chan string // optional channel delivering mid-turn steer instructions (e.g. Codex turn/steer)
