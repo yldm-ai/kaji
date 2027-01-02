@@ -70,6 +70,7 @@ func (n *NodesState) resumeHistory() {
 	next := maps.Clone(n.readings.GetUntracked())
 	for id, r := range next {
 		r.cpu, r.memory, r.load = nil, nil, nil
+		r.cpuSystem, r.netIn, r.netOut = nil, nil, nil
 		next[id] = r
 	}
 	n.readings.Set(next)

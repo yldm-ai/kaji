@@ -31,17 +31,33 @@ type MachineStatus struct {
 	CPUBusyPercent *float64 `json:"cpuBusyPercent"`
 	// CPUStolenPercent is the part of CPUBusyPercent that a virtual machine wanted and did not get, because its host gave the time to others or a cloud machine has used up its CPU credits.
 	CPUStolenPercent *float64 `json:"cpuStolenPercent,omitempty"`
+	// CPUSystemPercent is the part of CPUBusyPercent that the system itself used, not the programs.
+	CPUSystemPercent *float64 `json:"cpuSystemPercent,omitempty"`
 	// Load1 is the one-minute load average; nil on Windows.
 	Load1 *float64 `json:"load1"`
+	// Load5 and Load15 are the load averages of five and fifteen minutes, known where Load1 is.
+	Load5  *float64 `json:"load5,omitempty"`
+	Load15 *float64 `json:"load15,omitempty"`
 	// MemoryTotal and MemoryAvailable are bytes; available includes reclaimable cache.
-	MemoryTotal     *uint64      `json:"memoryTotal"`
-	MemoryAvailable *uint64      `json:"memoryAvailable"`
-	Disks           []DiskStatus `json:"disks,omitempty"`
-	OnBattery       *bool        `json:"onBattery"`
+	MemoryTotal     *uint64 `json:"memoryTotal"`
+	MemoryAvailable *uint64 `json:"memoryAvailable"`
+	// SwapUsed is the memory moved to the disk, in bytes.
+	SwapUsed *uint64      `json:"swapUsed,omitempty"`
+	Disks    []DiskStatus `json:"disks,omitempty"`
+	// DiskTraffic is what all disks read and write, and NetworkTraffic what the network interfaces receive and send. Both are nil until there is an earlier reading to compare with.
+	DiskTraffic    *Traffic `json:"diskTraffic,omitempty"`
+	NetworkTraffic *Traffic `json:"networkTraffic,omitempty"`
+	OnBattery      *bool    `json:"onBattery"`
 	// IdleSeconds is the time since the last keyboard or mouse input, which tells whether someone is using the machine.
 	IdleSeconds     *int64    `json:"idleSeconds"`
 	RunningSessions int       `json:"runningSessions"`
 	CollectedAt     time.Time `json:"collectedAt"`
+}
+
+// Traffic is how many bytes per second come in (read, received) and go out (written, sent).
+type Traffic struct {
+	In  float64 `json:"in"`
+	Out float64 `json:"out"`
 }
 
 // Disk roles: the volume holding the user's home directory and any other volume holding workspaces.
@@ -76,11 +92,17 @@ func (m MachineStatus) LowestDiskFree() (DiskStatus, bool) {
 type machineStatusScalars struct {
 	cpuBusy   float64
 	cpuStolen float64
+	cpuSystem float64
 	load1     float64
+	load5     float64
+	load15    float64
 	memTotal  uint64
 	memAvail  uint64
+	swapUsed  uint64
 	onBattery bool
 	idle      int64
+	disks     Traffic
+	network   Traffic
 }
 
 type machineStatusDecoder struct {
@@ -119,6 +141,18 @@ func matchMachineStatusField(rawKey jsontext.Value, keyBuf []byte) (uint8, error
 		return 10, nil
 	case `"disks"`:
 		return 11, nil
+	case `"cpuSystemPercent"`:
+		return 12, nil
+	case `"load5"`:
+		return 13, nil
+	case `"load15"`:
+		return 14, nil
+	case `"swapUsed"`:
+		return 15, nil
+	case `"diskTraffic"`:
+		return 16, nil
+	case `"networkTraffic"`:
+		return 17, nil
 	}
 	if bytes.IndexByte(rawKey, '\\') < 0 {
 		return 0, nil
@@ -150,6 +184,18 @@ func matchMachineStatusField(rawKey jsontext.Value, keyBuf []byte) (uint8, error
 		return 10, nil
 	case "disks":
 		return 11, nil
+	case "cpuSystemPercent":
+		return 12, nil
+	case "load5":
+		return 13, nil
+	case "load15":
+		return 14, nil
+	case "swapUsed":
+		return 15, nil
+	case "diskTraffic":
+		return 16, nil
+	case "networkTraffic":
+		return 17, nil
 	}
 	return 0, nil
 }
@@ -215,6 +261,19 @@ func decodeJSONInt64(dec *jsontext.Decoder) (int64, bool, error) {
 	}
 	var n int64
 	return n, jsonv2.Unmarshal(val, &n, protoJSONUnmarshalOpts) == nil, nil
+}
+
+func decodeJSONTraffic(dec *jsontext.Decoder) (Traffic, bool, error) {
+	if dec.PeekKind() != '{' {
+		return Traffic{}, false, dec.SkipValue()
+	}
+	val, err := dec.ReadValue()
+	if err != nil {
+		return Traffic{}, false, err
+	}
+	var t Traffic
+	ok := jsonv2.Unmarshal(val, &t, protoJSONUnmarshalOpts) == nil
+	return t, ok, nil
 }
 
 func (d *machineStatusDecoder) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
@@ -356,6 +415,60 @@ func (d *machineStatusDecoder) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 				}
 			} else if err := dec.SkipValue(); err != nil {
 				return err
+			}
+		case 12:
+			d.out.CPUSystemPercent = nil
+			if v, ok, err := decodeJSONFloat64(dec); err != nil {
+				return err
+			} else if ok {
+				s := d.ensureScalars()
+				s.cpuSystem = v
+				d.out.CPUSystemPercent = &s.cpuSystem
+			}
+		case 13:
+			d.out.Load5 = nil
+			if v, ok, err := decodeJSONFloat64(dec); err != nil {
+				return err
+			} else if ok {
+				s := d.ensureScalars()
+				s.load5 = v
+				d.out.Load5 = &s.load5
+			}
+		case 14:
+			d.out.Load15 = nil
+			if v, ok, err := decodeJSONFloat64(dec); err != nil {
+				return err
+			} else if ok {
+				s := d.ensureScalars()
+				s.load15 = v
+				d.out.Load15 = &s.load15
+			}
+		case 15:
+			d.out.SwapUsed = nil
+			if v, ok, err := decodeJSONUint64(dec); err != nil {
+				return err
+			} else if ok {
+				s := d.ensureScalars()
+				s.swapUsed = v
+				d.out.SwapUsed = &s.swapUsed
+			}
+		case 16:
+			d.out.DiskTraffic = nil
+			if v, ok, err := decodeJSONTraffic(dec); err != nil {
+				return err
+			} else if ok {
+				s := d.ensureScalars()
+				s.disks = v
+				d.out.DiskTraffic = &s.disks
+			}
+		case 17:
+			d.out.NetworkTraffic = nil
+			if v, ok, err := decodeJSONTraffic(dec); err != nil {
+				return err
+			} else if ok {
+				s := d.ensureScalars()
+				s.network = v
+				d.out.NetworkTraffic = &s.network
 			}
 		default:
 			if err := dec.SkipValue(); err != nil {

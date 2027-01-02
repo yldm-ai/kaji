@@ -11099,6 +11099,24 @@ nodeTerminals:
   message: "ターミナル {count} 件"
 nodeLoadMinute:
   message: "1 分平均"
+nodeMemoryFree:
+  message: "空き"
+nodeCPUSystem:
+  message: "システム"
+nodeSwap:
+  message: "スワップ"
+nodeDiskRead:
+  message: "読み込み"
+nodeDiskWritten:
+  message: "書き込み"
+nodeNetwork:
+  message: "ネットワーク"
+nodeReceived:
+  message: "受信"
+nodeSent:
+  message: "送信"
+nodeRate:
+  message: "{amount}/s"
 homeAutomatic:
   message: "自動"
 homeAutomaticComputer:

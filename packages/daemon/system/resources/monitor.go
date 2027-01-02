@@ -73,6 +73,8 @@ type Monitor struct {
 	onBattery   *bool
 	idleSeconds *int64
 	powerAt     time.Time
+	// disks and network belong to MachineStatus alone, which only clients that show them ask for.
+	disks, network trafficMeter
 	// load is the last machine status that Load read or took over.
 	load protocol.MachineStatus
 	// loadCPU has the baseline of Load alone. The one in cpu moves with every reader, so a reading there may cover just the last second.
@@ -110,11 +112,14 @@ func (m *Monitor) MachineStatus(ctx context.Context) protocol.MachineStatus {
 		m.powerAt = time.Now()
 	}
 	st.OnBattery, st.IdleSeconds = m.onBattery, m.idleSeconds
+	st.SwapUsed = readSwap(ctx)
+	st.DiskTraffic = m.disks.read(ctx, diskCounts, time.Now())
+	st.NetworkTraffic = m.network.read(ctx, networkCounts, time.Now())
 	m.machine, m.machineAt = st, time.Now()
 	return st
 }
 
-// Load is MachineStatus without the battery and input idle readings, cheap enough to be asked every few seconds for good. Its CPU reading covers the time since the previous Load, whoever else read the machine in between.
+// Load is MachineStatus without the battery, input idle, swap and traffic readings, cheap enough to be asked every few seconds for good. Its CPU reading covers the time since the previous Load, whoever else read the machine in between.
 func (m *Monitor) Load(ctx context.Context) protocol.MachineStatus {
 	m.machineMu.Lock()
 	defer m.machineMu.Unlock()
@@ -125,8 +130,8 @@ func (m *Monitor) Load(ctx context.Context) protocol.MachineStatus {
 		m.load = m.readMachine(ctx)
 	}
 	st := m.load
-	if v, stolen, ok := m.loadCPU.read(ctx, m.sys); ok {
-		st.CPUBusyPercent, st.CPUStolenPercent = &v, &stolen
+	if v, ok := m.loadCPU.read(ctx, m.sys); ok {
+		st.CPUBusyPercent, st.CPUSystemPercent, st.CPUStolenPercent = &v.busy, &v.system, &v.stolen
 	}
 	return st
 }
@@ -134,11 +139,11 @@ func (m *Monitor) Load(ctx context.Context) protocol.MachineStatus {
 // readMachine reads every field but those of readPower, which run external commands on macOS: the sampler and clients that ask every second must stay cheap. The CPU reading is a counter read, so the sampler also keeps its baseline fresh.
 func (m *Monitor) readMachine(ctx context.Context) protocol.MachineStatus {
 	st := protocol.MachineStatus{Cores: runtime.NumCPU(), CollectedAt: time.Now().UTC()}
-	if v, ok := readLoad1(ctx); ok {
-		st.Load1 = &v
+	if v, ok := readLoad(ctx); ok {
+		st.Load1, st.Load5, st.Load15 = &v.Load1, &v.Load5, &v.Load15
 	}
-	if v, stolen, ok := m.cpu.read(ctx, m.sys); ok {
-		st.CPUBusyPercent, st.CPUStolenPercent = &v, &stolen
+	if v, ok := m.cpu.read(ctx, m.sys); ok {
+		st.CPUBusyPercent, st.CPUSystemPercent, st.CPUStolenPercent = &v.busy, &v.system, &v.stolen
 	}
 	if total, avail, ok := readMemory(ctx); ok {
 		st.MemoryTotal, st.MemoryAvailable = &total, &avail

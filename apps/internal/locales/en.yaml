@@ -11379,6 +11379,24 @@ nodeTerminals:
   message: "{count, plural, one {# terminal} other {# terminals}}"
 nodeLoadMinute:
   message: "1 min avg"
+nodeMemoryFree:
+  message: "Available"
+nodeCPUSystem:
+  message: "System"
+nodeSwap:
+  message: "Swap"
+nodeDiskRead:
+  message: "Read"
+nodeDiskWritten:
+  message: "Written"
+nodeNetwork:
+  message: "Network"
+nodeReceived:
+  message: "Received"
+nodeSent:
+  message: "Sent"
+nodeRate:
+  message: "{amount}/s"
 homeAutomatic:
   message: "Automatic"
 homeAutomaticComputer:
