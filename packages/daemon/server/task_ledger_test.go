@@ -592,3 +592,48 @@ func TestTaskLedgerOnTheControlPage(t *testing.T) {
 		}
 	}
 }
+
+// A failure always has a reason, and a real one takes the place of the one that says there was none.
+func TestTaskLedgerFailureHasAReason(t *testing.T) {
+	l := &taskLedger{}
+	now := time.Now()
+	r := protocol.TaskRecord{SessionID: "se-1"}
+	snap := protocol.SessionSnapshot{ID: "se-1", Status: protocol.SessionStatusError, LastSequence: 3}
+	l.follow(&r, snap, protocol.HookStateFailed, now)
+	if r.Status != protocol.TaskFailed || r.Failure != protocol.TaskFailedSilently {
+		t.Errorf("without an error: %s, %q", r.Status, r.Failure)
+	}
+	snap.LastError = strings.Repeat("x", 400) + " the cause"
+	l.follow(&r, snap, protocol.HookStateFailed, now)
+	if !strings.HasSuffix(r.Failure, "the cause") {
+		t.Errorf("the end of the error is gone: %q", r.Failure)
+	}
+}
+
+// The answer to an edit on another host has what the task has there now, without the values that the edit took away.
+func TestAnEditOnAnotherHostAnswersWithoutTheOldValues(t *testing.T) {
+	center, cl, _ := startControlCenter(t, "")
+	a := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	addControlHost(t, center, cl, "alpha", a)
+	there := dialTestClient(t, t.Context(), client.Options{URL: a.WSURL()}, client.EventHandlers{})
+	snap, err := there.CreateSession(t.Context(), protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}, Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := waitTask(t, center, snap.ID, "the work of alpha", inColumn(protocol.TaskColumnReview))
+	due := time.Now().Add(time.Hour)
+	r, err := cl.UpdateTask(t.Context(), protocol.TaskUpdateRequest{ID: task.ID, Labels: &[]string{"api"}, Assignee: new("Mia"), DueAt: &due})
+	if err != nil || len(r.Card.Labels) != 1 || r.Card.DueAt == nil || r.HostName != "alpha" {
+		t.Fatalf("set %+v, %v", r.Card, err)
+	}
+	waitTask(t, center, task.ID, "the copy of the labels", func(r protocol.TaskRecord) bool { return r.Card != nil && len(r.Card.Labels) == 1 })
+	r, err = cl.UpdateTask(t.Context(), protocol.TaskUpdateRequest{ID: task.ID, Labels: &[]string{}, Assignee: new(""), ClearDueAt: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for where, c := range map[string]*protocol.TaskCard{"the answer": r.Card, "alpha": ledgerTask(t, a, task.ID).Card} {
+		if len(c.Labels) > 0 || c.Assignee != "" || c.DueAt != nil {
+			t.Errorf("%s still has labels %v, assignee %q, due %v", where, c.Labels, c.Assignee, c.DueAt)
+		}
+	}
+}

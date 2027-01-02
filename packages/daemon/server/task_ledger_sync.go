@@ -620,11 +620,13 @@ func (l *taskLedger) edit(ctx context.Context, id, serverID, msgType string, req
 	name, offline := r.HostName, r.HostOffline
 	ctx, cancel := context.WithTimeout(ctx, taskSyncTimeout)
 	defer cancel()
-	if err := l.d.conn.links.Call(ctx, r.ServerID, msgType, request(r.ID, r.ServerID), &r); err != nil {
+	// Not into r: the answer leaves out what is empty now, and the values from before would stay.
+	var changed protocol.TaskRecord
+	if err := l.d.conn.links.Call(ctx, r.ServerID, msgType, request(r.ID, r.ServerID), &changed); err != nil {
 		return r, fmt.Errorf("%s: %w", name, err)
 	}
-	r.HostName, r.HostOffline = name, offline
-	return r, nil
+	changed.HostName, changed.HostOffline = name, offline
+	return changed, nil
 }
 
 // handleTaskRPC serves task.*. A record tells of sessions as well as of hosts, so reading those of the fleet needs both permissions; a daemon that copies them reads this daemon's sessions only.

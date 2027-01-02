@@ -907,7 +907,7 @@ func (b *TaskBoardState) Move(t protocol.TaskRecord, column string) {
 	})
 }
 
-// movedTask is the board with a task at the top of another column, until the host says where it is.
+// movedTask is the board with a task in another column, before those that are as urgent, until the host says where it is.
 func movedTask(board protocol.TaskBoard, id, column string) protocol.TaskBoard {
 	board.Columns = slices.Clone(board.Columns)
 	var moved *protocol.TaskRecord
@@ -930,7 +930,11 @@ func movedTask(board protocol.TaskBoard, id, column string) protocol.TaskBoard {
 	}
 	for i := range board.Columns {
 		if c := &board.Columns[i]; c.Name == column {
+			for _, t := range c.Tasks {
+				moved.Card.Order = min(moved.Card.Order, t.Card.Order-1)
+			}
 			c.Tasks = append([]protocol.TaskRecord{*moved}, c.Tasks...)
+			protocol.SortTasks(column, c.Tasks)
 			c.Total++
 		}
 	}

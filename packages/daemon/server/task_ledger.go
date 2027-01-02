@@ -593,7 +593,7 @@ func (l *taskLedger) apply(r *protocol.TaskRecord, ev protocol.HookEvent) {
 		}
 		why := ""
 		if ev.Turn != nil {
-			why = protocol.TaskSummary(ev.Turn.Error)
+			why = protocol.TaskFailure(ev.Turn.Error)
 		}
 		if why != "" {
 			r.Failure = why
@@ -647,7 +647,7 @@ func (l *taskLedger) follow(r *protocol.TaskRecord, snap protocol.SessionSnapsho
 
 func (l *taskLedger) fail(r *protocol.TaskRecord, snap protocol.SessionSnapshot) {
 	if r.Status == protocol.TaskFailed {
-		r.Failure = cmp.Or(protocol.TaskSummary(snap.LastError), r.Failure)
+		r.Failure = cmp.Or(protocol.TaskFailure(snap.LastError), r.Failure, protocol.TaskFailedSilently)
 	} else if r.Status != protocol.TaskArchived {
 		r.Failure = ""
 	}
@@ -773,7 +773,7 @@ func (l *taskLedger) settle(id string, res protocol.CreateWorkspaceResponse, err
 	now := time.Now().UTC()
 	switch {
 	case err != nil:
-		r.Failure = protocol.TaskSummary(err.Error())
+		r.Failure = protocol.TaskFailure(err.Error())
 		r.SetStatus(protocol.TaskFailed, protocol.TaskEventDispatched, r.Failure, now)
 	case res.Session == nil:
 		r.Failure = "the workspace was created without a session"

@@ -315,7 +315,7 @@ func (r *TaskRecord) PullRequest() *TaskPullRequest {
 }
 
 const (
-	// maxTaskSummary bounds the prompt, a need and a failure reason in a record, in characters.
+	// maxTaskSummary bounds the prompt and a need in a record, in characters.
 	maxTaskSummary = 280
 	// maxTaskNote bounds who checked a task and what they noted.
 	maxTaskNote = 1000
@@ -323,6 +323,12 @@ const (
 
 // TaskSummary is the beginning of text on one line.
 func TaskSummary(text string) string { return clipLine(text, maxTaskSummary) }
+
+// TaskFailure is why a task failed, on one line. It is longer than a TaskSummary, because the cause often stands at the end of an error.
+func TaskFailure(text string) string { return clipLine(text, maxTaskNote) }
+
+// TaskFailedSilently stands for the reason of a task whose session failed without one.
+const TaskFailedSilently = "the session failed without saying why"
 
 func clipLine(text string, limit int) string {
 	// Only the beginning counts, and a prompt can be megabytes long.
