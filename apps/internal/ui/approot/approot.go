@@ -2,11 +2,13 @@
 package approot
 
 import (
+	"cmp"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/system/shellenv"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 )
 
@@ -23,7 +25,9 @@ func FollowPreferences(cx *core.Scope, app *state.AppState, look func(variant st
 		}
 	})
 	cx.Effect(func() {
-		cx.SetLocale(app.LanguagePref.Get())
+		// Following the system means the language of the user's session. The environment of the login shell, which the app takes over while it starts, can name another one; Locale changes then, which runs this again.
+		cx.Env().Locale()
+		cx.SetLocale(cmp.Or(app.LanguagePref.Get(), shellenv.SessionLocale()))
 	})
 	// The text size is the app's, not a window's: each window sets the same one, so it follows the setting whichever window stays open.
 	cx.Effect(func() { cx.SetFontScale(cx.Env().SystemFontScale() * app.InterfaceScale()) })
