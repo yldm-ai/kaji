@@ -382,6 +382,12 @@ func FleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 													return ""
 												}, Style: core.Style{FontSize: 12}, StyleFunc: func() core.Style { return core.Style{Color: theme.StatusWarning(cx.Dark())} }}
 											}},
+											core.Show{When: func() bool {
+												run := current().AutoRun
+												return autoRun() && run.PausedUntil == nil && !run.Stopped && run.BudgetUntil == nil && run.ReviewFull
+											}, Then: func(cx *core.Scope) core.Node {
+												return core.Text{TestID: "board-review-full", ContentFunc: func() string { return locales.BoardReviewFull(cx) }, Style: core.Style{FontSize: 12}, StyleFunc: func() core.Style { return core.Style{Color: theme.StatusWarning(cx.Dark())} }}
+											}},
 											core.Show{When: func() bool { return autoRun() && current().AutoRun.PausedUntil == nil && current().AutoRun.Stopped }, Then: func(cx *core.Scope) core.Node {
 												return core.Text{TestID: "board-stopped", ContentFunc: func() string { return locales.BoardStopped(cx) }, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Danger)}
 											}},

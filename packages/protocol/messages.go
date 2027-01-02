@@ -270,6 +270,10 @@ type CreateWorkspaceRequest struct {
 	ParentWorkspaceID string `json:"parentWorkspaceId,omitempty"`
 	// CallerSessionID names the Kaji session creating this workspace through the CLI; the daemon records it as CreatorSessionID when the session exists.
 	CallerSessionID string `json:"callerSessionId,omitempty"`
+	// FromSession names the session whose command asks for the workspace where CallerSessionID is left out because nothing else of the request depends on it. Either one makes it work that an agent starts, which waits while too much is In Review.
+	FromSession string `json:"fromSession,omitempty"`
+	// FixesTask is the task In Review, or rejected, that the work repairs. Such work starts while new work is paused.
+	FixesTask string `json:"fixesTask,omitempty"`
 	// CreatedBy is set by the daemon from the requesting connection or tool, never by the client.
 	CreatedBy WorkspaceProvenance `json:"-"`
 	// OpenRepos lets the prompt give a cloud node access to the repositories it names. The daemon sets it for whoever may start work on it, never the client.

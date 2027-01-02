@@ -3147,6 +3147,9 @@ boardPausedUntil:
   description: "Beside the auto-run switch while the board is in such hours; time is when they end."
 boardBudgetUntil:
   message: "budget of the day used up, goes on at {time}"
+boardReviewFull:
+  message: "too much is in review, goes on once some is accepted"
+  description: "Beside the auto-run switch while more tasks are In Review than the project allows."
 boardStopped:
   message: "stopped after two failures"
   description: "Beside the auto-run switch once the last cards failed one after the other, until the user starts one or sets auto-run again."
@@ -11186,6 +11189,8 @@ phSpaceClearProject:
   message: "All projects"
 phSpaceWaitingCount:
   message: "{count} waiting"
+phSpaceBlockedCount:
+  message: "{count} blocked"
 phSpaceRunningCount:
   message: "{count} running"
 phSpaceFailedCount:

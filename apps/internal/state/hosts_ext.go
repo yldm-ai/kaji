@@ -295,6 +295,7 @@ type remoteHostWSKindEntry struct {
 	sessPtr *protocol.SessionSnapshot
 	sessLen int
 	byWS    map[string]AttentionKind
+	blocked map[string]bool
 }
 
 type remoteWSKindIndex struct {
@@ -314,12 +315,19 @@ func buildRemoteWSKindIndex(prev remoteWSKindIndex, hosts map[string]RemoteHost)
 			continue
 		}
 		var byWS map[string]AttentionKind
+		var blocked map[string]bool
 		for i := range h.Sessions {
 			a := &h.Sessions[i]
 			if a.Archived || a.WorkspaceID == "" {
 				continue
 			}
 			k := sessionAttentionPtr(a)
+			if SessionBlocked(a) {
+				if blocked == nil {
+					blocked = map[string]bool{}
+				}
+				blocked[a.WorkspaceID] = true
+			}
 			if k == AttentionIdle {
 				continue
 			}
@@ -330,7 +338,7 @@ func buildRemoteWSKindIndex(prev remoteWSKindIndex, hosts map[string]RemoteHost)
 				byWS[a.WorkspaceID] = k
 			}
 		}
-		next[id] = remoteHostWSKindEntry{sessPtr: ptr, sessLen: n, byWS: byWS}
+		next[id] = remoteHostWSKindEntry{sessPtr: ptr, sessLen: n, byWS: byWS, blocked: blocked}
 	}
 	return remoteWSKindIndex{hosts: next}
 }
@@ -355,6 +363,25 @@ func (s *AppState) HostWorkspaceAttention(hw HostWorkspace) (kind AttentionKind,
 	}
 	kind, _, _ = WorkspaceAttention(hw.Workspace, h.Sessions, time.Now())
 	return kind, offline
+}
+
+// SessionBlocked reports whether a stopped after saying what it needs, which counts apart from what waits for an answer.
+func SessionBlocked(a *protocol.SessionSnapshot) bool {
+	return a.Progress != nil && protocol.SessionHookState(*a) == protocol.HookStateBlocked
+}
+
+// HostWorkspaceBlocked reports whether a session in another host's workspace is blocked (tracked).
+func (s *AppState) HostWorkspaceBlocked(hw HostWorkspace) bool {
+	if s.remoteWSKind != nil {
+		return s.remoteWSKind.Get().hosts[hw.HostID].blocked[hw.Workspace.ID]
+	}
+	list := s.RemoteSessions.Get()[hw.HostID].Sessions
+	for i := range list {
+		if list[i].WorkspaceID == hw.Workspace.ID && !list[i].Archived && SessionBlocked(&list[i]) {
+			return true
+		}
+	}
+	return false
 }
 
 // sshProxy is a running SSH endpoint for one host; the desktop build uses pkg/sshtunnel.

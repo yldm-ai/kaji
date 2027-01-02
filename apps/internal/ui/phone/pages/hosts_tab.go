@@ -217,7 +217,7 @@ func hostCard(cx *core.Scope, app *state.AppState, item func() state.Node, onAle
 	words, place := hostWords(cx, app, item), func() string { return hostPlace(cx, app, item()) }
 	// The meters stand there from the start, so the cards below keep their place when the first answer comes.
 	load := func() bool { n := item(); return n.Machine != nil || n.Phase == state.NodeChecking && n.Status == nil }
-	sessions := func() string { return hostview.Sessions(cx, item()) }
+	sessions := func() string { return hostview.Sessions(cx, asListed(app, item())) }
 	// Only what keeps automatic tasks away (beyond live load) is worth a plain note here.
 	held := func() string {
 		if p := item().Placement; p != nil && p.Reason != "" {
@@ -280,6 +280,16 @@ func hostCard(cx *core.Scope, app *state.AppState, item func() state.Node, onAle
 			return phone.Spoken(append(parts, sessions(), held())...)
 		},
 	}
+}
+
+// asListed is n with as many sessions at work as the lists of the phone count there (tracked). The daemon also counts a turn that waits for an answer, and leaves out one that waits for its usage limit.
+func asListed(app *state.AppState, n state.Node) state.Node {
+	if running, ok := app.RunningOn(n.ID); ok && n.Status != nil {
+		st := *n.Status
+		st.RunningSessions = running
+		n.Status = &st
+	}
+	return n
 }
 
 // placementLoad is what the daemon counts for the tasks it is given automatically, false while it has not told.

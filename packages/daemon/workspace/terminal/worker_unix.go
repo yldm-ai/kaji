@@ -4,6 +4,7 @@ package terminal
 
 import (
 	"bufio"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -13,14 +14,21 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
+	"github.com/shirou/gopsutil/v4/process"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/proctable"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/workerfiles"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -57,6 +65,16 @@ type workerState struct {
 	ManualTitle bool   `json:"manualTitle,omitempty"`
 	// ShellPID is the worker's shell, which the worker records once it starts; resource sampling attributes the terminal's processes from it.
 	ShellPID int `json:"shellPid,omitempty"`
+	// ShellCreateTime is the shell's start time in Unix milliseconds, recorded by the worker to prevent killing a reused PID.
+	ShellCreateTime int64 `json:"shellCreateTime,omitempty"`
+	// ShellExe is the path the shell was started from. The process is not asked for it: just after the start it can still name the worker.
+	ShellExe string `json:"shellExe,omitempty"`
+	// ShellArgs is the command line the shell was started with. It tells the shell from a program that took its place with exec and runs in the same executable, such as a script.
+	ShellArgs []string `json:"shellArgs,omitempty"`
+	// WorkerPID is the detached PTY worker's process ID.
+	WorkerPID int `json:"workerPid,omitempty"`
+	// BootID identifies the OS boot when the worker started (Linux /proc/sys/kernel/random/boot_id).
+	BootID string `json:"bootId,omitempty"`
 }
 
 // workerMetaMu serializes metadata read-modify-writes, so a rename and a resize landing together do not drop one another's change.
@@ -139,7 +157,17 @@ func RunWorker(opts WorkerOptions) error {
 	}
 	// Recorded before the socket listens, so the daemon reads it when it first connects.
 	if opts.MetaPath != "" {
-		updateWorkerMeta(opts.MetaPath, func(meta *workerMeta) { meta.ShellPID = proc.PID })
+		shellCreateTime := processCreateTime(proc.PID)
+		workerPID := os.Getpid()
+		bootID := currentBootID()
+		updateWorkerMeta(opts.MetaPath, func(meta *workerMeta) {
+			meta.ShellPID = proc.PID
+			meta.ShellCreateTime = shellCreateTime
+			meta.ShellExe = proc.Shell
+			meta.ShellArgs = proc.Args
+			meta.WorkerPID = workerPID
+			meta.BootID = bootID
+		})
 	}
 
 	// Opened before a daemon can connect, after which the home may go at any time.
@@ -354,6 +382,183 @@ type workerClientRW struct {
 	closeOnce  sync.Once
 	metaPath   string
 	socketPath string
+	meta       workerMeta
+	detached   atomic.Bool
+}
+
+func readWorkerMeta(metaPath string) (workerMeta, bool) {
+	if metaPath == "" {
+		return workerMeta{}, false
+	}
+	b, err := os.ReadFile(metaPath)
+	if err != nil {
+		return workerMeta{}, false
+	}
+	var meta workerMeta
+	if json.Unmarshal(b, &meta) != nil {
+		return workerMeta{}, false
+	}
+	return meta, true
+}
+
+// processByPID is not process.NewProcess, which asks for the start time at once and can wait for minutes on macOS (proctable).
+func processByPID(pid int) *process.Process { return &process.Process{Pid: int32(pid)} }
+
+func processCreateTime(pid int) int64 {
+	if pid <= 1 {
+		return 0
+	}
+	started, err := proctable.Started(context.Background(), processByPID(pid))
+	if err != nil {
+		return 0
+	}
+	return max(started.UnixMilli(), 0)
+}
+
+func currentBootID() string {
+	b, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+func createTimeMatches(want, got int64) bool {
+	if want <= 0 || got <= 0 {
+		return false
+	}
+	diff := got - want
+	if diff < 0 {
+		diff = -diff
+	}
+	if runtime.GOOS == "darwin" {
+		return diff == 0
+	}
+	// On Linux, gopsutil derives CreateTime from /proc/stat btime (integer seconds)
+	// plus jiffies, which can vary by up to 1s across processes.
+	return diff <= 2000
+}
+
+func exeMatches(want, got string) bool {
+	if want == "" || got == "" {
+		return false
+	}
+	if want == got {
+		return true
+	}
+	wResolved, wErr := filepath.EvalSymlinks(want)
+	gResolved, gErr := filepath.EvalSymlinks(got)
+	return wErr == nil && gErr == nil && wResolved == gResolved
+}
+
+// workerAlive reports whether the worker of a terminal may still run. Its socket, which no other terminal has, is on its command line.
+func workerAlive(meta workerMeta) bool { return workerStartedWith(meta, meta.SocketPath) }
+
+// workerStartedWith reports whether the process recorded as the worker runs and has path on its command line. A process that cannot be looked at counts as if it had: a shell left over is better than one that is killed in use.
+func workerStartedWith(meta workerMeta, path string) bool {
+	if meta.WorkerPID <= 1 {
+		return false
+	}
+	args, err := processByPID(meta.WorkerPID).CmdlineSlice()
+	if err != nil {
+		return !errors.Is(syscall.Kill(meta.WorkerPID, 0), syscall.ESRCH)
+	}
+	return slices.Contains(args, path)
+}
+
+// matchesDetachedShell reports whether meta.ShellPID still refers to the exact
+// shell started for this detached terminal. It fails closed whenever identity
+// cannot be verified, so stale records after a reboot or PID reuse never kill
+// an unrelated process.
+func matchesDetachedShell(meta workerMeta) bool {
+	if meta.ShellPID <= 1 || meta.ShellPID == os.Getpid() || meta.ShellCreateTime <= 0 || meta.Info.ID == "" {
+		return false
+	}
+	if meta.BootID != "" {
+		if cur := currentBootID(); cur == "" || cur != meta.BootID {
+			return false
+		}
+	}
+	sid, err := unix.Getsid(meta.ShellPID)
+	if err != nil || sid != meta.ShellPID {
+		return false
+	}
+	p := processByPID(meta.ShellPID)
+	if proctable.Ended(context.Background(), p) || !createTimeMatches(meta.ShellCreateTime, processCreateTime(meta.ShellPID)) {
+		return false
+	}
+	// After "exec nohup program" the shell's PID, start time and environment belong to a program that is to go on. The executable is the same one for a script, or where one binary is every command as with BusyBox, but not the command line.
+	if gotExe, err := p.Exe(); err != nil || !exeMatches(meta.ShellExe, gotExe) {
+		return false
+	}
+	if args, err := p.CmdlineSlice(); err != nil || len(args) == 0 || !slices.Equal(args, meta.ShellArgs) {
+		return false
+	}
+	env, err := p.Environ()
+	if err == nil && len(env) > 0 {
+		if !slices.Contains(env, "KAJI_TERMINAL_ID="+meta.Info.ID) {
+			return false
+		}
+		if meta.Token != "" && !slices.Contains(env, "KAJI_ACTIVITY_TOKEN="+meta.Token) {
+			return false
+		}
+		return true
+	}
+	// On macOS, Apple-signed system shells (/bin/sh, /bin/zsh) are cs_restricted
+	// and kern.procargs2 returns an empty environment with nil error. The exact
+	// millisecond start time, session leader, executable and command line checked
+	// above suffice.
+	return runtime.GOOS == "darwin" && err == nil && len(env) == 0
+}
+
+// shellHangupGrace is how long a shell has to end by itself once its PTY is gone.
+const shellHangupGrace = 2 * time.Second
+
+// reclaimDetachedShell ends an orphaned terminal shell only after confirming
+// its worker is gone and the PID still matches the recorded shell identity. It
+// takes up to shellHangupGrace.
+func reclaimDetachedShell(meta workerMeta) {
+	// Held from before the checks, so that on Linux the signal reaches the process that was checked even when its number is given away in between.
+	shell, err := os.FindProcess(meta.ShellPID)
+	if err != nil {
+		return
+	}
+	defer shell.Release()
+	if !matchesDetachedShell(meta) {
+		return
+	}
+	// A worker that just closed its socket may be about to exit; if it stays alive (e.g. another daemon took over), its shell is left alone.
+	for deadline := time.Now().Add(150 * time.Millisecond); workerAlive(meta); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			return
+		}
+	}
+	// The end of the worker hangs up the PTY. A shell passes that SIGHUP on to its background jobs, which SIGKILL would leave behind, so only a shell that ignores it is killed.
+	for deadline := time.Now().Add(shellHangupGrace); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if !matchesDetachedShell(meta) {
+			return
+		}
+	}
+	if matchesDetachedShell(meta) {
+		_ = shell.Kill()
+	}
+}
+
+// forgetWorker removes the files of a worker that is gone. A shell it left behind is ended first, without waiting for it; until then the files stay, for the next daemon if this one ends meanwhile.
+func forgetWorker(meta workerMeta, metaPath string) {
+	if !matchesDetachedShell(meta) {
+		removeWorkerFiles(meta, metaPath)
+		return
+	}
+	go func() {
+		reclaimDetachedShell(meta)
+		removeWorkerFiles(meta, metaPath)
+	}()
+}
+
+func removeWorkerFiles(meta workerMeta, metaPath string) {
+	_ = os.Remove(metaPath)
+	_ = os.Remove(meta.SocketPath)
 }
 
 func dialWorkerProcess(socketPath, metaPath, shell string) (*ptyProcess, error) {
@@ -361,6 +566,7 @@ func dialWorkerProcess(socketPath, metaPath, shell string) (*ptyProcess, error) 
 	if err != nil {
 		return nil, err
 	}
+	meta, _ := readWorkerMeta(metaPath)
 	pr, pw := io.Pipe()
 	wc := &workerClientRW{
 		conn:       conn,
@@ -369,6 +575,7 @@ func dialWorkerProcess(socketPath, metaPath, shell string) (*ptyProcess, error) 
 		exitCh:     make(chan int, 1),
 		metaPath:   metaPath,
 		socketPath: socketPath,
+		meta:       meta,
 	}
 
 	go func() {
@@ -403,7 +610,7 @@ func dialWorkerProcess(socketPath, metaPath, shell string) (*ptyProcess, error) 
 		Shell:    shell,
 		RW:       wc,
 		MetaPath: metaPath,
-		PID:      workerShellPID(metaPath),
+		PID:      meta.ShellPID,
 		Resize: func(rows, cols int) error {
 			if rows <= 0 || cols <= 0 {
 				return nil
@@ -419,6 +626,7 @@ func dialWorkerProcess(socketPath, metaPath, shell string) (*ptyProcess, error) 
 			return <-wc.exitCh
 		},
 		Kill: func() error {
+			// When the worker is gone already, Lost ends its shell.
 			wc.writeMu.Lock()
 			_ = writeFrame(wc.conn, frameKill, nil)
 			wc.writeMu.Unlock()
@@ -430,7 +638,18 @@ func dialWorkerProcess(socketPath, metaPath, shell string) (*ptyProcess, error) 
 		},
 		Detach: func() error {
 			// Close the Unix socket without sending frameKill so the detached worker keeps running.
+			wc.detached.Store(true)
 			return wc.Close()
+		},
+		Lost: func() {
+			if wc.detached.Load() {
+				return
+			}
+			reclaimDetachedShell(wc.meta)
+			// A worker that runs, or an older one that did not record its process, may have been taken over by another daemon, which needs the files.
+			if wc.meta.WorkerPID > 1 && !workerAlive(wc.meta) {
+				removeWorkerFiles(wc.meta, metaPath)
+			}
 		},
 	}, nil
 }
@@ -526,14 +745,18 @@ func spawnDetachedWorker(workerBin string, workerBaseArgs []string, stateDir str
 		if remaining <= 0 {
 			_ = cmd.Process.Kill()
 			<-exited
-			_ = os.Remove(metaPath)
-			_ = os.Remove(sockPath)
+			if started, ok := readWorkerMeta(metaPath); ok {
+				meta = started
+			}
+			forgetWorker(meta, metaPath)
 			return nil, fmt.Errorf("timed out waiting for detached PTY worker socket: %w", err)
 		}
 		select {
 		case <-exited:
-			_ = os.Remove(metaPath)
-			_ = os.Remove(sockPath)
+			if started, ok := readWorkerMeta(metaPath); ok {
+				meta = started
+			}
+			forgetWorker(meta, metaPath)
 			return nil, fmt.Errorf("the detached PTY worker ended before it could be reached: %s", cmd.ProcessState)
 		case <-time.After(min(remaining, 25*time.Millisecond)):
 		}
@@ -576,9 +799,12 @@ func (m *Manager) RestoreDetached() int {
 			continue
 		}
 		if err != nil {
-			// Worker no longer alive: clean up stale metadata and socket.
-			_ = os.Remove(metaPath)
-			_ = os.Remove(meta.SocketPath)
+			if workerAlive(meta) && workerStartedWith(meta, metaPath) {
+				// It opens a lost socket again, and the next daemon finds it by these files. In a home that was moved it does not, and ends once they are gone.
+				m.log.Warn("a detached terminal was not taken up again, though its process runs", "terminal", meta.Info.ID, "error", err)
+				continue
+			}
+			forgetWorker(meta, metaPath)
 			continue
 		}
 		m.mu.Lock()
@@ -621,12 +847,8 @@ func (m *Manager) RestoreDetached() int {
 
 // workerShellPID reads the shell PID a detached worker recorded in its metadata; 0 when it has not.
 func workerShellPID(metaPath string) int {
-	b, err := os.ReadFile(metaPath)
-	if err != nil {
-		return 0
-	}
-	var meta workerMeta
-	if json.Unmarshal(b, &meta) != nil {
+	meta, ok := readWorkerMeta(metaPath)
+	if !ok {
 		return 0
 	}
 	return meta.ShellPID

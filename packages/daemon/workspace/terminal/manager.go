@@ -28,7 +28,9 @@ const titleDebounce = 150 * time.Millisecond
 const endsWithDaemonNotice = "\x1b[2mKaji could not start a process of its own for this terminal, so it ends when Kaji restarts or updates.\x1b[0m\r\n"
 
 type ptyProcess struct {
-	Shell  string
+	Shell string
+	// Args is the command line the shell was started with; empty when unknown.
+	Args   []string
 	RW     io.ReadWriteCloser
 	Resize func(rows, cols int) error
 	Wait   func() int
@@ -36,6 +38,9 @@ type ptyProcess struct {
 	Detach func() error // optional: disconnect without killing a detached PTY worker
 	// MetaPath is a detached worker's metadata file, which keeps what a restarted daemon restores.
 	MetaPath string
+	// Lost is called when a detached worker disappears without an exit frame.
+	// Intentional daemon handoff must leave the shell alive.
+	Lost func()
 	// PID is the shell's process ID, the root of every process the terminal runs; 0 when unknown.
 	PID int
 }
@@ -380,6 +385,12 @@ func (m *Manager) readLoop(s *session) {
 	exitCode := 0
 	if s.proc != nil && s.proc.Wait != nil {
 		exitCode = s.proc.Wait()
+	}
+	// A detached worker can disappear independently of its shell. Reclaim the
+	// shell only for an unexpected loss; daemon handoff intentionally has no
+	// exit frame and must leave the shell alive for the next daemon.
+	if exitCode < 0 && s.proc != nil && s.proc.Lost != nil {
+		s.proc.Lost()
 	}
 	var exitCodePtr *int
 	if exitCode >= 0 && exitCode < len(oscCommonExitCodes) {

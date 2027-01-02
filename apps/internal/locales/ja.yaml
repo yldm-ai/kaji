@@ -3087,6 +3087,8 @@ boardPausedUntil:
   message: "{time} まで停止中"
 boardBudgetUntil:
   message: "今日の予算を使い切りました。{time} に再開"
+boardReviewFull:
+  message: "レビュー待ちが多いため待機中。承認されると再開"
 boardStopped:
   message: "2 件続けて失敗したため停止中"
 boardDelete:
@@ -10561,7 +10563,7 @@ phSessionsAll:
 phSessionsActive:
   message: "アクティブ"
 phSessionsNeedsInput:
-  message: "要対応"
+  message: "入力待ち"
 phSessionsDone:
   message: "完了"
 phSessionsWaiting:
@@ -10907,6 +10909,8 @@ phSpaceClearProject:
   message: "すべてのプロジェクト"
 phSpaceWaitingCount:
   message: "{count}件待ち"
+phSpaceBlockedCount:
+  message: "{count}件ブロック中"
 phSpaceRunningCount:
   message: "{count}件実行中"
 phSpaceFailedCount:

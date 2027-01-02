@@ -50,7 +50,7 @@ func PhoneHostPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 			core.Show{When: gone, Then: func(cx *core.Scope) core.Node {
 				return phone.Empty(cx, "host-gone", lucide.ServerOff, func() string { return locales.PhHostGone(cx) }, func() string { return locales.PhHostGoneDetail(cx) })
 			}, Else: func(cx *core.Scope) core.Node {
-				list := phone.Column("host-page-list", hostStatus(cx, app, node), hostHeavyTasks(cx, app, node), hostCharts(cx, node), hostDisks(cx, node), hostWork(cx, node), hostTasks(cx, node))
+				list := phone.Column("host-page-list", hostStatus(cx, app, node), hostHeavyTasks(cx, app, node), hostCharts(cx, node), hostDisks(cx, node), hostWork(cx, app, node), hostTasks(cx, node))
 				list.OnRefresh = app.Nodes.Refresh
 				return phone.UnderBar(cx, list)
 			}},
@@ -235,11 +235,11 @@ func hostDisks(cx *core.Scope, node func() state.Node) core.Node {
 }
 
 // hostWork counts what the computer holds now: its sessions, the processes they run in and its terminals.
-func hostWork(cx *core.Scope, node func() state.Node) core.Node {
+func hostWork(cx *core.Scope, app *state.AppState, node func() state.Node) core.Node {
 	return core.Show{When: func() bool { return node().Status != nil }, Then: func(cx *core.Scope) core.Node {
 		stat := func(id string, label func(*core.Scope) string, count func(protocol.DaemonStatus) int) core.Node {
 			return phone.Stat{TestID: id, Label: func() string { return label(cx) }, Value: func() string {
-				if st := node().Status; st != nil {
+				if st := asListed(app, node()).Status; st != nil {
 					return strconv.Itoa(count(*st))
 				}
 				return ""
