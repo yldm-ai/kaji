@@ -425,7 +425,11 @@ func (l *taskLedger) plannedAs(key string) string {
 // handleTaskBoardRPC serves what the board adds to task.*.
 func (d *Daemon) handleTaskBoardRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage, err error) bool {
 	serve := func(resp string, run func() (any, error)) bool {
-		if err == nil && d.passToControl(ctx, client, sm, resp) {
+		pass := d.passToControl
+		if sm.Type == protocol.MsgTaskBoardReq {
+			pass = d.passViewToControl
+		}
+		if err == nil && pass(ctx, client, sm, resp) {
 			return true
 		}
 		var res any

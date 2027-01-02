@@ -342,6 +342,40 @@ func (l *taskLedger) unreadHosts() []protocol.TaskHost {
 	return out
 }
 
+// passViewToControl is passToControl for the list and the board of tasks.
+func (d *Daemon) passViewToControl(ctx context.Context, c *wsClient, sm protocol.SessionMessage, respType string) bool {
+	out, asked, err := d.askControl(ctx, c, sm)
+	if asked {
+		if err == nil {
+			out = d.tasks.nameUnread(out)
+		}
+		d.sendSessionReply(c, respType, sm.RequestID, out, err)
+	}
+	return asked
+}
+
+// nameUnread adds this daemon to the hosts in an answer of the control computer that does not know it. A daemon can have a link to the control computer that leads only one way, and its own tasks would be missing without a word.
+func (l *taskLedger) nameUnread(answer json.RawMessage) json.RawMessage {
+	var view map[string]json.RawMessage
+	var hosts []protocol.TaskHost
+	if json.Unmarshal(answer, &view) != nil || json.Unmarshal(view["hosts"], &hosts) != nil || len(hosts) == 0 {
+		return answer
+	}
+	if slices.ContainsFunc(hosts, func(h protocol.TaskHost) bool { return h.ServerID == l.serverID }) {
+		return answer
+	}
+	control := cmp.Or(hosts[0].Name, "the control computer")
+	var err error
+	if view["hosts"], err = json.Marshal(append(hosts, protocol.TaskHost{ServerID: l.serverID, Name: l.d.ownName(), Online: true, Error: fmt.Sprintf("they are read by %s, the control computer, which has no connection to this one", control)})); err != nil {
+		return answer
+	}
+	named, err := json.Marshal(view)
+	if err != nil {
+		return answer
+	}
+	return named
+}
+
 // mergeTaskRecords leaves out the records of daemons that sent a task on, once the one that has it now has a record of its own, which takes over what only the first one knows.
 func mergeTaskRecords(records []protocol.TaskRecord) []protocol.TaskRecord {
 	rank := func(r *protocol.TaskRecord) int {
@@ -676,7 +710,7 @@ func (d *Daemon) handleTaskRPC(ctx context.Context, client *wsClient, sm protoco
 	}
 	switch {
 	case err != nil:
-	case sm.Type == protocol.MsgTaskListReq && d.passToControl(ctx, client, sm, protocol.MsgTaskListResp),
+	case sm.Type == protocol.MsgTaskListReq && d.passViewToControl(ctx, client, sm, protocol.MsgTaskListResp),
 		sm.Type == protocol.MsgTaskGetReq && d.passToControl(ctx, client, sm, protocol.MsgTaskGetResp),
 		sm.Type == protocol.MsgTaskAcceptReq && d.passToControl(ctx, client, sm, protocol.MsgTaskAcceptResp),
 		sm.Type == protocol.MsgTaskArchiveReq && d.passToControl(ctx, client, sm, protocol.MsgTaskArchiveResp):
