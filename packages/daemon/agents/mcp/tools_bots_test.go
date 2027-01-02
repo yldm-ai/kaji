@@ -5,6 +5,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -532,6 +533,66 @@ func TestBotCreateNeverExceedsTheCallersPermission(t *testing.T) {
 			call(t, cs, "bot_create", map[string]any{"name": "Helper", "permissionMode": string(tc.asked)}, &created)
 			if created.PermissionMode != tc.want {
 				t.Fatalf("permission = %q, want %q", created.PermissionMode, tc.want)
+			}
+		})
+	}
+}
+
+// The prompt of a bot names bot_list_items in every session it has with its owner, so each of them has the tool. Who writes from outside sees none of the owner's work.
+func TestBotListsItsOwnWorkWhereverItWorksForItsOwner(t *testing.T) {
+	home := t.TempDir()
+	st, err := store.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	am, err := session.NewManager(st, providers.NewRegistry(protocol.DaemonConfig{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bs := bots.NewService(bots.Deps{HomeDir: home, Store: st, Sessions: am})
+	b, err := bs.CreateBot(protocol.BotCreateRequest{Name: "Kaji", Provider: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for title, group := range map[string]string{"Own work": "", "Work of the group": "grp-1"} {
+		if _, err := bs.UpsertItem(protocol.BotItem{BotID: b.ID, GroupID: group, Title: title, Status: protocol.BotItemWaiting, WaitReason: "blocked"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := NewServer(st, am, git.NewService(), ExtendedDeps{Bots: bs})
+	for _, tc := range []struct{ role, group, want string }{
+		{"home", "", "Own work"},
+		{"project", "", "Own work"},
+		{"look_around", "", "Own work"},
+		{"group", "grp-1", "Work of the group"},
+		{"incoming", "", ""},
+		{"worker", "", ""},
+	} {
+		t.Run(tc.role, func(t *testing.T) {
+			sess, err := am.Create(protocol.CreateSessionRequest{Cwd: b.Dir, Config: protocol.SessionConfig{Provider: "demo", Labels: map[string]string{"kaji.bot_id": b.ID, "kaji.bot_role": tc.role, "kaji.bot_group_id": tc.group}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := slices.Contains(srv.ToolNames(sess.ID), "bot_list_items"); got != (tc.want != "") {
+				t.Fatalf("has bot_list_items = %v", got)
+			}
+			if tc.want == "" {
+				return
+			}
+			serverSide, clientSide := sdkmcp.NewInMemoryTransports()
+			if _, err := srv.SessionServer(sess.ID).Connect(t.Context(), serverSide, nil); err != nil {
+				t.Fatal(err)
+			}
+			cs, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), clientSide, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cs.Close()
+			var got struct{ Items []protocol.BotItem }
+			call(t, cs, "bot_list_items", map[string]any{"status": "waiting"}, &got)
+			if len(got.Items) != 1 || got.Items[0].Title != tc.want {
+				t.Fatalf("items = %+v, want %q", got.Items, tc.want)
 			}
 		})
 	}

@@ -235,14 +235,16 @@ func (s *Server) registerBotTools(c *catalog) {
 		})
 	}
 
-	if callerID != "" && (callerRole == "home" || callerRole == "look_around") {
+	// Every session in which a bot works for its owner has its own work at hand. Those that answer somebody outside (incoming) and workers do not see it.
+	if callerID != "" && slices.Contains([]string{"home", "project", "group", "look_around"}, callerRole) {
+		groupID := callerBotGroupID()
 		addTool(c, g, &sdkmcp.Tool{
 			Name:        "bot_list_items",
 			Description: "Check your own work before resuming or briefing the owner. Returns up to ten items. Use itemId to read the original goal, decisions and results.",
 		}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in botListItemsInput) (*sdkmcp.CallToolResult, any, error) {
 			if in.ItemID != "" {
 				item, err := bs.GetItem(callerID, in.ItemID)
-				if err != nil || item.GroupID != "" {
+				if err != nil || item.GroupID != groupID {
 					return nil, nil, errors.New("bot item not found")
 				}
 				return jsonTextResult(item), nil, nil
@@ -257,7 +259,7 @@ func (s *Server) registerBotTools(c *catalog) {
 			page := make([]protocol.BotItem, 0, 10)
 			count := 0
 			for _, item := range items {
-				if item.Studio != nil || item.GroupID != "" {
+				if item.Studio != nil || item.GroupID != groupID {
 					continue
 				}
 				if count >= in.Offset && len(page) < cap(page) {
