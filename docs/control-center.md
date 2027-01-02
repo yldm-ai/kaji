@@ -57,6 +57,12 @@ kaji-cli control follow --file ~/events.jsonl                                   
 kaji-cli control follow --file ~/events.jsonl --cursor ~/manager.cursor --json    # the whole event; each reader has its own cursor
 ```
 
+**To wake an agent, send it a signal and not the events.** An agent needs minutes for what arrives in seconds. If each output of `control follow` starts a run, the runs queue up and the agent soon works on events of yesterday, although all of them were taken in time. Instead:
+
+- Let the watcher and the agent each have a cursor of their own. The watcher only learns that there is news.
+- Wake the agent without the events, and not again before it has read them. It runs `timeout 10 kaji-cli control follow --cursor ~/manager.cursor --json` when its turn comes, and gets what is new at that moment. A mark that the watcher sets and the agent removes before it reads is enough. Let the mark expire, in case a wake gets lost.
+- Wake at once for `session.question` and `session.permission_requested`, and at an interval, such as every 10 or 30 minutes, for the rest.
+
 It prints each event once. The cursor file remembers the last one, so a restart goes on after it; the first start begins with what arrives from then on. The most severe event comes first, also before older ones that are still to print. Events that are over 30 minutes old when their turn comes are not repeated, whatever their severity: one `events.backlog` counts them. Its `backlog.waiting` and its text name the sessions that still wait for an answer, with what they asked, and `backlog.resolved` those that no longer do. `ageSeconds` is the age at the moment of printing. On Linux and macOS the command chooses an event only when its pipe is empty, so a program that works on one event before it reads the next line gets the most severe of what is new right after it, and what got too old meanwhile as one summary. What your program, `ssh` or, on Windows, the pipe has read ahead is not sorted again, so run the command on the computer where its reader runs, and do not queue its lines.
 
 To check it, run `kaji-cli control test --event pr.merged`: it prints the status that the receiver answered, and fails when the receiver did not take the sample.
