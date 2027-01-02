@@ -241,9 +241,12 @@ func (m *Manager) EndSwarm(swarmID string) error {
 	if !ok || !slices.ContainsFunc(subs, func(s store.FinishSubscription) bool { return !s.Done }) {
 		return ErrSwarmOver
 	}
-	_, first, known := m.markSwarmStopped(swarmID, protocol.TurnLimit{StopID: newStopID(), Kind: protocol.LimitSwarmEnded})
+	sw, first, known := m.markSwarmStopped(swarmID, protocol.TurnLimit{StopID: newStopID(), Kind: protocol.LimitSwarmEnded})
 	if !known {
 		return ErrSwarmOver
+	}
+	if first {
+		m.swarmEdited(sw)
 	}
 	m.CheckSwarmBudget(swarmID)
 	if hosts := m.remoteSessions(); first && hosts != nil {

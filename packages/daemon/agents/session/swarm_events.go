@@ -34,6 +34,12 @@ func (m *Manager) logSwarmTask(sub store.FinishSubscription, kind protocol.Swarm
 	return ev, true
 }
 
+// swarmEdited tells the listeners of a change of the swarm itself, which is no entry of its log.
+func (m *Manager) swarmEdited(sw store.Swarm) {
+	m.broadcastSwarm(protocol.SwarmEvent{At: time.Now().UTC(), SwarmID: sw.ID, CallerSessionID: sw.CallerSessionID}, nil)
+}
+
+// broadcastSwarm tells the listeners of a change that the swarm already shows. The caller does not hold the orchestration lock.
 func (m *Manager) broadcastSwarm(ev protocol.SwarmEvent, stop *protocol.TurnLimit) {
 	ls := m.listenerSnap.Load()
 	if ls == nil {

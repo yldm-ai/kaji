@@ -916,19 +916,28 @@ func (m *Manager) dropSubscription(id string) {
 func (m *Manager) forgetSubscription(id string) (groupID string) {
 	m.orch.mu.Lock()
 	sub := m.orch.subs[id]
-	groupID, childID := sub.GroupID, sub.ChildSessionID
+	sub.ID = id
+	m.forgetSubscriptionLocked(id)
+	m.orch.mu.Unlock()
+	m.subscriptionForgotten(sub)
+	return sub.GroupID
+}
+
+func (m *Manager) forgetSubscriptionLocked(id string) {
 	m.orch.deleteSubLocked(id)
 	m.stopFollowTimerLocked(id)
-	m.orch.mu.Unlock()
-	_ = m.store.DeleteFinishSubscription(id)
+}
+
+// subscriptionForgotten does what forgetSubscriptionLocked leaves for after the lock.
+func (m *Manager) subscriptionForgotten(sub store.FinishSubscription) {
+	_ = m.store.DeleteFinishSubscription(sub.ID)
 	if sub.Remote != nil {
 		// Nobody looks any more whether they are answered.
 		for _, request := range sub.ToldPermissions {
-			m.withdrawNotice(sub.CallerSessionID, childID, func(src protocol.SessionMessageSource) bool { return src.RequestID == request })
+			m.withdrawNotice(sub.CallerSessionID, sub.ChildSessionID, func(src protocol.SessionMessageSource) bool { return src.RequestID == request })
 		}
 	}
-	m.tellSwarm(groupID, childID)
-	return groupID
+	m.tellSwarm(sub.GroupID, sub.ChildSessionID)
 }
 
 func (m *Manager) stopFollowTimerLocked(id string) {
@@ -942,8 +951,7 @@ func (m *Manager) stopFollowTimerLocked(id string) {
 func (m *Manager) UnsubscribeFinish(callerID, childID string) {
 	for _, sub := range m.FinishSubscriptions(callerID) {
 		if sub.ChildSessionID == childID && !sub.Done {
-			m.NoteSwarmTask(sub, protocol.SwarmTaskCanceled, "The session that started it stopped it.")
-			m.dropSubscription(sub.ID)
+			m.dropSwarmTask(sub, protocol.SwarmTaskCanceled, "The session that started it stopped it.", nil)
 		}
 	}
 }

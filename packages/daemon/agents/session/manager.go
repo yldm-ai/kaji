@@ -35,7 +35,7 @@ type Listener struct {
 	OnAttention func(sig AttentionSignal)
 	// OnTurnSettled hears every turn end, after the matching OnSessionUpdate (see turn_settled.go).
 	OnTurnSettled func(TurnSettled)
-	// OnSwarm hears of every entry of the swarm log, and with stop once of the budget that ends a swarm. The caller can hold the lock of a session, so it must not look at sessions.
+	// OnSwarm hears of every entry of the swarm log, with stop once of the budget that ends a swarm, and without a kind of another change of the swarm. What changed can be read by then. The caller can hold the lock of a session, so it must not look at sessions.
 	OnSwarm func(ev protocol.SwarmEvent, stop *protocol.TurnLimit)
 	// OnTurnUse hears once of every turn and compaction that ended, with what it took. The caller holds the lock of the session, so it must not look at sessions.
 	OnTurnUse func(TurnUse)
