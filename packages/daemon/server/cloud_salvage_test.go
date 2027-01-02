@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -303,15 +304,25 @@ func TestCloudSalvageOfASharedFolder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	programs := []string{".bun-1000-d27f76d535528adb.so", ".bun-1000-71b650bef1b3e52c.node", "adb.1000.log", "kaji-mcp-1950181485.json"}
+	for _, name := range programs {
+		if err := os.WriteFile(filepath.Join(shared, name), []byte("made again"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(shared, "opencode"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := there.cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: shared}); err != nil {
 		t.Fatal(err)
 	}
 	if places, err := there.unsavedPlaces(ctx); err != nil || len(places) != 0 {
-		t.Fatalf("what others and the go command keep in a shared folder counts as work: %+v, %v", places, err)
+		t.Fatalf("what others, agents and the go command keep in a shared folder counts as work: %+v, %v", places, err)
 	}
 
 	// The file after the others in the order of names shows that skipping them does not end the walk.
-	for _, name := range []string{"notes.txt", "zz-last.txt"} {
+	work := []string{"notes.txt", "kaji-mcp-notes.json", "zz-last.txt"}
+	for _, name := range work {
 		if err := os.WriteFile(filepath.Join(shared, name), []byte(name), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -325,7 +336,7 @@ func TestCloudSalvageOfASharedFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := salvagedFiles(t, raw)
-	for _, name := range []string{"notes.txt", "zz-last.txt"} {
+	for _, name := range work {
 		if files["shared/0/"+name] != name {
 			t.Errorf("the copy lacks %s", name)
 		}
@@ -334,8 +345,8 @@ func TestCloudSalvageOfASharedFolder(t *testing.T) {
 		if strings.Contains(name, "system-") {
 			t.Errorf("the copy has %s of another user", name)
 		}
-		if strings.Contains(name, "/go-") {
-			t.Errorf("the copy has %s, which a build left behind", name)
+		if strings.Contains(name, "/go-") || slices.Contains(programs, filepath.Base(name)) {
+			t.Errorf("the copy has %s, which a program left behind", name)
 		}
 	}
 
