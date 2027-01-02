@@ -411,25 +411,18 @@ func (m *Manager) planProactivePoolSwitch(la *liveSession) *proactivePoolSwitch 
 		})
 	}
 	slices.SortFunc(ranked, compareRankedPoolAccounts(kind))
-	for _, cand := range ranked {
-		b := protocol.BackupModel{Provider: cand.entry.Provider, Model: snap.Model}
-		if th, ok := m.canTakeOver(b, snap); ok && !m.signedOut(b.Provider) {
-			return &proactivePoolSwitch{
-				from:      snap.Provider,
-				fromModel: snap.Model,
-				to:        b,
-				thinking:  th,
-				budget:    m.handoffBudgetTokens(b.Provider, b.Model),
-			}
-		}
-		bDefault := protocol.BackupModel{Provider: cand.entry.Provider}
-		if th, ok := m.canTakeOver(bDefault, snap); ok && !m.signedOut(bDefault.Provider) {
-			return &proactivePoolSwitch{
-				from:      snap.Provider,
-				fromModel: snap.Model,
-				to:        bDefault,
-				thinking:  th,
-				budget:    m.handoffBudgetTokens(bDefault.Provider, bDefault.Model),
+	// As for a new session, an account that offers the chosen model goes before one with more quota that would run its own default.
+	for _, model := range []string{snap.Model, ""} {
+		for _, cand := range ranked {
+			b := protocol.BackupModel{Provider: cand.entry.Provider, Model: model}
+			if th, ok := m.canTakeOver(b, snap); ok && !m.signedOut(b.Provider) {
+				return &proactivePoolSwitch{
+					from:      snap.Provider,
+					fromModel: snap.Model,
+					to:        b,
+					thinking:  th,
+					budget:    m.handoffBudgetTokens(b.Provider, b.Model),
+				}
 			}
 		}
 	}
