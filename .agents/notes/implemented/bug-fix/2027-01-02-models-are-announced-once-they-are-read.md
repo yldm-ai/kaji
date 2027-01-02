@@ -10,7 +10,7 @@ Saving any setting of an agent replaces the registry of providers, and the new o
 
 - `Registry.OnModels` calls back once providers that were listed without their own models have an answer, also when that answer is an error. The daemon sends `providers.settings.changed` again. Answers within 200 ms make one event.
 - Only the first answer of a registry counts. Later refreshes start because somebody reads the list, so an event for each of them would have every app read the list again and again.
-- While `catalogPending` is set, the settings of a provider keep the rows they had. The fields of the form live beside the list and not in the row, so they also outlive an answer that is an error.
+- While `catalogPending` is set, the settings of a provider keep the rows they had. Models that were listed by hand are the exception: they need no answer of the service, so one that is added or removed meanwhile appears or goes at once. The fields of the form live beside the list and not in the row, so they also outlive an answer that is an error.
 - The form closes after a save only while it still says what was saved.
 
 ## Alternatives considered
@@ -26,4 +26,4 @@ Saving any setting of an agent replaces the registry of providers, and the new o
 ## Verification
 
 - `TestModelsComeBackAfterASave` in `packages/daemon/server/providers_catalog_test.go`.
-- `TestModelFactsOfTheNextModelStayTyped` and `TestModelFactsChangedWhileTheyAreSavedStay` in `apps/internal/ui/screens/late_answers_test.go`.
+- `TestModelFactsOfTheNextModelStayTyped`, `TestModelFactsChangedWhileTheyAreSavedStay` and `TestModelsByHandShowWhileTheHostReads` in `apps/internal/ui/screens/late_answers_test.go`.

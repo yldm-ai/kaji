@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -53,6 +54,8 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 	// models keeps the rows of the provider while the host reads its models again, which it does after each save: without them a field loses the focus in the middle of a word.
 	var known []protocol.AgentModelDefinition
 	knownOf := ""
+	// byHand are the models that were listed by hand since the dialog opened. They need no answer of the service, so one that is added or removed while the host reads shows at once.
+	byHand := map[string]bool{}
 	models := func() []protocol.AgentModelDefinition {
 		p := entry()
 		if p == nil {
@@ -61,7 +64,22 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 		if len(known) == 0 || p.Provider != knownOf || !p.CatalogPending || p.CatalogError != "" {
 			known, knownOf = p.Models, p.Provider
 		}
-		return known
+		conf := app.DaemonConfig.Get().Providers[p.Provider]
+		for _, m := range conf.AdditionalModels {
+			byHand[m.ID] = true
+		}
+		if !p.CatalogPending {
+			return known
+		}
+		rows := slices.DeleteFunc(slices.Clone(known), func(m protocol.AgentModelDefinition) bool {
+			return byHand[m.ID] && !conf.HasAddedModel(m.ID)
+		})
+		for _, m := range p.Models {
+			if conf.HasAddedModel(m.ID) && !slices.ContainsFunc(rows, func(row protocol.AgentModelDefinition) bool { return row.ID == m.ID }) {
+				rows = append(rows, m)
+			}
+		}
+		return rows
 	}
 	needsNoProgram := func() bool { p := entry(); return p != nil && p.NeedsNoProgram() }
 	// report puts the error of an action, or none as it starts, in place of what the last one said.
