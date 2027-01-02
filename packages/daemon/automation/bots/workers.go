@@ -84,6 +84,9 @@ func (s *Service) handleWorkerTurnSettled(ev session.TurnSettled) {
 		reason, detail = "Worker failed", s.workerText(a.WorkspaceID, a.LastError)
 	case a.Archived || a.Status == protocol.SessionStatusClosed:
 		reason = "Worker closed"
+	case s.waitsForHelp(a.ID):
+		// It goes on with the answer of the bot it asked.
+		return
 	default:
 		detail = s.workerReply(a, ev.TurnID)
 		if detail != "" {

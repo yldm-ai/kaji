@@ -11077,6 +11077,12 @@ phWorkOptions:
   message: "Options"
 phWorkFind:
   message: "Find a person or a session"
+phTeamFindProject:
+  message: "Find a project"
+phTeamNeedsYou:
+  message: "{count, plural, one {# item needs you} other {# items need you}}"
+phTeamWaitsForBot:
+  message: "Waiting for {name} to answer"
 phWorkNewTask:
   message: "New task"
 phWorkFindIn:

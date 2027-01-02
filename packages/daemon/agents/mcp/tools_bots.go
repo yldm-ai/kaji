@@ -122,6 +122,7 @@ type botMessageBotInput struct {
 	Prompt  string `json:"prompt" jsonschema:"Task, question, or instructions to send to the target bot"`
 	NewChat bool   `json:"newChat,omitempty" jsonschema:"Start a fresh 1-on-1 session instead of reusing the target bot's home session"`
 	Wait    bool   `json:"wait,omitempty" jsonschema:"Wait up to 90s for the target bot's final reply and return it"`
+	ItemID  string `json:"itemId,omitempty" jsonschema:"Your own work item that is blocked until the target bot answers. The item waits, and the answer comes to you as a message, so end your turn. Replaces wait and newChat"`
 }
 
 // clampBotPermission returns the permission a bot may give to a bot it creates: what it asked for, but never more than its own.
@@ -610,12 +611,26 @@ func (s *Server) registerBotTools(c *catalog) {
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "bot_message_bot",
-		Description: "Send a direct prompt or task to another bot by ID or @handle, optionally waiting for its final reply",
+		Description: "Send a direct prompt or task to another bot by ID or @handle, optionally waiting for its final reply. When your work is blocked on something another bot can answer, pass its itemId: the answer wakes you, however long it takes",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in botMessageBotInput) (*sdkmcp.CallToolResult, any, error) {
 		callerID, _, _ := callerBotMeta()
 		target := strings.TrimPrefix(strings.TrimSpace(in.BotID), "@")
 		if target == "" {
 			return nil, nil, errors.New("botId is required")
+		}
+		if itemID := strings.TrimSpace(in.ItemID); itemID != "" {
+			blocked, err := bs.GetItem(callerID, itemID)
+			if err != nil {
+				return nil, nil, err
+			}
+			if group := callerBotGroupID(); group != "" && group != blocked.GroupID {
+				return nil, nil, errors.New("bot item not found")
+			}
+			res, item, err := bs.AskForHelp(context.WithoutCancel(ctx), callerID, c.caller, itemID, target, in.Prompt)
+			if err != nil {
+				return nil, nil, err
+			}
+			return jsonTextResult(map[string]any{"bot": res.Bot, "session": res.Session, "item": item, "next": "End your turn. The answer comes as a message."}), nil, nil
 		}
 		res, reply, err := bs.MessageBot(context.WithoutCancel(ctx), callerID, c.caller, target, in.Prompt, in.NewChat, in.Wait)
 		if err != nil {

@@ -70,6 +70,51 @@ func TestTeamTapOpensTheBotOfAnotherComputer(t *testing.T) {
 	})
 }
 
+// Projects and bots are two lists. Each has its own search and its own plus.
+func TestTeamKeepsProjectsAndBotsApart(t *testing.T) {
+	r := startPhoneHost(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlWorks)}, func(h *phoneHost) {
+		h.always(protocol.MsgBotListReq, map[string]any{"bots": []protocol.Bot{{ID: "luna", Name: "Luna", Handle: "luna", Provider: "codex"}}})
+	}, PhoneTeam)
+	shows := func(there, gone []string) {
+		t.Helper()
+		for _, id := range there {
+			r.WaitFor("id:"+id, 5*time.Second)
+		}
+		for _, id := range gone {
+			r.WaitForGone("id:"+id, 5*time.Second)
+		}
+	}
+	bots := []string{"bots-hub-row-luna", "team-orders", "bots-add-open"}
+	projects := []string{"team-project-kaji", "team-projects-add-header"}
+	shows(bots, projects)
+	r.Press("id:team-show-projects")
+	shows(projects, bots)
+
+	r.Press("id:team-search")
+	r.Type("id:team-search-field", "nothing like it")
+	shows(nil, []string{"team-project-kaji"})
+	r.Clear("id:team-search-field")
+	r.Type("id:team-search-field", "KAJ")
+	shows([]string{"team-project-kaji"}, nil)
+	// The words were for the projects.
+	r.Press("id:team-show-bots")
+	shows(bots, append(projects, "team-search-field"))
+}
+
+// A row says what a bot's item waits for: the owner, or the bot that was asked.
+func TestTeamSaysWhatABlockedBotWaitsFor(t *testing.T) {
+	r := startPhoneHost(t, nil, func(h *phoneHost) {
+		h.always(protocol.MsgBotListReq, map[string]any{"bots": []protocol.Bot{
+			{ID: "kai", Name: "Kai", Handle: "kai", Provider: "codex", IsPrimary: true, WaitingOn: "luna"},
+			{ID: "luna", Name: "Luna", Handle: "luna", Provider: "codex", NeedsYouCount: 2, WaitingOn: "milo"},
+			{ID: "milo", Name: "Milo", Handle: "milo", Provider: "codex", WaitingOn: "luna"},
+		}})
+	}, PhoneTeam)
+	r.WaitFor("id:team-primary >> text:Waiting for Luna to answer", 5*time.Second)
+	r.WaitFor("id:bots-hub-row-milo >> text:Waiting for Luna to answer", 5*time.Second)
+	r.WaitFor("id:bots-hub-row-luna >> text:2 items need you", 5*time.Second)
+}
+
 // The numbers on a project's card and on its page follow the sessions in it, not its workspaces.
 func TestTeamProjectCountsItsWork(t *testing.T) {
 	for place, page := range map[string]func(*core.Scope, *state.AppState, *orderui.PhoneStudio) core.Node{
@@ -85,6 +130,9 @@ func TestTeamProjectCountsItsWork(t *testing.T) {
 				return s
 			}
 			r := startPhoneHost(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlWorks)}, nil, page)
+			if r.Exists("id:team-show-projects") {
+				r.Press("id:team-show-projects")
+			}
 			r.WaitFor(place+" >> text:1 session", 5*time.Second)
 			here := r.s.Sessions.GetUntracked()[0].WorkspaceID
 			r.s.Sessions.Set([]protocol.SessionSnapshot{talk("a", here, false), talk("b", here, false), talk("c", here, true), talk("d", "elsewhere", false)})
@@ -100,6 +148,7 @@ func TestTeamProjectCountsItsWork(t *testing.T) {
 // A card names only the work that a project has, projects that somebody works in come first, and with several computers the page says whose projects these are.
 func TestTeamProjectsShowOnlyWhatTheyHave(t *testing.T) {
 	r := startPhoneHost(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlWorks)}, nil, PhoneTeam)
+	r.Press("id:team-show-projects")
 	r.WaitFor("id:team-project-kaji >> id:team-project-metric-sessions", 5*time.Second)
 	r.Post(func() {
 		r.s.Projects.Set(append([]protocol.Project{{ID: "quiet", Name: "Quiet", Path: "/src/quiet"}}, r.s.Projects.GetUntracked()...))
@@ -163,6 +212,7 @@ func TestTeamProjectIcons(t *testing.T) {
 		})
 	}
 	r := startPhoneHost(t, nil, setup, PhoneTeam)
+	r.Press("id:team-show-projects")
 	r.WaitFor("id:team-project-icon-web", 5*time.Second)
 	r.WaitFor("id:team-project-icon-mobile", 5*time.Second)
 	r.WaitFor("id:team-project-initial-notes >> text:N", 5*time.Second)
@@ -179,6 +229,7 @@ func TestTeamProjectIcons(t *testing.T) {
 // The card of a project is a surface as other cards are: on glass its path could not be read.
 func TestTeamProjectCardIsOpaque(t *testing.T) {
 	r := startPhoneHost(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlWorks)}, nil, PhoneTeam)
+	r.Press("id:team-show-projects")
 	r.WaitFor("id:team-project-kaji", 5*time.Second)
 	style := r.Find("id:team-project-kaji").Style
 	if _, _, _, a := style.Background.Components(); style.Glass != core.GlassNone || a != 1 {

@@ -3024,6 +3024,10 @@ func cloneBotItemFlat(it protocol.BotItem) protocol.BotItem {
 	if it.Comments != nil {
 		it.Comments = slices.Clone(it.Comments)
 	}
+	if it.Help != nil {
+		help := *it.Help
+		it.Help = &help
+	}
 	return it
 }
 

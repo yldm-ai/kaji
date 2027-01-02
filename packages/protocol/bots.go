@@ -313,6 +313,8 @@ type Bot struct {
 	UpdatedAt          time.Time                `json:"updatedAt"`
 	// Order is the bot's place by hand, from 1 on. It is zero without one (see SortBots).
 	Order int `json:"order,omitempty"`
+	// WaitingOn is the ID of the bot whose answer a blocked item of this one waits for, empty when none does.
+	WaitingOn string `json:"waitingOn,omitempty"`
 	// Held is what the bot takes up only in its own folder, until the owner chooses a project for it or has seen it. It is an AutomationAlert.
 	Held BotHeldWork `json:"held,omitzero"`
 	// DefaultAgent marks the bot the host made by itself while nobody has chosen Provider and Model for it. They follow what the host starts new work with.
@@ -558,8 +560,28 @@ type BotItem struct {
 	Comments         []BotItemComment `json:"comments,omitempty"`
 	Source           string           `json:"source,omitempty"`
 	AskedBy          string           `json:"askedBy,omitempty"`
+	Help             *BotItemHelp     `json:"help,omitempty"`
 	CreatedAt        time.Time        `json:"createdAt"`
 	UpdatedAt        time.Time        `json:"updatedAt"`
+}
+
+// BotItemHelp is what a bot asked another one about an item it is blocked on. The daemon keeps it, and takes the answer back to the session that asked.
+type BotItemHelp struct {
+	// BotID is the bot that was asked last, and SessionID where it works on the answer.
+	BotID     string `json:"botId"`
+	SessionID string `json:"sessionId"`
+	// AskedFrom is the session that waits for the answer.
+	AskedFrom string `json:"askedFrom"`
+	// Times counts the questions about this item, and Depth how many bots wait for each other up to this one.
+	Times int `json:"times"`
+	Depth int `json:"depth"`
+	// Open is true until the answer came, or the owner took the item over.
+	Open bool `json:"open,omitempty"`
+}
+
+// HelpOpen reports whether another bot still owes an answer about the item.
+func (it BotItem) HelpOpen() bool {
+	return it.Help != nil && it.Help.Open && it.Status != BotItemClosed
 }
 
 // BotItemListRequest lists work items for a bot, a group, or across all bots.

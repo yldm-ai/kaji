@@ -650,6 +650,7 @@ func EqualBot(a, b protocol.Bot) bool {
 		EqualTimePtr(a.LastLookAroundAt, b.LastLookAroundAt) &&
 		EqualTimePtr(a.LastMemoryUpkeepAt, b.LastMemoryUpkeepAt) &&
 		a.NeedsYouCount == b.NeedsYouCount &&
+		a.WaitingOn == b.WaitingOn &&
 		a.OpenItemsCount == b.OpenItemsCount &&
 		a.OpenSuggestions == b.OpenSuggestions &&
 		a.ActiveWorkers == b.ActiveWorkers &&
@@ -957,6 +958,8 @@ func EqualBotItem(a, b protocol.BotItem) bool {
 		!slices.EqualFunc(a.Comments, b.Comments, EqualBotItemComment) ||
 		a.Source != b.Source ||
 		a.AskedBy != b.AskedBy ||
+		(a.Help == nil) != (b.Help == nil) ||
+		a.Help != nil && *a.Help != *b.Help ||
 		!EqualTime(a.CreatedAt, b.CreatedAt) ||
 		!EqualTime(a.UpdatedAt, b.UpdatedAt) {
 		return false

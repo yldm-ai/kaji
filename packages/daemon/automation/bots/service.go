@@ -113,6 +113,8 @@ type Service struct {
 	groupWakes    map[string]*sync.Mutex         // groupID -> held while its bots are woken, so two messages do not start two sessions for one bot
 	unsubSessions func()
 
+	helpMu sync.Mutex // held while a bot is asked or its answer taken back (help.go)
+
 	chats chats
 	scans chatScans
 }
@@ -151,6 +153,9 @@ func NewService(deps Deps) *Service {
 				if ev.Session.Labels["kaji.bot_role"] == "incoming" {
 					go s.answerChat(ev)
 				}
+				if ev.Session.Labels["kaji.bot_id"] != "" {
+					go s.helpTurnSettled(ev)
+				}
 			},
 			OnAttention: func(sig session.AttentionSignal) {
 				if sig.Reason == protocol.AttentionPermission && sig.Session.Labels[chatDueLabel] != "" {
@@ -162,10 +167,14 @@ func NewService(deps Deps) *Service {
 				if a.Archived && a.Labels["kaji.bot_role"] == "worker" {
 					s.handleWorkerTurnSettled(session.TurnSettled{Session: a})
 				}
+				if a.Archived && a.Labels["kaji.bot_id"] != "" {
+					go s.helpTurnSettled(session.TurnSettled{Session: a})
+				}
 			},
 			OnDeleted: func(id string) {
 				s.nextAsk(protocol.SessionSnapshot{ID: id})
 				s.workerDeleted(id)
+				go s.helpSessionGone(id)
 			},
 		})
 	}
@@ -179,6 +188,7 @@ func (s *Service) Start() {
 	}
 	s.settleOldReach()
 	s.recoverWorkers()
+	s.recoverHelp()
 	s.recoverStudio()
 	s.recordReports(time.Now().In(cronwake.Zone()))
 	go s.backgroundLoop(time.Tick(10 * time.Minute))
@@ -401,6 +411,10 @@ func (s *Service) enrichBot(b *protocol.Bot) {
 	if order, err := s.deps.Store.BotOrder(); err == nil {
 		b.Order = slices.Index(order, b.ID) + 1
 	}
+	b.WaitingOn = ""
+	if items, err := s.deps.Store.ListBotItems(protocol.BotItemListRequest{BotID: b.ID, Status: protocol.BotItemWaiting}); err == nil {
+		b.WaitingOn = waitingOn(items, b.ID)
+	}
 }
 
 func (s *Service) emitBot(bot *protocol.Bot, id string, deleted bool) {
@@ -501,8 +515,13 @@ func (s *Service) ListBots() ([]protocol.Bot, error) {
 	if err != nil {
 		return nil, err
 	}
+	waiting, err := s.deps.Store.ListBotItems(protocol.BotItemListRequest{Status: protocol.BotItemWaiting})
+	if err != nil {
+		return nil, err
+	}
 	pid := s.primaryBotID()
 	for i := range list {
+		list[i].WaitingOn = waitingOn(waiting, list[i].ID)
 		list[i].IsPrimary = pid != "" && list[i].ID == pid
 		list[i].PermissionMode = s.effectivePermissionMode(list[i])
 		list[i].Order = slices.Index(order, list[i].ID) + 1

@@ -27,6 +27,8 @@ func TestProjectPageWithManySessions(t *testing.T) {
 	const wait = 15 * time.Second
 	app.Settle()
 	app.Post(st.StartDemo)
+	app.WaitFor("id:team-show-projects", wait)
+	app.Press("id:team-show-projects")
 	app.WaitFor("id:team-projects", wait)
 	const repo = "https://github.com/acme/atlas.git"
 	project := protocol.Project{ID: "atlas", Name: "atlas", Path: "/Users/demo/src/atlas", RemoteURL: repo}
