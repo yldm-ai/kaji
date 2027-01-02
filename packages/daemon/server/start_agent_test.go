@@ -362,3 +362,13 @@ func TestPrimaryBotKeepsFollowingTheModeOfAChosenAgent(t *testing.T) {
 	}
 	session("careful-bot-0001", careful.ID, protocol.SessionModeDefault)
 }
+
+func TestPiTakesNoToolsOfKaji(t *testing.T) {
+	d := &Daemon{}
+	d.registry.Store(providers.NewRegistry(protocol.DaemonConfig{}))
+	for id, want := range map[string]bool{"claude": true, "codex": true, "pi": false, "gone": true} {
+		if got := d.takesKajiTools(id); got != want {
+			t.Errorf("%s takes Kaji's tools: %v, want %v", id, got, want)
+		}
+	}
+}

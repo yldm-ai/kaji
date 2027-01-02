@@ -69,6 +69,7 @@ func (d *Daemon) botsDeps() bots.Deps {
 			}
 			return nil
 		},
+		TakesTools:          d.takesKajiTools,
 		StartAgent:          func() (provider, model string) { return d.startAgent(d.providers().Snapshots(context.Background())) },
 		ProviderDefaultMode: d.providerDefaultMode,
 		PluginChats:         d.plugins.Chats,
@@ -95,6 +96,12 @@ func (d *Daemon) botsDeps() bots.Deps {
 			d.broadcastSessionEvent(protocol.MsgBotSuggestionChangedEvent, sug)
 		},
 	}
+}
+
+// takesKajiTools reports whether the agent of provider can be given tools over MCP. A provider that is not there now counts as one that can.
+func (d *Daemon) takesKajiTools(provider string) bool {
+	p, ok := d.providers().Get(provider)
+	return !ok || p.Capabilities().SupportsMcpServers
 }
 
 func decodeOptionalJSON(data json.RawMessage, v any) error {

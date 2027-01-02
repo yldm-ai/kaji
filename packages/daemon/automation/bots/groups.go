@@ -1263,6 +1263,10 @@ func (s *Service) dispatchGroupMemberTurn(
 	if outside {
 		labels[outsideLabel] = mark
 	}
+	sysPrompt := BuildBotSystemPrompt(mb, snap)
+	if !outside {
+		sysPrompt = s.systemPrompt(mb, snap)
+	}
 	// The session is recorded before its first turn starts, so a turn never runs in a session that the group does not know.
 	created, err := s.deps.Sessions.Create(protocol.CreateSessionRequest{
 		Cwd: firstNonEmpty(g.Dir, mb.Dir),
@@ -1272,7 +1276,7 @@ func (s *Service) dispatchGroupMemberTurn(
 			Mode:            wantMode,
 			Title:           fmt.Sprintf("[%s] %s (@%s)", g.Name, mb.Name, mb.Handle),
 			TitleSource:     protocol.TitleSourceUser,
-			SystemPrompt:    BuildBotSystemPrompt(mb, snap) + "\n\n" + BuildBotGroupSystemPrompt(*g, mb, members, groupMem.SharedMemory, groupMem.Files),
+			SystemPrompt:    sysPrompt + "\n\n" + BuildBotGroupSystemPrompt(*g, mb, members, groupMem.SharedMemory, groupMem.Files),
 			InjectKajiTools: true,
 			Labels:          labels,
 		},
