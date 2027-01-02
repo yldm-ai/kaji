@@ -5,6 +5,7 @@ package apps
 
 import (
 	"fmt"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -150,6 +151,66 @@ func TestClientsLinkOnlyTheirOwn(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestClientsAnswerFormulas finds a client on computers that can open a workbook and does not call office.AnswerFormulas before anything else in main. The app starts itself again to calculate formulas: without the call it calculates none, and with a late one a second window could open.
+func TestClientsAnswerFormulas(t *testing.T) {
+	checked := 0
+	for _, c := range clients(t) {
+		if !slices.ContainsFunc(c.targets, func(target string) bool {
+			system, _, _ := strings.Cut(target, "_")
+			return system == "macos" || system == "linux" || system == "windows"
+		}) {
+			continue
+		}
+		out, err := exec.Command("go", "list", "-deps", "./"+c.dir).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(strings.Fields(string(out)), shared+"content/office") {
+			continue
+		}
+		checked++
+		first := firstStatement(t, filepath.Join(c.dir, "main.go"), "main")
+		if calls(first, "desktop", "Run") {
+			first = firstStatement(t, "internal/ui/desktop/views.go", "Run")
+		}
+		if check, ok := first.(*ast.IfStmt); !ok || !calls(check.Cond, "office", "AnswerFormulas") {
+			t.Errorf("main of %s does not begin with \"if sshtunnel.AnswerSSH() || office.AnswerFormulas() { return }\"", c.dir)
+		}
+	}
+	if checked < 4 {
+		t.Errorf("checked only %d clients", checked)
+	}
+}
+
+func firstStatement(t *testing.T, path, function string) ast.Stmt {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, decl := range file.Decls {
+		if f, ok := decl.(*ast.FuncDecl); ok && f.Recv == nil && f.Name.Name == function && len(f.Body.List) > 0 {
+			return f.Body.List[0]
+		}
+	}
+	t.Fatalf("%s has no function %s", path, function)
+	return nil
+}
+
+// calls reports whether node calls function of the package imported as pkg.
+func calls(node ast.Node, pkg, function string) (found bool) {
+	ast.Inspect(node, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			if s, ok := call.Fun.(*ast.SelectorExpr); ok && s.Sel.Name == function {
+				from, ok := s.X.(*ast.Ident)
+				found = found || ok && from.Name == pkg
+			}
+		}
+		return !found
+	})
+	return found
 }
 
 // TestPhoneFilesHaveEveryPackageOfTheApp compares what Go links into the phone's app with the files that its acceptance covers. A change of a package that is missing there would go to TestFlight without anybody trying it.

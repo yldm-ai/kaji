@@ -5,6 +5,7 @@ package office
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -155,6 +156,11 @@ type Document struct {
 
 // Load reads the document in data, whose name gives its kind, and applies edits.
 func Load(name string, data []byte, edits Edits) (doc *Document, err error) {
+	return loadUntil(context.Background(), name, data, edits)
+}
+
+// loadUntil is Load with formulas calculated only until ctx ends.
+func loadUntil(ctx context.Context, name string, data []byte, edits Edits) (doc *Document, err error) {
 	// The bytes come from anywhere, and a parser that panics on a damaged file must not take the app with it.
 	defer func() {
 		if r := recover(); r != nil {
@@ -168,7 +174,7 @@ func Load(name string, data []byte, edits Edits) (doc *Document, err error) {
 	switch kind {
 	case KindWorkbook:
 		doc = &Document{Kind: kind}
-		err = doc.loadWorkbook(data, edits)
+		err = doc.loadWorkbook(ctx, data, edits)
 	case KindDocument, KindPresentation:
 		var pkg *archive
 		pkg, err = openArchive(data)
