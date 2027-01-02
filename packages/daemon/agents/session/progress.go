@@ -128,8 +128,8 @@ func (m *Manager) NoteTrailingAsk(sessionID, turnID string) {
 	if m.lastTurnReply(sessionID, turnID) == "" {
 		return
 	}
-	// All of the reply counts, which a provider may have streamed in several rows.
-	reply := m.LastReply(sessionID)
+	// All of the reply counts, which a provider may have streamed in several rows, but not that of the turn before: with no message between them, as when Claude Code goes on by itself, the two stand side by side.
+	reply := m.TurnReply(sessionID, turnID)
 	ask, code := protocol.PendingApproval(reply)
 	routine := false
 	if ask == "" {

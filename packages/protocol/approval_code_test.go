@@ -63,3 +63,30 @@ func TestNeedsKeepTheirCode(t *testing.T) {
 		t.Errorf("another code is from %v, want %v", other.Needs[0].Since, later)
 	}
 }
+
+// A code that was confirmed or ran out is asked for no more, and what else the session needs stays.
+func TestCodesAreOverWithTheirSignIn(t *testing.T) {
+	now := time.Now()
+	var none *SessionProgress
+	if none.CodesOver(now) != nil || none.HeardOfSignIn() != nil {
+		t.Error("a session without progress got some")
+	}
+	p := none.AwaitsApproval("Enter the code AAAA-1111", "AAAA-1111", now)
+	if p.CodesOver(now.Add(-time.Second)).PendingCode() == "" {
+		t.Error("a code that was asked for later is gone")
+	}
+	over := p.SignInOver(now)
+	if p.PendingCode() == "" || over.PendingCode() != "" || len(over.Needs) != 1 || over.Needs[0].Kind != NeedInput || over.Needs[0].Routine || ApprovalCode(over.Needs[0].Text) != "" {
+		t.Errorf("after the sign-in: %+v", over)
+	}
+	if left := over.HeardOfSignIn(); left != nil {
+		t.Errorf("after the agent went on: %+v", left)
+	}
+	if left := p.HeardOfSignIn(); left.PendingCode() != "AAAA-1111" {
+		t.Errorf("a code that still waits is gone: %+v", left)
+	}
+	both := &SessionProgress{Phase: PhaseBlocked, Needs: []SessionNeed{{Kind: NeedApproval, Text: "the code", Code: "AAAA-1111", Since: now}, {Kind: NeedDecision, Text: "Which region?", Since: now}}}
+	if left := both.SignInOver(now); len(left.Needs) != 1 || left.Needs[0].Text != "Which region?" || left.Phase != PhaseBlocked {
+		t.Errorf("the other need: %+v", left)
+	}
+}

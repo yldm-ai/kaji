@@ -303,10 +303,14 @@ func (p *SessionProgress) AwaitsApproval(ask, code string, now time.Time) *Sessi
 
 // Answered returns p after somebody answered what the session needs of the given kinds, or all of it when none is given, while its turn goes on. A session that needs nothing more is no longer blocked.
 func (p *SessionProgress) Answered(kinds ...string) *SessionProgress {
+	return p.withoutNeeds(func(n SessionNeed) bool { return len(kinds) == 0 || slices.Contains(kinds, n.Kind) })
+}
+
+func (p *SessionProgress) withoutNeeds(over func(SessionNeed) bool) *SessionProgress {
 	if p.NeedsSince() == nil {
 		return p
 	}
-	left := slices.DeleteFunc(slices.Clone(p.Needs), func(n SessionNeed) bool { return len(kinds) == 0 || slices.Contains(kinds, n.Kind) })
+	left := slices.DeleteFunc(slices.Clone(p.Needs), over)
 	if len(left) == len(p.Needs) {
 		return p
 	}
