@@ -119,7 +119,8 @@ func (s *Service) worktreeCleanupStateUncached(ctx context.Context, cwd, baseBra
 	}
 	out.Unpushed = n
 	needHidden := !out.Status.Dirty
-	needUpstream := st.Upstream != "" && st.Branch != "" && st.Branch != "(detached)"
+	// Asked for also without st.Upstream, which is empty when the remote no longer has the branch.
+	needUpstream := st.Branch != "" && st.Branch != "(detached)"
 	if needHidden && needUpstream {
 		var (
 			hidden      []string

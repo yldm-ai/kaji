@@ -135,6 +135,8 @@ type GitState struct {
 	Unread bool
 	IsRepo bool
 	Branch string
+	// Committed reports that the daemon named a commit, which a repository without any has not.
+	Committed bool
 	// Base is the branch the workspace merges into, the default branch for delivery.
 	Base     string
 	Upstream string
@@ -164,6 +166,7 @@ func NewGitState(st *protocol.CheckoutStatus, hasRemote, unreviewed bool) GitSta
 	return GitState{
 		IsRepo:     true,
 		Branch:     st.Branch,
+		Committed:  st.HeadSHA != "",
 		Base:       st.BaseBranch,
 		Upstream:   st.Upstream,
 		HasRemote:  hasRemote || st.Upstream != "" || st.Forge != nil,
@@ -267,8 +270,9 @@ func shipPrimary(g GitState, pr PRState, pending PendingKind, running bool) Ship
 	if !g.HasRemote {
 		return ShipStep{Kind: ShipPublish, DisabledReason: ShipBlockNoRemote}
 	}
-	// A feature branch never pushed counts as ahead: publishing it is the next step.
-	if g.Ahead > 0 || (g.Upstream == "" && !g.OnDefault() && !pr.Open() && !pr.Merged()) {
+	// A branch never pushed counts as ahead: publishing it is the next step. That is so for the default branch too once it has a commit, as in a repository that just got its remote.
+	unpushed := g.Upstream == "" && !pr.Open() && !pr.Merged() && (!g.OnDefault() || g.Branch != "" && g.Committed)
+	if g.Ahead > 0 || unpushed {
 		if g.OnDefault() {
 			return ShipStep{Kind: ShipPush, Confirm: true}
 		}

@@ -546,6 +546,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 	} else {
 		out, err = runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=normal", "-z")
 	}
+	upstreamExists := false
 	if err == nil {
 		// The status is kept with its workspace, so what goes into it is copied: a part of out would keep the whole listing in memory.
 		for pos := 0; pos < len(out); {
@@ -570,6 +571,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 			case strings.HasPrefix(line, "# branch.upstream "):
 				st.Upstream = strings.Clone(strings.TrimSpace(line[len("# branch.upstream "):]))
 			case strings.HasPrefix(line, "# branch.ab "):
+				upstreamExists = true
 				rest := strings.TrimSpace(line[len("# branch.ab "):])
 				if sp := strings.IndexByte(rest, ' '); sp > 0 {
 					aStr := strings.TrimPrefix(rest[:sp], "+")
@@ -631,6 +633,10 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 				}
 			}
 		}
+	}
+	if !upstreamExists {
+		// git names the upstream that is configured also when the remote has no such branch, as after the clone of an empty repository, and then counts nothing. The commits are not pushed.
+		st.Upstream = ""
 	}
 	st.Dirty = st.StagedCount > 0 || st.ModifiedCount > 0 || st.Untracked > 0 || len(st.ConflictFiles) > 0
 	sort.Strings(st.ConflictFiles)

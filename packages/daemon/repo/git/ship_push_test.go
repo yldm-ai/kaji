@@ -69,6 +69,33 @@ func TestPushWithoutRemote(t *testing.T) {
 	}
 }
 
+// The clone of an empty repository follows a branch that the remote does not have yet, and git names it all the same.
+func TestTheFirstCommitOfAnEmptyCloneIsNotPushed(t *testing.T) {
+	r := newTestRepo(t)
+	origin, clone := filepath.Join(r.root, "empty.git"), filepath.Join(r.root, "clone")
+	r.git("init", "-q", "--bare", "-b", "main", origin)
+	r.gitIn(r.root, "clone", "-q", origin, clone)
+	r.gitIn(clone, "config", "user.email", "test@kaji.dev")
+	r.gitIn(clone, "config", "user.name", "Test")
+	r.gitIn(clone, "commit", "-q", "--allow-empty", "-m", "first")
+	if st := r.svc.LocalStatus(r.ctx, clone, "main"); st.Upstream != "" || st.HeadSHA == "" {
+		t.Fatalf("before the push: upstream %q, head %q", st.Upstream, st.HeadSHA)
+	}
+	if err := r.svc.Push(r.ctx, clone); err != nil {
+		t.Fatal(err)
+	}
+	if st := r.svc.LocalStatus(r.ctx, clone, "main"); st.Upstream != "origin/main" || st.Ahead != 0 {
+		t.Fatalf("after the push: upstream %q, %d ahead", st.Upstream, st.Ahead)
+	}
+	// A branch that the remote lost is not pushed either.
+	r.gitIn(clone, "push", "-q", "origin", "HEAD:refs/heads/feat")
+	r.gitIn(clone, "checkout", "-q", "-b", "feat", "origin/feat")
+	r.gitIn(clone, "push", "-q", "origin", ":feat")
+	if st := r.svc.LocalStatus(r.ctx, clone, "main"); st.Upstream != "" {
+		t.Fatalf("after the remote lost the branch: upstream %q", st.Upstream)
+	}
+}
+
 func TestForcePushUsesLease(t *testing.T) {
 	r := newTestRepo(t)
 	other := withOrigin(r)
