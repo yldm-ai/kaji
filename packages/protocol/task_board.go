@@ -732,8 +732,9 @@ func (r *TaskRecord) Apply(req TaskUpdateRequest, at time.Time) error {
 		}
 	}
 	r.PutOnBoard(at)
-	// Somebody accepted the task already, and only evidence was missing.
-	proves := req.Column == "" && r.Card.Column == TaskColumnReview && r.Acceptance != nil && r.Acceptance.Status == TaskAccepted && !r.HasEvidence()
+	// Somebody accepted the task already, and only evidence was missing. One that was rejected before stays in To Do meanwhile; a card that somebody moved after the acceptance stays where it is.
+	proves := req.Column == "" && r.Acceptance != nil && r.Acceptance.Status == TaskAccepted && !r.HasEvidence() &&
+		(r.Card.Column == TaskColumnReview || !r.Card.MovedAt.After(r.Acceptance.At))
 	r.AddEvidence(req.Evidence, req.By, at)
 	c := *r.Card
 	c.EditedAt = &at

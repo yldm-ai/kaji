@@ -36,6 +36,27 @@ func TestLateEvidenceCompletesAnAcceptance(t *testing.T) {
 	if err := r.Apply(proof, at); err != nil || r.Card.Column != TaskColumnDone {
 		t.Errorf("accepted and proven is in %s, %v", r.Card.Column, err)
 	}
+
+	// A rejected task that is accepted again waits in To Do, unless somebody moves it.
+	for _, moved := range []bool{false, true} {
+		at := time.Unix(1000, 0)
+		next := func() time.Time { at = at.Add(time.Second); return at }
+		r := boardTask(TaskDone, at)
+		for _, status := range []string{TaskRejected, TaskAccepted} {
+			r.SetAcceptance(TaskAcceptance{Status: status, By: "QA", At: next()})
+			r.FollowAcceptance(at)
+		}
+		want := TaskColumnDone
+		if moved {
+			want = TaskColumnBacklog
+			if err := r.Apply(TaskUpdateRequest{ID: "tk-1", Column: want}, next()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := r.Apply(proof, next()); err != nil || r.Card.Column != want {
+			t.Errorf("rejected, accepted and proven, moved %v: in %s, want %s, %v", moved, r.Card.Column, want, err)
+		}
+	}
 }
 
 func TestAHostThatDropsFieldsIsNoticed(t *testing.T) {
