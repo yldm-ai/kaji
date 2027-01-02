@@ -345,6 +345,49 @@ func TestDecidePlacementRespectsOverflowOnlyCloudPool(t *testing.T) {
 	}
 }
 
+// What a task needs of a computer does not change while it waits: a failure or another answer at a later look must not send it to a cloud node.
+func TestDecidePlacementKeepsAKnownConstraint(t *testing.T) {
+	mac := testCandidate("", "srv-mac", "mac-studio", "darwin", "arm64", false, false, 16, 55, 60, 3, 2, 8, nil)
+	node := testCandidate("cloud-1", "srv-cloud-1", "cloud-aws-1", "linux", "amd64", true, false, 8, 10, 20, 7, 0, 8, nil)
+	win := testCandidate("win-1", "srv-win-1", "pc-win11", "windows", "amd64", false, false, 16, 30, 40, 4, 0, 8, nil)
+	win2 := testCandidate("win-2", "srv-win-2", "pc-win12", "windows", "amd64", false, false, 16, 20, 30, 4, 0, 8, nil)
+	calls, fail := 0, true
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		if fail {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(`{"model":"jev-1.14.0","answers":{"constraint":{"type":"choice","choice":"none","confidence":0.99},"host":{"type":"choice","choice":"pc-win11","confidence":0.97}}}`))
+	}))
+	defer srv.Close()
+	tc := NewTierClassifier(TierClassifierOptions{Client: JevClient{Endpoint: srv.URL, TokenSource: func() (string, error) { return "sk-test", nil }}})
+	for name, c := range map[string]struct {
+		hosts []Candidate
+		works bool
+		want  string
+		calls int
+	}{
+		"no host fits":              {[]Candidate{mac, node}, false, "", 0},
+		"one host fits":             {[]Candidate{mac, node, win}, false, "pc-win11", 0},
+		"two fit and Jev fails":     {[]Candidate{mac, node, win, win2}, false, "pc-win11 pc-win12", 1},
+		"two fit and Jev sees none": {[]Candidate{mac, node, win, win2}, true, "pc-win11 pc-win12", 1},
+	} {
+		calls, fail = 0, !c.works
+		res := tc.DecidePlacement(t.Context(), PlacementDecisionInput{Prompt: "Build the installer", Candidates: c.hosts, Known: TaskConstraintWindows, KnownConfidence: 0.99})
+		names := make([]string, len(res.Ordered))
+		for i, h := range res.Ordered {
+			names[i] = h.Name
+		}
+		if got := strings.Join(names, " "); got != c.want || calls != c.calls {
+			t.Errorf("%s: hosts %q after %d calls, want %q after %d", name, got, calls, c.want, c.calls)
+		}
+		if res.AllowsCloudGrow() || !res.ConstraintAccepted || res.Constraint != TaskConstraintWindows || res.Excluded["cloud-1"] == "" {
+			t.Errorf("%s: the constraint is gone: %+v", name, res)
+		}
+	}
+}
+
 func TestDecidePlacementFallbacksRecordExactReasonAndStats(t *testing.T) {
 	candidates := []Candidate{
 		testCandidate("", "srv-mac", "mac-studio", "darwin", "arm64", false, false, 16, 55, 60, 3, 2, 8, nil),
