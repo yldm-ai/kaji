@@ -228,6 +228,9 @@ func (h *Host) count(c *client, pid int) {
 		if err := capMemory(pid); err != nil {
 			log.Printf("session %s: the memory of its worker (pid %d) is not limited: %v", c.sessionID, pid, err)
 		}
+		if err := endFirst(pid); err != nil {
+			log.Printf("session %s: its worker (pid %d) is no more likely to end than others when the memory runs out: %v", c.sessionID, pid, err)
+		}
 	}
 	c.countIn(cgroupOf(pid))
 }
