@@ -57,7 +57,7 @@ func (u *appUpdater) counts() (prepared, watched, confirmed int) {
 }
 
 // startUpdatingApp starts the app of a Mac. Its first check finds nothing, and offer has a later one find a version.
-func startUpdatingApp(t *testing.T, u *appUpdater) (ui *nsgotest.App, app *state.AppState, offer func(version string)) {
+func startUpdatingApp(t *testing.T, u state.AppUpdater, more ...nsgotest.Option) (ui *nsgotest.App, app *state.AppState, offer func(version string)) {
 	t.Helper()
 	if !fixture.Headless() {
 		t.Skip("the updater of a platform would look for a real update")
@@ -73,9 +73,9 @@ func startUpdatingApp(t *testing.T, u *appUpdater) (ui *nsgotest.App, app *state
 		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true, AppUpdates: u})
 		app.AppUpdate.Idle = func() time.Duration { return 0 }
 		return fixture.RootOf(cx, app)
-	}, nsgotest.Size(1280, 900), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), fixture.EnglishStorage(nil),
+	}, append([]nsgotest.Option{nsgotest.Size(1280, 900), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), fixture.EnglishStorage(nil),
 		nsgotest.UpdaterState(core.UpdaterState{Managed: core.UpdaterSelf, ReadsManifest: true, AutomaticChecks: true, AutomaticDownloads: true, CheckInterval: time.Hour,
-			Origin: core.UpdaterOrigin{Kind: core.UpdaterOriginBundle, Path: "/Applications/Kaji.app", Writable: true}}))
+			Origin: core.UpdaterOrigin{Kind: core.UpdaterOriginBundle, Path: "/Applications/Kaji.app", Writable: true}})}, more...)...)
 	ui.WaitFor("id:home-surface", 3*time.Second)
 	return ui, app, func(version string) {
 		ui.Update = func(bool) core.UpdateCheck {
@@ -121,6 +121,24 @@ func AppUpdatesWhileNobodyIsThere(t *testing.T) {
 	ui.WaitUntil(5*time.Second, func() bool { return ui.Restarts == 1 })
 	if prepared, watched, _ := u.counts(); prepared != 1 || watched != 1 {
 		t.Errorf("kept the old version %d times and watched the new one %d times, want once each", prepared, watched)
+	}
+}
+
+// AppLooksForUpdatesWhileItStaysOpen checks that an app without an AppUpdater, as on Linux, asks as often as updates.interval says although nobody leaves its window and comes back.
+func AppLooksForUpdatesWhileItStaysOpen(t *testing.T) {
+	ui, _, _ := startUpdatingApp(t, nil, nsgotest.Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop}),
+		nsgotest.UpdaterState(core.UpdaterState{Managed: core.UpdaterSelf, ReadsManifest: true, AutomaticChecks: true, CheckInterval: 10 * time.Minute}))
+	checks := 0
+	ui.Update = func(bool) core.UpdateCheck {
+		checks++
+		return core.UpdateCheck{App: "Kaji", Current: "0.1.0.0"}
+	}
+	for range 60 {
+		ui.Advance(time.Minute)
+	}
+	// Each check waits for the next look, which comes every five minutes.
+	if checks < 4 || checks > 6 {
+		t.Errorf("looked %d times in an hour, want every ten minutes", checks)
 	}
 }
 

@@ -191,6 +191,10 @@ func TestKajiSessionHostMigrationVisualAcceptance(t *testing.T) {
 }
 func TestKajiAppUpdatesWhileNobodyIsThere(t *testing.T) { hosts.AppUpdatesWhileNobodyIsThere(t) }
 
+func TestKajiAppLooksForUpdatesWhileItStaysOpen(t *testing.T) {
+	hosts.AppLooksForUpdatesWhileItStaysOpen(t)
+}
+
 func TestKajiAppUpdateNowOrNotAtAll(t *testing.T) { hosts.AppUpdateNowOrNotAtAll(t) }
 
 func TestKajiAppUpdateWorked(t *testing.T) { hosts.AppUpdateWorked(t) }

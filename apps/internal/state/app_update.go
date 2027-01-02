@@ -86,6 +86,13 @@ func newAppUpdateState(s *AppState) *AppUpdateState {
 
 // Watch follows the updates of the app under cx, the scope of its main window. Without an AppUpdater NSGo installs them when the app quits.
 func (u *AppUpdateState) Watch(cx *core.Scope) {
+	// By itself NSGo checks only as the app starts and as the user comes back to it, and a window can stay open for days.
+	var check func()
+	check = func() {
+		updater.CheckDaily(cx)
+		cx.AfterFunc(appUpdateCheck, check)
+	}
+	cx.AfterFunc(appUpdateCheck, check)
 	if u.updates == nil {
 		return
 	}
@@ -120,12 +127,6 @@ func (u *AppUpdateState) Watch(cx *core.Scope) {
 		cx.AfterFunc(appUpdateLook, look)
 	}
 	cx.AfterFunc(appUpdateLook, look)
-	var check func()
-	check = func() {
-		updater.CheckDaily(cx)
-		cx.AfterFunc(appUpdateCheck, check)
-	}
-	cx.AfterFunc(appUpdateCheck, check)
 }
 
 // tell says how the last update ended.
