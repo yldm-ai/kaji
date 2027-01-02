@@ -343,6 +343,13 @@ func TestWorkGoesOnWithoutTheControlComputer(t *testing.T) {
 	if _, err := a.cl.ControlStatus(ctx); err == nil || !strings.Contains(err.Error(), "kaji control promote") {
 		t.Errorf("control status: %v", err)
 	}
+	// Only the control computer reads the records of all hosts, so without it the board says whose are missing.
+	if board, err := a.cl.TaskBoard(ctx, protocol.TaskBoardRequest{}); err != nil || len(board.Hosts) != 3 || board.Hosts[1].ServerID != control.ServerID() || board.Hosts[1].Online || board.Hosts[2].ServerID != b.ServerID() || board.Hosts[2].Error == "" {
+		t.Errorf("the board knows of %+v, %v", board.Hosts, err)
+	}
+	if list, err := a.cl.ListTasks(ctx, protocol.TaskListRequest{Hosts: []string{control.ServerID()}}); err != nil || len(list.Hosts) != 3 {
+		t.Errorf("the list knows of %+v, %v", list.Hosts, err)
+	}
 
 	before, err := b.cl.ControlPromote(ctx)
 	if err != nil || before.ServerID != control.ServerID() || before.Online {

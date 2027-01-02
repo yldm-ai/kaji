@@ -303,7 +303,43 @@ func (l *taskLedger) all() ([]protocol.TaskRecord, []protocol.TaskHost, error) {
 	slices.SortFunc(records, func(a, b protocol.TaskRecord) int {
 		return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), cmp.Compare(a.ID, b.ID))
 	})
-	return records, hosts, nil
+	return records, append(hosts, l.unreadHosts()...), nil
+}
+
+// unreadHosts are the hosts whose records this daemon does not have, because the control computer does not answer: that comes first. The control computer reads them all, and the others ask it, so without it they know only their own.
+func (l *taskLedger) unreadHosts() []protocol.TaskHost {
+	if l.d.isControl() {
+		return nil
+	}
+	_, h, err := l.d.controlLink()
+	if err == nil {
+		return nil
+	}
+	// Many hosts are known only from the control computer, and it may have no address here either.
+	list, err := l.d.fleetHosts()
+	if err != nil {
+		l.d.logger().Warn("task ledger: list hosts", "error", err)
+	}
+	control := protocol.TaskHost{HostID: h.ID, ServerID: l.d.conn.fleet.Control(), Name: h.Name}
+	var others []protocol.TaskHost
+	for _, h := range list {
+		switch {
+		case h.Disabled || h.ServerID == l.serverID:
+		case h.ServerID == control.ServerID:
+			control.HostID, control.Name = h.ID, cmp.Or(h.Name, h.ID)
+		default:
+			// Those that only the control computer reaches are out of reach with it.
+			others = append(others, protocol.TaskHost{HostID: h.ID, ServerID: h.ServerID, Name: cmp.Or(h.Name, h.ID), Online: h.Status == "online" && !h.FromFleet})
+		}
+	}
+	slices.SortFunc(others, func(a, b protocol.TaskHost) int {
+		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.HostID, b.HostID))
+	})
+	out := append([]protocol.TaskHost{control}, others...)
+	for i := range out {
+		out[i].Error = fmt.Sprintf("they are read by %s, the control computer, which does not answer", control.Name)
+	}
+	return out
 }
 
 // mergeTaskRecords leaves out the records of daemons that sent a task on, once the one that has it now has a record of its own, which takes over what only the first one knows.
