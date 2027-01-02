@@ -26,7 +26,7 @@ func NewControlCmd() *cobra.Command {
 		Short: "Follow the sessions of all connected hosts from one control center",
 		Long:  "One computer of a fleet is the control computer: it places new work and follows the others, which ask it. It is the first one that added a host, and `kaji control promote` gives the role to another one, also when the old one is gone. As a control center, its daemon follows the sessions and the machines of its connected hosts (kaji hub), keeps a register of the tasks given out, and reports to a webhook: what matters at once, and a digest from time to time. Make a daemon one with kaji daemon config set control_center.enabled true and control_center.webhook_url. Hosts need no configuration, and where work runs stays as it is.",
 	}
-	cmd.AddCommand(newControlStatusCmd(), newControlSessionsCmd(), newControlRegisterCmd(), newControlDigestCmd(), newControlTestCmd(), newControlReceiveCmd(), newControlFollowCmd(), newControlWakeCmd(), newControlLinkCmd(), newControlPromoteCmd())
+	cmd.AddCommand(newControlStatusCmd(), newControlSessionsCmd(), newControlRegisterCmd(), newControlDigestCmd(), newControlTestCmd(), newControlReceiveCmd(), newControlFollowCmd(), newControlWakeCmd(), newControlLinkCmd(), newControlPromoteCmd(), newControlBrainCmd())
 	return cmd
 }
 
@@ -114,7 +114,7 @@ func newControlStatusCmd() *cobra.Command {
 						}
 						hosts = append(hosts, sum)
 					}
-					printControl(hosts, st.Tasks, st.NeedsInput, st.Blocked, st.Inbox)
+					printControl(hosts, st.Tasks, st.NeedsInput, st.Blocked, st.Inbox, st.Brain)
 					printLedger(st.TaskLedger)
 					printHostDetails(hosts)
 					if len(kept) > 0 {
@@ -155,7 +155,7 @@ func newControlDigestCmd() *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(digest, func() {
-					printControl(digest.Hosts, digest.Tasks, digest.NeedsInput, digest.Blocked, digest.Inbox)
+					printControl(digest.Hosts, digest.Tasks, digest.NeedsInput, digest.Blocked, digest.Inbox, digest.Brain)
 					printLedger(digest.TaskLedger)
 					printHostDetails(digest.Hosts)
 					fmt.Println()
@@ -381,7 +381,7 @@ func printRollout(r *protocol.HookRollout) {
 	}
 }
 
-func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTask, waiting, blocked []protocol.ControlNeedsInput, inbox *protocol.ControlInbox) {
+func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTask, waiting, blocked []protocol.ControlNeedsInput, inbox *protocol.ControlInbox, left []protocol.BrainCase) {
 	rows := make([][]string, 0, len(hosts))
 	for _, h := range hosts {
 		state, load := "online", "-"
@@ -431,6 +431,9 @@ func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTa
 		}
 		cmdutil.PrintTable([]string{list.title, "TITLE", "SESSION", "HOST", "TASK", "WAITS FOR"}, rows)
 		fmt.Println()
+	}
+	if len(left) > 0 {
+		fmt.Printf("The brain leaves %d things to you: kaji control brain\n\n", len(left))
 	}
 	if inbox != nil {
 		fmt.Println(inboxText(inbox, len(waiting)) + waitingKinds(waiting))

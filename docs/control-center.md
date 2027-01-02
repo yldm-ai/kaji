@@ -95,7 +95,7 @@ The webhook works as the [event webhook](#event-webhook) does, which stays separ
 | `worktree.cleanup` | the [worktree of a merged pull request](fleet.md#disk-space) on a host is gone, or stays and why |
 | `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed`, `pr.checks_passed`, `pr.conflict`, `pr.conflict_resolved`, `pr.behind`, `pr.ready_for_review`, `pr.review_comment` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in, on any of the hosts |
 | `rollout.*`, `release.published` | a new version of Kaji is [on its way](#rollouts-of-kaji) to the hosts |
-| `swarm.*`, `placement.*`, `host.provider_*`, `cloud.*`, `daemon.*`, `auth.*` | [something else](#events-of-hosts-swarms-and-cloud-nodes) happens on a host |
+| `swarm.*`, `placement.*`, `host.provider_*`, `cloud.*`, `daemon.*`, `auth.*`, `brain.person` | [something else](#events-of-hosts-swarms-and-cloud-nodes) happens on a host |
 
 `control_center.events` can also name `session.state` and `session.finished`, which say again what the events above say. A list that you wrote yourself does not grow with a new version of Kaji: add the events you want, or remove the list. `control.digest` is sent at each interval: `digest.tasks` has every registered task with its state, host and ETA, and `overdue` when the ETA has passed, `digest.taskLedger` sums up the task ledger that `kaji-cli tasks list` shows, with the tasks nobody registered: `counts` by status, `total`, and in `tasks` those that have not ended or ended within the last day, at most 100, without prompts, paths and failure texts, `digest.needsInput` has every session with a permission request or a question open, with its `ageSeconds` and whether it is `stuck`, the longest wait first, `digest.blocked` has in the same way the sessions that stopped after they said what they need, `digest.sessions` has every session as `kaji-cli control sessions` shows it, without those that finished more than a day ago (`digest.finishedEarlier` counts them) and with the `error` of those that failed, of which the `summary` names the last three, `digest.rollout` says where the newest version of Kaji is live, `digest.pullRequests` has the pull request events since the last periodic digest, and `digest.hosts` counts the sessions of each host by state, without the finished ones, and has its `details`. A digest that says nothing new is left out unless a session waits for an answer; `digest_unchanged: true` sends it anyway, as a sign of life. What happens on a host during a short loss of the link is sent when it is back. After a restart of the control center itself, the sessions that are in another state than before are reported then, unless it was down for more than three days.
 
@@ -150,6 +150,50 @@ A session that was given its work, by another session, `kaji-cli`, a board, a sc
 
 Only a question about pushing, opening a pull request or going on with the next step counts. Everything else waits for you and is sent as `session.question`, and as `session.stuck` after `needs_input_after`: a choice about the product, money, deleting or force-pushing, a merge, a deployment, a permission request that is [not low-risk](#requests-that-wait-for-you), and any question that Kaji does not fully understand. So is a session that was answered three times within an hour. A question that such a session writes at the end of its reply counts too, and the session is `needs_input` then instead of `done`. The digest repeats every session that waits, with its question and how long it has waited. Sessions that you start in the app are never answered for you.
 
+### The brain
+
+The brain keeps the work going while nobody watches. It is off at first, and runs only on the control computer. Every two minutes it looks at all sessions, the task board, the pull requests, the rollout and the load of the hosts, and acts:
+
+| It sees | It does |
+|---|---|
+| a session that is `blocked` or `needs_input` for more than 2 minutes, and that somebody gave its work | has a model read the task and the question, and answers in the same session. A question that the [policy](#routine-questions) answers gets 10 minutes |
+| a session that another computer has to go on with | has the first push what it has, and starts one on another host. The first is archived once the other one runs, unless it has files that are not committed, and its card waits for the other one |
+| a session that a restart cut off, that ended halfway, or that shows no progress for long | tells it once how to go on |
+| a session that failed | tells it how to go on. When the same error comes again, another agent goes on in the same directory, with what is not committed, and the failed session is archived |
+| a pull request with conflicts | tells its session, and starts one that repairs it when that does not help |
+| a rollout that failed on a host, or a rejected task | has it repaired |
+| tasks In Review | starts sessions that try up to four of them each on a real machine, and accepts or rejects them by what these found. Tasks for a Mac have a session of their own. What was merged is checked once it is rolled out |
+| a failed session or an old card whose work was given out again | archives it |
+| two sessions at work on the very same prompt in one repository | stops and archives the one that has no changes, commits or pull request |
+| no host with room | asks the [cloud pool](cloud-nodes.md) for a node, within its budget |
+
+It never answers a request for a permission, a credential or a sign-in. The model that words an answer also has to name what the answer would bring about, and Kaji sends none that it says spends money, loses data for good, rewrites pushed history, uses an account, goes outside the project or settles the product. All of this is listed under "Left to you", like what was tried often enough: a task that came back from three repairs, a pull request whose conflicts came back five times, a session that was answered twice and still waits, work that passed its check and is not merged. Each of them is sent once as `brain.person` and is in `kaji-cli control status` and the digest.
+
+It leaves a conversation that you have with a session alone: it does not answer it, and it does not check, repair or merge its work until you put the session away. It does not wake a session that somebody stopped, and writes to none more than 5 times in 6 hours. Failed CI checks are not its business.
+
+```bash
+kaji-cli daemon config set control_center.brain.dry_run true          # first only write down what it would do
+kaji-cli daemon config set control_center.brain.repos '[owner/name]'  # where it may start sessions; without it, it only answers
+kaji-cli daemon config set control_center.brain.rules '["Do not start CI"]'  # what you want kept everywhere
+kaji-cli daemon config set control_center.brain.enabled true
+kaji-cli control brain                                                # what it did, its sessions and what it leaves to you
+kaji-cli control brain --look                                         # have it look around now
+kaji-cli control brain --retry review:tk-1a2b                         # hand a case back to it that was left to you
+```
+
+The control computer needs a project of each repository in `repos` (`kaji-cli project add`), which is where the sessions of the brain begin; the hosts clone it. Work in a checkout of a repository that is not in `repos`, or not known, is not checked.
+
+| Setting below `control_center.brain` | Meaning |
+|---|---|
+| `interval` | the time between two looks, at least 30s; 2m without it |
+| `max_workers` | how many sessions of its own may be at work at a time; 3 without it. Those that wait for you do not count, up to as many again |
+| `rules` | sentences that the model and every session of the brain have to keep to |
+| `merge` | merges a pull request that passed its check on a real machine, at exactly the commit that was checked and in the way that the repository allows. Without it, or when GitHub refuses, the task stays In Review, and the pull request is listed once under "Left to you" and checked again when it has other commits |
+| `provider`, `model` | the agent of its sessions; the default one without it |
+| `judges` | the models that answer, the first that works; those of `metadata_generation` without it |
+
+Its sessions are not cards of the task board. What they cost counts for the daily budget of automations. When no model answers or no host takes a session, the brain tells you once and goes on when one does. The same goes for work that only some hosts could take, such as one with Linux, after half an hour. What it tried is in `brain.json` in the Kaji home, so a restart repeats nothing.
+
 ### Events of hosts, swarms and cloud nodes
 
 | Event | Sent when |
@@ -169,6 +213,7 @@ Only a question about pushing, opening a pull request or going on with the next 
 | `auth.issued`, `auth.revoked` | a device, an MCP client or a link to the control pages was given access, or a connected host or cloud node its EveryAPI token, a deploy key or the credential of a tool (`auth.kind` is `node`); or it was taken back. The credential itself is never in an event |
 | `auth.expiring`, `auth.expired` | the sign-in to GitHub or the access of a paired device ends within three days, or ended. For a sign-in to GitHub without a known end, GitHub refusing it is the first sign |
 | `auth.quota_low`, `auth.quota_used` | the EveryAPI token of a connected host or cloud node has a quarter of its quota left, then a tenth, from which on it gets no new sessions; or nothing is left. `auth.leftUsd` and `auth.limitUsd` say how much |
+| `brain.person` | the [brain](#the-brain) leaves something to you; `brain.case` is what to hand back with `kaji-cli control brain --retry`, `brain.subject` and `brain.why` say what it is |
 
 Error messages in them are shortened, and secrets of known formats are taken out. None has credentials.
 
@@ -197,7 +242,7 @@ kaji-cli control sessions --json                   # the same as digest.sessions
 | --- | --- |
 | `summary` | everything important in plain sentences, such as "Working, testing, step 3 of 5: Fixing the retry test. PR #42 is open, checks failed." |
 | `hostName`, `provider`, `model`, `repository`, `branch`, `directory`, `worktree`, `taskKey` | where it runs, with what, and on which task |
-| `state`, `phase`, `activity`, `percent` or `step` and `steps` | what it does; `phaseReported` is false when Kaji derived the phase from the state |
+| `state`, `phase`, `activity`, `percent` or `step` and `steps` | what it does; `phaseReported` is false when Kaji derived the phase from the state. `over` says that nothing goes on but what it left running, and `heldUntil` when a session goes on that the daily budget of automations holds |
 | `progressAt`, `lastActivityAt`, both also as an age in seconds | the last progress, and the last sign of life |
 | `needs` | what it waits for, empty while it works on, each with its `kind` (`input`, `approval`, `credentials`, `decision`), `text` and `ageSeconds`, and the `code` that somebody has to confirm, such as that of a device sign-in. Open permission requests and questions are in it too |
 | `stuck` | why it gets nowhere, and since when |
@@ -485,7 +530,7 @@ Each event has a `severity`, as a log does, which is also in the header `X-Webho
 | --- | --- |
 | `critical` | a host is severely short of disk space |
 | `error` | something failed (`session.failed`, `rollout.failed`, `pr.checks_failed` and the like, `daemon.config_error`, `session.prompt_cut`), a question had no answer for too long (`session.stuck` with `no_answer`), a host is severely short of CPU or memory, a sign-in ended (`auth.expired`), a node's EveryAPI quota (`auth.quota_used`) or a cloud budget is used up |
-| `warning` | a session asks (`session.question`, `session.permission_requested`), stopped or shows no progress, a turn failed that is tried again, a host is short of something, offline or lost an agent, `pr.conflict`, `swarm.budget_hit`, `placement.queued`, `cloud.paused`, `cloud.budget`, `auth.expiring`, `auth.quota_low`, `control.moved` |
+| `warning` | a session asks (`session.question`, `session.permission_requested`), stopped or shows no progress, a turn failed that is tried again, a host is short of something, offline or lost an agent, `pr.conflict`, `swarm.budget_hit`, `placement.queued`, `cloud.paused`, `cloud.budget`, `auth.expiring`, `auth.quota_low`, `brain.person`, `control.moved` |
 | `info` | something happened that needs nobody, such as `session.idle`, `session.phase`, `session.resolved`, `pr.merged` or `rollout.done` |
 | `debug` | how work goes in detail: `session.progress`, `session.started`, `session.finished` and most of `session.state` |
 

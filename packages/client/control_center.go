@@ -68,3 +68,10 @@ func (c *Client) ControlPromote(ctx context.Context) (protocol.PlacementControl,
 	err := c.Call(ctx, protocol.MsgControlPromoteReq, nil, &out)
 	return out, err
 }
+
+// ControlBrain returns what the brain of the fleet follows and did. With look it looks around at once, after the answer.
+func (c *Client) ControlBrain(ctx context.Context, req protocol.ControlBrainRequest) (protocol.ControlBrainStatus, error) {
+	var out protocol.ControlBrainStatus
+	err := c.Call(ctx, protocol.MsgControlBrainReq, req, &out)
+	return out, err
+}

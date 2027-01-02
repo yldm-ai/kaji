@@ -99,10 +99,10 @@ func printPhoneUI(store *phoneui.Store) error {
 			fmt.Println("off: phones show the user interface they were installed with")
 			return
 		case ui.Revision == "" && phones == protocol.PhoneUIOn:
-			fmt.Println("on, with nothing published yet: phones show the user interface they were installed with")
+			fmt.Println("on, with nothing published here: phones get what the control computer hands out, and without that show the one they were installed with")
 			return
 		case ui.Revision == "":
-			fmt.Println("none: phones show the user interface they were installed with")
+			fmt.Println("nothing published here: phones get what the control computer hands out, and without that show the one they were installed with")
 			return
 		}
 		fmt.Printf("%s (app %s, %.1f MB)\n", ui.Revision, ui.Version, float64(size)/1e6)

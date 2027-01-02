@@ -152,8 +152,38 @@ func hostCharts(cx *core.Scope, node func() state.Node) core.Node {
 				Tone:     func() phone.LoadTone { return loadTones[r.Read(node()).Level()] },
 			})
 		}
+		charts = append(charts, core.Show{When: func() bool { return node().Machine != nil && node().Machine.NetworkTraffic != nil }, Then: func(cx *core.Scope) core.Node {
+			traffic := func() protocol.Traffic {
+				if m := node().Machine; m != nil && m.NetworkTraffic != nil {
+					return *m.NetworkTraffic
+				}
+				return protocol.Traffic{}
+			}
+			values := func() []float64 { n := node(); return networkTotal(n.NetworkIn, n.NetworkOut) }
+			return phone.LoadChart{
+				TestID: "host-chart-network",
+				Label:  func() string { return locales.NodeNetwork(cx) },
+				Value:  func() string { return hostview.Rate(cx, traffic().In+traffic().Out) },
+				Note: func() string {
+					return locales.NodeReceived(cx) + " " + hostview.Rate(cx, traffic().In) + "\n" + locales.NodeSent(cx) + " " + hostview.Rate(cx, traffic().Out)
+				},
+				Values:   values,
+				Top:      func() float64 { return hostview.TrafficTop(values()) },
+				Capacity: state.NodeHistory,
+			}
+		}})
 		return core.Group{phone.CardTitle(cx, func() string { return locales.PhHostLastMinute(cx) }), phone.GlassPanel(cx, "host-load", core.View{Style: core.Style{Gap: 18}, Children: charts})}
 	}}
+}
+
+// networkTotal adds up what was received and sent at each reading, from the newest back.
+func networkTotal(in, out []float64) []float64 {
+	n := min(len(in), len(out))
+	total := make([]float64, n)
+	for i := range total {
+		total[i] = in[len(in)-n+i] + out[len(out)-n+i]
+	}
+	return total
 }
 
 // hostTasks says whether the computer takes the tasks that are placed automatically and how much of its limits they use.
@@ -230,6 +260,18 @@ func hostDisks(cx *core.Scope, node func() state.Node) core.Node {
 					return locales.PhHostFree(cx, state.FormatBytes(d.Free)) + " · " + locales.NodeMemoryOf(cx, state.FormatBytes(d.Total-min(d.Free, d.Total)), state.FormatBytes(d.Total))
 				})}}
 			}),
+			core.Show{When: func() bool { return node().Machine != nil && node().Machine.DiskTraffic != nil }, Then: func(cx *core.Scope) core.Node {
+				words := func() string {
+					m := node().Machine
+					if m == nil || m.DiskTraffic == nil {
+						return ""
+					}
+					return locales.NodeDiskRead(cx) + " " + hostview.Rate(cx, m.DiskTraffic.In) + " · " + locales.NodeDiskWritten(cx) + " " + hostview.Rate(cx, m.DiskTraffic.Out)
+				}
+				line := phone.Label(words, core.Style{FontSize: 12, LineHeight: 16, FontVariant: core.FontTabularNums}, phone.ColorsOf(cx).Faint, 0)
+				// It goes on with the note of the meter above, closer than two meters are.
+				return core.View{TestID: "host-disk-traffic", Style: core.Style{Margin: core.Edges{Top: -14}}, Children: []core.Node{line}}
+			}},
 		}}))
 	}}
 }

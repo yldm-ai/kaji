@@ -278,6 +278,8 @@ func (ev *HookEvent) describe() string {
 		return ev.Daemon.describe(ev.Type, host)
 	case ev.Auth != nil:
 		return ev.Auth.describe(ev.Type, ev.Time, host)
+	case ev.Brain != nil:
+		return "The brain leaves this to you: " + oneLine(ev.Brain.Subject, 200) + "." + because(ev.Brain.Why)
 	case ev.Session != nil:
 		return ev.describeSession()
 	}

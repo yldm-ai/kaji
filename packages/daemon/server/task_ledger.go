@@ -576,6 +576,12 @@ func botConversation(snap protocol.SessionSnapshot) bool {
 	return false
 }
 
+func (l *taskLedger) bySession(id string) protocol.TaskDispatcher {
+	caller, _ := l.d.sessions.Get(id)
+	caller.ID = id
+	return protocol.TaskBySessionOf(caller)
+}
+
 // dispatcher works out who gave the task out: what the dispatching daemon wrote on the session, the session above it, or what created its workspace. created says who created the session itself.
 func (l *taskLedger) dispatcher(snap protocol.SessionSnapshot, ws protocol.Workspace, created *protocol.TaskDispatcher) protocol.TaskDispatcher {
 	switch {
@@ -587,7 +593,7 @@ func (l *taskLedger) dispatcher(snap protocol.SessionSnapshot, ws protocol.Works
 		}
 		return by
 	case snap.ParentSessionID != "":
-		return protocol.TaskDispatcher{Kind: protocol.TaskBySession, SessionID: snap.ParentSessionID}
+		return l.bySession(snap.ParentSessionID)
 	case snap.Labels[protocol.LabelScheduleID] != "" || snap.Labels[protocol.LabelScheduleRun] != "":
 		return protocol.TaskDispatcher{Kind: string(protocol.ProvenanceSchedule)}
 	case botConversation(snap):
@@ -595,7 +601,7 @@ func (l *taskLedger) dispatcher(snap protocol.SessionSnapshot, ws protocol.Works
 	case ws.BoardCardID != "":
 		return protocol.TaskDispatcher{Kind: protocol.TaskByBoard}
 	case ws.CreatorSessionID != "":
-		return protocol.TaskDispatcher{Kind: protocol.TaskBySession, SessionID: ws.CreatorSessionID}
+		return l.bySession(ws.CreatorSessionID)
 	case created != nil:
 		return *created
 	case ws.ArenaGroupID != "" || ws.CreatedBy != "":
@@ -726,7 +732,9 @@ func (l *taskLedger) needs(snap protocol.SessionSnapshot) []protocol.TaskNeed {
 func (l *taskLedger) taskLabels(req protocol.CreateWorkspaceRequest) map[string]string {
 	by := protocol.TaskDispatcher{Kind: string(req.CreatedBy), HostName: l.d.ownName()}
 	if req.CallerSessionID != "" {
-		by.Kind, by.SessionID = protocol.TaskBySession, req.CallerSessionID
+		host := by.HostName
+		by = l.bySession(req.CallerSessionID)
+		by.HostName = host
 	}
 	if s := req.InitialSession; s != nil && s.Labels[protocol.LabelDispatchedBy] != "" {
 		by = protocol.ParseTaskDispatcher(s.Labels[protocol.LabelDispatchedBy])

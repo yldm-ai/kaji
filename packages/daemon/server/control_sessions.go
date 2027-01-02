@@ -319,7 +319,10 @@ func (d *Daemon) sessionReport(snap protocol.SessionSnapshot) (protocol.ControlS
 		ProgressAt:      sessionProgressAt(snap),
 	}
 	r := baseReport(cs)
-	r.Error, r.WaitingFor, r.Work = snap.LastError, waitingFor(snap), snap.Work
+	r.Error, r.WaitingFor, r.Work, r.Over = snap.LastError, waitingFor(snap), snap.Work, protocol.SessionOver(snap)
+	if l := snap.Limits; l != nil && l.Stop != nil && l.Stop.Kind == protocol.LimitDay && !l.Stop.Until.IsZero() {
+		r.HeldUntil = &l.Stop.Until
+	}
 	last, updated := snap.UpdatedAt, snap.UpdatedAt
 	r.UpdatedAt = &updated
 	if at, ok := d.sessions.LastProgressAt(snap.ID); ok {

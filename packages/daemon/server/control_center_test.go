@@ -19,11 +19,17 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// idleMachine stands in for the computer that runs the tests, which may be too busy to be given work.
+func idleMachine() protocol.MachineStatus {
+	total, free, cpu := uint64(32<<30), uint64(28<<30), 5.0
+	return protocol.MachineStatus{Cores: 8, MemoryTotal: &total, MemoryAvailable: &free, CPUBusyPercent: &cpu}
+}
+
 func startMockDaemon(t *testing.T, home, addr string) *Daemon {
 	t.Helper()
 	mock := providers.NewMockProvider()
 	mock.StepDelay = time.Millisecond
-	d, err := Start(Options{HomeDir: home, ListenAddr: addr, Providers: []providers.Provider{mock}})
+	d, err := Start(Options{HomeDir: home, ListenAddr: addr, MachineLoad: idleMachine, Providers: []providers.Provider{mock}})
 	if err != nil {
 		t.Fatal(err)
 	}

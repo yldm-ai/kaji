@@ -44,7 +44,7 @@ var (
 	errNoControlWebhook = errors.New("the control center has no webhook; set control_center.webhook_url in its config.yaml")
 )
 
-// controlCenter merges the events of this daemon and of its connected hosts, keeps the state they add up to and the register of tasks (control_tasks.go), and posts to the configured webhook. It changes nothing about where work goes, and all it does to a session is to have its daemon answer routine asks (control_answers.go). While the role is off it follows this daemon only, which costs nothing and sends nothing.
+// controlCenter merges the events of this daemon and of its connected hosts, keeps the state they add up to and the register of tasks (control_tasks.go), and posts to the configured webhook. It changes nothing about where work goes, and all it does to a session is to have its daemon answer routine asks (control_answers.go), unless its brain is on (brain.go). While the role is off it follows this daemon only, which costs nothing and sends nothing.
 type controlCenter struct {
 	d       *Daemon
 	sender  *eventhooks.Sender
@@ -97,6 +97,8 @@ type controlCenter struct {
 	// rollouts follows the versions of the hosts, and following waits for its goroutine.
 	rollouts  *controlRollouts
 	following sync.WaitGroup
+	// brain acts on what the center sees (brain.go).
+	brain *fleetBrain
 }
 
 type sentProgress struct {
@@ -204,6 +206,7 @@ func newControlCenter(d *Daemon, sessions []protocol.ControlSession) *controlCen
 	c.stopped, c.stop = context.WithCancel(context.Background())
 	c.wanted = c.config().Enabled
 	c.rollouts = newControlRollouts(c)
+	c.brain = newFleetBrain(c)
 	tasks, err := d.store.ListControlTasks()
 	if err != nil {
 		d.logger().Error("control center: read tasks", "error", err)
@@ -221,6 +224,7 @@ func newControlCenter(d *Daemon, sessions []protocol.ControlSession) *controlCen
 func (c *controlCenter) start() {
 	c.hostsChanged()
 	c.following.Go(func() { c.rollouts.run(c.stopped) })
+	c.following.Go(func() { c.brain.run(c.stopped) })
 	go func() {
 		t := time.NewTicker(controlTick)
 		defer t.Stop()
@@ -1496,12 +1500,13 @@ func (c *controlCenter) readStatus(ctx context.Context, full bool, records []pro
 	if full {
 		ledger = c.d.tasks.summary(time.Now())
 	}
+	left := c.brain.persons()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.lostHostsLocked()
 	c.ledgerHostsLocked(ledger)
 	st := protocol.ControlStatus{Sequence: c.sender.Sequence(), Webhook: c.config().Webhook().URL != "", Tasks: c.taskListLocked(), NeedsInput: c.asksLocked(protocol.HookStateNeedsInput, time.Now()), Blocked: c.asksLocked(protocol.HookStateBlocked, time.Now()), Repositories: repos, Rollout: c.rollouts.current(), GitHubHook: hook, TaskLedger: ledger}
-	st.Inbox = c.inboxLocked(records, st.Tasks, time.Now())
+	st.Inbox, st.Brain = c.inboxLocked(records, st.Tasks, time.Now()), left
 	if st.Webhook {
 		st.Delivery = new(c.sender.Delivery())
 	}
@@ -1552,7 +1557,7 @@ func (c *controlCenter) digest(ctx context.Context) protocol.ControlDigest {
 	var details map[string]*protocol.HostDetails
 	placement := c.askHosts(ctx, func() { details = c.details(ctx) }, func() { reports = c.sessions(ctx, nil, protocol.ControlSessionsRequest{}, "").Sessions })
 	sessions, earlier := digestSessions(reports, time.Now())
-	ledger, records := c.d.tasks.summary(time.Now()), c.inboxRecords()
+	ledger, records, left := c.d.tasks.summary(time.Now()), c.inboxRecords(), c.brain.persons()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.lostHostsLocked()
@@ -1565,7 +1570,7 @@ func (c *controlCenter) digest(ctx context.Context) protocol.ControlDigest {
 		r.TaskKey = c.taskOfLocked(r.ServerID, r.SessionID)
 	}
 	out := protocol.ControlDigest{Tasks: c.taskListLocked(), TaskLedger: ledger, NeedsInput: c.asksLocked(protocol.HookStateNeedsInput, time.Now()), Blocked: c.asksLocked(protocol.HookStateBlocked, time.Now()), Sessions: sessions, FinishedEarlier: earlier, Rollout: c.rollouts.current()}
-	out.Inbox = c.inboxLocked(records, out.Tasks, time.Now())
+	out.Inbox, out.Brain = c.inboxLocked(records, out.Tasks, time.Now()), left
 	for _, h := range c.hostsLocked() {
 		sum := protocol.ControlDigestHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Version: h.version, Error: h.err, Load: h.load, Placement: placement(h), GC: h.gc, Details: details[h.id], Sessions: map[string]int{}}
 		for _, s := range h.sessions {
@@ -1602,7 +1607,7 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 	if resp := map[string]string{
 		protocol.MsgControlStatusReq: protocol.MsgControlStatusResp, protocol.MsgControlTaskRegisterReq: protocol.MsgControlTaskRegisterResp,
 		protocol.MsgControlDigestReq: protocol.MsgControlDigestResp, protocol.MsgControlTestReq: protocol.MsgControlTestResp,
-		protocol.MsgControlEventsReq: protocol.MsgControlEventsResp,
+		protocol.MsgControlEventsReq: protocol.MsgControlEventsResp, protocol.MsgControlBrainReq: protocol.MsgControlBrainResp,
 	}[sm.Type]; resp != "" && d.passToControl(ctx, client, sm, resp) {
 		return true
 	}
@@ -1675,6 +1680,20 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 			}
 		}
 		d.sendSessionReply(client, protocol.MsgControlEventsResp, sm.RequestID, res, err)
+	case protocol.MsgControlBrainReq:
+		var req protocol.ControlBrainRequest
+		var res protocol.ControlBrainStatus
+		err := cmp.Or(center(), unmarshalWireJSON(sm.Data, &req))
+		if err == nil && (req.Look || req.Retry != "") && !client.permissions().has(protocol.PermDaemonManage) {
+			err = errors.New("having the brain look around needs the daemon.manage permission")
+		}
+		if err == nil {
+			res, err = d.control.brain.status(req)
+			if !client.permissions().has(protocol.PermWorkspaceRead) {
+				res.Persons, res.Workers, res.Log = nil, nil, nil
+			}
+		}
+		d.sendSessionReply(client, protocol.MsgControlBrainResp, sm.RequestID, res, err)
 	case protocol.MsgControlTestReq:
 		var req protocol.ControlTestRequest
 		var res protocol.ControlTestResponse
@@ -1726,7 +1745,7 @@ func scrubControlStatus(st *protocol.ControlStatus) {
 	for i := range st.Blocked {
 		st.Blocked[i].Needs = nil
 	}
-	st.Inbox = nil
+	st.Inbox, st.Brain = nil, nil
 }
 
 // scrubControlDigest strips session reports, prompt/request details and inbox items for callers without workspace.read.
@@ -1738,5 +1757,5 @@ func scrubControlDigest(d *protocol.ControlDigest) {
 	for i := range d.Blocked {
 		d.Blocked[i].Needs = nil
 	}
-	d.Inbox = nil
+	d.Inbox, d.Brain = nil, nil
 }
