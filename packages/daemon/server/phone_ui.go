@@ -6,17 +6,28 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/release/phoneui"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// startPhoneUI tells the phones when another user interface was published for them.
+// controlPhoneUITimeout is how long the control computer may take to say what it hands out.
+const controlPhoneUITimeout = 15 * time.Second
+
+// startPhoneUI tells the phones when another user interface was published for them, or when it was turned on or off here.
 func (d *Daemon) startPhoneUI() {
 	ctx, stop := context.WithCancel(context.Background())
 	d.stopPhoneUI = stop
 	if err := d.phoneUI.Watch(ctx, d.logger(), func(ui protocol.PhoneUI) {
 		d.logger().Info("the phone's user interface changed", "revision", ui.Revision, "version", ui.Version)
+		if d.passesPhoneUI() {
+			// This computer has nothing of its own any more, but the control computer may. Without an answer the phones keep what they have, as when they ask.
+			var err error
+			if ui, err = d.controlPhoneUI(ctx); err != nil || !d.passesPhoneUI() {
+				return
+			}
+		}
 		d.broadcastSessionEvent(protocol.MsgPhoneUIChanged, ui)
 	}); err != nil {
 		d.logger().Error("phones only hear of a new user interface when they connect", "error", err)
@@ -37,6 +48,17 @@ func (d *Daemon) passesPhoneUI() bool {
 	}
 	phones, err := d.phoneUI.Phones()
 	return err == nil && phones != protocol.PhoneUIOff
+}
+
+// controlPhoneUI asks the control computer what it hands out.
+func (d *Daemon) controlPhoneUI(ctx context.Context) (protocol.PhoneUI, error) {
+	cl, _, err := d.controlLink()
+	if err != nil {
+		return protocol.PhoneUI{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, controlPhoneUITimeout)
+	defer cancel()
+	return cl.PhoneUI(ctx)
 }
 
 // controlPhoneUIChanged tells the phones here what the control computer hands out now.

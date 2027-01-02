@@ -61,11 +61,15 @@ func (s *Store) read() (published, error) {
 // Current is what phones get, without a Revision when nothing is published or it is off.
 func (s *Store) Current() (protocol.PhoneUI, error) {
 	p, err := s.read()
+	return p.handedOut(), err
+}
+
+func (p published) handedOut() protocol.PhoneUI {
 	if p.Phones == protocol.PhoneUIOff {
-		return protocol.PhoneUI{}, err
+		return protocol.PhoneUI{}
 	}
 	p.Current.On = p.Phones == protocol.PhoneUIOn && p.Current.Revision != ""
-	return p.Current, err
+	return p.Current
 }
 
 // Phones is what the phones do with it: protocol.PhoneUIOn, protocol.PhoneUIOff or nothing by themselves.
@@ -233,7 +237,7 @@ func (s *Store) replace(next protocol.PhoneUI) error {
 	return nil
 }
 
-// Watch calls changed with every user interface that is published after it started, until ctx ends.
+// Watch calls changed with what phones get, each time another user interface is published or SetPhones switches them after it started, until ctx ends.
 func (s *Store) Watch(ctx context.Context, log *slog.Logger, changed func(protocol.PhoneUI)) error {
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return err
@@ -245,7 +249,7 @@ func (s *Store) Watch(ctx context.Context, log *slog.Logger, changed func(protoc
 	if err := w.Add(s.dir); err != nil {
 		return errors.Join(err, w.Close())
 	}
-	last, err := s.Current()
+	last, err := s.read()
 	if err != nil {
 		log.Warn("read the phone's user interface", "error", err)
 	}
@@ -273,14 +277,15 @@ func (s *Store) Watch(ctx context.Context, log *slog.Logger, changed func(protoc
 					settle.Reset(100 * time.Millisecond)
 				}
 			case <-settle.C:
-				now, err := s.Current()
+				now, err := s.read()
 				if err != nil {
 					log.Warn("read the phone's user interface", "error", err)
 					continue
 				}
-				if now.Revision != last.Revision || now.On != last.On {
+				// A computer that hands out nothing itself is switched too: it may pass on what another one has.
+				if now.handedOut().Revision != last.handedOut().Revision || now.Phones != last.Phones {
 					last = now
-					changed(now)
+					changed(now.handedOut())
 				}
 			}
 		}
