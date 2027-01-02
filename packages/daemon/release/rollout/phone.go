@@ -722,8 +722,12 @@ func (s *PhoneSource) uploadToTestFlight(ctx context.Context, worktree, ipaPath 
 	if s.Groups != "" {
 		args = append(args, "-group", s.Groups)
 	}
+	env, err := publishEnv(ctx)
+	if err != nil {
+		return err
+	}
 	cmd := exec.CommandContext(ctx, "go", append(args, ipaPath)...)
-	cmd.Dir = worktree
+	cmd.Dir, cmd.Env = worktree, env
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := runPhoneTool(cmd); err != nil {
@@ -744,6 +748,10 @@ func (s *PhoneSource) verifyTestFlightBuild(ctx context.Context, worktree string
 	if poll <= 0 {
 		poll = DefaultPhoneTestFlightPoll
 	}
+	env, err := publishEnv(ctx)
+	if err != nil {
+		return PhoneTestFlightResult{BuildNumber: expectedBuild}, err
+	}
 	deadline := time.Now().Add(timeout)
 	for {
 		remaining := time.Until(deadline)
@@ -761,7 +769,7 @@ func (s *PhoneSource) verifyTestFlightBuild(ctx context.Context, worktree string
 			"-json",
 			"apps/companion",
 		)
-		cmd.Dir = worktree
+		cmd.Dir, cmd.Env = worktree, env
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 		runErr := runPhoneTool(cmd)
@@ -1189,6 +1197,13 @@ func (r *PhoneRunner) process(ctx context.Context, commit string) error {
 		}
 		ro.AcceptanceSummary = summary
 		r.log("recorded acceptance check passed: %s", summary)
+	}
+
+	if !r.DryRun && r.Source.UploadTestFlight == nil {
+		// Known now, and not after the simulator and the store build, which take a quarter of an hour.
+		if _, err := publishEnv(ctx); err != nil {
+			return r.fail(ctx, ro, protocol.HookRolloutBuildFailed, err.Error())
+		}
 	}
 
 	// Gate 2: live iOS simulator acceptance gate (run/tap/screenshot), beside server rollouts.
