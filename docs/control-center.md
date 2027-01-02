@@ -261,7 +261,7 @@ Kaji has the board, and a program such as a manager agent can show a copy of it.
   "tasks": [
     {
       "id": "tk-1a2b", "key": "LOGIN", "title": "Fix the login redirect",
-      "state": "InReview", "status": "done", "attention": "", "attention_reason": "",
+      "state": "InReview", "status": "done", "attention": "", "attention_reason": "", "question": "",
       "session": "se-4ecab949", "host": "studio", "host_offline": false, "provider": "claude",
       "pull_requests": [{ "url": "https://github.com/acme/app/pull/8", "number": 8, "state": "merged" }],
       "issues": [{ "url": "https://github.com/acme/app/issues/7", "number": 7 }],
@@ -283,6 +283,8 @@ Kaji has the board, and a program such as a manager agent can show a copy of it.
 | `state` | `Backlog`, `ToDo`, `Doing`, `InReview` or `Done` |
 | `status` | What the session does: `planned`, `queued`, `running`, `needs-input`, `done`, `failed` or `archived`. A session that is done leaves its task in `InReview` |
 | `attention` | `failed`, `blocked`, `needs-input`, or empty. `attention_reason` says why |
+| `question` | The oldest question or plan that the session waits to have answered, or empty. It is there too while `attention_reason` is about something else, such as a permission |
+| `failure_reason` | Why the task failed, or empty |
 | `host` | Where the task runs, or is meant to run while `session` is empty. With `host_offline` this is the last known state |
 | `acceptance` | The last check: `status` (`accepted` or `rejected`), `by`, `note` and `at`; `null` before one |
 | `evidence` | What shows that the task is done: `text`, `url`, `by` and `at`. Evidence from before the last rejection is left out |
@@ -294,7 +296,7 @@ kaji-cli control link --name "Board copy" --days 90      # the token is what fol
 curl -fsS -H "Authorization: Bearer $TOKEN" https://kaji.example.com/tasks.json
 ```
 
-There `attention_reason`, the `note` of an acceptance and the `text` of evidence are always empty, as the pages show no such texts either, so `revision` differs from that of `tasks export`. The answer is 401 when the link has expired or was revoked, and 409 from a daemon that is not the control center.
+There `attention_reason`, `question` and `failure_reason` say what a task waits for and why it failed, with known forms of credentials masked. For a permission it says only that one is needed, not the command. The `note` of an acceptance and the `text` of evidence are always empty, so `revision` can differ from that of `tasks export`. Whoever has the link reads these texts, so revoke links that you no longer use. The answer is 401 when the link has expired or was revoked, and 409 from a daemon that is not the control center.
 
 A program that is not on your network, such as a board in the cloud, needs an address with HTTPS. Tailscale Funnel gives one, here for this path alone, so that the control page, the status page and the metrics stay off the internet:
 

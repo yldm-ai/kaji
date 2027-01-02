@@ -408,6 +408,19 @@ func (r *TaskRecord) AttentionText() string {
 	return ""
 }
 
+// Question is the oldest question or plan that the session waits to have answered, in one line; empty when it asks nothing.
+func (r *TaskRecord) Question() string {
+	if r.Status != TaskNeedsInput {
+		return ""
+	}
+	for _, n := range r.Needs {
+		if n.Kind != TaskNeedPermission {
+			return n.Text
+		}
+	}
+	return ""
+}
+
 // HasEvidence reports whether something shows that the task is done. What was brought before the task was last rejected does not count any more.
 func (r *TaskRecord) HasEvidence() bool {
 	return r.Card != nil && slices.ContainsFunc(r.Card.Evidence, r.EvidenceCounts)

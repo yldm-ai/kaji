@@ -3,6 +3,7 @@ package protocol
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -26,6 +27,7 @@ const taskExportV1 = `{
       "due_at": null,
       "attention": "",
       "attention_reason": "",
+      "question": "",
       "failure_reason": "",
       "session": "",
       "host": "studio",
@@ -53,6 +55,7 @@ const taskExportV1 = `{
       "due_at": "2026-12-31T18:00:00Z",
       "attention": "needs-input",
       "attention_reason": "Which browser?",
+      "question": "Which browser?",
       "failure_reason": "",
       "session": "se-1",
       "host": "air",
@@ -134,24 +137,44 @@ func TestTaskExportFormat(t *testing.T) {
 		t.Errorf("the export is\n%s", b)
 	}
 
-	// DropContent removes private failure_reason/attention_reason/notes/evidence text while keeping structural metadata.
+	// A link to the pages reads what a task waits for and why it failed, masked, and none of the notes.
 	records[0].Card.FailureReason = "secret stack trace"
-	expWithFail, err := NewTaskExport("srv-1", records, at("10:00"))
+	page, err := NewTaskExport("srv-1", records, at("10:00"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if expWithFail.Tasks[1].FailureReason != "secret stack trace" {
-		t.Fatalf("expected failure_reason in full export, got %+v", expWithFail.Tasks[1])
-	}
-	if err := expWithFail.DropContent(); err != nil {
+	if err := page.ForPages(func(s string) string { return strings.ReplaceAll(s, "secret", "***") }); err != nil {
 		t.Fatal(err)
 	}
-	got := expWithFail.Tasks[1]
-	if got.FailureReason != "" || got.AttentionReason != "" || got.Acceptance.Note != "" || got.Evidence[0].Text != "" {
-		t.Errorf("DropContent left private text: %+v", got)
+	got := page.Tasks[1]
+	if got.FailureReason != "*** stack trace" || got.AttentionReason != "*** stack trace" || got.Question != "Which browser?" {
+		t.Errorf("the reasons for the pages: %+v", got)
+	}
+	if got.Acceptance.Note != "" || got.Evidence[0].Text != "" {
+		t.Errorf("the pages show private text: %+v", got)
 	}
 	if got.Priority != TaskPriorityHigh || got.Assignee != "Evan" || len(got.Labels) != 2 || got.DueAt == nil {
-		t.Errorf("DropContent dropped structural metadata: %+v", got)
+		t.Errorf("the pages lost metadata: %+v", got)
+	}
+}
+
+func TestExportedQuestion(t *testing.T) {
+	ask, permit := TaskNeed{Kind: "question", Text: "Which browser?"}, TaskNeed{Kind: TaskNeedPermission, Text: "make deploy"}
+	for name, c := range map[string]struct {
+		status           string
+		needs            []TaskNeed
+		reason, question string
+	}{
+		"a question":                    {TaskNeedsInput, []TaskNeed{ask}, ask.Text, ask.Text},
+		"a question after a permission": {TaskNeedsInput, []TaskNeed{permit, ask}, permit.Text, ask.Text},
+		"a permission":                  {TaskNeedsInput, []TaskNeed{permit}, permit.Text, ""},
+		"nothing asked":                 {TaskNeedsInput, nil, taskWaits, ""},
+		"answered":                      {TaskRunning, []TaskNeed{ask}, "", ""},
+	} {
+		e, err := NewTaskExport("srv-1", []TaskRecord{{ID: "tk-1", Status: c.status, Needs: c.needs, Card: &TaskCard{Column: TaskColumnDoing}}}, time.Now())
+		if err != nil || len(e.Tasks) != 1 || e.Tasks[0].AttentionReason != c.reason || e.Tasks[0].Question != c.question {
+			t.Errorf("%s: %+v, %v", name, e.Tasks, err)
+		}
 	}
 }
 

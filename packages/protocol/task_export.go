@@ -17,7 +17,7 @@ const (
 	MsgTaskExportResp = "task.export.response"
 )
 
-// TaskExportPath is the board in the format of TaskExport beside the control page, for a program that has only a link to the pages (PrincipalKindWebLink). It leaves out what people and agents wrote besides titles: attention_reason, and the texts of acceptances and evidence.
+// TaskExportPath is the board in the format of TaskExport beside the control page, for a program that has only a link to the pages (PrincipalKindWebLink). It says what a task waits for and why it failed, with credentials masked. It leaves out the commands that wait for a permission, and the texts of acceptances and evidence.
 const TaskExportPath = "/tasks.json"
 
 // TaskExportSchema names the format. Another one gets another number.
@@ -67,8 +67,10 @@ type ExportedTask struct {
 	// Attention is failed, blocked or needs-input when the task needs somebody, and AttentionReason says why.
 	Attention       string `json:"attention"`
 	AttentionReason string `json:"attention_reason"`
-	FailureReason   string `json:"failure_reason"`
-	Session         string `json:"session"`
+	// Question is what the session asks and waits to have answered: the oldest open question or plan. It is there too while AttentionReason is about something else.
+	Question      string `json:"question"`
+	FailureReason string `json:"failure_reason"`
+	Session       string `json:"session"`
 	// Host is the computer the task runs on, or is meant for while no session works on it.
 	Host string `json:"host"`
 	// HostOffline says that this is the last known state, because the host is out of reach.
@@ -134,12 +136,11 @@ func (e *TaskExport) revise() error {
 	return nil
 }
 
-// DropContent empties what people and agents wrote about the tasks besides their titles, as the pages of the control center do. The revision is then one of what is left.
-func (e *TaskExport) DropContent() error {
+// ForPages makes e the export for those who have only a link to the pages: the notes of acceptances and the texts of evidence are emptied, and mask goes over what a task waits for and why it failed. The revision is then one of what is left.
+func (e *TaskExport) ForPages(mask func(string) string) error {
 	for i := range e.Tasks {
 		t := &e.Tasks[i]
-		t.AttentionReason = ""
-		t.FailureReason = ""
+		t.AttentionReason, t.Question, t.FailureReason = mask(t.AttentionReason), mask(t.Question), mask(t.FailureReason)
 		if t.Acceptance != nil {
 			t.Acceptance.Note = ""
 		}
@@ -149,6 +150,9 @@ func (e *TaskExport) DropContent() error {
 	}
 	return e.revise()
 }
+
+// taskWaits is the reason of a task that needs input and asks nothing, such as one whose goal was stopped.
+const taskWaits = "waiting for a message or a decision"
 
 // exportTask exports a task that is on the board.
 func exportTask(r *TaskRecord) ExportedTask {
@@ -165,10 +169,13 @@ func exportTask(r *TaskRecord) ExportedTask {
 	t := ExportedTask{
 		ID: r.ID, Key: r.Key, Title: cmp.Or(r.Title, r.Prompt), State: taskExportStates[c.Column], Status: r.Status,
 		Priority: c.Priority, Labels: labels, Assignee: c.Assignee, DueAt: dueAt,
-		Attention: r.Attention(), AttentionReason: r.AttentionText(), FailureReason: r.FailureText(),
+		Attention: r.Attention(), AttentionReason: r.AttentionText(), Question: r.Question(), FailureReason: r.FailureText(),
 		Session: r.SessionID, Host: r.HostName, HostOffline: r.HostOffline, Provider: r.Provider,
 		PullRequests: []ExportedPullRequest{}, Issues: []ExportedIssue{}, Evidence: []ExportedEvidence{},
 		CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt,
+	}
+	if t.Attention == TaskAttentionNeedsInput && t.AttentionReason == "" {
+		t.AttentionReason = taskWaits
 	}
 	if r.SessionID == "" {
 		t.Host = c.Host

@@ -638,7 +638,7 @@ func (l *taskLedger) follow(r *protocol.TaskRecord, snap protocol.SessionSnapsho
 		r.Phase = taskPhase(snap, state)
 	}
 	if r.Status == protocol.TaskNeedsInput {
-		r.Needs = taskNeeds(snap)
+		r.Needs = l.needs(snap)
 	}
 	if serverID, _, host, moved := protocol.SessionMovedTo(snap); moved && r.ContinuedOn == "" {
 		r.ContinuedOn = serverID
@@ -675,17 +675,23 @@ func taskPhase(snap protocol.SessionSnapshot, state string) string {
 	return string(protocol.SessionActivity(snap))
 }
 
-func taskNeeds(snap protocol.SessionSnapshot) []protocol.TaskNeed {
+func (l *taskLedger) needs(snap protocol.SessionSnapshot) []protocol.TaskNeed {
+	if len(snap.PendingPermissions) == 0 && len(snap.PendingQuestions) == 0 {
+		return nil
+	}
 	var out []protocol.TaskNeed
+	// Masked before it is shortened: half a secret would not be recognized.
+	red := l.d.sessionRedactor(snap)
+	summary := func(text string) string { return protocol.TaskSummary(red.Redact(text)) }
 	for _, p := range snap.PendingPermissions {
-		out = append(out, protocol.TaskNeed{Kind: "permission", Text: protocol.TaskSummary(cmp.Or(protocol.ToolLabel(p.Title), p.Command, p.Description, protocol.ToolLabel(p.ToolName))), Since: p.CreatedAt.UTC()})
+		out = append(out, protocol.TaskNeed{Kind: protocol.TaskNeedPermission, Text: summary(cmp.Or(protocol.ToolLabel(p.Title), p.Command, p.Description, protocol.ToolLabel(p.ToolName))), Since: p.CreatedAt.UTC()})
 	}
 	for _, q := range snap.PendingQuestions {
 		text := q.Title
 		if len(q.Questions) > 0 {
 			text = cmp.Or(q.Questions[0].Question, text)
 		}
-		out = append(out, protocol.TaskNeed{Kind: cmp.Or(q.Kind, "question"), Text: protocol.TaskSummary(text), Since: q.CreatedAt.UTC()})
+		out = append(out, protocol.TaskNeed{Kind: cmp.Or(q.Kind, "question"), Text: summary(text), Since: q.CreatedAt.UTC()})
 	}
 	slices.SortStableFunc(out, func(a, b protocol.TaskNeed) int { return a.Since.Compare(b.Since) })
 	return out

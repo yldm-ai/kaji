@@ -264,6 +264,8 @@ func TestControlPagesListener(t *testing.T) {
 	}
 	// A program that keeps a copy of the board needs nothing but the link.
 	secret := "only for those who may read the task"
+	token := "ghp_" + strings.Repeat("a1B2", 9)
+	why := "the push with " + token + " was refused"
 	due := time.Now().UTC().Add(24 * time.Hour).Truncate(time.Second)
 	task, err := cl.CreateTask(t.Context(), protocol.TaskCreateRequest{
 		Title:    "Fix the login",
@@ -278,7 +280,7 @@ func TestControlPagesListener(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cl.UpdateTask(t.Context(), protocol.TaskUpdateRequest{ID: task.ID, By: "QA", Column: protocol.TaskColumnReview, Blocked: &secret, FailureReason: &secret, Evidence: []protocol.TaskEvidence{{Text: secret, URL: "https://example.com/shot.png"}}}); err != nil {
+	if _, err := cl.UpdateTask(t.Context(), protocol.TaskUpdateRequest{ID: task.ID, By: "QA", Column: protocol.TaskColumnReview, Blocked: &secret, FailureReason: &why, Evidence: []protocol.TaskEvidence{{Text: secret, URL: "https://example.com/shot.png"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if code, _ := pageGet(t, base+protocol.TaskExportPath, ""); code != http.StatusUnauthorized {
@@ -286,16 +288,16 @@ func TestControlPagesListener(t *testing.T) {
 	}
 	code, body = pageGet(t, base+protocol.TaskExportPath, link.Token)
 	var board protocol.TaskExport
-	if err := json.Unmarshal([]byte(body), &board); err != nil || code != http.StatusOK || board.Schema != protocol.TaskExportSchema || board.Revision == "" || len(board.Tasks) != 2 || strings.Contains(body, secret) {
+	if err := json.Unmarshal([]byte(body), &board); err != nil || code != http.StatusOK || board.Schema != protocol.TaskExportSchema || board.Revision == "" || len(board.Tasks) != 2 || strings.Contains(body, secret) || strings.Contains(body, token) {
 		t.Errorf("the board: %d %s %v", code, body, err)
 	}
 	if i := slices.IndexFunc(board.Tasks, func(x protocol.ExportedTask) bool { return x.ID == task.ID }); i < 0 {
 		t.Errorf("the task is missing: %s", body)
-	} else if x := board.Tasks[i]; x.State != protocol.TaskStateInReview || x.Attention != protocol.TaskAttentionFailed || x.FailureReason != "" || x.Priority != protocol.TaskPriorityHigh || x.Assignee != "alice" || !slices.Equal(x.Labels, []string{"auth", "urgent-fix"}) || x.DueAt == nil || x.Host != "studio" || len(x.Issues) != 1 || len(x.Evidence) != 1 || x.Evidence[0].URL == "" || x.Evidence[0].By != "QA" {
+	} else if x := board.Tasks[i]; x.State != protocol.TaskStateInReview || x.Attention != protocol.TaskAttentionFailed || !strings.HasPrefix(x.FailureReason, "the push with ") || !strings.HasSuffix(x.FailureReason, " was refused") || x.AttentionReason != x.FailureReason || x.Priority != protocol.TaskPriorityHigh || x.Assignee != "alice" || !slices.Equal(x.Labels, []string{"auth", "urgent-fix"}) || x.DueAt == nil || x.Host != "studio" || len(x.Issues) != 1 || len(x.Evidence) != 1 || x.Evidence[0].URL == "" || x.Evidence[0].By != "QA" {
 		t.Errorf("exported %+v", x)
 	}
 	if full, err := cl.ExportTasks(t.Context()); err != nil || !slices.ContainsFunc(full.Tasks, func(x protocol.ExportedTask) bool {
-		return x.ID == task.ID && x.AttentionReason == secret && x.FailureReason == secret && x.Evidence[0].Text == secret
+		return x.ID == task.ID && x.AttentionReason == why && x.FailureReason == why && x.Evidence[0].Text == secret
 	}) {
 		t.Errorf("the whole export lost something: %+v, %v", full, err)
 	}
@@ -385,5 +387,42 @@ func TestPageURLs(t *testing.T) {
 	}
 	if isWildcardAddr("10.0.0.1:1") || networkOf(netip.MustParseAddr("::ffff:10.0.0.1")) != protocol.PageNetworkLAN {
 		t.Error("wrong kind of address")
+	}
+}
+
+// The board of another program shows what a session asks, and not the command that it wants to run.
+func TestTaskExportPageSaysWhatASessionAsks(t *testing.T) {
+	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.ControlCenter.Enabled = true }); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 20*time.Second, "the role", d.control.on)
+	id := runTurn(t, d, "ask a question, then deploy")
+	exported := func(what string, ok func(protocol.ExportedTask) bool) {
+		t.Helper()
+		var last protocol.TaskExport
+		waitFor(t, 20*time.Second, what, func() bool {
+			var err error
+			if last, err = d.tasks.pageExport(); err != nil {
+				t.Fatal(err)
+			}
+			return slices.ContainsFunc(last.Tasks, func(x protocol.ExportedTask) bool { return x.Session == id && ok(x) })
+		})
+	}
+	question := "Which persistence backend should we target?"
+	exported("the question", func(x protocol.ExportedTask) bool {
+		return x.Attention == protocol.TaskAttentionNeedsInput && x.AttentionReason == question && x.Question == question
+	})
+	snap, _ := d.sessions.Get(id)
+	if err := d.sessions.ResolveQuestion(protocol.QuestionAnswerRequest{SessionID: id, QuestionID: snap.PendingQuestions[0].ID, Answers: map[string]string{"Storage": "PostgreSQL"}}); err != nil {
+		t.Fatal(err)
+	}
+	exported("the permission", func(x protocol.ExportedTask) bool {
+		return x.Attention == protocol.TaskAttentionNeedsInput && x.AttentionReason == "waiting for a permission" && x.Question == ""
+	})
+	if whole, err := d.tasks.export(); err != nil || !slices.ContainsFunc(whole.Tasks, func(x protocol.ExportedTask) bool {
+		return x.Session == id && x.AttentionReason == "Run verification command"
+	}) {
+		t.Errorf("the whole export does not name the request: %+v, %v", whole, err)
 	}
 }
