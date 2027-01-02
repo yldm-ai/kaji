@@ -148,9 +148,12 @@ type TaskProgress struct {
 	Step string `json:"step,omitempty"`
 }
 
+// TaskNeedPermission is the Kind of a TaskNeed that waits for a permission. Its Text can be the command that the session wants to run.
+const TaskNeedPermission = "permission"
+
 // TaskNeed is one request that waits for an answer.
 type TaskNeed struct {
-	Kind  string    `json:"kind"` // "permission", "question" or "plan"
+	Kind  string    `json:"kind"` // TaskNeedPermission, "question" or "plan"
 	Text  string    `json:"text,omitempty"`
 	Since time.Time `json:"since"`
 	// AgeSeconds is filled in when the record is read.

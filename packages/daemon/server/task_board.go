@@ -129,12 +129,19 @@ func (l *taskLedger) pageExport() (protocol.TaskExport, error) {
 	for i := range records {
 		// It stands in for a title that is missing.
 		records[i].Prompt = ""
+		// What a session wants to run stays off the network, as on the control page.
+		for n := range records[i].Needs {
+			if records[i].Needs[n].Kind == protocol.TaskNeedPermission {
+				records[i].Needs[n].Text = "waiting for a permission"
+			}
+		}
 	}
 	e, err := protocol.NewTaskExport(l.serverID, records, time.Now())
 	if err != nil {
 		return e, err
 	}
-	return e, e.DropContent()
+	red := l.d.secretRedactor("")
+	return e, e.ForPages(func(text string) string { return redactDiagnostic(red.Redact(text)) })
 }
 
 // watchBoard has a client told of every change from now on. It is called before the board is read, so that none falls in between.
