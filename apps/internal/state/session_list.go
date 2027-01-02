@@ -113,6 +113,11 @@ type sessionSource struct {
 	reports  []protocol.ControlSessionReport
 }
 
+// entry is the session a of the source as the app follows it.
+func (s *sessionSource) entry(a *protocol.SessionSnapshot) SessionEntry {
+	return SessionEntry{ServerID: s.serverID, HostName: s.name, ID: a.ID, Title: a.Title, Provider: a.Provider, State: protocol.SessionHookState(*a), Updated: a.UpdatedAt, Offline: s.offline, Away: s.away}
+}
+
 type sessionMergeKey struct {
 	serverID string
 	id       string
@@ -160,7 +165,7 @@ func mergeSessions(sources []sessionSource) []SessionEntry {
 			if s.workspace != "" && a.WorkspaceID != s.workspace {
 				continue
 			}
-			add(SessionEntry{ServerID: s.serverID, HostName: s.name, ID: a.ID, Title: a.Title, Provider: a.Provider, State: protocol.SessionHookState(*a), Updated: a.UpdatedAt, Offline: s.offline, Away: s.away})
+			add(s.entry(a))
 		}
 	}
 	out := make([]SessionEntry, 0, len(byKey))
@@ -412,16 +417,21 @@ func (l *SessionList) finish() {
 	}
 }
 
-// Open shows the session of e on its host, which becomes the active one. It reports false when the app does not reach the host. Right after the app went to another computer it does not know yet which ones that is linked to, and the session opens once it does.
-func (l *SessionList) Open(e SessionEntry) bool {
-	s := l.app
+// Open shows the session of e as AppState.OpenSessionEntry does.
+func (l *SessionList) Open(e SessionEntry) bool { return l.app.openSessionEntry(e, l.workspace) }
+
+// OpenSessionEntry shows the session of e on its host, which becomes the active one. It reports false when the app does not reach the host. Right after the app went to another computer it does not know yet which ones that is linked to, and the session opens once it does.
+func (s *AppState) OpenSessionEntry(e SessionEntry) bool { return s.openSessionEntry(e, "") }
+
+// openSessionEntry is OpenSessionEntry from the history of workspace, "" for none.
+func (s *AppState) openSessionEntry(e SessionEntry, workspace string) bool {
 	if e.ServerID == cmp.Or(s.ServerInfo.GetUntracked().ServerID, s.ActiveHostID.GetUntracked()) {
 		if s.OpenSession(e.ID) {
 			return true
 		}
 		// A cold connection omits archived sessions, so a link waiting for the live directory would never open.
 		if e.In(SessionsArchived) && !e.Offline {
-			s.showArchived(l.workspace, e.ID)
+			s.showArchived(workspace, e.ID)
 			return true
 		}
 	}

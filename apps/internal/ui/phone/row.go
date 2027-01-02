@@ -57,6 +57,10 @@ type Row struct {
 	Quiet func() bool
 	// Roomy lets the second line wrap once, on a page with few rows.
 	Roomy func() bool
+	// TitleLines is how many lines the title may take, 1 when it is zero.
+	TitleLines int
+	// Lead stands before the second line.
+	Lead core.Node
 	// DetailLines is how many lines the second line may take, 1 when nil.
 	DetailLines func() int
 	// End is at the right end of the second line.
@@ -88,7 +92,7 @@ func (r Row) Render(cx *core.Scope) core.Node {
 		placeTint = colors.Faint
 	}
 	action := func() bool { return r.Action != nil && (r.Action.Shown == nil || r.Action.Shown()) }
-	title := Label(r.Title, TypeName.Merge(Grow), colors.Text, 1)
+	title := Label(r.Title, TypeName.Merge(Grow), colors.Text, max(r.TitleLines, 1))
 	title.StyleFunc = func() core.Style {
 		s := core.Style{Color: colors.Text()}
 		if r.Quiet != nil && r.Quiet() {
@@ -116,11 +120,17 @@ func (r Row) Render(cx *core.Scope) core.Node {
 			}
 			return n
 		}).Get
-		second := []core.Node{core.Dynamic(func(*core.Scope) core.Node { return Label(r.Detail, style.Merge(Grow), tint, lines()) })}
+		align := core.AlignBaseline
+		var second []core.Node
+		if r.Lead != nil {
+			// A dot has no baseline.
+			align, second = core.AlignCenter, []core.Node{r.Lead}
+		}
+		second = append(second, core.Dynamic(func(*core.Scope) core.Node { return Label(r.Detail, style.Merge(Grow), tint, lines()) }))
 		if r.End != nil {
 			second = append(second, r.End)
 		}
-		text = append(text, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 10}, StyleFunc: func() core.Style {
+		text = append(text, core.View{Style: core.Style{Direction: core.Row, AlignItems: align, Gap: 10}, StyleFunc: func() core.Style {
 			if action() {
 				return core.Style{Padding: core.Edges{Right: 88}}
 			}
