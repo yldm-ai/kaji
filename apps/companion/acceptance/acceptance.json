@@ -1,1723 +1,330 @@
 {
-  "ui": "b27cf717a2ad9ed69901a65686a5bb8c0e2aac6a",
-  "commit": "5d68259be3e535072409bbc3b144fde89ac1e52f",
-  "device": "iPhone 18 Pro, iPhone SE (3rd generation) and iPad Pro 11, iOS 27.0",
+  "ui": "004be79b7766ff24cc28db297299ae24b01278ff",
+  "commit": "a4fe1741367953a99af434016ec8c3b4020c4abe",
+  "device": "iPhone 18 Pro and iPad Pro 11, iOS 27.0",
   "date": "2027-01-02",
   "checks": [
     {
-      "what": "Team leads to projects, people, bots, groups and orders",
+      "what": "Team has bots and projects apart",
       "changes": [
-        "#1889",
-        "#1907",
-        "#1946",
-        "#1964",
-        "b1fd539f0"
+        "09e0cc238"
       ],
       "steps": [
-        "Opened Team: the cards of the projects can be read, and a project with an icon in its folder shows it",
-        "Pressed the person Nao: the conversation opened. Pressed the primary bot Mira: its page opened",
-        "Pressed Groups, then Release crew: the group chat opened. Pressed Orders: the list opened",
-        "Pressed calendar: its sessions, task and schedule are listed"
+        "Opened Team: bots and projects are two lists, each with its own search and its own button in the header",
+        "Pressed Projects: the cards of the current computer are listed. After the app started again, the list chosen last was still chosen"
       ],
       "result": "PASS",
       "screenshots": [
-        "h-team.webp",
-        "f-nao.webp",
-        "f-mira.webp",
-        "f-group.webp",
-        "f-orders.webp",
-        "f-project.webp"
+        "n-bots.webp",
+        "n-projects.webp"
       ]
     },
     {
-      "what": "Team imports an organization from GitHub",
+      "what": "A project in Team lists its sessions by state, with their computer",
       "changes": [
-        "14f12f945",
-        "018f93bac"
+        "b98d804e2"
       ],
       "steps": [
-        "Pressed Import from GitHub in Team: the sheet opened, asks to sign in with GitHub, and its text keeps its distance from the edge",
-        "The message about a repository that failed needs a real organization and is left to its tests"
+        "Pressed the project calendar: its sessions stand under at work, waiting, blocked and done, with the computer of each and long titles on two lines"
       ],
       "result": "PASS",
       "screenshots": [
-        "f-import.webp"
+        "n-project.webp"
       ]
     },
     {
-      "what": "A bot of another computer opens on that computer",
+      "what": "Every page tells the same state of a session",
       "changes": [
-        "#2243"
+        "4af9a553d",
+        "f0b8223c1",
+        "3133ba6e8",
+        "4bde5ab9e"
       ],
       "steps": [
-        "Scrolled Team to the bots of the other computers: each row names its computer",
-        "Pressed one: its page opened with its purpose. Before the fix it was empty and said that the bot was not found",
-        "Tried on an earlier build of the same day and not repeated on this one."
+        "Two sessions at work, one that waits for its usage limit to reset, two that wait for an answer and two that are blocked ran on the computer studio, and four more on garden",
+        "Activity counted 4 waiting, 2 blocked and 6 at work, and so did Workspaces. The list of the computer's own command line said the same",
+        "The session that waits for the reset counts as at work and not on the badge",
+        "A session that only says that it is blocked is listed as blocked"
       ],
       "result": "PASS",
       "screenshots": [
-        "bots-list.webp",
-        "bot-far.webp"
+        "n-activity.webp",
+        "n-spaces.webp"
       ]
     },
     {
-      "what": "Activity shows what waits, one request at a time",
+      "what": "What was asked for once is not asked for again",
       "changes": [
-        "#1914",
-        "#1938",
-        "6d06fbc65",
-        "908a224b0"
+        "0dd10da7e",
+        "531265c3b"
       ],
       "steps": [
-        "Opened Activity: Active, Waiting and the badge of the tab have the same number",
-        "Allowed one command: the number went from 6 to 5",
-        "Opened the conversation of a command that waits: the box asks for the reason of a refusal, and no quick reply is offered that would deny it",
-        "Answered the question of a session with one of its choices: the answer is in the conversation and the session went on"
+        "Opened the blocked session: the line under its title says the page and the code of the sign-in",
+        "Answered that the code was confirmed: the session went on, the line was gone, and Activity counted one blocked session less"
       ],
       "result": "PASS",
       "screenshots": [
-        "h-activity.webp",
-        "f-act-open.webp",
-        "f-q.webp"
+        "n-blocked.webp",
+        "n-answered.webp",
+        "n-after.webp"
       ]
     },
     {
-      "what": "What waits on a computer that is away counts the same after a restart",
+      "what": "The task board says what a task waits for",
       "changes": [
-        "f0bee2add",
-        "656b16243",
-        "7b5ffefb2",
-        "ab7bef68d"
+        "d6add3ec2",
+        "a44479ef6",
+        "98e0e5acb"
       ],
       "steps": [
-        "Six requests waited, two of them on Studio-b. Stopped Studio-b: Activity still counts 6 and says that it is offline",
-        "Started the app again without that computer: the badge stayed at 6, also after a second drop",
-        "The header and the list of computers went from 5 to 4 together"
+        "Opened the task board from Activity: what runs, waits and is blocked stands in Doing, each with what it waits for, and what is done in In Review"
       ],
       "result": "PASS",
       "screenshots": [
-        "aw0.webp",
-        "aw1.webp"
+        "n-board.webp"
       ]
     },
     {
-      "what": "A conversation says that it went on after an interruption",
+      "what": "A conversation is started and sent",
       "changes": [
-        "#1957",
-        "8ae16f374",
-        "6b98c14c8"
+        "a4fe17413",
+        "b6e98d769"
       ],
       "steps": [
-        "Restarted the daemon of a computer while a session waited for an answer",
-        "Opened its conversation: one line says that it went on, and the instruction of the daemon is not shown as a message of the user"
+        "Pressed the compose button, wrote a message and pressed Start: the conversation opened with the answer, on the iPhone and on the iPad",
+        "The ID of each new session starts with the name of its computer"
       ],
       "result": "PASS",
       "screenshots": [
-        "g-restart.webp"
+        "n-compose.webp",
+        "n-sent.webp"
       ]
     },
     {
-      "what": "The task board keeps its rules",
+      "what": "A bot needs a name",
       "changes": [
-        "55eadc795",
-        "e0e1b1d78",
-        "be2df0f3c"
+        "9eb2f6b1f"
       ],
       "steps": [
-        "Opened the board beside the filters of Activity: the five columns fit",
-        "Accepted a task without evidence: the sheet says that Done needs evidence. Wrote it: the task is in Done",
-        "Moved a task twice while the computer did not answer: it stayed in the second column"
+        "Opened the form of a new bot: Create is off while the name is empty",
+        "Wrote a name and pressed Create: the chat of the bot opened"
       ],
       "result": "PASS",
       "screenshots": [
-        "f-board.webp",
-        "f-task2.webp",
-        "f-task5.webp"
+        "q-bot-empty.webp",
+        "q-bot.webp"
       ]
     },
     {
-      "what": "A task takes the typed session and its evidence once",
+      "what": "The phone offers the interface of its computer, and off takes it back",
       "changes": [
-        "c33bfd5c1",
-        "f1014899f"
+        "6bf904ba2"
       ],
       "steps": [
-        "Typed evidence and a session that does not exist: the task was refused. Tried again with a real one: the evidence is there once",
-        "Moved a task with a typed session: it was moved and linked at once",
-        "Tried on an earlier build of the same day and not repeated on this one."
+        "Published an interface on the computer and turned it on there: the phone offered it by itself",
+        "Pressed Load: the interface of the computer covered the app",
+        "Turned it off on the computer: the phone showed its own again"
       ],
       "result": "PASS",
       "screenshots": [
-        "task-moved.webp"
+        "q-offer.webp",
+        "q-ui.webp",
+        "q-ui-off.webp"
       ]
     },
     {
-      "what": "Workspaces lists projects, recent tasks and the sessions of a row",
+      "what": "The interface of the computer connects again",
       "changes": [
-        "#1953",
-        "15135216e",
-        "aa3d4f8b9",
-        "5741be4f5"
+        "6e429aa7e",
+        "00ab5582c"
       ],
       "steps": [
-        "Opened Workspaces with a computer saved twice, by its pairing and by its address: it has one group, and the numbers count its work once",
-        "Pressed Sessions in a row: the sessions of that workspace opened",
-        "Opened the menu of a row on an earlier build: names and warnings belong to the right computer"
+        "With the interface of the computer on the screen, went to another app and held the daemon still for 45 seconds, so that the connection died",
+        "Came back: the interface was there, connected again, and listed a session that was started after the break"
       ],
       "result": "PASS",
       "screenshots": [
-        "h-spaces.webp",
-        "h-sessions.webp"
+        "q-ui-back.webp"
       ]
     },
     {
-      "what": "A computer that is saved twice is there once and by its name",
+      "what": "A computer that is away keeps what the phone knew",
       "changes": [
-        "#2243",
-        "ccc42ca47"
+        "509e6a6b1"
       ],
       "steps": [
-        "Looked at Hosts, Remote desktop, Simulators and the sheet for a share: Studio is listed once in each",
-        "Changed to Studio-b and opened Workspaces: the tasks of the other computer say Studio, and not its address"
+        "Ended the daemon and started the app again: the project still lists its sessions as an offline copy with the time it is from",
+        "The session that waits for its usage limit to reset is still at work and not failed"
       ],
       "result": "PASS",
       "screenshots": [
-        "h-rd.webp",
-        "g-share2.webp",
-        "g-spaces-b.webp"
+        "o-project.webp",
+        "o-activity.webp"
       ]
     },
     {
-      "what": "Hosts counts the computers that are online",
+      "what": "The app uses the whole screen of an iPad",
       "changes": [
-        "#1909",
-        "380c86657",
-        "fd7d67328"
+        "82f79bdbc"
       ],
       "steps": [
-        "Opened Hosts: all are online, and the header has the same number",
-        "Stopped the daemon of one: after about a minute the number was one lower, and the computer is offline by name. Let it go on: it was back",
-        "On an earlier build stopped the computer that the app came in by: the app went on over another one, and the number did not change in 933 samples"
+        "On an iPad Pro 11: the page without a computer is centred, and adding one opens a sheet of the phone's width",
+        "The right side lists all sessions by state until one is opened",
+        "The compose button opened a new conversation beside the list, and the message that was sent opened its conversation there",
+        "Turned the iPad: list and conversation stand side by side"
       ],
       "result": "PASS",
       "screenshots": [
-        "h-hosts.webp",
-        "fleet-hosts.webp"
+        "p-pair.webp",
+        "p-sheet.webp",
+        "p-team.webp",
+        "p-compose.webp",
+        "p-sent.webp",
+        "p-land.webp"
       ]
     },
     {
-      "what": "Remote desktop tells computers apart and says what is missing",
+      "what": "The names of the tabs on an iPad stand under their icons",
       "changes": [
-        "#1909",
-        "#1923",
-        "#1934"
+        "ca77721de"
       ],
       "steps": [
-        "Opened Remote desktop in the settings: every computer has its name",
-        "Pressed one that has not allowed screen recording: the page says so and offers to ask for access"
+        "Looked at the tab bar of the iPad Pro 11 in Team, Activity and Workspaces, upright and on its side: each name stands under its icon, and none covers another"
       ],
       "result": "PASS",
       "screenshots": [
-        "h-rd.webp",
-        "f-rd1.webp"
+        "p-activity.webp",
+        "p-spaces.webp",
+        "p-land.webp"
       ]
     },
     {
-      "what": "Simulators opens a simulator live",
+      "what": "The models of an agent stay while the computer reads them again",
       "changes": [
-        "#1923",
-        "#1934"
+        "d2eda173c",
+        "25c953b66"
       ],
       "steps": [
-        "Opened Simulators, chose a computer and pressed the simulator this app ran in: it is shown live and can be controlled",
-        "Made this device an operator of the computer: the page says that it may not control it, and how to allow it"
+        "Opened Kaji's own agent on a computer whose model service answers after 4 seconds, and added a model by hand: it was listed at once",
+        "Opened the form of another model, wrote its context and turned a third model off: all models stayed listed and so did what was written",
+        "Removed the added model: it was gone at once"
       ],
       "result": "PASS",
       "screenshots": [
-        "g-simlive.webp",
-        "g-simno.webp"
+        "p-model.webp",
+        "p-draft.webp"
       ]
     },
     {
-      "what": "A session and the user share a page in the browser",
+      "what": "Schedules name their agent, and results are listed",
       "changes": [
-        "#1890",
-        "cda154e9a"
+        "6f786ac23",
+        "584791200"
       ],
       "steps": [
-        "The session handed the page over: the page says why. Pressed Done: the session heard it",
-        "Took the page over: a command of the session was refused. Gave it back: the next one ran",
-        "The session clicked a button and typed a name: the page got both, and the app went on"
+        "Opened Automations on the iPad: the schedule says its agent, its project and its next run",
+        "Ran it and opened Results: the run is listed with its answer"
       ],
       "result": "PASS",
       "screenshots": [
-        "g-hand.webp",
-        "g-taken.webp"
-      ]
-    },
-    {
-      "what": "A payment needs the user each time",
-      "changes": [
-        "#1890",
-        "d9a1db390"
-      ],
-      "steps": [
-        "The session pressed \"Pay $42.10, see details\" on a page made for the test: it did not run, and the page asks",
-        "Pressed Decline: nothing was paid",
-        "Pressed Allow once: it was paid once, and the next press asked again",
-        "Pages of the own computer (127.0.0.1) are not asked about, as the code says",
-        "A chosen range in Usage is on the desktop only; the tests of d9a1db390 cover it"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "g-pay.webp",
-        "g-paid.webp"
-      ]
-    },
-    {
-      "what": "The search in a page finds and shows the text as typed",
-      "changes": [
-        "c44d4d667",
-        "c0c8c22fe",
-        "dcff99d26"
-      ],
-      "steps": [
-        "Searched a page of 120 lines for a word in line 40 and line 90: the page scrolled to the first",
-        "Pressed Next: the page scrolled to the second",
-        "On an earlier build typed a word that the keyboard would correct: it was looked for as typed"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "f-find0.webp",
-        "f-find1.webp",
-        "f-find2.webp"
-      ]
-    },
-    {
-      "what": "Sessions use a browser of the computer",
-      "changes": [
-        "571f59bef",
-        "78791399e"
-      ],
-      "steps": [
-        "Switched on the browser tools and the browser of the computer in the settings: both stayed on and explain themselves",
-        "The isolation of that browser from the daemon and the network is left to its tests",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "browser-host.webp"
-      ]
-    },
-    {
-      "what": "Connected accounts sign in to GitHub with a code",
-      "changes": [
-        "#1910",
-        "e0b14fbd0",
-        "3f3e1a948",
-        "b67d8ed5a"
-      ],
-      "steps": [
-        "Opened Connected accounts, then GitHub, and pressed the button to connect: a code and the key that copies it appeared. The code is not photographed",
-        "Cancelled",
-        "On an earlier build saved a token that GitHub refused: the reason is there and the text stayed in its field. Changed the computer during a sign-in: the other one did not show it"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "g-gh.webp"
-      ]
-    },
-    {
-      "what": "A device says what it may do",
-      "changes": [
-        "25faf13e4",
-        "018f93bac",
-        "b67d8ed5a"
-      ],
-      "steps": [
-        "Paired with a link for a viewer: connecting an account was refused in the language of the app, with what to do",
-        "Made the device an owner on the computer: the next press worked without pairing again",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "b-refused.webp"
-      ]
-    },
-    {
-      "what": "Usage shows quotas, history and resources",
-      "changes": [
-        "#1887",
-        "10efeca0b",
-        "c5aa9f804"
-      ],
-      "steps": [
-        "Opened Usage in the settings and pressed History: the period, tokens or cost, and the grouping by model, provider, project and folder are there, each with its name",
-        "Pressed Resources: every computer has its load",
-        "Grouped by folder on an earlier build: folders have their short names. The names of Windows folders are left to its tests, as no Windows computer was there",
-        "The quotas are of a real account and are not photographed"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "h-hist.webp",
-        "h-res.webp"
-      ]
-    },
-    {
-      "what": "What is typed for a computer stays as typed",
-      "changes": [
-        "8a16b0ea5",
-        "#2243"
-      ],
-      "steps": [
-        "Typed Loft as the name of a computer: the keyboard did not change it, and the list and the other pages have the name at once",
-        "Typed \"one --acp\" as the command of an agent: the two hyphens stayed"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "h-name1.webp",
-        "h-name2.webp",
-        "h-acp.webp"
-      ]
-    },
-    {
-      "what": "Large and wide files open",
-      "changes": [
-        "327a3f86a",
-        "18fc96d5a",
-        "dc9cc21be"
-      ],
-      "steps": [
-        "Opened a CSV with 3000 columns in one line: it is shown with its first 2000 columns and says so, and the app went on",
-        "On an earlier build opened a CSV with a header of 2000 columns, and two large files right after each other: both loaded"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "f-csv.webp"
-      ]
-    },
-    {
-      "what": "A file that is unticked stays out of the commit",
-      "changes": [
-        "2d0bba132"
-      ],
-      "steps": [
-        "Opened Commit with two files and asked for a message: both were staged. The demo agent wrote none",
-        "Unticked one file, typed a message and committed: the commit has the other file only"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "f-c2.webp",
-        "f-c3.webp"
-      ]
-    },
-    {
-      "what": "The Deploy page opens, also after a start without a connection",
-      "changes": [
-        "1ca3381a3"
-      ],
-      "steps": [
-        "Opened Deploy of a workspace",
-        "Stopped the computer and started the app again: it started, said that it connects, and went on when the computer answered"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "f-dep.webp",
-        "f-dep2.webp"
-      ]
-    },
-    {
-      "what": "Something shared to Kaji goes to the chosen computer",
-      "changes": [
-        "dd17cfac5",
-        "#2243"
-      ],
-      "steps": [
-        "Put a text into the inbox of the share extension: the sheet opened",
-        "Chose the bot Ken, then another computer: the bot was the default one of that computer again",
-        "Sent it on an earlier build of the evening: the session of the other computer got the text"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "g-share1.webp",
-        "g-share3.webp"
-      ]
-    },
-    {
-      "what": "A cancelled link does not come back",
-      "changes": [
-        "db20e26ff"
-      ],
-      "steps": [
-        "Opened a link for a project that the computer does not have: the dialog to add it opened. Closed it and added that project: nothing opened by itself",
-        "Opened the link again: the draft has its text",
-        "The other parts of this change (orders in Kaji Studio, a simulator after a reconnect, placement) are left to its tests"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "g-link.webp",
-        "g-link3.webp"
-      ]
-    },
-    {
-      "what": "Background output goes on after a lost connection",
-      "changes": [
-        "262ac8e93",
-        "3971bce27"
-      ],
-      "steps": [
-        "Opened the output of a background task: new lines appeared",
-        "Stopped the computer until the connection was lost: the text for it is in the language of the app",
-        "Let it go on: the next line appeared without opening the page again"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "g-bg2.webp",
-        "g-bg3.webp"
-      ]
-    },
-    {
-      "what": "The search in files shows only its workspace",
-      "changes": [
-        "8ca8a0d56"
-      ],
-      "steps": [
-        "Searched the files of a workspace with the shortcut of a keyboard: one line found",
-        "Opened another workspace and stopped the computer: the old line was gone while it searched. Let it go on: nothing found, which is right",
-        "The texts for a web browser and for the demo computer are left to its tests"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "g-cs1.webp",
-        "g-cs2.webp",
-        "g-cs3.webp"
-      ]
-    },
-    {
-      "what": "What is ready after the user went elsewhere waits to be opened",
-      "changes": [
-        "32dffda40"
-      ],
-      "steps": [
-        "Made a workspace whose checkout takes 16 seconds and opened a conversation meanwhile",
-        "When it was ready the conversation stayed, and a message offered to open it"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "g-ws2.webp"
-      ]
-    },
-    {
-      "what": "The settings of a board stay until they are saved",
-      "changes": [
-        "fc29994b7"
-      ],
-      "steps": [
-        "Changed the base branch of a board while the computer did not answer: the settings stayed open with the text, and a message said so",
-        "Saved again: they closed, and the text was kept"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "h-bs4.webp",
-        "h-bs5.webp"
-      ]
-    },
-    {
-      "what": "A card of a board is made once, and says why it does not move",
-      "changes": [
-        "9b88644a4",
-        "b605f00f1",
-        "7ad74d075",
-        "08b4e002c",
-        "24433217c"
-      ],
-      "steps": [
-        "Saved a card while the computer did not answer, then again: there is one card",
-        "Moved a card and pressed Auto-run without a connection: the card stayed, the switch stayed off, and a message said why",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "card-once.webp",
-        "away-auto.webp"
-      ]
-    },
-    {
-      "what": "Keys say what they need before anything is connected",
-      "changes": [
-        "19d7360fc",
-        "c5450d7f4",
-        "c663e2d7d"
-      ],
-      "steps": [
-        "Pressed Check all in Tunnels: the key waits for its answer",
-        "Pressed it without a connection, and Check for updates of an agent: both say that nothing is connected",
-        "The buttons for files and Git of c5450d7f4 use the same text and were not all pressed",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "tun-busy.webp",
-        "tun-off.webp",
-        "prov4.webp"
-      ]
-    },
-    {
-      "what": "The list of linked computers speaks the language of the app",
-      "changes": [
-        "#2243",
-        "21eb9881d"
-      ],
-      "steps": [
-        "Opened Tunnels in Chinese: the status of each computer is in Chinese",
-        "The menu of 21eb9881d itself is on the desktop",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "tun.webp"
-      ]
-    },
-    {
-      "what": "The archive has its keys in one line",
-      "changes": [
-        "#2243",
-        "957737464"
-      ],
-      "steps": [
-        "Opened Archived in Workspaces: the two keys stand beside each other",
-        "Searched the settings and pressed a result: the page opened at that setting. The Undo of 957737464 is on screen for five seconds only and is left to its tests",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "archived2.webp",
-        "highlight2.webp"
-      ]
-    },
-    {
-      "what": "A switch that takes no press looks dimmed",
-      "changes": [
-        "72ecfc926"
-      ],
-      "steps": [
-        "Switched notifications off: the switches below are dimmed",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "notif-off.webp"
-      ]
-    },
-    {
-      "what": "Forms keep what is typed and forget what is cancelled",
-      "changes": [
-        "d59891306",
-        "94782861f"
-      ],
-      "steps": [
-        "Typed a GitHub token and cancelled: the form was empty when it was opened again",
-        "Typed a new provider and saved another setting: the text stayed",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "tok2.webp"
-      ]
-    },
-    {
-      "what": "A profile takes nothing of the agent before it",
-      "changes": [
-        "6d6bd6117"
-      ],
-      "steps": [
-        "Changed the agent of a profile: model and mode are those of the new agent",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "prof2.webp"
-      ]
-    },
-    {
-      "what": "Late changes and answers belong to their bot and dialog",
-      "changes": [
-        "2e404d33c",
-        "f6db4dc79",
-        "05a0ee8f1"
-      ],
-      "steps": [
-        "Changed one bot, opened another and let the computer answer: the open one finished loading with its own texts",
-        "Hired somebody and left before the answer: the page stayed, and the employee was made",
-        "Renamed a workspace, closed the dialog and opened it again: the late answer did not close it",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "bo3.webp",
-        "hire-left.webp",
-        "rename-late.webp"
-      ]
-    },
-    {
-      "what": "Settings stay with their computer",
-      "changes": [
-        "4804b7ff1",
-        "8bee43941",
-        "7436f5896",
-        "e56a04021",
-        "0cdac7809",
-        "0ac99736f"
-      ],
-      "steps": [
-        "Typed a branch prefix on one computer and changed to another: the field has the value of that one",
-        "The lists of devices, of workspaces to clean up, of ports and of saved workflows are those of the computer on screen",
-        "Selected two workspaces and changed the computer: nothing was selected any more",
-        "The dialog for a busy port of 8bee43941 was not seen",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "wt-b3.webp",
-        "wt-a.webp",
-        "cl-a.webp",
-        "cl-b.webp"
-      ]
-    },
-    {
-      "what": "A saved project follows the computer again",
-      "changes": [
-        "b8665822b"
-      ],
-      "steps": [
-        "Typed and saved the setup command of a project, then changed it with the CLI: the page has the new text",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "setup1.webp",
-        "setup2.webp"
-      ]
-    },
-    {
-      "what": "Diagnostics are in the language of the app",
-      "changes": [
-        "9ad30f6f4"
-      ],
-      "steps": [
-        "Opened the diagnostics of a computer: the words are in Chinese",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "diag.webp"
-      ]
-    },
-    {
-      "what": "Schedules keep one session and show their own runs",
-      "changes": [
-        "1aa803d26",
-        "d8e5687b0"
-      ],
-      "steps": [
-        "Made a schedule with one session for all runs: every run went into the same session",
-        "Opened the runs of two schedules one after the other: each shows its own only",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "runs1.webp",
-        "sched-keep.webp"
-      ]
-    },
-    {
-      "what": "Arena says why it was refused",
-      "changes": [
-        "948c41512",
-        "1c6b7b1e9",
-        "c5aa9f804",
-        "0ba2a5232"
-      ],
-      "steps": [
-        "Started an arena in a folder that is no repository any more: the reason is in the language of the app, with the word worktree, and the text stayed",
-        "The task of the Arena takes a check command; undo on the canvas of 0ba2a5232 is on the desktop",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "arena.webp",
-        "arena-refused.webp"
-      ]
-    },
-    {
-      "what": "A refused goal goes back into the composer",
-      "changes": [
-        "99a26300d",
-        "948c41512"
-      ],
-      "steps": [
-        "Sent a goal while the computer did not answer: the reason appeared and the text was in the composer again",
-        "Picks of a browser page were not tried; the tests of 99a26300d cover them",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "goal-refused.webp"
-      ]
-    },
-    {
-      "what": "Texts of a review and a comment on a deleted file stay",
-      "changes": [
-        "60d221f58",
-        "a5fff9945"
-      ],
-      "steps": [
-        "Typed a review and left the page: the text was there again. It was not sent",
-        "Wrote a comment on a line of a deleted file: it is at its line",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "review-kept.webp",
-        "deleted-comment.webp"
-      ]
-    },
-    {
-      "what": "Lists of issues and changes say why they are empty",
-      "changes": [
-        "d14a9f18b",
-        "9d04b8fc7",
-        "2329a5dca"
-      ],
-      "steps": [
-        "Opened Linear and Jira without an account: the list says that it is not connected and where to connect it. That sentence comes from the computer in English",
-        "Opened the issues and pull requests of GitHub: they said that they load, then showed the list",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "issues-linear.webp"
-      ]
-    },
-    {
-      "what": "The recovery card keeps its text with its workspace",
-      "changes": [
-        "5391e56c6"
-      ],
-      "steps": [
-        "Let a commit hook fail and typed a note into the card: after a visit to another session the note was there",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "recovery.webp",
-        "recovery-kept.webp"
-      ]
-    },
-    {
-      "what": "Bots: access, group, import and Feishu",
-      "changes": [
-        "6c229af65",
-        "cfc7ec837",
-        "46cbdf7a6",
-        "06207d272",
-        "9f7a3b529",
-        "5efa3ed35"
-      ],
-      "steps": [
-        "Gave two people access and pressed Keep only me: they stayed out of the list",
-        "Added two members to a group while the computer did not answer: both are in it",
-        "Looked at the preview of an import and changed the folder: the preview went",
-        "Chose Feishu and pressed the key to scan: a code appeared and scrolled into sight. It is not photographed, and no Feishu account was connected. How a bot answers \"what is running?\" is left to its tests",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "only-me.webp",
-        "group-members.webp",
-        "imp-plan.webp",
-        "imp-changed.webp",
-        "feishu.webp"
-      ]
-    },
-    {
-      "what": "A conversation of another computer opens without an offline flash",
-      "changes": [
-        "fc903435c"
-      ],
-      "steps": [
-        "Opened a session of another computer from Workspaces: the conversation opened, and no message about a lost connection appeared",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "other-host-thread.webp"
-      ]
-    },
-    {
-      "what": "A folded group says what waits in it, and search tells the age",
-      "changes": [
-        "182a32140",
-        "fbb755d68"
-      ],
-      "steps": [
-        "Folded a project with two requests: its header still says so",
-        "Searched all conversations: the times are right",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "folded.webp",
-        "chat-search.webp"
-      ]
-    },
-    {
-      "what": "Commands, files and links for Siri",
-      "changes": [
-        "693ac86df",
-        "6f344e056",
-        "edb869803"
-      ],
-      "steps": [
-        "Typed / in a conversation: the commands of its workspace are offered",
-        "Opened the menu of a file: attach, save, share and copy the path are there. Dragging to another app needs an iPad",
-        "Opened the link that a Siri phrase uses: a draft with the text opened and nothing was sent. The spoken phrases were not tried, as the simulator has no Siri voice here",
-        "Tried on an earlier build of the same day and not repeated on this one."
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "slash.webp",
-        "file-menu.webp",
-        "siri-draft.webp"
-      ]
-    },
-    {
-      "what": "Choices and fields have names",
-      "changes": [
-        "7af8323b5",
-        "3b3226995",
-        "6ef4cda2a"
-      ],
-      "steps": [
-        "Read the names that a screen reader gets: the fields of a new agent and the choices of a group have the words beside them",
-        "Opened Cloudflare: it is in the language of the app. No Cloudflare account was connected, so its actions are left to the tests"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "h-acp.webp",
-        "group-members.webp",
-        "cloudflare.webp"
-      ]
-    },
-    {
-      "what": "The phone reaches a computer while another way to it does not answer",
-      "changes": [
-        "636a29a18"
-      ],
-      "steps": [
-        "Pasted the link of the demo computer: it was online after a second",
-        "Paired a second computer by its address in the local network while the system had not answered about the local network: it was online after 14 seconds",
-        "Stopped that computer and started the app again: the other one connected, and the one that was away did not hold it up",
-        "One computer with two roads was not tried live; its test covers it"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-paired.webp",
-        "r-lan-paired.webp",
-        "r-hosts-away.webp"
-      ]
-    },
-    {
-      "what": "Needs input counts only what can be answered, on every tab",
-      "changes": [
-        "57af5eae2",
-        "42be15c4f",
-        "#2529"
-      ],
-      "steps": [
-        "With a question and a request open, Activity, the badge of its tab and Workspaces said 2, as kaji ls did; a session that stopped with a need stood under Blocked and was not counted",
-        "Allowed the request: 1. Answered the question of a computer: 1 less, and kaji ls agreed",
-        "With two computers the numbers added up to 3",
-        "Stopped the computer that was chosen: at first its requests were still counted as waiting, and the change of this acceptance repairs that. Built again: needs input 1, blocked 3, the same in Activity and Workspaces"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-activity-blocked.webp",
-        "r-activity-waiting.webp",
-        "r-fix-activity.webp",
-        "r-fix-spaces.webp"
-      ]
-    },
-    {
-      "what": "A computer that is out of reach says so and keeps what it showed",
-      "changes": [
-        "133e49505",
-        "702c8e90b"
-      ],
-      "steps": [
-        "Stopped a computer: its card said that it connects, without numbers, and the pages said that they show an offline copy and since when",
-        "Its projects and sessions stayed in the lists"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-hosts-away.webp",
-        "r-fix-activity.webp",
-        "r-off-team.webp"
-      ]
-    },
-    {
-      "what": "A broken pairing link says so in the language of the app",
-      "changes": [
-        "3b8060dfa"
-      ],
-      "steps": [
-        "Pasted half a link and pressed Connect, and opened one from outside: both said that it is no pairing link of Kaji"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-broken-link.webp"
-      ]
-    },
-    {
-      "what": "A link to a session that is gone names its computer",
-      "changes": [
-        "05c3f559e",
-        "e13718e44"
-      ],
-      "steps": [
-        "Opened the link of a deleted session from outside: a notice said that it was not found on that computer"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-gone-link.webp"
-      ]
-    },
-    {
-      "what": "A stopped merge is finished from the phone",
-      "changes": [
-        "02ce21864",
-        "2f56098b7"
-      ],
-      "steps": [
-        "Opened a session whose branch merge had stopped at a conflict: the card named the file and had Abort and Continue",
-        "Resolved the file on the computer: the card said that the merge is not finished yet, and Continue made the merge commit"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-merge.webp"
-      ]
-    },
-    {
-      "what": "A commit asks about files that look like secrets",
-      "changes": [
-        "6211a6996"
-      ],
-      "steps": [
-        "Pressed Commit with a new server.pem in the folder: a sheet named the file",
-        "Chose to leave it out: the commit was made without it, which git confirmed"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-t-secret.webp",
-        "r-t-committed.webp"
-      ]
-    },
-    {
-      "what": "Git says why something cannot be done, and a failure can be closed",
-      "changes": [
-        "bee7798a3",
-        "35154e593",
-        "6b27d7af4",
-        "3defe9deb",
-        "9044239cf"
-      ],
-      "steps": [
-        "Opened the menu of Git without a remote: push, pull and force push were dimmed, each with its reason in Chinese, and every row had an icon",
-        "Opened the open pull requests: the page said that the repository has no remote on a supported service",
-        "Gave the branch a remote that is not there and pushed: the card said why, with the whole output behind a key, and all its buttons stood inside it, on a small iPhone too",
-        "Closed the failure: it was gone",
-        "Opened the MCP servers: the keys of a server stood below its address",
-        "The list grouped by state was not tried"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-t-git-more.webp",
-        "r-t-prs.webp",
-        "r-se-pushfail2.webp",
-        "r-se-closed.webp",
-        "r-p-mcp.webp"
-      ]
-    },
-    {
-      "what": "Long, empty and linked files open",
-      "changes": [
-        "f13dfa276",
-        "c1ead89f5",
-        "9764da99b",
-        "d009c212e"
-      ],
-      "steps": [
-        "Opened the changes of a workspace with a file of 30,000 lines: they were there after two seconds",
-        "Opened the empty file: the page said that it is empty",
-        "Opened Files: the link to a folder looked like a folder, and pressing it opened the folder"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-t-diff.webp",
-        "r-t-files.webp",
-        "r-t-symlink.webp"
-      ]
-    },
-    {
-      "what": "Schedules say when and where they run",
-      "changes": [
-        "c26cfd6b7",
-        "5af33e3a0",
-        "9684456c4"
-      ],
-      "steps": [
-        "Opened Automations: a schedule said weekdays 9:00 instead of its cron",
-        "Opened the runs of a schedule: they opened in its card",
-        "Pressed Run now twice: it ran once",
-        "Pressed Delete: a sheet asked first",
-        "Opened the form of a new schedule: it has the project"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-t-auto.webp",
-        "r-t-delete-asks.webp",
-        "r-t-new-sched.webp"
-      ]
-    },
-    {
-      "what": "A workflow is checked and says that it is saved",
-      "changes": [
-        "9ac27b73d",
-        "3c7017207"
-      ],
-      "steps": [
-        "Saved a workflow with a misspelt field: it was refused with the name of the field",
-        "Saved a good one: a notice said so",
-        "Ran it: it waited at its gate with Approve, Reject and Cancel, and went on to the end after Approve"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-t-wf-saved.webp"
-      ]
-    },
-    {
-      "what": "Team counts sessions, and the title of Workspaces counts its list",
-      "changes": [
-        "3dda785a9",
-        "921c229fc",
-        "3cb93dc93"
-      ],
-      "steps": [
-        "Opened Team: each project had the number of its sessions",
-        "Opened a project: its header stood below the status bar",
-        "Opened Workspaces: the title and All had the same number, also after more sessions were started"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-t-project.webp",
-        "r-dark-team.webp",
-        "r-dark-spaces.webp"
-      ]
-    },
-    {
-      "what": "The task board keeps priority, labels, person, date and failure",
-      "changes": [
-        "769149648",
-        "1f0989192"
-      ],
-      "steps": [
-        "Gave a task a priority, a person, labels and a date in the past, and saved: the card showed them and said that it is overdue",
-        "Gave it a reason of failure: the card showed it after the sheet was opened again",
-        "Sent a task back twice: it had its evidence once"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-task-saved.webp",
-        "r-task-rejected.webp",
-        "r-task-detail.webp"
-      ]
-    },
-    {
-      "what": "Settings are in the language of the app and list each thing once",
-      "changes": [
-        "8a7cb6ee5",
-        "375f05580",
-        "a99c3f266",
-        "a829113c6"
-      ],
-      "steps": [
-        "Opened Integrations: Cloudflare was there once",
-        "Opened Plugins: each built-in plugin had its description in Chinese",
-        "Opened the daemon: its rows had lines between them and long values stood under their names"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-p-accounts.webp",
-        "r-p-plugins.webp",
-        "r-p-daemon.webp"
-      ]
-    },
-    {
-      "what": "Devices say which is which",
-      "changes": [
-        "88eeb17f7"
-      ],
-      "steps": [
-        "Opened Devices with the rights of an owner: this phone was there by its name",
-        "Opened Access: each paired device had its name, its rights and when it was connected last"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-p-devices.webp",
-        "r-p-access.webp"
-      ]
-    },
-    {
-      "what": "A message without an answer waits in sight",
-      "changes": [
-        "e78dac5c0",
-        "307335abd",
-        "aebd5997b"
-      ],
-      "steps": [
-        "Stopped the daemon's process and sent a message: after two seconds it stood in the conversation as waiting",
-        "Let the daemon go on: the message arrived once and was answered",
-        "Sent one to a running turn while the daemon stood still: it stayed in sight and went into the queue afterwards. The way of sending was Queue; steering itself was not tried"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-sleep-wait.webp",
-        "r-steer-wait.webp"
-      ]
-    },
-    {
-      "what": "The look follows the system",
-      "changes": [
-        "5b6976524"
-      ],
-      "steps": [
-        "Switched the simulator between light and dark with the app open: Team, Activity, Workspaces and a conversation followed at once"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-dark-team.webp",
-        "r-dark-activity.webp",
-        "r-dark-spaces.webp"
-      ]
-    },
-    {
-      "what": "The phone takes its interface from the computer",
-      "changes": [
-        "d6dbaa1fd",
-        "37d349f08"
-      ],
-      "steps": [
-        "Handed out a build on the demo computer and turned the switch on: the app loaded it and showed it",
-        "Switched to dark: it followed",
-        "Withdrew it: the app showed its own again",
-        "Two computers with an interface each were not tried; the tests cover that"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-ui-on2.webp",
-        "r-ui-dark.webp",
-        "r-ui-gone.webp"
-      ]
-    },
-    {
-      "what": "Everything fits on a small iPhone",
-      "changes": [
-        "94f2687bd",
-        "4b70d81a8"
-      ],
-      "steps": [
-        "Ran the app on an iPhone SE (375 x 667): titles, tabs, states, paths and numbers of the four tabs were whole",
-        "Opened the menu of Git, the settings of the voice and a new chat: nothing lay over anything else"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-se-tab0.webp",
-        "r-se-tab1.webp",
-        "r-se-tab2.webp",
-        "r-se-tab3.webp"
-      ]
-    },
-    {
-      "what": "A share keeps Send and Discard in sight on a small iPhone",
-      "changes": [
-        "c31b6d4c7"
-      ],
-      "steps": [
-        "Put a share of a long text and three files where the share extension puts it, as the driver cannot press in another app, and opened Kaji on an iPhone SE",
-        "Chose an existing session and a new one: Send and Discard stayed in view both times",
-        "Pressed Send: the session got the text and the three files, and answered"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-se-share2.webp",
-        "r-se-share-new.webp"
-      ]
-    },
-    {
-      "what": "The safe start follows the appearance of the device",
-      "changes": [
-        "25f2578a2"
-      ],
-      "steps": [
-        "Ended the app several times in a row while it started, with the device in dark: it offered a safe start, in dark",
-        "Pressed Start normally: the app opened"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-se-safe.webp"
-      ]
-    },
-    {
-      "what": "The switch for voice is kept",
-      "changes": [
-        "f274f9e6e"
-      ],
-      "steps": [
-        "Gave voice mode to the assistant session, ended the app and started it again: the switch was still on"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-se-voice2.webp"
-      ]
-    },
-    {
-      "what": "The test push names who did not take it, in a notice that can be read",
-      "changes": [
-        "766440012",
-        "efd30fe45",
-        "d74a7428d"
-      ],
-      "steps": [
-        "Added a webhook that leads nowhere and sent a test push: the notice named it with the reason",
-        "The page behind the notice did not shine through its text. The question of the system about notifications lay over the page"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-se-push.webp"
-      ]
-    },
-    {
-      "what": "Switches can be seen in a sheet",
-      "changes": [
-        "e3adf2684"
-      ],
-      "steps": [
-        "Opened the options of Workspaces and turned a switch off: its track could be seen",
-        "The rows of the long sheet ran on to its lower edge, and notices stood in the middle"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-sheet-off.webp",
-        "r-se-push.webp"
-      ]
-    },
-    {
-      "what": "A session resumed by hand does not say that it went on by itself",
-      "changes": [
-        "be0bbd643"
-      ],
-      "steps": [
-        "Let the demo agent reach a usage limit and pressed Continue now: the conversation said that it went on, without the word automatically"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-lim2.webp"
-      ]
-    },
-    {
-      "what": "A lost connection is no refusal of the remote desktop",
-      "changes": [
-        "c3f82fe84"
-      ],
-      "steps": [
-        "Opened the remote desktop of a computer that does not allow it: the page said so",
-        "Stopped its daemon: after half a minute the page said only that it is disconnected"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-rd1.webp",
-        "r-rd-lost.webp"
-      ]
-    },
-    {
-      "what": "A card of another chat says whose it is",
-      "changes": [
-        "2d1aff54e"
-      ],
-      "steps": [
-        "Opened a chat of a workspace whose other chat waits for a permission: the card had the name of that chat"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-se-sent.webp"
-      ]
-    },
-    {
-      "what": "A new session takes the agent and the mode that were chosen",
-      "changes": [
-        "bbf7530bb",
-        "86e76e738",
-        "6c75a2cb9"
-      ],
-      "steps": [
-        "Started the app again and opened a new chat: it had the same agent as before",
-        "Chose Full access and started: kaji inspect said full-access",
-        "Opened the settings of bots: their mode is full access without a choice",
-        "The demo agent has its own default mode, so the new default of real agents was not seen here; the tests of the daemon cover it"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-se-mode.webp",
-        "r-setbots.webp"
-      ]
-    },
-    {
-      "what": "The account pool has its switch",
-      "changes": [
-        "0ac92a23f"
-      ],
-      "steps": [
-        "Opened Models and permissions: the pool of local accounts and the fallback had their switches. Changing over between two accounts needs real ones, which its tests replace"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-models.webp"
-      ]
-    },
-    {
-      "what": "An inserted prompt does not answer a request",
-      "changes": [
-        "203a44947"
-      ],
-      "steps": [
-        "At an open request typed / and chose a saved prompt: its text stood in the composer as a message, and the request stayed open with its buttons"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-prompt-inserted.webp"
-      ]
-    },
-    {
-      "what": "A task that is sent back keeps the session that was typed",
-      "changes": [
-        "fa2580e93"
-      ],
-      "steps": [
-        "Built the app again with this change and opened a task that waits for review",
-        "Typed the ID of a session and a reason, and pressed Reject: the task went back to To do",
-        "Opened it again and pressed Open session: the conversation with that ID opened"
-      ],
-      "result": "PASS",
-      "screenshots": [
-        "r-rej1.webp",
-        "r-rej2.webp"
+        "p-schedules.webp",
+        "p-results.webp"
       ]
     }
   ],
   "unseen": [
     {
       "changes": [
-        "#1888",
-        "#1891"
+        "cde910f96",
+        "3b5ac5a96",
+        "77f57231e",
+        "c84a8b7c1"
       ],
-      "why": "They change tests and documents only."
+      "why": "They raise modules: downloads of updates of the desktop, the processors of a build, a module of the highlighting, and what kaji attach prints. The app that was tried is built with them."
     },
     {
       "changes": [
-        "#1906"
+        "87a9bdfe4"
       ],
-      "why": "It gives files other names. The app that was tried is built from them."
+      "why": "It changes a test only."
     },
     {
       "changes": [
-        "#1899",
-        "#1933",
-        "#1966"
+        "e0ce40f35",
+        "b330b27da",
+        "171485cfc",
+        "febd01237",
+        "33357bb27",
+        "739bbb6d5",
+        "85f71ffba"
       ],
-      "why": "They change modules and speed, and nothing that can be seen. The app that was tried is built with them."
+      "why": "They change where the daemon places work, how it makes, wakes and keeps cloud nodes, and how it sets up hosts. The phone only shares the types of the messages."
     },
     {
       "changes": [
-        "#1928"
+        "9fc81caa5",
+        "68bd8a24b",
+        "f9e6db824"
       ],
-      "why": "Calls through a headset need a headset, which the simulator does not have. It has to be tried on a phone."
+      "why": "They change the command line and how the daemon wakes agents. The phone only shares the types of the messages."
     },
     {
       "changes": [
-        "#1911"
+        "ccfd7a5c9",
+        "6dfd27891"
       ],
-      "why": "Content no longer moves up by 5 points while it changes. A still picture does not show movement."
+      "why": "They are about the desktop app for Linux."
     },
     {
       "changes": [
-        "#1921",
-        "#1935",
-        "#1941",
-        "#1944",
-        "#1950",
-        "#1951",
-        "#1962",
-        "7dd29461c"
+        "b3fef493a"
       ],
-      "why": "They change the desktop apps, their updates, Muse and Ops. The phone shows none of it."
+      "why": "It is about the Git and deploy panels of the desktop."
     },
     {
       "changes": [
-        "#1932"
+        "c252274f5"
       ],
-      "why": "It tells of other computers in Fleet, Office and Usage on the desktop. The phone's list of what waits on other computers is part of the check of Activity."
+      "why": "It is about workbooks whose formulas would freeze the app. Its tests open such workbooks, and ran on this commit."
     },
     {
       "changes": [
-        "#1940"
+        "f0fac0043"
       ],
-      "why": "It tells of the end of a child session on another computer and of an issue at work, which the demo computers do not have. Its tests cover it."
+      "why": "The line that says that a board pauses new work needs a project with more than 20 tasks In Review, which the demo computers do not have. Its tests cover it."
     },
     {
       "changes": [
-        "90283e7c1"
+        "021d5288c"
       ],
-      "why": "It is about the scene of Kaji Studio, which the phone does not show."
+      "why": "It is about the width of a long title in the lanes of Session Fleet. Nothing on the phone opens them: it shows only the boards of the projects, which opened."
     },
     {
       "changes": [
-        "f8babbe88"
+        "3739f29f6",
+        "b4969e69b",
+        "144bec168",
+        "b2efdbb36"
       ],
-      "why": "It is about updates of the desktop app. The phone is updated by the App Store."
+      "why": "Finding and changing many tasks at once is on the board of the desktop, and the rest are rules of the daemon and its command line. The phone's task board, which shares their code, is part of the check of the task board."
     },
     {
       "changes": [
-        "b1064b6f0",
-        "1dcc73d5d",
-        "8896d8f21",
-        "915f9fd6d"
+        "e4350709d"
       ],
-      "why": "They change the formatting, the build, a test and the tool that sends builds. The app that was tried is built with them."
+      "why": "It asks again when a daemon that just started has not reached its control computer yet, which the demo computers do not have. Its test covers it, and the offer itself is part of the check of the interface."
     },
     {
       "changes": [
-        "0b23cb01c"
+        "1d97c534b"
       ],
-      "why": "It is about the native menus of macOS."
+      "why": "It is about a session that turns out to be on another computer while it is on the screen, which lasts a moment only. The tests of the clients' state ran on this commit."
     },
     {
       "changes": [
-        "b8dc201b0",
-        "3c77b8c3c",
-        "2ea6c9a4c",
-        "9905065c5",
-        "f23d7f4b4",
-        "9318f5b36",
-        "b8186e345",
-        "c3c71a325",
-        "eca1edb46",
-        "86ee7cc38",
-        "afb7a1b3e",
-        "86bc6e89c",
-        "8ae8384e2",
-        "0cf407a1b",
-        "f49815db5",
-        "c81b92b36"
+        "09e0cc238"
       ],
-      "why": "They change views of the desktop apps: Muse, Ops, Kaji Studio, the Office, Fleet, dividers, the workflow builder and updates. The phone shows none of it."
-    },
-    {
-      "changes": [
-        "56227e3fa"
-      ],
-      "why": "It is about saving files. The phone shows files and does not change them."
-    },
-    {
-      "changes": [
-        "6380a9b82"
-      ],
-      "why": "The control room is on the desktop. The rest changes names that only a screen reader says and rows of an import while their session changes, which the demo computers do not do. Its tests cover it."
-    },
-    {
-      "changes": [
-        "eae6efcd8"
-      ],
-      "why": "Dictation needs a microphone and speech, which the simulator does not have here. It has to be tried on a phone."
-    },
-    {
-      "changes": [
-        "0b37021e7"
-      ],
-      "why": "It needs a computer whose only screen is a connected phone."
-    },
-    {
-      "changes": [
-        "9895e8a86",
-        "fb288039a",
-        "f33b7fa22"
-      ],
-      "why": "They need a second real agent with its own permission modes, a turn with a real cost and a review that gives up. The demo agent has none. Their tests cover them."
-    },
-    {
-      "changes": [
-        "b4f6e3c81",
-        "5983d4cac"
-      ],
-      "why": "They are about notifications in the notification center for a terminal of another computer and from before a restart. The driver of the simulator cannot press what is outside the app. Their tests cover them."
-    },
-    {
-      "changes": [
-        "c175e521f"
-      ],
-      "why": "It needs a real pull request with edited comments. None was changed for the test."
-    },
-    {
-      "changes": [
-        "94b202143"
-      ],
-      "why": "It needs a swarm, which only a real agent starts. Its test sends the message twice and counts one."
-    },
-    {
-      "changes": [
-        "65cce5c70"
-      ],
-      "why": "It needs a Windows computer."
-    },
-    {
-      "changes": [
-        "5e8f8bf3d"
-      ],
-      "why": "The forms of the Kaji agent and of an NSGo Bot are there only with those services set up, which the demo computers are not. Its tests cover it."
-    },
-    {
-      "changes": [
-        "291a0f289"
-      ],
-      "why": "It needs one computer that cannot read a quota which another one still reads. With all computers the page had one card for the account; the case itself is left to its test."
-    },
-    {
-      "changes": [
-        "3efca908d",
-        "34f240484",
-        "1e56f99ab",
-        "1701355db",
-        "6f88cda66",
-        "03d13a84d",
-        "813a1c08d",
-        "56cec66e9",
-        "145adc4c7",
-        "6e0212201",
-        "46aca4bd6"
-      ],
-      "why": "They change modules, formatting, comments, releases, the command line and a comparison that a test asks for. The app that was tried is built with them."
-    },
-    {
-      "changes": [
-        "141b2bde3",
-        "b03042b17",
-        "de3ab6318",
-        "e8001aa3b",
-        "611b86d0c",
-        "3c8e8e981",
-        "34ff96541",
-        "0a61f67a6",
-        "8f2c1e05d",
-        "fe6055cfc",
-        "b1ff56a8a",
-        "c54bfa20b",
-        "6092295be"
-      ],
-      "why": "They change Kaji Studio and the desktop: its sidebar, home page, command center, keys and the window for a commit. The phone shows none of it."
-    },
-    {
-      "changes": [
-        "4458adced"
-      ],
-      "why": "It is about saving files. The phone shows files and does not change them."
-    },
-    {
-      "changes": [
-        "61b5ed5bc"
-      ],
-      "why": "The buttons of a window are there only when an iPad shows the app in a smaller window, which the driver of the simulator cannot make. The app ran on an iPad in the whole screen only; its test covers the window."
-    },
-    {
-      "changes": [
-        "681492bc4"
-      ],
-      "why": "Siri reads it out, which the driver of the simulator cannot ask for. Its test covers the sentences."
-    },
-    {
-      "changes": [
-        "33b1e088d",
-        "7a982a0a5"
-      ],
-      "why": "They are about notifications outside the app, which the driver of the simulator cannot see or press. Their tests cover them."
-    },
-    {
-      "changes": [
-        "426123ec2"
-      ],
-      "why": "It is about the keyboard over the interface of a computer, which is a web page that the driver cannot press in. It has to be tried on a phone."
-    },
-    {
-      "changes": [
-        "0e30fd8dd",
-        "28b2fd013"
-      ],
-      "why": "They need a swarm, which only a real agent starts. Their tests cover them."
-    },
-    {
-      "changes": [
-        "2ad09968d"
-      ],
-      "why": "It needs an account of a real provider with quotas, which the demo computer does not have. Its tests cover the names."
-    },
-    {
-      "changes": [
-        "b57decdca",
-        "a6ad68b07"
-      ],
-      "why": "They need deliveries of a webhook that wait and are dropped, or servers and webhooks of the same name, mostly in the command line. None was made for the test; their tests cover them."
-    },
-    {
-      "changes": [
-        "7c5c7b7c6",
-        "f6913d1c0",
-        "b47b82d72",
-        "8d1a77e52"
-      ],
-      "why": "They need a disk that is full, a connection that breaks or the app ending within a single request, or an answer that comes late. Nobody can press at that moment; their tests cover them."
-    },
-    {
-      "changes": [
-        "63fec6e94"
-      ],
-      "why": "It is about an arena of a workspace that is gone meanwhile. Arena itself was part of an earlier check; the test covers the refusal."
-    },
-    {
-      "changes": [
-        "9df4ccc87"
-      ],
-      "why": "Send and start a new session is a key of the desktop. The phone's composer does not have it."
-    },
-    {
-      "changes": [
-        "56e89c09e"
-      ],
-      "why": "It changes names of products in the help of the command line, in texts for agents and in examples of bots."
-    },
-    {
-      "changes": [
-        "bceaf3786",
-        "fd8df858c"
-      ],
-      "why": "They need a task that waits for room on a computer, a folder that becomes a repository, or a parent workspace with children that a filter hides. The demo computer has none of it; their tests cover them."
+      "why": "A row that says whom a blocked bot waits for needs two bots with real agents. Its tests cover it. The two lists are part of the check of Team."
     }
   ]
 }
