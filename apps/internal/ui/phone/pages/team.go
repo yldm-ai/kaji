@@ -645,14 +645,14 @@ func (t workTeam) line(cx *core.Scope, e companydata.ControlEmployee) teamLine {
 				out.Text = locales.PhWorkWaitsAnswer(cx, cmp.Or(ask, work))
 			}
 		}
-	case ok && (r.Kind == state.AttentionFailed || r.Kind == state.AttentionUsageLimited):
+	case ok && r.Kind == state.AttentionFailed:
 		out.Failed, out.Text = true, locales.PhWorkFailedAt(cx, work)
 	case held != "":
 		out.Text, out.Waits = held, owner
 		if owner {
 			out.Badge = phone.Question
 		}
-	case ok && (r.Kind == state.AttentionWorking || r.Kind == state.AttentionReady), open:
+	case ok && (r.Kind == state.AttentionWorking || r.Kind == state.AttentionUsageLimited || r.Kind == state.AttentionReady), open:
 		out.Text = work
 		if !ok && (e.Status == companydata.CtrlWorking || e.Status == companydata.CtrlThinking) {
 			out.Badge = phone.Working

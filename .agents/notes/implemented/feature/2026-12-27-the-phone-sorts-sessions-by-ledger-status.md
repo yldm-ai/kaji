@@ -39,7 +39,7 @@ A row still is a conversation, as a workspace, an order or a bot is, and shows t
 ## Consequences
 
 - "Needs input" has more rows than the tab's dot counts. The dot (`ControlState.Waiting`) is for open requests only, and the filter also has sessions that came to a stop. *(Partly superseded by [ghost waiting-input reconciliation and phone Activity waiting cards](../bug-fix/2026-12-30-ghost-waiting-input-reconciliation-and-phone-display.md): `waiting_input` sessions without an open permission, question, or `Progress.Needs` now map to `Done` on the phone so Activity counts match control `needs-input` and `ControlState.Waiting()`.)*
-- A turn that a usage limit stopped is under "Running", as in the ledger. It was under "Failed" before.
+- A turn that a usage limit stopped is under "Running", as in the ledger. It was under "Failed" before. The sidebar, Home, the inbox, the pet and the badges say the same: `AttentionUsageLimited` ranks behind an unread finish, just before work, and `NeedsUser` leaves it out (`TestAWaitForAResetCountsAsWork`). It means only a turn that goes on by itself at the reset; without that it is a failure and waits for the user. Keeping it among the failures would call the user to something that solves itself, and the row still says "Limit" in its place for the time.
 - The app asks each daemon for the 500 archived tasks that changed last, so older ones are neither listed nor counted. The list shows 30 of them at first.
 - A daemon without a ledger, or a device without `daemon.read`, gives only the archived sessions that the app has seen itself.
 - Conversations that the user marked Done stay out of the list and of its numbers until something happens in them.

@@ -655,7 +655,7 @@ func TestPass4StateParity(t *testing.T) {
 	_, workspaces, sessions := makeBenchFleet(10, 150, 400)
 	wantBadge := 0
 	for _, r := range RankWorkspaces(workspaces, sessions, t0) {
-		if !r.Workspace.Archived && r.Kind <= AttentionUsageLimited {
+		if !r.Workspace.Archived && r.Kind <= AttentionFailed {
 			wantBadge++
 		}
 	}
@@ -693,7 +693,7 @@ func TestPass4StateParity(t *testing.T) {
 				if sessIdx < 0 {
 					sessIdx = j
 				}
-				if SessionAttention(sessions[j]) <= AttentionUsageLimited {
+				if SessionAttention(sessions[j]) <= AttentionFailed {
 					wsHasWaiting = true
 				}
 			}

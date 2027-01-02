@@ -878,11 +878,11 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 		}
 		switch k := kind(); {
 		case sh.IsCompleted(id) || item().Archived:
-		case k == state.AttentionPermission, k == state.AttentionQuestion, k == state.AttentionUsageLimited:
+		case k == state.AttentionPermission, k == state.AttentionQuestion:
 			return loud(colors.Waiting())
 		case k == state.AttentionFailed:
 			return loud(colors.Danger())
-		case k == state.AttentionWorking:
+		case k == state.AttentionWorking, k == state.AttentionUsageLimited:
 			return loud(colors.Up())
 		case k == state.AttentionReady:
 			return loud(colors.Unread())
@@ -1325,11 +1325,11 @@ func phoneHostRows(cx *core.Scope, app *state.AppState, host func() state.HostGr
 			}
 			statusTint := func() core.Color {
 				switch kind() {
-				case state.AttentionPermission, state.AttentionQuestion, state.AttentionUsageLimited:
+				case state.AttentionPermission, state.AttentionQuestion:
 					return colors.Waiting()
 				case state.AttentionFailed:
 					return colors.Danger()
-				case state.AttentionWorking:
+				case state.AttentionWorking, state.AttentionUsageLimited:
 					return colors.Up()
 				case state.AttentionReady:
 					return colors.Unread()

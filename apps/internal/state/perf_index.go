@@ -410,7 +410,7 @@ func (bx *badgeWSIndex) countBadge(workspaces []protocol.Workspace, sessions []p
 		if bits[wIdx]&mask != 0 {
 			continue
 		}
-		if sessionAttentionPtr(a) <= AttentionUsageLimited {
+		if sessionAttentionPtr(a) <= AttentionFailed {
 			bits[wIdx] |= mask
 			n++
 			if n == bx.count {
