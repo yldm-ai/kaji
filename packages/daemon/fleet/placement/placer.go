@@ -439,10 +439,17 @@ func (p *Placer) NoteChosen(id string) {
 	}
 }
 
-// Status lists all hosts with their load, and why they get no work that has no rules. Next is the host that Order puts first for such work.
+// Status lists all hosts with their load, and why they get no work that has no rules. Next is the host that Order puts first for such work. A host that was added, renamed or came back since the last round is asked at once, as whoever did that goes on with it right away.
 func (p *Placer) Status(ctx context.Context) protocol.PlacementStatus {
+	hosts := p.src.Hosts()
 	now := p.lockFresh(ctx)
 	defer p.mu.Unlock()
+	if !slices.Equal(p.hosts, hosts) {
+		p.mu.Unlock()
+		p.Refresh(ctx)
+		p.mu.Lock()
+		now = p.now()
+	}
 	return p.statusLocked(now, anyWork)
 }
 
