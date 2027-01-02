@@ -130,7 +130,9 @@ func (f *Follower) Close() {
 		_ = f.file.Close()
 		f.file = nil
 	}
-	f.lock.Release()
+	if f.lock != nil {
+		f.lock.Release()
+	}
 }
 
 func (f *Follower) resume() error {
@@ -354,16 +356,7 @@ func (f *Follower) add(lines []followedLine) {
 		}
 		w := waitingEvent{done: repeated || f.ahead[l.head.ID], after: f.position()}
 		// One that was handed on already can still say that an older one is over.
-		ev := protocol.HookEvent{}
-		if err := jsonv2.Unmarshal(l.body, &ev, eventJSONUnmarshalOpts); err != nil {
-			// A newer Kaji may give a field another form. What every event has is enough to hand it on.
-			ev = protocol.HookEvent{ID: l.head.ID, Type: l.head.Type, Time: l.head.Time, ServerID: l.head.ServerID}
-			_ = jsonv2.Unmarshal(l.body, &struct{ Severity *string }{&ev.Severity}, eventJSONUnmarshalOpts)
-		}
-		if ev.Severity == "" {
-			ev.Severity = ev.Level()
-		}
-		w.ev = FollowedEvent{ev, l.body}
+		w.ev = readEvent(l.head, l.body)
 		f.waiting = append(f.waiting, w)
 	}
 	f.settle()

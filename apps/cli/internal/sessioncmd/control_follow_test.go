@@ -57,7 +57,7 @@ func TestFollowGoesOnInANewBuild(t *testing.T) {
 		}
 		return len(b), nil
 	})
-	binary, err := followEvents(ctx, path, cursor, true, out, io.Discard, func() string {
+	binary, err := followEvents(ctx, path, cursor, true, out, io.Discard, false, func() string {
 		if len(got) == 2 {
 			return "/new/kaji"
 		}
@@ -66,7 +66,7 @@ func TestFollowGoesOnInANewBuild(t *testing.T) {
 	if binary != "/new/kaji" || err != nil || len(got) != 2 {
 		t.Fatalf("binary %q, %v after %q", binary, err, got)
 	}
-	if binary, err = followEvents(ctx, path, cursor, true, out, io.Discard, nil); binary != "" || err != nil {
+	if binary, err = followEvents(ctx, path, cursor, true, out, io.Discard, false, nil); binary != "" || err != nil {
 		t.Fatalf("binary %q, %v", binary, err)
 	}
 	if s := strings.Join(got, " "); s != "e0 e1 e2 e3 e4" {
@@ -111,7 +111,7 @@ func TestFollowKeepsTheBacklogOutOfThePipe(t *testing.T) {
 	defer cancel()
 	ended := make(chan error, 1)
 	go func() {
-		_, err := followEvents(ctx, path, cursor, true, w, io.Discard, nil)
+		_, err := followEvents(ctx, path, cursor, true, w, io.Discard, false, nil)
 		_ = w.Close()
 		ended <- err
 	}()
@@ -183,7 +183,7 @@ func TestFollowReadsTheControlComputer(t *testing.T) {
 		}
 		return len(b), nil
 	})
-	if _, err := followEvents(ctx, "", filepath.Join(home, "reader.cursor"), false, out, log, nil); err != nil {
+	if _, err := followEvents(ctx, "", filepath.Join(home, "reader.cursor"), false, out, log, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if created == "" {

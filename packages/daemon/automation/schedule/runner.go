@@ -112,6 +112,8 @@ type Runner struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	now    func() time.Time
+	// nextKajiEvent is eventhooks.Next, which this package cannot import.
+	nextKajiEvent func(bodies [][]byte, now time.Time) (body []byte, taken []int, err error)
 }
 
 type resumedRun struct {
@@ -225,6 +227,13 @@ func (r *Runner) SetWorkspaceOps(ops WorkspaceOps) {
 func (r *Runner) SetNotifyAvailable(fn func(providerID, sessionID string) bool) {
 	r.mu.Lock()
 	r.notifiable = fn
+	r.mu.Unlock()
+}
+
+// SetKajiEvents wires how the next of the waiting events of a Kaji is chosen (eventhooks.Next).
+func (r *Runner) SetKajiEvents(next func(bodies [][]byte, now time.Time) (body []byte, taken []int, err error)) {
+	r.mu.Lock()
+	r.nextKajiEvent = next
 	r.mu.Unlock()
 }
 
@@ -907,6 +916,9 @@ func (r *Runner) TriggerWebhook(scheduleID string, ev protocol.ScheduleRunTrigge
 		return protocol.WebhookResultFiltered, nil
 	}
 	ev.Payload = webhookBodyValues(sc.Prompt, body)
+	if isKajiEvent(ev.Event, body) {
+		ev.KajiEvent = body
+	}
 	queued, err := r.trigger(scheduleID, sc.Webhook.EndpointID, ev)
 	if err != nil {
 		return "", err
@@ -938,7 +950,7 @@ func (r *Runner) PreviewWebhook(scheduleID string, ev protocol.ScheduleRunTrigge
 	return protocol.WebhookResultQueued, nil
 }
 
-// Trigger queues an event-started run. Events wait in a durable per-schedule queue while a run is in flight, while every run slot is taken or while a heartbeat target is busy, and start one run each, in order; a queued event survives a daemon restart until its run starts, and a started run is never replayed, because the daemon cannot prove it had no side effects. It reports false for a schedule that is gone, paused or completed.
+// Trigger queues an event-started run. Events wait in a durable per-schedule queue while a run is in flight, while every run slot is taken or while a heartbeat target is busy, and start one run each, in order, except for those of a Kaji (see kaji_events.go); a queued event survives a daemon restart until its run starts, and a started run is never replayed, because the daemon cannot prove it had no side effects. It reports false for a schedule that is gone, paused or completed.
 func (r *Runner) Trigger(scheduleID string, ev protocol.ScheduleRunTrigger) (bool, error) {
 	return r.trigger(scheduleID, "", ev)
 }
@@ -951,7 +963,7 @@ func (r *Runner) trigger(scheduleID, endpointID string, ev protocol.ScheduleRunT
 		r.mu.Unlock()
 		return false, err
 	}
-	queued, err := r.store.EnqueueScheduleTrigger(scheduleID, ev, maxQueuedTriggers)
+	queued, err := r.store.EnqueueScheduleTrigger(scheduleID, ev, queueLimit(ev))
 	if queued && endpointID != "" {
 		if err := r.store.AddWebhookLog(endpointID, WebhookLogLine(ev, protocol.WebhookResultQueued, http.StatusAccepted)); err != nil {
 			log.Printf("schedule %s: a delivery to its webhook is not logged: %v", scheduleID, err)
@@ -997,16 +1009,21 @@ func (r *Runner) drain(scheduleID string) {
 	r.fire(scheduleID)
 }
 
-// takeTrigger pops the schedule's oldest queued event for a run that holds its slot. A webhook run that reaches the trigger's MaxRuns pauses the schedule (the circuit breaker) and drops what is still queued.
+// takeTrigger takes the schedule's next queued event (nextEvent) for a run that holds its slot. A webhook run that reaches the trigger's MaxRuns pauses the schedule (the circuit breaker) and drops what is still queued.
 func (r *Runner) takeTrigger(scheduleID string) (*protocol.ScheduleRunTrigger, bool) {
 	r.mu.Lock()
-	ev, ok, err := r.store.PopScheduleTrigger(scheduleID)
+	ev, ok, err := r.store.TakeScheduleTrigger(scheduleID, r.nextEventLocked)
 	if err != nil || !ok {
 		r.mu.Unlock()
 		return nil, false
 	}
 	var changed *protocol.Schedule
-	if sc, found, err := r.load(scheduleID); err == nil && found && ev.Source == protocol.ScheduleTriggerWebhook && sc.Webhook != nil {
+	sc, found, err := r.load(scheduleID)
+	if err == nil && found && ev.KajiEvent != nil {
+		// It may be another event than the one that came, or have other ages by now.
+		ev.Payload = webhookBodyValues(sc.Prompt, ev.KajiEvent)
+	}
+	if err == nil && found && ev.Source == protocol.ScheduleTriggerWebhook && sc.Webhook != nil {
 		sc.Webhook.Dispatched++
 		tripped := sc.Webhook.MaxRuns > 0 && sc.Webhook.Dispatched >= sc.Webhook.MaxRuns
 		if tripped {
@@ -1075,7 +1092,7 @@ func (r *Runner) giveBack(scheduleID string, ev protocol.ScheduleRunTrigger) {
 		}
 	}
 	if err != nil || ok {
-		_, _ = r.store.EnqueueScheduleTrigger(scheduleID, ev, maxQueuedTriggers+1)
+		_, _ = r.store.EnqueueScheduleTrigger(scheduleID, ev, queueLimit(ev)+1)
 	}
 	if err == nil && ok && (sc.Paused || sc.Completed) {
 		r.dropTriggersLocked(sc, idleReason(sc))

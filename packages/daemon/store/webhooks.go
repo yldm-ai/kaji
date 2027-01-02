@@ -378,24 +378,54 @@ func (s *Store) EnqueueScheduleTrigger(scheduleID string, t protocol.ScheduleRun
 	return err == nil, err
 }
 
-// PopScheduleTrigger removes and returns the schedule's oldest queued event.
-func (s *Store) PopScheduleTrigger(scheduleID string) (protocol.ScheduleRunTrigger, bool, error) {
+// TakeScheduleTrigger removes and returns the event that the schedule's next run is for. next chooses it among those that wait, the oldest first, and says which of them it stands for; those leave the queue with it. It reports false when none waits.
+func (s *Store) TakeScheduleTrigger(scheduleID string, next func([]protocol.ScheduleRunTrigger) (protocol.ScheduleRunTrigger, []int)) (protocol.ScheduleRunTrigger, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var seq int64
-	var raw string
-	err := s.db.QueryRow(`SELECT seq, data FROM schedule_trigger_queue WHERE schedule_id = ? ORDER BY seq LIMIT 1`, scheduleID).Scan(&seq, &raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return protocol.ScheduleRunTrigger{}, false, nil
-	}
+	none := protocol.ScheduleRunTrigger{}
+	tx, err := s.db.Begin()
 	if err != nil {
-		return protocol.ScheduleRunTrigger{}, false, err
+		return none, false, err
 	}
-	if _, err := s.db.Exec(`DELETE FROM schedule_trigger_queue WHERE seq = ?`, seq); err != nil {
-		return protocol.ScheduleRunTrigger{}, false, err
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.Query(`SELECT seq, data FROM schedule_trigger_queue WHERE schedule_id = ? ORDER BY seq`, scheduleID)
+	if err != nil {
+		return none, false, err
+	}
+	var seqs, gone []int64
+	var waiting []protocol.ScheduleRunTrigger
+	for rows.Next() {
+		var seq int64
+		var raw string
+		if err := rows.Scan(&seq, &raw); err != nil {
+			_ = rows.Close()
+			return none, false, err
+		}
+		var t protocol.ScheduleRunTrigger
+		if err := unmarshalStoreJSONString(raw, &t); err != nil {
+			s.tellUnreadable("schedule_trigger_queue", strconv.FormatInt(seq, 10), err)
+			gone = append(gone, seq)
+			continue
+		}
+		seqs, waiting = append(seqs, seq), append(waiting, t)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return none, false, err
 	}
 	var t protocol.ScheduleRunTrigger
-	return t, true, unmarshalStoreJSONString(raw, &t)
+	if len(waiting) > 0 {
+		var taken []int
+		t, taken = next(waiting)
+		for _, i := range taken {
+			gone = append(gone, seqs[i])
+		}
+	}
+	for _, seq := range gone {
+		if _, err := tx.Exec(`DELETE FROM schedule_trigger_queue WHERE seq = ?`, seq); err != nil {
+			return none, false, err
+		}
+	}
+	return t, len(waiting) > 0, tx.Commit()
 }
 
 // HasScheduleTriggers reports whether the schedule has queued events.

@@ -45,6 +45,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/agents/usage"
 	"github.com/yldm-ai/kaji/packages/daemon/automation/boards"
 	"github.com/yldm-ai/kaji/packages/daemon/automation/bots"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/eventhooks"
 	"github.com/yldm-ai/kaji/packages/daemon/automation/schedule"
 	"github.com/yldm-ai/kaji/packages/daemon/automation/workflows"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
@@ -677,6 +678,7 @@ func Start(opts Options) (*Daemon, error) {
 		return nil, err
 	}
 	d.schedules = sched
+	sched.SetKajiEvents(eventhooks.Next)
 	sched.SetTroubleListener(d.noteScheduleTrouble)
 	sched.SetWorkspaceOps(&scheduleWorkspaceOps{d: d})
 	sched.SetNotifyAvailable(d.scheduleNotifyAvailable)
