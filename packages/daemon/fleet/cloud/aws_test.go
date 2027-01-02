@@ -93,6 +93,48 @@ func TestOnlyTheConfiguredAccount(t *testing.T) {
 	})
 }
 
+// TestPoolTellsOfTheWrongAccount: waiting work gets no machine with a key of another account, and somebody hears of it once, not at every attempt.
+func TestPoolTellsOfTheWrongAccount(t *testing.T) {
+	poolBubble(t, func(t *testing.T, w *world, m *Manager) {
+		if err := m.Login(t.Context(), login(wrongAccount)); err != nil {
+			t.Fatal(err)
+		}
+		w.set(func() { w.config = map[string]protocol.CloudProviderConfig{"aws": {AccountID: rightAccount}} })
+		ask := func() {
+			for range 3 {
+				m.Grow(Want{Key: "a", Repo: testRepo})
+				pass(growBackoff + time.Second)
+			}
+		}
+		told := func(want int) {
+			t.Helper()
+			defer w.lock()()
+			if w.creates != 0 || len(w.refusals) != want {
+				t.Fatalf("%d machines at the wrong account, told %q, want %d", w.creates, w.refusals, want)
+			}
+			for _, r := range w.refusals {
+				if !strings.HasPrefix(r, "aws: ") || !strings.Contains(r, wrongAccount) || !strings.Contains(r, rightAccount) {
+					t.Fatalf("told %q", r)
+				}
+			}
+		}
+		ask()
+		told(1)
+
+		// The right key ends it, and a wrong one after it is news again.
+		if err := m.Login(t.Context(), login(rightAccount)); err != nil {
+			t.Fatal(err)
+		}
+		w.set(func() { w.config = nil })
+		if err := m.Login(t.Context(), login(wrongAccount)); err != nil {
+			t.Fatal(err)
+		}
+		w.set(func() { w.config = map[string]protocol.CloudProviderConfig{"aws": {AccountID: rightAccount}} })
+		ask()
+		told(2)
+	})
+}
+
 func TestAWSTellsItsAccount(t *testing.T) {
 	fake := &fakeCloud{t: t}
 	fake.handle = func(action string, r *http.Request, body string) (int, string) {

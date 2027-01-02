@@ -150,7 +150,7 @@ type HookDaemon struct {
 
 // HookAuth is a sign-in or an access that begins or ends. It never has the credential itself.
 type HookAuth struct {
-	// Kind is AuthGitHub, AuthDevice or AuthNode.
+	// Kind is AuthGitHub, AuthDevice, AuthNode or AuthCloud.
 	Kind      string     `json:"kind"`
 	ID        string     `json:"id,omitempty"`
 	Name      string     `json:"name"`
@@ -166,6 +166,7 @@ const (
 	AuthGitHub = "github" // the daemon's sign-in to GitHub
 	AuthDevice = "device" // the access of a paired device, an MCP client or a link to the control pages
 	AuthNode   = "node"   // a token, deploy key or other credential of a connected host or cloud node
+	AuthCloud  = "cloud"  // the credentials of a cloud account
 )
 
 const (

@@ -448,6 +448,11 @@ func (f *hostEvents) budgetEvent(c protocol.HookCloud) {
 	f.publish(protocol.HookEvent{Type: protocol.HookCloudBudget, Cloud: &c, Budget: &protocol.HookBudget{SpentUSD: b.SpentUSD, HourlyUSD: b.HourlyUSD, DailyUSD: b.DailyUSD}})
 }
 
+// cloudRefused publishes that the stored credentials of a cloud account create nothing, because they belong to another account than the configured one.
+func (f *hostEvents) cloudRefused(ref, title string, err error) {
+	f.publish(protocol.HookEvent{Type: protocol.HookAuthExpired, Auth: &protocol.HookAuth{Kind: protocol.AuthCloud, ID: ref, Name: "the sign-in to " + title, Error: eventError(err.Error())}})
+}
+
 // cloudEvent publishes what happened to a cloud node.
 func (f *hostEvents) cloudEvent(eventType string, c protocol.HookCloud) {
 	c.Error, c.Missing = eventError(c.Error), eventError(c.Missing)
