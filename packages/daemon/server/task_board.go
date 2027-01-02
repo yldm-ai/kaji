@@ -231,6 +231,7 @@ func (l *taskLedger) changeTask(ctx context.Context, req protocol.TaskUpdateRequ
 	if err := req.Normalize(); err != nil {
 		return protocol.TaskRecord{}, err
 	}
+	asked := req
 	if req.ServerID == "" {
 		r, err := l.get(req.ID)
 		if err != nil {
@@ -273,7 +274,7 @@ func (l *taskLedger) changeTask(ctx context.Context, req protocol.TaskUpdateRequ
 			}
 		}
 	}
-	return l.edit(ctx, req.ID, req.ServerID, protocol.MsgTaskUpdateReq, func(id, serverID string) any {
+	r, err := l.edit(ctx, req.ID, req.ServerID, protocol.MsgTaskUpdateReq, func(id, serverID string) any {
 		req.ID, req.ServerID = id, serverID
 		return req
 	}, func(r *protocol.TaskRecord, now time.Time) error {
@@ -282,6 +283,10 @@ func (l *taskLedger) changeTask(ctx context.Context, req protocol.TaskUpdateRequ
 		}
 		return r.Apply(req, now)
 	})
+	if err != nil {
+		return r, err
+	}
+	return r, asked.CheckKept(r.Card)
 }
 
 // link has a session work on a task of the board. The record of the session takes over the ID and the card of the task, and what it was before only leads there.

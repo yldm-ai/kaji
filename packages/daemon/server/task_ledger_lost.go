@@ -118,7 +118,7 @@ func (l *taskLedger) endLost(r protocol.TaskRecord, why string) (protocol.TaskRe
 			if r.Outcome = protocol.TaskFailed; r.Merged() {
 				r.Outcome = protocol.TaskDone
 			} else {
-				r.Failure = protocol.TaskSummary(why)
+				r.Failure = protocol.TaskFailure(why)
 			}
 		} else if r.Status == protocol.TaskFailed {
 			if r.Outcome == "" {
@@ -129,7 +129,7 @@ func (l *taskLedger) endLost(r protocol.TaskRecord, why string) (protocol.TaskRe
 				}
 			}
 			if r.Failure == "" && r.Outcome == protocol.TaskFailed {
-				r.Failure = protocol.TaskSummary(why)
+				r.Failure = protocol.TaskFailure(why)
 			}
 		}
 		r.SetStatus(protocol.TaskArchived, protocol.TaskEventHostLost, protocol.TaskSummary(why), now)
