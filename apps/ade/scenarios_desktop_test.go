@@ -61,6 +61,7 @@ func TestKajiDesktopPullRequests(t *testing.T)   { workbench.PullRequests(t) }
 func TestKajiDesktopOverview(t *testing.T)       { workbench.Overview(t) }
 func TestKajiDesktopPullsNarrow(t *testing.T)    { workbench.PullRequestsNarrow(t) }
 func TestKajiDesktopTaskBoard(t *testing.T)      { workbench.TaskBoard(t) }
+func TestKajiDesktopManyTasks(t *testing.T)      { workbench.ManyTasks(t) }
 func TestKajiChatBesideTools(t *testing.T)       { workbench.ChatBesideTools(t) }
 
 func TestKajiDesktopStartProfile(t *testing.T) { workbench.StartProfile(t) }

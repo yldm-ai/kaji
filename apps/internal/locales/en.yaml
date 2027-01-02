@@ -12337,3 +12337,33 @@ taskBoardInvalidDue:
   message: "Use YYYY-MM-DD, YYYY-MM-DD HH:MM, RFC 3339, or a duration like 24h or 3d."
 taskBoardEvidenceCount:
   message: "{count, plural, one {# evidence} other {# evidence}}"
+taskBoardSelect:
+  message: "Select tasks"
+taskBoardMoveTo:
+  message: "Move to"
+taskBoardAcceptCount:
+  message: "Accept {count, number}"
+taskBoardRejectCount:
+  message: "Reject {count, number}"
+taskBoardSelectionNote:
+  message: "What was checked and what it showed, or why it is rejected"
+taskBoardProgress:
+  message: "{done, number} of {total, number}"
+taskBoardManyAccepted:
+  message: "{count, plural, one {Accepted # task} other {Accepted # tasks}}"
+taskBoardManyRejected:
+  message: "{count, plural, one {Rejected # task} other {Rejected # tasks}}"
+taskBoardManyMoved:
+  message: "{count, plural, one {Moved # task} other {Moved # tasks}}: {column}"
+taskBoardManyOff:
+  message: "{count, plural, one {Removed # task from the board} other {Removed # tasks from the board}}"
+taskBoardSearch:
+  message: "Search title, prompt, #number or ID"
+taskBoardRepository:
+  message: "Repository"
+taskBoardLabel:
+  message: "Label"
+taskBoardNoMatch:
+  message: "No tasks match the filters"
+taskBoardMissing:
+  message: "Tasks may be missing or out of date: {hosts}"

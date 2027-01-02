@@ -32,6 +32,9 @@ The [task ledger](../architecture/2026-12-26-task-ledger.md) says what became of
 - **A pull request that cannot be read keeps its last state and says why** (`failure`). A rate limit is no such reason, as it says nothing about the pull request: the round waits until it ends. After other failures the wait doubles, up to an hour.
 - **A failure whose work was merged needs nobody** once its session cannot go on, because it was archived or its host is out of reach. The outcome reads as done and the reason of the failure stays. A live session that failed still says so after a merge, since it can go on with the next change.
 - **A check or a move of several tasks is one for each.** `kaji tasks accept`, `reject` and `move` send one request per task, each with the same evidence, and say what became of each. The address of a pull request stands for every card that links it, as up to four did. That is worked out from the export by the command line, so it also works with a daemon from before, which would take an address for an unknown ID.
+- **Kaji Desktop changes selected cards one by one** as the command line does, with one note for all. It leaves out what a card cannot take: accepting one in Done, or rejecting one that did not end. What was refused stays selected beside its reason, so the rest can be tried again without finding it.
+- **The daemon filters the board** (`search`, `repos`, `attention`, `hosts` and the older ones), because a column is cut at 200 cards and a filter over what arrived would miss the rest. The app reads the whole board and, with a filter, a second one, so its choices and its counts of what needs somebody do not shrink to the filter. `limits` raises the number of cards for one column, which is how "more" shows all of a long one.
+- **The app reads the board only while a page shows it.** It was read every 30 seconds in the background before, for nobody.
 - **The digest has the board** (`digest.board`): the counts, the overdue count, and the tasks that need somebody by title and reason, without what a person wrote on them. The digest is news when the board changed.
 - **Copies outside Kaji read an export** (`task.export`, `kaji tasks export`): the whole board in the format `kaji.tasks/v1`, with a revision that says whether anything changed. It is a type of its own, so `TaskRecord` can go on changing with the clients. Additive fields (`priority`, `labels`, `assignee`, `due_at`, `failure_reason`, `question`) stay always-present in `kaji.tasks/v1`. It goes one way: Kaji keeps the board, and another program changes it only through the same commands as everybody.
 - **A link to the [control pages](2026-12-26-control-pages-on-the-network.md) reads the export too**, at `/tasks.json`. An invitation is used up by its first connection and a link opens no socket, so a program without Kaji had no lasting way to the board. It has the question, the reason and the failure reason of a task, because a board elsewhere that says only "needs input" is of no use to whoever should answer. Known forms of credentials are masked in them. Commands that wait for a permission, notes and texts of evidence stay off the network, as on the pages. It answers only on the control computer, because a part of the board would look like the whole.
@@ -46,6 +49,7 @@ The [task ledger](../architecture/2026-12-26-task-ledger.md) says what became of
 - **Let other programs read `task.board`**: nothing to add. It leaves out tasks of a long column, which a copy would take for removed, and its fields are those of a record that changes with the app.
 - **Mark the card as edited by a check**: one rule for everything that keeps a card. Where the host that gave the task out and the one that runs it both have a card, the one edited last has the word on title and description, so an acceptance on the other would empty them.
 - **Keep every archived task until it is accepted**: nothing could be missed. Conversations would fill In Review, and nobody accepts those.
+- **One request that changes many tasks**: fewer round trips. A daemon from before would not know it, and one refused task would need an answer of its own in it anyway.
 - **Know a canary by its title**: it would cover the records that are there. Anything else with that title would vanish too, and the old ones can be taken off once.
 - **Push the board to an address**: works from behind a NAT. Each receiver has its own API and credential, which Kaji would have to know, and a missed push leaves the copy wrong.
 - **Write the state that was read into the copy of the record**: nothing new to store. The next copy from a host that came back would bring the old state, and the same pull request would be read once per card.
@@ -59,7 +63,8 @@ The [task ledger](../architecture/2026-12-26-task-ledger.md) says what became of
 ## Consequences
 
 - A host whose daemon is older than the board has its tasks on it in the column of their status. They cannot be edited until it is updated.
-- A column sends at most 200 tasks and says how many more there are.
+- A column sends 200 tasks unless the request asks for more, and says how many more there are.
+- The phone app shows the board without these filters and without a selection.
 - A client gets `task.changed` from the daemon it reads the board from. Clients read it again every 30 seconds too, for changes that daemon learns later.
 - Kaji Desktop and the phone app show the board. Kaji Studio does not have a place for it.
 - Links made before the reasons were added read them too.
