@@ -39,6 +39,8 @@ type copiedList struct {
 	Projects   []protocol.Project         `json:"projects,omitempty"`
 	Workspaces []protocol.Workspace       `json:"workspaces,omitempty"`
 	Sessions   []protocol.SessionSnapshot `json:"sessions,omitempty"`
+	// Working are the sessions that were at work (workingIDs).
+	Working []string `json:"working,omitempty"`
 	// Linked are the computers that this one is linked to and that the app reaches only through it.
 	Linked []copiedLinked `json:"linked,omitempty"`
 }
@@ -52,6 +54,8 @@ type copiedLinked struct {
 	Projects   []protocol.Project         `json:"projects,omitempty"`
 	Workspaces []protocol.Workspace       `json:"workspaces,omitempty"`
 	Sessions   []protocol.SessionSnapshot `json:"sessions,omitempty"`
+	// Working are the sessions that were at work (workingIDs).
+	Working []string `json:"working,omitempty"`
 }
 
 // copiedChat is the file with the last messages of one conversation.
@@ -249,7 +253,7 @@ func (k *PhoneCopyState) showList(l copiedList) {
 			if hosts == nil {
 				hosts = map[string]RemoteHost{}
 			}
-			hosts[l.Host] = RemoteHost{ID: saved.ID, Name: cmp.Or(ReadableHostName(saved.Name, saved.URL), saved.ID), Color: saved.Color, ServerID: saved.server(), Status: RemoteOffline, Projects: l.Projects, Workspaces: l.Workspaces, Sessions: l.Sessions, Lost: l.At}
+			hosts[l.Host] = RemoteHost{ID: saved.ID, Name: cmp.Or(ReadableHostName(saved.Name, saved.URL), saved.ID), Color: saved.Color, ServerID: saved.server(), Status: RemoteOffline, Projects: l.Projects, Workspaces: l.Workspaces, Sessions: stillWorking(l.Sessions, l.Working), Lost: l.At}
 			s.RemoteSessions.Set(hosts)
 		case len(s.Workspaces.GetUntracked()) > 0 || len(s.Sessions.GetUntracked()) > 0:
 			return
@@ -276,7 +280,7 @@ func (k *PhoneCopyState) showLinked(list []copiedLinked) {
 	}
 	hosts, links := cloneRemoteHosts(s.RemoteSessions.GetUntracked()), make([]linkedHost, 0, len(list))
 	for _, l := range list {
-		hosts[l.ID] = RemoteHost{ID: l.ID, Name: l.Name, ServerID: l.ServerID, Hub: true, Status: RemoteOffline, Projects: l.Projects, Workspaces: l.Workspaces, Sessions: l.Sessions, Lost: l.At}
+		hosts[l.ID] = RemoteHost{ID: l.ID, Name: l.Name, ServerID: l.ServerID, Hub: true, Status: RemoteOffline, Projects: l.Projects, Workspaces: l.Workspaces, Sessions: stillWorking(l.Sessions, l.Working), Lost: l.At}
 		links = append(links, linkedHost{ConnectedHost: protocol.ConnectedHost{ID: l.ID, Name: l.Name, ServerID: l.ServerID, Status: "connecting"}})
 	}
 	s.RemoteSessions.Set(hosts)
@@ -311,6 +315,7 @@ func (k *PhoneCopyState) keepLinked(now time.Time) (out []copiedLinked) {
 		}
 		l := copiedLinked{ID: id, Name: h.Name, ServerID: h.ServerID, At: at, Projects: keepProjects(h.Projects)}
 		l.Workspaces, l.Sessions = keepLists(h.Workspaces, h.Sessions)
+		l.Working = workingIDs(h.Sessions)
 		out = append(out, l)
 	}
 	slices.SortFunc(out, func(a, b copiedLinked) int { return strings.Compare(a.ID, b.ID) })
@@ -333,6 +338,7 @@ func (k *PhoneCopyState) keepBehind(now time.Time) string {
 		}
 		l := copiedLinked{ID: active, Name: s.dialed.GetUntracked().Name, ServerID: own, At: at, Projects: keepProjects(s.Projects.GetUntracked())}
 		l.Workspaces, l.Sessions = keepLists(ws, s.Sessions.GetUntracked())
+		l.Working = workingIDs(s.Sessions.GetUntracked())
 		list = append(list, l)
 	}
 	k.links[lead.ID] = list
@@ -523,6 +529,7 @@ func (k *PhoneCopyState) write() {
 		}
 		w, listed := copiedWrite{list: copiedList{Version: copiedVersion, Host: host, At: at, Projects: keepProjects(projects)}}, make(map[string]bool, len(sessions))
 		w.list.Workspaces, w.list.Sessions = keepLists(workspaces, sessions)
+		w.list.Working = workingIDs(sessions)
 		for i := range w.list.Sessions {
 			id := w.list.Sessions[i].ID
 			listed[id] = true
@@ -805,6 +812,26 @@ func keepLists(workspaces []protocol.Workspace, sessions []protocol.SessionSnaps
 		}
 	}
 	return ws, as
+}
+
+// workingIDs are the sessions that are at work. A kept session itself never runs, as the active computer shows its copy for the moment until it answers.
+func workingIDs(sessions []protocol.SessionSnapshot) (ids []string) {
+	for i := range sessions {
+		if a := &sessions[i]; !a.Archived && (a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing) {
+			ids = append(ids, a.ID)
+		}
+	}
+	return ids
+}
+
+// stillWorking is the kept list of a computer that is away, where the sessions with ids are at work as they last were. It counts them as before the restart, and not as done.
+func stillWorking(list []protocol.SessionSnapshot, ids []string) []protocol.SessionSnapshot {
+	for i := range list {
+		if slices.Contains(ids, list[i].ID) {
+			list[i].Status = protocol.SessionStatusRunning
+		}
+	}
+	return list
 }
 
 func keepProjects(list []protocol.Project) (out []protocol.Project) {
