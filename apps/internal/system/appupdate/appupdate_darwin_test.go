@@ -51,13 +51,14 @@ func TestAMacGoesBack(t *testing.T) {
 	logged := func() string { data, _ := os.ReadFile(log); return strings.Join(strings.Fields(string(data)), " ") }
 	wait := func(what string, done func() bool) {
 		t.Helper()
-		for range 300 {
+		// macOS checks each new app before it starts, which took over 30 s on a busy Mac.
+		const limit = 2 * time.Minute
+		for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
 			if done() {
 				return
 			}
-			time.Sleep(100 * time.Millisecond)
 		}
-		t.Fatalf("no %s within 30 s: %s", what, logged())
+		t.Fatalf("no %s within %v: %s", what, limit, logged())
 	}
 	version := func(bundle string) string {
 		v, err := property(filepath.Join(bundle, "Contents"), "CFBundleShortVersionString")
