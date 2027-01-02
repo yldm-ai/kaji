@@ -647,3 +647,27 @@ func TestAcceptAfterARejectionNeedsNewEvidence(t *testing.T) {
 	check(protocol.TaskAccepted, protocol.TaskColumnToDo)
 	check(protocol.TaskAccepted, protocol.TaskColumnDone, protocol.TaskEvidence{URL: "https://example.com/shot.png"})
 }
+
+// The records are compared field by field, which is switched off when a type has a field that the comparison does not know.
+func TestTaskRecordsAreComparedByField(t *testing.T) {
+	if !taskRecordEqualFast {
+		t.Error("a type of the task record has a new field: add it to taskRecordEqual and to the numbers of taskRecordEqualFast")
+	}
+	at := time.Unix(1000, 0).UTC()
+	a := protocol.TaskRecord{ID: "tk-1", Acceptance: &protocol.TaskAcceptance{Status: protocol.TaskAccepted, At: at}}
+	b := protocol.TaskRecord{ID: "tk-1", Acceptance: &protocol.TaskAcceptance{Status: protocol.TaskAccepted, At: at, RejectedAt: at}}
+	if taskRecordEqual(&a, &b) || !taskRecordEqual(&a, &a) {
+		t.Error("the time of the rejection is not compared")
+	}
+}
+
+// Two copies of a task keep the later rejection, as their evidence is put together.
+func TestMergedCardsKeepTheRejection(t *testing.T) {
+	at := time.Unix(1000, 0).UTC()
+	old := protocol.TaskEvidence{Text: "one", At: at.Add(-time.Hour)}
+	w := protocol.TaskRecord{ID: "tk-1", Card: &protocol.TaskCard{Evidence: []protocol.TaskEvidence{old}}}
+	r := protocol.TaskRecord{ID: "tk-1", Card: &protocol.TaskCard{Evidence: []protocol.TaskEvidence{old}, RejectedAt: at}}
+	if mergeCards(&w, &r); w.HasEvidence() {
+		t.Error("the evidence from before the rejection counts again")
+	}
+}

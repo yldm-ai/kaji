@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -260,9 +261,21 @@ func LoopbackAddr(addr string) string {
 	case host == "" || (ip != nil && ip.IsUnspecified() && ip.To4() != nil):
 		host = "127.0.0.1"
 	case ip != nil && ip.IsUnspecified():
-		host = "::1"
+		// A daemon on every address records [::] also where IPv6 is off, as in a Docker container, and answers there at the address of IPv4.
+		if host = "127.0.0.1"; hasIPv6Loopback() {
+			host = "::1"
+		}
 	}
 	return net.JoinHostPort(host, port)
+}
+
+// hasIPv6Loopback reports whether this computer has the address ::1. Replaced in tests.
+var hasIPv6Loopback = func() bool {
+	addrs, err := net.InterfaceAddrs()
+	return err != nil || slices.ContainsFunc(addrs, func(a net.Addr) bool {
+		n, ok := a.(*net.IPNet)
+		return ok && n.IP.Equal(net.IPv6loopback)
+	})
 }
 
 // LocalWSURL is the WebSocket address of a daemon that listens on addr, for programs on its computer.

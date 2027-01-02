@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -616,6 +617,7 @@ func (l logs) launchTinydroid(bin string, args []string) (int, <-chan error, fun
 		return 0, nil, nil, err
 	}
 	cmd := exec.Command(bin, args...)
+	cmd.Env = childenv.Environ()
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 	detach(cmd)
 	err = cmd.Start()

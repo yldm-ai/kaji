@@ -70,6 +70,11 @@ func mergeCards(w, r *protocol.TaskRecord) {
 			w.Card = &c
 		}
 	}
+	if r.Card.RejectedAt.After(w.Card.RejectedAt) {
+		c := *w.Card
+		c.RejectedAt = r.Card.RejectedAt
+		w.Card = &c
+	}
 	w.Title = cmp.Or(w.Card.Title, w.Title)
 	for _, p := range r.PullRequests {
 		if !slices.ContainsFunc(w.PullRequests, func(q protocol.TaskPullRequest) bool { return q.URL == p.URL }) {
@@ -359,6 +364,9 @@ func (l *taskLedger) linkHere(task protocol.TaskRecord, sessionID, who string) (
 			c.DueAt = &u
 		}
 		c.Evidence = protocol.MergeTaskEvidence(task.Card.Evidence, r.Card.Evidence)
+		if r.Card.RejectedAt.After(c.RejectedAt) {
+			c.RejectedAt = r.Card.RejectedAt
+		}
 		r.Card = &c
 	}
 	r.Title = cmp.Or(r.Card.Title, r.Title)

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -75,7 +76,7 @@ func ExportMovie(ctx context.Context, bin string, r Result, progress func(int)) 
 		}
 	}()
 	cmd := exec.CommandContext(ctx, bin, r.Model)
-	cmd.Dir = dir
+	cmd.Dir, cmd.Env = dir, childenv.Environ()
 	var diagnostic bytes.Buffer
 	cmd.Stderr = &diagnostic
 	pipe, err := cmd.StdoutPipe()

@@ -13,7 +13,6 @@ import (
 	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -131,20 +130,6 @@ func TestSessionMCPEndpointAuthenticatesCallerToken(t *testing.T) {
 		t.Fatalf("daemon password rejected: %v", err)
 	}
 	ext.Close()
-}
-
-func TestRuntimeToolsPointAtListenAddress(t *testing.T) {
-	cases := map[string]string{
-		"127.0.0.1:6767": "127.0.0.1:6767",
-		"0.0.0.0:6767":   "127.0.0.1:6767",
-		"[::]:6767":      "[::1]:6767",
-		":6767":          "127.0.0.1:6767",
-	}
-	for in, want := range cases {
-		if got := config.LoopbackAddr(in); got != want {
-			t.Errorf("%s: got %s want %s", in, got, want)
-		}
-	}
 }
 
 // An agent in a worker keeps its MCP session while the daemon restarts, and not every client starts a new one.

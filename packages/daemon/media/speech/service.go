@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -238,7 +239,9 @@ func (s *Service) transcribeAudio(ctx context.Context, plan sttPlan, raw []byte,
 		} else if plan.ModelPath != "" && !strings.HasSuffix(plan.ModelID, "-en") {
 			args = append(args, "-l", "auto")
 		}
-		out, err := exec.CommandContext(ctx, plan.Binary, args...).Output()
+		cmd := exec.CommandContext(ctx, plan.Binary, args...)
+		cmd.Env = childenv.Environ()
+		out, err := cmd.Output()
 		if err != nil {
 			return "", fmt.Errorf("whisper-cli: %w", err)
 		}
@@ -313,6 +316,7 @@ func (s *Service) Synthesize(ctx context.Context, req protocol.SpeechSynthesizeR
 		// Speaking goes on after the reply, so it must not end with the request's context, which the client's connection owns.
 		// A reply can begin with a dash, as a list does, which both programs would take for an option.
 		cmd := exec.Command(plan.Binary, "--", text)
+		cmd.Env = childenv.Environ()
 		if err := cmd.Start(); err != nil {
 			return protocol.SpeechSynthesizeResponse{}, err
 		}
