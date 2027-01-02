@@ -1090,6 +1090,15 @@ func TestBotModelOverrideKeepsIdentityAndPermissions(t *testing.T) {
 	}
 }
 
+// A conversation of a bot takes over the task of the board that it was started for, and stays one of the bot.
+func TestBotSessionsKeepTheirTask(t *testing.T) {
+	cfg := protocol.SessionConfig{Provider: "first", Labels: map[string]string{"kaji.bot_id": "b1"}}
+	(&Daemon{}).applyProjectBotOptions(&cfg, protocol.SessionConfig{Labels: map[string]string{protocol.LabelTaskID: "tk-1", "kaji.bot_id": "b2"}})
+	if cfg.Labels[protocol.LabelTaskID] != "tk-1" || cfg.Labels["kaji.bot_id"] != "b1" {
+		t.Errorf("labels %v", cfg.Labels)
+	}
+}
+
 func TestPhoneBotSessions(t *testing.T) {
 	d := startTestDaemon(t, t.TempDir())
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

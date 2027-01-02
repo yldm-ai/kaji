@@ -824,6 +824,7 @@ func EqualHomeDispatch(a, b HomeDispatch) bool {
 		a.ProjectName == b.ProjectName &&
 		a.Path == b.Path &&
 		a.Text == b.Text &&
+		a.Task == b.Task &&
 		a.Provider == b.Provider &&
 		a.Model == b.Model &&
 		a.Mode == b.Mode &&

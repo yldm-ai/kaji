@@ -895,3 +895,81 @@ func TestMergedCardsKeepTheRejection(t *testing.T) {
 		t.Error("the evidence from before the rejection counts again")
 	}
 }
+
+// A task that ended or was rejected goes on with another session, and the first one keeps its own record.
+func TestStartingATaskAgain(t *testing.T) {
+	d, cl, _ := startControlCenter(t, "")
+	start := func(prompt, task string) string {
+		t.Helper()
+		cfg := protocol.SessionConfig{Provider: "demo"}
+		if task != "" {
+			cfg.Labels = map[string]string{protocol.LabelTaskID: task}
+		}
+		snap, err := cl.CreateSession(t.Context(), protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: cfg, Prompt: prompt})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snap.ID
+	}
+	prompt := "Say hello " + strings.Repeat("and mean it ", 60) + "to everybody"
+	first := start(prompt, "")
+	task := waitTask(t, d, first, "the first session", hasStatus(protocol.TaskDone))
+	if _, err := cl.AcceptTask(t.Context(), protocol.TaskAcceptRequest{ID: task.ID, Status: protocol.TaskRejected, By: "Evan", Note: "too loud"}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := cl.StartTaskAgain(t.Context(), protocol.TaskAgainRequest{ID: task.ID, By: "Evan"})
+	if err != nil || r.ID != task.ID || r.SessionID != "" || r.Status != protocol.TaskPlanned || r.Card.Column != protocol.TaskColumnToDo {
+		t.Fatalf("started again %+v, %v", r, err)
+	}
+	// The record had only the beginning of it.
+	if got := r.StartPrompt(); !strings.HasPrefix(got, prompt) || !strings.HasSuffix(got, "rejected: too loud") {
+		t.Errorf("the next session is told %q", got)
+	}
+	if r, err := cl.StartTaskAgain(t.Context(), protocol.TaskAgainRequest{ID: task.ID}); err != nil || r.ID != task.ID {
+		t.Errorf("a second time %+v, %v", r, err)
+	}
+	own := ledgerTask(t, d, first)
+	if own.ID == task.ID || own.OnBoard() {
+		t.Errorf("the first session has %+v", own)
+	}
+
+	second := start("ask me a question", task.ID)
+	waitTask(t, d, task.ID, "the second session", func(r protocol.TaskRecord) bool { return r.SessionID == second && r.Status == protocol.TaskNeedsInput })
+	if _, err := cl.StartTaskAgain(t.Context(), protocol.TaskAgainRequest{ID: task.ID}); err == nil || !strings.Contains(err.Error(), second) {
+		t.Errorf("started while a session works on it: %v", err)
+	}
+	if _, err := cl.SendMessage(t.Context(), protocol.SendSessionMessageRequest{SessionID: first, Text: "once more"}); err != nil {
+		t.Fatal(err)
+	}
+	waitTask(t, d, first, "the first session to go on by itself", func(r protocol.TaskRecord) bool { return r.ID == own.ID && r.OnBoard() })
+	d.tasks.reconcile(nil)
+	if r := ledgerTask(t, d, task.ID); r.SessionID != second || r.Acceptance == nil || r.Acceptance.Note != "too loud" {
+		t.Errorf("the task went on as %+v", r)
+	}
+}
+
+// Another host keeps the record of what it did, and the task goes on with a new one.
+func TestStartingATaskOfAnotherHostAgain(t *testing.T) {
+	center, cl, _ := startControlCenter(t, "")
+	a := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	addControlHost(t, center, cl, "alpha", a)
+	there := dialTestClient(t, t.Context(), client.Options{URL: a.WSURL()}, client.EventHandlers{})
+	snap, err := there.CreateSession(t.Context(), protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}, Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := waitTask(t, center, snap.ID, "the work of alpha", inColumn(protocol.TaskColumnReview))
+	link := "https://github.com/acme/app/pull/3"
+	if _, err := cl.UpdateTask(t.Context(), protocol.TaskUpdateRequest{ID: old.ID, Priority: new("high"), PullRequests: []string{link}}); err != nil {
+		t.Fatal(err)
+	}
+	waitTask(t, center, old.ID, "the edit", func(r protocol.TaskRecord) bool { return len(r.PullRequests) == 1 })
+	r, err := cl.StartTaskAgain(t.Context(), protocol.TaskAgainRequest{ID: old.ID, By: "Evan"})
+	if err != nil || r.ID == old.ID || r.ServerID != center.ServerID() || r.SessionID != "" || r.Card.Column != protocol.TaskColumnToDo || r.Card.Priority != "high" || r.StartPrompt() != "hello\n\nPull request: "+link {
+		t.Fatalf("started again %+v, %+v, %v", r, r.Card, err)
+	}
+	waitTask(t, center, old.ID, "the old card to leave the board", func(r protocol.TaskRecord) bool { return !r.OnBoard() })
+	if r := ledgerTask(t, a, old.ID); r.SessionID != snap.ID || r.Card.Column != protocol.TaskColumnNone {
+		t.Errorf("alpha has %+v, %+v", r, r.Card)
+	}
+}

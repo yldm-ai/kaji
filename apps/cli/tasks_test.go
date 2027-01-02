@@ -101,10 +101,15 @@ func TestCLITaskBoard(t *testing.T) {
 	if again := cliJSON[protocol.TaskRecord](t, addr, "tasks", "create", "Say hello", "--key", "HELLO"); again.ID != task.ID {
 		t.Errorf("created again as %s", again.ID)
 	}
+	if note := captureStderr(t, func() {
+		runCLICapture(t, addr, "tasks", "create", "Say goodbye", "--key", "HELLO", "-o", "table")
+	}); !strings.Contains(note, "already on the board; nothing was changed") {
+		t.Errorf("a key that is taken says %q", note)
+	}
 	if got := cliJSON[protocol.TaskRecord](t, addr, "tasks", "edit", "HELLO", "--blocked", "nobody is there", "--pr", "https://github.com/yldm-ai/kaji/pull/9"); got.Attention() != protocol.TaskAttentionBlocked || got.Card.Body != "Politely" || len(got.PullRequests) != 1 {
 		t.Errorf("edited %+v", got)
 	}
-	if out, err := runCLI(t, "--host", addr, "tasks", "board"); err != nil || !strings.Contains(out, "Backlog (1)") || !strings.Contains(out, "In Review (0)") || !strings.Contains(out, "BLOCKED: nobody is there") {
+	if out, err := runCLI(t, "--host", addr, "tasks", "board"); err != nil || !strings.Contains(out, "Backlog (1)") || !strings.Contains(out, "In Review (0)") || !strings.Contains(out, "BLOCKED: nobody is there") || strings.Contains(out, "ASSIGNEE") || strings.Contains(out, "SESSION") {
 		t.Errorf("the board is\n%s%v", out, err)
 	}
 	found := func(filter ...string) int {
@@ -136,7 +141,25 @@ func TestCLITaskBoard(t *testing.T) {
 	if got := review().Tasks[0]; got.ID != task.ID || got.SessionID == "" || got.Title != "Say hello" {
 		t.Errorf("in review %+v", got)
 	}
-	cliFails(t, addr, "works on the task", "run", "--task", "HELLO", "hello")
+	// Rejected, it goes to another session with the words and the provider of the task.
+	first := review().Tasks[0].SessionID
+	cliJSON[protocol.TaskRecord](t, addr, "tasks", "reject", "HELLO", "--note", "too quiet", "--by", "QA")
+	if out, err := runCLI(t, "--host", addr, "tasks", "board", "--column", "todo"); err != nil || !strings.Contains(out, "REJECTED: too quiet") {
+		t.Errorf("the rejected task is\n%s%v", out, err)
+	}
+	if note := captureStderr(t, func() {
+		runCLICapture(t, addr, "run", "--task", "HELLO", "--cwd", t.TempDir(), "-o", "table")
+	}); !strings.Contains(note, "From the task "+task.ID+": the prompt, provider demo") {
+		t.Errorf("the task started again says %q", note)
+	}
+	for deadline := time.Now().Add(30 * time.Second); review().Total != 1; time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("in review again: %+v", review())
+		}
+	}
+	if got := review().Tasks[0]; got.ID != task.ID || got.SessionID == first || got.SessionID == "" {
+		t.Errorf("in review again %+v", got)
+	}
 	cliFails(t, addr, "evidence", "tasks", "move", task.ID, "done")
 	cliFails(t, addr, "not a web address", "tasks", "move", task.ID, "done", "--evidence-url", "shot.png")
 	if got := cliJSON[protocol.TaskRecord](t, addr, "tasks", "accept", task.ID, "--evidence", "It said hello", "--by", "QA"); got.Card.Column != protocol.TaskColumnDone || got.Card.Evidence[0].By != "QA" {

@@ -114,14 +114,17 @@ func NewRunCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if o.promptFile == "" && strings.TrimSpace(strings.Join(args, " ")) == "" && (len(args) > 0 || len(files) == 0) {
+			said := o.promptFile != "" || strings.TrimSpace(strings.Join(args, " ")) != ""
+			if !said && (len(args) > 0 || len(files) == 0 && o.task == "") {
 				return errors.New("a prompt is required")
 			}
-			prompt, err := readPromptInput(cmd.InOrStdin(), args, "", o.promptFile, len(files) > 0)
-			if err != nil {
-				return err
+			prompt := ""
+			if said || o.task == "" {
+				if prompt, err = readPromptInput(cmd.InOrStdin(), args, "", o.promptFile, len(files) > 0); err != nil {
+					return err
+				}
+				prompt = strings.TrimSpace(prompt)
 			}
-			prompt = strings.TrimSpace(prompt)
 			// The hidden legacy --wait flag still works: --wait=false behaves like --no-wait.
 			wait := !o.noWait && o.legacyWait
 			var schema *structured.Schema
@@ -156,10 +159,21 @@ func NewRunCmd() *cobra.Command {
 					newBranch = o.legacyWorktree
 				}
 			}
+			// taken is what the run takes over from the task it works on.
+			var taken takenTask
+			if o.task != "" {
+				if taken, err = takeTask(cmd, &o, !said); err != nil {
+					return err
+				}
+				prompt = cmp.Or(prompt, taken.prompt)
+			}
 			placed := cmdutil.FlagOn == onAuto
 			rules, err := o.placement.rules(placed)
 			if err != nil {
 				return err
+			}
+			if taken.server != "" {
+				rules = protocol.OnlyOn(taken.server)
 			}
 			tier, err := o.placement.size(placed)
 			if err != nil {
@@ -239,7 +253,7 @@ func NewRunCmd() *cobra.Command {
 			}
 			defer func() { cl.close() }()
 			if o.task != "" {
-				id, err := runTaskLabel(ctx, cl.Client, o.task)
+				id, err := runTaskLabel(ctx, cl.Client, taken.id)
 				if err != nil {
 					return err
 				}

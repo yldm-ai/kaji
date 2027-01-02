@@ -27,6 +27,9 @@ const (
 	// MsgTaskLinkReq has a session that exists work on a task of the board.
 	MsgTaskLinkReq  = "task.link.request"
 	MsgTaskLinkResp = "task.link.response"
+	// MsgTaskAgainReq makes a task that ended ready for another session (TaskAgainRequest). The answer is the TaskRecord to start.
+	MsgTaskAgainReq  = "task.again.request"
+	MsgTaskAgainResp = "task.again.response"
 )
 
 // Columns of the board.
@@ -411,6 +414,15 @@ func (r *TaskRecord) AttentionText() string {
 	return ""
 }
 
+// Rejection reports whether the task was rejected and nothing works on it since, and why it was. A reason that somebody wrote for it to wait comes first.
+func (r *TaskRecord) Rejection() (note string, rejected bool) {
+	a := r.Acceptance
+	if a == nil || a.Status != TaskRejected || r.Status != TaskPlanned && !TaskStatusEnded(r.Status) || r.Card != nil && r.Card.Blocked != "" {
+		return "", false
+	}
+	return a.Note, true
+}
+
 // Question is the oldest question or plan that the session waits to have answered, in one line; empty when it asks nothing.
 func (r *TaskRecord) Question() string {
 	if r.Status != TaskNeedsInput {
@@ -711,6 +723,15 @@ func normalizeEvidence(list []TaskEvidence) ([]TaskEvidence, error) {
 	return out, nil
 }
 
+// TaskBody is the beginning of text that fits into the description of a task.
+func TaskBody(text string) string {
+	text = strings.TrimSpace(text)
+	if utf8.RuneCountInString(text) <= maxTaskBody {
+		return text
+	}
+	return string([]rune(text)[:maxTaskBody])
+}
+
 func checkTaskBody(body string) error {
 	if utf8.RuneCountInString(body) > maxTaskBody {
 		return fmt.Errorf("the description of a task has at most %d characters", maxTaskBody)
@@ -825,6 +846,7 @@ func (r *TaskRecord) Apply(req TaskUpdateRequest, at time.Time) error {
 		}
 	}
 	r.PutOnBoard(at)
+	before := *r
 	// Somebody accepted the task already, and only evidence was missing.
 	proves := req.Column == "" && r.Card.Column == TaskColumnReview && r.Acceptance != nil && r.Acceptance.Status == TaskAccepted && !r.HasEvidence()
 	r.AddEvidence(req.Evidence, req.By, at)
@@ -898,7 +920,48 @@ func (r *TaskRecord) Apply(req TaskUpdateRequest, at time.Time) error {
 		c.Order = *req.Order
 		r.Card = &c
 	}
+	if fields := before.editedTo(r); len(fields) > 0 {
+		detail := strings.Join(fields, ", ")
+		if req.By != "" {
+			detail += " by " + req.By
+		}
+		r.AddEvent(TaskEvent{At: at, Type: TaskEventEdited, Detail: detail})
+	}
 	return nil
+}
+
+// editedTo names the fields that people write and that differ in to. Moves, checks and evidence have events of their own.
+func (r *TaskRecord) editedTo(to *TaskRecord) (fields []string) {
+	a, b := r.Card, to.Card
+	due := func(c *TaskCard) time.Time {
+		if c.DueAt == nil {
+			return time.Time{}
+		}
+		return *c.DueAt
+	}
+	for _, f := range []struct {
+		name string
+		same bool
+	}{
+		{"title", a.Title == b.Title},
+		{"description", a.Body == b.Body},
+		{"priority", a.Priority == b.Priority},
+		{"assignee", a.Assignee == b.Assignee},
+		{"due", due(a).Equal(due(b))},
+		{"labels", slices.Equal(a.Labels, b.Labels)},
+		{"host", a.Host == b.Host},
+		{"provider", r.Provider == to.Provider},
+		{"model", r.Model == to.Model},
+		{"blocked", a.Blocked == b.Blocked},
+		{"failure", a.FailureReason == b.FailureReason},
+		{"issues", slices.Equal(a.Issues, b.Issues)},
+		{"pull requests", len(r.PullRequests) == len(to.PullRequests)},
+	} {
+		if !f.same {
+			fields = append(fields, f.name)
+		}
+	}
+	return fields
 }
 
 // CheckKept reports an error when the card lacks a field that the request gave it: a daemon from before these fields leaves them out without a word.
@@ -929,6 +992,86 @@ func SortTasks(column string, tasks []TaskRecord) {
 		}
 		return cmp.Or(urgent, cmp.Compare(a.Card.Order, b.Card.Order), cmp.Compare(a.ID, b.ID), cmp.Compare(a.ServerID, b.ServerID))
 	})
+}
+
+// TaskAgainRequest makes a task ready for another session once the one that worked on it ended.
+type TaskAgainRequest struct {
+	// ID is the task, by what TaskGetRequest takes.
+	ID string `json:"id"`
+	By string `json:"by,omitempty"`
+}
+
+// CheckAgain says why no other session can take the task over, nil when one can.
+func (r *TaskRecord) CheckAgain() error {
+	switch {
+	case r.Card != nil && r.Card.Column == TaskColumnDone:
+		return fmt.Errorf("the task %s is accepted; reject it first if it is to be done again", r.ID)
+	case TaskStatusEnded(r.Status), r.Status == TaskPlanned:
+		return nil
+	case r.HostOffline:
+		return fmt.Errorf("the task %s runs on %s, which is offline; put it away with kaji tasks archive if that will not come back", r.ID, cmp.Or(r.HostName, "another computer"))
+	case r.SessionID == "":
+		return fmt.Errorf("the task %s is about to start", r.ID)
+	}
+	return fmt.Errorf("the session %s works on the task %s already; write to it with kaji session send", r.SessionID, r.ID)
+}
+
+// PlanAgain takes the task away from the session that ended, so that another one can work on it. What people wrote, the links and the last check stay.
+func (r *TaskRecord) PlanAgain(who string, at time.Time) {
+	r.PutOnBoard(at)
+	c := *r.Card
+	c.Body, c.Host, c.Blocked, c.FailureReason, c.EditedAt = cmp.Or(c.Body, r.Prompt), "", "", "", &at
+	r.Card = &c
+	r.SessionID, r.WorkspaceID, r.Branch, r.Worktree, r.Checkpoint, r.ContinuedOn, r.Blocked, r.Failure = "", "", "", "", "", "", "", ""
+	r.DispatchedBy, r.Progress = TaskDispatcher{}, nil
+	if r.Acceptance != nil && r.Acceptance.Status == TaskAccepted {
+		r.Acceptance = nil
+	}
+	detail := "to be started again"
+	if who != "" {
+		detail += " by " + who
+	}
+	r.SetStatus(TaskPlanned, TaskEventMoved, detail, at)
+	r.moveCard(TaskColumnToDo, at)
+}
+
+// StartPrompt is what a new session is told to do: the task, what it is linked to, and why it was rejected.
+func (r *TaskRecord) StartPrompt() string {
+	title, body := r.Title, r.Prompt
+	if r.Card != nil {
+		title, body = r.Card.Title, cmp.Or(r.Card.Body, body)
+	}
+	title, body = strings.TrimSpace(title), strings.TrimSpace(body)
+	var parts []string
+	if title != "" && !strings.HasPrefix(body, title) {
+		parts = append(parts, title)
+	}
+	if body != "" {
+		parts = append(parts, body)
+	}
+	if len(parts) == 0 {
+		parts = append(parts, strings.TrimSpace(r.Title))
+	}
+	var links []string
+	if r.Card != nil {
+		for _, l := range r.Card.Issues {
+			links = append(links, "Issue: "+l)
+		}
+	}
+	for _, p := range r.PullRequests {
+		l := "Pull request: " + p.URL
+		if p.State != "" {
+			l += " (" + p.State + ")"
+		}
+		links = append(links, l)
+	}
+	if len(links) > 0 {
+		parts = append(parts, strings.Join(links, "\n"))
+	}
+	if a := r.Acceptance; a != nil && a.Status == TaskRejected && a.Note != "" {
+		parts = append(parts, "The work so far was rejected: "+a.Note)
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 // TaskLinkRequest has a session work on a task of the board. The record of the session goes on under the ID of the task.

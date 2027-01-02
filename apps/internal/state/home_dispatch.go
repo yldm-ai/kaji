@@ -24,8 +24,10 @@ type HomeDispatch struct {
 	Attachments                                               []protocol.SessionAttachment
 	Key, HostID, HostName, ProjectID, ProjectName, Path, Text string
 	Provider, Model, Mode, Thinking                           string
-	Worktree                                                  bool
-	Automatic                                                 bool
+	// Task is the task of the board that the conversation works on.
+	Task      DispatchTask
+	Worktree  bool
+	Automatic bool
 	// Target is the serverId of the computer the user chose for an Automatic task, "" when the daemon chooses.
 	Target                                 string
 	Count                                  int
@@ -47,6 +49,7 @@ type dispatchBook struct {
 	Arenas      map[string]protocol.ArenaLaunchRequest
 	Selected    map[string]string
 	Drafts      map[string]string
+	Tasks       map[string]DispatchTask
 	Attachments map[string][]protocol.SessionAttachment
 	Records     []HomeDispatch
 	Restored    map[string]HomeDispatch
@@ -75,6 +78,10 @@ func (b dispatchBook) copy() dispatchBook {
 	}
 	b.Selected = maps.Clone(b.Selected)
 	b.Drafts = maps.Clone(b.Drafts)
+	b.Tasks = maps.Clone(b.Tasks)
+	if b.Tasks == nil {
+		b.Tasks = map[string]DispatchTask{}
+	}
 	b.Records = slices.Clone(b.Records)
 	b.Restored = maps.Clone(b.Restored)
 	if b.Selected == nil {
@@ -189,7 +196,9 @@ func (h *HomeState) takeDispatchFor(explicit string) (HomeDispatch, bool) {
 	if p.IsGitRepo && (r.Worktree || r.Count > 1) {
 		r.BaseBranch = cmp.Or(b.Branches[key], p.DefaultBranch)
 	}
-	if r.Count > 1 {
+	if r.Count <= 1 {
+		r.Task = b.Tasks[key]
+	} else {
 		var all []protocol.Workspace
 		if other, _ := SplitRemoteHostKey(p.ID); other == "" {
 			all = s.Workspaces.GetUntracked()
@@ -212,6 +221,7 @@ func (h *HomeState) takeDispatchFor(explicit string) (HomeDispatch, bool) {
 	delete(b.Restored, key)
 	delete(b.Attachments, key)
 	delete(b.Drafts, key)
+	delete(b.Tasks, key)
 	b.Records = append(b.Records, r)
 	h.interaction++
 	h.target.Set("") // The choice was for this task.
@@ -221,7 +231,7 @@ func (h *HomeState) takeDispatchFor(explicit string) (HomeDispatch, bool) {
 func (prev HomeDispatch) matchesDraft(r HomeDispatch, selectedBranch string) bool {
 	// Receipts from before the branch picker left the base to the daemon.
 	sameBranch := prev.BaseBranch == r.BaseBranch || (prev.BaseBranch == "" && selectedBranch == "")
-	return prev.BotModelOverride == r.BotModelOverride && prev.BotID == r.BotID && sameBranch && prev.Count == r.Count && prev.Worktree == r.Worktree && prev.Automatic == r.Automatic && prev.Target == r.Target &&
+	return prev.Task == r.Task && prev.BotModelOverride == r.BotModelOverride && prev.BotID == r.BotID && sameBranch && prev.Count == r.Count && prev.Worktree == r.Worktree && prev.Automatic == r.Automatic && prev.Target == r.Target &&
 		prev.Provider == r.Provider && prev.Model == r.Model && prev.Mode == r.Mode && prev.Thinking == r.Thinking &&
 		strings.TrimSpace(prev.Text) == strings.TrimSpace(r.Text) && slices.Equal(prev.Attachments, r.Attachments)
 }
@@ -287,6 +297,9 @@ func (h *HomeState) RestoreDispatch(key string) bool {
 	b.Attachments[k] = r.Attachments
 	b.Drafts[k] = r.Text
 	b.Restored[k] = r
+	if r.Task.ID != "" {
+		b.Tasks[k] = r.Task
+	}
 	if r.Worktree || r.Count > 1 {
 		b.Branches[k] = r.BaseBranch
 	}
@@ -438,7 +451,11 @@ func (h *HomeState) progress(snap protocol.CreationSnapshot) {
 }
 
 func (r HomeDispatch) config() protocol.SessionConfig {
-	return protocol.SessionConfig{BotModelOverride: r.BotModelOverride, Provider: r.Provider, Model: r.Model, Mode: r.Mode, ThinkingOption: r.Thinking}
+	cfg := protocol.SessionConfig{BotModelOverride: r.BotModelOverride, Provider: r.Provider, Model: r.Model, Mode: r.Mode, ThinkingOption: r.Thinking}
+	if r.Task.ID != "" {
+		cfg.Labels = map[string]string{protocol.LabelTaskID: r.Task.ID}
+	}
+	return cfg
 }
 
 func (r HomeDispatch) arena() protocol.ArenaLaunchRequest {

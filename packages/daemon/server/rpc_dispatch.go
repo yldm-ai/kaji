@@ -846,6 +846,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgTaskCreateReq,
 		protocol.MsgTaskUpdateReq,
 		protocol.MsgTaskLinkReq,
+		protocol.MsgTaskAgainReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleRemoteDesktopSessionRPC(c, sm)

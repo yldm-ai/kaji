@@ -76,6 +76,13 @@ func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus,
 							})
 						},
 					},
+					core.Show{When: func() bool { return h.Task().ID != "" }, Then: func(cx *core.Scope) core.Node {
+						return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
+							core.Each(func() []state.DispatchTask { return []state.DispatchTask{h.Task()} }, func(t state.DispatchTask) string { return t.ID + t.Title }, func(cx *core.Scope, item func() state.DispatchTask, _ func() int) core.Node {
+								return workspace.ComposerChip(cx, "home-task", lucide.SquareKanban, colors.Muted, item().Title, func() { h.SetTask(state.DispatchTask{}) })
+							}),
+						}}
+					}},
 					workspace.AttachmentUndoKey(focused.Get, h.Undo()),
 					large.Escape(focused.Get),
 					chat.Composer{

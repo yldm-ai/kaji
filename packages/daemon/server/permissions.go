@@ -593,6 +593,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgTaskCreateReq:                   reqWorkspaceManage,
 	protocol.MsgTaskUpdateReq:                   reqWorkspaceManage,
 	protocol.MsgTaskLinkReq:                     reqWorkspaceManage,
+	protocol.MsgTaskAgainReq:                    reqWorkspaceManage,
 	protocol.MsgDaemonVersionActionReq:          reqDaemonManage,
 	protocol.MsgDaemonPrepareRestartReq:         reqDaemonManage,
 	protocol.MsgDaemonPrepareRestartCancelReq:   reqDaemonManage,

@@ -644,6 +644,69 @@ func TaskAttentionLabel(cx *core.Scope, t protocol.TaskRecord) string {
 	return label
 }
 
+// TaskStateLine is TaskAttentionLabel, and says of a task that was rejected and waits to be done again why it was.
+func TaskStateLine(cx *core.Scope, t protocol.TaskRecord) string {
+	note, rejected := t.Rejection()
+	if !rejected {
+		return TaskAttentionLabel(cx, t)
+	}
+	if note == "" {
+		return locales.TaskBoardRejected(cx)
+	}
+	return locales.TaskBoardRejected(cx) + ": " + note
+}
+
+// TaskHostGone says that the session of a task cannot be opened because its computer is offline or left the fleet, and is empty while it can (tracked).
+func (b *TaskBoardState) TaskHostGone(cx *core.Scope, t protocol.TaskRecord) string {
+	if t.SessionID == "" || !t.HostOffline {
+		return ""
+	}
+	name := cmp.Or(t.HostName, t.ServerID)
+	if slices.ContainsFunc(b.Board.Get().Hosts, func(h protocol.TaskHost) bool { return h.ServerID == t.ServerID }) {
+		return locales.WorkspaceMirrorPauseSourceOffline(cx, name)
+	}
+	return locales.TaskBoardHostGone(cx, name)
+}
+
+// TaskPullRequestLabel names a pull request of a task with its state and that of its checks, as far as they are known.
+func TaskPullRequestLabel(cx *core.Scope, p protocol.TaskPullRequest) string {
+	parts := []string{taskLinkName("PR", p.URL, p.Number)}
+	switch p.State {
+	case "open":
+		parts = append(parts, locales.TaskBoardPullRequestOpen(cx))
+		switch p.Checks {
+		case "failed":
+			parts = append(parts, locales.SessionPRChecksFailed(cx))
+		case "pending":
+			parts = append(parts, locales.PhThreadChecksRunning(cx))
+		case "passed":
+			parts = append(parts, locales.TaskBoardChecksPassed(cx))
+		}
+	case "merged":
+		parts = append(parts, locales.PullsStateMerged(cx))
+	case "closed":
+		parts = append(parts, locales.PullsStateClosed(cx))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// TaskPullRequestFailure is why the state of a pull request is not known, or from before.
+func TaskPullRequestFailure(cx *core.Scope, p protocol.TaskPullRequest) string {
+	link, _ := protocol.ParseChangeRequestURL(p.URL)
+	def := protocol.LookupForgeDefinition(link.Forge)
+	switch p.Failure {
+	case "":
+		return ""
+	case protocol.ForgeFailureCLIMissing:
+		return locales.SessionPRFailureCLIMissing(cx, def.CLI)
+	case protocol.ForgeFailureNotAuthenticated:
+		return locales.SessionPRFailureNotAuthenticated(cx, def.SignInCommand)
+	case protocol.ForgeFailureNotFound:
+		return locales.SessionPRFailureNotFound(cx)
+	}
+	return locales.SessionPRFailureError(cx)
+}
+
 // TaskTitle is what the board calls a task: its title, else the beginning of its prompt.
 func TaskTitle(cx *core.Scope, t protocol.TaskRecord) string {
 	return cmp.Or(t.Title, t.Prompt, locales.TaskBoardUntitled(cx))
@@ -918,6 +981,64 @@ func (b *TaskBoardState) MoveCurrent(column string) {
 	})
 }
 
+// CanStart reports whether a new session can work on the task, which one that ended may have worked on before (tracked).
+func (b *TaskBoardState) CanStart(t protocol.TaskRecord) bool {
+	return t.ID != "" && t.CheckAgain() == nil && (!needsAgain(t) || b.app.ServerInfo.Get().Features.TaskAgain)
+}
+
+// needsAgain reports whether the task has to be taken from what worked on it first.
+func needsAgain(t protocol.TaskRecord) bool {
+	return t.SessionID != "" || t.Status == protocol.TaskArchived
+}
+
+// taskRejectedToast offers to start the task that was rejected last again.
+const taskRejectedToast = "task-rejected"
+
+// StartCurrent saves the open task and opens what starts a conversation with it.
+func (b *TaskBoardState) StartCurrent() {
+	f := b.Form
+	if f.was.ID == "" {
+		return
+	}
+	if _, err := f.parseDue(); err != nil {
+		f.refuse(locales.TaskBoardInvalidDue(b.app.Scope), false)
+		return
+	}
+	req, edited := f.changes()
+	task := f.was
+	b.app.Scope.Untrack(func() {
+		if t, ok := b.Current(); ok {
+			task = t
+		}
+	})
+	b.send(func(ctx context.Context, cl *client.Client) (t protocol.TaskRecord, err error) {
+		t = task
+		if edited {
+			if t, err = cl.UpdateTask(ctx, req); err != nil {
+				return protocol.TaskRecord{}, err
+			}
+		}
+		if needsAgain(t) {
+			again, err := cl.StartTaskAgain(ctx, protocol.TaskAgainRequest{ID: t.ID, By: taskBoardActor})
+			if err != nil {
+				return t, err
+			}
+			t = again
+		}
+		return t, nil
+	}, func(t protocol.TaskRecord) {
+		b.Close()
+		b.app.Toasts.Dismiss(taskRejectedToast)
+		b.app.Home.StartTask(t)
+	})
+}
+
+// startAgain is StartCurrent for a task that is not open.
+func (b *TaskBoardState) startAgain(t protocol.TaskRecord) {
+	b.Show(t)
+	b.StartCurrent()
+}
+
 // RejectCurrent rejects the open task with the optional rejection note and sends it back to To Do.
 func (b *TaskBoardState) RejectCurrent() {
 	f := b.Form
@@ -951,9 +1072,12 @@ func (b *TaskBoardState) RejectCurrent() {
 			return t, err
 		}
 		return rejected, nil
-	}, func(protocol.TaskRecord) {
+	}, func(t protocol.TaskRecord) {
 		b.Column.Set(protocol.TaskColumnToDo)
 		b.Close()
+		if b.OfferUndo && core.Untracked(b.app.Scope, func() bool { return b.CanStart(t) }) {
+			b.app.Toasts.Show(ui.ToastContent{ID: taskRejectedToast, Title: locales.TaskBoardManyRejected(b.app.Scope, 1), Action: locales.BoardCardStartAgain(b.app.Scope), OnAction: func() { b.startAgain(t) }})
+		}
 	})
 }
 
