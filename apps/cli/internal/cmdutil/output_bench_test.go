@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/x/ansi"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -63,13 +62,9 @@ func TestPass19PlainTextAndColorsOnlyCJKANSIParity(t *testing.T) {
 		var b strings.Builder
 		var state byte
 		for s != "" {
-			seq, width, n, next := ansi.DecodeSequence(s, state, nil)
+			seq, width, n, next := decodeSequence(s, state)
 			if n <= 0 {
 				break
-			}
-			if n > 2 && s[0] == '\x1b' && s[n-1] == 0x9c && s[n-2] != 0xc2 {
-				n = stringEnd(s, n)
-				seq = s[:n]
 			}
 			state, s = next, s[n:]
 			switch {

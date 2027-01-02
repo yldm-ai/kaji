@@ -265,13 +265,9 @@ func stripDrivesFrom(s string, first int, keepSGR bool) string {
 				}
 			}
 		}
-		seq, width, n, next := ansi.DecodeSequence(s, state, nil)
+		seq, width, n, next := decodeSequence(s, state)
 		if n <= 0 {
 			break
-		}
-		if n > 2 && s[0] == '\x1b' && s[n-1] == 0x9c && s[n-2] != 0xc2 {
-			n = stringEnd(s, n)
-			seq = s[:n]
 		}
 		state, s = next, s[n:]
 		switch {
@@ -287,23 +283,14 @@ func stripDrivesFrom(s string, first int, keepSGR bool) string {
 	return b.String()
 }
 
-// stringEnd is the length of the title or other string that s begins with, whose first n bytes end within a character: the library ends a string at the byte 0x9c, which 本 and ✳ hold too.
-func stringEnd(s string, n int) int {
-	ends := "\x18\x1a\x1b\u009c"
-	if ansi.HasOscPrefix(s) {
-		ends += "\a"
+// decodeSequence is ansi.DecodeSequence, except that a title or other string also ends at the character U+009C, as in a terminal that reads UTF-8. The library ends it only where the byte 0x9c is no part of a character, and would take the text that follows for more of the title.
+func decodeSequence(s string, state byte) (seq string, width, n int, next byte) {
+	seq, width, n, next = ansi.DecodeSequence(s, state, nil)
+	if end := strings.Index(seq, "\u009c"); end >= 0 {
+		n = end + len("\u009c")
+		return s[:n], width, n, ansi.NormalState
 	}
-	i := strings.IndexAny(s[n:], ends)
-	if i < 0 {
-		return len(s)
-	}
-	n += i
-	for _, end := range []string{"\x1b\\", "\u009c", "\a"} {
-		if strings.HasPrefix(s[n:], end) {
-			return n + len(end)
-		}
-	}
-	return n
+	return seq, width, n, next
 }
 
 func isSGRParams(s string) bool {
