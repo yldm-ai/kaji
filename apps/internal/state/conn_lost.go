@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -474,10 +475,21 @@ func (x *hostExtState) takeReady(hostID string, only relay.Transport) relay.Tran
 	return transport
 }
 
-// dialerFor is hostDialer, or takes the connection that checkConnection made.
+// dialerFor is the way to host for a client: the connection that checkConnection made, or a new one.
 func (s *AppState) dialerFor(host HostEntry) func(context.Context) (relay.Transport, error) {
 	if transport := s.hostExt.takeReady(host.ID, nil); transport != nil {
-		return func(context.Context) (relay.Transport, error) { return transport, nil }
+		return s.dialerWith(host, transport)
 	}
 	return s.hostDialer(host)
+}
+
+// dialerWith gives transport to the first dial only. A client dials again for the page of the phone, for tunnels and for the remote desktop (client.OpenTransport), and each of these needs a connection of its own.
+func (s *AppState) dialerWith(host HostEntry, transport relay.Transport) func(context.Context) (relay.Transport, error) {
+	var used atomic.Bool
+	return func(ctx context.Context) (relay.Transport, error) {
+		if used.CompareAndSwap(false, true) {
+			return transport, nil
+		}
+		return s.dialBeside(ctx, host)
+	}
 }
