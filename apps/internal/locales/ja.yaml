@@ -10561,7 +10561,7 @@ phSessionsAll:
 phSessionsActive:
   message: "アクティブ"
 phSessionsNeedsInput:
-  message: "要対応"
+  message: "入力待ち"
 phSessionsDone:
   message: "完了"
 phSessionsWaiting:
@@ -10907,6 +10907,8 @@ phSpaceClearProject:
   message: "すべてのプロジェクト"
 phSpaceWaitingCount:
   message: "{count}件待ち"
+phSpaceBlockedCount:
+  message: "{count}件ブロック中"
 phSpaceRunningCount:
   message: "{count}件実行中"
 phSpaceFailedCount:

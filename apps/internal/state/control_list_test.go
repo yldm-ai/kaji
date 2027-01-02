@@ -547,3 +547,32 @@ func TestACopyKeepsWhatWaited(t *testing.T) {
 		t.Fatalf("waiting = %d, want 1", n)
 	}
 }
+
+// A bot that another one asked while its own conversation was stopped answers in a conversation of its own. What that one asks shows in the bot's row, and so does its work.
+func TestABotsOtherConversationIsInItsRow(t *testing.T) {
+	chat := func(id, role string, change ...func(*protocol.SessionSnapshot)) protocol.SessionSnapshot {
+		a := controlSession(id, "", 1, change...)
+		a.Labels = map[string]string{"kaji.bot_id": "ken", "kaji.bot_role": role}
+		return a
+	}
+	works := func(a *protocol.SessionSnapshot) { a.Status, a.ActiveTurnID = protocol.SessionStatusRunning, "turn" }
+	bots := []protocol.Bot{{ID: "ken", Name: "Ken", HomeSessionID: "home"}}
+	for name, c := range map[string]struct {
+		sessions                []protocol.SessionSnapshot
+		waiting, running, cards int
+	}{
+		"asks":                       {[]protocol.SessionSnapshot{chat("home", "home"), chat("peer", "home", asksAgo("p", 1))}, 1, 0, 1},
+		"asks and has no home":       {[]protocol.SessionSnapshot{chat("peer", "home", asksAgo("p", 1))}, 1, 0, 1},
+		"asks for somebody outside":  {[]protocol.SessionSnapshot{chat("home", "home"), chat("peer", "incoming", asksAgo("p", 1))}, 1, 0, 1},
+		"works":                      {[]protocol.SessionSnapshot{chat("home", "home"), chat("peer", "home", works)}, 0, 1, 0},
+		"is done and has no message": {[]protocol.SessionSnapshot{chat("home", "home"), chat("peer", "home")}, 0, 0, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rows := buildControl(ControlInput{Sessions: c.sessions, Bots: bots})
+			counts := CountControl(rows)
+			if len(rows) != 1 || counts[ControlWaiting] != c.waiting || counts[ControlRunning] != c.running || len(ControlDeck(rows)) != c.cards {
+				t.Fatalf("%d rows, counts %v, %d cards, want one row, %d waiting, %d running, %d cards", len(rows), counts, len(ControlDeck(rows)), c.waiting, c.running, c.cards)
+			}
+		})
+	}
+}

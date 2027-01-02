@@ -11186,6 +11186,8 @@ phSpaceClearProject:
   message: "All projects"
 phSpaceWaitingCount:
   message: "{count} waiting"
+phSpaceBlockedCount:
+  message: "{count} blocked"
 phSpaceRunningCount:
   message: "{count} running"
 phSpaceFailedCount:
