@@ -110,6 +110,8 @@ type ControlCenterConfig struct {
 	OfflineAfter string `yaml:"offline_after,omitempty"`
 	// Listen is an additional address, such as 0.0.0.0:6768, that serves the control and status pages and nothing else; empty opens none. It works without Enabled too, for the status page.
 	Listen string `yaml:"listen,omitempty"`
+	// Brain lets the center act on what it sees.
+	Brain BrainConfig `yaml:"brain,omitempty"`
 }
 
 // Digest is the time between two digests, 0 for none.
@@ -241,6 +243,9 @@ func (c ControlCenterConfig) Validate() error {
 		return fmt.Errorf("control_center.pressure_level must be %s or %s", PressureWarning, PressureSevere)
 	}
 	if _, err := c.autoAnswer(); err != nil {
+		return err
+	}
+	if err := c.Brain.Validate(); err != nil {
 		return err
 	}
 	for _, read := range []func() (time.Duration, error){c.Digest, c.StuckAfter, c.ProgressAfter, c.PressureSustain, c.OfflineGrace} {

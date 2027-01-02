@@ -34,7 +34,7 @@ func SessionDispatched(a SessionSnapshot, ws Workspace) bool {
 		kind = ParseTaskDispatcher(by).Kind
 	}
 	switch kind {
-	case TaskBySession, TaskByBoard, string(ProvenanceCLI), string(ProvenanceMCPSession), string(ProvenanceSchedule):
+	case TaskBySession, TaskByBoard, TaskByBrain, string(ProvenanceCLI), string(ProvenanceMCPSession), string(ProvenanceSchedule):
 		return true
 	}
 	return false
