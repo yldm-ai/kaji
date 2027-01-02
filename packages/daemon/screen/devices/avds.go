@@ -16,6 +16,7 @@ import (
 
 	"gopkg.in/ini.v1"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -177,6 +178,7 @@ func (l logs) launchEmulator(emulator, name string) (<-chan error, func(), error
 		return nil, nil, err
 	}
 	cmd := exec.Command(emulator, "-avd", name, "-no-window", "-no-audio", "-no-boot-anim")
+	cmd.Env = childenv.Environ()
 	cmd.Stdout, cmd.Stderr = log, log
 	detach(cmd)
 	err = cmd.Start()

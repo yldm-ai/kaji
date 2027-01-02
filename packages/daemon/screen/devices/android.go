@@ -24,6 +24,7 @@ import (
 
 	"mvdan.cc/sh/v3/syntax"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -85,6 +86,8 @@ func findInSDK(folder, name string) string {
 
 func runADB(ctx context.Context, path string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, path, args...)
+	// The server that adb starts outlives the daemon.
+	cmd.Env = childenv.Environ()
 	hideWindow(cmd)
 	// The first call starts adb's server, which keeps the pipes of its parent open.
 	cmd.WaitDelay = time.Second

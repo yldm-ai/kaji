@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"time"
+
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 )
 
 //go:embed arcade/*
@@ -64,7 +66,7 @@ func command(ctx context.Context, bin, dir, op string, args ...string) (report, 
 	cmdArgs[1] = "-json"
 	cmdArgs = append(cmdArgs, args...)
 	cmd := exec.CommandContext(ctx, bin, cmdArgs...)
-	cmd.Dir = dir
+	cmd.Dir, cmd.Env = dir, childenv.Environ()
 	cmd.WaitDelay = 2 * time.Second
 	raw, err := cmd.Output()
 	if ctx.Err() != nil {

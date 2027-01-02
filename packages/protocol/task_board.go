@@ -174,7 +174,9 @@ type TaskCard struct {
 	// FailureReason says why the task failed, as a person wrote it on the board.
 	FailureReason string         `json:"failureReason,omitempty"`
 	Evidence      []TaskEvidence `json:"evidence,omitempty"`
-	MovedAt       time.Time      `json:"movedAt"`
+	// RejectedAt is when the task was last rejected, kept from an acceptance that ended when the card was taken out of Done. Evidence from before it does not count.
+	RejectedAt time.Time `json:"rejectedAt,omitzero"`
+	MovedAt    time.Time `json:"movedAt"`
 	// EditedAt is when somebody last wrote or moved it; nil for a task that is here only because a session works on it.
 	EditedAt *time.Time `json:"editedAt,omitempty"`
 }
@@ -365,15 +367,22 @@ func (r *TaskRecord) EvidenceCounts(e TaskEvidence) bool {
 	return rejected.IsZero() || e.At.After(rejected)
 }
 
-// lastRejected is when the task was last rejected, also if it was accepted since; zero if it never was.
+// lastRejected is when the task was last rejected, also if it was accepted or taken out of Done since; zero if it never was.
 func (r *TaskRecord) lastRejected() time.Time {
-	switch {
-	case r.Acceptance == nil:
-		return time.Time{}
-	case r.Acceptance.Status == TaskRejected:
-		return r.Acceptance.At
+	var at time.Time
+	if r.Card != nil {
+		at = r.Card.RejectedAt
 	}
-	return r.Acceptance.RejectedAt
+	if a := r.Acceptance; a != nil {
+		rejected := a.RejectedAt
+		if a.Status == TaskRejected {
+			rejected = a.At
+		}
+		if rejected.After(at) {
+			at = rejected
+		}
+	}
+	return at
 }
 
 // SetAcceptance records the outcome of a check. An acceptance remembers the rejection it takes the place of, so that the evidence from before it does not count again.
@@ -763,8 +772,10 @@ func (r *TaskRecord) Apply(req TaskUpdateRequest, at time.Time) error {
 				r.AddEvent(TaskEvent{At: at, Type: TaskEventAccepted, Detail: "by " + r.Acceptance.By})
 			}
 		} else if c.Column == TaskColumnDone {
-			// Taken out of Done, it is to be checked again.
-			r.Acceptance = nil
+			// Taken out of Done, it is to be checked again. What was seen before it was rejected still does not count.
+			c := *r.Card
+			c.RejectedAt = r.lastRejected()
+			r.Card, r.Acceptance = &c, nil
 		}
 		detail := c.Column + " to " + req.Column
 		if req.By != "" {

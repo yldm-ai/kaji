@@ -28,7 +28,7 @@ var taskRecordEqualFast = reflect.TypeOf(protocol.TaskRecord{}).NumField() == 31
 	reflect.TypeOf(protocol.TaskNeed{}).NumField() == 4 &&
 	reflect.TypeOf(protocol.TaskPullRequest{}).NumField() == 7 &&
 	reflect.TypeOf(protocol.TaskRollout{}).NumField() == 2 &&
-	reflect.TypeOf(protocol.TaskAcceptance{}).NumField() == 4 &&
+	reflect.TypeOf(protocol.TaskAcceptance{}).NumField() == 5 &&
 	reflect.TypeOf(protocol.TaskEvent{}).NumField() == 4
 
 const (
@@ -360,7 +360,8 @@ func taskRecordEqual(a, b *protocol.TaskRecord) bool {
 		if a.Acceptance.Status != b.Acceptance.Status ||
 			a.Acceptance.By != b.Acceptance.By ||
 			a.Acceptance.Note != b.Acceptance.Note ||
-			!sameJSONTime(a.Acceptance.At, b.Acceptance.At) {
+			!sameJSONTime(a.Acceptance.At, b.Acceptance.At) ||
+			!sameJSONTime(a.Acceptance.RejectedAt, b.Acceptance.RejectedAt) {
 			return false
 		}
 	}

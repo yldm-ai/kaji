@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/system/resources"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -369,7 +370,9 @@ func diagListenKind(addr string) string {
 func diagTool(ctx context.Context, name string, args ...string) string {
 	tctx, cancel := context.WithTimeout(ctx, diagToolTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(tctx, name, args...).CombinedOutput()
+	cmd := exec.CommandContext(tctx, name, args...)
+	cmd.Env = childenv.Environ()
+	out, err := cmd.CombinedOutput()
 	text := strings.TrimSpace(string(out))
 	if len(text) > diagToolOutputLimit {
 		text = text[:diagToolOutputLimit] + "...(truncated)"
@@ -394,8 +397,8 @@ var (
 	diagLinkRe  = regexp.MustCompile(`(?i)\b(kaji|paseo)://\S+`)
 	diagQueryRe = regexp.MustCompile(`(?i)([?&](?:password|token|secret|key|publicKey|daemonPublicKeyB64)=)[^&\s"']+`)
 	// The name may have anything before it, as in KAJI_PASSWORD or CF_API_TOKEN, and be quoted, as in JSON.
-	// The log escapes the quotes of JSON in a message.
-	diagSecretRe = regexp.MustCompile(`(?i)((?:password|token|secret|authorization|api[_-]?key|daemonPublicKeyB64|relayKey)(?:\\*["'])?\s*[:=]\s*)(\\+"[^"\\]+\\+"|"[^"]+"|'[^']+'|(?:(?:bearer|basic)\s+)?[^\s,}]+)`)
+	// The log escapes the quotes of JSON in a message, and once more those within a value. The scheme of an authorization header goes with its value, also in a printed http.Header: map[Authorization:[Bearer …]].
+	diagSecretRe = regexp.MustCompile(`(?i)((?:password|token|secret|authorization|api[_-]?key|daemonPublicKeyB64|relayKey)(?:\\*["'])?\s*[:=]\s*)(\\"(?:[^"\\]|\\\\(?:\\\\|\\"|[^"\\]))*\\"|\\+"[^"\\]+\\+"|"[^"]+"|'[^']+'|\[?(?:(?:bearer|basic|token|digest|negotiate)\s+)?[^\s,}]+)`)
 )
 
 // redactDiagnostic hides the listen endpoint, pairing links and credential-looking values, as Paseo's redactDiagnostic does.

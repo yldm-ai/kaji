@@ -136,6 +136,13 @@ func TestTaskIsDoneOnlyWithEvidence(t *testing.T) {
 	if err := r.Apply(TaskUpdateRequest{ID: "tk-1", Column: TaskColumnToDo}, next()); err != nil || r.Acceptance != nil {
 		t.Errorf("taken out of Done: %+v, %v", r.Acceptance, err)
 	}
+	if valid := r.ValidEvidence(); len(valid) != 1 || valid[0].URL == "" {
+		t.Errorf("taken out of Done count %+v", valid)
+	}
+	r.SetAcceptance(TaskAcceptance{Status: TaskAccepted, By: "QA", At: next()})
+	if valid := r.ValidEvidence(); len(valid) != 1 || valid[0].URL == "" {
+		t.Errorf("accepted once more count %+v", valid)
+	}
 }
 
 func TestTaskAttention(t *testing.T) {
