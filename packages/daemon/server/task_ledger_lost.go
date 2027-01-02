@@ -113,7 +113,10 @@ func (l *taskLedger) endLost(r protocol.TaskRecord, why string, away bool) (prot
 			return nil
 		}
 		if !protocol.TaskStatusEnded(r.Status) {
-			if len(r.Needs) > 0 && r.Needs[0].Text != "" {
+			if len(r.Needs) > 0 && r.Needs[0].Kind == protocol.TaskNeedPermission {
+				// The reason is read from outside too (pageExport), and the text can be a command.
+				why += "; it waited for a permission"
+			} else if len(r.Needs) > 0 && r.Needs[0].Text != "" {
 				why += "; it waited for: " + r.Needs[0].Text
 			}
 			if r.Outcome = protocol.TaskFailed; r.Merged() {

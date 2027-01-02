@@ -740,7 +740,6 @@ func Start(opts Options) (*Daemon, error) {
 		d.watcher = w
 		d.watcher.SetBaseOf(d.storedBaseRef)
 		d.watcher.SetOnDirty(d.checkoutChanged)
-		d.watcher.SetSeverePressure(d.isSevereCPUMemPressure)
 		d.watcher.SetOnTouch(func(root string) {
 			d.touchWorkspaceMirrors(root)
 			d.refreshCheckoutDiffs(root)
@@ -806,6 +805,10 @@ func Start(opts Options) (*Daemon, error) {
 	// It reports merged pull requests as events.
 	d.cr.start()
 	d.startResources()
+	if d.watcher != nil {
+		// Not before the line above: the watcher runs already, and asks the monitor through this.
+		d.watcher.SetSeverePressure(d.isSevereCPUMemPressure)
+	}
 	d.startRemoteDesktop(workerBin)
 	d.startOwnBrowser()
 	d.schedules.SetBotChat(func(ctx context.Context, botID, prompt, source, sentFor, automation string) (string, error) {

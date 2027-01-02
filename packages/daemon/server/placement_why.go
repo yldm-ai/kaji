@@ -125,12 +125,15 @@ func whyPlacedWithJev(chosen placement.Candidate, ready []placement.Candidate, s
 			words += fmt.Sprintf(" has only %d cores", c.Load.Cores)
 		case placement.AdvantageLoad:
 			words += " is more loaded"
+			if c.Load.Score <= chosen.Load.Score {
+				words += " with the sessions that just went there"
+			}
 		case placement.AdvantageSlots:
 			words += " is as loaded but has fewer free slots"
 		case placement.AdvantageSessions:
 			words += " is as loaded but runs more sessions"
 		default:
-			words += " is equal but listed later"
+			words += " is equal and has its turn later"
 		}
 		parts = append(parts, words)
 	}

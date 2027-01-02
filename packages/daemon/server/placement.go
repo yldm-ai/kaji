@@ -725,6 +725,15 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 	var lastDec placement.PlacementDecisionResult
 	var decidedAt time.Time
 	lastHosts := ""
+	claim := d.conn.placer.NewClaim()
+	defer claim.Release()
+	// may leaves out the hosts that the loop below does not ask either.
+	may := func(h placement.Host) bool {
+		if h.ID != "" && !movable || lasting(refused[h.ID]) {
+			return false
+		}
+		return job.askedBy == nil || h.Cloud || slices.Contains(job.askedBy, h.ServerID)
+	}
 	for {
 		if job.askedBy != nil && !d.isControl() {
 			// This daemon follows only itself by now.
@@ -736,9 +745,11 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 		skipped = nil
 		// What passes is asked again, so that the reason given is not one from the start of a long wait.
 		maps.DeleteFunc(refused, func(_, r string) bool { return !lasting(r) })
-		rawOrder := d.conn.placer.Order(ctx, want.HostRules)
+		rawOrder := claim.Order(ctx, want.HostRules, want.Tier, may)
 		order := rawOrder
 		allowsCloud := true
+		// fresh says that the decision was made from the loads of this look.
+		fresh := false
 		var fit int
 		if movable {
 			eligible := make([]placement.Candidate, 0, len(rawOrder))
@@ -756,7 +767,7 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 				maps.DeleteFunc(refused, func(_, r string) bool { return r == protocol.PlacementConstraint })
 				constraintExcluded = map[string]string{}
 				lastDec = d.decidePlacement(ctx, job, eligible)
-				decidedAt, lastHosts = time.Now(), hosts
+				decidedAt, lastHosts, fresh = time.Now(), hosts, true
 				if lastDec.Tier != "" {
 					if job.tier == nil || lastDec.TierClass.Source == "jev" || job.tier.Source != "jev" {
 						want.Tier = lastDec.Tier
@@ -786,6 +797,15 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 		} else {
 			fit = placement.OrderFor(want.Tier, order)
 		}
+		// crowded is the host that was the first choice until it turned out busier than others of its kind.
+		var crowded *string
+		if movable && len(order) > 0 {
+			first := order[0].ID
+			var instead bool
+			if order, instead = claim.Settle(order, want.Tier, fresh); instead {
+				crowded = &first
+			}
+		}
 		coming, noNode := false, ""
 		for i, c := range order {
 			h := c.Host
@@ -806,6 +826,7 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 				refused[h.ID] = protocol.PlacementNotKnown
 				continue
 			}
+			claim.Move(h.ID)
 			// ready runs a step that readies a cloud node, and does nothing for another host. Its time does not count as waiting.
 			ready := func(step func(ctx context.Context, host, repo string, say func(string)) error) bool {
 				began := time.Now()
@@ -834,7 +855,9 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 				d.logger().Warn("host did not answer a reservation", "host", h.Name, "err", err)
 				continue
 			}
-			d.conn.placer.Note(h.ID, res.Load)
+			if res.ID == "" {
+				d.conn.placer.Note(h.ID, res.Load)
+			}
 			if res.Reason == protocol.PlacementNoProject && !job.pushed() {
 				// A clone would lack the commit too.
 				res.Reason = protocol.PlacementOtherBase
@@ -874,12 +897,13 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 					d.logger().Warn("host did not answer a reservation", "host", h.Name, "err", err)
 					continue
 				}
-				d.conn.placer.Note(h.ID, res.Load)
 			}
 			if res.ID == "" {
+				d.conn.placer.Note(h.ID, res.Load)
 				refused[h.ID] = res.Reason
 				continue
 			}
+			claim.Reserved(res.Load)
 			d.conn.placer.NoteChosen(h.ID)
 			// The token of a node leaves other work only for work that the node takes.
 			if !ready(d.cloud.OpenProject) {
@@ -895,6 +919,9 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 			if movable {
 				st := d.conn.placer.StatusFor(want.HostRules)
 				passed := passedOverWithConstraints(st, refused, noClone, constraintExcluded, want.HostRules)
+				if crowded != nil && passed[*crowded] == "" {
+					passed[*crowded] = "it is busier by now than when it was chosen"
+				}
 				receipt.Why = whyPlacedWithJev(c, rawOrder, st, passed, want.HostRules, want.Tier, job.jev)
 				if job.jev != nil && job.jev.Reason != "" {
 					receipt.Why += "; " + job.jev.Reason
@@ -919,6 +946,7 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 			d.logPlacedWork(h.Name, receipt.Why, job.tier, job.jev)
 			return h, receipt, res.ID, nil
 		}
+		claim.Release()
 		st := d.conn.placer.StatusFor(want.HostRules)
 		if d.newNode(&nodes, st) {
 			// The time it took to come up does not count: right after its setup a node can be busy for a moment.
