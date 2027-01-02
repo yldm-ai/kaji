@@ -303,6 +303,9 @@ type NodePrepareResponse struct {
 	HasFiles            []string `json:"hasFiles,omitempty"`
 	// EndsReadTokens is whether the node knows NodeInstallRequest.EndReadOwners.
 	EndsReadTokens bool `json:"endsReadTokens,omitempty"`
+	// SupportsOwnerTokens is whether the node takes NodeInstallRequest.OwnerTokens, and HasOwnerTokens are the owners whose token it has.
+	SupportsOwnerTokens bool     `json:"supportsOwnerTokens,omitempty"`
+	HasOwnerTokens      []string `json:"hasOwnerTokens,omitempty"`
 	// Projects are the addresses of the node's repositories.
 	Projects []string `json:"projects,omitempty"`
 	// Keys are the public keys of the repositories asked for.
@@ -321,6 +324,9 @@ type NodeInstallRequest struct {
 	GitHubToken *NodeGitHubToken `json:"githubToken,omitempty"`
 	// ReadTokens let Git read private repositories over HTTPS, by owner.
 	ReadTokens []NodeGitHubReadToken `json:"readTokens,omitempty"`
+	// OwnerTokens are for the repositories of further owners, as GitHubToken works for one. Git and gh take them for what belongs to that owner. EndOwners are the owners whose token the node deletes.
+	OwnerTokens []NodeGitHubReadToken `json:"ownerTokens,omitempty"`
+	EndOwners   []string              `json:"endOwners,omitempty"`
 	// EndReadOwners are the owners whose read-only token the node deletes, as it has no use for it any more.
 	EndReadOwners []string `json:"endReadOwners,omitempty"`
 	// GitIdentity sets user.name and user.email when the node has none.
@@ -338,7 +344,7 @@ type NodeGitHubToken struct {
 	PushRepos []string `json:"pushRepos,omitempty"`
 }
 
-// NodeGitHubReadToken is a short-lived read-only GitHub App token for repositories of one owner.
+// NodeGitHubReadToken is a short-lived GitHub App token for repositories of one owner, read-only in NodeInstallRequest.ReadTokens.
 type NodeGitHubReadToken struct {
 	Owner string   `json:"owner"`
 	Token string   `json:"token"`

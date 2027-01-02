@@ -27,7 +27,7 @@ The first fix chose the installation, but work for `librefang/librefang` still g
 - **Keep the first installation.** It preserves the old token scope, but is the direct cause of cross-organization 403s.
 - **Always prefer the node's original repository.** It works for the initial clone but leaves later work in another organization on the wrong installation.
 - **Open a repository by its bare name** ("the librefang pull requests"): people write that. But a passing mention would take the token away from the owner that the node works for.
-- **Give one node a token per installation.** It would avoid refreshes, but `gh` and the node's credential helper expose one GitHub sign-in, so it would require a wider credential-routing change.
+- **Give one node a token per installation.** Connected hosts [have them since](2027-01-02-a-host-keeps-write-access-to-every-owner.md). It would avoid refreshes, but `gh` and the node's credential helper expose one GitHub sign-in, so it would require a wider credential-routing change.
 
 ## Consequences
 

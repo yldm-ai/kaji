@@ -396,6 +396,13 @@ func (f *hostEvents) nodeQuota(c protocol.NodeCredential) {
 	f.publish(protocol.HookEvent{Type: typ, Auth: auth})
 }
 
+// nodeReduced publishes that a node can no longer change something in a repository.
+func (f *hostEvents) nodeReduced(c protocol.NodeCredential, lost []string) {
+	auth := nodeAuth(c)
+	auth.Error = "it lost the GitHub permissions " + strings.Join(lost, ", ")
+	f.publish(protocol.HookEvent{Type: protocol.HookAuthReduced, Auth: auth})
+}
+
 // nodeCredential publishes that a node got a credential, or that it was taken back.
 func (f *hostEvents) nodeCredential(issued bool, c protocol.NodeCredential) {
 	auth := nodeAuth(c)

@@ -47,6 +47,8 @@ const (
 	HookAuthExpiring = "auth.expiring" // a sign-in or an access ends soon
 	HookAuthExpired  = "auth.expired"  // it ended, or is refused
 
+	HookAuthReduced = "auth.reduced" // a connected host can no longer change something in a repository that it could, and still works there
+
 	HookAuthQuotaLow  = "auth.quota_low"  // the EveryAPI token of a node has a quarter of its quota left, or a tenth, from which on placement keeps new work off the node
 	HookAuthQuotaUsed = "auth.quota_used" // nothing is left, so sessions there fail until somebody raises it
 )
@@ -58,7 +60,7 @@ var FleetEventTypes = []string{
 	HookProviderLost, HookProviderReady,
 	HookCloudApproved, HookCloudCreated, HookCloudReady, HookCloudPaused, HookCloudStepFailed, HookCloudDestroyed, HookCloudDestroyFailed, HookCloudBudget,
 	HookDaemonUpdateStarted, HookDaemonUpdateFailed, HookDaemonConfigError, HookDaemonConfigFixed,
-	HookAuthIssued, HookAuthRevoked, HookAuthExpiring, HookAuthExpired, HookAuthQuotaLow, HookAuthQuotaUsed,
+	HookAuthIssued, HookAuthRevoked, HookAuthExpiring, HookAuthExpired, HookAuthReduced, HookAuthQuotaLow, HookAuthQuotaUsed,
 }
 
 // CloudBudgetSteps are the parts of an account's daily budget, in percent, that cloud.budget is sent for, once a day each.
@@ -675,6 +677,8 @@ func (a *HookAuth) describe(eventType string, now time.Time, host string) string
 		return out + "."
 	case HookAuthRevoked:
 		return fmt.Sprintf("%s: %s was revoked and works no more.", host, a.Name)
+	case HookAuthReduced:
+		return fmt.Sprintf("%s: %s may do less than before, so what sessions there push or comment can be refused.%s", host, a.Name, because(a.Error))
 	}
 	switch {
 	case eventType == HookAuthQuotaLow && a.LeftUSD != nil:

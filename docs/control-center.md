@@ -212,6 +212,7 @@ Its sessions are not cards of the task board. What they cost counts for the dail
 | `daemon.config_error`, `daemon.config_fixed` | `config.yaml` has an error, or no longer has it |
 | `auth.issued`, `auth.revoked` | a device, an MCP client or a link to the control pages was given access, or a connected host or cloud node its EveryAPI token, a deploy key or the credential of a tool (`auth.kind` is `node`); or it was taken back. The credential itself is never in an event |
 | `auth.expiring`, `auth.expired` | the sign-in to GitHub or the access of a paired device ends within three days, or ended. For a sign-in to GitHub without a known end, GitHub refusing it is the first sign |
+| `auth.reduced` | a connected host could change something in a GitHub repository and no longer can, although it still works there. `auth.name` has the repository and the host, `auth.error` the permissions it lost |
 | `auth.quota_low`, `auth.quota_used` | the EveryAPI token of a connected host or cloud node has a quarter of its quota left, then a tenth, from which on it gets no new sessions; or nothing is left. `auth.leftUsd` and `auth.limitUsd` say how much |
 | `brain.person` | the [brain](#the-brain) leaves something to you; `brain.case` is what to hand back with `kaji-cli control brain --retry`, `brain.subject` and `brain.why` say what it is |
 
@@ -529,7 +530,7 @@ Each event has a `severity`, as a log does, which is also in the header `X-Webho
 | `severity` | Events |
 | --- | --- |
 | `critical` | a host is severely short of disk space |
-| `error` | something failed (`session.failed`, `rollout.failed`, `pr.checks_failed` and the like, `daemon.config_error`, `session.prompt_cut`), a question had no answer for too long (`session.stuck` with `no_answer`), a host is severely short of CPU or memory, a sign-in ended (`auth.expired`), a node's EveryAPI quota (`auth.quota_used`) or a cloud budget is used up |
+| `error` | something failed (`session.failed`, `rollout.failed`, `pr.checks_failed` and the like, `daemon.config_error`, `session.prompt_cut`), a question had no answer for too long (`session.stuck` with `no_answer`), a host is severely short of CPU or memory, a sign-in ended (`auth.expired`), a host lost write access to a repository (`auth.reduced`), a node's EveryAPI quota (`auth.quota_used`) or a cloud budget is used up |
 | `warning` | a session asks (`session.question`, `session.permission_requested`), stopped or shows no progress, a turn failed that is tried again, a host is short of something, offline or lost an agent, `pr.conflict`, `swarm.budget_hit`, `placement.queued`, `cloud.paused`, `cloud.budget`, `auth.expiring`, `auth.quota_low`, `brain.person`, `control.moved` |
 | `info` | something happened that needs nobody, such as `session.idle`, `session.phase`, `session.resolved`, `pr.merged` or `rollout.done` |
 | `debug` | how work goes in detail: `session.progress`, `session.started`, `session.finished` and most of `session.state` |
