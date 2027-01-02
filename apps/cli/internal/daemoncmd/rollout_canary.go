@@ -252,9 +252,12 @@ func (f canaryFleet) Events(ctx context.Context, req protocol.ControlEventsReque
 	return res, err
 }
 
+// canaryLabels keep the sessions of a canary off the task board: nobody waits for what they do.
+var canaryLabels = map[string]string{protocol.LabelDispatchedBy: protocol.TaskDispatcher{Kind: protocol.TaskByCanary}.Label()}
+
 func (f canaryFleet) StartMode(ctx context.Context, host string, as protocol.ClientType, provider, mode string) (got string, err error) {
 	err = f.on(ctx, cmdutil.RequestTimeout, host, as, func(ctx context.Context, cl *client.Client) error {
-		s, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{Cwd: "/tmp", Config: protocol.SessionConfig{Provider: provider, Mode: mode, Title: "Canary acceptance"}})
+		s, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{Cwd: "/tmp", Config: protocol.SessionConfig{Provider: provider, Mode: mode, Title: "Canary acceptance", Labels: canaryLabels}})
 		if err != nil {
 			return err
 		}
@@ -273,7 +276,7 @@ func (f canaryFleet) Ask(ctx context.Context, host, provider, prompt string) (id
 	// Chosen here, so that it is known also when the host starts the session and its answer does not arrive.
 	id = "se-" + uuid.NewString()[:8]
 	err = f.on(ctx, askTimeout+cmdutil.RequestTimeout, host, protocol.ClientCLI, func(ctx context.Context, cl *client.Client) error {
-		if _, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{SessionID: id, Cwd: "/tmp", Prompt: prompt, Config: protocol.SessionConfig{Provider: provider, Title: "Canary acceptance"}}); err != nil {
+		if _, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{SessionID: id, Cwd: "/tmp", Prompt: prompt, Config: protocol.SessionConfig{Provider: provider, Title: "Canary acceptance", Labels: canaryLabels}}); err != nil {
 			return err
 		}
 		answer, err = answerOf(ctx, cl, id)

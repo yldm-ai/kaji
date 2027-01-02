@@ -63,7 +63,45 @@ func (s *Store) SaveTaskRecord(r protocol.TaskRecord) error {
 	return err
 }
 
-// CopyTaskRecords stores a page of the records of another daemon, which ends at revision rev. An acceptance check that was recorded here is kept while the other daemon does not have a newer one.
+// keepTaskEdits has r, which comes from its own daemon, keep what somebody last did to the copy here at the time at: what they checked, what they wrote, and where they put the task.
+func keepTaskEdits(r *protocol.TaskRecord, acceptance *protocol.TaskAcceptance, last *protocol.TaskCard, at time.Time) {
+	newer := r.EditedAt().Before(at)
+	if acceptance != nil && (r.Acceptance == nil || r.Acceptance.At.Before(acceptance.At)) {
+		r.Acceptance = acceptance
+	}
+	if last == nil {
+		return
+	}
+	words, place := r.Card, r.Card
+	if last.EditedAt != nil && (r.Card == nil || r.Card.EditedAt == nil || r.Card.EditedAt.Before(*last.EditedAt)) {
+		words = last
+	}
+	// What a session did to the task since then moves it, except out of Done, where only a person takes it from. Where the card went here after the edit, nobody put it, so the other daemon knows better.
+	if newer && (r.Card == nil || last.Column == protocol.TaskColumnDone || !r.Card.MovedAt.After(at) && !last.MovedAt.After(at)) {
+		place = last
+	}
+	if r.Card == nil {
+		words = last
+	} else if words == r.Card && place == r.Card {
+		return
+	}
+	c := *words
+	c.Column, c.Order, c.MovedAt = place.Column, place.Order, place.MovedAt
+	if r.Card != nil {
+		c.Evidence = protocol.MergeTaskEvidence(r.Card.Evidence, last.Evidence)
+		for _, rejected := range []time.Time{r.Card.RejectedAt, last.RejectedAt} {
+			if rejected.After(c.RejectedAt) {
+				c.RejectedAt = rejected
+			}
+		}
+	}
+	r.Card = &c
+	if c.Title != "" {
+		r.Title = c.Title
+	}
+}
+
+// CopyTaskRecords stores a page of the records of another daemon, which ends at revision rev. What somebody wrote, moved or checked here is kept while the other daemon does not have anything newer.
 func (s *Store) CopyTaskRecords(serverID string, records []protocol.TaskRecord, revs []int64) error {
 	if len(records) != len(revs) {
 		return errors.New("every task record needs a revision")
@@ -144,6 +182,7 @@ func (s *Store) CopyTaskRecords(serverID string, records []protocol.TaskRecord, 
 	type existingEdits struct {
 		acceptance *protocol.TaskAcceptance
 		card       *protocol.TaskCard
+		at         time.Time
 	}
 	var existing map[string]existingEdits
 	var decBP *[]byte
@@ -163,14 +202,8 @@ func (s *Store) CopyTaskRecords(serverID string, records []protocol.TaskRecord, 
 		if unmarshalStoreJSONStringWith(decBP, raw, &last) != nil {
 			return existingEdits{}, false
 		}
-		var out existingEdits
-		if last.Acceptance != nil {
-			out.acceptance = last.Acceptance
-		}
-		if last.Card != nil && last.Card.EditedAt != nil {
-			out.card = last.Card
-		}
-		return out, out.acceptance != nil || out.card != nil
+		out := existingEdits{acceptance: last.Acceptance, card: last.Card, at: (&protocol.TaskRecord{Acceptance: last.Acceptance, Card: last.Card}).EditedAt()}
+		return out, !out.at.IsZero()
 	}
 	defer func() {
 		if decBP != nil {
@@ -258,34 +291,14 @@ func (s *Store) CopyTaskRecords(serverID string, records []protocol.TaskRecord, 
 		r.ServerID = serverID
 		if existing != nil {
 			if ed, ok := existing[r.ID]; ok {
-				if last := ed.acceptance; last != nil && (r.Acceptance == nil || r.Acceptance.At.Before(last.At)) {
-					r.Acceptance = last
-				}
-				if last := ed.card; last != nil && last.EditedAt != nil && (r.Card == nil || r.Card.EditedAt == nil || r.Card.EditedAt.Before(*last.EditedAt)) {
-					c := *last
-					// What a session did to the task since then moves it, except out of Done, where only a person takes it from.
-					if at := r.Card; at != nil && at.MovedAt.After(*last.EditedAt) && last.Column != protocol.TaskColumnDone {
-						c.Column, c.Order, c.MovedAt = at.Column, at.Order, at.MovedAt
-					}
-					r.Card = &c
-					if c.Title != "" {
-						r.Title = c.Title
-					}
-				}
+				keepTaskEdits(&r, ed.acceptance, ed.card, ed.at)
 			}
 		}
-		if r.Acceptance != nil || (r.Card != nil && r.Card.EditedAt != nil) {
+		if at := r.EditedAt(); !at.IsZero() {
 			if existing == nil {
 				existing = make(map[string]existingEdits, 4)
 			}
-			ed := existing[r.ID]
-			if r.Acceptance != nil {
-				ed.acceptance = r.Acceptance
-			}
-			if r.Card != nil && r.Card.EditedAt != nil {
-				ed.card = r.Card
-			}
-			existing[r.ID] = ed
+			existing[r.ID] = existingEdits{acceptance: r.Acceptance, card: r.Card, at: at}
 		}
 		if finalRecs != nil {
 			finalRecs[i] = r

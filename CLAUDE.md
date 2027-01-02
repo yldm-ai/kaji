@@ -57,6 +57,7 @@ Imports go one way: `protocol` and `sshtunnel` import nothing else of Kaji, `rel
 
 ## Tests
 
+- No push and no pull request starts a workflow on GitHub, and it stays so: give no workflow a `push`, `pull_request`, `pull_request_target` or `issue_comment` trigger. Run the tests of your change on your computer and write what you ran into the pull request.
 - Name a test file after what it tests (`pull_requests.go` has `pull_requests_test.go`), and its benchmarks `perf_bench_test.go`, never after the round of work that adds them (`perf_pass21_test.go`). `packages/daemon/release/devrelease` refuses such a name.
 
 ## Phone UI

@@ -168,6 +168,8 @@ func printTaskBoard(b protocol.TaskBoard) {
 				if why := t.AttentionText(); why != "" {
 					state += ": " + cmdutil.OneLine(why, 60)
 				}
+			} else if open := t.LeftOpen(); open != "" {
+				state += ", left open: " + cmdutil.OneLine(open, 60)
 			}
 			host := t.HostName
 			priority, assignee, labels := "", "", ""

@@ -265,13 +265,25 @@ func (r *TaskRecord) FollowBoard(at time.Time) {
 	r.FollowAcceptance(at)
 }
 
-// FollowMerge moves a task whose pull requests were merged into review: it is not accepted yet. A rejected one was reviewed with them, and is to be done again.
+// FollowMerge moves a task whose pull requests were merged into review: it is not accepted yet. One that a session still works on stays until that ends. A rejected one was reviewed with them, and is to be done again. Where somebody put a task after it ended, it stays.
 func (r *TaskRecord) FollowMerge(at time.Time) {
-	if r.Acceptance != nil && r.Acceptance.Status == TaskRejected {
+	switch r.Status {
+	case TaskQueued, TaskRunning, TaskNeedsInput:
 		return
 	}
-	if r.Card != nil && r.Merged() && r.Card.Column != TaskColumnDone && r.Card.Column != TaskColumnNone {
-		r.moveCard(TaskColumnReview, at)
+	if r.Card == nil || !r.Merged() || r.Card.Column == TaskColumnDone || r.Card.Column == TaskColumnNone || r.Acceptance != nil && r.Acceptance.Status == TaskRejected {
+		return
+	}
+	if e := r.Card.EditedAt; e != nil && r.FinishedAt != nil && e.After(*r.FinishedAt) {
+		return
+	}
+	r.moveCard(TaskColumnReview, at)
+}
+
+// LeaveBoard takes the card of a task that somebody puts away off the board. What is done stays in Done.
+func (r *TaskRecord) LeaveBoard(at time.Time) {
+	if r.Card != nil && r.Card.Column != TaskColumnDone {
+		r.moveCard(TaskColumnNone, at)
 	}
 }
 
@@ -287,7 +299,36 @@ func (r *TaskRecord) Merged() bool {
 	return merged
 }
 
-// OnBoard reports whether the board shows the task. One whose session was archived stays when somebody wrote it, registered it or opened a pull request for it; a conversation that is put away leaves with its session.
+// EditedAt is when somebody last wrote on the task, moved it or checked it; zero if nobody did.
+func (r *TaskRecord) EditedAt() time.Time {
+	var at time.Time
+	if r.Card != nil && r.Card.EditedAt != nil {
+		at = *r.Card.EditedAt
+	}
+	if r.Acceptance != nil && r.Acceptance.At.After(at) {
+		at = r.Acceptance.At
+	}
+	return at
+}
+
+// dispatched reports whether the task was given out as work, and is not a conversation that somebody began in an app.
+func (r *TaskRecord) dispatched() bool {
+	switch r.DispatchedBy.Kind {
+	case TaskBySession, TaskByBoard, string(ProvenanceCLI), string(ProvenanceMCPSession):
+		return true
+	}
+	return false
+}
+
+// LeftOpen is what stopped the task when its session ended, or "". Nobody can answer the session any more, so it does not count as blocked.
+func (r *TaskRecord) LeftOpen() string {
+	if !TaskStatusEnded(r.Status) || r.Card != nil && r.Card.Column == TaskColumnDone {
+		return ""
+	}
+	return r.Blocked
+}
+
+// OnBoard reports whether the board shows the task. One whose session was archived stays when somebody wrote it, checked it, registered it or opened a pull request for it, and when it is work that failed or was stopped by something; a conversation that is put away leaves with its session.
 func (r *TaskRecord) OnBoard() bool {
 	c := r.Card
 	if c == nil || c.Column == TaskColumnNone || r.MergedInto != "" {
@@ -296,7 +337,10 @@ func (r *TaskRecord) OnBoard() bool {
 	if r.Status != TaskArchived || c.Column == TaskColumnDone {
 		return true
 	}
-	return r.SessionID != "" && (c.EditedAt != nil || r.Key != "" || len(r.PullRequests) > 0)
+	if r.SessionID != "" && (!r.EditedAt().IsZero() || r.Key != "" || len(r.PullRequests) > 0) {
+		return true
+	}
+	return r.dispatched() && (r.Outcome == TaskFailed && !r.Merged() || r.Blocked != "")
 }
 
 // FailureText is why the task failed: what somebody wrote on the board, else what its session reported.
@@ -323,14 +367,21 @@ func (r *TaskRecord) IsOverdue(now time.Time) bool {
 	return now.After(*r.Card.DueAt)
 }
 
-// Attention says why the task needs somebody, or "" when it does not.
+// Attention says why the task needs somebody, or "" when it does not. One that was accepted does again when its session went on since and failed or waits.
 func (r *TaskRecord) Attention() string {
 	switch {
 	case r.Card != nil && r.Card.Column == TaskColumnDone:
+		switch a := r.Acceptance; {
+		case a == nil:
+		case r.Status == TaskFailed && r.FinishedAt != nil && r.FinishedAt.After(a.At):
+			return TaskAttentionFailed
+		case r.Status == TaskNeedsInput && r.StatusAt.After(a.At):
+			return TaskAttentionNeedsInput
+		}
 		return ""
 	case r.Status == TaskFailed, r.Status == TaskArchived && r.Outcome == TaskFailed && !r.Merged(), r.Card != nil && r.Card.FailureReason != "":
 		return TaskAttentionFailed
-	case r.Card != nil && r.Card.Blocked != "", r.Blocked != "":
+	case r.Card != nil && r.Card.Blocked != "", r.Blocked != "" && !TaskStatusEnded(r.Status):
 		return TaskAttentionBlocked
 	case r.Status == TaskNeedsInput:
 		return TaskAttentionNeedsInput
@@ -352,6 +403,7 @@ func (r *TaskRecord) AttentionText() string {
 		if len(r.Needs) > 0 {
 			return r.Needs[0].Text
 		}
+		return r.Blocked
 	}
 	return ""
 }
@@ -543,7 +595,7 @@ type TaskUpdateRequest struct {
 	Provider *string `json:"provider,omitempty"`
 	Model    *string `json:"model,omitempty"`
 	Host     *string `json:"host,omitempty"`
-	// Blocked says what stops the task; an empty text ends that.
+	// Blocked says what stops the task; an empty text ends that, also for what its session reported.
 	Blocked *string `json:"blocked,omitempty"`
 	// FailureReason says why the task failed on the board; an empty text clears it.
 	FailureReason *string `json:"failureReason,omitempty"`
@@ -750,6 +802,9 @@ func (r *TaskRecord) Apply(req TaskUpdateRequest, at time.Time) error {
 	set(&c.Assignee, req.Assignee)
 	set(&c.Host, req.Host)
 	set(&c.Blocked, req.Blocked)
+	if req.Blocked != nil && *req.Blocked == "" {
+		r.Blocked = ""
+	}
 	set(&c.FailureReason, req.FailureReason)
 	set(&r.Provider, req.Provider)
 	set(&r.Model, req.Model)
@@ -767,6 +822,14 @@ func (r *TaskRecord) Apply(req TaskUpdateRequest, at time.Time) error {
 	}
 	r.Card = &c
 	r.AddPullRequests(req.PullRequests)
+	if (req.Column == TaskColumnBacklog || req.Column == TaskColumnToDo) && r.Status == TaskArchived && r.SessionID == "" {
+		// Nothing works on it, and somebody wants it done after all.
+		detail := "planned again"
+		if req.By != "" {
+			detail += " by " + req.By
+		}
+		r.SetStatus(TaskPlanned, TaskEventMoved, detail, at)
+	}
 	if req.Column != "" && req.Column != c.Column {
 		if req.Column == TaskColumnDone {
 			if r.Acceptance == nil || r.Acceptance.Status != TaskAccepted {

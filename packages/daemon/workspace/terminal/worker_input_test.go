@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,6 +64,27 @@ func TestInputAboveAFrameReachesADetachedTerminal(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("the program did not get the whole input")
+		}
+	}
+}
+
+// Keys for a program that has ended are refused in words, not with the error of the closed socket behind the terminal.
+func TestInputForAnEndedProgramIsRefused(t *testing.T) {
+	b := newGoneBench(t)
+	if err := b.m.WriteInput(b.info.ID, []byte("exit 3\n")); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if list := b.m.List(""); len(list) == 1 && !list[0].Active {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the terminal did not end")
+		}
+	}
+	for range 3 {
+		if err := b.m.WriteInput(b.info.ID, []byte("ls\n")); err == nil || !strings.Contains(err.Error(), "has ended") {
+			t.Fatalf("WriteInput = %v, want that the program has ended", err)
 		}
 	}
 }

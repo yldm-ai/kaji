@@ -12009,6 +12009,8 @@ taskBoardFailed:
   message: "失敗"
 taskBoardBlocked:
   message: "ブロック中"
+taskBoardLeftOpen:
+  message: "未解決"
 taskBoardNeedsInput:
   message: "入力待ち"
 taskBoardUntitled:

@@ -198,7 +198,7 @@ func newTasksArchiveCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "archive ID...",
 		Short: "Put away tasks that ended without a session, or whose host is out of reach",
-		Long:  "Put away tasks that ended without a session, such as those that no host had room for. They leave the inbox of the control center, and the ledger keeps their records. A task with a session is archived with it (kaji session archive). A task that has not ended on a host that is offline, and any task of a host that is no longer connected, is put away here with that reason; if the host comes back, the task is again as it is there.",
+		Long:  "Put away tasks that ended without a session, such as those that no host had room for. They leave the task board and the inbox of the control center, and the ledger keeps their records. A task that is archived already, such as one that failed, leaves the board too. What is done stays in Done. A task with a session is archived with it (kaji session archive). A task that has not ended on a host that is offline, and any task of a host that is no longer connected, is put away here with that reason; if the host comes back, the task is again as it is there.",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return withTaskLedger(func(ctx context.Context, cl *client.Client) error {
@@ -343,6 +343,7 @@ func printTask(t protocol.TaskRecord) {
 	if t.Attention() == protocol.TaskAttentionBlocked {
 		line("Blocked", t.AttentionText())
 	}
+	line("Left open", t.LeftOpen())
 	if p := t.Progress; p != nil {
 		done := fmt.Sprint(p.Done)
 		if p.Total > 0 {

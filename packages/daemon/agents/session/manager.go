@@ -107,6 +107,8 @@ type liveSession struct {
 	continueGuard pluginContinueGuard
 	// lastTurnCanceled is set when lastTurnID was stopped.
 	lastTurnCanceled bool
+	// lastTurnReplaced is set when lastTurnID was stopped only so that a message could run in its place, which goes on with the work.
+	lastTurnReplaced bool
 	// stoppedTurnID is the turn Abort was called on, and cutTurnID the latest turn that ended before it was done (see turn_end.go).
 	stoppedTurnID, cutTurnID string
 	// newsWhenDone says that the running or last turn began with news, such as a merged pull request, when the session had said that it is done.
@@ -2052,6 +2054,8 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		la.cutTurnID = turnID
 	}
 	stopped := errors.Is(turnErr, context.Canceled) && la.stoppedTurnID == turnID && !la.dispatchAfterCancel && !la.deleted
+	// A plugin that drops a prompt ends the work of that prompt; the message behind it is other work.
+	makesRoom := errors.Is(turnErr, context.Canceled) && !errors.Is(turnErr, errCanceledByPlugin) && la.dispatchAfterCancel
 	// The user stopped a turn that was ending by itself. It keeps its outcome, and nothing follows it, as after any stop.
 	stoppedLate := turnErr == nil && la.abortedTurnID == turnID && la.stalledTurnID != turnID && !la.dispatchAfterCancel
 	startedAt := la.snap.TurnStartedAt
@@ -2160,6 +2164,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		unknownRow = la.costUnknownRowLocked(turnID, res, limitCfg)
 	}
 	nextQueued, heldStop, limitHeld := m.holdNextLocked(la, turnID, queue, nextQueued, heldStop, limitCfg)
+	la.lastTurnReplaced = makesRoom && nextQueued != nil
 	failed := turnErr != nil && !errors.Is(turnErr, context.Canceled)
 	goalFires, goalAchieved := false, (*protocol.TimelineGoal)(nil)
 	if !handedOver {
@@ -2685,7 +2690,7 @@ func (m *Manager) WaitForQueuedMessage(ctx context.Context, sessionID, messageID
 	}
 }
 
-// waitForFinish is WaitForFinish that also names the turn whose end it returned: "" when the wait timed out or that turn was stopped. A turn that overflowed the context window ends once its prompt, sent again after the compaction, is answered, and one whose model failed ends with the backup model that goes on.
+// waitForFinish is WaitForFinish that also names the turn whose end it returned: "" when the wait timed out or that turn was stopped. A turn that overflowed the context window ends once its prompt, sent again after the compaction, is answered, one whose model failed ends with the backup model that goes on, and one that was stopped for a message sent now ends with the turn of that message.
 func (m *Manager) waitForFinish(ctx context.Context, sessionID string, follows bool) (protocol.WaitForFinishResponse, string, error) {
 	m.mu.RLock()
 	la, ok := m.sessions[sessionID]
@@ -2735,7 +2740,7 @@ func (m *Manager) waitForFinish(ctx context.Context, sessionID string, follows b
 			}
 		}
 		la.mu.Lock()
-		if running && (la.compact.resending(la.snap.ActiveTurnID) || la.backup.goingOn || la.relocation != nil) {
+		if running && (la.compact.resending(la.snap.ActiveTurnID) || la.backup.goingOn || la.relocation != nil || la.lastTurnReplaced) {
 			la.mu.Unlock()
 			continue
 		}
