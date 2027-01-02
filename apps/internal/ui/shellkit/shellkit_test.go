@@ -38,6 +38,25 @@ func TestDesktopThemePickerKeepsItsSwatches(t *testing.T) {
 	}
 }
 
+// The welcome dialog is narrower than three swatches and still has the modes in one row.
+func TestThemeModesStayInOneRow(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s := &state.AppState{
+			AppearancePref: core.NewPersisted(cx, "kaji.appearance", "dark", core.PersistOptions{}),
+			Shell: &state.ShellUIState{
+				ThemeVariant: core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}),
+				LightVariant: core.NewPersisted(cx, "kaji.lightVariant", "", core.PersistOptions{}),
+			},
+		}
+		return ThemeModes(cx, s)
+	}, nsgotest.Size(398, 300), nsgotest.Idiom(core.IdiomDesktop))
+	app.Settle()
+	first, last := app.Find("id:theme-choice-light").WindowFrame(), app.Find("id:theme-choice-system").WindowFrame()
+	if first.Origin.Y != last.Origin.Y {
+		t.Errorf("the last card stands at %v, below the first at %v", last.Origin.Y, first.Origin.Y)
+	}
+}
+
 // Light and dark have a scheme each. Picking one shows it, except to who follows the system, whose appearance it leaves alone.
 func TestLightAndDarkHaveASchemeEach(t *testing.T) {
 	var s *state.AppState

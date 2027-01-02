@@ -55,7 +55,7 @@ func TestWindowIsNamedAfterWhatItShows(t *testing.T) {
 		want    string
 	}{
 		{state.NavBotHub, false, "Kaji Studio"},
-		{state.NavBotHub, true, "Bots — Kaji Studio"},
+		{state.NavBotHub, true, "Team — Kaji Studio"},
 		{state.NavWorkspace, true, "Storefront — Kaji Studio"},
 		{state.NavWorkspace, false, "Kaji Studio"},
 		{state.NavHome, true, "Kaji Studio"},

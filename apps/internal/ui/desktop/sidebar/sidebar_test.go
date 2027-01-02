@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
+	"github.com/yldm-ai/kaji/apps/internal/ui/sidebar"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -604,14 +605,14 @@ func TestDesktopChooseProjectDraft(t *testing.T) {
 func TestDesktopGeneratedWorkspaceName(t *testing.T) {
 	const auto = "kaji/workspace-49844af1"
 	w := protocol.Workspace{Branch: auto, Title: auto}
-	if got := shortDesktopTitle(w, desktopRowTitle(w, ""), "Workspace"); got != "Workspace 49844af1" {
+	if got := shortDesktopTitle(w, sidebar.TaskTitle(w, ""), "Workspace"); got != "Workspace 49844af1" {
 		t.Fatalf("unexpected automatic name %q", got)
 	}
-	if got := shortDesktopTitle(w, desktopRowTitle(w, "Review pull requests"), "Workspace"); got != "Review pull requests" {
+	if got := shortDesktopTitle(w, sidebar.TaskTitle(w, "Review pull requests"), "Workspace"); got != "Review pull requests" {
 		t.Fatalf("lost task title %q", got)
 	}
 	w.TitleSource = protocol.TitleSourceUser
-	if got := shortDesktopTitle(w, desktopRowTitle(w, "Other"), "Workspace"); got != auto {
+	if got := shortDesktopTitle(w, sidebar.TaskTitle(w, "Other"), "Workspace"); got != auto {
 		t.Fatalf("changed chosen title %q", got)
 	}
 	for _, name := range []string{"release/workspace-49844af1", "kaji/workspace-checkout", "kaji/workspace-123456789"} {

@@ -149,6 +149,7 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 		if err := p.everyAPIProblem(ctx, ok); err != nil {
 			snap.Status = protocol.ProviderStatusUnavailable
 			snap.Error = err.Error()
+			snap.SignedOut = errors.Is(err, errEveryAPISignedOut)
 		}
 	}
 	if p.routed {

@@ -749,9 +749,10 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 								form.provider.Set(defaultScheduleProvider(app))
 							}
 						},
-						Searchable: true,
-						LabelFunc:  func() string { return locales.ProfilePickerLabel(cx) },
-						Style:      core.Style{Width: core.Pct(100)},
+						Searchable:      true,
+						PlaceholderFunc: func() string { return locales.WorkerNone(cx) },
+						LabelFunc:       func() string { return locales.ProfilePickerLabel(cx) },
+						Style:           core.Style{Width: core.Pct(100)},
 					}),
 				}
 			},
@@ -764,7 +765,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 							var out []ui.Option[string]
 							for _, p := range app.Providers.Get() {
 								if p.Enabled {
-									out = append(out, ui.Option[string]{Value: p.Provider, Label: p.Provider, Leading: theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 14}})
+									out = append(out, ui.Option[string]{Value: p.Provider, Label: cmp.Or(p.Label, p.Provider), Leading: theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 14}})
 								}
 							}
 							return out
@@ -798,10 +799,11 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 							form.model.Set(v)
 							form.thinking.Set("")
 						},
-						OnClear:    func() { form.model.Set(""); form.thinking.Set("") },
-						Searchable: true,
-						LabelFunc:  func() string { return locales.SchedulesModel(cx) },
-						Style:      core.Style{Width: core.Pct(100)},
+						OnClear:         func() { form.model.Set(""); form.thinking.Set("") },
+						Searchable:      true,
+						PlaceholderFunc: func() string { return locales.ComposerModelDefault(cx) },
+						LabelFunc:       func() string { return locales.SchedulesModel(cx) },
+						Style:           core.Style{Width: core.Pct(100)},
 					}),
 				}
 			},
@@ -817,11 +819,12 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 							}
 							return out
 						},
-						Value:     form.mode.Get,
-						OnChange:  form.mode.Set,
-						OnClear:   func() { form.mode.Set("") },
-						LabelFunc: func() string { return locales.SchedulesMode(cx) },
-						Style:     core.Style{Width: core.Pct(100)},
+						Value:           form.mode.Get,
+						OnChange:        form.mode.Set,
+						OnClear:         func() { form.mode.Set("") },
+						PlaceholderFunc: func() string { return locales.ComposerModelDefault(cx) },
+						LabelFunc:       func() string { return locales.SchedulesMode(cx) },
+						Style:           core.Style{Width: core.Pct(100)},
 					}),
 				}
 			},
@@ -837,11 +840,12 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 							}
 							return out
 						},
-						Value:     form.thinking.Get,
-						OnChange:  form.thinking.Set,
-						OnClear:   func() { form.thinking.Set("") },
-						LabelFunc: func() string { return locales.SchedulesThinking(cx) },
-						Style:     core.Style{Width: core.Pct(100)},
+						Value:           form.thinking.Get,
+						OnChange:        form.thinking.Set,
+						OnClear:         func() { form.thinking.Set("") },
+						PlaceholderFunc: func() string { return locales.ComposerModelDefault(cx) },
+						LabelFunc:       func() string { return locales.SchedulesThinking(cx) },
+						Style:           core.Style{Width: core.Pct(100)},
 					}),
 				}
 			},
@@ -1160,6 +1164,9 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 			parts = append(parts, app.Profiles.Get()[i].Name)
 		} else if sc.Provider != "" {
 			p := sc.Provider
+			if known, ok := scheduleProvider(app, sc.Provider); ok {
+				p = cmp.Or(known.Label, p)
+			}
 			if sc.Model != "" {
 				p += "/" + sc.Model
 			}

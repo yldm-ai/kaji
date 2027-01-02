@@ -11,6 +11,8 @@ func ProviderStatusBadge(cx *core.Scope, p protocol.ProviderSnapshotEntry) strin
 	switch {
 	case p.Status == protocol.ProviderStatusReady:
 		return locales.SettingsProviderAvailable(cx)
+	case p.SignedOut:
+		return locales.ProviderSignedOut(cx)
 	case p.NeedsNoProgram():
 		return locales.SettingsProviderNotSetUp(cx)
 	default:
