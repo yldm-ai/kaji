@@ -8,6 +8,7 @@ import (
 	"maps"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -59,6 +60,7 @@ type ComputerUIState struct {
 	broken  map[string]bool  // revisions that did not start
 	invited string           // the revision that was offered last, which is enough for one run of the app
 	loads   int
+	again   bool // the page that is loading has failed once already
 	left    time.Time
 	stop    context.CancelFunc
 	pulling string
@@ -261,7 +263,7 @@ func (c *ComputerUIState) hide() {
 	c.app.Toasts.Dismiss(computerUIToast)
 }
 
-// show loads ui. A page that does not start in time, or whose process ends twice, gives way to the app's own interface.
+// show loads ui. A page that fails to start twice gives way to the app's own interface.
 func (c *ComputerUIState) show(ui protocol.PhoneUI) {
 	if c.broken[ui.Revision] {
 		return
@@ -274,25 +276,36 @@ func (c *ComputerUIState) show(ui protocol.PhoneUI) {
 		}
 		c.server = server
 	}
-	c.shown, c.next = ui, protocol.PhoneUI{}
+	c.shown, c.next, c.again = ui, protocol.PhoneUI{}, false
 	c.app.Toasts.Dismiss(computerUIToast)
 	c.load()
 }
 
+// load opens the page from its start. The address is a new one each time, since a web view that is given the one it has does nothing.
 func (c *ComputerUIState) load() {
 	c.ready.Set(false)
 	c.loads++
 	load := c.loads
 	c.shownOf.Set(computerui.Name(c.from))
-	c.source.Set(c.server.Show(c.shown))
+	c.source.Set(c.server.Show(c.shown) + "&load=" + strconv.Itoa(load))
 	time.AfterFunc(pageStart, func() {
 		c.app.Scope.Post(func() {
 			// A suspended app does not start its page either.
 			if load == c.loads && !c.ready.GetUntracked() && c.left.IsZero() && c.source.GetUntracked() != "" {
-				c.fail(errors.New("it did not start"))
+				c.failed(errors.New("it did not start"))
 			}
 		})
 	})
+}
+
+// failed loads the page once more before it gives up.
+func (c *ComputerUIState) failed(err error) {
+	if c.again {
+		c.fail(err)
+		return
+	}
+	c.again = true
+	c.load()
 }
 
 func (c *ComputerUIState) fail(err error) {
@@ -306,23 +319,24 @@ func (c *ComputerUIState) fail(err error) {
 func (c *ComputerUIState) PageMessage(message string) {
 	switch message {
 	case pageReady:
+		c.again = false
 		c.ready.Set(true)
 	case pageLeaves:
 		c.SetOn(false)
 	}
 }
 
-// PageFailed takes an error of the web view, which loads the page again by itself when its process ended once.
+// PageFailed takes an error of the web view. When the process of a page ended, the web view loads the address again that the page was at, which opens nothing without the key, so the page starts anew here.
 func (c *ComputerUIState) PageFailed(err error) {
 	if c.source.GetUntracked() == "" {
 		return
 	}
-	if errors.Is(err, core.ErrWebProcessGone) && c.ready.GetUntracked() {
+	if !c.ready.GetUntracked() || errors.Is(err, core.ErrWebProcessGone) {
 		c.ready.Set(false)
-		return
-	}
-	if !c.ready.GetUntracked() {
-		c.fail(err)
+		// The system ends the page and closes the port of an app that is out of sight. sight loads it again.
+		if c.left.IsZero() {
+			c.failed(err)
+		}
 	}
 }
 
@@ -346,8 +360,9 @@ func (c *ComputerUIState) sight(seen bool) {
 	case c.source.GetUntracked() == "":
 	case c.next.Revision != "" && time.Since(left) >= pageAway:
 		c.show(c.next)
-	case c.source.GetUntracked() != c.server.Show(c.shown) || !c.ready.GetUntracked():
-		// Another program took the port, or the app was left while the page started.
+	case !strings.HasPrefix(c.source.GetUntracked(), c.server.Show(c.shown)+"&") || !c.ready.GetUntracked():
+		// Another program took the port, or the page ended or was still starting when the app was left.
+		c.again = false
 		c.load()
 	}
 }
