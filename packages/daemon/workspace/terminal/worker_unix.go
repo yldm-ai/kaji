@@ -446,6 +446,10 @@ func exeMatches(want, got string) bool {
 	if want == got {
 		return true
 	}
+	if runtime.GOOS == "darwin" && want == "/bin/sh" {
+		// On macOS, /bin/sh only replaces itself with the shell that this link names, which is bash unless somebody changed it.
+		want = "/private/var/select/sh"
+	}
 	wResolved, wErr := filepath.EvalSymlinks(want)
 	gResolved, gErr := filepath.EvalSymlinks(got)
 	return wErr == nil && gErr == nil && wResolved == gResolved
