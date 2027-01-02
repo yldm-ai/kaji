@@ -222,7 +222,7 @@ Do this on the control computer: the other computers of the fleet hand out what 
 
 4. After the upload, write the number and the commit of the build into `apps/companion/acceptance/last-build`. While that is forgotten, the next acceptance has to cover the older changes again.
 
-A later change of the app makes the acceptance void, since the hash is another one. So does one of `packages/client`, `protocol`, `relay` or `sshtunnel`, which are linked into it. Changes of the daemon do not.
+A later change of the app makes the acceptance void, since the hash is another one. So does one of `packages/client`, `protocol`, `relay` or `sshtunnel`, and of the few packages of the daemon that are linked into it. Other changes of the daemon do not.
 
 **Automatic TestFlight rollout on Studio.** `kaji rollout phone` mirrors `kaji rollout` for the iOS companion app:
 
