@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -122,13 +123,19 @@ func (d *Daemon) stateOfPlaces(ctx context.Context, places []unsavedPlace) (stri
 // ownedByOther reports whether a file belongs to another user than the daemon's. It is a variable for the tests, which cannot give files away.
 var ownedByOther = fileOwnedByOther
 
-// othersIn returns whether an entry right in folder is another user's. Only in a folder that all users share, such as /tmp, can there be any: the system and other services keep files there that no session made and the daemon may not read.
+// goTempDirRe is the name of a directory in which the go command builds or links, or runs a test. One that was killed leaves it behind.
+var goTempDirRe = regexp.MustCompile(`^go-(?:build|link-)\d+$`)
+
+// othersIn returns whether an entry right in folder is no work of a session. Only in a folder that all users share, such as /tmp, can there be any: the system and other services keep files there that no session made and the daemon may not read, and the go command leaves gigabytes there that it can make again.
 func othersIn(folder string) func(fs.DirEntry) bool {
 	info, err := os.Stat(folder)
 	if err != nil || info.Mode()&fs.ModeSticky == 0 || info.Mode().Perm()&0o002 == 0 {
 		return func(fs.DirEntry) bool { return false }
 	}
 	return func(e fs.DirEntry) bool {
+		if e.IsDir() && goTempDirRe.MatchString(e.Name()) {
+			return true
+		}
 		info, err := e.Info()
 		return err == nil && ownedByOther(info)
 	}
