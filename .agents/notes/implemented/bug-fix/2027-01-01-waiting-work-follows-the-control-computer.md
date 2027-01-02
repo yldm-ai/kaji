@@ -17,6 +17,7 @@ The same note says that nothing depends on the control computer. That held for n
 - **A daemon without the role hands the work back** with an error that says it has started nothing (`protocol.ControlMovedText`). It still answers from its receipt what it did start. The asking daemon waits until it hears of the new control computer and asks that one.
 - **Work is placed anew when its control computer is gone and had not told of a host for it.** The news "Starting on …" is written into the receipt of the asking daemon (`PlacementReceipt.Starting`). With it, the work may be at work somewhere, and it fails as before, with the reason. Without it, nothing was started: a wait ends with the link of the one who asked.
 - **Work that waits on a worker goes to the control computer as soon as one answers again**, be it the former or a new one.
+- **Work that lost its control computer waits for the next one for as long as work waits for a busy host**, also on a computer that takes no automatic work itself. Without this it failed there at once, as no host was left that could ever take it, although another computer had the role already or was about to take it. When the new one is known by then, it is asked before the work is placed here.
 
 ## Alternatives considered
 
@@ -32,4 +33,4 @@ The same note says that nothing depends on the control computer. That held for n
 
 ## Verification
 
-`TestWaitingWorkFollowsTheControlComputer` moves the role while work waits, once with the former control computer there and once with it gone, and looks for exactly one workspace. `TestStartedWorkIsNotPlacedAgain` covers the work that had a host.
+`TestWaitingWorkFollowsTheControlComputer` moves the role while work waits, once with the former control computer there and three times with it gone (asked on an open computer, on a closed one, and there with a late takeover), and looks for exactly one workspace. `TestStartedWorkIsNotPlacedAgain` covers the work that had a host.
