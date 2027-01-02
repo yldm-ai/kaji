@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	native "github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/internal/content/office"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/system/applog"
 	"github.com/yldm-ai/kaji/apps/internal/system/uiserver"
@@ -16,7 +17,7 @@ import (
 
 // Run starts c against the daemon of this computer, in a window of the given size until the user has chosen another.
 func Run(c Client, width, height core.Points) {
-	if sshtunnel.AnswerSSH() {
+	if sshtunnel.AnswerSSH() || office.AnswerFormulas() {
 		return
 	}
 	nsgo.Run(func(cx *core.Scope) {

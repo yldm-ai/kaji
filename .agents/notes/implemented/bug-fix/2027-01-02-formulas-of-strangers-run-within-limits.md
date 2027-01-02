@@ -4,7 +4,7 @@ Status: implemented
 
 ## Problem
 
-Kaji calculates the formulas of a workbook whose results the file lacks: when it opens the workbook, before it saves an edited one, and for the viewer (`Load` and `Reading` in `apps/internal/content/office`). `calculationTime` allows five seconds for that, but it is looked at only between two formulas. Nothing can interrupt `CalcCellValue`, and a Go program cannot recover from running out of memory.
+Kaji calculates the formulas of a workbook whose results the file lacks: when it opens the workbook, before it saves an edited one, and for the viewer (`Load` and `Reading` in `apps/internal/content/office`). `calculationTime` allows five seconds for that, but inside one process it can be looked at only between two formulas. Nothing can interrupt `CalcCellValue`, and a Go program cannot recover from running out of memory.
 
 With excelize v2.11.1 a workbook of a few kilobytes was enough to hang the app, to take all its memory, or to be refused as damaged because of one `QUARTILE` over empty cells. These are GHSA-qf2q-rc6x-4rhh, GHSA-696p-p8vv-3jjf, GHSA-3gf9-fm9h-4f37 and GHSA-9fc3-xhx7-xwxh. All four reach Kaji. Four more advisories, published like these between 2026-11-12 and 2027-01-01, concern `GetComments`, `GetShapes`, `GetEmbeddedObjects` and the default font, which Kaji never calls, directly or through excelize.
 
@@ -23,7 +23,7 @@ With excelize v2.11.1 a workbook of a few kilobytes was enough to hang the app, 
 ## Consequences
 
 - The samples of the advisories end within milliseconds and show an error value as in Excel, and the rest of the workbook opens.
-- **A single formula can still take longer than `calculationTime` or more memory than there is.** The fixes do not bound every calculation. This was so with v2.11.1 too. Closing it needs a calculation that can be cancelled and limits on results in excelize, or a process of its own for calculations, which phones and browsers do not have.
+- The fixes do not bound every calculation: a single formula can still take longer than `calculationTime` or more memory than there is. On computers [a process of its own](../architecture/2027-01-02-formulas-are-calculated-in-a-process-of-their-own.md) keeps that away from the app. On phones and in browsers it is open.
 - Kaji shows some cells differently. According to the commits of excelize this is what Excel shows; it was not compared with Excel itself: the zero section of a number format applies, so an accounting format shows "-" for 0; `#.##` has no leading zero; dates of a workbook that counts from 1904 are right in custom formats; times round to what their format shows. Several functions give other results, among them `NPV` and `HARMEAN` over ranges, `SEC`, `UNICODE` and `TIME`.
 - OSV does not list these advisories, so `make vulnerabilities` passes with v2.11.1 too. The tests are the evidence.
 

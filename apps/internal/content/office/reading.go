@@ -29,7 +29,10 @@ func Reading(ctx context.Context, name string, data []byte, edits Edits) (out []
 			out, err = data, nil
 		}
 	}()
-	doc, err := Load(name, data, edits)
+	// What the document itself would show is not needed, so no results are calculated for it.
+	none, cancel := context.WithCancel(ctx)
+	cancel()
+	doc, err := loadUntil(none, name, data, edits)
 	if err != nil {
 		return nil, err
 	}
@@ -52,37 +55,33 @@ func Reading(ctx context.Context, name string, data []byte, edits Edits) (out []
 
 // fillResults puts the result of every formula that has none saved in the formula's place and reports whether there were any. One that cannot be calculated shows as its text, as in the editor's grid.
 func (b *workbook) fillResults(ctx context.Context) (bool, error) {
-	type result struct{ sheet, cell, text string }
-	var results []result
+	var cells []cellRef
+	var texts []string
 	// All are calculated before the first is written, as one needs the formulas of others.
 	for _, sheet := range b.file.GetSheetList() {
 		for cell, formula := range b.formulas(sheet) {
 			if saved, err := b.file.GetCellValue(sheet, cell, rawValues); err != nil || saved != "" {
 				continue
 			}
-			text := "=" + formula
-			if ctx.Err() == nil {
-				if value, err := b.file.CalcCellValue(sheet, cell, rawValues); err == nil || strings.HasPrefix(value, "#") {
-					text = value
-				}
-			}
-			results = append(results, result{sheet, cell, text})
+			cells, texts = append(cells, cellRef{sheet, cell}), append(texts, "="+formula)
 		}
 	}
-	for _, r := range results {
+	b.calculate(ctx, cells, true, func(i int, text string) { texts[i] = text })
+	for i, c := range cells {
+		text := texts[i]
 		var err error
-		if n, parseErr := strconv.ParseFloat(r.text, 64); parseErr == nil && plainNumber(r.text, n) {
-			err = b.file.SetCellFloat(r.sheet, r.cell, n, -1, 64)
-		} else if r.text == "TRUE" || r.text == "FALSE" {
-			err = b.file.SetCellBool(r.sheet, r.cell, r.text == "TRUE")
+		if n, parseErr := strconv.ParseFloat(text, 64); parseErr == nil && plainNumber(text, n) {
+			err = b.file.SetCellFloat(c.Sheet, c.Cell, n, -1, 64)
+		} else if text == "TRUE" || text == "FALSE" {
+			err = b.file.SetCellBool(c.Sheet, c.Cell, text == "TRUE")
 		} else {
-			err = b.setText(r.sheet, r.cell, r.text)
+			err = b.setText(c.Sheet, c.Cell, text)
 		}
 		if err != nil {
 			return false, err
 		}
 	}
-	return len(results) > 0, nil
+	return len(cells) > 0, nil
 }
 
 // plainNumber reports whether text is how n is written, which a text such as 007 is not.

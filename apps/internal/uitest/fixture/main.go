@@ -12,11 +12,15 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/internal/content/office"
 	"github.com/yldm-ai/kaji/packages/daemon/daemontest"
 )
 
 // Main runs the tests of a client, whose TestMain is one call to it.
 func Main(m *testing.M) {
+	if office.AnswerFormulas() {
+		return
+	}
 	// A test run from a Kaji session inherits the home of the daemon that serves it, which the CLI a test starts would then use. The others lead past ownHome to what the user keeps for the shell and the agents.
 	for _, name := range []string{"KAJI_HOME", "PASEO_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "PI_CODING_AGENT_SESSION_DIR", "XDG_CONFIG_HOME", "ZDOTDIR"} {
 		_ = os.Unsetenv(name)

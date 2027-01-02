@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
+	"github.com/yldm-ai/kaji/apps/internal/content/office"
 	_ "github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/system/applog"
@@ -26,7 +27,7 @@ func Root(cx *core.Scope) core.Node {
 }
 
 func main() {
-	if sshtunnel.AnswerSSH() {
+	if sshtunnel.AnswerSSH() || office.AnswerFormulas() {
 		return
 	}
 	// Leave room for the first WebGPU frame in wasm32's address space.

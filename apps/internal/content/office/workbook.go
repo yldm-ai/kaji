@@ -101,6 +101,8 @@ type Look struct {
 
 type workbook struct {
 	rawData        []byte
+	edits          Edits
+	pending        []pendingResult
 	pkg            *archive
 	file           *excelize.File
 	looks          map[int]Look
@@ -122,6 +124,12 @@ type workbook struct {
 	sstErr         error // why the shared strings are not all there
 	grid           int   // cells of the rows read, up to the last one of each
 	fileErr        error // why excelize cannot have the workbook
+}
+
+// pendingResult is a formula to calculate, which shows as its text until then: the cell at r0 and c0 of sheet, both from 0.
+type pendingResult struct {
+	sheet  *Sheet
+	r0, c0 int
 }
 
 // maxGrid bounds the cells of a workbook, counted up to the last one of each row: excelize keeps them all, and so does what is shown. A file that writes its cells out unpacks to more than maxUnpacked before it has as many, so only one with cells far to the right in many rows reaches this.
@@ -251,34 +259,43 @@ func (b *workbook) excelizeFile() *excelize.File {
 	return f
 }
 
-func (d *Document) loadWorkbook(data []byte, edits Edits) error {
-	if len(edits) == 0 {
-		if ok, err := d.loadWorkbookFast(data); ok || err != nil {
-			return err
-		}
-	}
-	f, edits, err := openExcelize(data, edits)
+// openWorkbook opens the workbook in data with excelize and types edits into its cells.
+func openWorkbook(data []byte, edits Edits) (*workbook, error) {
+	f, typed, err := openExcelize(data, edits)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	b := &workbook{
 		rawData:      data,
+		edits:        edits,
 		file:         f,
 		looks:        map[int]Look{},
 		dates:        map[int]bool{},
 		textFmt:      map[int]bool{},
 		sheetsByName: map[string]*Sheet{},
 	}
-	d.book = b
-	if err := b.apply(edits); err != nil {
+	return b, b.apply(typed)
+}
+
+// loadWorkbook fills d. Formulas are calculated until ctx ends, and for calculationTime at most.
+func (d *Document) loadWorkbook(ctx context.Context, data []byte, edits Edits) error {
+	if len(edits) == 0 {
+		if ok, err := d.loadWorkbookFast(ctx, data); ok || err != nil {
+			return err
+		}
+	}
+	b, err := openWorkbook(data, edits)
+	if err != nil {
 		return err
 	}
+	d.book = b
+	f := b.file
 	b.initStyleMeta()
 	var sheetPaths map[string]string
 	if len(edits) == 0 {
 		sheetPaths = b.resolveSheetPaths()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), calculationTime)
+	ctx, cancel := context.WithTimeout(ctx, calculationTime)
 	defer cancel()
 	for _, name := range f.GetSheetList() {
 		if visible, err := f.GetSheetVisible(name); err == nil && !visible {
@@ -293,11 +310,12 @@ func (d *Document) loadWorkbook(data []byte, edits Edits) error {
 			}
 		}
 		if s == nil {
-			s = b.sheet(ctx, name)
+			s = b.readSheet(ctx, name)
 		}
 		b.sheetsByName[name] = s
 		d.Sheets = append(d.Sheets, s)
 	}
+	b.showResults(ctx)
 	return b.sstErr
 }
 
@@ -306,7 +324,7 @@ type wbSheetRef struct {
 	rid  string
 }
 
-func (d *Document) loadWorkbookFast(data []byte) (bool, error) {
+func (d *Document) loadWorkbookFast(ctx context.Context, data []byte) (bool, error) {
 	pkg, err := openArchive(data)
 	if err != nil {
 		return false, err
@@ -343,7 +361,7 @@ func (d *Document) loadWorkbookFast(data []byte) (bool, error) {
 	}
 	d.book = b
 	d.Sheets = make([]*Sheet, 0, len(sheets))
-	ctx, cancel := context.WithTimeout(context.Background(), calculationTime)
+	ctx, cancel := context.WithTimeout(ctx, calculationTime)
 	defer cancel()
 	for _, sh := range sheets {
 		var s *Sheet
@@ -357,7 +375,7 @@ func (d *Document) loadWorkbookFast(data []byte) (bool, error) {
 			if _, err := b.ensureExcelize(); err != nil {
 				return false, err
 			}
-			s = b.sheet(ctx, sh.name)
+			s = b.readSheet(ctx, sh.name)
 		}
 		b.sheetsByName[sh.name] = s
 		d.Sheets = append(d.Sheets, s)
@@ -365,6 +383,7 @@ func (d *Document) loadWorkbookFast(data []byte) (bool, error) {
 	if b.sstErr != nil {
 		return false, b.sstErr
 	}
+	b.showResults(ctx)
 	return true, nil
 }
 
@@ -1659,9 +1678,8 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte, owned
 			continue
 		}
 		formula := pf.formula
-		var cellName string
 		if pf.isShared || formula == "" {
-			cellName = string(appendCellName(cellBuf[:0], pf.c0+1, pf.r0+1))
+			cellName := string(appendCellName(cellBuf[:0], pf.c0+1, pf.r0+1))
 			f, err := b.ensureExcelize()
 			if err != nil {
 				continue
@@ -1687,18 +1705,7 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte, owned
 				continue
 			}
 		}
-		if cellName == "" {
-			cellName = string(appendCellName(cellBuf[:0], pf.c0+1, pf.r0+1))
-		}
-		f, err := b.ensureExcelize()
-		if err != nil {
-			continue
-		}
-		if result, err := f.CalcCellValue(name, cellName); err == nil {
-			s.Rows[pf.r0][pf.c0] = result
-		} else if strings.HasPrefix(result, "#") {
-			s.Rows[pf.r0][pf.c0] = result
-		}
+		b.pending = append(b.pending, pendingResult{s, pf.r0, pf.c0})
 	}
 	return s
 }
@@ -2308,7 +2315,8 @@ func splitKey(key string) (sheet, cell string) {
 	return "", key
 }
 
-func (b *workbook) sheet(ctx context.Context, name string) *Sheet {
+// readSheet reads a worksheet as excelize has it. Its formulas without a result are pending then, until ctx ends.
+func (b *workbook) readSheet(ctx context.Context, name string) *Sheet {
 	s := &Sheet{Name: name, book: b, prefix: name + "!"}
 	if s.Rows, s.Err = b.file.GetRows(name); s.Err != nil {
 		return s
@@ -2352,14 +2360,23 @@ func (b *workbook) sheet(ctx context.Context, name string) *Sheet {
 			if ctx.Err() != nil {
 				continue
 			}
-			if result, err := b.file.CalcCellValue(name, cell); err == nil {
-				row[c] = result
-			} else if strings.HasPrefix(result, "#") {
-				row[c] = result
-			}
+			b.pending = append(b.pending, pendingResult{s, r, c})
 		}
 	}
 	return s
+}
+
+// showResults puts the results of the pending formulas in their place.
+func (b *workbook) showResults(ctx context.Context) {
+	cells := make([]cellRef, len(b.pending))
+	for i, p := range b.pending {
+		cells[i] = cellRef{p.sheet.Name, string(appendCellName(nil, p.c0+1, p.r0+1))}
+	}
+	b.calculate(ctx, cells, false, func(i int, text string) {
+		p := b.pending[i]
+		p.sheet.Rows[p.r0][p.c0] = text
+	})
+	b.pending = nil
 }
 
 // readStyle keeps the look of style id, and whether its numbers are dates.

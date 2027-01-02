@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
+	"github.com/yldm-ai/kaji/apps/internal/content/office"
 	"github.com/yldm-ai/kaji/apps/internal/localbuild"
 	_ "github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
@@ -55,7 +56,7 @@ func Root(cx *core.Scope) core.Node {
 var developmentRevision string
 
 func main() {
-	if sshtunnel.AnswerSSH() {
+	if sshtunnel.AnswerSSH() || office.AnswerFormulas() {
 		return
 	}
 	if developmentRevision != "" && len(os.Args) == 2 && os.Args[1] == "--kaji-development-probe" {
