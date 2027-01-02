@@ -30,6 +30,8 @@ const (
 	pageStart = 90 * time.Second
 	// pageAway is how long the app has to be out of sight for an update to load as it returns: whoever only copied a code elsewhere goes on where they were.
 	pageAway = 5 * time.Minute
+	// askAgain is how long the app waits to ask the computer once more after the first question without an answer, and askRarely the longest it waits after later ones.
+	askAgain, askRarely = 5 * time.Second, 5 * time.Minute
 
 	computerUIToast = "computer-ui"
 )
@@ -113,7 +115,7 @@ func (c *ComputerUIState) start(cx *core.Scope) {
 	cx.Effect(func() {
 		c.wanted()
 		if c.app.ConnStatus.Get() == "connected" && c.app.ServerInfo.Get().Features.PhoneUI {
-			cx.Untrack(c.ask)
+			cx.Untrack(func() { c.ask(askAgain) })
 		}
 	})
 	cx.Effect(func() {
@@ -367,8 +369,8 @@ func (c *ComputerUIState) sight(seen bool) {
 	}
 }
 
-// ask asks the computer what it hands out.
-func (c *ComputerUIState) ask() {
+// ask asks the computer what it hands out, and once more after again when there is no answer: a daemon that just started may not have reached the control computer yet, which knows.
+func (c *ComputerUIState) ask(again time.Duration) {
 	cl, host := c.app.Client(), c.host
 	if cl == nil {
 		return
@@ -378,10 +380,14 @@ func (c *ComputerUIState) ask() {
 		defer cancel()
 		ui, err := cl.PhoneUI(ctx)
 		if err != nil {
-			return
+			time.Sleep(again)
 		}
 		c.app.Scope.Post(func() {
-			if c.app.Client() == cl && c.host == host {
+			switch {
+			case c.app.Client() != cl || c.host != host:
+			case err != nil:
+				c.ask(min(2*again, askRarely))
+			default:
 				c.take(ui)
 			}
 		})

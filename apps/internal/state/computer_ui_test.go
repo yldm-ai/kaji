@@ -169,6 +169,39 @@ func TestPhoneShowsTheInterfaceOfItsComputer(t *testing.T) {
 	app.WaitUntil(20*time.Second, func() bool { return from.source.GetUntracked() == "" })
 }
 
+// TestTheComputerIsAskedUntilItAnswers has the computer fail to say what it hands out, as one does that just started and has not reached the control computer.
+func TestTheComputerIsAskedUntilItAnswers(t *testing.T) {
+	home := t.TempDir()
+	// Published before the computer starts, it is nothing new to it that it would tell by itself.
+	first := publishPage(t, home, "first")
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	record := filepath.Join(home, "phone-ui", "published.json")
+	if err := os.Rename(record, record+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(record, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	phone, app := startBrowserPhone(t)
+	from := phone.ComputerUI
+	pairBrowserPhone(t, phone, app, d, protocol.PresetOperator, "Studio")
+	app.WaitUntil(20*time.Second, func() bool { return phone.ConnStatus.GetUntracked() == "connected" })
+	if _, err := phone.Client().PhoneUI(t.Context()); err == nil {
+		t.Fatal("the computer answers although it cannot read what it hands out")
+	}
+	if err := os.Remove(record); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(record+".away", record); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitUntil(20*time.Second, func() bool { return from.offered.GetUntracked() == first.Revision })
+}
+
 // TestEachComputerHasItsOwnChoice turns the interface of one computer on and opens another one, which hands out its own and is not asked for it.
 func TestEachComputerHasItsOwnChoice(t *testing.T) {
 	phone, app := startBrowserPhone(t)
