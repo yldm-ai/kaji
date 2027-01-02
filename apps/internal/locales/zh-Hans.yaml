@@ -12029,3 +12029,33 @@ taskBoardInvalidDue:
   message: "请使用 YYYY-MM-DD、YYYY-MM-DD HH:MM、RFC 3339 或时长（如 24h、3d）。"
 taskBoardEvidenceCount:
   message: "{count, plural, other {# 条证据}}"
+taskBoardSelect:
+  message: "选择任务"
+taskBoardMoveTo:
+  message: "移动到"
+taskBoardAcceptCount:
+  message: "验收通过 {count, number} 个"
+taskBoardRejectCount:
+  message: "驳回 {count, number} 个"
+taskBoardSelectionNote:
+  message: "检查了什么、结果如何，或驳回原因"
+taskBoardProgress:
+  message: "{done, number}/{total, number}"
+taskBoardManyAccepted:
+  message: "{count, plural, other {已验收 # 个任务}}"
+taskBoardManyRejected:
+  message: "{count, plural, other {已驳回 # 个任务}}"
+taskBoardManyMoved:
+  message: "{count, plural, other {已移动 # 个任务}}：{column}"
+taskBoardManyOff:
+  message: "{count, plural, other {已将 # 个任务移出看板}}"
+taskBoardSearch:
+  message: "搜索标题、任务原文、#编号或 ID"
+taskBoardRepository:
+  message: "仓库"
+taskBoardLabel:
+  message: "标签"
+taskBoardNoMatch:
+  message: "没有符合筛选的任务"
+taskBoardMissing:
+  message: "任务可能缺失或过期：{hosts}"

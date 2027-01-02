@@ -146,6 +146,9 @@ const (
 	TaskAttentionNeedsInput = "needs-input"
 )
 
+// taskAttentions lists the reasons, the most pressing first.
+var taskAttentions = []string{TaskAttentionFailed, TaskAttentionBlocked, TaskAttentionNeedsInput}
+
 // ErrTaskEvidence refuses to call a task done that nothing shows to be.
 var ErrTaskEvidence = errors.New("a task is done only with acceptance evidence: say what was checked and what it showed, or give the address of a screenshot or a report")
 
@@ -755,6 +758,26 @@ func TaskLinkNumber(link string) int {
 	return 0
 }
 
+// TaskLinkRepo is the repository in the address of an issue or a pull request, such as owner/name, or "" when it has none.
+func TaskLinkRepo(link string) string {
+	u, err := url.Parse(link)
+	if err != nil {
+		return ""
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	end := slices.IndexFunc(parts, func(p string) bool {
+		switch p {
+		case "-", "pull", "pulls", "issues", "merge_requests":
+			return true
+		}
+		return false
+	})
+	if end < 2 {
+		return ""
+	}
+	return strings.Join(parts[:end], "/")
+}
+
 // AddPullRequests links pull requests that the session did not open itself.
 func (r *TaskRecord) AddPullRequests(links []string) {
 	for _, l := range links {
@@ -930,10 +953,38 @@ type TaskBoardRequest struct {
 	Assignee string `json:"assignee,omitempty"`
 	// Overdue filters to tasks past their due date.
 	Overdue bool `json:"overdue,omitempty"`
+	// Search filters to tasks that have every one of its words in their title, description, prompt, ID, key, branch, or the number of an issue or a pull request (case-insensitive).
+	Search string `json:"search,omitempty"`
+	// Attention filters to tasks that need somebody for one of these reasons (TaskAttentionFailed and the others).
+	Attention []string `json:"attention,omitempty"`
+	// Repos filters to tasks with an issue or a pull request in one of these repositories, such as owner/name (case-insensitive).
+	Repos []string `json:"repos,omitempty"`
+	// Limits says how many tasks of a column to return, by its name, in place of MaxTaskColumn.
+	Limits map[string]int `json:"limits,omitempty"`
+}
+
+// Filters reports whether the request leaves out tasks for what their records say.
+func (r *TaskBoardRequest) Filters() bool {
+	return len(r.Priorities) > 0 || len(r.Labels) > 0 || r.Assignee != "" || r.Overdue || r.Search != "" || len(r.Attention) > 0 || len(r.Repos) > 0
 }
 
 // Normalize validates the filters of a TaskBoardRequest.
 func (r *TaskBoardRequest) Normalize() error {
+	for i, a := range r.Attention {
+		if a = strings.ReplaceAll(strings.ToLower(strings.TrimSpace(a)), "_", "-"); !slices.Contains(taskAttentions, a) {
+			return fmt.Errorf("unknown attention %q (expected %s)", r.Attention[i], strings.Join(taskAttentions, ", "))
+		}
+		r.Attention[i] = a
+	}
+	for column, n := range r.Limits {
+		if !slices.Contains(TaskColumns, column) {
+			return fmt.Errorf("unknown column %q (expected %s)", column, strings.Join(TaskColumns, ", "))
+		}
+		if n < 0 {
+			return fmt.Errorf("the limit of the column %s is below 0", column)
+		}
+	}
+	r.Search = strings.TrimSpace(r.Search)
 	for i, p := range r.Priorities {
 		parsed, err := ParseTaskPriority(p)
 		if err != nil {
@@ -980,7 +1031,54 @@ func (r *TaskBoardRequest) MatchesCard(rec *TaskRecord, now time.Time) bool {
 	if r.Overdue && !rec.IsOverdue(now) {
 		return false
 	}
-	return true
+	if len(r.Attention) > 0 && !slices.Contains(r.Attention, rec.Attention()) {
+		return false
+	}
+	if len(r.Repos) > 0 && !slices.ContainsFunc(rec.Repos(), func(have string) bool {
+		return slices.ContainsFunc(r.Repos, func(want string) bool { return strings.EqualFold(have, want) })
+	}) {
+		return false
+	}
+	return rec.found(r.Search)
+}
+
+// found reports whether the record has every word of search in what a person knows a task by.
+func (r *TaskRecord) found(search string) bool {
+	words := strings.Fields(strings.ToLower(search))
+	if len(words) == 0 {
+		return true
+	}
+	in := []string{r.ID, r.Key, r.Title, r.Prompt, r.Branch, r.SessionID}
+	for _, p := range r.PullRequests {
+		in = append(in, "#"+strconv.Itoa(cmp.Or(p.Number, TaskLinkNumber(p.URL))), p.URL, p.Title)
+	}
+	if r.Card != nil {
+		in = append(in, r.Card.Title, r.Card.Body)
+		for _, l := range r.Card.Issues {
+			in = append(in, "#"+strconv.Itoa(TaskLinkNumber(l)), l)
+		}
+	}
+	text := strings.ToLower(strings.Join(in, "\n"))
+	return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, w) })
+}
+
+// Repos are the repositories of the issues and pull requests of the task, such as owner/name.
+func (r *TaskRecord) Repos() []string {
+	var out []string
+	add := func(link string) {
+		if repo := TaskLinkRepo(link); repo != "" && !slices.Contains(out, repo) {
+			out = append(out, repo)
+		}
+	}
+	for _, p := range r.PullRequests {
+		add(p.URL)
+	}
+	if r.Card != nil {
+		for _, l := range r.Card.Issues {
+			add(l)
+		}
+	}
+	return out
 }
 
 // MergeTaskEvidence combines two evidence lists, deduplicating exact matches and capping at maxTaskEvidence.
@@ -1007,7 +1105,7 @@ func MergeTaskEvidence(a, b []TaskEvidence) []TaskEvidence {
 	return out
 }
 
-// MaxTaskColumn bounds the tasks of a column in TaskBoard. TaskColumn.Total counts them all.
+// MaxTaskColumn bounds the tasks of a column in TaskBoard, unless TaskBoardRequest.Limits says otherwise. TaskColumn.Total counts them all.
 const MaxTaskColumn = 200
 
 // TaskColumn is a column of the board with its tasks from top to bottom, without their history.
@@ -1030,11 +1128,11 @@ type TaskBoard struct {
 
 // NewTaskBoard sorts records into the columns.
 func NewTaskBoard(records []TaskRecord) TaskBoard {
-	return NewTaskBoardAt(records, time.Now())
+	return NewTaskBoardAt(records, time.Now(), nil)
 }
 
-// NewTaskBoardAt sorts records into the columns as of now.
-func NewTaskBoardAt(records []TaskRecord, now time.Time) TaskBoard {
+// NewTaskBoardAt sorts records into the columns as of now, each up to its limit or else MaxTaskColumn.
+func NewTaskBoardAt(records []TaskRecord, now time.Time, limits map[string]int) TaskBoard {
 	b := TaskBoard{Columns: sortTaskColumns(records), Attention: map[string]int{}}
 	for i := range b.Columns {
 		c := &b.Columns[i]
@@ -1046,7 +1144,11 @@ func NewTaskBoardAt(records []TaskRecord, now time.Time) TaskBoard {
 				b.Overdue++
 			}
 		}
-		c.Tasks = c.Tasks[:min(len(c.Tasks), MaxTaskColumn)]
+		limit, ok := limits[c.Name]
+		if !ok {
+			limit = MaxTaskColumn
+		}
+		c.Tasks = c.Tasks[:min(len(c.Tasks), limit)]
 	}
 	return b
 }

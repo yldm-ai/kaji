@@ -12115,3 +12115,33 @@ taskBoardInvalidDue:
   message: "YYYY-MM-DD、YYYY-MM-DD HH:MM、RFC 3339、または 24h や 3d のような期間で入力してください。"
 taskBoardEvidenceCount:
   message: "{count, plural, other {証拠 # 件}}"
+taskBoardSelect:
+  message: "タスクを選択"
+taskBoardMoveTo:
+  message: "移動先"
+taskBoardAcceptCount:
+  message: "{count, number} 件を受け入れる"
+taskBoardRejectCount:
+  message: "{count, number} 件を差し戻す"
+taskBoardSelectionNote:
+  message: "何を確認してどうだったか、または差し戻す理由"
+taskBoardProgress:
+  message: "{total, number} 件中 {done, number} 件"
+taskBoardManyAccepted:
+  message: "{count, plural, other {# 件のタスクを受け入れました}}"
+taskBoardManyRejected:
+  message: "{count, plural, other {# 件のタスクを差し戻しました}}"
+taskBoardManyMoved:
+  message: "{count, plural, other {# 件のタスクを移動しました}}: {column}"
+taskBoardManyOff:
+  message: "{count, plural, other {# 件のタスクをボードから外しました}}"
+taskBoardSearch:
+  message: "タイトル、プロンプト、#番号、ID を検索"
+taskBoardRepository:
+  message: "リポジトリ"
+taskBoardLabel:
+  message: "ラベル"
+taskBoardNoMatch:
+  message: "条件に合うタスクはありません"
+taskBoardMissing:
+  message: "タスクが欠けているか古い可能性があります: {hosts}"

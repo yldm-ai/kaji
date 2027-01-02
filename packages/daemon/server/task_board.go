@@ -102,10 +102,10 @@ func (l *taskLedger) board(req protocol.TaskBoardRequest) (protocol.TaskBoard, e
 		records = slices.DeleteFunc(records, func(r protocol.TaskRecord) bool { return !servers[taskServer(r)] })
 	}
 	now := time.Now()
-	if len(req.Priorities) > 0 || len(req.Labels) > 0 || req.Assignee != "" || req.Overdue {
+	if req.Filters() {
 		records = slices.DeleteFunc(records, func(r protocol.TaskRecord) bool { return !req.MatchesCard(&r, now) })
 	}
-	b := protocol.NewTaskBoardAt(records, now)
+	b := protocol.NewTaskBoardAt(records, now, req.Limits)
 	b.Hosts = hosts
 	return b, nil
 }

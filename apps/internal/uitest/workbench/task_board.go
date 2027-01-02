@@ -141,3 +141,89 @@ func TaskBoard(t *testing.T) {
 	app.Settle()
 	app.Screenshot("task-board/05-narrow")
 }
+
+// ManyTasks looks for tasks on the board of Kaji Desktop, and accepts, rejects and takes away several at once.
+func ManyTasks(t *testing.T) {
+	app, d, st := start(t, 1440, 900)
+	cl := fixture.DialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	put := func(title, column, repo, blocked string) string {
+		t.Helper()
+		task, err := cl.CreateTask(ctx, protocol.TaskCreateRequest{Title: title, Body: "Asked for in the weekly plan", PullRequests: []string{"https://github.com/" + repo}, By: "test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cl.UpdateTask(ctx, protocol.TaskUpdateRequest{ID: task.ID, Column: column, Blocked: &blocked, By: "test"}); err != nil {
+			t.Fatal(err)
+		}
+		return task.ID
+	}
+	login := put("Fix the login redirect", protocol.TaskColumnReview, "acme/app/pull/12", "")
+	icons := put("Draw the new icons", protocol.TaskColumnReview, "acme/app/pull/14", "")
+	guide := put("Write the setup guide", protocol.TaskColumnReview, "acme/docs/pull/3", "")
+	calendar := put("Sync the calendar", protocol.TaskColumnToDo, "acme/app/pull/15", "waiting for the API key")
+	app.WaitFor("id:nav-task-board", 10*time.Second)
+	app.Press("id:nav-task-board")
+	app.WaitFor("id:task-card-"+calendar, 10*time.Second)
+	app.Settle()
+	app.Advance(time.Second)
+	app.Screenshot("many-tasks/01-board")
+	count := func(column, want string) {
+		t.Helper()
+		app.WaitUntil(10*time.Second, func() bool { return app.Find("id:task-count-"+column).Text == want })
+	}
+
+	// What a person knows a task by finds it, and the numbers of the columns follow.
+	app.Type("id:task-filter-search", "#3")
+	count(protocol.TaskColumnReview, "1")
+	app.Find("id:task-card-" + guide)
+	app.Find("id:task-empty-" + protocol.TaskColumnToDo)
+	app.Settle()
+	app.Advance(time.Second)
+	app.Screenshot("many-tasks/02-search")
+	app.Press("id:task-filter-clear")
+	app.Press("id:task-board-count-blocked")
+	count(protocol.TaskColumnReview, "0")
+	count(protocol.TaskColumnToDo, "1")
+	app.Press("id:task-board-count-blocked")
+	app.Post(func() { st.TaskBoard.FilterRepo.Set("acme/app") })
+	count(protocol.TaskColumnReview, "2")
+
+	// A press picks a card while tasks are selected, and both are accepted with one text.
+	app.Press("id:task-board-select")
+	app.Press("id:task-card-" + login)
+	app.Press("id:task-card-" + icons)
+	if app.Exists("id:task-editor") {
+		t.Error("a press on a card opened it while tasks were selected")
+	}
+	app.Press("id:task-selection-accept")
+	app.WaitFor("id:task-selection-failed", 5*time.Second)
+	app.Type("id:task-selection-note", "Tried both on a phone and a laptop")
+	app.WaitUntil(5*time.Second, func() bool { return !app.Exists("id:task-selection-failed") })
+	app.Settle()
+	app.Advance(time.Second)
+	app.Screenshot("many-tasks/03-selected")
+	app.Press("id:task-selection-accept")
+	app.WaitFor("id:task-column-done >> id:task-card-"+login, 10*time.Second)
+	app.WaitFor("id:task-column-done >> id:task-card-"+icons, 10*time.Second)
+	app.WaitUntil(5*time.Second, func() bool { return !app.Exists("id:task-selection") })
+	for _, id := range []string{login, icons} {
+		if got, err := cl.GetTask(ctx, id); err != nil || got.Acceptance == nil || got.Acceptance.Status != protocol.TaskAccepted || !got.HasEvidence() {
+			t.Errorf("the accepted task is %+v, %v", got, err)
+		}
+	}
+
+	// A whole column is picked at once, and what leaves the board comes back with Undo.
+	app.Post(st.TaskBoard.ClearFilters)
+	app.Settle()
+	app.Press("id:task-board-select")
+	app.Press("id:task-pick-all-done")
+	app.Post(func() { st.TaskBoard.MovePicked(protocol.TaskColumnNone) })
+	count(protocol.TaskColumnDone, "0")
+	app.Settle()
+	app.Advance(time.Second)
+	app.Screenshot("many-tasks/04-off-the-board")
+	app.Post(func() { st.Shell.UndoLast() })
+	count(protocol.TaskColumnDone, "2")
+}

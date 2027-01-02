@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -444,7 +445,7 @@ func TestTaskBoardFieldsAndAtomicApply(t *testing.T) {
 	}
 
 	// Board filtering and overdue counting.
-	b := NewTaskBoardAt([]TaskRecord{r}, now)
+	b := NewTaskBoardAt([]TaskRecord{r}, now, nil)
 	if b.Overdue != 1 {
 		t.Fatalf("board overdue = %d, want 1", b.Overdue)
 	}
@@ -484,5 +485,68 @@ func TestTaskBoardFieldsAndAtomicApply(t *testing.T) {
 	merged := MergeTaskEvidence([]TaskEvidence{e1}, []TaskEvidence{e1, e2})
 	if len(merged) != 2 || merged[0].Text != "check 1" || merged[1].Text != "check 2" {
 		t.Fatalf("MergeTaskEvidence = %+v", merged)
+	}
+}
+
+// TestTaskBoardFinds has the board narrowed by what a person knows a task by: words, a number, a repository, and why it needs somebody.
+func TestTaskBoardFinds(t *testing.T) {
+	now := time.Now()
+	login := TaskRecord{
+		ID: "tk-login", Title: "Fix the login redirect", Prompt: "It loops on Safari", Status: TaskFailed, SessionID: "se-1", Failure: "no key",
+		PullRequests: []TaskPullRequest{{URL: "https://github.com/acme/app/pull/12"}}, // linked by hand, so without a number
+		Card:         &TaskCard{Column: TaskColumnReview},
+	}
+	docs := TaskRecord{
+		ID: "tk-docs", Title: "Write the guide", Status: TaskPlanned,
+		Card: &TaskCard{Column: TaskColumnBacklog, Body: "Cover Safari too", Issues: []string{"https://gitlab.com/acme/web/docs/-/issues/7"}},
+	}
+	for name, tc := range map[string]struct {
+		req         TaskBoardRequest
+		login, docs bool
+	}{
+		"title":            {TaskBoardRequest{Search: "LOGIN"}, true, false},
+		"prompt and body":  {TaskBoardRequest{Search: "safari"}, true, true},
+		"every word":       {TaskBoardRequest{Search: "safari guide"}, false, true},
+		"pull request":     {TaskBoardRequest{Search: "#12"}, true, false},
+		"issue":            {TaskBoardRequest{Search: "#7"}, false, true},
+		"id":               {TaskBoardRequest{Search: " tk-docs "}, false, true},
+		"repository":       {TaskBoardRequest{Repos: []string{"Acme/App"}}, true, false},
+		"nested groups":    {TaskBoardRequest{Repos: []string{"acme/web/docs"}}, false, true},
+		"failed":           {TaskBoardRequest{Attention: []string{"Failed"}}, true, false},
+		"blocked or asked": {TaskBoardRequest{Attention: []string{"blocked", "needs_input"}}, false, false},
+	} {
+		if err := tc.req.Normalize(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !tc.req.Filters() {
+			t.Errorf("%s does not count as a filter", name)
+		}
+		if a, b := tc.req.MatchesCard(&login, now), tc.req.MatchesCard(&docs, now); a != tc.login || b != tc.docs {
+			t.Errorf("%s: login %v, docs %v", name, a, b)
+		}
+	}
+	for _, bad := range []TaskBoardRequest{{Attention: []string{"tired"}}, {Limits: map[string]int{"later": 1}}, {Limits: map[string]int{TaskColumnDone: -1}}} {
+		if err := bad.Normalize(); err == nil {
+			t.Errorf("%+v was taken", bad)
+		}
+	}
+	for link, want := range map[string]string{
+		"https://github.com/acme/app/pull/12": "acme/app", "https://gitlab.com/a/b/c/-/merge_requests/3": "a/b/c", "https://git.test/acme/app/pulls/4": "acme/app", "https://example.com/report": "", "https://github.com/acme/app": "",
+	} {
+		if got := TaskLinkRepo(link); got != want {
+			t.Errorf("the repository of %s is %q", link, got)
+		}
+	}
+}
+
+// TestTaskBoardLimits has a column give more tasks than usual, while the others stay as they are.
+func TestTaskBoardLimits(t *testing.T) {
+	var records []TaskRecord
+	for i := range MaxTaskColumn + 50 {
+		records = append(records, TaskRecord{ID: fmt.Sprintf("d%03d", i), Status: TaskDone, SessionID: "se", Card: &TaskCard{Column: TaskColumnDone}}, TaskRecord{ID: fmt.Sprintf("r%03d", i), Status: TaskDone, SessionID: "se", Card: &TaskCard{Column: TaskColumnReview}})
+	}
+	b := NewTaskBoardAt(records, time.Now(), map[string]int{TaskColumnDone: 2 * MaxTaskColumn})
+	if done, review := b.Column(TaskColumnDone), b.Column(TaskColumnReview); len(done.Tasks) != MaxTaskColumn+50 || len(review.Tasks) != MaxTaskColumn || review.Total != MaxTaskColumn+50 {
+		t.Errorf("done %d of %d, in review %d of %d", len(done.Tasks), done.Total, len(review.Tasks), review.Total)
 	}
 }

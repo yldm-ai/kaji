@@ -743,6 +743,10 @@ func TestTaskBoardMetadataFiltersAndFailure(t *testing.T) {
 	if err != nil || byOverdue.Column(protocol.TaskColumnToDo).Total != 1 || byOverdue.Column(protocol.TaskColumnBacklog).Total != 0 || byOverdue.Overdue != 1 {
 		t.Fatalf("byOverdue: %+v, %v", byOverdue, err)
 	}
+	failed, err := cl.TaskBoard(t.Context(), protocol.TaskBoardRequest{Attention: []string{"failed"}, Limits: map[string]int{protocol.TaskColumnToDo: 0}})
+	if c := failed.Column(protocol.TaskColumnToDo); err != nil || c.Total != 1 || len(c.Tasks) != 0 || failed.Column(protocol.TaskColumnBacklog).Total != 0 {
+		t.Fatalf("failed: %+v, %v", failed, err)
+	}
 	if _, err := cl.TaskBoard(t.Context(), protocol.TaskBoardRequest{Priorities: []string{"bogus"}}); err == nil {
 		t.Error("invalid priority filter should fail")
 	}

@@ -107,6 +107,13 @@ func TestCLITaskBoard(t *testing.T) {
 	if out, err := runCLI(t, "--host", addr, "tasks", "board"); err != nil || !strings.Contains(out, "Backlog (1)") || !strings.Contains(out, "In Review (0)") || !strings.Contains(out, "BLOCKED: nobody is there") {
 		t.Errorf("the board is\n%s%v", out, err)
 	}
+	found := func(filter ...string) int {
+		return cliJSON[protocol.TaskBoard](t, addr, append([]string{"tasks", "board", "--column", "backlog"}, filter...)...).Columns[0].Total
+	}
+	if found("--search", "politely hello") != 1 || found("--search", "#9") != 1 || found("--search", "goodbye") != 0 || found("--repo", "yldm-ai/kaji") != 1 || found("--repo", "acme/app") != 0 || found("--attention", "blocked") != 1 || found("--attention", "failed") != 0 {
+		t.Error("the filters of the board do not find the task")
+	}
+	cliFails(t, addr, "unknown attention", "tasks", "board", "--attention", "tired")
 	cliJSON[protocol.TaskRecord](t, addr, "tasks", "edit", task.ID, "--blocked", "")
 	if got := cliJSON[protocol.TaskRecord](t, addr, "tasks", "move", task.ID, "to-do"); got.Card.Column != protocol.TaskColumnToDo {
 		t.Errorf("moved to %s", got.Card.Column)

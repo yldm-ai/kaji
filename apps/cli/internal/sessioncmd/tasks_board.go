@@ -48,14 +48,15 @@ func taskActor(ctx context.Context, cl *client.Client, named string) (string, er
 
 func newTasksBoardCmd() *cobra.Command {
 	var hosts taskHostFlag
-	var columns, priorities, labels []string
-	var assignee string
+	var columns, priorities, labels, repos, attention []string
+	var assignee, search string
 	var overdue bool
+	var limit int
 	cmd := &cobra.Command{
 		Use:     "board",
 		Short:   "Show the task board: Backlog, To Do, Doing, In Review and Done",
 		Long:    "Show the task board. Every task that is given to a session enters it by itself and moves with the session: to Doing while it works or waits for an answer, and to In Review when it ended, failed or its pull request was merged. It is done only once somebody accepted it with evidence (kaji tasks move ID done --evidence ...).",
-		Example: "  kaji tasks board\n  kaji tasks board --column doing,review --priority urgent,high --overdue --json",
+		Example: "  kaji tasks board\n  kaji tasks board --column doing,review --priority urgent,high --overdue --json\n  kaji tasks board --repo me/app --attention failed,blocked\n  kaji tasks board --column review --search \"login safari\"",
 		Args:    cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			for i, c := range columns {
@@ -65,7 +66,13 @@ func newTasksBoardCmd() *cobra.Command {
 				}
 				columns[i] = column
 			}
-			req := protocol.TaskBoardRequest{Hosts: hosts.names, Priorities: priorities, Labels: splitTaskLabels(labels), Assignee: assignee, Overdue: overdue}
+			req := protocol.TaskBoardRequest{Hosts: hosts.names, Priorities: priorities, Labels: splitTaskLabels(labels), Assignee: assignee, Overdue: overdue, Search: search, Attention: attention, Repos: repos}
+			if limit > 0 {
+				req.Limits = map[string]int{}
+				for _, c := range protocol.TaskColumns {
+					req.Limits[c] = limit
+				}
+			}
 			if err := req.Normalize(); err != nil {
 				return err
 			}
@@ -100,6 +107,10 @@ func newTasksBoardCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&labels, "label", nil, "Only tasks with this label (repeatable or comma-separated)")
 	cmd.Flags().StringVar(&assignee, "assignee", "", "Only tasks assigned to this owner")
 	cmd.Flags().BoolVar(&overdue, "overdue", false, "Only overdue tasks")
+	cmd.Flags().StringVar(&search, "search", "", "Only tasks with all of these words in the title, the description, the prompt, the ID or a linked #number")
+	cmd.Flags().StringSliceVar(&repos, "repo", nil, "Only tasks with an issue or a pull request in this repository, such as owner/name (repeatable)")
+	cmd.Flags().StringSliceVar(&attention, "attention", nil, "Only tasks that need somebody because they are failed, blocked or needs-input (repeatable)")
+	cmd.Flags().IntVar(&limit, "limit", 0, fmt.Sprintf("How many tasks of a column to show (default %d)", protocol.MaxTaskColumn))
 	return cmd
 }
 
