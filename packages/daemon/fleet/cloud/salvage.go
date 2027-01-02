@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	// unsavedIdle is how long a node with unsaved work is idle at least before that is copied here and the node destroyed. A node costs the same whatever it holds, so this is the usual idle time, and only keeps a shorter one from ending a session that waits for an answer.
+	// unsavedIdle is how long a node with unsaved work is idle at least before that is copied here and the node destroyed. A node costs the same whatever it holds, so this is the usual idle time.
 	unsavedIdle = defaultIdleMinutes * time.Minute
 	// salvageRetry is the wait after a copy that failed. It doubles up to salvageRetryMax while the reason stays the same, since each attempt can move gigabytes.
 	salvageRetry    = 30 * time.Minute
@@ -78,7 +78,7 @@ func (m *Manager) salvageAndCondemn(n *node) (string, error) {
 	rec := m.record(n)
 	began := time.Now()
 	idle := func(a protocol.CloudActivity) error {
-		if len(a.Working) > 0 {
+		if len(a.Working) > 0 || keptForWaiting(rec.Node, a, time.Now()) {
 			return errors.New("the node has work again")
 		}
 		return nil

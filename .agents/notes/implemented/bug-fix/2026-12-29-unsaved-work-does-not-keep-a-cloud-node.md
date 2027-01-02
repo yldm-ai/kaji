@@ -10,7 +10,7 @@ An idle cloud node with one uncommitted file, unpushed commit or stash was never
 
 The owner copies the unsaved work to its own computer, checks the copy, and then destroys the node. `packages/daemon/fleet/cloud/salvage.go` does this for the owner, `packages/daemon/server/cloud_salvage.go` packs on the node.
 
-- **30 idle minutes, or the node's idle time if that is longer** (`unsavedIdle`), the same as for a node without unsaved work. It was two hours, so that somebody could come back to a session that waits for an answer. On 2026-12-31 three nodes that were idle for 41 to 63 minutes cost 0.69 USD per hour together for that. The work is in the copy, only the conversation is not. `--idle never` still keeps a node for good. A node of the pool with a full disk [goes after its usual idle time](2026-12-30-full-cloud-nodes-are-replaced.md).
+- **30 idle minutes, or the node's idle time if that is longer** (`unsavedIdle`), the same as for a node without unsaved work. It was two hours, so that somebody could come back to a session that waits for an answer. On 2026-12-31 three nodes that were idle for 41 to 63 minutes cost 0.69 USD per hour together for that. The work is in the copy, only the conversation is not. Since 2027-01-02 [a session that waits keeps its node for a day](2027-01-02-a-session-that-waits-keeps-its-node.md). `--idle never` still keeps a node for good. A node of the pool with a full disk [goes after its usual idle time](2026-12-30-full-cloud-nodes-are-replaced.md).
 - **Commits whose patches a remote has are saved** (`patchesOnRemote`). One of the three nodes was kept for a commit that main had with the same patch ID and another hash. Each local commit needs a match, by `git patch-id --verbatim`, as the default ignores white space. Merges, empty commits and more than 200 commits are not compared and count as unsaved. A squash of several commits does not match either, and its commits are copied. The node fetches the default branch first, at most every 5 minutes, since it does not hear of a merge otherwise.
 - **Only turns are activity.** `UpdatedAt` of a session changes with every save, so reading or renaming one started the idle time over. The node now notes when a turn began or ended (`updateGate.lastTurn`). This is not kept over a restart: the owner has the idle time, and misses at most a turn that was shorter than its interval of one minute.
 - **An inspection does not count** (`kaji.inspection: true`, `CloudActivity.OnlyInspecting`). It holds the node while its turn runs, and the node goes right after. The label has to be set: Kaji cannot tell such a session by itself. Older owners take its turn for work.
@@ -45,7 +45,7 @@ The owner copies the unsaved work to its own computer, checks the copy, and then
 
 ## Consequences
 
-- Unsaved work does not make an idle node cost more, as long as the copy succeeds. A session that waits for an answer for 30 minutes ends with its node, and its history with it.
+- Unsaved work does not make an idle node cost more, as long as the copy succeeds. A session that waits for an answer ends with its node after a day, and its history with it.
 - The copies use disk space on the owner's computer until someone deletes them.
 - `kaji cloud destroy` without `--force` still refuses a node with unsaved work, and a node stopped for the budget keeps its work until it runs again.
 
