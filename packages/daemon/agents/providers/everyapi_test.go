@@ -844,6 +844,35 @@ func TestAProgramTooSlowToSayItsVersionIsAskedAgain(t *testing.T) {
 	}
 }
 
+// TestACatalogReadTooEarlyIsReadAgain: the models were read while OpenCode 2 was too slow to say its version, so version 1 was refused. That answer stayed for ten minutes after version 2 was known.
+func TestACatalogReadTooEarlyIsReadAgain(t *testing.T) {
+	retry := versionProbeRetry
+	t.Cleanup(func() { versionProbeRetry = retry })
+	versionProbeRetry = 20 * time.Millisecond
+	dir := useEveryAPI(t, true)
+	writeScript(t, filepath.Join(dir, "opencode"), "#!/bin/sh\necho 1.19.6\n")
+	newer := t.TempDir()
+	fakeTool(t, newer, "opencode", "opencode-v2")
+	t.Setenv("PATH", dir+":"+newer+":/usr/bin:/bin")
+	t.Setenv("FAKE_MODELS", "everyapi/smart-everyapi")
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "")
+	r := everyAPIRegistry(t, nil)
+	for _, id := range []string{"opencode", protocol.EveryAPIOpenCodeProviderID} {
+		entry, _ := r.Get(id)
+		p := entry.(*profileProvider)
+		p.mu.Lock()
+		p.catalogErr, p.catalogAt = openCodeOutdated("1.19.6"), time.Now()
+		p.mu.Unlock()
+		snap := p.Snapshot(t.Context())
+		for deadline := time.Now().Add(10 * time.Second); (snap.Status != protocol.ProviderStatusReady || snap.CatalogError != "") && time.Now().Before(deadline); snap = p.Snapshot(t.Context()) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if snap.Status != protocol.ProviderStatusReady || snap.Error != "" || snap.CatalogError != "" {
+			t.Errorf("%s: status %s, %q, catalog %q", id, snap.Status, snap.Error, snap.CatalogError)
+		}
+	}
+}
+
 // TestEveryAPIOpenCodeWaitsForItsModels: OpenCode opens a session with its own free models and sends those of EveryAPI later.
 func TestEveryAPIOpenCodeWaitsForItsModels(t *testing.T) {
 	dir := useEveryAPI(t, true)
