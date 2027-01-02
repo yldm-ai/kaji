@@ -258,7 +258,7 @@ func (s *Service) helpNeedsOwner(item protocol.BotItem, why error) {
 	}
 }
 
-// recoverHelp takes back the answers that came while the daemon was down.
+// recoverHelp takes back the answers that came while the daemon was down. A bot whose turn the restart cut answers once the turn that it goes on with has ended.
 func (s *Service) recoverHelp() {
 	items, err := s.openHelp()
 	if err != nil {
@@ -272,6 +272,12 @@ func (s *Service) recoverHelp() {
 			slog.Error("loading the session of an asked bot", "session", it.Help.SessionID, "err", err)
 		case !found:
 			s.helpSessionGone(it.Help.SessionID)
+		case s.deps.Sessions.GoesOn(a.ID):
+			go s.unlessItGoesOn(a.ID, func(why error) {
+				s.helpMu.Lock()
+				defer s.helpMu.Unlock()
+				s.answerHelp(a.ID, "", "failed: "+s.workerText(a.WorkspaceID, why.Error()))
+			})
 		case !workerBusy(a):
 			s.helpTurnSettled(session.TurnSettled{Session: a})
 		}
