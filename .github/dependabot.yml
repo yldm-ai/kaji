@@ -1,31 +1,12 @@
-# Weekly pull requests for minor and patch updates. A major update of a Go module or an npm package is a decision of its own and is made by hand. Security updates are not held back by the ignore rules below, which only name version updates.
+# Weekly pull requests for minor and patch updates. A major update of an npm package is a decision of its own and is made by hand. Security updates are not held back by the ignore rules below, which only name version updates.
 #
 # A major update of an action is proposed as well, in a pull request of its own: the workflows pin actions to commits, and with an ignore rule nobody would notice that these fall behind.
 #
-# apps/go.mod is missing: it needs private modules of other organizations, which Dependabot cannot read. .github/workflows/vulnerabilities.yml does check it.
+# Go modules have no entry. Dependabot runs `go get` with the go.work of the root, which contains ./apps, so it also has to read the private modules that apps needs, and it cannot. With GOWORK=off it would not need them, but we found no option of Dependabot for that. Updates of Go modules are made by hand, for all modules at once.
+#
+# Dependabot alerts and security updates are turned on in the settings of the repository, not here. GitHub documents that security updates work without this file, but not what they do for an ecosystem that the file leaves out. Those of Go modules may fail for the same reason as above. .github/workflows/vulnerabilities.yml checks all Go modules every day, apps included.
 version: 2
 updates:
-  - package-ecosystem: gomod
-    directories:
-      - /apps/cli
-      - /apps/tools/advisories
-      - /apps/tools/kaji-stage
-      - /packages/*
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    commit-message:
-      prefix: "chore(deps)"
-    groups:
-      go:
-        update-types: [minor, patch]
-    ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
-      # Kaji's own framework, which moves by commit and in all modules at once, apps included.
-      - dependency-name: "github.com/nsgo-dev/*"
-        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
-
   - package-ecosystem: npm
     directories:
       - /apps/pages

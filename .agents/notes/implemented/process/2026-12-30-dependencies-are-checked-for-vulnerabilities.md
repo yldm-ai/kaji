@@ -14,7 +14,9 @@ Many maintainers publish an advisory only in the repository of the package (`GET
 - The check is OSV-Scanner over all `go.mod` and `pnpm-lock.yaml` files, without call analysis. It builds nothing and must never need a secret, so it covers `apps` with its private modules.
 - An advisory that does not apply is listed in `.github/osv-scanner.toml` by its ID, with a reason and an `ignoreUntil` date. A whole package is never ignored, so that a new advisory about it is still reported. The first entries are nine advisories about the Ollama server without a fixed version; the daemon imports only Ollama's client and types.
 - A second job, `make advisories`, asks the repositories themselves. It runs every day and by hand. It has the workflow's own token with `contents: read` and no secret.
-- `.github/dependabot.yml` proposes minor and patch updates every week, in one group each for Go, npm and GitHub Actions. Major updates of Go modules and npm packages are left to people. Each major update of an action gets a pull request of its own, because the workflows pin actions to commits and nothing else tells that a pin falls behind. `apps/go.mod` is not in it, because Dependabot cannot read the private modules of other organizations.
+- `.github/dependabot.yml` proposes minor and patch updates every week, in one group each for npm and GitHub Actions. Major updates of npm packages are left to people. Each major update of an action gets a pull request of its own, because the workflows pin actions to commits and nothing else tells that a pin falls behind.
+- Go modules have no entry there since 2027-01-02. Dependabot runs `go get` with the `go.work` of the root, which contains `./apps`, so it also has to read the private modules `nsgo-voice` and `nsgo-office`, and it cannot. Minor and patch updates of Go modules are listed for the maintainers every Monday and made by hand, for all modules at once. A major update stays a decision of its own.
+- Dependabot alerts and Dependabot security updates stay on in the settings of the repository. They do not replace the two daily checks, which cover all Go modules.
 
 ### Advisories of the repositories
 
@@ -36,7 +38,10 @@ Many maintainers publish an advisory only in the repository of the package (`GET
 - **`govulncheck -scan package`**: it takes seconds, but still reports the Ollama server, has no list of exceptions, and cannot load `apps` either.
 - **`pnpm audit` for npm**: it finds the same advisories for `vite-plus`, but needs a second tool, Node and a second list of exceptions.
 - **OSV-Scanner 2.4.0**: it reads only the first of the two YAML documents that pnpm 12 writes into `pnpm-lock.yaml`, and so missed `vite-plus`. The version must not go below 2.8.1 without a test of that.
-- **Ignore major updates of actions too**: one rule for all three, and fewer pull requests. The pins would fall behind unnoticed, actions have few breaking changes, and no update merges by itself.
+- **Ignore major updates of actions too**: one rule for npm and actions, and fewer pull requests. The pins would fall behind unnoticed, actions have few breaking changes, and no update merges by itself.
+- **A read-only token for Dependabot**: with access to the two private modules it could resolve the workspace and propose Go updates again. It would be one more secret to keep and renew, with access to private code of other organizations. It was turned down, and no token is created.
+- **Keep the entry for the modules outside `apps`**: leaving `apps` out of `directories` does not leave it out of `go.work`. Runs 52708401443, 52708407849 and 53111331363 failed with `git_dependencies_not_reachable`. The last one logged 93 errors and still opened #2460, with three updates of `packages/daemon` only.
+- **Let Dependabot run with `GOWORK=off`**: the same `go get` works that way, but no option of Dependabot for it was found.
 
 ## Consequences
 
@@ -45,7 +50,8 @@ Many maintainers publish an advisory only in the repository of the package (`GET
 - The daily run is red until every advisory it reports has an update or an exception with a reason. Advisories of repositories are not reviewed, so some of them will be wrong.
 - Packages without a known GitHub repository, such as `golang.org/x` and `modernc.org`, are not covered by `make advisories`. It lists them every time.
 - When an advisory names only a lower bound, the lowest patched version above it ends the range. An advisory with patches for several release lines can then miss the later lines.
-- A Dependabot update of a Go module that `apps` also requires needs the same change in `apps/go.mod` by hand.
+- Dependabot proposes no version updates of Go modules, so they fall behind when nobody works through the Monday list. In return there is no weekly run that fails and no pull request with a part of the updates, and an update by hand reaches all modules together, `apps` included.
+- A Dependabot security update of a Go module may fail for the same reason; this was not tried. GitHub documents that security updates need no `dependabot.yml`, but not what they do for an ecosystem that an existing file leaves out. The daily checks report a vulnerable Go module in any case, and somebody then updates it by hand.
 - Dependabot pull requests start no tests; whoever merges one runs them. `ci.yml` does not use every action, so an update of the others is first tried by the next run of their workflow.
 
 ## Verification
