@@ -42,9 +42,11 @@ type Listener struct {
 }
 
 type liveSession struct {
-	mu              sync.Mutex
-	snap            protocol.SessionSnapshot
-	systemPrompt    string
+	mu           sync.Mutex
+	snap         protocol.SessionSnapshot
+	systemPrompt string
+	// toldBuilds is set once a turn told the agent where to build, see whereToBuildLocked. It is not stored: a session that hears it again after a restart loses nothing.
+	toldBuilds      bool
 	pendingHandoff  string
 	lazyForkHandoff *forkHandoffMeta
 	handoffInFlight string
@@ -1304,7 +1306,9 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveSession, turnID strin
 	sysPrompt := la.systemPrompt
 	sessionEnv := la.env
 	var ended []string
+	whereToBuild := ""
 	if !strings.HasPrefix(prompt, "/") {
+		whereToBuild = m.whereToBuildLocked(la)
 		// A command of the agent has to stand first, so the turn after it is told. The end of the turn saves that it was.
 		ended, la.snap.EndedWork = la.snap.EndedWork, nil
 	}
@@ -1334,7 +1338,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveSession, turnID strin
 		}
 	}
 
-	effectivePrompt := providers.EndedWorkNote(ended) + prompt
+	effectivePrompt := whereToBuild + providers.EndedWorkNote(ended) + prompt
 	if handoff != "" {
 		effectivePrompt = handoff + effectivePrompt
 	}
@@ -3205,3 +3209,12 @@ func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.S
 const buildsElsewhere = `<kaji-sandbox>
 This computer runs many agents and is not meant for heavy work. Run builds, test suites, linters and other long or CPU-heavy commands on a cloud node: kaji sandbox run -- '<command>'. It takes the files of this Git checkout as they are now, uncommitted changes and new files included, and returns the output and the exit code. Files that Git ignores and files that the command makes are not transferred. Read, search, edit and use Git here as usual. If the connection or your command tool ends first, the command goes on there: read the rest with the kaji sandbox attach line that was printed. If no cloud node can take it, run only what is small here, and say so.
 </kaji-sandbox>`
+
+// whereToBuildLocked is what the next prompt of a session begins with that started before placement.builds_elsewhere was set, or with the conversation of another one, and empty for all others. It goes into the prompt and not into the system prompt: that one belongs to the process of the agent, so a change would start a new process in every session and end what the agent left running. The caller holds la.mu.
+func (m *Manager) whereToBuildLocked(la *liveSession) string {
+	if la.toldBuilds || la.snap.ReadOnly || !m.limitConfig().Placement.BuildsElsewhere || strings.Contains(la.systemPrompt, buildsElsewhere) {
+		return ""
+	}
+	la.toldBuilds = true
+	return buildsElsewhere + "\n\n"
+}
