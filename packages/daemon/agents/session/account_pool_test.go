@@ -363,6 +363,40 @@ func TestAccountPoolKeepsTheChosenModel(t *testing.T) {
 	}
 }
 
+// A session whose account is used up goes on with its model on the account that offers it, between turns and during one, before it takes the default model of one with more quota.
+func TestAccountPoolSwitchKeepsTheChosenModel(t *testing.T) {
+	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	window := func(used float64) []protocol.UsageMetric {
+		return []protocol.UsageMetric{{ID: "five_hour", UsedPercent: used, ResetAt: future, DurationSeconds: 18000}}
+	}
+	for _, duringATurn := range []bool{false, true} {
+		own := &poolTestProvider{id: "claude", models: []string{"small", "big"}}
+		if duringATurn {
+			own.fail = errors.New("You've hit your session limit")
+		}
+		mgr := newPoolTestManager(t, true, own,
+			&poolTestProvider{id: "claude-most", extends: "claude", accountDir: "~/.claude-most", models: []string{"small"}},
+			&poolTestProvider{id: "claude-same", extends: "claude", accountDir: "~/.claude-same", models: []string{"small", "big"}})
+		quotas := map[string][]protocol.UsageMetric{"claude": window(1), "claude-most": window(10), "claude-same": window(60)}
+		mgr.SetUsageWindows(func(p string) []protocol.UsageMetric { return quotas[p] })
+		s, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "claude", Model: "big"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Provider != "claude" {
+			t.Fatalf("started on %s, want claude", s.Provider)
+		}
+		if !duringATurn {
+			mgr.NotifyAccountQuota("claude", window(100))
+			quotas["claude"] = window(100)
+		}
+		sendAndWait(t, mgr, s.ID, "go on")
+		if got, _ := mgr.Get(s.ID); got.Provider != "claude-same" || got.Model != "big" {
+			t.Errorf("during a turn %v: went on as %s/%s, want claude-same/big", duringATurn, got.Provider, got.Model)
+		}
+	}
+}
+
 func TestAccountPoolStatusExcludesNonPoolProfiles(t *testing.T) {
 	c1 := &poolTestProvider{id: "claude"}
 	c2 := &poolTestProvider{id: "claude-work", extends: "claude", accountDir: "~/.claude-work"}
