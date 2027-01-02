@@ -415,13 +415,25 @@ func (d *Daemon) placeForKeyed(ctx context.Context, c *wsClient, ask protocol.Pl
 	}
 	if !ok {
 		tier := ask.TierDecision
-		if ask.Want.Tier == "" && tier == nil {
-			tc := d.taskTier(ctx, req)
-			ask.Want.Tier, tier = tc.Tier, tc.Telemetry()
-		} else if tier != nil {
+		if tier != nil {
 			d.tiers.RecordObserved(tier)
 		}
-		job := &placeJob{want: ask.Want, movable: true, tier: tier, askedBy: append(slices.Clone(ask.Hosts), ask.ServerID, d.cfgMgr.ServerID()), pushed: func() bool { return ask.Pushed }, key: receiptKey, news: d.placementNews(d.tellPlacement(c, true, req.IdempotencyKey))}
+		var saidTier protocol.TaskTier
+		if ask.Want.Tier != "" && (tier == nil || !tier.Ambiguous) {
+			saidTier = ask.Want.Tier
+		}
+		job := &placeJob{
+			want:           ask.Want,
+			movable:        true,
+			prompt:         req.InitialPrompt,
+			saidTier:       saidTier,
+			askingServerID: ask.ServerID,
+			tier:           tier,
+			askedBy:        append(slices.Clone(ask.Hosts), ask.ServerID, d.cfgMgr.ServerID()),
+			pushed:         func() bool { return ask.Pushed },
+			key:            receiptKey,
+			news:           d.placementNews(d.tellPlacement(c, true, req.IdempotencyKey)),
+		}
 		if s := req.InitialSession; s != nil {
 			job.task = s.Labels[protocol.LabelTaskID]
 		}

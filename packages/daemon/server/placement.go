@@ -458,10 +458,9 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(pro
 		task = d.tasks.dispatch(req)
 	}
 	movable := d.describeMove(ctx, &req, &want)
-	var tierTel *protocol.PlacementTierTelemetry
+	projectTier := d.projectTierFor(req, saidTier)
 	if movable {
-		tc := d.taskTierFor(ctx, req, saidTier)
-		want.Tier, tierTel = tc.Tier, tc.Telemetry()
+		want.Tier = cmp.Or(saidTier, projectTier)
 	}
 	if movable && req.InitialSession != nil && len(want.NodeSelector)+len(want.Tolerations)+len(want.RequiredTools) == 0 && !want.RequireKubeconfig {
 		labels = maps.Clone(labels)
@@ -471,7 +470,19 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(pro
 		labels[protocol.LabelPlaced] = "true"
 		labelTask(&req, labels)
 	}
-	job := &placeJob{movable: movable, tier: tierTel, key: key, task: task, fleeting: req.InitialSession != nil && len(req.InitialSession.Env) > 0, labels: labels, news: d.placementNews(tell), lost: lost}
+	job := &placeJob{
+		movable:        movable,
+		prompt:         req.InitialPrompt,
+		saidTier:       saidTier,
+		projectTier:    projectTier,
+		askingServerID: d.cfgMgr.ServerID(),
+		key:            key,
+		task:           task,
+		fleeting:       req.InitialSession != nil && len(req.InitialSession.Env) > 0,
+		labels:         labels,
+		news:           d.placementNews(tell),
+		lost:           lost,
+	}
 	job.want, job.pushed = want, func() bool { return d.isPushed(ctx, req, want) }
 	for {
 		away := ""
@@ -517,9 +528,24 @@ func (d *Daemon) placeAmongOwn(ctx context.Context, client *wsClient, req protoc
 	return resp, err
 }
 
-// taskTier classifies how large a machine the work of req needs: deterministic
-// rules first, with bounded advisory Jev classification only for ambiguous
-// prompts. Jev never decides host, budget, cap, provider, or spending.
+// projectTierFor reads cloud.tier from kaji.yaml when the request did not pass an explicit tier.
+func (d *Daemon) projectTierFor(req protocol.CreateWorkspaceRequest, said protocol.TaskTier) protocol.TaskTier {
+	if said != "" {
+		return ""
+	}
+	cfg, err := worktree.LoadCloud(d.workspaceRequestDir(req))
+	if err == nil {
+		err = cfg.Tier.Validate()
+	}
+	if err != nil {
+		// The work can go on without it.
+		d.logger().Warn("cloud.tier of the project is not used", "err", err)
+		return ""
+	}
+	return cfg.Tier
+}
+
+// taskTier classifies how large a machine the work of req needs.
 func (d *Daemon) taskTier(ctx context.Context, req protocol.CreateWorkspaceRequest) placement.TierClassification {
 	var said protocol.TaskTier
 	if req.Placement != nil {
@@ -529,19 +555,7 @@ func (d *Daemon) taskTier(ctx context.Context, req protocol.CreateWorkspaceReque
 }
 
 func (d *Daemon) taskTierFor(ctx context.Context, req protocol.CreateWorkspaceRequest, said protocol.TaskTier) placement.TierClassification {
-	var project protocol.TaskTier
-	if said == "" {
-		cfg, err := worktree.LoadCloud(d.workspaceRequestDir(req))
-		if err == nil {
-			err = cfg.Tier.Validate()
-		}
-		if err != nil {
-			// The work can go on without it.
-			d.logger().Warn("cloud.tier of the project is not used", "err", err)
-		} else {
-			project = cfg.Tier
-		}
-	}
+	project := d.projectTierFor(req, said)
 	tc := d.tiers.Classify(ctx, said, project, req.InitialPrompt)
 	d.logger().Info("tier of new work",
 		"tier", string(tc.Tier),
@@ -557,13 +571,65 @@ func (d *Daemon) taskTierFor(ctx context.Context, req protocol.CreateWorkspaceRe
 	return tc
 }
 
+// decidePlacement asks TypeSafe Jev (jev-latest) to evaluate task constraints,
+// live host CPU/memory/free slots, and compute tier for --on auto placement,
+// falling back to deterministic rules with an explicit logged reason on failure.
+func (d *Daemon) decidePlacement(ctx context.Context, job *placeJob, candidates []placement.Candidate) placement.PlacementDecisionResult {
+	res := d.tiers.DecidePlacement(ctx, placement.PlacementDecisionInput{
+		Prompt:            job.prompt,
+		SaidTier:          job.saidTier,
+		ProjectTier:       job.projectTier,
+		Provider:          job.want.Provider,
+		RequiredTools:     job.want.RequiredTools,
+		RequireKubeconfig: job.want.RequireKubeconfig,
+		ControlServerID:   d.cfgMgr.ServerID(),
+		AskingServerID:    job.askingServerID,
+		Candidates:        candidates,
+	})
+	d.logger().Info("placement decision",
+		"source", res.Source,
+		"model", res.Model,
+		"chosen_host", res.ChosenHost,
+		"host_confidence", res.HostConfidence,
+		"constraint", string(res.Constraint),
+		"constraint_confidence", res.ConstraintConfidence,
+		"tier", string(res.Tier),
+		"tier_source", res.TierSource,
+		"tier_confidence", res.TierConfidence,
+		"candidates", len(candidates),
+		"excluded", len(res.Excluded),
+		"latency_ms", res.Latency.Milliseconds(),
+		"fallback", res.Fallback,
+		"fallback_detail", res.FallbackDetail,
+		"reason", res.PlainReason(),
+	)
+	if res.Source != "jev" {
+		d.logger().Warn("placement fell back to rules",
+			"fallback", res.Fallback,
+			"detail", res.FallbackDetail,
+			"model", res.Model,
+			"tier", string(res.Tier),
+			"latency_ms", res.Latency.Milliseconds(),
+			"reason", res.PlainReason(),
+		)
+	}
+	return res
+}
+
 // placeJob is work that looks for a host.
 type placeJob struct {
 	want protocol.HostReserveRequest
 	// movable is work that another host can do too.
 	movable bool
+	// prompt, saidTier, projectTier, and askingServerID feed TypeSafe Jev placement.
+	prompt         string
+	saidTier       protocol.TaskTier
+	projectTier    protocol.TaskTier
+	askingServerID string
 	// tier carries the tier classification telemetry (no prompt or credential).
 	tier *protocol.PlacementTierTelemetry
+	// jev carries the TypeSafe Jev placement decision or rules fallback telemetry.
+	jev *protocol.PlacementJevTelemetry
 	// askedBy is set for work that another daemon asked for, whose project may not be here: the serverIds of the hosts that daemon can reach.
 	askedBy []string
 	// pushed reports whether the base commit is on the remote.
@@ -621,11 +687,10 @@ func (n *placementNews) pass(up protocol.PlacementUpdate) {
 	n.tell(up)
 }
 
-// chooseHost reserves room on the least loaded host that can do the work of job, and waits for one if it has to. An empty receipt.HostID is this host.
+// chooseHost reserves room on the host chosen for job (by TypeSafe Jev on --on auto,
+// falling back to deterministic rules when Jev is unavailable or low-confidence), and
+// waits for one if it has to. An empty receipt.HostID is this host.
 func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.Host, receipt store.PlacementReceipt, reservation string, err error) {
-	// Host choice and cloud growth are rule-based. Any future task classifier
-	// must be advisory and asynchronous; a cache miss or timeout cannot block
-	// this loop from applying capacity, capability, and budget rules.
 	want, movable, say, work := job.want, job.movable, job.news.say, job.work
 	fail := func(err error) (placement.Host, store.PlacementReceipt, string, error) {
 		return host, receipt, "", err
@@ -633,6 +698,8 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 	refused := map[string]string{}
 	// noClone holds why a host could not clone the project.
 	noClone := map[string]error{}
+	// constraintExcluded holds per-host reasons for candidates excluded by a Jev locality constraint.
+	constraintExcluded := map[string]string{}
 	// waited is the state of the hosts that the caller was last told of.
 	waited, waitedAt := "", time.Time{}
 	start := time.Now()
@@ -645,6 +712,8 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 	waitKey := cmp.Or(job.key, uuid.NewString())
 	// nodes are the cloud nodes seen so far, nil before the first look.
 	var nodes map[string]bool
+	var lastDec placement.PlacementDecisionResult
+	hasDec, lastSnapKey := false, ""
 	for {
 		if job.askedBy != nil && !d.isControl() {
 			// This daemon follows only itself by now.
@@ -656,12 +725,61 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 		skipped = nil
 		// What passes is asked again, so that the reason given is not one from the start of a long wait.
 		maps.DeleteFunc(refused, func(_, r string) bool { return !lasting(r) })
-		order := d.conn.placer.Order(ctx, want.HostRules)
-		fit := placement.OrderFor(want.Tier, order)
+		rawOrder := d.conn.placer.Order(ctx, want.HostRules)
+		order := rawOrder
+		allowsCloud := true
+		var fit int
+		if movable {
+			eligible := make([]placement.Candidate, 0, len(rawOrder))
+			for _, c := range rawOrder {
+				if r := refused[c.ID]; lasting(r) && r != protocol.PlacementConstraint {
+					continue
+				}
+				if job.askedBy != nil && !slices.Contains(job.askedBy, c.ServerID) && !d.cloud.OwnsHost(c.ID) {
+					refused[c.ID] = protocol.PlacementNotKnown
+					continue
+				}
+				eligible = append(eligible, c)
+			}
+			snapKey := placementSnapshotKey(eligible)
+			if !hasDec || snapKey != lastSnapKey {
+				maps.DeleteFunc(refused, func(_, r string) bool { return r == protocol.PlacementConstraint })
+				constraintExcluded = map[string]string{}
+				lastDec = d.decidePlacement(ctx, job, eligible)
+				hasDec, lastSnapKey = true, snapKey
+				if lastDec.Tier != "" {
+					if job.tier == nil || lastDec.TierClass.Source == "jev" || job.tier.Source != "jev" {
+						want.Tier = lastDec.Tier
+						job.tier = lastDec.TierClass.Telemetry()
+					}
+				}
+				job.jev = lastDec.Telemetry()
+				for id, reason := range lastDec.Excluded {
+					constraintExcluded[id] = reason
+					refused[id] = protocol.PlacementConstraint
+				}
+			}
+			allowsCloud = lastDec.AllowsCloudGrow()
+			order = slices.Clone(lastDec.Ordered)
+			if !allowsCloud {
+				fit = len(order)
+			} else if lastDec.Source == "jev" {
+				for _, c := range order {
+					if placement.FitOf(want.Tier, &c.Load) == placement.FitTooSmall {
+						break
+					}
+					fit++
+				}
+			} else {
+				fit = placement.OrderFor(want.Tier, order)
+			}
+		} else {
+			fit = placement.OrderFor(want.Tier, order)
+		}
 		coming, noNode := false, ""
 		for i, c := range order {
 			h := c.Host
-			if i == fit && movable && time.Since(asking) <= placementCloudWait {
+			if i == fit && movable && allowsCloud && time.Since(asking) <= placementCloudWait {
 				// The hosts from here on are too small for the work. They take it only when no larger node can be had.
 				if coming, noNode = d.growCloud(waitKey, want, d.conn.placer.StatusFor(want.HostRules), refused, true); coming {
 					break
@@ -766,7 +884,11 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 			}
 			if movable {
 				st := d.conn.placer.StatusFor(want.HostRules)
-				receipt.Why = whyPlaced(c, order, st, passedOver(st, refused, noClone, want.HostRules), want.HostRules, want.Tier)
+				passed := passedOverWithConstraints(st, refused, noClone, constraintExcluded, want.HostRules)
+				receipt.Why = whyPlacedWithJev(c, rawOrder, st, passed, want.HostRules, want.Tier, job.jev)
+				if job.jev != nil && job.jev.Reason != "" {
+					receipt.Why += "; " + job.jev.Reason
+				}
 				if job.tier != nil && job.tier.Reason != "" {
 					receipt.Why += "; " + job.tier.Reason
 				} else if want.Tier == protocol.TaskTierLight || want.Tier == protocol.TaskTierHeavy {
@@ -782,22 +904,9 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 				}
 			}
 			job.news.pass(protocol.PlacementUpdate{Message: "Starting on " + h.Name, Starting: true})
-			work.chosen(h.Name, receipt.Why, job.tier)
-			d.conn.lastPlaced.Store(&protocol.PlacementDecision{At: time.Now().UTC(), Host: h.Name, Why: receipt.Why, Tier: job.tier})
-			if job.tier != nil {
-				d.logger().Info("placed new work",
-					"host", h.Name,
-					"tier", string(job.tier.Tier),
-					"tier_source", job.tier.Source,
-					"tier_confidence", job.tier.Confidence,
-					"tier_latency_ms", job.tier.LatencyMs,
-					"tier_cached", job.tier.Cached,
-					"tier_fallback", job.tier.Fallback,
-					"why", receipt.Why,
-				)
-			} else {
-				d.logger().Info("placed new work", "host", h.Name, "why", receipt.Why)
-			}
+			work.chosen(h.Name, receipt.Why, job.tier, job.jev)
+			d.conn.lastPlaced.Store(&protocol.PlacementDecision{At: time.Now().UTC(), Host: h.Name, Why: receipt.Why, Tier: job.tier, Jev: job.jev})
+			d.logPlacedWork(h.Name, receipt.Why, job.tier, job.jev)
 			return h, receipt, res.ID, nil
 		}
 		st := d.conn.placer.StatusFor(want.HostRules)
@@ -809,7 +918,7 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 		for _, h := range st.Hosts {
 			if h.ID == "" || movable {
 				r := hostReason(h, refused)
-				barred = barred || r == protocol.PlacementLabels || r == protocol.PlacementTaint || protocol.PlacementClosed(r)
+				barred = barred || r == protocol.PlacementLabels || r == protocol.PlacementTaint || r == protocol.PlacementConstraint || protocol.PlacementClosed(r)
 				waits = waits || !lasting(r) && !protocol.PlacementClosed(r) && r != protocol.PlacementOutdated
 				busy = busy || r == protocol.PlacementCPU || r == protocol.PlacementNoSlot || r == protocol.PlacementMemory || r == protocol.PlacementSessions
 				if h.ID == cloned && (lasting(r) || protocol.PlacementClosed(r) || r == protocol.PlacementOffline || r == protocol.PlacementNoAnswer) {
@@ -830,15 +939,19 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 		if busy || job.lost {
 			limit = max(limit, placementBusyWait)
 		}
-		// No host took the work at this look, so a node is asked for at once: it takes minutes to come up, and goes again once it was idle for a while. Only this daemon can reach it.
+		// No host took the work at this look, so a node is asked for at once unless a locality constraint forbids cloud nodes.
 		if movable && !coming {
-			coming, noNode = d.growCloud(waitKey, want, st, refused, false)
+			if allowsCloud {
+				coming, noNode = d.growCloud(waitKey, want, st, refused, false)
+			} else if lastDec.Constraint != "" {
+				noNode = fmt.Sprintf("task constraint %s cannot run on a cloud node", lastDec.Constraint)
+			}
 		}
 		if coming {
 			limit = max(limit, placementCloudWait)
 		}
 		if !coming && !waits || time.Since(start) > limit {
-			err := noHostError(st, refused, noClone, movable, want.HostRules)
+			err := noHostErrorWithConstraints(st, refused, noClone, constraintExcluded, movable, want.HostRules)
 			if noNode != "" {
 				err = fmt.Errorf("%w; no cloud node was created either: %s", err, noNode)
 			}
@@ -857,7 +970,7 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 			say("Queued until a new cloud node is ready (%s)", node)
 			work.queued([]string{"a new cloud node is on its way (" + node + ")"})
 		} else {
-			reasons := hostReasons(st, refused, noClone, movable, want.HostRules)
+			reasons := hostReasonsWithConstraints(st, refused, noClone, constraintExcluded, movable, want.HostRules)
 			if noNode != "" {
 				reasons = append(reasons, "no new cloud node: "+noNode)
 			}
@@ -1048,10 +1161,61 @@ func ownFault(reason string) bool {
 // lasting reports whether a refusal is about the work itself, which waiting does not change.
 func lasting(reason string) bool {
 	switch reason {
-	case protocol.PlacementNoProject, protocol.PlacementNoRepoAccess, protocol.PlacementNoTools, protocol.PlacementNoKubeconfig, protocol.PlacementNoProvider, protocol.PlacementNoAgents, protocol.PlacementNoGit, protocol.PlacementOtherBase, protocol.PlacementNotKnown, protocol.PlacementLabels, protocol.PlacementTaint:
+	case protocol.PlacementNoProject, protocol.PlacementNoRepoAccess, protocol.PlacementNoTools, protocol.PlacementNoKubeconfig, protocol.PlacementNoProvider, protocol.PlacementNoAgents, protocol.PlacementNoGit, protocol.PlacementOtherBase, protocol.PlacementNotKnown, protocol.PlacementLabels, protocol.PlacementTaint, protocol.PlacementConstraint:
 		return true
 	}
 	return false
+}
+
+// placementSnapshotKey summarizes the live eligible candidate set and coarse
+// CPU/memory/free-slot readings so chooseHost re-consults Jev when host load or
+// membership changes without spamming identical retries while waiting.
+func placementSnapshotKey(candidates []placement.Candidate) string {
+	var b strings.Builder
+	for _, c := range candidates {
+		slots := 1
+		if c.Load.Slots != nil {
+			slots = *c.Load.Slots
+		}
+		fmt.Fprintf(&b, "%s:%t:%t:%d:%d;", c.ID, c.Cloud, c.Overflow, slots, int(c.Load.Score*100+.5))
+		if c.Load.CPUPercent != nil {
+			fmt.Fprintf(&b, "c%d;", int(*c.Load.CPUPercent+.5))
+		}
+		if c.Load.MemoryPercent != nil {
+			fmt.Fprintf(&b, "m%d;", int(*c.Load.MemoryPercent+.5))
+		}
+	}
+	return b.String()
+}
+
+func (d *Daemon) logPlacedWork(host, why string, tier *protocol.PlacementTierTelemetry, jev *protocol.PlacementJevTelemetry) {
+	args := []any{"host", host}
+	if jev != nil {
+		args = append(args,
+			"placement_source", jev.Source,
+			"placement_model", jev.Model,
+			"placement_chosen_host", jev.ChosenHost,
+			"placement_host_confidence", jev.HostConfidence,
+			"placement_constraint", string(jev.Constraint),
+			"placement_constraint_confidence", jev.ConstraintConfidence,
+			"placement_latency_ms", jev.LatencyMs,
+			"placement_fallback", jev.Fallback,
+			"placement_fallback_detail", jev.FallbackDetail,
+			"placement_reason", jev.Reason,
+		)
+	}
+	if tier != nil {
+		args = append(args,
+			"tier", string(tier.Tier),
+			"tier_source", tier.Source,
+			"tier_confidence", tier.Confidence,
+			"tier_latency_ms", tier.LatencyMs,
+			"tier_cached", tier.Cached,
+			"tier_fallback", tier.Fallback,
+		)
+	}
+	args = append(args, "why", why)
+	d.logger().Info("placed new work", args...)
 }
 
 // hostReason is why a host did not get the work. What the host itself answered counts more than its last reading, unless that says that the host may never take the work.
@@ -1073,6 +1237,10 @@ func waitState(st protocol.PlacementStatus, refused map[string]string) string {
 
 // hostReasons says of each host why it does not get the work.
 func hostReasons(st protocol.PlacementStatus, refused map[string]string, noClone map[string]error, movable bool, rules protocol.HostRules) []string {
+	return hostReasonsWithConstraints(st, refused, noClone, nil, movable, rules)
+}
+
+func hostReasonsWithConstraints(st protocol.PlacementStatus, refused map[string]string, noClone map[string]error, constraintExcluded map[string]string, movable bool, rules protocol.HostRules) []string {
 	var why []string
 	here := "the computer it was started from"
 	if i := slices.IndexFunc(st.Hosts, func(h protocol.PlacementHost) bool { return h.ID == "" }); i >= 0 {
@@ -1083,7 +1251,9 @@ func hostReasons(st protocol.PlacementStatus, refused map[string]string, noClone
 		if h.ID == "" || movable {
 			reason := hostReason(h, refused)
 			words = placementReason(reason, h.Load, rules)
-			if err := noClone[h.ID]; err != nil && (reason == protocol.PlacementNoProject || reason == protocol.PlacementNoRepoAccess) {
+			if reason == protocol.PlacementConstraint && constraintExcluded[h.ID] != "" {
+				words = constraintExcluded[h.ID]
+			} else if err := noClone[h.ID]; err != nil && (reason == protocol.PlacementNoProject || reason == protocol.PlacementNoRepoAccess) {
 				words = "could not clone the project: " + err.Error()
 			}
 		}
@@ -1093,12 +1263,22 @@ func hostReasons(st protocol.PlacementStatus, refused map[string]string, noClone
 }
 
 func noHostError(st protocol.PlacementStatus, refused map[string]string, noClone map[string]error, movable bool, rules protocol.HostRules) error {
-	why := hostReasons(st, refused, noClone, movable, rules)
+	return noHostErrorWithConstraints(st, refused, noClone, nil, movable, rules)
+}
+
+func noHostErrorWithConstraints(st protocol.PlacementStatus, refused map[string]string, noClone map[string]error, constraintExcluded map[string]string, movable bool, rules protocol.HostRules) error {
+	why := hostReasonsWithConstraints(st, refused, noClone, constraintExcluded, movable, rules)
 	if !slices.ContainsFunc(st.Hosts, func(h protocol.PlacementHost) bool {
 		r := hostReason(h, refused)
 		return (h.ID == "" || movable) && r != protocol.PlacementLabels && r != protocol.PlacementTaint
 	}) {
 		return fmt.Errorf("no host matches the labels and taints of new work (%s); change the node selector, the tolerations or the host's labels and taints, or choose a host yourself to start it anyway", strings.Join(why, "; "))
+	}
+	if !slices.ContainsFunc(st.Hosts, func(h protocol.PlacementHost) bool {
+		r := hostReason(h, refused)
+		return (h.ID == "" || movable) && r != protocol.PlacementConstraint && r != protocol.PlacementLabels && r != protocol.PlacementTaint
+	}) {
+		return fmt.Errorf("no host matches the task constraints of new work (%s); choose a host yourself to start it anyway", strings.Join(why, "; "))
 	}
 	return fmt.Errorf("no host has room for new work (%s); choose a host yourself to start it anyway", strings.Join(why, "; "))
 }

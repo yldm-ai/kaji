@@ -30,12 +30,20 @@ type TierDecider interface {
 	Decide(ctx context.Context, task string, fallback TaskTier) (JevResult, error)
 }
 
+// PlacementDecider asks TypeSafe Jev to evaluate task constraints, host choice
+// (with real-time CPU/memory/free slots), and compute tier. JevClient implements it.
+type PlacementDecider interface {
+	DecidePlacement(ctx context.Context, in PlacementInput) (PlacementClientResult, error)
+}
+
 // TierClassifierOptions configures a TierClassifier. Zero values use safe production defaults.
 type TierClassifierOptions struct {
 	// Client is the EveryAPI Jev client used when Decider is nil.
 	Client JevClient
-	// Decider overrides Client for tests.
+	// Decider overrides Client for tier-only tests.
 	Decider TierDecider
+	// PlacementDecider overrides Client for full placement tests.
+	PlacementDecider PlacementDecider
 	// Model names the classifier model for cache partitioning (defaults to jev-latest).
 	Model string
 	// Timeout bounds each Jev lookup and is clamped to JevDecisionTimeout (2s).
@@ -113,21 +121,26 @@ func (c TierClassification) Telemetry() *protocol.PlacementTierTelemetry {
 // Jev only advises on task tier and never decides host, budget, cap, provider,
 // or spending.
 type TierClassifier struct {
-	decider TierDecider
-	model   string
-	timeout time.Duration
-	cache   *expirable.LRU[[32]byte, JevDecision]
-	flight  singleflight.Group
+	decider          TierDecider
+	placementDecider PlacementDecider
+	model            string
+	timeout          time.Duration
+	cache            *expirable.LRU[[32]byte, JevDecision]
+	flight           singleflight.Group
+	placementFlight  singleflight.Group
 
-	mu                sync.Mutex
-	stats             protocol.PlacementTierStats
-	fallbacksByReason map[string]int64
+	mu                     sync.Mutex
+	stats                  protocol.PlacementTierStats
+	fallbacksByReason      map[string]int64
+	placementStats         protocol.PlacementJevStats
+	placementFallbacks     map[string]int64
+	placementByConstraint  map[string]int64
 }
 
 // NewTierClassifier creates a production TierClassifier with bounded TTL caching.
 func NewTierClassifier(opts TierClassifierOptions) *TierClassifier {
 	client := opts.Client
-	if client.HTTP == nil && opts.Decider == nil {
+	if client.HTTP == nil && opts.Decider == nil && opts.PlacementDecider == nil {
 		client.HTTP = &http.Client{}
 	}
 	model := strings.TrimSpace(cmp.Or(opts.Model, client.Model, jevDefaultModel))
@@ -145,6 +158,14 @@ func NewTierClassifier(opts TierClassifierOptions) *TierClassifier {
 	if decider == nil {
 		decider = client
 	}
+	placementDecider := opts.PlacementDecider
+	if placementDecider == nil {
+		if pd, ok := decider.(PlacementDecider); ok {
+			placementDecider = pd
+		} else if opts.Decider == nil {
+			placementDecider = client
+		}
+	}
 
 	var cache *expirable.LRU[[32]byte, JevDecision]
 	if opts.CacheSize >= 0 {
@@ -160,11 +181,14 @@ func NewTierClassifier(opts TierClassifierOptions) *TierClassifier {
 	}
 
 	return &TierClassifier{
-		decider:           decider,
-		model:             model,
-		timeout:           timeout,
-		cache:             cache,
-		fallbacksByReason: map[string]int64{},
+		decider:               decider,
+		placementDecider:      placementDecider,
+		model:                 model,
+		timeout:               timeout,
+		cache:                 cache,
+		fallbacksByReason:     map[string]int64{},
+		placementFallbacks:    map[string]int64{},
+		placementByConstraint: map[string]int64{},
 	}
 }
 
