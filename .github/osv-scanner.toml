@@ -46,3 +46,42 @@ reason = "Ollama server only, no fixed version"
 id = "GO-2026-5750"
 ignoreUntil = 2027-03-31
 reason = "Ollama server only, no fixed version"
+
+# xmlbuilder2 4, which @tanstack/start-plugin-core asks for, is fixed only in version 5. It is loaded only to write a sitemap at the end of a build, and apps/site/vite.config.ts turns that off. GHSA-whx3-xgr4-m3fc is also about its dependency @oozcitak/dom. These no longer hold once the site writes a sitemap.
+
+[[IgnoredVulns]]
+id = "GHSA-2gpf-44qx-3qx7"
+ignoreUntil = 2027-03-31
+reason = "xmlbuilder2 is loaded only to write a sitemap, which apps/site turns off"
+
+[[IgnoredVulns]]
+id = "GHSA-7pwv-gqm6-8hc6"
+ignoreUntil = 2027-03-31
+reason = "xmlbuilder2 is loaded only to write a sitemap, which apps/site turns off"
+
+[[IgnoredVulns]]
+id = "GHSA-7qmv-6496-jrh4"
+ignoreUntil = 2027-03-31
+reason = "xmlbuilder2 is loaded only to write a sitemap, which apps/site turns off"
+
+[[IgnoredVulns]]
+id = "GHSA-7wp7-27x2-8f63"
+ignoreUntil = 2027-03-31
+reason = "xmlbuilder2 is loaded only to write a sitemap, which apps/site turns off"
+
+[[IgnoredVulns]]
+id = "GHSA-hh8h-mv4g-w53f"
+ignoreUntil = 2027-03-31
+reason = "xmlbuilder2 is loaded only to write a sitemap, which apps/site turns off"
+
+[[IgnoredVulns]]
+id = "GHSA-whx3-xgr4-m3fc"
+ignoreUntil = 2027-03-31
+reason = "xmlbuilder2 is loaded only to write a sitemap, which apps/site turns off"
+
+# The advisory names prettier 3.9.0 to 3.9.9, fixed in 3.9.10, in a way that `make advisories` cannot read. The site uses 3.10.2, which has the fix.
+
+[[IgnoredVulns]]
+id = "GHSA-4cm8-f57v-mqm6"
+ignoreUntil = 2027-03-31
+reason = "prettier 3.10.2 has the fix of 3.9.10; the range of the advisory cannot be read"
