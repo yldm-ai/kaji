@@ -506,7 +506,7 @@ func reachableAddr(addr string) string {
 // pairingOffer is how another device reaches this daemon. With Kaji's own Tailscale node it has no DirectURL, whose connection is not encrypted; those to the Addresses are, so nobody at another computer's address gets the token.
 func (d *Daemon) pairingOffer() protocol.PairingOffer {
 	offer := d.cfgMgr.PairingOffer(reachableAddr(d.listenAddr))
-	offer.Hostname = cmp.Or(d.fleetName(), offer.Hostname)
+	offer.Hostname = pairingName(cmp.Or(d.fleetName(), offer.Hostname))
 	offer.Addresses = d.addresses()
 	if d.conn != nil && d.conn.tailnet != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -776,4 +776,15 @@ func writeAndClose(ctx context.Context, t relay.Transport, frame []byte, reason 
 	_ = t.Write(wctx, websocket.MessageText, frame)
 	cancel()
 	_ = t.Close(websocket.StatusPolicyViolation, reason)
+}
+
+// maxPairingName is how long the name of a computer may be in a pairing link. With a longer one and the addresses beside it, the QR code is wider than the 80 columns of a terminal.
+const maxPairingName = 32
+
+// pairingName is what a pairing link calls a computer. A name that is too long, such as the full one of a cloud machine, goes without its domain.
+func pairingName(name string) string {
+	if label, _, _ := strings.Cut(name, "."); len(name) > maxPairingName && label != "" {
+		return label
+	}
+	return name
 }
