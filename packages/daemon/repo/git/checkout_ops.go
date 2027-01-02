@@ -802,6 +802,35 @@ func normalizeMergeMethod(method string) (string, error) {
 	}
 }
 
+// MergeMethods returns how the GitHub repository of cwd lets pull requests be merged, squash first.
+func (s *Service) MergeMethods(ctx context.Context, cwd string) ([]string, error) {
+	out, err := runGH(ctx, cwd, "api", "repos/{owner}/{repo}")
+	if err != nil {
+		return nil, err
+	}
+	var repo struct {
+		Squash bool `json:"allow_squash_merge"`
+		Rebase bool `json:"allow_rebase_merge"`
+		Merge  bool `json:"allow_merge_commit"`
+	}
+	if err := json.Unmarshal(out, &repo); err != nil {
+		return nil, fmt.Errorf("read how the repository merges: %w", err)
+	}
+	var methods []string
+	for _, m := range []struct {
+		name    string
+		allowed bool
+	}{{protocol.MergeMethodSquash, repo.Squash}, {protocol.MergeMethodRebase, repo.Rebase}, {protocol.MergeMethodMerge, repo.Merge}} {
+		if m.allowed {
+			methods = append(methods, m.name)
+		}
+	}
+	if len(methods) == 0 {
+		return nil, errors.New("the repository allows no way to merge a pull request")
+	}
+	return methods, nil
+}
+
 // MergePRWithMethod merges a pull request via gh with the given method (squash, merge or rebase).
 func (s *Service) MergePRWithMethod(ctx context.Context, cwd string, number int, method string) error {
 	return s.mergeGitHubPR(ctx, cwd, number, method, "")

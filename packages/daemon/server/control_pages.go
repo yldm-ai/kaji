@@ -254,6 +254,8 @@ func (s *controlPagesServer) controlStatus(ctx context.Context) (controlPageData
 				s.data.Hosts[i].Load = load
 			}
 		}
+		// What the brain leaves to a person quotes the sessions.
+		s.data.Brain = nil
 		for i, n := range s.data.NeedsInput {
 			// Nor what a session wants to run.
 			s.data.NeedsInput[i].Needs = slices.DeleteFunc(n.Needs, func(n protocol.ControlNeed) bool { return n.RequestID != "" })
