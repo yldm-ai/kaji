@@ -95,6 +95,14 @@ func (p *tasksPage) count(cx *core.Scope, id string, text func() string, color f
 	}
 }
 
+// waitsColor is the colour of TaskStateLine.
+func (p *tasksPage) waitsColor(cx *core.Scope, t protocol.TaskRecord) core.Color {
+	if _, rejected := t.Rejection(); rejected {
+		return theme.TextWarning(cx.Dark())
+	}
+	return p.attentionColor(cx, state.TaskAttention(t))
+}
+
 func (p *tasksPage) attentionColor(cx *core.Scope, reason string) core.Color {
 	if reason == protocol.TaskAttentionFailed {
 		return theme.TextDanger(cx.Dark())
@@ -274,7 +282,7 @@ func (p *tasksPage) card(cx *core.Scope, item func() protocol.TaskRecord) core.N
 	picked := func() bool { return picking() && p.board.Picked(id) }
 	title := func() string { return state.TaskTitle(cx, item()) }
 	meta := func() string { return state.TaskMetaLine(cx, item()) }
-	waits := func() string { return state.TaskAttentionLabel(cx, item()) }
+	waits := func() string { return state.TaskStateLine(cx, item()) }
 	place := func() string { return state.TaskPlace(item()) }
 	step := func() string {
 		if t := item(); t.Status == protocol.TaskRunning && t.Progress != nil && waits() == "" {
@@ -333,7 +341,7 @@ func (p *tasksPage) card(cx *core.Scope, item func() protocol.TaskRecord) core.N
 						}
 						return p.colors.Muted()
 					}),
-					line("task-waits-"+id, waits, 3, func() core.Color { return p.attentionColor(cx, state.TaskAttention(item())) }),
+					line("task-waits-"+id, waits, 3, func() core.Color { return p.waitsColor(cx, item()) }),
 					line("task-step-"+id, step, 1, p.colors.Muted),
 					line("task-place-"+id, place, 2, p.colors.Muted),
 				}},
@@ -385,6 +393,12 @@ func (p *tasksPage) editor(cx *core.Scope) core.Node {
 					}},
 					core.Show{When: func() bool { return !isNew() }, Then: p.standing},
 					p.field(cx, "task-title", locales.TaskBoardTaskTitle, f.Title, false),
+					core.Show{When: func() bool { return p.prompt() != "" }, Then: func(cx *core.Scope) core.Node {
+						return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
+							theme.Textf(func() string { return locales.BoardCardPrompt(cx) }, 12, ui.Medium, p.colors.Muted),
+							core.Text{TestID: "task-editor-prompt", ContentFunc: p.prompt, Style: core.Style{FontSize: 13}, StyleFunc: theme.Colored(p.colors.Text)},
+						}}
+					}},
 					p.field(cx, "task-body", locales.TaskBoardBody, f.Body, true),
 					p.details(cx),
 					core.Show{When: func() bool { t, _ := b.Current(); return t.SessionID == "" }, Then: p.meantFor},
@@ -420,6 +434,15 @@ func (p *tasksPage) editor(cx *core.Scope) core.Node {
 			motion.Action{TestID: "task-save", TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Busy: f.Busy.Get, OnPress: b.Save},
 		},
 	}
+}
+
+// prompt is what the session of the open task was told, unless somebody described the task or its title says all of it.
+func (p *tasksPage) prompt() string {
+	t, _ := p.board.Current()
+	if t.Card != nil && t.Card.Body != "" || t.Prompt == t.Title {
+		return ""
+	}
+	return t.Prompt
 }
 
 // details edits priority, assignee, due date and labels.
@@ -495,11 +518,19 @@ func (p *tasksPage) standing(cx *core.Scope) core.Node {
 					out = append(out, ui.Option[string]{Value: protocol.TaskColumnNone, Label: state.TaskColumnLabel(cx, protocol.TaskColumnNone)})
 					return out
 				}},
-			core.Show{When: func() bool { return task().SessionID != "" }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool { return b.CanStart(task()) }, Then: func(cx *core.Scope) core.Node {
+				return motion.Action{TestID: "task-start", TextFunc: func() string {
+					if task().SessionID != "" {
+						return locales.BoardCardStartAgain(cx)
+					}
+					return locales.BoardCardStart(cx)
+				}, Icon: lucide.Play, Variant: ui.ButtonGhost, Size: ui.SizeSmall, Disabled: b.Form.Busy.Get, OnPress: b.StartCurrent}
+			}},
+			core.Show{When: func() bool { return task().SessionID != "" && b.TaskHostGone(cx, task()) == "" }, Then: func(cx *core.Scope) core.Node {
 				return motion.Action{TestID: "task-open-session", TextFunc: func() string { return locales.TaskBoardOpenSession(cx) }, Icon: lucide.MessageSquare, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { b.OpenSession(core.Untracked(cx, task)) }}
 			}},
 			core.Each(func() []protocol.TaskPullRequest { return task().PullRequests }, func(pr protocol.TaskPullRequest) string { return pr.URL }, func(cx *core.Scope, item func() protocol.TaskPullRequest, i func() int) core.Node {
-				return link("task-pr-"+strconv.Itoa(i()), lucide.GitPullRequest, func() string { return state.TaskLinkLabel("PR", item().URL) }, item().URL)
+				return link("task-pr-"+strconv.Itoa(i()), lucide.GitPullRequest, func() string { return state.TaskPullRequestLabel(cx, item()) }, item().URL)
 			}),
 			core.Each(func() []string {
 				if t := task(); t.Card != nil {
@@ -509,6 +540,16 @@ func (p *tasksPage) standing(cx *core.Scope) core.Node {
 			}, func(l string) string { return l }, func(cx *core.Scope, item func() string, i func() int) core.Node {
 				return link("task-issue-"+strconv.Itoa(i()), lucide.CircleDot, func() string { return state.TaskLinkLabel("Issue", item()) }, item())
 			}),
+		}},
+		core.Each(func() []protocol.TaskPullRequest {
+			return slices.DeleteFunc(slices.Clone(task().PullRequests), func(p protocol.TaskPullRequest) bool { return p.Failure == "" })
+		}, func(p protocol.TaskPullRequest) string { return p.URL }, func(cx *core.Scope, item func() protocol.TaskPullRequest, _ func() int) core.Node {
+			return core.Text{TestID: "task-pr-failure-" + strconv.Itoa(item().Number), ContentFunc: func() string {
+				return state.TaskLinkLabel("PR", item().URL) + ": " + state.TaskPullRequestFailure(cx, item())
+			}, Style: core.Style{FontSize: 12}, StyleFunc: func() core.Style { return core.Style{Color: theme.TextWarning(cx.Dark())} }}
+		}),
+		core.Show{When: func() bool { return b.TaskHostGone(cx, task()) != "" }, Then: func(cx *core.Scope) core.Node {
+			return core.Text{TestID: "task-editor-host-gone", ContentFunc: func() string { return b.TaskHostGone(cx, task()) }, Style: core.Style{FontSize: 12}, StyleFunc: func() core.Style { return core.Style{Color: theme.TextWarning(cx.Dark())} }}
 		}},
 		core.Show{When: func() bool { return task().SessionID != "" }, Then: func(*core.Scope) core.Node {
 			return core.Text{TestID: "task-editor-place", ContentFunc: func() string { return state.TaskPlace(task()) }, MaxLines: 2, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(p.colors.Muted)}

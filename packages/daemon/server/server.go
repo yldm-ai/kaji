@@ -1774,6 +1774,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ControlCenter:            true,
 			TaskLedger:               true,
 			TaskBoard:                true,
+			TaskAgain:                true,
 			ControlPages:             true,
 			RemoteDesktop:            true,
 			RemoteDesktopVideo:       d.remoteVideo != nil,

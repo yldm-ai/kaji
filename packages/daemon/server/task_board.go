@@ -330,10 +330,13 @@ func (l *taskLedger) link(ctx context.Context, req protocol.TaskLinkRequest) (pr
 		return task, nil
 	case task.SessionID != "" && !protocol.TaskStatusEnded(task.Status):
 		return task, fmt.Errorf("the session %s still works on the task", task.SessionID)
-	case task.SessionID != "" && taskServer(task) != server:
-		return task, fmt.Errorf("the task was done by the session %s on another host, so its record stays there; write a new task for this session", task.SessionID)
 	case session.Card != nil && session.Card.EditedAt != nil:
 		return task, fmt.Errorf("the session %s already works on the task %s", session.SessionID, session.ID)
+	}
+	if task.SessionID != "" {
+		if task, err = l.again(ctx, protocol.TaskAgainRequest{ID: task.ID, By: req.By}); err != nil {
+			return task, err
+		}
 	}
 	if server == l.serverID {
 		return l.linkHere(task, session.SessionID, req.By)
@@ -347,6 +350,88 @@ func (l *taskLedger) link(ctx context.Context, req protocol.TaskLinkRequest) (pr
 	}
 	out.HostName = session.HostName
 	return out, nil
+}
+
+// again makes a task ready for another session once the one that worked on it ended. A record here goes on under its ID. That of another host stays there without its card, because that host would write over it, and the task goes on as a new one here.
+func (l *taskLedger) again(ctx context.Context, req protocol.TaskAgainRequest) (protocol.TaskRecord, error) {
+	task, err := l.get(req.ID)
+	if err != nil {
+		return task, err
+	}
+	if err := task.CheckAgain(); err != nil {
+		return task, err
+	}
+	switch {
+	case task.Status == protocol.TaskPlanned:
+		return task, nil
+	case task.ServerID == l.serverID && task.ContinuedOn == "":
+		return l.againHere(task.ID, req.By)
+	}
+	r := task
+	r.ID, r.ServerID, r.HostName, r.HostOffline = "tk-"+strings.ReplaceAll(uuid.NewString(), "-", "")[:16], l.serverID, l.d.ownName(), false
+	now := time.Now().UTC()
+	r.PlanAgain(req.By, now)
+	r.UpdatedAt = now
+	if _, err := l.changeTask(ctx, protocol.TaskUpdateRequest{ID: task.ID, Column: protocol.TaskColumnNone, By: req.By}); err != nil {
+		return task, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return r, l.save(r)
+}
+
+func (l *taskLedger) againHere(id, who string) (protocol.TaskRecord, error) {
+	l.mu.Lock()
+	r, ok, err := l.d.store.TaskRecord(l.serverID, id)
+	if err == nil && !ok {
+		err = errTaskNotFound(id)
+	}
+	if err == nil {
+		err = r.CheckAgain()
+	}
+	if err != nil {
+		l.mu.Unlock()
+		return r, err
+	}
+	now, was := time.Now().UTC(), r
+	if r.SessionID != "" && (r.Card == nil || r.Card.Body == "") {
+		// The record has only the beginning of what the first session was told.
+		if rows, err := l.d.store.ListTimelinePrompts(r.SessionID); err == nil && len(rows) > 0 {
+			r.PutOnBoard(now)
+			c := *r.Card
+			c.Body = protocol.TaskBody(rows[0].Item.Text)
+			r.Card = &c
+		}
+	}
+	r.PlanAgain(who, now)
+	r.UpdatedAt = now
+	err = l.save(r)
+	if err == nil && was.SessionID != "" {
+		// The session keeps a record of its own, which enters the board if somebody goes on with it.
+		was.ID, was.Key, was.Card, was.Acceptance, was.UpdatedAt = ownTaskID(was.SessionID), "", nil, nil, now
+		was.AddEvent(protocol.TaskEvent{At: now, Type: protocol.TaskEventLinked, Detail: "the task goes on as " + r.ID})
+		err = l.save(was)
+	}
+	l.mu.Unlock()
+	if err == nil && was.SessionID != "" {
+		l.labelSession(was.SessionID, was.ID)
+	}
+	return r, err
+}
+
+// ownTaskID is the ID of the record of a session whose first one went on with another session.
+func ownTaskID(sessionID string) string {
+	return "tk-" + strings.ReplaceAll(uuid.NewSHA1(uuid.NameSpaceOID, []byte(sessionID)).String(), "-", "")[:16]
+}
+
+// labelSession has the session carry the ID of its task to another host when it moves.
+func (l *taskLedger) labelSession(sessionID, taskID string) {
+	if _, live := l.d.sessions.Get(sessionID); !live {
+		return
+	}
+	if _, err := l.d.sessions.Update(protocol.UpdateSessionRequest{SessionID: sessionID, Labels: map[string]string{protocol.LabelTaskID: taskID}}); err != nil {
+		l.d.logger().Warn("task board: label the session of a task", "session", sessionID, "error", err)
+	}
 }
 
 func (l *taskLedger) linkHere(task protocol.TaskRecord, sessionID, who string) (protocol.TaskRecord, error) {
@@ -413,12 +498,7 @@ func (l *taskLedger) linkHere(task protocol.TaskRecord, sessionID, who string) (
 	if err := l.save(was); err != nil {
 		return r, err
 	}
-	// The session carries the ID to another host when it moves.
-	if _, live := l.d.sessions.Get(sessionID); live {
-		if _, err := l.d.sessions.Update(protocol.UpdateSessionRequest{SessionID: sessionID, Labels: map[string]string{protocol.LabelTaskID: r.ID}}); err != nil {
-			l.d.logger().Warn("task board: label the session of a task", "session", sessionID, "error", err)
-		}
-	}
+	l.labelSession(sessionID, r.ID)
 	return r, nil
 }
 
@@ -489,6 +569,14 @@ func (d *Daemon) handleTaskBoardRPC(ctx context.Context, client *wsClient, sm pr
 				return nil, err
 			}
 			return d.tasks.link(ctx, req)
+		})
+	case protocol.MsgTaskAgainReq:
+		return serve(protocol.MsgTaskAgainResp, func() (any, error) {
+			var req protocol.TaskAgainRequest
+			if err := json.Unmarshal(sm.Data, &req); err != nil {
+				return nil, err
+			}
+			return d.tasks.again(ctx, req)
 		})
 	}
 	return false

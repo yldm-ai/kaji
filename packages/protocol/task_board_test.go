@@ -550,3 +550,36 @@ func TestTaskBoardLimits(t *testing.T) {
 		t.Errorf("done %d of %d, in review %d of %d", len(done.Tasks), done.Total, len(review.Tasks), review.Total)
 	}
 }
+
+// TestTaskEditsAreNoted has one event name what changed, and none when nothing did.
+func TestTaskEditsAreNoted(t *testing.T) {
+	at := time.Now()
+	r := TaskRecord{ID: "tk-1", Status: TaskPlanned}
+	r.PutOnBoard(at)
+	for range 2 {
+		if err := r.Apply(TaskUpdateRequest{ID: r.ID, Title: new("Fix the login"), Labels: &[]string{"web"}, By: "Evan"}, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(r.History) != 1 || r.History[0].Type != TaskEventEdited || r.History[0].Detail != "title, labels by Evan" {
+		t.Errorf("the history is %+v", r.History)
+	}
+}
+
+func TestTaskStartPrompt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		task TaskRecord
+		want string
+	}{
+		"only a title":      {TaskRecord{Title: "Fix the login"}, "Fix the login"},
+		"from a session":    {TaskRecord{Title: "Login", Prompt: "The login loops", Card: &TaskCard{}}, "The login loops"},
+		"written by hand":   {TaskRecord{Title: "Fix the login", Prompt: "It", Card: &TaskCard{Title: "Fix the login", Body: "It loops"}}, "Fix the login\n\nIt loops"},
+		"title in the text": {TaskRecord{Card: &TaskCard{Title: "Fix the login", Body: "Fix the login, it loops"}}, "Fix the login, it loops"},
+		"rejected": {TaskRecord{Card: &TaskCard{Title: "Fix it", Issues: []string{"https://x.test/a/b/issues/1"}}, PullRequests: []TaskPullRequest{{URL: "https://x.test/a/b/pull/2", State: "merged"}}, Acceptance: &TaskAcceptance{Status: TaskRejected, Note: "still loops"}},
+			"Fix it\n\nIssue: https://x.test/a/b/issues/1\nPull request: https://x.test/a/b/pull/2 (merged)\n\nThe work so far was rejected: still loops"},
+	} {
+		if got := tc.task.StartPrompt(); got != tc.want {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}

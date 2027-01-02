@@ -242,7 +242,7 @@ A conversation leaves the board when its session is archived. A task stays when 
 kaji-cli tasks create "Fix the login redirect" --body "..." --issue https://github.com/acme/app/issues/7
 kaji-cli tasks board --column doing,review --json       # read it
 kaji-cli tasks move <task-id>... todo
-kaji-cli run --task <task-id> "Fix the login redirect"  # a new session works on it
+kaji-cli run --task <task-id>                           # a new session works on it
 kaji-cli tasks link <task-id> --session <session-id>    # or one that exists
 kaji-cli tasks edit <task-id> --blocked "waiting for the API key"
 kaji-cli tasks move <task-id> done --evidence "Logged in on staging, the redirect works" --evidence-url https://example.com/shot.png
@@ -252,6 +252,8 @@ kaji-cli tasks accept https://github.com/acme/app/pull/42 --evidence "Logged in 
 Kaji Desktop finds tasks by words, ID, pull request, project, computer, assignee, priority and label. The numbers above the board show only the tasks that need input, failed, are blocked or are overdue. With **Select**, several tasks are accepted, sent back or moved at once. Each is changed by itself, and those that were refused stay selected with their reason. On the command line these are `tasks board --search`, `--repo`, `--host` and `--attention`, and `--limit` shows more than the first 200 tasks of a column. While a computer cannot be read, the board names it.
 
 `tasks accept`, `reject` and `move` take several tasks. `accept` and `reject` also take the address of a pull request, which stands for every task on the board that links it; `accept` leaves those in Done as they are. Each task is changed by itself and needs its evidence as if it were alone. The command prints what became of each, names those that were refused and then ends with an error. With `--json`, one task ID gives an object, and several or an address a list.
+
+`run --task` takes the prompt from the task when you give none: its description or else its title, its links, and the reason if it was rejected. It also takes the provider, the model and the computer that the task is meant for, unless you name others, and prints what it took. In Kaji Desktop, **Start** on a card opens the field for a new conversation with the same. A task whose session ended can be started again this way, until it is accepted. Its record goes on with the new session, and the first session keeps a record of its own. If the first session ran on another computer, its record stays there, and the task goes on under a new ID.
 
 A task is done only when somebody accepts it with evidence. A merge or a rollout is not enough, and the daemon refuses the move without it. `tasks reject` sends a task back to To Do, and it then needs new evidence. When the session of a task in Done goes on and then fails or waits, the card stays there and says so. `digest.board` has the number of tasks in each column and those that need somebody. An acceptance without evidence waits in In Review until somebody adds some. Within a column, except Done, urgent tasks come first, then high, medium and low ones; a task without a priority stands with the medium ones.
 

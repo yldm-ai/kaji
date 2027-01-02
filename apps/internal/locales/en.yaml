@@ -12365,5 +12365,13 @@ taskBoardLabel:
   message: "Label"
 taskBoardNoMatch:
   message: "No tasks match the filters"
+taskBoardChecksPassed:
+  message: "Checks passed"
+taskBoardPullRequestOpen:
+  message: "Open"
+taskBoardHostGone:
+  message: "{host} is no longer connected"
+taskBoardDraftReplaced:
+  message: "Your draft was replaced"
 taskBoardMissing:
   message: "Tasks may be missing or out of date: {hosts}"

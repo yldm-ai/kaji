@@ -4,6 +4,7 @@ package workbench
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -226,4 +227,86 @@ func ManyTasks(t *testing.T) {
 	app.Screenshot("many-tasks/04-off-the-board")
 	app.Post(func() { st.Shell.UndoLast() })
 	count(protocol.TaskColumnDone, "2")
+}
+
+// StartTaskAgain reads what a session was told on its card, rejects its work, and gives the task to a new session from there.
+func StartTaskAgain(t *testing.T) {
+	app, d, st := start(t, 1440, 900)
+	cwd := openDemo(t, app, d)
+	cl := fixture.DialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	const prompt = "Describe the setup in the README\nSay which ports the demo listens on, and how to change them"
+	first, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{Cwd: cwd, Config: protocol.SessionConfig{Provider: "demo"}, Prompt: prompt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var task protocol.TaskRecord
+	app.WaitUntil(20*time.Second, func() bool {
+		task, err = cl.GetTask(ctx, first.ID)
+		return err == nil && task.Status == protocol.TaskDone
+	})
+	app.Press("id:nav-task-board")
+	card := "id:task-card-" + task.ID
+	app.WaitFor("id:task-column-review >> "+card, 10*time.Second)
+	app.Press(card)
+	app.WaitFor("id:task-editor-prompt", 5*time.Second)
+	if got := app.Find("id:task-editor-prompt").Text; got != strings.ReplaceAll(prompt, "\n", " ") {
+		t.Errorf("the card says that the session was told %q", got)
+	}
+	app.Settle()
+	app.Advance(time.Second)
+	app.Screenshot("task-again/01-card")
+	app.Type("id:task-reject-note", "The ports are missing")
+	app.Press("id:task-reject")
+	app.WaitFor("id:task-column-todo >> "+card, 10*time.Second)
+	if got := app.Find("id:task-waits-" + task.ID).Text; got != "Rejected: The ports are missing" {
+		t.Errorf("the rejected card says %q", got)
+	}
+	app.Settle()
+	app.Advance(time.Second)
+	app.Screenshot("task-again/02-rejected")
+	app.Press(card)
+	app.WaitFor("id:task-start", 5*time.Second)
+	app.Press("id:task-start")
+	app.WaitFor("id:home-task", 10*time.Second)
+	if got := app.Find("id:home-dispatch-input").Text; !strings.HasPrefix(got, prompt) || !strings.Contains(got, "The ports are missing") {
+		t.Errorf("the new conversation begins with %q", got)
+	}
+	app.Settle()
+	app.Advance(time.Second)
+	app.WaitForGone("text:Rejected 1 task", 5*time.Second) // Its offer to start the task again is done.
+	app.Screenshot("task-again/03-composer")
+	app.Press("id:home-dispatch >> role:button >> text:Dispatch")
+	app.WaitUntil(30*time.Second, func() bool {
+		got, err := cl.GetTask(ctx, task.ID)
+		return err == nil && got.SessionID != "" && got.SessionID != first.ID
+	})
+
+	// What is known of its pull requests, and of a computer that is gone.
+	app.Press("id:nav-task-board")
+	app.WaitFor("id:task-board-new", 10*time.Second)
+	app.Post(func() {
+		st.TaskBoard.Show(protocol.TaskRecord{ID: "tk-gone", Title: "Fix the login redirect", Prompt: "The login page loops after a session ended. Keep the address that was asked for.", ServerID: "gone", HostName: "build-3", HostOffline: true, Provider: "demo", SessionID: "se-gone", Status: protocol.TaskArchived, Outcome: protocol.TaskDone,
+			Card: &protocol.TaskCard{Column: protocol.TaskColumnReview}, PullRequests: []protocol.TaskPullRequest{
+				{URL: "https://github.com/acme/app/pull/12", Number: 12, State: "merged"},
+				{URL: "https://github.com/acme/app/pull/14", Number: 14, State: "open", Checks: "failed"},
+				{URL: "https://github.com/acme/app/pull/15", Number: 15, Failure: protocol.ForgeFailureNotFound},
+			}})
+	})
+	app.WaitFor("id:task-editor-host-gone", 5*time.Second)
+	app.Find("id:task-pr-0 >> text:PR #12 · Merged")
+	app.Find("id:task-pr-1 >> text:PR #14 · Open · Checks failed")
+	if got := app.Find("id:task-editor-host-gone").Text; got != "build-3 is no longer connected" {
+		t.Errorf("the computer that is gone reads %q", got)
+	}
+	app.Find("id:task-pr-failure-15")
+	if app.Exists("id:task-open-session") {
+		t.Error("a session on a computer that is gone can be opened")
+	}
+	app.Settle()
+	app.Advance(time.Second)
+	app.Settle()
+	app.Advance(time.Second)
+	app.Screenshot("task-again/04-gone")
 }

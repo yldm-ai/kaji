@@ -62,6 +62,13 @@ func (c *Client) LinkTask(ctx context.Context, req protocol.TaskLinkRequest) (pr
 	return out, err
 }
 
+// StartTaskAgain makes a task that ended ready for another session and returns the task to start, which has another ID when the old one is on another host.
+func (c *Client) StartTaskAgain(ctx context.Context, req protocol.TaskAgainRequest) (protocol.TaskRecord, error) {
+	var out protocol.TaskRecord
+	err := c.Call(ctx, protocol.MsgTaskAgainReq, req, &out)
+	return out, err
+}
+
 // AcceptTask records the outcome of an acceptance check.
 func (c *Client) AcceptTask(ctx context.Context, req protocol.TaskAcceptRequest) (protocol.TaskRecord, error) {
 	var out protocol.TaskRecord

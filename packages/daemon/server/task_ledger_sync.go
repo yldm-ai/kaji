@@ -574,7 +574,7 @@ func (l *taskLedger) get(ref string) (protocol.TaskRecord, error) {
 	if err != nil {
 		return protocol.TaskRecord{}, err
 	}
-	for _, match := range []func(r protocol.TaskRecord) bool{
+	for i, match := range []func(r protocol.TaskRecord) bool{
 		func(r protocol.TaskRecord) bool { return r.ID == ref || r.SessionID == ref },
 		func(r protocol.TaskRecord) bool { return r.Key == ref },
 		func(r protocol.TaskRecord) bool { return strings.HasPrefix(r.ID, ref) },
@@ -584,6 +584,10 @@ func (l *taskLedger) get(ref string) (protocol.TaskRecord, error) {
 			if match(r) {
 				found = append(found, r)
 			}
+		}
+		if on := slices.DeleteFunc(slices.Clone(found), func(r protocol.TaskRecord) bool { return !r.OnBoard() }); i == 1 && len(found) > 1 && len(on) == 1 {
+			// A key goes on with the task that was started again.
+			found = on
 		}
 		switch len(found) {
 		case 0:

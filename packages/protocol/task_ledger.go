@@ -215,6 +215,7 @@ const (
 	TaskEventArchived   = "task.archived"
 	TaskEventCreated    = "task.created"   // it was written on the task board
 	TaskEventMoved      = "task.moved"     // somebody moved it to another column
+	TaskEventEdited     = "task.edited"    // somebody changed what the board says about it
 	TaskEventEvidence   = "task.evidence"  // somebody added evidence for its acceptance
 	TaskEventLinked     = "task.linked"    // a session that existed was given the task
 	TaskEventHostLost   = "task.host_lost" // the task was ended for its host, which is gone or does not answer

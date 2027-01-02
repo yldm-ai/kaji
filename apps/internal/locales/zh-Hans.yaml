@@ -12057,5 +12057,13 @@ taskBoardLabel:
   message: "标签"
 taskBoardNoMatch:
   message: "没有符合筛选的任务"
+taskBoardChecksPassed:
+  message: "检查通过"
+taskBoardPullRequestOpen:
+  message: "未合并"
+taskBoardHostGone:
+  message: "{host} 已不再连接"
+taskBoardDraftReplaced:
+  message: "已替换原来的草稿"
 taskBoardMissing:
   message: "任务可能缺失或过期：{hosts}"

@@ -660,6 +660,14 @@ func applyBotOptions(cfg *protocol.SessionConfig, requested protocol.SessionConf
 }
 
 func (d *Daemon) applyProjectBotOptions(cfg *protocol.SessionConfig, requested protocol.SessionConfig) {
+	if id := requested.Labels[protocol.LabelTaskID]; id != "" {
+		// The bot works on a task of the board.
+		cfg.Labels = maps.Clone(cfg.Labels)
+		if cfg.Labels == nil {
+			cfg.Labels = map[string]string{}
+		}
+		cfg.Labels[protocol.LabelTaskID] = id
+	}
 	if requested.BotModelOverride && requested.Provider != "" {
 		if b, err := d.bots.GetBot(cfg.Labels["kaji.bot_id"]); err == nil && d.bots.FollowsProviderMode(b) {
 			cfg.Rules = requested.Rules

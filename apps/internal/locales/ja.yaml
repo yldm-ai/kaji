@@ -12143,5 +12143,13 @@ taskBoardLabel:
   message: "ラベル"
 taskBoardNoMatch:
   message: "条件に合うタスクはありません"
+taskBoardChecksPassed:
+  message: "チェック成功"
+taskBoardPullRequestOpen:
+  message: "オープン"
+taskBoardHostGone:
+  message: "{host} は接続されていません"
+taskBoardDraftReplaced:
+  message: "下書きを置き換えました"
 taskBoardMissing:
   message: "タスクが欠けているか古い可能性があります: {hosts}"

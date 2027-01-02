@@ -456,8 +456,14 @@ func (l *taskLedger) recordFor(snap protocol.SessionSnapshot) (protocol.TaskReco
 		if r.SessionID == "" {
 			return r, nil
 		}
-		// The label was copied from another session.
+		// The label was copied from another session, or the task went on with one.
 		id = protocol.TaskIDOf(protocol.SessionSnapshot{ID: snap.ID})
+		if r, ok, err = l.d.store.TaskRecord(l.serverID, id); err != nil {
+			return r, err
+		}
+		if ok && r.SessionID != "" {
+			id = ownTaskID(snap.ID)
+		}
 	}
 	return protocol.TaskRecord{ID: id, ServerID: l.serverID, CreatedAt: snap.CreatedAt.UTC()}, nil
 }
