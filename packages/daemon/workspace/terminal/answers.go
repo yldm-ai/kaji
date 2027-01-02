@@ -248,6 +248,8 @@ func (b *answerBook) answers(input []byte) (list []answer, ok bool) {
 			}
 		case !bytes.HasSuffix(seq, []byte("\x1b\\")) && seq[len(seq)-1] != ansi.BEL:
 			// A string that something cut short.
+		case bytes.Contains(seq, []byte("\u009c")):
+			// The library goes on after this character, which ends a string too, so what follows is no part of the answer.
 		case ansi.HasDcsPrefix(seq):
 			a.kind = dcsAnswer(cmd, b.input.Data())
 		case ansi.HasOscPrefix(seq):

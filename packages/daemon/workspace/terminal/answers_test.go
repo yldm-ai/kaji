@@ -234,6 +234,21 @@ func TestWhatIsTypedPasses(t *testing.T) {
 	wantInput(t, b, "mac", "\x1b[5;9R", "")
 }
 
+// TestAnswersEndWhereTheirStringEnds takes a version with 本, which holds the byte 0x9c that alone ends a string, and a color that ends at the character U+009C, after which something is typed.
+func TestAnswersEndWhereTheirStringEnds(t *testing.T) {
+	b, subs, _ := bookOf("mac", "phone")
+	b.scan([]byte("\x1b[>0q\x1b]11;?\a"), subs)
+	const version = "\x1bP>|本\x1b\\"
+	wantInput(t, b, "phone", version, version)
+	wantInput(t, b, "mac", version, "")
+
+	const color = "\x1b]11;rgb:1/1/1\a"
+	wantInput(t, b, "phone", color, color)
+	const typed = "\x1b]11;rgb:1/1/1\u009ctyped\a"
+	wantInput(t, b, "mac", typed, typed)
+	wantInput(t, b, "mac", color, "")
+}
+
 func TestKeyThatLooksLikeACursorReport(t *testing.T) {
 	const shiftF3 = "\x1b[1;2R"
 	b, subs, _ := bookOf("mac", "phone")
