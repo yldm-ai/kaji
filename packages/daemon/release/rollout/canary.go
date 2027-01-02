@@ -389,11 +389,17 @@ func (t *trialRun) install(ctx context.Context) (string, error) {
 }
 
 // online checks that the control computer sees the node with the canary, and every host that it saw before. A cloud node that is gone from the fleet is not missing, since the pool destroys those without work at any time.
+//
+// One single host that is away at the end of the time does not fail a canary while others stayed: a laptop was closed or a free machine stopped. The canary runs on the new node only, so what it breaks for the others goes through the control computer and takes more than one of them along.
 func (t *trialRun) online(ctx context.Context) (string, error) {
 	count, total := 0, 0
+	var away []string // those of before that the last answer did not show, once the node itself is there
 	err := until(ctx, settleTimeout, func(ctx context.Context) (bool, string, error) {
 		st, err := t.f.Status(ctx)
 		if err != nil {
+			if ctx.Err() == nil {
+				away = nil
+			}
 			return false, err.Error(), nil
 		}
 		count, total = 0, len(st.Hosts)
@@ -406,18 +412,24 @@ func (t *trialRun) online(ctx context.Context) (string, error) {
 			}
 		}
 		var missing []string
-		if online[t.host] != t.b.Version {
-			missing = append(missing, fmt.Sprintf("%s (runs %s)", t.a.Host, cmp.Or(online[t.host], "nothing that answers")))
-		}
 		for id, name := range t.before {
 			if _, ok := online[id]; !ok && (listed[id] || !strings.HasPrefix(id, cloudPrefix)) {
 				missing = append(missing, name)
 			}
 		}
+		away = missing
+		if online[t.host] != t.b.Version {
+			away = nil
+			missing = append(missing, fmt.Sprintf("%s (runs %s)", t.a.Host, cmp.Or(online[t.host], "nothing that answers")))
+		}
 		slices.Sort(missing)
 		return len(missing) == 0, fmt.Sprintf("%d of %d hosts are online, %d were before the canary; missing %s", count, total, len(t.before), strings.Join(missing, ", ")), nil
 	})
-	return fmt.Sprintf("%d of %d hosts are online, %d were before the canary", count, total, len(t.before)), err
+	detail := fmt.Sprintf("%d of %d hosts are online, %d were before the canary", count, total, len(t.before))
+	if err != nil && ctx.Err() == nil && len(away) == 1 && len(t.before) > 3 {
+		return detail + "; " + away[0] + " went offline meanwhile", nil
+	}
+	return detail, err
 }
 
 // readyProviders returns the agents that can work on the node, once each of want can and none is still being looked at.
