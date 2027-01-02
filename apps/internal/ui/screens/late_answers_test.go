@@ -83,7 +83,7 @@ func TestBoardFollowsARenamedBranch(t *testing.T) {
 		shown = core.NewSignal(cx, "main")
 		return dragdrop.Area{Children: []core.Node{fleetWorkspaceKanbanCard(cx, s, func() fleetWorkspace {
 			return fleetWorkspace{Workspace: protocol.Workspace{ID: "w1", Title: "Payments", Branch: shown.Get()}}
-		}, "", "")}}
+		}, func() fleetWSStats { return fleetWSStats{} }, "", "")}}
 	})
 	shown.Set("release")
 	r.Settle()

@@ -240,7 +240,9 @@ func fleetBoardColumnView(cx *core.Scope, app *state.AppState, c FleetBoardColum
 							}),
 						core.EachFunc(items, func(fw fleetWorkspace) string { return fw.Key() }, equalFleetWorkspace,
 							func(cx *core.Scope, item func() fleetWorkspace, _ func() int) core.Node {
-								return fleetWorkspaceKanbanCard(cx, app, item, prev, next)
+								key := core.Untracked(cx, item).Key()
+								stats := core.NewMemo(cx, func() fleetWSStats { return statsFn()[key] })
+								return fleetWorkspaceKanbanCard(cx, app, item, stats.Get, prev, next)
 							}),
 					},
 				},
@@ -1379,27 +1381,28 @@ func fleetBoardColumnSwitcher(cx *core.Scope, app *state.AppState, columns []Fle
 }
 
 // fleetWorkspaceKanbanCard is a workspace not started from one of the board's cards, in the column its sessions or its set status put it.
-func fleetWorkspaceKanbanCard(cx *core.Scope, app *state.AppState, item func() fleetWorkspace, prev, next protocol.WorkspaceBoardStatus) core.Node {
+func fleetWorkspaceKanbanCard(cx *core.Scope, app *state.AppState, item func() fleetWorkspace, stats func() fleetWSStats, prev, next protocol.WorkspaceBoardStatus) core.Node {
 	colors := ui.ColorsOf(cx)
 	fw := item()
 	key := fw.Key()
+	title := func() string { return sidebar.TaskTitle(item().Workspace, stats().title) }
 	return dragdrop.Source{
 		Data:    func() any { return item() },
-		Preview: func(any) core.Node { return boardDragPreview(cx, item().Workspace.Title) },
+		Preview: func(any) core.Node { return boardDragPreview(cx, title()) },
 		View: core.View{
-			TestID: "kanban-card-" + key,
-			Label:  fw.Workspace.Title,
-			Style:  core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Gap: 6},
+			TestID:    "kanban-card-" + key,
+			LabelFunc: title,
+			Style:     core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Gap: 6},
 			StyleFunc: func() core.Style {
 				return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
 			},
 			Children: []core.Node{
 				motion.Button{
-					Label:   fw.Workspace.Title,
-					OnPress: func(core.PressEvent) { openFleetWorkspace(app, item()) },
+					LabelFunc: title,
+					OnPress:   func(core.PressEvent) { openFleetWorkspace(app, item()) },
 					Children: []core.Node{
 						core.Text{
-							ContentFunc: func() string { return item().Workspace.Title },
+							ContentFunc: title,
 							MaxLines:    2,
 							Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightMedium},
 							StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },

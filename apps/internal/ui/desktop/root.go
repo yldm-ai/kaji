@@ -434,7 +434,7 @@ func windowTitle(cx *core.Scope, app *state.AppState, client string, visible fun
 		} else if grp := app.Bots.SelectedGroup(); grp != nil {
 			name = grp.Name
 		} else {
-			name = locales.BotsSectionTitle(cx)
+			name = locales.PhoneTeam(cx)
 		}
 	}
 	if name == "" {
