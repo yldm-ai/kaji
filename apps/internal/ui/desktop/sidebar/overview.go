@@ -652,7 +652,7 @@ func (p overviewParts) machines(cx *core.Scope, list func() []machine) core.Node
 			status := func() string {
 				switch m := item(); {
 				case !m.online:
-					return locales.TailnetOffline(cx)
+					return locales.HomeHostOffline(cx)
 				case m.running > 0:
 					return locales.OverviewRunningCount(cx, m.running)
 				}
