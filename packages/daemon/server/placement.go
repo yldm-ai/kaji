@@ -38,6 +38,8 @@ var (
 const (
 	// placementRetry is how often it looks again meanwhile.
 	placementRetry = 2 * time.Second
+	// placementAskAgain is how often waiting work asks Jev again while the same hosts could take it. Each question costs money.
+	placementAskAgain = 30 * time.Second
 	// placementNewsAfter is how often the caller hears of the load of the hosts while nothing else about them changes.
 	placementNewsAfter = time.Minute
 	// reserveTimeout bounds a host's answer to a reservation, which may fetch the base branch.
@@ -585,7 +587,12 @@ func (d *Daemon) decidePlacement(ctx context.Context, job *placeJob, candidates 
 		ControlServerID:   d.cfgMgr.ServerID(),
 		AskingServerID:    job.askingServerID,
 		Candidates:        candidates,
+		Known:             job.constraint,
+		KnownConfidence:   job.constraintConfidence,
 	})
+	if res.ConstraintAccepted {
+		job.constraint, job.constraintConfidence = res.Constraint, res.ConstraintConfidence
+	}
 	d.logger().Info("placement decision",
 		"source", res.Source,
 		"model", res.Model,
@@ -626,6 +633,9 @@ type placeJob struct {
 	saidTier       protocol.TaskTier
 	projectTier    protocol.TaskTier
 	askingServerID string
+	// constraint is what Jev found that the task needs of a computer. It holds for as long as the work looks for a host.
+	constraint           protocol.TaskConstraint
+	constraintConfidence float64
 	// tier carries the tier classification telemetry (no prompt or credential).
 	tier *protocol.PlacementTierTelemetry
 	// jev carries the TypeSafe Jev placement decision or rules fallback telemetry.
@@ -713,7 +723,8 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 	// nodes are the cloud nodes seen so far, nil before the first look.
 	var nodes map[string]bool
 	var lastDec placement.PlacementDecisionResult
-	hasDec, lastSnapKey := false, ""
+	var decidedAt time.Time
+	lastHosts := ""
 	for {
 		if job.askedBy != nil && !d.isControl() {
 			// This daemon follows only itself by now.
@@ -741,12 +752,11 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 				}
 				eligible = append(eligible, c)
 			}
-			snapKey := placementSnapshotKey(eligible)
-			if !hasDec || snapKey != lastSnapKey {
+			if hosts := placementHostsKey(eligible); decidedAt.IsZero() || hosts != lastHosts || time.Since(decidedAt) >= placementAskAgain {
 				maps.DeleteFunc(refused, func(_, r string) bool { return r == protocol.PlacementConstraint })
 				constraintExcluded = map[string]string{}
 				lastDec = d.decidePlacement(ctx, job, eligible)
-				hasDec, lastSnapKey = true, snapKey
+				decidedAt, lastHosts = time.Now(), hosts
 				if lastDec.Tier != "" {
 					if job.tier == nil || lastDec.TierClass.Source == "jev" || job.tier.Source != "jev" {
 						want.Tier = lastDec.Tier
@@ -760,7 +770,7 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 				}
 			}
 			allowsCloud = lastDec.AllowsCloudGrow()
-			order = slices.Clone(lastDec.Ordered)
+			order = decidedOrder(lastDec, eligible)
 			if !allowsCloud {
 				fit = len(order)
 			} else if lastDec.Source == "jev" {
@@ -1167,25 +1177,30 @@ func lasting(reason string) bool {
 	return false
 }
 
-// placementSnapshotKey summarizes the live eligible candidate set and coarse
-// CPU/memory/free-slot readings so chooseHost re-consults Jev when host load or
-// membership changes without spamming identical retries while waiting.
-func placementSnapshotKey(candidates []placement.Candidate) string {
-	var b strings.Builder
-	for _, c := range candidates {
-		slots := 1
-		if c.Load.Slots != nil {
-			slots = *c.Load.Slots
-		}
-		fmt.Fprintf(&b, "%s:%t:%t:%d:%d;", c.ID, c.Cloud, c.Overflow, slots, int(c.Load.Score*100+.5))
-		if c.Load.CPUPercent != nil {
-			fmt.Fprintf(&b, "c%d;", int(*c.Load.CPUPercent+.5))
-		}
-		if c.Load.MemoryPercent != nil {
-			fmt.Fprintf(&b, "m%d;", int(*c.Load.MemoryPercent+.5))
-		}
+// placementHostsKey names the hosts that could take the work now. The load of each is another one at every look, which alone is no reason to ask Jev again.
+func placementHostsKey(candidates []placement.Candidate) string {
+	keys := make([]string, len(candidates))
+	for i, c := range candidates {
+		keys[i] = fmt.Sprintf("%s:%t:%t", c.ID, c.Cloud, c.Overflow)
 	}
-	return b.String()
+	slices.Sort(keys)
+	return strings.Join(keys, ";")
+}
+
+// decidedOrder is the order of dec with what the hosts use at this look. Without an answer of Jev the loads make the order.
+func decidedOrder(dec placement.PlacementDecisionResult, now []placement.Candidate) []placement.Candidate {
+	place := make(map[string]int, len(dec.Ordered))
+	for i, c := range dec.Ordered {
+		place[c.ID] = i
+	}
+	order := slices.DeleteFunc(slices.Clone(now), func(c placement.Candidate) bool {
+		_, ok := place[c.ID]
+		return !ok
+	})
+	if dec.Source == "jev" {
+		slices.SortStableFunc(order, func(a, b placement.Candidate) int { return cmp.Compare(place[a.ID], place[b.ID]) })
+	}
+	return order
 }
 
 func (d *Daemon) logPlacedWork(host, why string, tier *protocol.PlacementTierTelemetry, jev *protocol.PlacementJevTelemetry) {

@@ -30,6 +30,11 @@ type PlacementDecisionInput struct {
 	ControlServerID   string
 	AskingServerID    string
 	Candidates        []Candidate
+	// Known is the constraint that an earlier look accepted for the same task, and
+	// KnownConfidence how sure it was. It is about the task and not about the hosts,
+	// so neither a later answer nor a failure takes it back.
+	Known           TaskConstraint
+	KnownConfidence float64
 }
 
 // PlacementDecisionResult is the complete, secret-free outcome of evaluating
@@ -197,6 +202,11 @@ func HostMatchesConstraint(h Host, load protocol.HostLoad, constraint TaskConstr
 func (c *TierClassifier) DecidePlacement(ctx context.Context, in PlacementDecisionInput) PlacementDecisionResult {
 	start := time.Now()
 	ruleTier, ruleWhy, ambiguous := ruleTierDetail(in.SaidTier, in.ProjectTier, in.Prompt)
+	known := in.Known != ""
+	var excluded map[string]string
+	if known {
+		in.Candidates, excluded = filterCandidatesByConstraint(in.Candidates, in.Known, in.AskingServerID)
+	}
 	baseOrder := slices.Clone(in.Candidates)
 	OrderFor(ruleTier, baseOrder)
 
@@ -214,8 +224,29 @@ func (c *TierClassifier) DecidePlacement(ctx context.Context, in PlacementDecisi
 			Fallback:       reason,
 			FallbackDetail: detail,
 		}
+		if known {
+			res.Excluded, res.Constraint, res.ConstraintConfidence, res.ConstraintAccepted = excluded, in.Known, in.KnownConfidence, true
+		}
 		c.recordPlacement(res)
 		c.record(tierClass)
+		return res
+	}
+
+	if known && in.Known != TaskConstraintNone && len(baseOrder) < 2 {
+		// The constraint leaves no choice, so there is nothing to ask. The tier stays what the earlier look found.
+		res := PlacementDecisionResult{
+			Source:               "jev",
+			Model:                c.model,
+			Ordered:              baseOrder,
+			Excluded:             excluded,
+			Constraint:           in.Known,
+			ConstraintConfidence: in.KnownConfidence,
+			ConstraintAccepted:   true,
+			Latency:              time.Since(start),
+		}
+		if len(baseOrder) == 1 {
+			res.ChosenHost, res.HostConfidence = baseOrder[0].Name, in.KnownConfidence
+		}
 		return res
 	}
 
@@ -325,7 +356,9 @@ func (c *TierClassifier) DecidePlacement(ctx context.Context, in PlacementDecisi
 	var constraintConf float64
 	constraintAccepted := false
 	constraintFallback, constraintDetail := "", ""
-	if clientRes.Constraint.Present {
+	if known {
+		constraint, constraintConf, constraintAccepted = in.Known, in.KnownConfidence, true
+	} else if clientRes.Constraint.Present {
 		tc := TaskConstraint(strings.TrimSpace(clientRes.Constraint.Choice))
 		switch {
 		case tc == "" || tc.Validate() != nil:
@@ -343,8 +376,7 @@ func (c *TierClassifier) DecidePlacement(ctx context.Context, in PlacementDecisi
 
 	// 3. Filter eligible candidates by any accepted locality constraint (hard guardrail: constrained tasks never touch cloud).
 	compatible := tierOrder
-	var excluded map[string]string
-	if constraintAccepted && constraint != TaskConstraintNone {
+	if !known && constraintAccepted && constraint != TaskConstraintNone {
 		compatible, excluded = filterCandidatesByConstraint(tierOrder, constraint, in.AskingServerID)
 	}
 
