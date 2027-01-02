@@ -373,6 +373,41 @@ func readsModels(r *fakehost.App) {
 	})
 }
 
+// TestModelsByHandShowWhileTheHostReads adds a model and takes it away again while the host has not read the models of the service yet.
+func TestModelsByHandShowWhileTheHostReads(t *testing.T) {
+	answer := make(chan struct{})
+	close(answer)
+	r, agent := startModelFacts(t, answer)
+	readsModels(r)
+	reading := agent
+	reading.CatalogPending = true
+	// The daemon names the models that were listed by hand also while it reads.
+	set := func(byHand ...string) {
+		conf := r.State.DaemonConfig.GetUntracked()
+		providers := map[string]protocol.ProviderUserConf{}
+		mine := conf.Providers[protocol.KajiAgentProviderID]
+		mine.AdditionalModels, reading.Models = nil, nil
+		for _, id := range byHand {
+			mine.AdditionalModels = append(mine.AdditionalModels, protocol.ProviderProfileModel{ID: id})
+			reading.Models = append(reading.Models, protocol.AgentModelDefinition{ID: id, Label: id})
+		}
+		providers[protocol.KajiAgentProviderID] = mine
+		conf.Providers = providers
+		r.State.DaemonConfig.Set(conf)
+		r.State.Providers.Set([]protocol.ProviderSnapshotEntry{reading})
+	}
+	set("preview")
+	r.WaitFor("id:provider-model-preview", 5*time.Second)
+	if !r.Exists("id:provider-model-small") || !r.Exists("id:provider-model-large") {
+		t.Fatal("the models of the service are gone while the host reads them")
+	}
+	set()
+	r.WaitForGone("id:provider-model-preview", 5*time.Second)
+	if !r.Exists("id:provider-model-small") || !r.Exists("id:provider-model-large") {
+		t.Fatal("the models of the service went with the one that was taken away")
+	}
+}
+
 // TestModelFactsOfTheNextModelStayTyped saves the facts of one model and types those of the next. The host reads the models again after a save and names none until then, or says that it could not.
 func TestModelFactsOfTheNextModelStayTyped(t *testing.T) {
 	answer := make(chan struct{})

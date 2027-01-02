@@ -316,7 +316,7 @@ func AcceptAutomations(t *testing.T) {
 	app.Press("id:wf-run-" + pipeline.ID)
 	app.WaitFor("text:Execution History", 5*time.Second)
 	// A step's multi-line output reads as one line.
-	app.WaitFor("text:/^Session Summary \\(session\\): ### Analysis for \\S+ Received prompt/", 15*time.Second)
+	app.WaitFor("text:/^Session Summary \\(session\\): Analysis for \\S+ Received prompt/", 15*time.Second)
 	app.WaitFor("text:/^Completed$/", 15*time.Second)
 	// A run shows when it started on this machine's clock.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
