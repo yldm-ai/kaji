@@ -33,6 +33,8 @@ var (
 	placementBusyWait = 5 * time.Minute
 	// placementCloudWait takes its place while a cloud node is on its way, which takes minutes to start.
 	placementCloudWait = 30 * time.Minute
+	// placementWakeWait takes its place while a paused host wakes up.
+	placementWakeWait = wakeTimeout + wakeOnline
 )
 
 const (
@@ -977,21 +979,35 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 		if busy || job.lost {
 			limit = max(limit, placementBusyWait)
 		}
-		// No host took the work at this look, so a node is asked for at once unless a locality constraint forbids cloud nodes.
-		if movable && !coming {
+		// No host took the work at this look, so a node is asked for at once unless a locality constraint forbids cloud nodes: it takes minutes to come up, and goes again once it was idle for a while. Only this daemon can reach it.
+		// A host that is only paused goes before a new node, which costs money. Heavy work asks for the node first: how large a paused host is may not be known, and it would wake for nothing.
+		waking, noWake := "", ""
+		if movable && !coming && want.Tier != protocol.TaskTierHeavy {
+			waking, noWake = d.wakeForPlacement(job, want, lastDec.Constraint, st, refused)
+		}
+		if movable && !coming && waking == "" {
 			if allowsCloud {
 				coming, noNode = d.growCloud(waitKey, want, st, refused, false)
 			} else if lastDec.Constraint != "" {
 				noNode = fmt.Sprintf("task constraint %s cannot run on a cloud node", lastDec.Constraint)
 			}
 		}
+		if movable && !coming && want.Tier == protocol.TaskTierHeavy {
+			waking, noWake = d.wakeForPlacement(job, want, lastDec.Constraint, st, refused)
+		}
 		if coming {
 			limit = max(limit, placementCloudWait)
+		}
+		if waking != "" {
+			limit = max(limit, placementWakeWait)
 		}
 		if !coming && !waits || time.Since(start) > limit {
 			err := noHostErrorWithConstraints(st, refused, noClone, constraintExcluded, movable, want.HostRules)
 			if noNode != "" {
 				err = fmt.Errorf("%w; no cloud node was created either: %s", err, noNode)
+			}
+			if noWake != "" {
+				err = fmt.Errorf("%w; %s", err, noWake)
 			}
 			return fail(err)
 		}
@@ -1007,13 +1023,20 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 			node := cmp.Or(d.cloud.Coming(), "asking for its price")
 			say("Queued until a new cloud node is ready (%s)", node)
 			work.queued([]string{"a new cloud node is on its way (" + node + ")"})
+		} else if waking != "" {
+			say("Queued until %s wakes up", waking)
+			work.queued([]string{waking + " is waking up for it"})
+			waited = ""
 		} else {
 			reasons := hostReasonsWithConstraints(st, refused, noClone, constraintExcluded, movable, want.HostRules)
 			if noNode != "" {
 				reasons = append(reasons, "no new cloud node: "+noNode)
 			}
+			if noWake != "" {
+				reasons = append(reasons, noWake)
+			}
 			// The measured load is another one at every look, which alone is no news.
-			if state := waitState(st, refused) + noNode; state != waited || time.Since(waitedAt) > placementNewsAfter {
+			if state := waitState(st, refused) + noNode + noWake; state != waited || time.Since(waitedAt) > placementNewsAfter {
 				waited, waitedAt = state, time.Now()
 				say("Queued for up to %s, until a host has room (%s)", limit, strings.Join(reasons, "; "))
 			}

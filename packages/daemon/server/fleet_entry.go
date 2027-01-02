@@ -174,6 +174,9 @@ func (d *Daemon) callHost(ctx context.Context, c *wsClient, ref, msgType string,
 	}
 	perms := c.permissions()
 	if perms.mayStartWork() {
+		if err := d.wakeForWork(ctx, h, msgType); err != nil {
+			return err
+		}
 		d.openReposOf(ctx, h.ID, msgType, req)
 	}
 	if !perms.isOwner() {

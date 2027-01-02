@@ -3474,12 +3474,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
-			passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, entry, approve, apps, toolHooks := c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.TailnetEntry, c.AutoApprove, c.ComputerUseApps, c.ToolHooks
+			passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, entry, approve, apps, toolHooks, wake := c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.TailnetEntry, c.AutoApprove, c.ComputerUseApps, c.ToolHooks, c.WakeHosts
 			// The primary bot has a request of its own, and the host may have made one since the client read the settings.
 			primary := c.Bots.PrimaryBotID
 			config.ApplyChanges(c, current, next)
 			c.Bots.PrimaryBotID = primary
-			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.TailnetEntry, c.AutoApprove, c.ComputerUseApps, c.ToolHooks = passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, entry, approve, apps, toolHooks
+			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.TailnetEntry, c.AutoApprove, c.ComputerUseApps, c.ToolHooks, c.WakeHosts = passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, entry, approve, apps, toolHooks, wake
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
 			d.applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)

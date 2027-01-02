@@ -138,6 +138,8 @@ type hostLink struct {
 	// settled is closed when the first attempt to connect has ended.
 	settled chan struct{}
 	once    sync.Once
+	// retry ends the pause before the next attempt to connect.
+	retry chan struct{}
 }
 
 func (l *hostLink) temporary() bool {
@@ -377,7 +379,7 @@ func (m *LinkManager) follow() (stop []*hostLink, started bool) {
 
 func (m *LinkManager) startLocked(h protocol.ConnectedHost, onDemand bool) *hostLink {
 	ctx, cancel := context.WithCancel(context.Background())
-	l := &hostLink{cfg: h, cancel: cancel, status: LinkConnecting, serverID: h.ServerID, onDemand: onDemand, used: time.Now(), settled: make(chan struct{})}
+	l := &hostLink{cfg: h, cancel: cancel, status: LinkConnecting, serverID: h.ServerID, onDemand: onDemand, used: time.Now(), settled: make(chan struct{}), retry: make(chan struct{}, 1)}
 	m.links[h.ID] = l
 	go m.run(ctx, l)
 	return l
@@ -654,6 +656,22 @@ func (l *hostLink) waitBackoff(ctx context.Context, attempt int) bool {
 		return false
 	case <-t.C:
 		return true
+	case <-l.retry:
+		return true
+	}
+}
+
+// Retry has a standing link that is down try again now, for a host that just came back.
+func (m *LinkManager) Retry(id string) {
+	m.mu.RLock()
+	l := m.links[id]
+	m.mu.RUnlock()
+	if l == nil {
+		return
+	}
+	select {
+	case l.retry <- struct{}{}:
+	default:
 	}
 }
 
