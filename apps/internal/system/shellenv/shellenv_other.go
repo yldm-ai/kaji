@@ -25,3 +25,6 @@ func NeedsResolve() bool { return false }
 
 // Apply does nothing on platforms without a login shell to read.
 func Apply(*slog.Logger) Result { return Result{Skipped: "unsupported-platform"} }
+
+// SessionLocale is "" where Apply changes nothing.
+func SessionLocale() string { return "" }

@@ -19,7 +19,10 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
 )
 
 // DefaultTimeout bounds every attempt together; KAJI_SHELL_ENV_TIMEOUT_MS overrides it.
@@ -58,6 +61,27 @@ func NeedsResolve() bool {
 	return term == "" || term == "dumb"
 }
 
+// sessionLocale is what SessionLocale returns.
+var sessionLocale atomic.Pointer[string]
+
+// SessionLocale returns the locale that the user's session named before Apply changed this process's environment, a BCP 47 tag; "" when Apply changed nothing, when the session named none, and on systems that do not tell the language by variables.
+func SessionLocale() string {
+	if tag := sessionLocale.Load(); tag != nil {
+		return *tag
+	}
+	return ""
+}
+
+// keepSessionLocale remembers the session's locale for SessionLocale. C and POSIX name no language.
+func keepSessionLocale() {
+	if runtime.GOOS != "linux" {
+		return
+	}
+	if tag := core.SystemLocale(); tag != "" && tag != "C" && tag != "POSIX" {
+		sessionLocale.CompareAndSwap(nil, &tag)
+	}
+}
+
 // Apply runs the user's login shell, reads its environment and merges it into this process's environment. On failure the inherited environment stays as it was.
 func Apply(logger *slog.Logger) Result {
 	if logger == nil {
@@ -93,6 +117,7 @@ func Apply(logger *slog.Logger) Result {
 			logger.Warn("login-shell-env attempt failed", "shell", shell, "attempt", at.kind, "err", err)
 			continue
 		}
+		keepSessionLocale()
 		res.ChangedVars = merge(env)
 		res.Applied = true
 		res.Attempt = at.kind
