@@ -343,8 +343,9 @@ const (
 	PlacementNoProvider = "no_provider"
 	PlacementOtherBase  = "other_base"
 	PlacementNotKnown   = "not_known"
-	PlacementLabels     = "labels" // the host lacks a label the work needs
-	PlacementTaint      = "taint"  // the work does not tolerate a taint of the host
+	PlacementLabels     = "labels"     // the host lacks a label the work needs
+	PlacementTaint      = "taint"      // the work does not tolerate a taint of the host
+	PlacementConstraint = "constraint" // a task locality constraint excludes this host (e.g. cloud node for local credentials/files/Windows/iOS/Gitea)
 )
 
 // PlacementClosed reports whether a user closed the host to placed work, which does not pass by itself.
@@ -495,6 +496,8 @@ type PlacementStatus struct {
 	Control *PlacementControl `json:"control,omitempty"`
 	// TierStats summarizes task tier classification outcomes on this daemon (no prompts or credentials).
 	TierStats *PlacementTierStats `json:"tierStats,omitempty"`
+	// JevStats summarizes TypeSafe Jev placement decisions and rule fallbacks on this daemon (no prompts or credentials).
+	JevStats *PlacementJevStats `json:"jevStats,omitempty"`
 }
 
 // PlacementControl is the control computer as the daemon that answers sees it.
@@ -556,6 +559,72 @@ type PlacementDecision struct {
 	Why string `json:"why"`
 	// Tier records the tier classification telemetry (no prompt or credential).
 	Tier *PlacementTierTelemetry `json:"tier,omitempty"`
+	// Jev records the TypeSafe Jev host-placement decision or rule-fallback telemetry (no prompt or credential).
+	Jev *PlacementJevTelemetry `json:"jev,omitempty"`
+}
+
+// TaskConstraint is a machine locality constraint identified for automatic placement.
+// Any constraint other than TaskConstraintNone forbids cloud nodes and pins the task to a matching local host.
+type TaskConstraint string
+
+const (
+	TaskConstraintNone          TaskConstraint = "none"
+	TaskConstraintBWCredentials TaskConstraint = "bw_credentials"
+	TaskConstraintLocalFiles    TaskConstraint = "local_files"
+	TaskConstraintWindows       TaskConstraint = "windows"
+	TaskConstraintIOSSimulator  TaskConstraint = "ios_simulator"
+	TaskConstraintGiteaIntranet TaskConstraint = "gitea_intranet"
+)
+
+// TaskConstraints lists every supported machine locality constraint.
+var TaskConstraints = []TaskConstraint{
+	TaskConstraintNone,
+	TaskConstraintBWCredentials,
+	TaskConstraintLocalFiles,
+	TaskConstraintWindows,
+	TaskConstraintIOSSimulator,
+	TaskConstraintGiteaIntranet,
+}
+
+// Validate reports whether c is a supported TaskConstraint (or empty).
+func (c TaskConstraint) Validate() error {
+	if c == "" || slices.Contains(TaskConstraints, c) {
+		return nil
+	}
+	return fmt.Errorf("unknown task constraint %q", string(c))
+}
+
+// AllowsCloud reports whether work with constraint c may run on an ephemeral cloud node.
+func (c TaskConstraint) AllowsCloud() bool {
+	return c == "" || c == TaskConstraintNone
+}
+
+// PlacementJevTelemetry records how automatic placement decided the host and constraints.
+// It never contains the prompt or any credential.
+type PlacementJevTelemetry struct {
+	Source               string         `json:"source"` // "jev" or "rules"
+	Model                string         `json:"model,omitempty"`
+	ChosenHost           string         `json:"chosenHost,omitempty"`
+	HostConfidence       float64        `json:"hostConfidence,omitempty"`
+	Constraint           TaskConstraint `json:"constraint,omitempty"`
+	ConstraintConfidence float64        `json:"constraintConfidence,omitempty"`
+	Tier                 TaskTier       `json:"tier,omitempty"`
+	TierConfidence       float64        `json:"tierConfidence,omitempty"`
+	LatencyMs            int64          `json:"latencyMs"`
+	Cached               bool           `json:"cached,omitempty"`
+	Fallback             string         `json:"fallback,omitempty"`
+	FallbackDetail       string         `json:"fallbackDetail,omitempty"`
+	Reason               string         `json:"reason,omitempty"`
+}
+
+// PlacementJevStats aggregates TypeSafe Jev placement decisions since daemon startup.
+type PlacementJevStats struct {
+	Total             int64            `json:"total"`
+	JevAccepted       int64            `json:"jevAccepted"`
+	JevCacheHits      int64            `json:"jevCacheHits"`
+	RulesFallbacks    int64            `json:"rulesFallbacks"`
+	FallbacksByReason map[string]int64 `json:"fallbacksByReason,omitempty"`
+	ByConstraint      map[string]int64 `json:"byConstraint,omitempty"`
 }
 
 // PlacementTierTelemetry describes how a task's tier was classified for placement.
@@ -598,6 +667,8 @@ func PlacementReasonText(reason string, load *HostLoad, rules HostRules) string 
 	case PlacementTaint:
 		_, detail := rules.Mismatch(caps.Labels, caps.Taints)
 		return "has the taint " + detail + ", which the work does not tolerate"
+	case PlacementConstraint:
+		return "excluded by the task locality constraint"
 	case PlacementOff:
 		return "takes no automatic work (placement.disabled)"
 	case PlacementControlOnly:
