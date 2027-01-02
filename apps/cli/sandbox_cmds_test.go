@@ -62,7 +62,7 @@ func TestCLISandbox(t *testing.T) {
 		res, err := node.cl.ReadSandbox(node.ctx, protocol.SandboxReadRequest{ID: id})
 		return err == nil && string(res.Data) == "begun\n"
 	})
-	if job := cliJSON[protocol.SandboxJob](t, addr, "sandbox", "stop", ref); job.ID != id {
+	if job := cliJSON[protocol.SandboxJob](t, addr, "sandbox", "stop", ref); job.ID != id || job.State != protocol.SandboxStopped {
 		t.Errorf("stopped %+v", job)
 	}
 	if err := runCLIError(addr, "sandbox", "attach", ref); !errors.As(err, new(*cmdutil.ExitError)) {
