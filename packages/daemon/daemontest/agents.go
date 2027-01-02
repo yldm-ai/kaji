@@ -3,6 +3,8 @@ package daemontest
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/yldm-ai/kaji/packages/daemon/screen/devices"
 )
 
 // agentPrograms are the programs of the agents that Kaji knows by itself or from a plugin it ships, and EveryAPI, which starts some of them.
@@ -14,6 +16,10 @@ func StandInAgents() (remove func(), err error) {
 		if err := os.Setenv(name, "manual"); err != nil {
 			return nil, err
 		}
+	}
+	// Nor do they ask for the phones and simulators of this computer.
+	if err := os.Setenv(devices.OffEnv, "off"); err != nil {
+		return nil, err
 	}
 	dir, err := os.MkdirTemp("", "kaji-test-agents")
 	if err != nil {
