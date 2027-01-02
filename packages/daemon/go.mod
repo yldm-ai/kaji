@@ -63,7 +63,7 @@ require (
 	github.com/larksuite/oapi-sdk-go/v3 v3.17.0
 	github.com/mattn/go-runewidth v0.0.34
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/nsgo-dev/nsgo v0.8.1-nightly.20270101.0.20270101170342-8783500a88e1
+	github.com/nsgo-dev/nsgo v0.8.1-nightly.20270101.0.20270102075952-d3fbfa3a5500
 	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227205923-c62fe247f2ba
 	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261229180742-040da6fcd472
 	github.com/ollama/ollama v0.40.26
