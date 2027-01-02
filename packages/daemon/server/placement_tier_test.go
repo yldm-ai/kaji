@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -464,7 +465,9 @@ func TestAutoPlacementRoutesConstraintsAndLogsJevDecision(t *testing.T) {
 	defer cancel()
 
 	var failJev atomic.Bool
+	var jevCalls atomic.Int64
 	jevServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		jevCalls.Add(1)
 		if failJev.Load() {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
@@ -641,6 +644,45 @@ func TestAutoPlacementRoutesConstraintsAndLogsJevDecision(t *testing.T) {
 	if !strings.Contains(winResp.PlacedBecause, "constraint windows") {
 		t.Errorf("win PlacedBecause = %q", winResp.PlacedBecause)
 	}
+
+	// A Windows task that waits for the Windows computer asks Jev once, and an outage meanwhile does not send it elsewhere.
+	full := func(h *placedHost, id string, cpu int64) {
+		t.Helper()
+		h.cpu.Store(cpu)
+		waitFor(t, 20*time.Second, "the load of a host to be known", func() bool {
+			mac.conn.placer.Refresh(ctx)
+			i := slices.IndexFunc(mac.conn.placer.Status(ctx).Hosts, func(x protocol.PlacementHost) bool { return x.ID == id })
+			return i >= 0 && (mac.conn.placer.Status(ctx).Hosts[i].Reason != "") == (cpu > 90)
+		})
+	}
+	full(winHost, winResp.Host.ID, 99)
+	asked := jevCalls.Load()
+	waiting := make(chan protocol.CreateWorkspaceResponse, 1)
+	go func() {
+		req := mac.request("Try the Windows setup program on a real desktop")
+		req.InitialSession = nil
+		resp, err := mac.cl.CreateWorkspace(ctx, req)
+		if err != nil {
+			t.Errorf("the waiting task: %v", err)
+		}
+		waiting <- resp
+	}()
+	waitFor(t, 10*time.Second, "Jev to be asked", func() bool { return jevCalls.Load() > asked })
+	failJev.Store(true)
+	full(mac, "", 99)
+	select {
+	case resp := <-waiting:
+		t.Fatalf("the waiting task went to %+v (%q)", resp.Host, resp.PlacedBecause)
+	case <-time.After(3 * placementRetry):
+	}
+	if n := jevCalls.Load() - asked; n != 1 {
+		t.Errorf("Jev was asked %d times for one waiting task, want 1", n)
+	}
+	full(winHost, winResp.Host.ID, 5)
+	if resp := <-waiting; resp.Host == nil || resp.Host.Name != "pc-win11" {
+		t.Errorf("the waiting task went to %+v (%q), want pc-win11", resp.Host, resp.PlacedBecause)
+	}
+	full(mac, "", 5)
 
 	// 4. Jev outage -> falls back to deterministic rules and logs explicit reason.
 	failJev.Store(true)

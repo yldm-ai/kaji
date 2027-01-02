@@ -129,12 +129,12 @@ type TierClassifier struct {
 	flight           singleflight.Group
 	placementFlight  singleflight.Group
 
-	mu                     sync.Mutex
-	stats                  protocol.PlacementTierStats
-	fallbacksByReason      map[string]int64
-	placementStats         protocol.PlacementJevStats
-	placementFallbacks     map[string]int64
-	placementByConstraint  map[string]int64
+	mu                    sync.Mutex
+	stats                 protocol.PlacementTierStats
+	fallbacksByReason     map[string]int64
+	placementStats        protocol.PlacementJevStats
+	placementFallbacks    map[string]int64
+	placementByConstraint map[string]int64
 }
 
 // NewTierClassifier creates a production TierClassifier with bounded TTL caching.
