@@ -167,16 +167,16 @@ const (
 // HomeSectionOrder lists Home's sections in the order they show.
 var HomeSectionOrder = []string{HomeNeedsYou, HomeFailed, HomeReady, HomeWorking, HomeSnoozed}
 
-// homeSection places an attention kind in Home: permissions and questions need the user, failures and usage limits failed, unread finishes are ready; read idle workspaces do not show.
+// homeSection places an attention kind in Home: permissions and questions need the user, failures failed, unread finishes are ready, turns and waits for a usage limit to reset are working; read idle workspaces do not show.
 func homeSection(k AttentionKind) string {
 	switch k {
 	case AttentionPermission, AttentionQuestion:
 		return HomeNeedsYou
-	case AttentionFailed, AttentionUsageLimited:
+	case AttentionFailed:
 		return HomeFailed
 	case AttentionReady:
 		return HomeReady
-	case AttentionWorking:
+	case AttentionWorking, AttentionUsageLimited:
 		return HomeWorking
 	case AttentionSnoozed:
 		return HomeSnoozed
@@ -188,11 +188,11 @@ func homeSectionIndex(k AttentionKind) int {
 	switch k {
 	case AttentionPermission, AttentionQuestion:
 		return 0
-	case AttentionFailed, AttentionUsageLimited:
+	case AttentionFailed:
 		return 1
 	case AttentionReady:
 		return 2
-	case AttentionWorking:
+	case AttentionWorking, AttentionUsageLimited:
 		return 3
 	case AttentionSnoozed:
 		return 4
@@ -1108,12 +1108,12 @@ func (h *HomeState) HostScope() string {
 	return ""
 }
 
-// Waiting are the workspaces of every host that wait on the user to act (tracked), whatever host Home's list is narrowed to, most urgent first: those up to a usage limit, as BadgeCount counts them, on a host the app reaches. The command center's Needs you lists them, and the Dock badge, the sidebar's Home row and the phone's Home tab count them.
+// Waiting are the workspaces of every host that wait on the user to act (tracked), whatever host Home's list is narrowed to, most urgent first: those up to a failure, as BadgeCount counts them, on a host the app reaches. The command center's Needs you lists them, and the Dock badge, the sidebar's Home row and the phone's Home tab count them.
 func (h *HomeState) Waiting() []RankedWorkspace {
 	remote := h.app.RemoteSessions.Get()
 	var out []RankedWorkspace
 	for _, r := range h.ranking.Get() {
-		if r.Kind > AttentionUsageLimited {
+		if r.Kind > AttentionFailed {
 			break
 		}
 		if r.HostID != "" && remote[r.HostID].Status == RemoteOffline {

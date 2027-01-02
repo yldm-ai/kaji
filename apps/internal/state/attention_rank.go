@@ -57,10 +57,10 @@ const (
 	AttentionQuestion
 	// AttentionFailed is an unread error.
 	AttentionFailed
-	// AttentionUsageLimited is a turn a usage limit stopped, which continues once the limit resets.
-	AttentionUsageLimited
 	// AttentionReady is an unread finish, ready for review.
 	AttentionReady
+	// AttentionUsageLimited is a turn a usage limit stopped, which continues by itself once the limit resets. It asks nothing of the user and counts as work.
+	AttentionUsageLimited
 	// AttentionWorking is a session running its turn, or waiting between two turns for other sessions, its own subagents or a lock.
 	AttentionWorking
 	// AttentionSnoozed is a workspace snoozed until its wake time.
@@ -70,9 +70,9 @@ const (
 )
 
 // AttentionKinds lists every kind, most urgent first.
-var AttentionKinds = []AttentionKind{AttentionPermission, AttentionQuestion, AttentionFailed, AttentionUsageLimited, AttentionReady, AttentionWorking, AttentionSnoozed, AttentionIdle}
+var AttentionKinds = []AttentionKind{AttentionPermission, AttentionQuestion, AttentionFailed, AttentionReady, AttentionUsageLimited, AttentionWorking, AttentionSnoozed, AttentionIdle}
 
-// NeedsUser reports whether the kind asks something of the user: everything up to an unread finish. The Dock badge counts workspaces of kinds up to AttentionUsageLimited.
+// NeedsUser reports whether the kind asks something of the user: everything up to an unread finish. The Dock badge counts workspaces of kinds up to AttentionFailed.
 func (k AttentionKind) NeedsUser() bool { return k <= AttentionReady }
 
 // SessionAttention classifies one session, as protocol.SessionStateBucket does, telling a question or plan apart from a permission prompt. An archived session is idle.
@@ -791,16 +791,16 @@ func sessionsAttention(sessions []protocol.SessionSnapshot, wsID string) (kind A
 	return kind, top, waiting, others
 }
 
-// attentionInboxSection places a workspace kind in the sidebar's status list: a permission or a question is Needs you, an error or a usage limit Failed, an unread finish Ready, running sessions Working, a snoozed workspace Snoozed, and an idle one Ready until the user marks it Done, unless an active automation keeps it Working.
+// attentionInboxSection places a workspace kind in the sidebar's status list: a permission or a question is Needs you, an error Failed, an unread finish Ready, running sessions and those that wait for a usage limit to reset Working, a snoozed workspace Snoozed, and an idle one Ready until the user marks it Done, unless an active automation keeps it Working.
 func attentionInboxSection(k AttentionKind, automated bool) string {
 	switch k {
 	case AttentionPermission, AttentionQuestion:
 		return InboxNeedsYou
-	case AttentionFailed, AttentionUsageLimited:
+	case AttentionFailed:
 		return InboxFailed
 	case AttentionReady:
 		return InboxReady
-	case AttentionWorking:
+	case AttentionWorking, AttentionUsageLimited:
 		return InboxWorking
 	case AttentionSnoozed:
 		return InboxSnoozed
@@ -813,7 +813,7 @@ func attentionInboxSection(k AttentionKind, automated bool) string {
 	return ""
 }
 
-// BadgeCount is the number on the app's icon: the workspaces whose kind is at most AttentionUsageLimited, those that wait on the user to act. Archived and snoozed workspaces never count.
+// BadgeCount is the number on the app's icon: the workspaces whose kind is at most AttentionFailed, those that wait on the user to act. Archived and snoozed workspaces never count.
 func BadgeCount(workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, now time.Time) int {
 	if len(workspaces) == 0 || len(sessions) == 0 {
 		return 0
@@ -824,7 +824,7 @@ func BadgeCount(workspaces []protocol.Workspace, sessions []protocol.SessionSnap
 		clear(wsSlot)
 		badgeCountScratchPool.Put(sc)
 	}()
-	// A workspace counts iff it is neither archived nor snoozed and has at least one live session with sessionAttentionPtr <= AttentionUsageLimited.
+	// A workspace counts iff it is neither archived nor snoozed and has at least one live session with sessionAttentionPtr <= AttentionFailed.
 	slots := 0
 	for i := range workspaces {
 		w := &workspaces[i]
@@ -861,7 +861,7 @@ func BadgeCount(workspaces []protocol.Workspace, sessions []protocol.SessionSnap
 		if bits[wIdx]&mask != 0 {
 			continue
 		}
-		if sessionAttentionPtr(a) <= AttentionUsageLimited {
+		if sessionAttentionPtr(a) <= AttentionFailed {
 			bits[wIdx] |= mask
 			n++
 			if n == slots {

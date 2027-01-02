@@ -190,11 +190,11 @@ func petMood(k AttentionKind) PetMood {
 	switch k {
 	case AttentionPermission, AttentionQuestion:
 		return PetWaiting
-	case AttentionFailed, AttentionUsageLimited:
+	case AttentionFailed:
 		return PetFailed
 	case AttentionReady:
 		return PetDone
-	case AttentionWorking:
+	case AttentionWorking, AttentionUsageLimited:
 		return PetWorking
 	case AttentionSnoozed, AttentionIdle:
 		return PetIdle

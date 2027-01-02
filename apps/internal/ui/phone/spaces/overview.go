@@ -71,13 +71,13 @@ func badgeOfKind(kind state.AttentionKind, archived, completed bool) phone.Badge
 		return phone.NoBadge
 	}
 	switch kind {
-	case state.AttentionPermission, state.AttentionUsageLimited:
+	case state.AttentionPermission:
 		return phone.Approve
 	case state.AttentionQuestion:
 		return phone.Question
 	case state.AttentionFailed:
 		return phone.Failed
-	case state.AttentionWorking:
+	case state.AttentionWorking, state.AttentionUsageLimited:
 		return phone.Working
 	default:
 		return phone.NoBadge
@@ -990,11 +990,11 @@ func phoneRecentTasks(
 						}
 						statusTint := func() core.Color {
 							switch item().kind {
-							case state.AttentionPermission, state.AttentionQuestion, state.AttentionUsageLimited:
+							case state.AttentionPermission, state.AttentionQuestion:
 								return colors.Waiting()
 							case state.AttentionFailed:
 								return colors.Danger()
-							case state.AttentionWorking:
+							case state.AttentionWorking, state.AttentionUsageLimited:
 								return colors.Up()
 							case state.AttentionReady:
 								return colors.Unread()

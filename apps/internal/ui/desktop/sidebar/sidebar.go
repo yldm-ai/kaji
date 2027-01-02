@@ -1078,7 +1078,7 @@ func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 		MaxLines:    1,
 		Style:       core.Style{FontSize: 11, FlexShrink: core.NoShrink, MaxWidth: core.Pt(120)},
 		StyleFunc: func() core.Style {
-			if kind().NeedsUser() && kind() != state.AttentionReady {
+			if k := kind(); k == state.AttentionUsageLimited || k.NeedsUser() && k != state.AttentionReady {
 				// The status hues are too close to the default dark highlight for text this small; the glyph keeps its own.
 				if isSelected() {
 					return core.Style{FontWeight: core.FontWeightMedium, Color: colors.Text()}

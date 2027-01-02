@@ -4488,8 +4488,8 @@ func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
 	}
 	if idx >= 0 {
 		prev := &list[idx]
-		prevBadge := !prev.Archived && sessionAttentionPtr(prev) <= AttentionUsageLimited
-		newBadge := !a.Archived && sessionAttentionPtr(&a) <= AttentionUsageLimited
+		prevBadge := !prev.Archived && sessionAttentionPtr(prev) <= AttentionFailed
+		newBadge := !a.Archived && sessionAttentionPtr(&a) <= AttentionFailed
 		var prevRetire, newRetire string
 		if prev.AttentionRequired && !prev.Archived {
 			prevRetire = cmp.Or(protocol.AttentionKind(prev.AttentionReason), prev.AttentionReason)

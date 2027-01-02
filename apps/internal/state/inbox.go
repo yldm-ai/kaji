@@ -56,12 +56,12 @@ var inboxAttentionSections = []string{InboxNeedsYou, InboxFailed, InboxReady}
 // inboxCollapsedByDefault lists the sections that start collapsed: Working needs nothing from the user, Snoozed waits for later, and Done grows with every archive.
 var inboxCollapsedByDefault = map[string]bool{"inbox:" + InboxWorking: true, "inbox:" + InboxSnoozed: true, "inbox:" + InboxDone: true}
 
-// InboxSessionSection is one session's inbox section: InboxNeedsYou while it waits on the user or has an unread finish or error, InboxWorking while it runs, "" once settled and read. Bots and the sidebar inbox share it through SessionAttention, so the two cannot disagree on who needs the user.
+// InboxSessionSection is one session's inbox section: InboxNeedsYou while it waits on the user or has an unread finish or error, InboxWorking while it runs or waits for a usage limit to reset, "" once settled and read. Bots and the sidebar inbox share it through SessionAttention, so the two cannot disagree on who needs the user.
 func InboxSessionSection(a protocol.SessionSnapshot) string {
 	switch k := SessionAttention(a); {
 	case k.NeedsUser():
 		return InboxNeedsYou
-	case k == AttentionWorking:
+	case k == AttentionWorking, k == AttentionUsageLimited:
 		return InboxWorking
 	}
 	return ""
@@ -87,7 +87,7 @@ func InboxSessions(sessions []protocol.SessionSnapshot, workspaces []protocol.Wo
 		switch k := sessionAttentionPtr(a); {
 		case k.NeedsUser():
 			needs = append(needs, *a)
-		case k == AttentionWorking:
+		case k == AttentionWorking, k == AttentionUsageLimited:
 			working = append(working, *a)
 		}
 	}
