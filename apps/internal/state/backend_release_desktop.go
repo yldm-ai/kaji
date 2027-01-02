@@ -16,19 +16,12 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
 )
 
-// NSGo owns discovery, signature verification of the app feed, phased rollouts and installation on quit. Take only the companion of the release it offered.
+// NSGo owns discovery, signature verification of the app feed, phased rollouts and installation on quit, and AppUpdateState.Watch has it check again and again. Take only the companion of the release it offered.
 func (s *AppState) WatchBackendReleases(cx *core.Scope) {
 	if s.opts.BackendKey.Ed25519() == nil {
 		return
 	}
 	u := s.Lifecycle.Updates
-	// CheckDaily owns the check interval and retry policy, including when a desktop app stays open overnight.
-	var check func()
-	check = func() {
-		updater.CheckDaily(cx)
-		cx.AfterFunc(time.Hour, check)
-	}
-	cx.AfterFunc(time.Hour, check)
 	var lastVersion string
 	var lastCheck time.Time
 	cx.Effect(func() {
