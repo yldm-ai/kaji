@@ -82,7 +82,7 @@ func TestEndedTasksAreNotInDoing(t *testing.T) {
 func TestTaskIsDoneOnlyWithEvidence(t *testing.T) {
 	at := time.Unix(1000, 0)
 	next := func() time.Time { at = at.Add(time.Second); return at }
-	r := boardTask(TaskRunning, at)
+	r := boardTask(TaskDone, at)
 	r.PullRequests = []TaskPullRequest{{URL: "https://example.com/pull/1", State: "merged", Rollout: &TaskRollout{Version: "1.0"}}}
 	r.FollowMerge(next())
 	if r.Card.Column != TaskColumnReview {
@@ -107,7 +107,7 @@ func TestTaskIsDoneOnlyWithEvidence(t *testing.T) {
 		t.Fatalf("done with evidence: %s, %v", r.Card.Column, err)
 	}
 	r.SetStatus(TaskNeedsInput, "test", "", next())
-	if r.Card.Column != TaskColumnDone || r.Attention() != "" {
+	if r.Card.Column != TaskColumnDone || r.Attention() != TaskAttentionNeedsInput {
 		t.Errorf("a done task moved to %s: %s", r.Card.Column, r.Attention())
 	}
 
@@ -186,6 +186,173 @@ func TestTaskOnBoard(t *testing.T) {
 	s := NewTaskBoardSummary([]TaskRecord{merged, boardTask(TaskFailed, now)})
 	if got := s.describe(); got != ` Task board: In Review 2. "tk-1" is failed in In Review.` {
 		t.Errorf("summary %q", got)
+	}
+}
+
+// What was given out as work stays on the board after its session is put away while it failed, was stopped or was rejected. A conversation does not.
+func TestUnfinishedWorkStaysOnTheBoard(t *testing.T) {
+	now := time.Unix(1000, 0)
+	put := func(kind, status string, set func(*TaskRecord)) TaskRecord {
+		r := boardTask(status, now)
+		r.DispatchedBy.Kind = kind
+		if set != nil {
+			set(&r)
+		}
+		r.SetStatus(TaskArchived, "test", "", now)
+		return r
+	}
+	blocked := func(r *TaskRecord) { r.Blocked = "no access" }
+	merged := func(r *TaskRecord) { r.PullRequests = []TaskPullRequest{{State: "merged"}} }
+	for name, c := range map[string]struct {
+		r    TaskRecord
+		want bool
+	}{
+		"failed":                     {put("cli", TaskFailed, nil), true},
+		"failed for another session": {put(TaskBySession, TaskFailed, nil), true},
+		"failed before it had a session": {put("cli", TaskFailed, func(r *TaskRecord) {
+			r.SessionID = ""
+		}), true},
+		"stopped":               {put(TaskByBoard, TaskNeedsInput, blocked), true},
+		"ended well":            {put("cli", TaskDone, nil), false},
+		"failed, but merged":    {put("cli", TaskFailed, func(r *TaskRecord) { merged(r); r.SessionID = "" }), false},
+		"a failed conversation": {put("user", TaskFailed, nil), false},
+		"a stopped one":         {put("", TaskNeedsInput, blocked), false},
+		"a failed run":          {put("schedule", TaskFailed, nil), false},
+		"a failed canary":       {put(TaskByCanary, TaskFailed, nil), false},
+		"rejected": {put("user", TaskDone, func(r *TaskRecord) {
+			r.SetAcceptance(TaskAcceptance{Status: TaskRejected, By: "QA", At: now})
+			r.FollowAcceptance(now)
+		}), true},
+	} {
+		if c.r.OnBoard() != c.want {
+			t.Errorf("%s: on the board is %t", name, !c.want)
+		}
+	}
+	failed := put("cli", TaskFailed, nil)
+	if err := failed.Apply(TaskUpdateRequest{ID: "tk-1", Column: TaskColumnNone}, now); err != nil || failed.OnBoard() {
+		t.Errorf("taken off: %v", err)
+	}
+}
+
+// A merge says that a task can be checked once nothing works on it any more, and does not undo what somebody decided after that.
+func TestAMergeMovesOnlyWhatEnded(t *testing.T) {
+	at := time.Unix(1000, 0)
+	next := func() time.Time { at = at.Add(time.Second); return at }
+	merged := []TaskPullRequest{{URL: "https://example.com/pull/1", State: "merged"}}
+	for _, status := range []string{TaskQueued, TaskRunning, TaskNeedsInput} {
+		r := boardTask(status, next())
+		column := r.Card.Column
+		r.PullRequests = merged
+		if r.FollowMerge(next()); r.Card.Column != column {
+			t.Errorf("%s went from %s to %s", status, column, r.Card.Column)
+		}
+		if r.FollowBoard(next()); r.Card.Column != column {
+			t.Errorf("%s follows the board to %s", status, r.Card.Column)
+		}
+	}
+	r := boardTask(TaskRunning, next())
+	if err := r.Apply(TaskUpdateRequest{ID: "tk-1", Title: new("While it runs")}, next()); err != nil {
+		t.Fatal(err)
+	}
+	r.PullRequests = merged
+	r.SetStatus(TaskDone, "test", "", next())
+	if r.FollowMerge(next()); r.Card.Column != TaskColumnReview {
+		t.Fatalf("ended and merged is in %s", r.Card.Column)
+	}
+	if err := r.Apply(TaskUpdateRequest{ID: "tk-1", Column: TaskColumnToDo}, next()); err != nil {
+		t.Fatal(err)
+	}
+	if r.FollowMerge(next()); r.Card.Column != TaskColumnToDo {
+		t.Errorf("put back into To Do, it went to %s", r.Card.Column)
+	}
+	planned := TaskRecord{ID: "tk-2"}
+	planned.SetStatus(TaskPlanned, "test", "", next())
+	planned.PutOnBoard(next())
+	planned.PullRequests = merged
+	if planned.FollowMerge(next()); planned.Card.Column != TaskColumnReview {
+		t.Errorf("merged without a session is in %s", planned.Card.Column)
+	}
+}
+
+// Nobody can answer a session that ended, so what it left open is said and not counted.
+func TestWhatASessionLeftOpenIsNotCounted(t *testing.T) {
+	now := time.Unix(1000, 0)
+	r := boardTask(TaskNeedsInput, now)
+	r.DispatchedBy.Kind, r.Blocked = "cli", "waits for write access"
+	if r.Attention() != TaskAttentionBlocked || r.LeftOpen() != "" {
+		t.Errorf("while it can be answered: %q, %q", r.Attention(), r.LeftOpen())
+	}
+	r.SetStatus(TaskArchived, "test", "", now)
+	b := NewTaskBoard([]TaskRecord{r})
+	if b.Column(TaskColumnReview).Total != 1 || len(b.Attention) != 0 || r.LeftOpen() != "waits for write access" {
+		t.Errorf("after it ended: %+v, left open %q", b, r.LeftOpen())
+	}
+	// What a person wrote is still true.
+	if err := r.Apply(TaskUpdateRequest{ID: "tk-1", Blocked: new("ask Alex")}, now); err != nil || r.Attention() != TaskAttentionBlocked {
+		t.Errorf("blocked by hand: %q, %v", r.Attention(), err)
+	}
+	if err := r.Apply(TaskUpdateRequest{ID: "tk-1", Blocked: new("")}, now); err != nil || r.Attention() != "" || r.LeftOpen() != "" {
+		t.Errorf("settled: %q, %q, %v", r.Attention(), r.LeftOpen(), err)
+	}
+}
+
+// An accepted task whose session goes on and then fails or asks needs somebody again. It stays in Done.
+func TestAnAcceptedTaskThatGoesOnNeedsSomebodyAgain(t *testing.T) {
+	at := time.Unix(1000, 0)
+	next := func() time.Time { at = at.Add(time.Second); return at }
+	accept := func(r *TaskRecord) {
+		t.Helper()
+		if err := r.Apply(TaskUpdateRequest{ID: "tk-1", Column: TaskColumnDone, Evidence: []TaskEvidence{{Text: "It works"}}}, next()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for status, want := range map[string]string{TaskFailed: TaskAttentionFailed, TaskNeedsInput: TaskAttentionNeedsInput, TaskDone: ""} {
+		before := boardTask(TaskRunning, next())
+		before.SetStatus(status, "test", "", next())
+		if accept(&before); before.Attention() != "" {
+			t.Errorf("accepted while it was %s: %q", status, before.Attention())
+		}
+		before.SetStatus(TaskArchived, "test", "", next())
+		if before.Attention() != "" {
+			t.Errorf("accepted while it was %s, then archived: %q", status, before.Attention())
+		}
+		r := boardTask(TaskDone, next())
+		accept(&r)
+		r.SetStatus(TaskRunning, "test", "", next())
+		if r.Attention() != "" {
+			t.Errorf("while it goes on: %q", r.Attention())
+		}
+		r.SetStatus(status, "test", "", next())
+		if r.Attention() != want || r.Card.Column != TaskColumnDone {
+			t.Errorf("then %s: %q in %s, want %q", status, r.Attention(), r.Card.Column, want)
+		}
+		r.SetStatus(TaskRunning, "test", "", next())
+		if r.Attention() != "" {
+			t.Errorf("once it goes on again: %q", r.Attention())
+		}
+	}
+}
+
+// Work that was put away before it had a session can be planned again.
+func TestAnArchivedTaskIsPlannedAgain(t *testing.T) {
+	now := time.Unix(1000, 0)
+	for _, column := range []string{TaskColumnToDo, TaskColumnBacklog} {
+		r := TaskRecord{ID: "tk-1", DispatchedBy: TaskDispatcher{Kind: "cli"}, Failure: "no host had room"}
+		r.SetStatus(TaskQueued, "test", "", now)
+		r.PutOnBoard(now)
+		r.SetStatus(TaskFailed, "test", "", now)
+		r.SetStatus(TaskArchived, "test", "", now)
+		if err := r.Apply(TaskUpdateRequest{ID: "tk-1", Column: column, By: "me"}, now); err != nil {
+			t.Fatal(err)
+		}
+		if r.Status != TaskPlanned || r.Card.Column != column || !r.OnBoard() || r.Attention() != "" || r.FinishedAt != nil {
+			t.Errorf("moved to %s: %+v %+v", column, r, r.Card)
+		}
+	}
+	r := boardTask(TaskDone, now)
+	r.SetStatus(TaskArchived, "test", "", now)
+	if err := r.Apply(TaskUpdateRequest{ID: "tk-1", Column: TaskColumnToDo}, now); err != nil || r.Status != TaskArchived || !r.OnBoard() {
+		t.Errorf("one with a session is %s, %v", r.Status, err)
 	}
 }
 

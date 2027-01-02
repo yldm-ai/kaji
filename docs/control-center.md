@@ -223,7 +223,7 @@ kaji-cli tasks list --status running,needs-input        # queued, running, needs
 kaji-cli tasks list --host studio --since 24h --json    # tasks of one host that changed in the last day
 kaji-cli tasks show <task-id>                           # one record with its history; a key or a session ID works too
 kaji-cli tasks accept <task-id> --by QA --note "..."    # or reject; without --by, the calling session or you
-kaji-cli tasks archive <task-id>...                     # put away tasks without a session, or whose host is gone
+kaji-cli tasks archive <task-id>...                     # put away tasks without a session, or whose host is gone, and take them off the board
 ```
 
 `control digest`, `control status` and the control page show the ledger too, without prompts, the text of questions and failures, and paths. For a pull request of Kaji's own repository the record names the first version with it that runs on the task's host. A host whose daemon is older than the ledger has no records until it is updated; `tasks list` names it.
@@ -232,7 +232,9 @@ When a cloud node is destroyed or a host is removed, its tasks that had not ende
 
 ### Task board
 
-The task board shows the ledger in five columns: Backlog, To Do, Doing, In Review and Done. Kaji Desktop has it in the sidebar, the phone app under Activity, and the command line as `kaji-cli tasks board`. Every task that a session is given enters it by itself. It is in Doing while the session works or waits for an answer, and goes to In Review when the session ends, fails or is archived, or its pull request is merged. A task that failed before it had a session stays in To Do. What failed, is blocked or needs input says so on its card.
+The task board shows the ledger in five columns: Backlog, To Do, Doing, In Review and Done. Kaji Desktop has it in the sidebar, the phone app under Activity, and the command line as `kaji-cli tasks board`. Every task that a session is given enters it by itself. It is in Doing while the session works or waits for an answer, and goes to In Review when the session ends, fails or is archived. A merge in the middle does not move it while the session goes on. A task that failed before it had a session stays in To Do. What failed, is blocked or needs input says so on its card.
+
+A conversation leaves the board when its session is archived. A task stays when it has a key or a pull request, when somebody wrote on it or checked it, and when it was given out as work and failed or was stopped by something. Such a card says what was left open, which is not counted as blocked because nobody can answer the session any more. `tasks archive` takes it off, and moving a task without a session back to Backlog or To Do plans it again. Scheduled runs, arenas and the canaries of a rollout are not on the board unless they have a key.
 
 ```bash
 kaji-cli tasks create "Fix the login redirect" --body "..." --issue https://github.com/acme/app/issues/7
@@ -244,7 +246,7 @@ kaji-cli tasks edit <task-id> --blocked "waiting for the API key"
 kaji-cli tasks move <task-id> done --evidence "Logged in on staging, the redirect works" --evidence-url https://example.com/shot.png
 ```
 
-A task is done only when somebody accepts it with evidence. A merge or a rollout is not enough, and the daemon refuses the move without it. `tasks reject` sends a task back to To Do, and it then needs new evidence. `digest.board` has the number of tasks in each column and those that need somebody. An acceptance without evidence waits in In Review until somebody adds some. Within a column, except Done, urgent tasks come first, then high, medium and low ones; a task without a priority stands with the medium ones.
+A task is done only when somebody accepts it with evidence. A merge or a rollout is not enough, and the daemon refuses the move without it. `tasks reject` sends a task back to To Do, and it then needs new evidence. When the session of a task in Done goes on and then fails or waits, the card stays there and says so. `digest.board` has the number of tasks in each column and those that need somebody. An acceptance without evidence waits in In Review until somebody adds some. Within a column, except Done, urgent tasks come first, then high, medium and low ones; a task without a priority stands with the medium ones.
 
 #### A copy of the board in another program
 

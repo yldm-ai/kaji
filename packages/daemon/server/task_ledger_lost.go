@@ -44,7 +44,8 @@ func (l *taskLedger) settleLost(now time.Time) {
 		failedDelay = 0
 	}
 	for _, r := range records {
-		if !r.HostOffline {
+		// A planned task waits for somebody and not for its host.
+		if !r.HostOffline || r.Status == protocol.TaskPlanned {
 			continue
 		}
 		if protocol.TaskStatusEnded(r.Status) {
@@ -59,7 +60,7 @@ func (l *taskLedger) settleLost(now time.Time) {
 		if why == "" {
 			continue
 		}
-		if _, err := l.endLost(r, why); err != nil {
+		if _, err := l.endLost(r, why, false); err != nil {
 			l.d.logger().Warn("task ledger: end the task of a lost host", "task", r.ID, "error", err)
 			continue
 		}
@@ -105,8 +106,8 @@ func (l *taskLedger) offlineSince(hostID string) time.Time {
 	return time.Time{}
 }
 
-// endLost archives a task whose host cannot do it. lostMu is held.
-func (l *taskLedger) endLost(r protocol.TaskRecord, why string) (protocol.TaskRecord, error) {
+// endLost archives a task whose host cannot do it, and takes it off the board when somebody puts it away. lostMu is held.
+func (l *taskLedger) endLost(r protocol.TaskRecord, why string, away bool) (protocol.TaskRecord, error) {
 	set := func(r *protocol.TaskRecord, now time.Time) error {
 		if r.Status == protocol.TaskArchived {
 			return nil
@@ -133,6 +134,9 @@ func (l *taskLedger) endLost(r protocol.TaskRecord, why string) (protocol.TaskRe
 			}
 		}
 		r.SetStatus(protocol.TaskArchived, protocol.TaskEventHostLost, protocol.TaskSummary(why), now)
+		if away {
+			r.LeaveBoard(now)
+		}
 		return nil
 	}
 	if r.ServerID == l.serverID {
@@ -162,7 +166,7 @@ func (l *taskLedger) archiveLost(id string) (protocol.TaskRecord, bool, error) {
 	if known && protocol.TaskStatusEnded(r.Status) {
 		return r, false, nil
 	}
-	r, err = l.endLost(r, fmt.Sprintf("it was put away while its host %s was out of reach", cmp.Or(r.HostName, taskServer(r))))
+	r, err = l.endLost(r, fmt.Sprintf("it was put away while its host %s was out of reach", cmp.Or(r.HostName, taskServer(r))), true)
 	return r, true, err
 }
 

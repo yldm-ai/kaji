@@ -491,7 +491,7 @@ func taskLabels(text string) []string {
 // TaskAttention is why a task needs somebody, or "".
 func TaskAttention(t protocol.TaskRecord) string { return t.Attention() }
 
-// TaskAttentionLabel says in plain words why a task needs somebody, with what stops it; "" when it needs nobody.
+// TaskAttentionLabel says in plain words why a task needs somebody, with what stops it, or what its session left open; "" when there is nothing to say.
 func TaskAttentionLabel(cx *core.Scope, t protocol.TaskRecord) string {
 	label := ""
 	switch t.Attention() {
@@ -502,6 +502,9 @@ func TaskAttentionLabel(cx *core.Scope, t protocol.TaskRecord) string {
 	case protocol.TaskAttentionNeedsInput:
 		label = locales.TaskBoardNeedsInput(cx)
 	default:
+		if open := t.LeftOpen(); open != "" {
+			return locales.TaskBoardLeftOpen(cx) + ": " + open
+		}
 		return ""
 	}
 	if why := t.AttentionText(); why != "" {

@@ -84,6 +84,66 @@ func TestTaskRecordsSurviveAndSync(t *testing.T) {
 	}
 }
 
+// A check that was made here while the host was away keeps the place and the evidence that it gave the card. What the host knows better is taken over.
+func TestACopyKeepsWhatWasDoneHere(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	at := time.Now().UTC().Truncate(time.Second)
+	after := func(n int) time.Time { return at.Add(time.Duration(n) * time.Minute) }
+	host := protocol.TaskRecord{ID: "tk-1", SessionID: "se-1", Status: protocol.TaskDone, Card: &protocol.TaskCard{Column: protocol.TaskColumnReview, MovedAt: at}}
+	rev := int64(0)
+	sync := func(r protocol.TaskRecord) protocol.TaskRecord {
+		t.Helper()
+		rev++
+		if err := st.CopyTaskRecords("host", []protocol.TaskRecord{r}, []int64{rev}); err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := st.TaskRecord("host", "tk-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	here := func(r protocol.TaskRecord) {
+		t.Helper()
+		if err := st.ReplaceTaskCopy(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	r := sync(host)
+	r.AddEvidence([]protocol.TaskEvidence{{Text: "It works"}}, "QA", after(1))
+	r.SetAcceptance(protocol.TaskAcceptance{Status: protocol.TaskAccepted, By: "QA", At: after(1)})
+	r.FollowAcceptance(after(1))
+	here(r)
+	if r = sync(host); r.Card.Column != protocol.TaskColumnDone || !r.HasEvidence() {
+		t.Fatalf("accepted here, the host had it in review: %+v", r.Card)
+	}
+
+	// The host rejects it later, and has no word of what was written here.
+	if err := r.Apply(protocol.TaskUpdateRequest{ID: "tk-1", Body: new("Say hello")}, after(2)); err != nil {
+		t.Fatal(err)
+	}
+	here(r)
+	rejected := host
+	rejected.SetAcceptance(protocol.TaskAcceptance{Status: protocol.TaskRejected, By: "host", At: after(3)})
+	rejected.FollowAcceptance(after(3))
+	if r = sync(rejected); r.Card.Column != protocol.TaskColumnToDo || r.Acceptance.By != "host" || r.Card.Body != "Say hello" || r.HasEvidence() {
+		t.Fatalf("rejected on the host: %+v, %+v", r.Acceptance, r.Card)
+	}
+
+	// Put away here because the host was lost, which it was not.
+	r.SetStatus(protocol.TaskArchived, protocol.TaskEventHostLost, "", after(4))
+	r.LeaveBoard(after(4))
+	here(r)
+	if r = sync(rejected); r.Card.Column != protocol.TaskColumnToDo || r.Card.Body != "Say hello" {
+		t.Errorf("the host is back: %+v", r.Card)
+	}
+}
+
 func TestCopyTaskRecordsBatchAcceptanceAndDuplicates(t *testing.T) {
 	home := t.TempDir()
 	st, err := Open(home)
