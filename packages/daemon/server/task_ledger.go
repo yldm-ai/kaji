@@ -22,7 +22,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-var taskRecordEqualFast = reflect.TypeOf(protocol.TaskRecord{}).NumField() == 31 &&
+var taskRecordEqualFast = reflect.TypeOf(protocol.TaskRecord{}).NumField() == 32 &&
 	reflect.TypeOf(protocol.TaskDispatcher{}).NumField() == 3 &&
 	reflect.TypeOf(protocol.TaskProgress{}).NumField() == 3 &&
 	reflect.TypeOf(protocol.TaskNeed{}).NumField() == 4 &&
@@ -290,7 +290,6 @@ func (l *taskLedger) record(sessionID string, c taskChange, backfill bool) {
 		now = snap.UpdatedAt.UTC()
 		r.AddEvent(protocol.TaskEvent{At: now, Type: protocol.TaskEventBackfilled})
 	}
-	wasMerged := known && r.Merged()
 	if live {
 		l.describe(&r, snap, key, c, now, backfill)
 	}
@@ -304,9 +303,7 @@ func (l *taskLedger) record(sessionID string, c taskChange, backfill bool) {
 	if boardable(&r) && (!known && !backfill || !protocol.TaskStatusEnded(r.Status)) {
 		r.PutOnBoard(now)
 	}
-	if !wasMerged || protocol.TaskStatusEnded(r.Status) {
-		r.FollowMerge(now)
-	}
+	r.FollowMerge(now)
 	if known {
 		if taskRecordEqualFast {
 			if taskRecordEqual(&beforeRec, &r) {
@@ -336,6 +333,7 @@ func taskRecordEqual(a, b *protocol.TaskRecord) bool {
 		a.Branch != b.Branch ||
 		a.Worktree != b.Worktree ||
 		a.Status != b.Status ||
+		!sameJSONTime(a.StatusAt, b.StatusAt) ||
 		a.Outcome != b.Outcome ||
 		a.Phase != b.Phase ||
 		a.Checkpoint != b.Checkpoint ||
@@ -469,7 +467,10 @@ func (l *taskLedger) describe(r *protocol.TaskRecord, snap protocol.SessionSnaps
 		r.Title = cmp.Or(r.Card.Title, r.Title)
 	}
 	r.Blocked = ""
-	if p := snap.Progress; p != nil && (p.Phase == protocol.PhaseBlocked || protocol.SessionHookState(snap) == protocol.HookStateBlocked) {
+	// An archived session was stopped by what stopped it before.
+	was := snap
+	was.Archived = false
+	if p := snap.Progress; p != nil && (p.Phase == protocol.PhaseBlocked || protocol.SessionHookState(was) == protocol.HookStateBlocked) {
 		r.Blocked = protocol.TaskSummary(cmp.Or(firstNeed(p), p.Activity, "it says that it cannot go on"))
 	}
 	if r.Prompt == "" {
@@ -746,6 +747,12 @@ func (l *taskLedger) dispatch(req protocol.CreateWorkspaceRequest) string {
 	}
 	r.Title, r.Prompt = cmp.Or(title, cfg.Title, req.Title, protocol.DeriveSessionTitle(req.InitialPrompt)), protocol.TaskSummary(req.InitialPrompt)
 	r.Provider, r.Model, r.Branch = cfg.Provider, cfg.Model, req.BranchName
+	if r.Status == protocol.TaskArchived && r.Card != nil && r.Card.Column == protocol.TaskColumnNone {
+		// It was put away, and is given out again.
+		c := *r.Card
+		c.Column = protocol.TaskColumnBacklog
+		r.Card = &c
+	}
 	r.SetStatus(protocol.TaskQueued, protocol.TaskEventDispatched, "", now)
 	if boardable(&r) {
 		r.PutOnBoard(now)
@@ -884,7 +891,7 @@ func (l *taskLedger) update(id string, fn func(r *protocol.TaskRecord, now time.
 	return r, l.save(r)
 }
 
-// archiveFailedTasks archives this daemon's own failed task records that never received a session once they are older than after.
+// archiveFailedTasks archives this daemon's own failed task records that never received a session once they are older than after. What somebody wrote or registered is theirs to put away.
 func (l *taskLedger) archiveFailedTasks(now time.Time, after time.Duration) error {
 	if l == nil || after <= 0 {
 		return nil
@@ -897,7 +904,7 @@ func (l *taskLedger) archiveFailedTasks(now time.Time, after time.Duration) erro
 	}
 	at := now.UTC()
 	for _, r := range records {
-		if r.Status != protocol.TaskFailed || r.SessionID != "" || r.ContinuedOn != "" || r.MergedInto != "" {
+		if r.Status != protocol.TaskFailed || r.SessionID != "" || r.ContinuedOn != "" || r.MergedInto != "" || r.Key != "" || !r.EditedAt().IsZero() {
 			continue
 		}
 		if failedAt := taskFailedAt(r); !failedAt.IsZero() && now.Sub(failedAt) < after {

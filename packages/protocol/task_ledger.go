@@ -95,11 +95,13 @@ const (
 	TaskBySession = "session"
 	// TaskByBoard is a task a board card started.
 	TaskByBoard = "board"
+	// TaskByCanary is a session in which a rollout tries a new version. It is no work that anybody waits for.
+	TaskByCanary = "canary"
 )
 
 // TaskDispatcher is who gave a task out.
 type TaskDispatcher struct {
-	// Kind is TaskBySession, TaskByBoard or a WorkspaceProvenance; empty when it is not known.
+	// Kind is TaskBySession, TaskByBoard, TaskByCanary or a WorkspaceProvenance; empty when it is not known.
 	Kind string `json:"kind,omitempty"`
 	// SessionID is the session that gave the task out.
 	SessionID string `json:"sessionId,omitempty"`
@@ -235,6 +237,8 @@ type TaskRecord struct {
 	Branch      string `json:"branch,omitempty"`
 	Worktree    string `json:"worktree,omitempty"`
 	Status      string `json:"status"`
+	// StatusAt is when the task got its status; zero on a record from before the field.
+	StatusAt time.Time `json:"statusAt,omitzero"`
 	// Outcome is TaskDone or TaskFailed once the task ended, and stays when it is archived.
 	Outcome string `json:"outcome,omitempty"`
 	// Phase is what a running task does at the moment: an ActivityKind, or what it waits for.
@@ -267,7 +271,7 @@ func (r *TaskRecord) SetStatus(status, eventType, detail string, at time.Time) b
 	if r.Status == status {
 		return false
 	}
-	r.Status = status
+	r.Status, r.StatusAt = status, at
 	switch status {
 	case TaskDone, TaskFailed:
 		// A session that is taken out of the archive did not finish again.

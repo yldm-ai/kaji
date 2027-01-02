@@ -22,10 +22,10 @@ import (
 //
 // Note: why the board has no tasks of its own, see .agents/notes/implemented/feature/2026-12-30-the-task-board-is-the-ledger.md.
 
-// boardable reports whether a task enters the board by itself. Runs that a clock or an arena starts by the dozen do not; they can be moved there.
+// boardable reports whether a task enters the board by itself. Runs that a clock, an arena or the canary of a rollout starts by the dozen do not; they can be moved there.
 func boardable(r *protocol.TaskRecord) bool {
 	switch r.DispatchedBy.Kind {
-	case string(protocol.ProvenanceSchedule), string(protocol.ProvenanceArena):
+	case string(protocol.ProvenanceSchedule), string(protocol.ProvenanceArena), protocol.TaskByCanary:
 		return r.Key != ""
 	}
 	return r.MergedInto == ""
@@ -267,7 +267,8 @@ func (l *taskLedger) changeTask(ctx context.Context, req protocol.TaskUpdateRequ
 			if req.DueAt == nil && !req.ClearDueAt {
 				req.DueAt, req.ClearDueAt = c.DueAt, c.DueAt == nil
 			}
-			if req.Blocked == nil {
+			// An empty text takes away what the session reported too, so it goes along only when it is the news.
+			if req.Blocked == nil && (own.Card != nil && own.Card.Blocked != "" || c.Blocked != "") {
 				req.Blocked = &c.Blocked
 			}
 			if req.FailureReason == nil {
@@ -356,9 +357,11 @@ func (l *taskLedger) linkHere(task protocol.TaskRecord, sessionID, who string) (
 		r.CreatedAt = task.CreatedAt
 	}
 	r.PutOnBoard(now)
+	edited := r.Card.EditedAt
 	if task.Card != nil {
 		c := *task.Card
-		c.Column, c.Order, c.MovedAt, c.EditedAt = r.Card.Column, r.Card.Order, r.Card.MovedAt, &now
+		// Linking it is an edit, but it does not say where the task belongs: that is for the merge below.
+		c.Column, c.Order, c.MovedAt, c.EditedAt, edited = r.Card.Column, r.Card.Order, r.Card.MovedAt, nil, &now
 		if r.Card.Column == protocol.TaskColumnNone {
 			c.Column = task.Card.Column
 		}
@@ -382,6 +385,9 @@ func (l *taskLedger) linkHere(task protocol.TaskRecord, sessionID, who string) (
 	}
 	r.AddPullRequests(links)
 	r.FollowMerge(now)
+	c := *r.Card
+	c.EditedAt = edited
+	r.Card = &c
 	history := append(slices.Clone(task.History), was.History...)
 	slices.SortStableFunc(history, func(a, b protocol.TaskEvent) int { return a.At.Compare(b.At) })
 	r.History = nil

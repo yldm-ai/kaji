@@ -11923,6 +11923,8 @@ taskBoardFailed:
   message: "失败"
 taskBoardBlocked:
   message: "受阻"
+taskBoardLeftOpen:
+  message: "未解决"
 taskBoardNeedsInput:
   message: "等待输入"
 taskBoardUntitled:

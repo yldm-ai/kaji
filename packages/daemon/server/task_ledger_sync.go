@@ -627,14 +627,21 @@ func (l *taskLedger) accept(ctx context.Context, req protocol.TaskAcceptRequest)
 	})
 }
 
-// archive puts away a task that ended without a session, or whose host is out of reach. The others are archived with their session, which has the same record.
+// archive puts away a task that ended without a session, or whose host is out of reach, and takes it off the board. The others are archived with their session, which has the same record. One that is archived already only leaves the board.
 func (l *taskLedger) archive(ctx context.Context, req protocol.TaskArchiveRequest) (protocol.TaskRecord, error) {
 	if req.ID = strings.TrimSpace(req.ID); req.ID == "" {
 		return protocol.TaskRecord{}, errors.New("a task ID is required")
 	}
 	if req.ServerID == "" {
-		if r, done, err := l.archiveLost(req.ID); done || err != nil {
+		r, done, err := l.archiveLost(req.ID)
+		if done || err != nil {
 			return r, err
+		}
+		if r.Status == protocol.TaskArchived {
+			if !r.OnBoard() || r.Card.Column == protocol.TaskColumnDone {
+				return r, nil
+			}
+			return l.changeTask(ctx, protocol.TaskUpdateRequest{ID: r.ID, Column: protocol.TaskColumnNone})
 		}
 	}
 	return l.edit(ctx, req.ID, req.ServerID, protocol.MsgTaskArchiveReq, func(id, serverID string) any {
@@ -649,6 +656,7 @@ func (l *taskLedger) archive(ctx context.Context, req protocol.TaskArchiveReques
 			return fmt.Errorf("the task has not ended, it is %s", r.Status)
 		}
 		r.SetStatus(protocol.TaskArchived, protocol.TaskEventArchived, "", now)
+		r.LeaveBoard(now)
 		return nil
 	})
 }

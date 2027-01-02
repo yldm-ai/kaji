@@ -104,7 +104,7 @@ func TestTasksOfALostHostEnd(t *testing.T) {
 	if r := ledgerTask(t, center, here); r.Status != protocol.TaskNeedsInput {
 		t.Errorf("the question here is %+v", r)
 	}
-	if r, err := cl.ArchiveTask(t.Context(), done); err != nil || r.Status != protocol.TaskArchived || r.Outcome != protocol.TaskDone || r.Failure != "" {
+	if r, err := cl.ArchiveTask(t.Context(), done); err != nil || r.Status != protocol.TaskArchived || r.Outcome != protocol.TaskDone || r.Failure != "" || r.OnBoard() {
 		t.Errorf("one that had ended, put away: %+v, %v", r, err)
 	}
 }
@@ -119,6 +119,7 @@ func TestTasksLeftByLostHostsEnd(t *testing.T) {
 	for i, r := range []protocol.TaskRecord{
 		{ID: "waits", Status: protocol.TaskNeedsInput, CreatedAt: at, UpdatedAt: at},
 		{ID: "runs", Status: protocol.TaskRunning, PullRequests: []protocol.TaskPullRequest{pr("merged"), pr("open")}, CreatedAt: at, UpdatedAt: at},
+		{ID: "planned", Status: protocol.TaskPlanned, CreatedAt: at, UpdatedAt: at},
 		{ID: "merged", Status: protocol.TaskNeedsInput, PullRequests: []protocol.TaskPullRequest{pr("closed"), pr("merged")}, CreatedAt: at, UpdatedAt: at},
 		{ID: "done", Status: protocol.TaskDone, Outcome: protocol.TaskDone, CreatedAt: at, UpdatedAt: at},
 		{ID: "failed", Status: protocol.TaskFailed, Failure: "out of quota", CreatedAt: at, UpdatedAt: at},
@@ -136,6 +137,7 @@ func TestTasksLeftByLostHostsEnd(t *testing.T) {
 	for id, want := range map[string][2]string{
 		"waits":         {protocol.TaskArchived, protocol.TaskFailed},
 		"runs":          {protocol.TaskArchived, protocol.TaskFailed},
+		"planned":       {protocol.TaskPlanned, ""},
 		"merged":        {protocol.TaskArchived, protocol.TaskDone},
 		"done":          {protocol.TaskDone, protocol.TaskDone},
 		"failed":        {protocol.TaskArchived, protocol.TaskFailed},
@@ -143,7 +145,7 @@ func TestTasksLeftByLostHostsEnd(t *testing.T) {
 		"sent":          {protocol.TaskArchived, protocol.TaskFailed},
 	} {
 		r := ledgerTask(t, d, id)
-		if r.Status != want[0] || r.Outcome != want[1] || (r.Failure == "") != (id == "merged" || id == "done") {
+		if r.Status != want[0] || r.Outcome != want[1] || (r.Failure == "") != (id == "merged" || id == "done" || id == "planned") {
 			t.Errorf("%s: %+v", id, r)
 		}
 	}

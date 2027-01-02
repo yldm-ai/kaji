@@ -12230,6 +12230,8 @@ taskBoardFailed:
   message: "Failed"
 taskBoardBlocked:
   message: "Blocked"
+taskBoardLeftOpen:
+  message: "Left open"
 taskBoardNeedsInput:
   message: "Needs input"
 taskBoardUntitled:
