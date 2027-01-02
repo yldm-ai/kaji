@@ -97,11 +97,13 @@ const (
 	TaskByBoard = "board"
 	// TaskByCanary is a session in which a rollout tries a new version. It is no work that anybody waits for.
 	TaskByCanary = "canary"
+	// TaskByBot is a conversation with a bot: a chat with it, a group, a chat service, or its own look around. What it starts as work is a task of its own.
+	TaskByBot = "bot"
 )
 
 // TaskDispatcher is who gave a task out.
 type TaskDispatcher struct {
-	// Kind is TaskBySession, TaskByBoard, TaskByCanary or a WorkspaceProvenance; empty when it is not known.
+	// Kind is TaskBySession, TaskByBoard, TaskByCanary, TaskByBot or a WorkspaceProvenance; empty when it is not known.
 	Kind string `json:"kind,omitempty"`
 	// SessionID is the session that gave the task out.
 	SessionID string `json:"sessionId,omitempty"`

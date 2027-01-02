@@ -428,6 +428,31 @@ func TestCanarySessionsStayOffTheBoard(t *testing.T) {
 	}
 }
 
+// A chat with a bot is a conversation that nobody accepts. What the bot works on is a task.
+func TestChatsWithBotsStayOffTheBoard(t *testing.T) {
+	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	cl := dialTestClient(t, t.Context(), client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	for _, c := range []struct {
+		name   string
+		labels map[string]string
+		board  bool
+	}{
+		{"a chat", map[string]string{"kaji.bot_role": "home"}, false},
+		{"a group", map[string]string{"kaji.bot_role": "group"}, false},
+		{"a look around", map[string]string{"kaji.bot_role": "look_around"}, false},
+		{"a chat about an item", map[string]string{"kaji.bot_role": "home", "kaji.bot_item_id": "item-1"}, true},
+		{"a worker", map[string]string{"kaji.bot_role": "worker", "kaji.bot_item_id": "item-2"}, true},
+	} {
+		snap, err := cl.CreateSession(t.Context(), protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo", Labels: c.labels}, Prompt: "hello"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := waitTask(t, d, snap.ID, "the end", hasStatus(protocol.TaskDone)); r.OnBoard() != c.board {
+			t.Errorf("%s is on the board: %v (%+v)", c.name, r.OnBoard(), r.DispatchedBy)
+		}
+	}
+}
+
 // A task is worked on until its session ends, whatever was merged before.
 func TestTaskBoardMergeInTheMiddle(t *testing.T) {
 	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")

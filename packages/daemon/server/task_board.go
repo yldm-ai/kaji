@@ -22,11 +22,13 @@ import (
 //
 // Note: why the board has no tasks of its own, see .agents/notes/implemented/feature/2026-12-30-the-task-board-is-the-ledger.md.
 
-// boardable reports whether a task enters the board by itself. Runs that a clock, an arena or the canary of a rollout starts by the dozen do not; they can be moved there.
+// boardable reports whether a task enters the board by itself. Runs that a clock, an arena or the canary of a rollout starts by the dozen do not; they can be moved there. Neither does a conversation with a bot, which nobody accepts, until it opened a pull request.
 func boardable(r *protocol.TaskRecord) bool {
 	switch r.DispatchedBy.Kind {
 	case string(protocol.ProvenanceSchedule), string(protocol.ProvenanceArena), protocol.TaskByCanary:
 		return r.Key != ""
+	case protocol.TaskByBot:
+		return r.Key != "" || len(r.PullRequests) > 0
 	}
 	return r.MergedInto == ""
 }

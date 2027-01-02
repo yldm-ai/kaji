@@ -79,6 +79,8 @@ func checkoutRefusal(m locales.Messages, refused *protocol.CheckoutError) string
 		}
 	case protocol.CheckoutErrNothingToCommit:
 		return m.CheckoutNothingToCommit()
+	case protocol.CheckoutErrNoIdentity:
+		return m.CheckoutNoIdentity()
 	case protocol.CheckoutErrNoRemote:
 		return m.ShipBlockNoRemote()
 	}

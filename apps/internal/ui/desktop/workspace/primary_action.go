@@ -189,7 +189,7 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 			},
 			core.Show{
 				When: func() bool { return !synced.Get() },
-				Then: func(cx *core.Scope) core.Node { return shipStatusText(cx, app, view, colors) },
+				Then: func(cx *core.Scope) core.Node { return shipStatusText(cx, app, view, colors, outputOpen) },
 			},
 			core.Show{
 				When: func() bool { return confirming.Get() != nil },
@@ -256,8 +256,8 @@ func shipResultText(cx *core.Scope, r state.ShipRun) string {
 	return ""
 }
 
-// shipStatusText sits beside the button: a failed run's readable error, a finished run's result (a change request opens in the browser), or why the step cannot run.
-func shipStatusText(cx *core.Scope, app *state.AppState, view *core.Memo[shipActionView], colors ui.Colors) core.Node {
+// shipStatusText sits beside the button: a failed run's readable error, which opens in full because the header has room for its beginning only, a finished run's result (a change request opens in the browser), or why the step cannot run.
+func shipStatusText(cx *core.Scope, app *state.AppState, view *core.Memo[shipActionView], colors ui.Colors, outputOpen *core.Signal[bool]) core.Node {
 	text := func(id string, content func() string, color func() core.Color) core.Node {
 		return core.Text{
 			TestID:      id,
@@ -268,12 +268,14 @@ func shipStatusText(cx *core.Scope, app *state.AppState, view *core.Memo[shipAct
 		}
 	}
 	failedText := func(cx *core.Scope) core.Node {
-		return text("ship-error", func() string {
-			if err := app.Ship.Current().Err; err != nil {
-				return workspace.DescribeErr(cx, err)
-			}
-			return ""
-		}, func() core.Color { return theme.StatusDanger(cx.Dark()) })
+		why := func() string { return shipErrorText(cx, app) }
+		return motion.Button{
+			TestID:    "ship-error",
+			LabelFunc: why,
+			OnPress:   func(core.PressEvent) { outputOpen.Set(true) },
+			Style:     core.Style{MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)},
+			Children:  []core.Node{text("ship-error-text", why, func() core.Color { return theme.StatusDanger(cx.Dark()) })},
+		}
 	}
 	resultLink := func(cx *core.Scope) core.Node {
 		ok := func() core.Color { return theme.StatusSuccess(cx.Dark()) }
@@ -311,6 +313,14 @@ func shipStatusText(cx *core.Scope, app *state.AppState, view *core.Memo[shipAct
 			}
 		},
 	}
+}
+
+// shipErrorText is why the last run failed, "" when it did not.
+func shipErrorText(cx *core.Scope, app *state.AppState) string {
+	if err := app.Ship.Current().Err; err != nil {
+		return workspace.DescribeErr(cx, err)
+	}
+	return ""
 }
 
 // shipMenu is the ▾ beside the button: the fixed steps, each with the reason it cannot run, the merge method Merge remembers, and a failed run's full output.
@@ -549,6 +559,9 @@ func shipOutputDialog(cx *core.Scope, app *state.AppState, open *core.Signal[boo
 		},
 		Style: core.Style{Width: core.Pt(640), MaxWidth: core.Pct(100)},
 		Children: []core.Node{
+			core.Show{When: func() bool { return shipErrorText(cx, app) != "" }, Then: func(cx *core.Scope) core.Node {
+				return core.Text{TestID: "ship-output-reason", ContentFunc: func() string { return shipErrorText(cx, app) }, Selectable: core.SelectableOn, Style: core.Style{FontSize: 13}}
+			}},
 			core.Scroll{
 				Style: core.Style{MaxHeight: core.Pt(420)},
 				Children: []core.Node{

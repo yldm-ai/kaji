@@ -55,3 +55,22 @@ func TestNewBotGroupChoicesHaveNames(t *testing.T) {
 		}
 	}
 }
+
+// TestANewBotNeedsAName turns the button off that would do nothing.
+func TestANewBotNeedsAName(t *testing.T) {
+	app, st, _, _ := modalstest.StartRefusing(t, core.IdiomDesktop, protocol.MsgBotCreateReq, newBotDialog)
+	st.Bots.NewBotTab.Set("scratch")
+	st.Bots.NewBotOpen.Set(true)
+	app.WaitFor("id:new-bot-create-submit", 3*time.Second)
+	app.Settle()
+	for _, step := range []struct {
+		name string
+		off  bool
+	}{{"", true}, {"  ", true}, {"Luna", false}} {
+		app.Type("id:new-bot-name", step.name)
+		app.Settle()
+		if got := app.Find("id:new-bot-create-submit").Props.Disabled; got != step.off {
+			t.Errorf("with the name %q the button is off: %v, want %v", step.name, got, step.off)
+		}
+	}
+}

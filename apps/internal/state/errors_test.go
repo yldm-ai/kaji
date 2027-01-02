@@ -354,6 +354,7 @@ func TestRefusalsOfTheDaemonAreToldInTheUsersLanguage(t *testing.T) {
 			{unknownForge, unknownForge.Message},
 			{limited, m.CheckoutForgeRateLimited("GitHub", "15:20")},
 			{checkout(protocol.CheckoutErrNothingToCommit), m.CheckoutNothingToCommit()},
+			{checkout(protocol.CheckoutErrNoIdentity), m.CheckoutNoIdentity()},
 			{checkout(protocol.CheckoutErrNoRemote), m.ShipBlockNoRemote()},
 			{&protocol.ProviderError{Code: protocol.ProviderErrNoModel, Message: "structured generation failed"}, m.ProviderNoModel()},
 			{noAnswer, m.ProviderNoAnswer("codex: overloaded")},

@@ -663,11 +663,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																						if st.Outcome != "" {
 																							name += " → " + st.Outcome
 																						}
-																						// One line per step: a multi-line output (a session's Markdown reply) would otherwise wrap the row around its status dot.
-																						out := strings.Join(strings.Fields(st.Output), " ")
-																						if r := []rune(out); len(r) > 80 {
-																							out = string(r[:80]) + "…"
-																						}
+																						out := stepOutputLine(st)
 																						if out != "" {
 																							return fmt.Sprintf("%s (%s): %s", name, st.Kind, out)
 																						}
@@ -749,4 +745,17 @@ func runFooter(r protocol.WorkflowRun) string {
 		parts = append(parts, fmt.Sprintf("%s: %v", k, r.Outputs[k]))
 	}
 	return strings.Join(parts, " · ")
+}
+
+// stepOutputLine is the output of a step in one line: more would wrap the row around its status dot. A reply loses its Markdown, which the output of a command is not.
+func stepOutputLine(st protocol.WorkflowStepRun) string {
+	out := st.Output
+	if st.Kind == "session" || st.Kind == "bot" {
+		out = protocol.PlainMarkdown(out)
+	}
+	out = strings.Join(strings.Fields(out), " ")
+	if r := []rune(out); len(r) > 80 {
+		out = string(r[:80]) + "…"
+	}
+	return out
 }

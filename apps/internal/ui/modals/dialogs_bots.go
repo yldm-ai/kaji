@@ -12,6 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/internal/ui/screens"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -416,6 +417,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 												Variant:  ui.ButtonPrimary,
 												Size:     ui.SizeSmall,
 												Busy:     app.Bots.Busy.Get,
+												Disabled: screens.Blank(nameVal),
 												OnPress:  create,
 											},
 										},
@@ -464,6 +466,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 																Variant:  ui.ButtonSecondary,
 																Size:     ui.SizeSmall,
 																Busy:     app.Bots.Busy.Get,
+																Disabled: screens.Blank(importDir),
 																OnPress:  scanImport,
 															},
 														},
@@ -797,6 +800,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 								Variant:  ui.ButtonPrimary,
 								Size:     ui.SizeSmall,
 								Busy:     app.Bots.Busy.Get,
+								Disabled: screens.Blank(nameVal),
 								OnPress:  create,
 							},
 						},

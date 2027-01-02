@@ -181,7 +181,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			out[i] = base.CommandItem{
 				ID:          "file:" + f.Path,
 				Label:       filepath.Base(f.Path),
-				Description: f.Path,
+				Description: formdata.SessionFileFolder(f.Path),
 				Keywords:    []string{f.Path},
 				Group:       group,
 				Icon:        icon,

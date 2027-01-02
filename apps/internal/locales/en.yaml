@@ -105,6 +105,8 @@ checkoutForgeRateLimited:
   message: "{forge} takes no more requests until {time}."
 checkoutNothingToCommit:
   message: "There are no changes to commit."
+checkoutNoIdentity:
+  message: "Git has no name and email for your commits on that computer. Run there: git config --global user.name \"Your Name\" && git config --global user.email \"you@example.com\""
 providerNoModel:
   message: "No model is ready to write this. Set one up under Settings > Providers."
 providerNoAnswer:

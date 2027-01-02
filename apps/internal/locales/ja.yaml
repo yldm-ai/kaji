@@ -98,6 +98,8 @@ checkoutForgeRateLimited:
   message: "{forge} へのリクエストが上限に達しました。{time} に再開できます。"
 checkoutNothingToCommit:
   message: "コミットする変更がありません。"
+checkoutNoIdentity:
+  message: "そのコンピューターの Git にコミット用の名前とメールアドレスがありません。そこで実行してください: git config --global user.name \"あなたの名前\" && git config --global user.email \"you@example.com\""
 providerNoModel:
   message: "これを生成できるモデルがありません。プロバイダー設定で準備してください。"
 providerNoAnswer:
