@@ -222,13 +222,15 @@ Every daemon keeps a record of each task that one of its sessions was given, wit
 kaji-cli tasks list --status running,needs-input        # queued, running, needs-input, done, failed or archived
 kaji-cli tasks list --host studio --since 24h --json    # tasks of one host that changed in the last day
 kaji-cli tasks show <task-id>                           # one record with its history; a key or a session ID works too
-kaji-cli tasks accept <task-id> --by QA --note "..."    # or reject; without --by, the calling session or you
+kaji-cli tasks accept <task-id>... --by QA --note "..." # or reject; without --by, the calling session or you
 kaji-cli tasks archive <task-id>...                     # put away tasks without a session, or whose host is gone, and take them off the board
 ```
 
 `control digest`, `control status` and the control page show the ledger too, without prompts, the text of questions and failures, and paths. For a pull request of Kaji's own repository the record names the first version with it that runs on the task's host. A host whose daemon is older than the ledger has no records until it is updated; `tasks list` names it.
 
 When a cloud node is destroyed or a host is removed, its tasks that had not ended are archived within 5 minutes, and `failure` says why. The same happens when a cloud node that should be up has not answered for an hour. If the host comes back, its tasks are again as they are there. A task that waits for an answer on any other offline host is not counted as `needs-input`: `outOfReach` counts it, and `tasks list --host <host>` lists it.
+
+The host of a task follows the pull requests that its session opened. Those that nobody follows, because the host is out of reach, the task ended more than a day ago or somebody linked them by hand, the control computer reads itself every 5 minutes while their task is on the board. It uses the `gh` sign-in of that computer and asks for up to 50 pull requests in one GraphQL request, so this takes 12 of GitHub's 5,000 GraphQL points an hour, or 24 with more than 50 open links, and none of its REST requests. GitLab and Gitea answer for one at a time, so at most 10 are read in a round. After a rate limit it waits until the limit ends, and after other failures longer each time, up to an hour. A pull request that cannot be read keeps its last state, and `tasks show` says why (`failure` in the JSON). A failed task whose pull requests were merged no longer counts as failed once its session cannot go on.
 
 ### Task board
 
@@ -239,12 +241,15 @@ A conversation leaves the board when its session is archived. A task stays when 
 ```bash
 kaji-cli tasks create "Fix the login redirect" --body "..." --issue https://github.com/acme/app/issues/7
 kaji-cli tasks board --column doing,review --json       # read it
-kaji-cli tasks move <task-id> todo
+kaji-cli tasks move <task-id>... todo
 kaji-cli run --task <task-id> "Fix the login redirect"  # a new session works on it
 kaji-cli tasks link <task-id> --session <session-id>    # or one that exists
 kaji-cli tasks edit <task-id> --blocked "waiting for the API key"
 kaji-cli tasks move <task-id> done --evidence "Logged in on staging, the redirect works" --evidence-url https://example.com/shot.png
+kaji-cli tasks accept https://github.com/acme/app/pull/42 --evidence "Logged in on staging, the redirect works"
 ```
+
+`tasks accept`, `reject` and `move` take several tasks. `accept` and `reject` also take the address of a pull request, which stands for every task on the board that links it; `accept` leaves those in Done as they are. Each task is changed by itself and needs its evidence as if it were alone. The command prints what became of each, names those that were refused and then ends with an error. With `--json`, one task ID gives an object, and several or an address a list.
 
 A task is done only when somebody accepts it with evidence. A merge or a rollout is not enough, and the daemon refuses the move without it. `tasks reject` sends a task back to To Do, and it then needs new evidence. When the session of a task in Done goes on and then fails or waits, the card stays there and says so. `digest.board` has the number of tasks in each column and those that need somebody. An acceptance without evidence waits in In Review until somebody adds some. Within a column, except Done, urgent tasks come first, then high, medium and low ones; a task without a priority stands with the medium ones.
 

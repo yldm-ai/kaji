@@ -202,3 +202,95 @@ func TestCLITaskBoard(t *testing.T) {
 		t.Fatalf("cleared fields: %+v", cleared.Card)
 	}
 }
+
+// Several tasks are checked and moved at once, a pull request stands for its tasks, and one that is refused does not stop the others.
+func TestCLITasksAtOnce(t *testing.T) {
+	d := startLoadedCLIDaemon(t, machineAt(10))
+	addr := d.Addr()
+	const pull = "https://github.com/acme/app/pull/7"
+	create := func(title string, args ...string) string {
+		t.Helper()
+		return cliJSON[protocol.TaskRecord](t, addr, append([]string{"tasks", "create", title}, args...)...).ID
+	}
+	first, second := create("First", "--pr", pull), create("Second", "--pr", "https://github.com/Acme/App/pull/7/files", "--pr", "https://github.com/acme/app/pull/8")
+	other := create("Other", "--pr", "https://github.com/acme/app/pull/70")
+	columns := func(want string) {
+		t.Helper()
+		got := ""
+		for _, id := range []string{first, second, other} {
+			got += cliJSON[protocol.TaskRecord](t, addr, "tasks", "show", id).Card.Column + " "
+		}
+		if strings.TrimSpace(got) != want {
+			t.Errorf("the tasks are in %s, want %s", got, want)
+		}
+	}
+	columns("backlog backlog backlog")
+
+	if got := cliJSON[[]protocol.TaskRecord](t, addr, "tasks", "move", first, second, other, "review"); len(got) != 3 {
+		t.Errorf("moved %+v", got)
+	}
+	columns("review review review")
+	out, err := runCLI(t, "--host", addr, "tasks", "move", first, "tk-nosuch", other, "todo")
+	if err == nil || !strings.Contains(err.Error(), "tk-nosuch: no task") || !strings.Contains(out, first) || !strings.Contains(out, other) {
+		t.Errorf("with one that is not there: %v\n%s", err, out)
+	}
+	columns("todo review todo")
+	// Done takes evidence of every one.
+	if out, err := runCLI(t, "--host", addr, "tasks", "move", first, second, "done"); err == nil || !strings.Contains(err.Error(), first+": ") || !strings.Contains(err.Error(), second+": ") {
+		t.Errorf("done without evidence: %v\n%s", err, out)
+	}
+	columns("todo review todo")
+
+	if got := cliJSON[[]protocol.TaskRecord](t, addr, "tasks", "accept", pull, "--by", "QA"); len(got) != 2 || got[0].Acceptance == nil || got[1].Acceptance == nil {
+		t.Errorf("accepted without evidence %+v", got)
+	}
+	columns("todo review todo")
+	if got := cliJSON[[]protocol.TaskRecord](t, addr, "tasks", "accept", first, pull, "--by", "QA", "--evidence", "It works"); len(got) != 2 {
+		t.Errorf("accepted %+v", got)
+	}
+	columns("done done todo")
+	at := cliJSON[protocol.TaskRecord](t, addr, "tasks", "show", first).Acceptance.At
+	if got := cliJSON[[]protocol.TaskRecord](t, addr, "tasks", "accept", pull, "--by", "Somebody", "--evidence", "Again"); len(got) != 0 {
+		t.Errorf("accepted what is done: %+v", got)
+	}
+	if got := cliJSON[protocol.TaskRecord](t, addr, "tasks", "show", first).Acceptance; got.By != "QA" || !got.At.Equal(at) {
+		t.Errorf("the acceptance became %+v", got)
+	}
+	out, err = runCLI(t, "--host", addr, "tasks", "reject", pull, "https://github.com/acme/app/pull/99", "--by", "QA")
+	if err == nil || !strings.Contains(err.Error(), "pull/99: no task on the board links it") || strings.Count(out, "is rejected by QA") != 2 {
+		t.Errorf("rejected: %v\n%s", err, out)
+	}
+	columns("todo todo todo")
+	cliFails(t, addr, "not the address of a pull request", "tasks", "accept", "https://github.com/acme/app/issues/7")
+}
+
+// Tasks that are checked at once make room under the limit of a project at once, so new work is no longer held.
+func TestCLITasksAtOnceMakeRoomForNewWork(t *testing.T) {
+	d := startLoadedCLIDaemon(t, machineAt(10))
+	addr := d.Addr()
+	repo, _ := newGitRepo(t)
+	writeRepoFile(t, repo, "kaji.yaml", "acceptance:\n  reviewLimit: 1\n")
+	const pull = "https://github.com/acme/app/pull/7"
+	var ids []string
+	for _, args := range [][]string{{"First", "--pr", pull}, {"Second", "--pr", pull}, {"Third"}} {
+		ids = append(ids, cliJSON[protocol.TaskRecord](t, addr, append([]string{"tasks", "create"}, args...)...).ID)
+	}
+	held := func(when string, want bool) {
+		t.Helper()
+		_, err := d.cl.CreateWorkspace(d.ctx, protocol.CreateWorkspaceRequest{Cwd: repo, CreateWorktree: true, FromSession: "se-agent"})
+		if want && (err == nil || !strings.Contains(err.Error(), "new work is paused")) || !want && err != nil {
+			t.Errorf("%s: %v", when, err)
+		}
+	}
+	held("nothing is In Review", false)
+	cliJSON[[]protocol.TaskRecord](t, addr, append(append([]string{"tasks", "move"}, ids...), "review")...)
+	held("three are In Review", true)
+	cliJSON[[]protocol.TaskRecord](t, addr, "tasks", "accept", pull, "--by", "QA")
+	held("accepted without evidence", true)
+	cliJSON[[]protocol.TaskRecord](t, addr, "tasks", "accept", pull, "--by", "QA", "--evidence", "It works")
+	held("accepted", false)
+	cliJSON[[]protocol.TaskRecord](t, addr, "tasks", "move", ids[0], ids[1], "review")
+	held("taken out of Done", true)
+	cliJSON[[]protocol.TaskRecord](t, addr, "tasks", "reject", pull, "--by", "QA")
+	held("rejected", false)
+}
