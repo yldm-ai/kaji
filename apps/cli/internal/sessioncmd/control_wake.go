@@ -34,7 +34,7 @@ func newControlWakeCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "wake",
 		Short: "Wait until an agent has to read the events of the control center, and say so once",
-		Long:  "Wait until there is news for the agent that reads with kaji control follow --once and this cursor, print one line, and end. The line has no events, only the command that reads them: an agent works on a wake long after it came, and then gets what is new at that moment instead of what was new when it was woken. Until it has read, it is not woken again, so wakes never queue up. A session that waits for an answer wakes at once, everything else when it is as old as --every. Run it in a loop, or from a hook at an interval with --timeout, which ends it without a line when there is no reason to wake.",
+		Long:  "Wait until there is news for the agent that reads with kaji control follow --once and this cursor, print one line, and end. The line has no events, only the command that reads them: an agent works on a wake long after it came, and then gets what is new at that moment instead of what was new when it was woken. Until it has read, it is not woken again, so wakes never queue up. A session that waits for an answer and a pull request that got a merge conflict wake at once, everything else when it is as old as --every. Run it in a loop, or from a hook at an interval with --timeout, which ends it without a line when there is no reason to wake.",
 		Example: "  kaji control wake --cursor ~/manager.cursor\n" +
 			"  kaji control wake --cursor ~/manager.cursor --timeout 10s\n" +
 			"  kaji control follow --once --cursor ~/manager.cursor   # what the agent runs when it was woken",
@@ -74,7 +74,7 @@ func newControlWakeCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&file, "file", "", "File of kaji control receive to watch instead of asking the control computer")
 	cmd.Flags().StringVar(&cursor, "cursor", "", "Cursor file of the agent that is woken (default: as for kaji control follow)")
-	cmd.Flags().DurationVar(&every, "every", 10*time.Minute, "How old news gets before it wakes, unless a session waits for an answer")
+	cmd.Flags().DurationVar(&every, "every", 10*time.Minute, "How old news gets before it wakes, unless a session waits for an answer or a pull request has a conflict")
 	cmd.Flags().DurationVar(&again, "again", time.Hour, "Wake again after this time when the agent did not read, in case the wake got lost")
 	cmd.Flags().DurationVar(&timeout, "timeout", 0, "End without a line after this time (default: wait as long as it takes)")
 	return cmd
@@ -176,7 +176,7 @@ func (w *waker) watch(ctx context.Context, at []byte) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if !news.Oldest.IsZero() && (news.Asks || time.Since(news.Oldest) >= w.every) {
+		if !news.Oldest.IsZero() && (news.Asks || news.Conflict || time.Since(news.Oldest) >= w.every) {
 			if wake, err := w.mark(at); wake || err != nil {
 				return wake, err
 			}

@@ -26,6 +26,8 @@ type News struct {
 	Oldest time.Time
 	// Asks says that a session in it waits for an answer.
 	Asks bool
+	// Conflict says that a pull request in it cannot be merged without solving conflicts, by all that is in it.
+	Conflict bool
 }
 
 // OpenPeek is a Follower that only looks at what the reader of cursor has not read (News): it takes no lock and writes nothing. With feed it reads that instead of the file at path. The cursor has to exist.
@@ -48,7 +50,7 @@ func (f *Follower) News() (News, error) {
 		return News{}, err
 	}
 	var n News
-	open := map[string]bool{}
+	open, conflicts := map[string]bool{}, map[string]bool{}
 	for i := range f.waiting {
 		if f.waiting[i].done {
 			continue
@@ -64,9 +66,17 @@ func (f *Follower) News() (News, error) {
 			delete(open, waitKey(ev))
 		case asksIn(ev):
 			open[waitKey(ev)] = true
+		case ev.PullRequest != nil:
+			switch ev.Type {
+			case protocol.HookPRConflict:
+				conflicts[ev.PullRequest.URL] = true
+			case protocol.HookPRConflictSolved, protocol.HookPRMerged, protocol.HookPRClosed:
+				delete(conflicts, ev.PullRequest.URL)
+			}
 		}
 	}
 	n.Asks = n.Asks || len(open) > 0
+	n.Conflict = len(conflicts) > 0
 	return n, nil
 }
 
