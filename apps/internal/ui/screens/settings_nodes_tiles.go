@@ -3,7 +3,6 @@ package screens
 import (
 	"cmp"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -147,11 +146,10 @@ func nodeTiles(cx *core.Scope, id string, item func() state.Node) core.Node {
 			}
 		}
 	}
-	rate := func(v float64) string { return locales.NodeRate(cx, state.FormatBytes(uint64(max(v, 0)))) }
 	traffic := func(of func(protocol.MachineStatus) *protocol.Traffic, pick func(protocol.Traffic) float64) func() string {
 		return func() string {
 			if t := of(machine()); t != nil {
-				return rate(pick(*t))
+				return hostview.Rate(cx, pick(*t))
 			}
 			return ""
 		}
@@ -233,13 +231,7 @@ func nodeTiles(cx *core.Scope, id string, item func() state.Node) core.Node {
 		Note:  func() string { return "" },
 		Draw: func(d *core.Drawing, size core.Size, main, second core.Color) {
 			n := item()
-			// Both lines share a scale, which a quiet minute does not blow up.
-			top := 64 << 10 * 1.0
-			for _, v := range [][]float64{n.NetworkIn, n.NetworkOut} {
-				if len(v) > 0 {
-					top = max(top, slices.Max(v)*1.1)
-				}
-			}
+			top := hostview.TrafficTop(n.NetworkIn, n.NetworkOut)
 			drawNodeLine(d, size, n.NetworkOut, top, second)
 			drawNodeArea(d, size, n.NetworkIn, top, main)
 		},

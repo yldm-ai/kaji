@@ -31,7 +31,8 @@ func startHostsTab(t *testing.T, width, height core.Points, options state.BootOp
 		d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", MachineLoad: func() protocol.MachineStatus {
 			total, free := uint64(32<<30), free<<30
 			disks := []protocol.DiskStatus{{Role: protocol.DiskRoleHome, Path: "/", Free: 412 << 30, Total: 1000 << 30}}
-			return protocol.MachineStatus{Cores: 8, CPUBusyPercent: &cpu, Load1: &load, MemoryTotal: &total, MemoryAvailable: &free, Disks: disks}
+			return protocol.MachineStatus{Cores: 8, CPUBusyPercent: &cpu, Load1: &load, MemoryTotal: &total, MemoryAvailable: &free, Disks: disks,
+				DiskTraffic: &protocol.Traffic{In: 6.3e6, Out: 2.5e6}, NetworkTraffic: &protocol.Traffic{In: 422e3, Out: 268e3}}
 		}})
 		if err != nil {
 			t.Fatal(err)
@@ -132,7 +133,7 @@ func MobileHostsTab(t *testing.T) {
 			app.Press(card(current))
 			app.WaitFor("id:host-page", 3*time.Second)
 			hostSays(t, app, "id:host-status", "")
-			hostReads(app, "id:host-chart-", "cpu", "memory", "load")
+			hostReads(app, "id:host-chart-", "cpu", "memory", "load", "network")
 			for range 3 {
 				app.Advance(time.Second)
 				app.Settle()
@@ -145,6 +146,7 @@ func MobileHostsTab(t *testing.T) {
 			}
 			shot("page")
 			hostSays(t, app, "id:host-disk-home", "412 GB free · 588 GB of 1000 GB")
+			app.WaitFor("id:host-disk-traffic", 3*time.Second)
 			hostSays(t, app, "id:host-sessions", "Sessions, 2")
 			app.ScrollIntoView("id:host-terminals")
 			shot("page-work")
@@ -176,7 +178,7 @@ func MobileHostsTab(t *testing.T) {
 			// 4. Work starts on a linked computer too. It has no settings, as it is not paired.
 			app.Press(card(links.build))
 			app.WaitFor("id:host-page", 3*time.Second)
-			hostReads(app, "id:host-chart-", "cpu", "memory", "load")
+			hostReads(app, "id:host-chart-", "cpu", "memory", "load", "network")
 			if app.Exists("id:host-settings") {
 				t.Error("the page of a linked computer has settings")
 			}
