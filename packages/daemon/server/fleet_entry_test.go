@@ -487,3 +487,42 @@ func testEntryListsItsOwnSessions(t *testing.T, center bool) {
 		expect("the ones of a by the name it has at the control computer", protocol.ControlSessionsRequest{Archived: true, Brief: true, Host: h.Name}, open, archived)
 	}
 }
+
+// A computer without a password tells every connection from itself what happens in its sessions, before a hello too. A device with limited rights, which another computer passes on to it, hears nothing of that until its rights are known there.
+func TestARoutedSessionHearsNothingBeforeItsHello(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	all := startPlacedHosts(t, ctx, 8, "a", "b")
+	a, b := all[0], all[1]
+	id := a.link(t, ctx, "Beta", b)
+	phone := a.phone(t, ctx, protocol.PresetViewer)
+	before := len(b.clientsSnapshot())
+	rt, err := phone.OpenRoute(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 20*time.Second, "b to have the connection", func() bool { return len(b.clientsSnapshot()) > before })
+	b.broadcastSessionUpdate(&protocol.SessionSnapshot{ID: "se-private", Title: "private"})
+
+	hello := `{"clientId":"x","clientType":"desktop","protocolVersion":` + string(must(json.Marshal(protocol.ProtocolVersion))) + `,"type":"hello"}`
+	if err := rt.Write(ctx, websocket.MessageText, []byte(hello)); err != nil {
+		t.Fatal(err)
+	}
+	var env protocol.Envelope
+	if _, data, err := rt.Read(ctx); err != nil || json.Unmarshal(data, &env) != nil || env.Type != protocol.EnvelopeStatus {
+		t.Fatalf("the first message is %s, %v, and not the answer to the hello", data, err)
+	}
+	b.broadcastSessionUpdate(&protocol.SessionSnapshot{ID: "se-later", Title: "later"})
+	for {
+		_, data, err := rt.Read(ctx)
+		if err != nil {
+			t.Fatalf("nothing of the sessions after the hello: %v", err)
+		}
+		if strings.Contains(string(data), "se-private") {
+			t.Fatalf("heard %s", data)
+		}
+		if strings.Contains(string(data), "se-later") {
+			return
+		}
+	}
+}
