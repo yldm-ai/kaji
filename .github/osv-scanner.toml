@@ -46,3 +46,4 @@ reason = "Ollama server only, no fixed version"
 id = "GO-2026-5750"
 ignoreUntil = 2027-03-31
 reason = "Ollama server only, no fixed version"
+# Trigger check, not to be merged.
