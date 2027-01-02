@@ -4,6 +4,7 @@ package state
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -107,7 +108,35 @@ func TestPhoneShowsTheInterfaceOfItsComputer(t *testing.T) {
 		t.Errorf("after the update the page is %q", text)
 	}
 
-	// One that fails to start gives way to the app's own, and does not come back until there is another.
+	// One whose process the system ended while the app was away loads again once the app is back, from an address that the web view does not have yet.
+	app.Post(func() { from.PageMessage(pageReady) })
+	seen := core.Environment{Idiom: core.IdiomPhone, HasWebView: true, HasIsolatedWebDataStore: true}
+	away := seen
+	away.Lifecycle = core.LifecycleBackground
+	app.SetEnvironment(away)
+	gone := from.source.GetUntracked()
+	app.Post(func() { from.PageFailed(core.ErrWebProcessGone); from.PageFailed(errors.New("connection refused")) })
+	app.Settle()
+	if from.source.GetUntracked() != gone {
+		t.Error("the page loads while its port is closed")
+	}
+	app.SetEnvironment(seen)
+	app.Settle()
+	if src := from.source.GetUntracked(); src == "" || src == gone {
+		t.Errorf("back in the app the page is at %q, before at %q", src, gone)
+	}
+	page.Jar, _ = cookiejar.New(nil)
+	if text := reads(); !strings.HasSuffix(text, "second") {
+		t.Errorf("after the return the page is %q", text)
+	}
+
+	// One that fails to start gets a second try, gives way to the app's own after that, and does not come back until there is another.
+	gone = from.source.GetUntracked()
+	app.Post(func() { from.PageFailed(core.ErrWebProcessGone) })
+	app.Settle()
+	if src := from.source.GetUntracked(); src == "" || src == gone {
+		t.Errorf("after the first failure the page is at %q, before at %q", src, gone)
+	}
 	app.Post(func() { from.PageFailed(core.ErrWebProcessGone) })
 	app.Settle()
 	if src := from.source.GetUntracked(); src != "" {

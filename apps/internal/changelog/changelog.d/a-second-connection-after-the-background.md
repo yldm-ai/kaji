@@ -1,3 +1,3 @@
 ### Phone
 
-- The interface that your computer provides, the remote desktop and forwarded ports connect again after the phone replaced a connection that died in the background.
+- The interface that your computer provides is there again when you come back to the app, and connects again, as do the remote desktop and forwarded ports.
