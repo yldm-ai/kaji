@@ -10561,7 +10561,7 @@ phSessionsAll:
 phSessionsActive:
   message: "活跃"
 phSessionsNeedsInput:
-  message: "需要输入"
+  message: "等待输入"
 phSessionsDone:
   message: "已完成"
 phSessionsWaiting:
@@ -10906,9 +10906,11 @@ phSpaceNoTasks:
 phSpaceClearProject:
   message: "全部项目"
 phSpaceWaitingCount:
-  message: "{count} 待处理"
+  message: "{count} 等待输入"
+phSpaceBlockedCount:
+  message: "{count} 受阻"
 phSpaceRunningCount:
-  message: "{count} 运行中"
+  message: "{count} 进行中"
 phSpaceFailedCount:
   message: "{count} 失败"
 phSpaceUnreadCount:

@@ -52,6 +52,24 @@ func CategoryOf(state string) SessionCategory {
 	return SessionsRunning
 }
 
+// RunningOn counts the sessions at work on a host as the lists do, and is false while the app does not follow its sessions (tracked).
+func (s *AppState) RunningOn(hostID string) (n int, ok bool) {
+	list := s.Sessions.Get()
+	if hostID != s.ActiveHostID.Get() {
+		h, known := s.RemoteSessions.Get()[hostID]
+		if !known || h.Fetched.IsZero() {
+			return 0, false
+		}
+		list = h.Sessions
+	}
+	for i := range list {
+		if CategoryOf(protocol.SessionHookState(list[i])) == SessionsRunning {
+			n++
+		}
+	}
+	return n, true
+}
+
 // SessionEntry is one session of the list.
 type SessionEntry struct {
 	// ServerID is the daemon that has the session, and HostName what the user calls it.

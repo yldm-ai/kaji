@@ -253,6 +253,27 @@ func TestLinkedHostsOfOneNameAreToldApart(t *testing.T) {
 	}
 }
 
+// A computer's card counts the sessions at work as the lists do: not one that waits for an answer, which the daemon counts, but one that goes on after its usage limit.
+func TestHostsTabCountsWorkAsTheListsDo(t *testing.T) {
+	app, s := startHostPage(t, []state.HostEntry{{ID: "studio", Name: "Mac Studio", URL: "ws://192.168.1.20:6767/ws"}}, PhoneHosts)
+	app.Post(func() {
+		s.ActiveHostID.Set("studio")
+		s.ConnStatus.Set("connected")
+		s.ServerInfo.Set(protocol.ServerInfoPayload{ServerID: "server-studio"})
+		s.HubHosts.Set([]protocol.ConnectedHost{{ID: "build", Name: "Build Server", ServerID: "server-build", Status: "online"}})
+		s.Sessions.Set([]protocol.SessionSnapshot{controlTalk("a", 1, controlWorks), controlTalk("b", 1, controlWorks, controlAsks("ls")), controlTalk("c", 1)})
+		s.Nodes.SetReadingForTest("studio", &protocol.DaemonStatus{Sessions: 3, RunningSessions: 2}, &protocol.MachineStatus{Cores: 8})
+		// Nothing is followed there, so the daemon's own count stays.
+		s.Nodes.SetReadingForTest("build", &protocol.DaemonStatus{Sessions: 4, RunningSessions: 4}, &protocol.MachineStatus{Cores: 8})
+	})
+	app.Settle()
+	for id, n := range map[string]string{"studio": "3 sessions · 1 running", "build": "4 sessions · 4 running"} {
+		if !app.Exists("id:host-card-" + id + " >> text:" + n) {
+			t.Errorf("%s does not say %q: %v", id, n, app.Texts())
+		}
+	}
+}
+
 // High-load status stays quiet inside each host's card, dismisses in one tap without popping back up, and uses plain-language actions without jargon.
 func TestHostsTabQuietLoadStatusDismissAndPlainMenu(t *testing.T) {
 	app, s := startHostPage(t, []state.HostEntry{{ID: "studio", Name: "Mac Studio", URL: "ws://192.168.1.20:6767/ws"}}, PhoneHosts)

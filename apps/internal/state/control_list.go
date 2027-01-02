@@ -205,6 +205,32 @@ func BuildControlList(in ControlInput) []ControlRow {
 	return rows
 }
 
+// botChats are the conversations of each bot that ask or are at work and have no workspace with a row of its own, by their index in sessions. A bot has more than the one of its page: the daemon starts another when a bot asks it something while that one is busy or stopped.
+func botChats(bots []protocol.Bot, sessions []protocol.SessionSnapshot, workspaces map[string]int) map[string][]int {
+	if len(bots) == 0 {
+		return nil
+	}
+	var out map[string][]int
+	for i := range sessions {
+		a := &sessions[i]
+		id := a.Labels["kaji.bot_id"]
+		if id == "" || a.Archived {
+			continue
+		}
+		if _, ok := workspaces[a.WorkspaceID]; ok {
+			continue
+		}
+		if len(a.PendingPermissions)+len(a.PendingQuestions) == 0 && (a.Labels["kaji.bot_role"] != "home" || !sessionWorkingPtr(a)) {
+			continue
+		}
+		if out == nil {
+			out = map[string][]int{}
+		}
+		out[id] = append(out[id], i)
+	}
+	return out
+}
+
 // controlHost builds the rows of host h, the active one when it has no ID.
 func controlHost(in ControlInput, h RemoteHost) []ControlRow {
 	sc := controlHostScratchPool.Get().(*controlHostScratch)
@@ -316,8 +342,12 @@ func controlHost(in ControlInput, h RemoteHost) []ControlRow {
 			}
 			specialRows = append(specialRows, row)
 		}
+		chats := botChats(in.Bots, h.Sessions, wsIdx)
 		for _, b := range in.Bots {
 			ai, ok := liveIdx[b.HomeSessionID]
+			if !ok && len(chats[b.ID]) > 0 {
+				ai, ok = chats[b.ID][0], true
+			}
 			if !ok {
 				continue
 			}
@@ -333,6 +363,11 @@ func controlHost(in ControlInput, h RemoteHost) []ControlRow {
 			slot := len(specialRows) + 1
 			claim(a.WorkspaceID, slot)
 			seatedSlot[a.ID] = slot
+			for _, ci := range chats[b.ID] {
+				if id := h.Sessions[ci].ID; seatedSlot[id] == 0 {
+					seatedSlot[id] = slot
+				}
+			}
 			specialRows = append(specialRows, row)
 		}
 	}

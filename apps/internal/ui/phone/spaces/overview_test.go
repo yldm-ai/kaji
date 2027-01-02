@@ -320,3 +320,46 @@ func TestAFoldedParentTellsOnlyWhatTheListShows(t *testing.T) {
 	})
 	check("with a search", false)
 }
+
+// A session that stopped after saying what it needs is blocked here too, on this computer and on another one, and so is what waits on a computer that is away. None of them is unread.
+func TestPhoneSpacesShowWhatIsBlocked(t *testing.T) {
+	clock := core.NewManualClock(time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC))
+	now := clock.Now()
+	app, s := startSpacesOn(t, clock, false,
+		protocol.Workspace{ID: "w-stuck", ProjectID: "kaji", Title: "Deploy", CreatedAt: now, UpdatedAt: now},
+		protocol.Workspace{ID: "w-unread", ProjectID: "kaji", Title: "Review", CreatedAt: now, UpdatedAt: now},
+	)
+	needs := &protocol.SessionProgress{Phase: "blocked", Needs: []protocol.SessionNeed{{Kind: protocol.NeedInput, Text: "The password of the registry", Since: now}}}
+	stuckOne := func(id, ws string) protocol.SessionSnapshot {
+		return protocol.SessionSnapshot{ID: id, WorkspaceID: ws, Provider: "codex", Status: protocol.SessionStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, Progress: needs, UpdatedAt: now}
+	}
+	if got := protocol.SessionHookState(stuckOne("s", "w")); got != protocol.HookStateBlocked {
+		t.Fatalf("the sample session is %s, want blocked", got)
+	}
+	app.Post(func() {
+		s.Projects.Set([]protocol.Project{{ID: "kaji", Name: "kaji"}, {ID: "docs", Name: "docs"}})
+		s.Sessions.Set([]protocol.SessionSnapshot{stuckOne("s-stuck", "w-stuck"),
+			{ID: "s-unread", WorkspaceID: "w-unread", Provider: "codex", Status: protocol.SessionStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, UpdatedAt: now}})
+		s.RemoteSessions.Set(map[string]state.RemoteHost{
+			"far": {ID: "far", Name: "Build Box", ServerID: "s-far", Hub: true, Status: state.RemoteOnline,
+				Workspaces: []protocol.Workspace{{ID: "r-stuck", Title: "Ship", UpdatedAt: now}}, Sessions: []protocol.SessionSnapshot{stuckOne("rs", "r-stuck")}},
+			"gone": {ID: "gone", Name: "Laptop", ServerID: "s-gone", Hub: true, Status: state.RemoteOffline,
+				Workspaces: []protocol.Workspace{{ID: "g-ask", Title: "Ask", UpdatedAt: now}}, Sessions: []protocol.SessionSnapshot{{ID: "gs", WorkspaceID: "g-ask", Status: protocol.SessionStatusIdle, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p"}}, UpdatedAt: now}}},
+		})
+	})
+	app.WaitFor("id:spaces-glance-blocked >> text:3", 3*time.Second)
+	app.WaitFor("id:spaces-glance-unread >> text:1", 2*time.Second)
+	if app.Exists("id:spaces-glance-waiting") {
+		t.Error("something counts as waiting for an answer")
+	}
+	for _, row := range []string{"ws-row-w-stuck", "host-ws-row-far-r-stuck", "spaces-recent-row-local-w-stuck", "spaces-recent-row-host-far-r-stuck"} {
+		app.WaitFor("id:"+row+" >> text:Blocked", 2*time.Second)
+	}
+	app.WaitFor("id:spaces-project-card-kaji >> text:1 blocked · 1 unread", 2*time.Second)
+
+	app.Press("id:spaces-glance-blocked")
+	app.WaitForGone("id:ws-row-w-unread", 2*time.Second)
+	for _, row := range []string{"ws-row-w-stuck", "host-ws-row-far-r-stuck", "host-ws-row-gone-g-ask"} {
+		app.WaitFor("id:"+row, 2*time.Second)
+	}
+}

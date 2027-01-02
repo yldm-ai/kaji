@@ -34,6 +34,8 @@ type WsSessionSummary struct {
 	hasSettled          bool
 	scheduleOnly        bool // true iff workspace has >=1 session and every session has LabelScheduleRun
 	hasAny              bool
+	// Blocked says that a session stopped after saying what it needs (state.SessionBlocked).
+	Blocked bool
 }
 
 type wsSummaryEntry struct {
@@ -261,6 +263,7 @@ func fillSessionIndex(all []protocol.SessionSnapshot, byWS map[string]int, entri
 				e.bucketRank = r
 			}
 			k := sessionAttentionPtr(a)
+			e.Blocked = e.Blocked || state.SessionBlocked(a)
 			if k == state.AttentionWorking {
 				if act := sessionActivityPtr(a); act == protocol.ActivityWaiting {
 					tr.workingWaits = true
