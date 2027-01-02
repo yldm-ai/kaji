@@ -117,13 +117,13 @@ func TestCommitHookFailure(t *testing.T) {
 		t.Fatalf("hook output missing: %q", ce.Output)
 	}
 
-	// Without a hook, a failure git reports itself stays untyped.
+	// Without a hook, a commit with nothing staged is no failure of one.
 	if err := os.Remove(filepath.Join(r.dir, ".git", "hooks", "pre-commit")); err != nil {
 		t.Fatal(err)
 	}
 	r.git("reset", "-q")
-	if err := r.svc.Commit(r.ctx, r.dir, "feat: nothing"); err == nil || checkoutCode(err) != "" {
-		t.Fatalf("expected an untyped git error, got %v", err)
+	if err := r.svc.Commit(r.ctx, r.dir, "feat: nothing"); checkoutCode(err) != protocol.CheckoutErrNothingToCommit {
+		t.Fatalf("expected NOTHING_TO_COMMIT, got %v", err)
 	}
 }
 
@@ -252,11 +252,28 @@ func TestCleanupDoesNotTrustAFailedStatus(t *testing.T) {
 func TestCommitSaysWhatIsMissing(t *testing.T) {
 	repo := initMetadataRepo(t)
 	svc := NewService()
+	// Git has words of its own for each of these: only untracked files, as after secrets were left out, and only changes that are not staged.
+	beside := func(file string) func() error {
+		return func() error {
+			repo := initMetadataRepo(t)
+			if err := os.WriteFile(filepath.Join(repo, file), []byte("changed\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			err := svc.Commit(t.Context(), repo, "feat: nothing")
+			if err == nil || strings.Contains(err.Error(), "On branch") {
+				t.Errorf("a commit beside %s says %v", file, err)
+			}
+			return err
+		}
+	}
+	const tracked = "app.go"
 	for name, c := range map[string]struct {
 		run  func() error
 		want protocol.CheckoutErrorCode
 	}{
-		"commit without changes": {func() error { return svc.Commit(t.Context(), repo, "feat: nothing") }, protocol.CheckoutErrNothingToCommit},
+		"commit without changes":        {func() error { return svc.Commit(t.Context(), repo, "feat: nothing") }, protocol.CheckoutErrNothingToCommit},
+		"commit beside untracked files": {beside(".env"), protocol.CheckoutErrNothingToCommit},
+		"commit beside unstaged files":  {beside(tracked), protocol.CheckoutErrNothingToCommit},
 		"message in a folder that is no repository": {func() error {
 			_, err := svc.BranchDiff(t.Context(), t.TempDir(), "main")
 			return err

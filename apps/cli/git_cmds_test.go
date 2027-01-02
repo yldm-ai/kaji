@@ -245,7 +245,7 @@ func TestCheckoutGitCLI(t *testing.T) {
 
 	c.refused("--message", at("commit")...)
 	c.refused("--message", at("commit", "--generate", "-m", "x")...)
-	c.refused("no changes added to commit", at("commit", "-m", "nothing staged")...)
+	c.refused("There is nothing to commit", at("commit", "-m", "nothing staged")...)
 	var commit protocol.GitCommit
 	c.run(&commit, at("commit", "-a", "-m", "Print a line")...)
 	if commit.Hash != testGit(t, repo, "rev-parse", "HEAD") || commit.Subject != "Print a line" {
@@ -1075,6 +1075,7 @@ func TestCheckoutCommitAsksAboutSecrets(t *testing.T) {
 	if got := testGit(t, repo, "show", "--name-only", "--format=", "HEAD") + " " + testGit(t, repo, "status", "--porcelain"); got != "note.txt ?? .env" {
 		t.Fatalf("leaving it out: %q", got)
 	}
+	c.refused("There is nothing to commit", at("--all", "--exclude-secrets")...)
 	runCLICapture(t, c.addr, at("--all", "--include-secrets")...)
 	if got := testGit(t, repo, "show", "--name-only", "--format=", "HEAD"); got != ".env" {
 		t.Fatalf("including it: %q", got)

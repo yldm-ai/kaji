@@ -23,6 +23,8 @@ var commitHooks = []string{"pre-commit", "prepare-commit-msg", "commit-msg"}
 var (
 	// gitOwnCommitFailureRe matches commit failures git reports itself, which no hook caused.
 	gitOwnCommitFailureRe = regexp.MustCompile(`(?i)nothing to commit|nothing added to commit|no changes added to commit|please tell me who you are|unable to auto-detect email|index\.lock|unmerged files|you have unmerged paths|aborting commit due to empty commit message|not a git repository`)
+	// nothingToCommitRe matches every way git says that nothing is staged: in a clean checkout, beside untracked files only, and beside changes.
+	nothingToCommitRe = regexp.MustCompile(`(?i)nothing to commit|nothing added to commit|no changes added to commit`)
 	// commitHookOutputRe matches hook runners and hook names in commit output (Orca's HOOK_PATTERN), for hooks git cannot see in the hooks directory.
 	commitHookOutputRe = regexp.MustCompile(`(?i)\b(?:pre-commit|precommit|commit-msg|prepare-commit-msg|husky|lint-staged|lefthook)\b`)
 	// pushUnreachableRe matches push failures that are about reaching or authenticating with the remote, which a session cannot fix in the worktree (Orca's REMOTE_PUSH_EXCLUSION_PATTERN, narrowed to connectivity).
@@ -48,8 +50,8 @@ func (s *Service) commitFailure(ctx context.Context, cwd string, err error) erro
 	if ce := classifyCommitOutput(ge.output(), s.hasCommitHook(ctx, cwd)); ce != nil {
 		return ce
 	}
-	if strings.Contains(ge.output(), "nothing to commit") {
-		return NewCheckoutError(protocol.CheckoutErrNothingToCommit, err.Error())
+	if nothingToCommitRe.MatchString(ge.output()) {
+		return NewCheckoutError(protocol.CheckoutErrNothingToCommit, "There is nothing to commit: no changes are staged")
 	}
 	return err
 }
