@@ -12,6 +12,7 @@ When the followed repository is `yldm-ai/kaji` and the builds go to its own rele
 
 - **The key is optional for `github`**: with `NSGO_UPDATES_KEY` the release has the signed `kaji-backend.yaml`. Without it that file is missing, the notes of the release say so, and `kaji rollout` warns when it starts. `kaji rollout promote`, which is for canaries of the workflow, refuses an unsigned one. A key that installed daemons do not trust is an error and never leads to an unsigned release. `release` still needs the key.
 - **A build is signed when a key appears**: a finished build without an index is built again if it is not published yet.
+- **A lost connection does not cost the upload**: the connection to GitHub's API can be lost while 1.5 GB go up over others. HTTP/2 pings notice that within 45 seconds instead of 4 minutes, and the call that publishes or promotes the release is repeated by itself, as it may safely happen twice. Before, a whole new upload followed, and after the third one the build that had passed its checks lost its turn.
 - **Other repositories get development prereleases as before**: this holds for forks and for `rollout.github.repo`.
 
 ## Alternatives considered

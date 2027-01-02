@@ -307,6 +307,5 @@ func (t *Release) Promote(ctx context.Context, b Build) error {
 	case backendrelease.Newer(strings.TrimPrefix(newest.TagName, "v"), b.Version):
 		latest = "false"
 	}
-	_, _, err = t.client.Repositories.UpdateRelease(ctx, t.owner, t.repo, rel.ID, github.UpdateReleaseRequest{Prerelease: new(false), MakeLatest: &latest})
-	return err
+	return t.update(ctx, rel.ID, github.UpdateReleaseRequest{Prerelease: new(false), MakeLatest: &latest})
 }
