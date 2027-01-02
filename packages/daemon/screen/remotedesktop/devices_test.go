@@ -207,6 +207,26 @@ func TestStatusDoesNotWaitForDevicesThatTakeLong(t *testing.T) {
 	close(phone.answer)
 }
 
+// A computer that takes longer for a look than the interval never waits between two of them.
+func TestStreamOfAStillPictureEndsOnASlowComputer(t *testing.T) {
+	phone := &fakePhone{w: 400, h: 800}
+	s := New(Options{Backend: newFake(200, 100), Devices: phone, Enabled: func() bool { return true }, Interval: time.Nanosecond})
+	if _, err := s.Start(Owner{ClientID: "c", Send: newSink().send}, protocol.RemoteDesktopStartRequest{StreamID: 1, DisplayID: protocol.FirstDeviceDisplayID}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	stopped := make(chan error, 1)
+	go func() { stopped <- s.Stop("c", 1) }()
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the stream does not end")
+	}
+}
+
 func (s *Service) seenDevicesNow() []protocol.RemoteDisplay {
 	s.devicesSeen.mu.Lock()
 	defer s.devicesSeen.mu.Unlock()
