@@ -79,7 +79,7 @@ func TurnLimitCard(t *testing.T) {
 	// The editor starts at twice the limit; saving it runs the queued message.
 	app.Press("id:turn-limit-raise-save")
 	app.WaitForGone("id:session-queue-drawer", 10*time.Second)
-	app.WaitFor("text:Received prompt: Summarize the failures", 10*time.Second)
+	app.WaitFor("id:session-conversation >> text:Received prompt: Summarize the failures", 10*time.Second)
 	app.WaitUntil(10*time.Second, func() bool {
 		a := demo()
 		return a.Status == protocol.SessionStatusIdle && a.Limits != nil && a.Limits.Budget.TurnsUsed == 2

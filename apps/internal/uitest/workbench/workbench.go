@@ -525,7 +525,7 @@ func NarrowWindow(t *testing.T) {
 	fixture.WaitState(t, app, 3*time.Second, func() bool { return !st.Chat.ConfigOpen.GetUntracked() })
 	app.Type("id:session-composer", "Describe main.go")
 	app.Key("enter")
-	app.WaitFor("text:Received prompt: Describe main.go", 15*time.Second)
+	app.WaitFor("id:session-conversation >> text:Received prompt: Describe main.go", 15*time.Second)
 	app.Resize(1440, 900)
 	app.Settle()
 	chatInTheMiddle(t, app, st, "workbench-tools")
