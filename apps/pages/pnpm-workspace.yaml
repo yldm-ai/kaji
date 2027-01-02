@@ -4,3 +4,5 @@ allowBuilds:
 # miniflare, which wrangler brings, asks for exactly 8.23.1, and that one has known vulnerabilities. Remove this once it asks for a newer one.
 overrides:
   ws: 8.23.4
+  # wrangler, miniflare and @cloudflare/workers-utils ask for exactly 8.13.1, which has known vulnerabilities. Remove this once they ask for 8.14.1 or newer.
+  undici: 8.14.1
