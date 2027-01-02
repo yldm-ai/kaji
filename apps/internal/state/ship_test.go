@@ -44,6 +44,8 @@ func TestShipActionPrimary(t *testing.T) {
 		{"ahead, no PR", with(func(g *GitState) { g.Ahead = 2 }), PRState{}, PendingNone, false, ShipStep{Kind: ShipPushPR}},
 		{"never pushed", with(func(g *GitState) { g.Upstream = "" }), PRState{}, PendingNone, false, ShipStep{Kind: ShipPushPR}},
 		{"ahead on default", with(func(g *GitState) { g.Branch, g.Upstream, g.Ahead = "main", "origin/main", 1 }), PRState{}, PendingNone, false, ShipStep{Kind: ShipPush, Confirm: true}},
+		{"default never pushed", with(func(g *GitState) { g.Branch, g.Upstream, g.Committed = "main", "", true }), PRState{}, PendingNone, false, ShipStep{Kind: ShipPush, Confirm: true}},
+		{"default without a commit", with(func(g *GitState) { g.Branch, g.Upstream = "main", "" }), PRState{}, PendingNone, false, ShipStep{Kind: ShipPush, DisabledReason: ShipBlockUpToDate}},
 		{"no remote", with(func(g *GitState) { g.HasRemote, g.Upstream = false, "" }), PRState{}, PendingNone, false, ShipStep{Kind: ShipPublish, DisabledReason: ShipBlockNoRemote}},
 		{"checks failed", feature(), PRState{Number: 91, State: "open", ChecksPassed: 3, ChecksFailed: 1}, PendingNone, false, ShipStep{Kind: ShipFixChecks}},
 		{"checks running", feature(), PRState{Number: 91, State: "open", ChecksPassed: 3, ChecksPending: 1}, PendingNone, false, ShipStep{Kind: ShipMerge, DisabledReason: ShipBlockChecksPending, ChecksDone: 3, ChecksTotal: 4}},
