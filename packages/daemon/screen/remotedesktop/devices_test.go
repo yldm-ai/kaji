@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -154,6 +155,62 @@ func TestDeviceStream(t *testing.T) {
 	if _, err := s.Start(owner, protocol.RemoteDesktopStartRequest{StreamID: 3, DisplayID: protocol.FirstDeviceDisplayID}); !errors.Is(err, ErrDisabled) {
 		t.Fatalf("start while remote desktop is off: %v", err)
 	}
+}
+
+// slowPhone is a phone that the computer takes long to list, as with simctl while several simulators run.
+type slowPhone struct {
+	fakePhone
+	looks  atomic.Int32
+	answer chan struct{}
+}
+
+func (p *slowPhone) Displays() []protocol.RemoteDisplay {
+	p.looks.Add(1)
+	<-p.answer
+	return p.fakePhone.Displays()
+}
+
+func TestStatusDoesNotWaitForDevicesThatTakeLong(t *testing.T) {
+	phone := &slowPhone{fakePhone: fakePhone{w: 640, h: 1280}, answer: make(chan struct{})}
+	s := New(Options{Backend: noScreen{unsupported{"no screen here"}}, Devices: phone, Enabled: func() bool { return true }})
+	defer s.StopAll("done")
+	status := func() protocol.RemoteDesktopStatus {
+		t.Helper()
+		got := make(chan protocol.RemoteDesktopStatus, 1)
+		go func() { got <- s.Status() }()
+		select {
+		case st := <-got:
+			return st
+		case <-time.After(10 * time.Second):
+			t.Fatal("the status waits for the devices")
+			panic("unreachable")
+		}
+	}
+	for range 2 {
+		if st := status(); len(st.Displays) != 0 {
+			t.Fatalf("displays nobody has found yet: %+v", st.Displays)
+		}
+	}
+	if n := phone.looks.Load(); n != 1 {
+		t.Fatalf("%d looks at the same time", n)
+	}
+	phone.answer <- struct{}{}
+	for deadline := time.Now().Add(10 * time.Second); len(s.seenDevicesNow()) != 1; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the devices that were found are not kept")
+		}
+	}
+	// The next look takes long again, and the last list counts meanwhile.
+	if st := status(); len(st.Displays) != 1 || st.Displays[0].Name != "Pixel" {
+		t.Fatalf("displays = %+v", st.Displays)
+	}
+	close(phone.answer)
+}
+
+func (s *Service) seenDevicesNow() []protocol.RemoteDisplay {
+	s.devicesSeen.mu.Lock()
+	defer s.devicesSeen.mu.Unlock()
+	return s.devicesSeen.list
 }
 
 func TestSessionOnDevice(t *testing.T) {
