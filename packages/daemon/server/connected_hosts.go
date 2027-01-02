@@ -790,6 +790,8 @@ func (d *Daemon) pumpRoute(ctx context.Context, rt *hostRoute) {
 			d.sendEvent(rt.owner, protocol.MsgHubRouteClosed, protocol.HostRouteCloseRequest{RouteID: rt.id, Reason: reason})
 		}
 	}()
+	// A host without a password takes the connection for its own user's until the hello, and tells it what happens in every session.
+	answered := rt.limit.isOwner()
 	for {
 		// A host that sends faster than the owner takes it, as a busy terminal does, waits here. A full send queue would end the owner's connection to every computer.
 		for rt.owner.bufBytes.Load() >= protocol.MaxOutboundBufferBytes/2 || len(rt.owner.sendCh) >= canvasSendBacklog {
@@ -806,6 +808,12 @@ func (d *Daemon) pumpRoute(ctx context.Context, rt *hostRoute) {
 			}
 			return
 		}
+		if !answered {
+			if mt == websocket.MessageBinary || !answersHello(data) {
+				continue
+			}
+			answered = true
+		}
 		frame := protocol.HostRouteFrame{RouteID: rt.id}
 		if mt == websocket.MessageBinary {
 			frame.IsBin = true
@@ -815,6 +823,14 @@ func (d *Daemon) pumpRoute(ctx context.Context, rt *hostRoute) {
 		}
 		d.sendEvent(rt.owner, protocol.MsgHubRouteFrame, frame)
 	}
+}
+
+// answersHello reports whether a daemon sent frame in answer to a hello. Only such an answer is a status.
+func answersHello(frame []byte) bool {
+	var env struct {
+		Type protocol.EnvelopeType `json:"type"`
+	}
+	return unmarshalWireJSON(frame, &env) == nil && env.Type == protocol.EnvelopeStatus
 }
 
 func (d *Daemon) routeFor(owner *wsClient, routeID string) (*hostRoute, error) {
