@@ -89,6 +89,7 @@ func newRootCmd() *cobra.Command {
 				return err
 			}
 		}
+		cmdutil.NameSession(cmd, args)
 		return cmdutil.ValidateOutputFlags()
 	}
 	help := root.HelpFunc()

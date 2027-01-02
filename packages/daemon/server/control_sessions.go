@@ -230,7 +230,7 @@ func settledReportState(r protocol.ControlSessionReport) string {
 
 func chosen(r *protocol.ControlSessionReport, req protocol.ControlSessionsRequest) bool {
 	switch {
-	case len(req.SessionIDs) > 0 && !slices.ContainsFunc(req.SessionIDs, func(id string) bool { return id != "" && strings.HasPrefix(r.SessionID, id) }),
+	case len(req.SessionIDs) > 0 && !slices.ContainsFunc(req.SessionIDs, func(id string) bool { return protocol.SessionIDMatches(r.SessionID, id) }),
 		len(req.States) > 0 && !slices.Contains(req.States, r.State),
 		req.Stuck && r.Stuck == nil,
 		req.NeedsInput && r.State != protocol.HookStateNeedsInput:

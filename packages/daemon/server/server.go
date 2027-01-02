@@ -2720,6 +2720,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		_ = unmarshalWireJSON(sm.Data, &req)
 		ag, ok := d.sessions.Get(req.SessionID)
 		if !ok {
+			if h, found := d.sessionHost(ctx, client, req.SessionID); found {
+				var routed protocol.SessionSnapshot
+				err := d.callHost(ctx, client, h.ServerID, protocol.MsgFetchSessionReq, req, &routed)
+				routed.ServerID = h.ServerID
+				d.sendSessionReply(client, protocol.MsgFetchSessionResp, sm.RequestID, routed, err)
+				return
+			}
 			d.sendSessionReply(client, protocol.MsgFetchSessionResp, sm.RequestID, nil, errors.New("session not found"))
 			return
 		}
@@ -2754,6 +2761,15 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSendSessionMsgResp, sm.RequestID, nil, err)
 			return
+		}
+		if _, ok := d.sessions.Get(req.SessionID); !ok {
+			if h, found := d.sessionHost(ctx, client, req.SessionID); found {
+				var routed protocol.SessionSnapshot
+				err := d.callHost(ctx, client, h.ServerID, protocol.MsgSendSessionMsgReq, req, &routed)
+				d.sendSessionReply(client, protocol.MsgSendSessionMsgResp, sm.RequestID, routed, err)
+				d.wakeOnUserInput(routed, err, req.Text)
+				return
+			}
 		}
 		ag, err := d.sessions.SendMessage(req)
 		d.sendSessionReply(client, protocol.MsgSendSessionMsgResp, sm.RequestID, ag, err)
@@ -2860,6 +2876,14 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgFetchTimelineReq:
 		var req protocol.FetchTimelineRequest
 		_ = unmarshalWireJSON(sm.Data, &req)
+		if _, ok := d.sessions.Get(req.SessionID); !ok {
+			if h, found := d.sessionHost(ctx, client, req.SessionID); found {
+				var routed protocol.FetchTimelineResponse
+				err := d.callHost(ctx, client, h.ServerID, protocol.MsgFetchTimelineReq, req, &routed)
+				d.sendHistoryPage(client, protocol.MsgFetchTimelineResp, sm.RequestID, routed, err)
+				return
+			}
+		}
 		res, err := d.sessions.FetchTimeline(req)
 		d.sendHistoryPage(client, protocol.MsgFetchTimelineResp, sm.RequestID, res, err)
 
@@ -3529,6 +3553,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgImportProviderSessionReq:
 		var req protocol.CreateSessionRequest
 		_ = unmarshalWireJSON(sm.Data, &req)
+		if strings.TrimSpace(req.SessionID) == "" {
+			req.SessionID = d.newSessionID()
+		}
 		ag, err := d.sessions.Create(req)
 		d.sendSessionReply(client, protocol.MsgImportProviderSessionResp, sm.RequestID, ag, err)
 
@@ -3631,6 +3658,7 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 		}
 		cfg.StartedBy = cmp.Or(cfg.StartedBy, req.CallerSessionID)
 		ag, err := d.sessions.Create(protocol.CreateSessionRequest{
+			SessionID:   d.newSessionID(),
 			WorkspaceID: savedWS.ID,
 			Cwd:         savedWS.Cwd,
 			Config:      cfg,

@@ -80,6 +80,7 @@ func DialClient(ctx context.Context, handlers client.EventHandlers) (*client.Cli
 	}
 	// A command that prints live deltas follows a session it is about to create, before any subscription could name it.
 	t.BroadcastDelivery = handlers.OnStreamEvent != nil
+	search := ctx
 	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
 	start := time.Now()
@@ -95,7 +96,14 @@ func DialClient(ctx context.Context, handlers client.EventHandlers) (*client.Cli
 		}
 		return nil, err
 	}
-	return cl, nil
+	if !namedSessionElsewhere(search, cl) {
+		return cl, nil
+	}
+	_ = cl.Close()
+	ctx, cancel = context.WithTimeout(search, connectTimeout)
+	defer cancel()
+	cl, err = dialOnHost(ctx, t, handlers)
+	return cl, explainDialError(err, t.URL, time.Since(start))
 }
 
 // dialError says in plain words why no daemon was reached and keeps the cause for errors.Is.

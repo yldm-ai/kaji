@@ -387,8 +387,10 @@ type QueuedMessage struct {
 
 // SessionSnapshot is the daemon's authoritative view of a managed session.
 type SessionSnapshot struct {
-	Rules              []AppliedRule              `json:"rules,omitempty"`
-	ID                 string                     `json:"id"`
+	Rules []AppliedRule `json:"rules,omitempty"`
+	ID    string        `json:"id"`
+	// ServerID is the daemon that has the session, when the one that was asked had to ask it. Everything else about the session goes there.
+	ServerID           string                     `json:"serverId,omitempty"`
 	WorkspaceID        string                     `json:"workspaceId"`
 	ProjectID          string                     `json:"projectId,omitempty"`
 	Cwd                string                     `json:"cwd"`

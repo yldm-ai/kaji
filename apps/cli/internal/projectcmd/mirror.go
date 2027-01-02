@@ -48,8 +48,8 @@ func NewMirrorCmd() *cobra.Command {
 			}
 			defer cl.Close()
 			req := protocol.MirrorStartRequest{SourceHostID: host, TargetDir: dir, Mode: protocol.MirrorModeLive}
-			// Session and workspace IDs carry their kind in the prefix.
-			if strings.HasPrefix(args[0], "se-") {
+			// Session and workspace IDs carry their kind.
+			if protocol.IsSessionID(args[0]) {
 				req.SessionID = args[0]
 			} else {
 				req.WorkspaceID = args[0]

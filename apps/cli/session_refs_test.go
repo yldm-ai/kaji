@@ -5,7 +5,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/yldm-ai/kaji/apps/cli/internal/sessioncmd"
@@ -102,7 +101,7 @@ func TestBackgroundCommandsTakeAnySessionReference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, ref := range []string{run.SessionID, strings.TrimPrefix(run.SessionID, "se-")[:6], "Parent work"} {
+	for _, ref := range []string{run.SessionID, protocol.ShortSessionID(run.SessionID)[:6], "Parent work"} {
 		runCLICapture(t, d.Addr(), "session", "background", "ls", ref)
 		list := cliJSON[struct{ Sessions []protocol.SessionSnapshot }](t, d.Addr(), "session", "subagents", "ls", ref)
 		if len(list.Sessions) != 1 || list.Sessions[0].ID != child.ID {

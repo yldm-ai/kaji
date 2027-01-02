@@ -166,6 +166,7 @@ func (d *Daemon) ensureVoiceSession(req protocol.VoiceSessionEnsureRequest) (pro
 		"kaji": {Type: "http", URL: "http://" + config.LoopbackAddr(d.listenAddr) + session.KajiMCPPath},
 	}
 	return d.sessions.Create(protocol.CreateSessionRequest{
+		SessionID:   d.newSessionID(),
 		WorkspaceID: req.WorkspaceID,
 		Cwd:         cwd,
 		Config: protocol.SessionConfig{

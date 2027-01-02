@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -27,14 +28,60 @@ func SendAgain(err error, messageID string) error {
 	return fmt.Errorf("%w\nThe session may have got the message. To send it again so that it arrives only once, add --message-id %s to the same command", err, messageID)
 }
 
-// ResolveSession accepts a full ID, an ID prefix (with or without the "se-" prefix) or an exact title, like Paseo's session lookup. What names one session by its title and another by its ID is ambiguous, since IDs are made of letters and digits that a short title can have too.
+// namedSession is the full ID of the one session that the command line names, and searchedSession the one that the daemon already looked for on all hosts.
+var namedSession, searchedSession string
+
+// foundSession is the named session as the dialed daemon has it, which the command need not ask for again.
+var foundSession *protocol.SessionSnapshot
+
+// NameSession notes the session that a command with --on acts on. A command that takes several sessions talks to one daemon about all of them, so its host is only looked for when it got one.
+func NameSession(cmd *cobra.Command, args []string) {
+	namedSession, searchedSession, foundSession = "", "", nil
+	_, params, _ := strings.Cut(cmd.Use, " ")
+	if len(args) == 0 || cmd.Flag("on") == nil || !strings.HasPrefix(params, "<session-id>") || strings.HasPrefix(params, "<session-id>...") && len(args) > 1 {
+		return
+	}
+	if id := strings.TrimSpace(args[0]); protocol.IsSessionID(id) {
+		namedSession = id
+	}
+}
+
+// namedSessionElsewhere reports whether another host has the session of the command line, and points the command at that host as --on does. It looks once: a command that connects again stays with its host.
+func namedSessionElsewhere(ctx context.Context, cl *client.Client) bool {
+	id := namedSession
+	if namedSession = ""; id == "" {
+		return false
+	}
+	snap, err := cl.GetSession(ctx, id)
+	if err != nil {
+		if !AnswerLost(err) {
+			searchedSession = id
+		}
+		return false
+	}
+	if snap.ServerID == "" {
+		foundSession = &snap
+		return false
+	}
+	FlagOn = snap.ServerID
+	return true
+}
+
+// ResolveSession accepts a full ID, the start of an ID (with or without the host name and the "se-" before its random part) or an exact title, like Paseo's session lookup. What names one session by its title and another by its ID is ambiguous, since IDs are made of letters and digits that a short title can have too.
 func ResolveSession(ctx context.Context, cl *client.Client, ref string) (protocol.SessionSnapshot, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return protocol.SessionSnapshot{}, errors.New("session ID is required")
 	}
-	if snap, err := cl.GetSession(ctx, ref); err == nil {
-		return snap, nil
+	if found := foundSession; found != nil {
+		if foundSession = nil; found.ID == ref {
+			return *found, nil
+		}
+	}
+	if ref != searchedSession {
+		if snap, err := cl.GetSession(ctx, ref); err == nil {
+			return snap, nil
+		}
 	}
 	list, err := cl.ListSessions(ctx, "", true)
 	if err != nil {
@@ -44,7 +91,6 @@ func ResolveSession(ctx context.Context, cl *client.Client, ref string) (protoco
 }
 
 func matchSession(list []protocol.SessionSnapshot, ref string) (protocol.SessionSnapshot, error) {
-	prefixed := "se-" + ref
 	matchIdx := -1
 	var ambigIDs []string
 	for i := range list {
@@ -52,7 +98,7 @@ func matchSession(list []protocol.SessionSnapshot, ref string) (protocol.Session
 		if a.ID == ref {
 			return *a, nil
 		}
-		if strings.HasPrefix(a.ID, ref) || strings.HasPrefix(a.ID, prefixed) || strings.EqualFold(strings.TrimSpace(a.Title), ref) {
+		if protocol.SessionIDMatches(a.ID, ref) || strings.EqualFold(strings.TrimSpace(a.Title), ref) {
 			if matchIdx < 0 {
 				matchIdx = i
 			} else {

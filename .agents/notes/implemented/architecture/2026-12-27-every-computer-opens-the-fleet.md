@@ -16,6 +16,9 @@ Every daemon is an entry to the fleet (`packages/daemon/server/fleet_entry.go`).
 - **Same answers everywhere**: the control computer names the hosts that only it reaches, and every entry lists them. A daemon without a control center to ask asks the hosts for their sessions itself, so the list stays whole while the control computer is away.
 - **The app** opens a linked computer through the one that it entered by, as a session of its own (`HostEntry.Via`). It never dials an address from the list. Going on from there leads through the same entry again, not through a chain.
 - **`ServerFeatures.FleetEntry`** says that a daemon follows the limit. A device with less than the owner's rights is not passed on to one without it, which would give it all.
+- **A session ID names its computer**: new IDs are `<host>-se-<random>` (`protocol.SessionIDPrefix`), such as `pve3-se-1a2b3c4d`. IDs end up in Git refs, paths and shells, so only ASCII letters, digits and dashes of the name stay, and a name without any leaves the plain `se-`. Code must use `IsSessionID`, `ShortSessionID` and `SessionIDMatches` of `packages/protocol/session_id.go` instead of comparing with `se-`.
+- **Reading a session and writing to it need no `--on`**: when an entry does not have the session of a full ID, it asks the host that the ID names, and then all others at once. The name is only a hint, because hosts get renamed and older IDs have none. A request that came over a host link is never searched for further, or it could go round in a circle. Titles and beginnings of IDs stay a matter of one computer.
+- **The command line moves to the host**: the daemon says in `SessionSnapshot.ServerID` which host answered, and `cmdutil.DialClient` then opens a session with that host, as `--on` does. Most commands ask more than one thing about a session, such as `inspect` for its worker and `send` for the end of the turn. Passing on single requests would have to know all of them.
 
 ## Alternatives considered
 
@@ -24,6 +27,8 @@ Every daemon is an entry to the fleet (`packages/daemon/server/fleet_entry.go`).
 - **Check the rights on the entry**: hosts would need no change. The entry would need to know what each request of a newer host does, and paths are judged by the projects of the host that has them.
 - **Allow devices only a list of harmless requests on other hosts**: a small change. Approving, starting work and reading files all belong to what a phone does, so the list would be nearly everything and wrong with each new request.
 - **Keep dialing the address when it works**: one hop less on a desktop. The same press would then work or fail with the network, and the app would need credentials of other hosts, which daemons otherwise keep to themselves.
+- **Put the server ID into session IDs**: it never changes, so the hint would never be wrong. People read and type these IDs, and a server ID does not tell them which computer it is.
+- **Give old sessions new IDs**: one format everywhere. Worktrees, links, notes and the sessions of other hosts refer to the old ones.
 
 ## Consequences
 
@@ -31,6 +36,8 @@ Every daemon is an entry to the fleet (`packages/daemon/server/fleet_entry.go`).
 - Traffic of a session on another host crosses the entry, as Base64 within its connection. Large files take a third more.
 - When the entry is offline, an app that is paired with nothing else has no way in. [Other entries](2026-12-27-the-fleet-outlives-its-entry.md) are a decision of their own.
 - An operator of the fleet cannot be passed on to a host with an earlier version until that is updated.
+- An ID keeps the name that its computer had. After a rename the search still finds the session, with one more round of questions.
+- An ID that no host has is answered only after all hosts said so or 10 seconds passed (`entrySearchTimeout`).
 
 ## Verification
 

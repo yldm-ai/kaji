@@ -38,7 +38,7 @@ func TestCLIAnswersSessionOnConnectedHost(t *testing.T) {
 			t.Fatalf("%s: the session runs on the local daemon: %+v %v", c.prompt, list, err)
 		}
 		// The message has to name a command that reaches the session.
-		wait := cliJSON[sessioncmd.WaitResult](t, addr, onBuildServer("wait", strings.TrimPrefix(run.SessionID, "se-"))...)
+		wait := cliJSON[sessioncmd.WaitResult](t, addr, onBuildServer("wait", protocol.ShortSessionID(run.SessionID))...)
 		if wait.SessionID != run.SessionID || !strings.Contains(wait.Message, c.hint+run.SessionID+" --on 'Build Server'") {
 			t.Fatalf("%s: wait = %+v", c.prompt, wait)
 		}
@@ -120,11 +120,18 @@ func TestCLISessionsOnConnectedHost(t *testing.T) {
 	}
 
 	// The group and its shortcuts find the session by a prefix of its ID there, and only there.
-	prefix := strings.TrimPrefix(run.SessionID, "se-")[:8]
+	prefix := protocol.ShortSessionID(run.SessionID)[:8]
 	for _, args := range [][]string{{"inspect", prefix}, {"session", "inspect", prefix}, {"logs", prefix}, {"session", "queue", "ls", prefix}, {"session", "limits", prefix}, {"session", "prompts", prefix}, {"session", "brief", prefix}} {
 		runCLICapture(t, addr, onBuildServer(args...)...)
 		cliFails(t, addr, "session not found", args...)
 	}
+	// The full ID says enough without --on, also for what a command asks after it found the session.
+	for _, args := range [][]string{{"inspect", run.SessionID}, {"logs", run.SessionID}, {"session", "limits", run.SessionID}, {"send", run.SessionID, "say hello"}, {"wait", run.SessionID}} {
+		if out := runCLICapture(t, addr, args...); args[0] == "inspect" && !strings.Contains(out, run.SessionID) {
+			t.Fatalf("inspect = %s", out)
+		}
+	}
+	cliFails(t, addr, "session not found", "inspect", "se-nosuch")
 	cliFails(t, addr, "kaji ls -a --on 'Build Server'", onBuildServer("inspect", "nosuch")...)
 	if list := cliJSON[[]protocol.SessionSnapshot](t, addr, onBuildServer("ls", "--cwd", filepath.Dir(dir))...); len(list) != 1 || list[0].ID != run.SessionID {
 		t.Fatalf("ls = %+v", list)

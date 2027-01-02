@@ -112,7 +112,7 @@ func TestCLIContract(t *testing.T) {
 		{"host", "rm", host.ID},
 		{"checkout", "merge-from-base", "--cwd", repo, "--base", "main"},
 		{"checkout", "rename-branch", "--cwd", repo, "renamed"},
-		{"stop", strings.TrimPrefix(run.SessionID, "se-")[:6]},
+		{"stop", protocol.ShortSessionID(run.SessionID)[:6]},
 	} {
 		if out := runCLICapture(t, d.Addr(), args...); !json.Valid([]byte(out)) {
 			t.Errorf("kaji %v prints no JSON: %s", args, out)
