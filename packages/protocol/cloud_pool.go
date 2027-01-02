@@ -58,7 +58,19 @@ type CloudPoolConfig struct {
 	ReadRepos *[]string `yaml:"read_repos,omitempty"`
 	// SetupFile is a shell script on the daemon's computer that runs on every new node before it takes work.
 	SetupFile string `yaml:"setup_file,omitempty"`
+	// Tailscale has every new node join the user's tailnet as an ephemeral device. All that the daemon does with the node from then on, builds included, goes to its address there.
+	Tailscale CloudTailscale `yaml:"tailscale,omitempty"`
 }
+
+// CloudTailscale names an OAuth client of the user's tailnet with the scopes auth_keys and devices:core, both for writing. SecretFile holds its secret on the daemon's computer and Tag, which the client has to own, is what the nodes are in the access rules of the tailnet.
+type CloudTailscale struct {
+	ClientID   string `yaml:"client_id,omitempty"`
+	SecretFile string `yaml:"secret_file,omitempty"`
+	Tag        string `yaml:"tag,omitempty"`
+}
+
+// DefaultCloudTailscaleTag is the tag of the nodes unless cloud_pool.tailscale.tag names another.
+const DefaultCloudTailscaleTag = "tag:kaji-node"
 
 // CloudGitHubApp names a GitHub App with at least the permissions Pull requests: write and Contents: read. KeyFile is its private key on the daemon's computer.
 type CloudGitHubApp struct {
@@ -112,6 +124,8 @@ type CloudPool struct {
 	GitHubApp       CloudGitHubApp
 	ReadRepos       []string
 	SetupFile       string
+	// Tailscale is empty when nodes join no tailnet, and has a Tag otherwise.
+	Tailscale CloudTailscale
 }
 
 // Where a setting in force comes from.
@@ -634,6 +648,19 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 		err = errors.Join(err, errors.New("cloud_pool.read_repos needs cloud_pool.github_app, whose tokens read them"))
 	}
 	text("setup_file", c.SetupFile, &p.SetupFile)
+	tailnet := "none"
+	if c.Tailscale != (CloudTailscale{}) {
+		p.Tailscale = c.Tailscale
+		p.Tailscale.Tag = cmp.Or(c.Tailscale.Tag, DefaultCloudTailscaleTag)
+		tailnet = p.Tailscale.Tag + ", secret in " + c.Tailscale.SecretFile
+		if c.Tailscale.ClientID == "" || c.Tailscale.SecretFile == "" {
+			err = errors.Join(err, errors.New("cloud_pool.tailscale needs both client_id, the ID of an OAuth client, and secret_file, which holds its secret"))
+		}
+		if !strings.HasPrefix(p.Tailscale.Tag, "tag:") || len(p.Tailscale.Tag) == len("tag:") {
+			err = errors.Join(err, fmt.Errorf("cloud_pool.tailscale.tag: %q does not begin with tag:", p.Tailscale.Tag))
+		}
+	}
+	add("tailscale", c.Tailscale != (CloudTailscale{}), tailnet)
 	return p, settings, err
 }
 

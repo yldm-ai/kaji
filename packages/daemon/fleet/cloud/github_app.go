@@ -469,7 +469,7 @@ func (m *Manager) tokenFor(ctx context.Context, n *node, repo string) error {
 	if m.o.Pool().GitHubApp.ID == 0 || rec.Node.Phase != protocol.CloudNodeReady || !slices.Contains(openedRepos(rec), repo) || sameGitHubOwner(tokenRepos(rec)[0], repo) {
 		return nil
 	}
-	target, err := nodeTarget(m.dir(rec.Node.ID), rec.Node.Address)
+	target, err := m.target(rec)
 	if err != nil {
 		return err
 	}
@@ -578,7 +578,7 @@ func (m *Manager) keepAccess(n *node) {
 	}
 	defer n.prepare.Unlock()
 	rec := m.record(n)
-	target, err := nodeTarget(m.dir(rec.Node.ID), rec.Node.Address)
+	target, err := m.target(rec)
 	if err != nil {
 		return
 	}

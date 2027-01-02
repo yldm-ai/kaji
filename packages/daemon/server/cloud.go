@@ -47,6 +47,7 @@ func (d *Daemon) startCloud() error {
 	o := cloud.Options{
 		Store: d.store, Secrets: d.secrets, Hosts: cloudHosts{d}, Dir: filepath.Join(d.cfgMgr.HomeDir(), "cloud"), SalvageDir: filepath.Join(d.cfgMgr.HomeDir(), "cloud-salvage"), Logger: d.logger(),
 		Tokens: cloud.NewEveryAPI(), DeployKeys: cloud.NewGitHub(), GitHubTokens: cloud.GitHubApp{}, GitIdentity: cloud.GitIdentity, Ledger: d.nodeCreds, Project: d.cloudProject, Pool: d.cloudPool,
+		Tailnet: cloud.Tailscale{}, OnTailnet: func() bool { return len(systemTailscaleAddrs()) > 0 },
 		Open: cloud.Open, Installable: d.cloudInstallable, Install: d.cloudInstall, Run: sshtunnel.Run, RunLines: sshtunnel.RunLines, Fetch: sshtunnel.ReadFile,
 		Config:       func() map[string]protocol.CloudProviderConfig { return d.cfgMgr.Config().Cloud },
 		OnChange:     func() { d.broadcastSessionEvent(protocol.MsgCloudNodesChanged, struct{}{}) },
@@ -57,7 +58,7 @@ func (d *Daemon) startCloud() error {
 	if t := d.opts.Cloud; t != nil {
 		// Without tokens and keys of its own a test gets none: the real ones would be created in the account of whoever runs it.
 		o.Open, o.Installable, o.Install, o.Run, o.Fetch, o.Tokens, o.DeployKeys = t.Open, t.Installable, t.Install, t.Run, t.Fetch, t.Tokens, t.DeployKeys
-		o.GitHubTokens, o.GitIdentity, o.PollInterval, o.RunLines = t.GitHubTokens, nil, t.PollInterval, nil
+		o.GitHubTokens, o.GitIdentity, o.PollInterval, o.RunLines, o.Tailnet, o.OnTailnet = t.GitHubTokens, nil, t.PollInterval, nil, nil, nil
 	}
 	d.cloud = cloud.NewManager(o)
 	return d.cloud.Start()

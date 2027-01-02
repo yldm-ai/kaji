@@ -480,7 +480,7 @@ func (m *Manager) resume(n *node) bool {
 		return false
 	}
 	return m.changeLocked(n, func(rec *store.CloudNodeRecord) {
-		rec.Node.Phase, rec.Node.Address, rec.Node.Detail = protocol.CloudNodeBooting, "", "Starting again"
+		rec.Node.Phase, rec.Node.Address, rec.Node.TailnetAddress, rec.Node.Detail = protocol.CloudNodeBooting, "", "", "Starting again"
 	}) == nil
 }
 

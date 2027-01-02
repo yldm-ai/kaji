@@ -51,6 +51,7 @@ kaji cloud destroy <node>
 - **A node that does not answer is not left alone.** After about 10 minutes `cloud.step_failed` tells you once, with the cost. A node of the pool is stopped and started again after about 40 minutes. What was running on it is cut off, its files stay. If it does not come up then, it is stopped between the attempts, for 5 minutes at first and up to an hour later, and costs only its disk meanwhile. One whose machine was shut down in another way is started again too. All this needs an answer from the provider, so nothing happens while the daemon's own computer is offline.
 - A node of the pool that never came up stays in `kaji cloud list` for a day with the reason. Others stay until you dismiss them with `kaji cloud destroy`.
 - **Only a running daemon destroys its idle nodes.** While it is off, or cannot reach a node that you approved yourself, the machine goes on costing money. `--idle never` turns the automatic destruction off.
+- Nodes can work over your Tailscale network instead of the internet: see [In your tailnet](#in-your-tailnet).
 - SSH on the node is open to the internet and accepts only the daemon's key. Alibaba Cloud, Tencent Cloud and Volcengine use a security group of yours (`--security-group`), which has to allow port 22 from the daemon. Alibaba Cloud and Volcengine also need a `--subnet`.
 - Nodes can also only build and test for agents that stay on your own computers: see [Agents here, builds in the cloud](build-in-the-cloud.md).
 - Use credentials that may only manage virtual machines; for AWS there is [a policy](#aws), and for Azure [a role](#azure). Temporary AWS credentials are not supported.
@@ -64,6 +65,33 @@ kaji daemon config set cloud.gcp.allowed_types '[e2-medium, n2-standard-8]'  # "
 kaji daemon config set cloud.gcp.image go                                    # for nodes whose project names no image
 kaji daemon config set cloud.gcp.everyapi_quota_usd 20                       # limits what the EveryAPI token of a node may spend; default: no limit
 ```
+
+## In your tailnet
+
+With this, every new node joins your [Tailscale](https://tailscale.com) network by itself and leaves it when it is destroyed. Builds, files and everything else that the daemon does with the node go to its address there.
+
+1. Install Tailscale on the daemon's computer and sign in. The one built into Kaji is not enough.
+2. In the [access rules](https://login.tailscale.com/admin/acls) of your tailnet, add the tag and let yourself reach it. Nodes need no access to your other devices:
+
+   ```json
+   "tagOwners": {"tag:kaji-node": ["autogroup:admin"]},
+   "grants": [{"src": ["autogroup:member"], "dst": ["tag:kaji-node"], "ip": ["tcp:22", "tcp:6767"]}]
+   ```
+
+3. Create an [OAuth client](https://login.tailscale.com/admin/settings/oauth) with the scopes **Auth Keys** and **Devices Core**, both for writing, and the tag. Put its secret into a file with `chmod 600`, and name both in `config.yaml`:
+
+   ```yaml
+   cloud_pool:
+     tailscale:
+       client_id: kABC123CNTRL
+       secret_file: /home/me/.config/kaji/tailscale-oauth
+       tag: tag:kaji-node # the default
+   ```
+
+- A node is an ephemeral device called `kaji-node-<id>`. Its key works once and for ten minutes, and the secret of the OAuth client stays on the daemon's computer.
+- The public address of a node is used only until it joined. A node that cannot join or does not answer in the tailnet fails with the reason in `kaji cloud list`; its builds never go to the public address instead. When Tailscale is off on the daemon's computer or the OAuth client is refused, no machine is created.
+- Tailscale connects the computers directly where it can. Where it cannot, its relays pass on the encrypted traffic, which is slower; `tailscale ping kaji-node-<id>` shows the way.
+- Nodes that are up already stay at their public address.
 
 ## Machine size
 

@@ -302,6 +302,7 @@ require (
 	sigs.k8s.io/structured-merge-diff/v7 v7.0.1 // indirect
 	sigs.k8s.io/yaml v1.6.0 // indirect
 	tailscale.com v1.106.8 // indirect
+	tailscale.com/client/tailscale/v2 v2.13.0 // indirect
 )
 
 replace (

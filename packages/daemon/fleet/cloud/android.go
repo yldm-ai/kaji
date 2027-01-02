@@ -39,7 +39,7 @@ func (m *Manager) keepAndroid(n *node) {
 	rec := m.record(n)
 	ctx, cancel := context.WithTimeout(n.step, androidTimeout)
 	defer cancel()
-	target, err := nodeTarget(m.dir(rec.Node.ID), rec.Node.Address)
+	target, err := m.target(rec)
 	if err == nil {
 		err = m.install(ctx, target, androidTimeout, nil, androidLayer)
 	}

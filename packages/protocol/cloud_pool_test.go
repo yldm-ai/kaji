@@ -220,6 +220,8 @@ func TestCloudPoolRefusesWhatItCannotUse(t *testing.T) {
 		"github: token":                                           "deploy_key or off",
 		"github_app: {id: 7}":                                     "both id",
 		"github_app: {id: -1, key_file: /k}":                      "both id",
+		"tailscale: {client_id: k}":                               "both client_id",
+		"tailscale: {client_id: k, secret_file: /s, tag: node}":   "does not begin with tag:",
 		"read_repos: [acme/lib]":                                  "needs cloud_pool.github_app",
 		"{github_app: {id: 7, key_file: /k}, read_repos: [acme]}": "not owner/repo",
 		"projects: ['']":                                          "projects",

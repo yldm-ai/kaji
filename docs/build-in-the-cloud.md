@@ -43,6 +43,8 @@ The agents are asked to build in the cloud, not forced to: a session that ignore
 5. The command runs in a process of its own. It gets the `PATH`, the home folder and the language of the node, and what you pass with `--env`, and no other variable of the daemon.
 6. Commands for the same checkout wait for each other. A node runs one command for every 4 cores at once; more wait in line.
 
+To keep all of this off the public internet, let the nodes [join your tailnet](cloud-nodes.md#in-your-tailnet).
+
 ## When the connection breaks
 
 The command does not depend on the connection. The node writes its output and its exit code to files, and the client asks for the output from the last byte it has.

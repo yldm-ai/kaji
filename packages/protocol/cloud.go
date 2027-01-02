@@ -216,6 +216,8 @@ type CloudNode struct {
 	// Pool marks a node that was created within the pool's budget and is stopped when that is used up.
 	Pool    bool   `json:"pool,omitempty"`
 	Address string `json:"address,omitempty"`
+	// TailnetAddress is the node's address in the user's tailnet, over which everything goes once it is set.
+	TailnetAddress string `json:"tailnetAddress,omitempty"`
 	// HostID is the connected host that placement sees.
 	HostID    string     `json:"hostId,omitempty"`
 	CreatedAt time.Time  `json:"createdAt"`
