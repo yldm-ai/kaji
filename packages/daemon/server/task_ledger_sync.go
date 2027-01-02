@@ -248,8 +248,17 @@ func (l *taskLedger) hostList() []protocol.TaskHost {
 	return out
 }
 
-// all returns the records of the fleet, one for each task, the last changed first.
+// all returns the records of the fleet, one for each task, the last changed first, with what this daemon read about their pull requests itself.
 func (l *taskLedger) all() ([]protocol.TaskRecord, []protocol.TaskHost, error) {
+	records, hosts, err := l.reported()
+	if err == nil {
+		l.links.describe(records, time.Now())
+	}
+	return records, hosts, err
+}
+
+// reported returns the records as their daemons wrote them.
+func (l *taskLedger) reported() ([]protocol.TaskRecord, []protocol.TaskHost, error) {
 	records, err := l.d.store.TaskRecords()
 	if err != nil {
 		return nil, nil, err
@@ -340,6 +349,40 @@ func (l *taskLedger) unreadHosts() []protocol.TaskHost {
 		out[i].Error = fmt.Sprintf("they are read by %s, the control computer, which does not answer", control.Name)
 	}
 	return out
+}
+
+// passViewToControl is passToControl for the list and the board of tasks.
+func (d *Daemon) passViewToControl(ctx context.Context, c *wsClient, sm protocol.SessionMessage, respType string) bool {
+	out, asked, err := d.askControl(ctx, c, sm)
+	if asked {
+		if err == nil {
+			out = d.tasks.nameUnread(out)
+		}
+		d.sendSessionReply(c, respType, sm.RequestID, out, err)
+	}
+	return asked
+}
+
+// nameUnread adds this daemon to the hosts in an answer of the control computer that does not know it. A daemon can have a link to the control computer that leads only one way, and its own tasks would be missing without a word.
+func (l *taskLedger) nameUnread(answer json.RawMessage) json.RawMessage {
+	var view map[string]json.RawMessage
+	var hosts []protocol.TaskHost
+	if json.Unmarshal(answer, &view) != nil || json.Unmarshal(view["hosts"], &hosts) != nil || len(hosts) == 0 {
+		return answer
+	}
+	if slices.ContainsFunc(hosts, func(h protocol.TaskHost) bool { return h.ServerID == l.serverID }) {
+		return answer
+	}
+	control := cmp.Or(hosts[0].Name, "the control computer")
+	var err error
+	if view["hosts"], err = json.Marshal(append(hosts, protocol.TaskHost{ServerID: l.serverID, Name: l.d.ownName(), Online: true, Error: fmt.Sprintf("they are read by %s, the control computer, which has no connection to this one", control)})); err != nil {
+		return answer
+	}
+	named, err := json.Marshal(view)
+	if err != nil {
+		return answer
+	}
+	return named
 }
 
 // mergeTaskRecords leaves out the records of daemons that sent a task on, once the one that has it now has a record of its own, which takes over what only the first one knows.
@@ -531,7 +574,7 @@ func (l *taskLedger) get(ref string) (protocol.TaskRecord, error) {
 	if err != nil {
 		return protocol.TaskRecord{}, err
 	}
-	for _, match := range []func(r protocol.TaskRecord) bool{
+	for i, match := range []func(r protocol.TaskRecord) bool{
 		func(r protocol.TaskRecord) bool { return r.ID == ref || r.SessionID == ref },
 		func(r protocol.TaskRecord) bool { return r.Key == ref },
 		func(r protocol.TaskRecord) bool { return strings.HasPrefix(r.ID, ref) },
@@ -541,6 +584,10 @@ func (l *taskLedger) get(ref string) (protocol.TaskRecord, error) {
 			if match(r) {
 				found = append(found, r)
 			}
+		}
+		if on := slices.DeleteFunc(slices.Clone(found), func(r protocol.TaskRecord) bool { return !r.OnBoard() }); i == 1 && len(found) > 1 && len(on) == 1 {
+			// A key goes on with the task that was started again.
+			found = on
 		}
 		switch len(found) {
 		case 0:
@@ -593,14 +640,21 @@ func (l *taskLedger) accept(ctx context.Context, req protocol.TaskAcceptRequest)
 	})
 }
 
-// archive puts away a task that ended without a session, or whose host is out of reach. The others are archived with their session, which has the same record.
+// archive puts away a task that ended without a session, or whose host is out of reach, and takes it off the board. The others are archived with their session, which has the same record. One that is archived already only leaves the board.
 func (l *taskLedger) archive(ctx context.Context, req protocol.TaskArchiveRequest) (protocol.TaskRecord, error) {
 	if req.ID = strings.TrimSpace(req.ID); req.ID == "" {
 		return protocol.TaskRecord{}, errors.New("a task ID is required")
 	}
 	if req.ServerID == "" {
-		if r, done, err := l.archiveLost(req.ID); done || err != nil {
+		r, done, err := l.archiveLost(req.ID)
+		if done || err != nil {
 			return r, err
+		}
+		if r.Status == protocol.TaskArchived {
+			if !r.OnBoard() || r.Card.Column == protocol.TaskColumnDone {
+				return r, nil
+			}
+			return l.changeTask(ctx, protocol.TaskUpdateRequest{ID: r.ID, Column: protocol.TaskColumnNone})
 		}
 	}
 	return l.edit(ctx, req.ID, req.ServerID, protocol.MsgTaskArchiveReq, func(id, serverID string) any {
@@ -615,6 +669,7 @@ func (l *taskLedger) archive(ctx context.Context, req protocol.TaskArchiveReques
 			return fmt.Errorf("the task has not ended, it is %s", r.Status)
 		}
 		r.SetStatus(protocol.TaskArchived, protocol.TaskEventArchived, "", now)
+		r.LeaveBoard(now)
 		return nil
 	})
 }
@@ -676,7 +731,7 @@ func (d *Daemon) handleTaskRPC(ctx context.Context, client *wsClient, sm protoco
 	}
 	switch {
 	case err != nil:
-	case sm.Type == protocol.MsgTaskListReq && d.passToControl(ctx, client, sm, protocol.MsgTaskListResp),
+	case sm.Type == protocol.MsgTaskListReq && d.passViewToControl(ctx, client, sm, protocol.MsgTaskListResp),
 		sm.Type == protocol.MsgTaskGetReq && d.passToControl(ctx, client, sm, protocol.MsgTaskGetResp),
 		sm.Type == protocol.MsgTaskAcceptReq && d.passToControl(ctx, client, sm, protocol.MsgTaskAcceptResp),
 		sm.Type == protocol.MsgTaskArchiveReq && d.passToControl(ctx, client, sm, protocol.MsgTaskArchiveResp):

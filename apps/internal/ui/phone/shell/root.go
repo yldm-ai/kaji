@@ -8,7 +8,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/approot"
 	"github.com/yldm-ai/kaji/apps/internal/ui/modals"
-	formdata "github.com/yldm-ai/kaji/apps/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone/navigation"
@@ -85,13 +84,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	}
 	phone.ProvideSheets(cx)
 	cx.Post(app.ComputerUI.Mounted)
-	// A tablet keeps the dialogs, for which it has the room.
-	var sheets *formdata.Sheets
-	if core.Untracked(cx, cx.Env().Idiom) != core.IdiomTablet {
-		sheets = sheetui.New()
-		workspace.RuleView.Provide(cx, reviewui.RuleSheet)
-		workspace.SkillView.Provide(cx, reviewui.SkillSheet)
-	}
+	workspace.RuleView.Provide(cx, reviewui.RuleSheet)
+	workspace.SkillView.Provide(cx, reviewui.SkillSheet)
 	return core.View{
 		TestID: "kaji-root",
 		Style:  core.Style{FlexGrow: 1, Direction: core.Row, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
@@ -104,7 +98,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			core.View{TestID: "destination-host", Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(0)}, Children: []core.Node{
 				Shell(cx, r.Client, app),
 			}},
-			modals.Root{App: app, RunAction: run, OpenDesk: func(nav state.NavSection) { openDesk(app, nav) }, Sheets: sheets},
+			modals.Root{App: app, RunAction: run, OpenDesk: func(nav state.NavSection) { openDesk(app, nav) }, Sheets: sheetui.New()},
 			// Remote desktop covers the app while it shows the active host's screen, and so does the Cloudflare console, with or without a host.
 			screens.RemoteDesktopView(cx, app),
 			screens.CloudflareView(cx, app),

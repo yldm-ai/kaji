@@ -67,6 +67,25 @@ func TestAWorkerOnAnotherHostSpeaksInItsSwarm(t *testing.T) {
 	}
 }
 
+// The app names a task by its ID. What the user reads about one that is done has its title.
+func TestAMessageForADoneTaskSaysWhichOne(t *testing.T) {
+	m, _, _ := newOrchestrationManager(t)
+	m.orch.remotePoll = time.Millisecond
+	host := &farWorker{}
+	host.set(protocol.SessionStatusRunning, "", nil)
+	m.SetRemoteSessions(host)
+	lead := createChild(t, m, "", "Lead")
+	swarmID, id := oneWorker(t, m, lead.ID, "kaji-far/se-far", &store.RemoteChild{ServerID: "kaji-far", HostName: "far", SessionID: "se-far", Title: "a"})
+	host.set(protocol.SessionStatusIdle, "painted", nil)
+	waitFor(t, "the task to be done", func() bool { return m.taskNow(id).Done })
+	for _, name := range []string{id, "A"} {
+		_, err := m.TellSwarm(context.Background(), swarmID, []string{name}, "drop your branch")
+		if err == nil || !strings.HasPrefix(err.Error(), `"a" is done already`) {
+			t.Errorf("a message to %q: %v", name, err)
+		}
+	}
+}
+
 // The host of a worker keeps what it says until the host of the swarm has fetched it.
 func TestWhatAWorkerSaysWaitsForItsSwarm(t *testing.T) {
 	m, sp, _ := newOrchestrationManager(t)

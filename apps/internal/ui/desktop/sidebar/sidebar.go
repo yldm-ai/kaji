@@ -651,17 +651,6 @@ func emptyList(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// Keep a chosen name. A branch or folder alone says little about the task a click will open.
-func desktopRowTitle(w protocol.Workspace, sessionTitle string) string {
-	if w.UserTitled() || w.Title != protocol.WorkspacePlaceholderTitle(w.Branch, w.Cwd) {
-		return w.Title
-	}
-	if title := strings.TrimSpace(sessionTitle); title != "" && !protocol.IsDefaultSessionTitle(title) {
-		return title
-	}
-	return w.Title
-}
-
 // Only abbreviate generated branch names. User titles and search results keep their exact spelling.
 func shortDesktopTitle(w protocol.Workspace, title, workspace string) string {
 	if w.UserTitled() || title != w.Title || title != w.Branch {
@@ -703,7 +692,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 	useTaskTitle := func() bool { return app.Workbench() && strings.TrimSpace(app.SidebarFilter.Get()) == "" }
 	fullTitle := core.NewMemo(cx, func() string {
 		if useTaskTitle() {
-			return desktopRowTitle(item(), rowSessionTitle())
+			return sidebar.TaskTitle(item(), rowSessionTitle())
 		}
 		return item().Title
 	}).Get
@@ -1078,7 +1067,7 @@ func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 		MaxLines:    1,
 		Style:       core.Style{FontSize: 11, FlexShrink: core.NoShrink, MaxWidth: core.Pt(120)},
 		StyleFunc: func() core.Style {
-			if kind().NeedsUser() && kind() != state.AttentionReady {
+			if k := kind(); k == state.AttentionUsageLimited || k.NeedsUser() && k != state.AttentionReady {
 				// The status hues are too close to the default dark highlight for text this small; the glyph keeps its own.
 				if isSelected() {
 					return core.Style{FontWeight: core.FontWeightMedium, Color: colors.Text()}

@@ -9,11 +9,13 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/yldm-ai/kaji/packages/daemon/internal/systemd"
 )
 
 // withoutBus leaves the user's systemd reachable only as on a server without dbus-user-session.
 func withoutBus(t *testing.T) {
-	own := systemdSocket()
+	own := systemd.Socket()
 	if !exists(own) {
 		t.Skip("the user's systemd has no socket of its own here")
 	}
@@ -23,7 +25,7 @@ func withoutBus(t *testing.T) {
 	}
 	t.Setenv("XDG_RUNTIME_DIR", dir)
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
-	if userBus() {
+	if systemd.UserBus() {
 		t.Fatal("there is still a message bus")
 	}
 }
@@ -32,14 +34,14 @@ func withoutBus(t *testing.T) {
 func asSystemService(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", "")
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
-	if !systemSystemd() {
+	if !systemd.OfSystem() {
 		t.Skip("the systemd of the system takes nothing from this user")
 	}
 }
 
 // systemctl runs a command on the systemd that Kaji asks.
 func systemctl(args ...string) *exec.Cmd {
-	if !systemSystemd() {
+	if !systemd.OfSystem() {
 		args = append([]string{"--user"}, args...)
 	}
 	return exec.Command("systemctl", args...)
@@ -59,7 +61,7 @@ func TestOwnSliceHoldsAWorkerAndItsPrograms(t *testing.T) {
 }
 
 func testOwnSlice(t *testing.T) {
-	if !hasSystemd() {
+	if !systemd.Available() {
 		t.Skip("no systemd takes programs from this user")
 	}
 	// An agent of Kaji that runs this test has a scope already. The program would stay in it, and the limit below would end the agent with everything it runs.

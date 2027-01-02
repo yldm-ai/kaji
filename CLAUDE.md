@@ -13,6 +13,7 @@ Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps
   - `apps/companion`: The app for iPhone and iPad for following and answering sessions away from the computer. It says which tabs and pages it shows and takes them from `apps/internal/ui/phone`. Terminals, scripts and file editing stay out of it.
 - `apps/internal`: What the clients share: `state`, the screens and controls in `ui`, `uitest` with the scenarios of the tests, `content` for what works on chats, documents, pictures and web pages without a user interface, and `system` for the computer the app runs on and its daemon. A new package goes into one of these (`apps/clients_test.go`). Two layouts stand on them: `ui/desktop` for computers, and `ui/phone` for phones and tablets with its controls, pages and `shell`. It knows no client. `workspace`, `sidebar` and `screens` exist twice: `ui/<name>` holds what several layouts use, and `ui/desktop/<name>` what only the console on computers shows; the first never imports the second. The texts, icons and sounds of the clients are here too, in `locales`, `assets` and `resources`: what lies directly below `apps` is a program or `tools`.
 - `apps/tools/kaji-stage`: A module of its own without private dependencies: the program that renders the preview of a 3D model.
+- `apps/tools/advisories`: A module of its own, only for this repository: `make advisories` compares the dependencies with the security advisories of their repositories.
 - `apps/cli`: Standalone `kaji` CLI and daemon runner (also bundled into desktop builds as `kaji-cli` via `apps/ade/nsgo.yaml`).
 - `apps/site`: Official Kaji website built with TanStack Start/Router/Query, Tailwind CSS v4, and Vite+ (`vp`).
 - `apps/pages`: The Cloudflare Worker for visuals that people share as a public page (`make pages-check`, `make pages-test`).
@@ -56,12 +57,17 @@ Imports go one way: `protocol` and `sshtunnel` import nothing else of Kaji, `rel
 
 ## Tests
 
+- No push and no pull request starts a workflow on GitHub, and it stays so: give no workflow a `push`, `pull_request`, `pull_request_target` or `issue_comment` trigger. Run the tests of your change on your computer and write what you ran into the pull request.
 - Name a test file after what it tests (`pull_requests.go` has `pull_requests_test.go`), and its benchmarks `perf_bench_test.go`, never after the round of work that adds them (`perf_pass21_test.go`). `packages/daemon/release/devrelease` refuses such a name.
+
+## Review Limit
+
+- While more than 20 tasks are In Review on the task board, start no new features: check, accept or repair those. Kaji holds new branches by itself (`acceptance.reviewLimit` in `kaji.yaml`). Use `--fixes <task-id>` or `fixesTask` to repair a task In Review or rejected.
 
 ## Phone UI
 
 - Every change that the phone shows is run in the iOS simulator, tapped through and photographed before a build goes to TestFlight. Headless tests and a merge are no acceptance, and TestFlight is not where a change is tried first.
-- `make build-phone-store` refuses a commit without an acceptance in `apps/companion/acceptance`. Do not go around it with `nsgo build` or `nsgo publish`, and never write PASS for something that did not run in a simulator. How to try and record it is in `docs/development.md` under "The phone app".
+- `make build-phone-store` refuses a commit without an acceptance in `apps/companion/acceptance`. The one exception is the build of the night, `kaji rollout phone now --nightly`, which tries the app by itself and goes only to the group "Internal". Do not go around it with `nsgo build` or `nsgo publish`, and never write PASS for something that did not run in a simulator. How to try and record it is in `docs/development.md` under "The phone app".
 
 ## Decision Notes
 

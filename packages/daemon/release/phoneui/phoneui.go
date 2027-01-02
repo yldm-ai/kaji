@@ -33,6 +33,8 @@ var ErrGone = errors.New("the phone's user interface has changed meanwhile")
 type published struct {
 	Current  protocol.PhoneUI `json:"current"`
 	Previous protocol.PhoneUI `json:"previous"`
+	// Phones is protocol.PhoneUIOn or protocol.PhoneUIOff. Without it whoever wants the user interface turns it on in the settings of a phone.
+	Phones string `json:"phones,omitempty"`
 }
 
 // Store is the folder phone-ui in a Kaji home. Its files are named by their hash. The command publishes into it from another process.
@@ -56,10 +58,37 @@ func (s *Store) read() (published, error) {
 	return p, json.Unmarshal(data, &p)
 }
 
-// Current is what phones get, without a Revision when nothing is published.
+// Current is what phones get, without a Revision when nothing is published or it is off.
 func (s *Store) Current() (protocol.PhoneUI, error) {
 	p, err := s.read()
-	return p.Current, err
+	return p.handedOut(), err
+}
+
+func (p published) handedOut() protocol.PhoneUI {
+	if p.Phones == protocol.PhoneUIOff {
+		return protocol.PhoneUI{}
+	}
+	p.Current.On = p.Phones == protocol.PhoneUIOn && p.Current.Revision != ""
+	return p.Current
+}
+
+// Phones is what the phones do with it: protocol.PhoneUIOn, protocol.PhoneUIOff or nothing by themselves.
+func (s *Store) Phones() (string, error) {
+	p, err := s.read()
+	return p.Phones, err
+}
+
+// SetPhones has all phones of this computer show what is published, or what they were installed with.
+func (s *Store) SetPhones(phones string) error {
+	p, err := s.read()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(s.dir, 0o700); err != nil {
+		return err
+	}
+	p.Phones = phones
+	return devrelease.WriteJSON(s.record(), p)
 }
 
 // ReadChunk reads up to protocol.PhoneUIChunkBytes of a published file.
@@ -208,7 +237,7 @@ func (s *Store) replace(next protocol.PhoneUI) error {
 	return nil
 }
 
-// Watch calls changed with every user interface that is published after it started, until ctx ends.
+// Watch calls changed with what phones get, each time another user interface is published or SetPhones switches them after it started, until ctx ends.
 func (s *Store) Watch(ctx context.Context, log *slog.Logger, changed func(protocol.PhoneUI)) error {
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return err
@@ -220,7 +249,7 @@ func (s *Store) Watch(ctx context.Context, log *slog.Logger, changed func(protoc
 	if err := w.Add(s.dir); err != nil {
 		return errors.Join(err, w.Close())
 	}
-	last, err := s.Current()
+	last, err := s.read()
 	if err != nil {
 		log.Warn("read the phone's user interface", "error", err)
 	}
@@ -248,14 +277,15 @@ func (s *Store) Watch(ctx context.Context, log *slog.Logger, changed func(protoc
 					settle.Reset(100 * time.Millisecond)
 				}
 			case <-settle.C:
-				now, err := s.Current()
+				now, err := s.read()
 				if err != nil {
 					log.Warn("read the phone's user interface", "error", err)
 					continue
 				}
-				if now.Revision != last.Revision {
+				// A computer that hands out nothing itself is switched too: it may pass on what another one has.
+				if now.handedOut().Revision != last.handedOut().Revision || now.Phones != last.Phones {
 					last = now
-					changed(now)
+					changed(now.handedOut())
 				}
 			}
 		}

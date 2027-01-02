@@ -11,11 +11,14 @@ An app opened from the Finder, the Dock or a desktop entry reads the environment
 - `localdaemon.Launch` first looks for a daemon that runs and attaches to it. `LaunchOptions.Environment` is called only right before a daemon is started, also when `ReplaceWith` swaps one for a newer version.
 - The app then reads the shell's environment in the background for its own use, once.
 - An app that keeps to the home its environment names (`OwnHome`) still reads the environment first, as it decides which daemon is the right one.
+- On Linux the shell's environment can name another language (`LANG`) than the user's session, and NSGo reads the variables again while it runs, so an app that follows the system changed its language a few seconds after it opened. `shellenv.SessionLocale` keeps the session's language, and `approot.FollowPreferences` shows it. Agents and terminals get the shell's `LANG` as before.
 
 ## Alternatives considered
 
 - Keeping the environment of the last start: a changed PATH would only count from the start after the next one, and nothing would say so.
 - Starting the daemon before the environment is known and sending it later: agents are looked for as the daemon starts, so all of them would first be missing.
+
+- Leaving `LANG` and `LC_*` out of what is taken over: somebody who sets them in the files of the shell to get English programs would get agents and git in another language.
 
 ## Consequences
 
@@ -25,3 +28,4 @@ An app opened from the Finder, the Dock or a desktop entry reads the environment
 ## Verification
 
 - `TestLaunchReadsTheEnvironmentOnlyToStartADaemon` and the other tests of `localdaemon`.
+- `TestTheSessionsLocaleIsKeptForTheApp`.

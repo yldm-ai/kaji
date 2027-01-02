@@ -495,7 +495,7 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 		team = protocol.BotGroup{}
 	}
 	run := studioRun{s: s, ws: ws, bot: b, item: item, projectTeam: team.ID}
-	lead, err := run.create(b.Name, "", BuildBotSystemPrompt(b, memory)+s.teamContext(team))
+	lead, err := run.create(b.Name, "", s.systemPrompt(b, memory)+s.teamContext(team))
 	if err != nil {
 		return empty, err
 	}

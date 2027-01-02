@@ -224,6 +224,8 @@ type CloudNode struct {
 	IdleSince *time.Time `json:"idleSince,omitempty"`
 	// OverdueSince is when the node should have been destroyed for being idle, while it is still kept; Detail says why.
 	OverdueSince *time.Time `json:"overdueSince,omitempty"`
+	// WaitingSince is since when nothing ran on the node while a session on it waits (CloudActivity.Waiting), without the time in which the node was stopped or could not be asked.
+	WaitingSince *time.Time `json:"waitingSince,omitempty"`
 	// CostUSD is what the node has cost so far; only in the answer to MsgCloudStatusReq, nil when no price in US dollars is known.
 	CostUSD *float64 `json:"costUsd,omitempty"`
 	CloudSessionCost
@@ -280,6 +282,8 @@ type CloudActivity struct {
 	OnlyInspecting bool `json:"onlyInspecting,omitempty"`
 	// Unsaved lists work that would be lost with the machine: changed files, commits whose changes are on no remote and stashes.
 	Unsaved []string `json:"unsaved,omitempty"`
+	// Waiting lists the sessions that go on later: once somebody answers or resumes them, their usage limit resets, or the time of a message comes. They are lost with the machine, so it is kept for them for a day. A daemon that predates it leaves it out.
+	Waiting []string `json:"waiting,omitempty"`
 	// QuietSeconds is how long ago a turn last began or ended, by the node's own clock, without those of sessions with InspectionLabel. Reading, renaming or archiving a session is no work. It is very large when none did since the node's daemon started.
 	QuietSeconds int64 `json:"quietSeconds"`
 	// DiskFull reports less free disk space than placement keeps, so that the node takes no work. A daemon that predates it leaves it out.

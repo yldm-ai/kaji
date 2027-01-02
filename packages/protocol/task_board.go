@@ -27,6 +27,9 @@ const (
 	// MsgTaskLinkReq has a session that exists work on a task of the board.
 	MsgTaskLinkReq  = "task.link.request"
 	MsgTaskLinkResp = "task.link.response"
+	// MsgTaskAgainReq makes a task that ended ready for another session (TaskAgainRequest). The answer is the TaskRecord to start.
+	MsgTaskAgainReq  = "task.again.request"
+	MsgTaskAgainResp = "task.again.response"
 )
 
 // Columns of the board.
@@ -145,6 +148,9 @@ const (
 	TaskAttentionBlocked    = "blocked"
 	TaskAttentionNeedsInput = "needs-input"
 )
+
+// taskAttentions lists the reasons, the most pressing first.
+var taskAttentions = []string{TaskAttentionFailed, TaskAttentionBlocked, TaskAttentionNeedsInput}
 
 // ErrTaskEvidence refuses to call a task done that nothing shows to be.
 var ErrTaskEvidence = errors.New("a task is done only with acceptance evidence: say what was checked and what it showed, or give the address of a screenshot or a report")
@@ -265,13 +271,25 @@ func (r *TaskRecord) FollowBoard(at time.Time) {
 	r.FollowAcceptance(at)
 }
 
-// FollowMerge moves a task whose pull requests were merged into review: it is not accepted yet. A rejected one was reviewed with them, and is to be done again.
+// FollowMerge moves a task whose pull requests were merged into review: it is not accepted yet. One that a session still works on stays until that ends. A rejected one was reviewed with them, and is to be done again. Where somebody put a task after it ended, it stays.
 func (r *TaskRecord) FollowMerge(at time.Time) {
-	if r.Acceptance != nil && r.Acceptance.Status == TaskRejected {
+	switch r.Status {
+	case TaskQueued, TaskRunning, TaskNeedsInput:
 		return
 	}
-	if r.Card != nil && r.Merged() && r.Card.Column != TaskColumnDone && r.Card.Column != TaskColumnNone {
-		r.moveCard(TaskColumnReview, at)
+	if r.Card == nil || !r.Merged() || r.Card.Column == TaskColumnDone || r.Card.Column == TaskColumnNone || r.Acceptance != nil && r.Acceptance.Status == TaskRejected {
+		return
+	}
+	if e := r.Card.EditedAt; e != nil && r.FinishedAt != nil && e.After(*r.FinishedAt) {
+		return
+	}
+	r.moveCard(TaskColumnReview, at)
+}
+
+// LeaveBoard takes the card of a task that somebody puts away off the board. What is done stays in Done.
+func (r *TaskRecord) LeaveBoard(at time.Time) {
+	if r.Card != nil && r.Card.Column != TaskColumnDone {
+		r.moveCard(TaskColumnNone, at)
 	}
 }
 
@@ -287,7 +305,36 @@ func (r *TaskRecord) Merged() bool {
 	return merged
 }
 
-// OnBoard reports whether the board shows the task. One whose session was archived stays when somebody wrote it, registered it or opened a pull request for it; a conversation that is put away leaves with its session.
+// EditedAt is when somebody last wrote on the task, moved it or checked it; zero if nobody did.
+func (r *TaskRecord) EditedAt() time.Time {
+	var at time.Time
+	if r.Card != nil && r.Card.EditedAt != nil {
+		at = *r.Card.EditedAt
+	}
+	if r.Acceptance != nil && r.Acceptance.At.After(at) {
+		at = r.Acceptance.At
+	}
+	return at
+}
+
+// dispatched reports whether the task was given out as work, and is not a conversation that somebody began in an app.
+func (r *TaskRecord) dispatched() bool {
+	switch r.DispatchedBy.Kind {
+	case TaskBySession, TaskByBoard, string(ProvenanceCLI), string(ProvenanceMCPSession):
+		return true
+	}
+	return false
+}
+
+// LeftOpen is what stopped the task when its session ended, or "". Nobody can answer the session any more, so it does not count as blocked.
+func (r *TaskRecord) LeftOpen() string {
+	if !TaskStatusEnded(r.Status) || r.Card != nil && r.Card.Column == TaskColumnDone {
+		return ""
+	}
+	return r.Blocked
+}
+
+// OnBoard reports whether the board shows the task. One whose session was archived stays when somebody wrote it, checked it, registered it or opened a pull request for it, and when it is work that failed or was stopped by something; a conversation that is put away leaves with its session.
 func (r *TaskRecord) OnBoard() bool {
 	c := r.Card
 	if c == nil || c.Column == TaskColumnNone || r.MergedInto != "" {
@@ -296,7 +343,10 @@ func (r *TaskRecord) OnBoard() bool {
 	if r.Status != TaskArchived || c.Column == TaskColumnDone {
 		return true
 	}
-	return r.SessionID != "" && (c.EditedAt != nil || r.Key != "" || len(r.PullRequests) > 0)
+	if r.SessionID != "" && (!r.EditedAt().IsZero() || r.Key != "" || len(r.PullRequests) > 0) {
+		return true
+	}
+	return r.dispatched() && (r.Outcome == TaskFailed && !r.Merged() || r.Blocked != "")
 }
 
 // FailureText is why the task failed: what somebody wrote on the board, else what its session reported.
@@ -323,14 +373,21 @@ func (r *TaskRecord) IsOverdue(now time.Time) bool {
 	return now.After(*r.Card.DueAt)
 }
 
-// Attention says why the task needs somebody, or "" when it does not.
+// Attention says why the task needs somebody, or "" when it does not. One that was accepted does again when its session went on since and failed or waits. A failure whose work was merged needs nobody once its session cannot go on.
 func (r *TaskRecord) Attention() string {
 	switch {
 	case r.Card != nil && r.Card.Column == TaskColumnDone:
+		switch a := r.Acceptance; {
+		case a == nil:
+		case r.Status == TaskFailed && r.FinishedAt != nil && r.FinishedAt.After(a.At):
+			return TaskAttentionFailed
+		case r.Status == TaskNeedsInput && r.StatusAt.After(a.At):
+			return TaskAttentionNeedsInput
+		}
 		return ""
-	case r.Status == TaskFailed, r.Status == TaskArchived && r.Outcome == TaskFailed && !r.Merged(), r.Card != nil && r.Card.FailureReason != "":
+	case r.Status == TaskFailed && !(r.HostOffline && r.Merged()), r.Status == TaskArchived && r.Outcome == TaskFailed && !r.Merged(), r.Card != nil && r.Card.FailureReason != "":
 		return TaskAttentionFailed
-	case r.Card != nil && r.Card.Blocked != "", r.Blocked != "":
+	case r.Card != nil && r.Card.Blocked != "", r.Blocked != "" && !TaskStatusEnded(r.Status):
 		return TaskAttentionBlocked
 	case r.Status == TaskNeedsInput:
 		return TaskAttentionNeedsInput
@@ -352,6 +409,29 @@ func (r *TaskRecord) AttentionText() string {
 		if len(r.Needs) > 0 {
 			return r.Needs[0].Text
 		}
+		return r.Blocked
+	}
+	return ""
+}
+
+// Rejection reports whether the task was rejected and nothing works on it since, and why it was. A reason that somebody wrote for it to wait comes first.
+func (r *TaskRecord) Rejection() (note string, rejected bool) {
+	a := r.Acceptance
+	if a == nil || a.Status != TaskRejected || r.Status != TaskPlanned && !TaskStatusEnded(r.Status) || r.Card != nil && r.Card.Blocked != "" {
+		return "", false
+	}
+	return a.Note, true
+}
+
+// Question is the oldest question or plan that the session waits to have answered, in one line; empty when it asks nothing.
+func (r *TaskRecord) Question() string {
+	if r.Status != TaskNeedsInput {
+		return ""
+	}
+	for _, n := range r.Needs {
+		if n.Kind != TaskNeedPermission {
+			return n.Text
+		}
 	}
 	return ""
 }
@@ -365,6 +445,11 @@ func (r *TaskRecord) HasEvidence() bool {
 func (r *TaskRecord) EvidenceCounts(e TaskEvidence) bool {
 	rejected := r.lastRejected()
 	return rejected.IsZero() || e.At.After(rejected)
+}
+
+// AwaitsAcceptance reports whether the task was done and is not accepted: it is In Review, or was rejected and is to be repaired.
+func (r *TaskRecord) AwaitsAcceptance() bool {
+	return r.OnBoard() && (r.Card.Column == TaskColumnReview || r.Card.Column != TaskColumnDone && r.Acceptance != nil && r.Acceptance.Status == TaskRejected)
 }
 
 // lastRejected is when the task was last rejected, also if it was accepted or taken out of Done since; zero if it never was.
@@ -543,7 +628,7 @@ type TaskUpdateRequest struct {
 	Provider *string `json:"provider,omitempty"`
 	Model    *string `json:"model,omitempty"`
 	Host     *string `json:"host,omitempty"`
-	// Blocked says what stops the task; an empty text ends that.
+	// Blocked says what stops the task; an empty text ends that, also for what its session reported.
 	Blocked *string `json:"blocked,omitempty"`
 	// FailureReason says why the task failed on the board; an empty text clears it.
 	FailureReason *string `json:"failureReason,omitempty"`
@@ -638,6 +723,15 @@ func normalizeEvidence(list []TaskEvidence) ([]TaskEvidence, error) {
 	return out, nil
 }
 
+// TaskBody is the beginning of text that fits into the description of a task.
+func TaskBody(text string) string {
+	text = strings.TrimSpace(text)
+	if utf8.RuneCountInString(text) <= maxTaskBody {
+		return text
+	}
+	return string([]rune(text)[:maxTaskBody])
+}
+
 func checkTaskBody(body string) error {
 	if utf8.RuneCountInString(body) > maxTaskBody {
 		return fmt.Errorf("the description of a task has at most %d characters", maxTaskBody)
@@ -683,6 +777,26 @@ func TaskLinkNumber(link string) int {
 		}
 	}
 	return 0
+}
+
+// TaskLinkRepo is the repository in the address of an issue or a pull request, such as owner/name, or "" when it has none.
+func TaskLinkRepo(link string) string {
+	u, err := url.Parse(link)
+	if err != nil {
+		return ""
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	end := slices.IndexFunc(parts, func(p string) bool {
+		switch p {
+		case "-", "pull", "pulls", "issues", "merge_requests":
+			return true
+		}
+		return false
+	})
+	if end < 2 {
+		return ""
+	}
+	return strings.Join(parts[:end], "/")
 }
 
 // AddPullRequests links pull requests that the session did not open itself.
@@ -732,6 +846,7 @@ func (r *TaskRecord) Apply(req TaskUpdateRequest, at time.Time) error {
 		}
 	}
 	r.PutOnBoard(at)
+	before := *r
 	// Somebody accepted the task already, and only evidence was missing.
 	proves := req.Column == "" && r.Card.Column == TaskColumnReview && r.Acceptance != nil && r.Acceptance.Status == TaskAccepted && !r.HasEvidence()
 	r.AddEvidence(req.Evidence, req.By, at)
@@ -750,6 +865,9 @@ func (r *TaskRecord) Apply(req TaskUpdateRequest, at time.Time) error {
 	set(&c.Assignee, req.Assignee)
 	set(&c.Host, req.Host)
 	set(&c.Blocked, req.Blocked)
+	if req.Blocked != nil && *req.Blocked == "" {
+		r.Blocked = ""
+	}
 	set(&c.FailureReason, req.FailureReason)
 	set(&r.Provider, req.Provider)
 	set(&r.Model, req.Model)
@@ -767,6 +885,14 @@ func (r *TaskRecord) Apply(req TaskUpdateRequest, at time.Time) error {
 	}
 	r.Card = &c
 	r.AddPullRequests(req.PullRequests)
+	if (req.Column == TaskColumnBacklog || req.Column == TaskColumnToDo) && r.Status == TaskArchived && r.SessionID == "" {
+		// Nothing works on it, and somebody wants it done after all.
+		detail := "planned again"
+		if req.By != "" {
+			detail += " by " + req.By
+		}
+		r.SetStatus(TaskPlanned, TaskEventMoved, detail, at)
+	}
 	if req.Column != "" && req.Column != c.Column {
 		if req.Column == TaskColumnDone {
 			if r.Acceptance == nil || r.Acceptance.Status != TaskAccepted {
@@ -794,7 +920,48 @@ func (r *TaskRecord) Apply(req TaskUpdateRequest, at time.Time) error {
 		c.Order = *req.Order
 		r.Card = &c
 	}
+	if fields := before.editedTo(r); len(fields) > 0 {
+		detail := strings.Join(fields, ", ")
+		if req.By != "" {
+			detail += " by " + req.By
+		}
+		r.AddEvent(TaskEvent{At: at, Type: TaskEventEdited, Detail: detail})
+	}
 	return nil
+}
+
+// editedTo names the fields that people write and that differ in to. Moves, checks and evidence have events of their own.
+func (r *TaskRecord) editedTo(to *TaskRecord) (fields []string) {
+	a, b := r.Card, to.Card
+	due := func(c *TaskCard) time.Time {
+		if c.DueAt == nil {
+			return time.Time{}
+		}
+		return *c.DueAt
+	}
+	for _, f := range []struct {
+		name string
+		same bool
+	}{
+		{"title", a.Title == b.Title},
+		{"description", a.Body == b.Body},
+		{"priority", a.Priority == b.Priority},
+		{"assignee", a.Assignee == b.Assignee},
+		{"due", due(a).Equal(due(b))},
+		{"labels", slices.Equal(a.Labels, b.Labels)},
+		{"host", a.Host == b.Host},
+		{"provider", r.Provider == to.Provider},
+		{"model", r.Model == to.Model},
+		{"blocked", a.Blocked == b.Blocked},
+		{"failure", a.FailureReason == b.FailureReason},
+		{"issues", slices.Equal(a.Issues, b.Issues)},
+		{"pull requests", len(r.PullRequests) == len(to.PullRequests)},
+	} {
+		if !f.same {
+			fields = append(fields, f.name)
+		}
+	}
+	return fields
 }
 
 // CheckKept reports an error when the card lacks a field that the request gave it: a daemon from before these fields leaves them out without a word.
@@ -827,6 +994,86 @@ func SortTasks(column string, tasks []TaskRecord) {
 	})
 }
 
+// TaskAgainRequest makes a task ready for another session once the one that worked on it ended.
+type TaskAgainRequest struct {
+	// ID is the task, by what TaskGetRequest takes.
+	ID string `json:"id"`
+	By string `json:"by,omitempty"`
+}
+
+// CheckAgain says why no other session can take the task over, nil when one can.
+func (r *TaskRecord) CheckAgain() error {
+	switch {
+	case r.Card != nil && r.Card.Column == TaskColumnDone:
+		return fmt.Errorf("the task %s is accepted; reject it first if it is to be done again", r.ID)
+	case TaskStatusEnded(r.Status), r.Status == TaskPlanned:
+		return nil
+	case r.HostOffline:
+		return fmt.Errorf("the task %s runs on %s, which is offline; put it away with kaji tasks archive if that will not come back", r.ID, cmp.Or(r.HostName, "another computer"))
+	case r.SessionID == "":
+		return fmt.Errorf("the task %s is about to start", r.ID)
+	}
+	return fmt.Errorf("the session %s works on the task %s already; write to it with kaji session send", r.SessionID, r.ID)
+}
+
+// PlanAgain takes the task away from the session that ended, so that another one can work on it. What people wrote, the links and the last check stay.
+func (r *TaskRecord) PlanAgain(who string, at time.Time) {
+	r.PutOnBoard(at)
+	c := *r.Card
+	c.Body, c.Host, c.Blocked, c.FailureReason, c.EditedAt = cmp.Or(c.Body, r.Prompt), "", "", "", &at
+	r.Card = &c
+	r.SessionID, r.WorkspaceID, r.Branch, r.Worktree, r.Checkpoint, r.ContinuedOn, r.Blocked, r.Failure = "", "", "", "", "", "", "", ""
+	r.DispatchedBy, r.Progress = TaskDispatcher{}, nil
+	if r.Acceptance != nil && r.Acceptance.Status == TaskAccepted {
+		r.Acceptance = nil
+	}
+	detail := "to be started again"
+	if who != "" {
+		detail += " by " + who
+	}
+	r.SetStatus(TaskPlanned, TaskEventMoved, detail, at)
+	r.moveCard(TaskColumnToDo, at)
+}
+
+// StartPrompt is what a new session is told to do: the task, what it is linked to, and why it was rejected.
+func (r *TaskRecord) StartPrompt() string {
+	title, body := r.Title, r.Prompt
+	if r.Card != nil {
+		title, body = r.Card.Title, cmp.Or(r.Card.Body, body)
+	}
+	title, body = strings.TrimSpace(title), strings.TrimSpace(body)
+	var parts []string
+	if title != "" && !strings.HasPrefix(body, title) {
+		parts = append(parts, title)
+	}
+	if body != "" {
+		parts = append(parts, body)
+	}
+	if len(parts) == 0 {
+		parts = append(parts, strings.TrimSpace(r.Title))
+	}
+	var links []string
+	if r.Card != nil {
+		for _, l := range r.Card.Issues {
+			links = append(links, "Issue: "+l)
+		}
+	}
+	for _, p := range r.PullRequests {
+		l := "Pull request: " + p.URL
+		if p.State != "" {
+			l += " (" + p.State + ")"
+		}
+		links = append(links, l)
+	}
+	if len(links) > 0 {
+		parts = append(parts, strings.Join(links, "\n"))
+	}
+	if a := r.Acceptance; a != nil && a.Status == TaskRejected && a.Note != "" {
+		parts = append(parts, "The work so far was rejected: "+a.Note)
+	}
+	return strings.Join(parts, "\n\n")
+}
+
 // TaskLinkRequest has a session work on a task of the board. The record of the session goes on under the ID of the task.
 type TaskLinkRequest struct {
 	ID        string `json:"id"`
@@ -849,10 +1096,38 @@ type TaskBoardRequest struct {
 	Assignee string `json:"assignee,omitempty"`
 	// Overdue filters to tasks past their due date.
 	Overdue bool `json:"overdue,omitempty"`
+	// Search filters to tasks that have every one of its words in their title, description, prompt, ID, key, branch, or the number of an issue or a pull request (case-insensitive).
+	Search string `json:"search,omitempty"`
+	// Attention filters to tasks that need somebody for one of these reasons (TaskAttentionFailed and the others).
+	Attention []string `json:"attention,omitempty"`
+	// Repos filters to tasks with an issue or a pull request in one of these repositories, such as owner/name (case-insensitive).
+	Repos []string `json:"repos,omitempty"`
+	// Limits says how many tasks of a column to return, by its name, in place of MaxTaskColumn.
+	Limits map[string]int `json:"limits,omitempty"`
+}
+
+// Filters reports whether the request leaves out tasks for what their records say.
+func (r *TaskBoardRequest) Filters() bool {
+	return len(r.Priorities) > 0 || len(r.Labels) > 0 || r.Assignee != "" || r.Overdue || r.Search != "" || len(r.Attention) > 0 || len(r.Repos) > 0
 }
 
 // Normalize validates the filters of a TaskBoardRequest.
 func (r *TaskBoardRequest) Normalize() error {
+	for i, a := range r.Attention {
+		if a = strings.ReplaceAll(strings.ToLower(strings.TrimSpace(a)), "_", "-"); !slices.Contains(taskAttentions, a) {
+			return fmt.Errorf("unknown attention %q (expected %s)", r.Attention[i], strings.Join(taskAttentions, ", "))
+		}
+		r.Attention[i] = a
+	}
+	for column, n := range r.Limits {
+		if !slices.Contains(TaskColumns, column) {
+			return fmt.Errorf("unknown column %q (expected %s)", column, strings.Join(TaskColumns, ", "))
+		}
+		if n < 0 {
+			return fmt.Errorf("the limit of the column %s is below 0", column)
+		}
+	}
+	r.Search = strings.TrimSpace(r.Search)
 	for i, p := range r.Priorities {
 		parsed, err := ParseTaskPriority(p)
 		if err != nil {
@@ -899,7 +1174,54 @@ func (r *TaskBoardRequest) MatchesCard(rec *TaskRecord, now time.Time) bool {
 	if r.Overdue && !rec.IsOverdue(now) {
 		return false
 	}
-	return true
+	if len(r.Attention) > 0 && !slices.Contains(r.Attention, rec.Attention()) {
+		return false
+	}
+	if len(r.Repos) > 0 && !slices.ContainsFunc(rec.Repos(), func(have string) bool {
+		return slices.ContainsFunc(r.Repos, func(want string) bool { return strings.EqualFold(have, want) })
+	}) {
+		return false
+	}
+	return rec.found(r.Search)
+}
+
+// found reports whether the record has every word of search in what a person knows a task by.
+func (r *TaskRecord) found(search string) bool {
+	words := strings.Fields(strings.ToLower(search))
+	if len(words) == 0 {
+		return true
+	}
+	in := []string{r.ID, r.Key, r.Title, r.Prompt, r.Branch, r.SessionID}
+	for _, p := range r.PullRequests {
+		in = append(in, "#"+strconv.Itoa(cmp.Or(p.Number, TaskLinkNumber(p.URL))), p.URL, p.Title)
+	}
+	if r.Card != nil {
+		in = append(in, r.Card.Title, r.Card.Body)
+		for _, l := range r.Card.Issues {
+			in = append(in, "#"+strconv.Itoa(TaskLinkNumber(l)), l)
+		}
+	}
+	text := strings.ToLower(strings.Join(in, "\n"))
+	return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, w) })
+}
+
+// Repos are the repositories of the issues and pull requests of the task, such as owner/name.
+func (r *TaskRecord) Repos() []string {
+	var out []string
+	add := func(link string) {
+		if repo := TaskLinkRepo(link); repo != "" && !slices.Contains(out, repo) {
+			out = append(out, repo)
+		}
+	}
+	for _, p := range r.PullRequests {
+		add(p.URL)
+	}
+	if r.Card != nil {
+		for _, l := range r.Card.Issues {
+			add(l)
+		}
+	}
+	return out
 }
 
 // MergeTaskEvidence combines two evidence lists, deduplicating exact matches and capping at maxTaskEvidence.
@@ -926,7 +1248,7 @@ func MergeTaskEvidence(a, b []TaskEvidence) []TaskEvidence {
 	return out
 }
 
-// MaxTaskColumn bounds the tasks of a column in TaskBoard. TaskColumn.Total counts them all.
+// MaxTaskColumn bounds the tasks of a column in TaskBoard, unless TaskBoardRequest.Limits says otherwise. TaskColumn.Total counts them all.
 const MaxTaskColumn = 200
 
 // TaskColumn is a column of the board with its tasks from top to bottom, without their history.
@@ -949,11 +1271,11 @@ type TaskBoard struct {
 
 // NewTaskBoard sorts records into the columns.
 func NewTaskBoard(records []TaskRecord) TaskBoard {
-	return NewTaskBoardAt(records, time.Now())
+	return NewTaskBoardAt(records, time.Now(), nil)
 }
 
-// NewTaskBoardAt sorts records into the columns as of now.
-func NewTaskBoardAt(records []TaskRecord, now time.Time) TaskBoard {
+// NewTaskBoardAt sorts records into the columns as of now, each up to its limit or else MaxTaskColumn.
+func NewTaskBoardAt(records []TaskRecord, now time.Time, limits map[string]int) TaskBoard {
 	b := TaskBoard{Columns: sortTaskColumns(records), Attention: map[string]int{}}
 	for i := range b.Columns {
 		c := &b.Columns[i]
@@ -965,7 +1287,11 @@ func NewTaskBoardAt(records []TaskRecord, now time.Time) TaskBoard {
 				b.Overdue++
 			}
 		}
-		c.Tasks = c.Tasks[:min(len(c.Tasks), MaxTaskColumn)]
+		limit, ok := limits[c.Name]
+		if !ok {
+			limit = MaxTaskColumn
+		}
+		c.Tasks = c.Tasks[:min(len(c.Tasks), limit)]
 	}
 	return b
 }

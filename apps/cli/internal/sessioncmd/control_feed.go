@@ -16,8 +16,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// openFeed follows the events of the control computer through the daemon that the flags choose. The returned function ends it.
-func openFeed(ctx context.Context, cursor string, log io.Writer) (*eventhooks.Follower, func(), error) {
+// openFeed follows the events of the control computer through the daemon that the flags choose, with the follower that open makes. note is told of each answer. The returned function ends it.
+func openFeed(ctx context.Context, note func(protocol.ControlEventsResponse, error), open func(*eventhooks.Feed) (*eventhooks.Follower, error)) (*eventhooks.Follower, func(), error) {
 	var cl *client.Client
 	var lost <-chan error
 	drop := func() {
@@ -26,7 +26,7 @@ func openFeed(ctx context.Context, cursor string, log io.Writer) (*eventhooks.Fo
 			cl = nil
 		}
 	}
-	feed := &eventhooks.Feed{Note: noteFeed(log)}
+	feed := &eventhooks.Feed{Note: note}
 	feed.Ask = func(ctx context.Context, req protocol.ControlEventsRequest) (protocol.ControlEventsResponse, error) {
 		if cl == nil {
 			var onDisconnect func(error)
@@ -51,7 +51,7 @@ func openFeed(ctx context.Context, cursor string, log io.Writer) (*eventhooks.Fo
 		}
 		return res, err
 	}
-	f, err := eventhooks.OpenFeedFollower(feed, cursor)
+	f, err := open(feed)
 	if err != nil {
 		return nil, nil, err
 	}

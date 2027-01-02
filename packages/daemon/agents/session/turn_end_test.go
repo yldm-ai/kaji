@@ -300,3 +300,78 @@ func TestWaitThatEndsBeforeTheTurnGoesOn(t *testing.T) {
 		t.Errorf("timed out %v for %q, %v", res.TimedOut, res.Session.ID, err)
 	}
 }
+
+// A message sent now stops the running turn to go on in its place, so whoever waits for the session gets the answer to it. A stop ends the wait also while messages are queued.
+func TestWaitersFollowAMessageSentNow(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		cut      func(mgr *Manager, id string) error
+		canceled bool
+	}{
+		{"sent now from the queue", func(mgr *Manager, id string) error {
+			snap, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Text: "next"})
+			if err == nil {
+				_, err = mgr.PromoteQueuedMessageNow(id, snap.QueuedMessages[0].ID)
+			}
+			return err
+		}, false},
+		{"sent to interrupt", func(mgr *Manager, id string) error {
+			_, err := mgr.interruptWith(protocol.SendSessionMessageRequest{SessionID: id, Text: "next"}, "", nil)
+			return err
+		}, false},
+		{"stopped with a queue", func(mgr *Manager, id string) error {
+			if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Text: "next"}); err != nil {
+				return err
+			}
+			return mgr.Abort(id)
+		}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prov := lateToolProvider{newStallProvider(false), make(chan providers.EventSink, 1)}
+			mgr, _ := newRewindTestManager(t, prov)
+			ag := createStallSession(t, mgr)
+			send(t, mgr, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "work"})
+			<-prov.sinks
+			la, _ := mgr.lookup(ag.ID)
+			la.mu.Lock()
+			first := la.snap.ActiveTurnID
+			la.mu.Unlock()
+
+			waits := map[string]func(context.Context, string) (protocol.WaitForFinishResponse, error){
+				"WaitForFinish": mgr.WaitForFinish,
+				"WaitForWork":   mgr.WaitForWork,
+				"WaitForQueuedMessage": func(ctx context.Context, id string) (protocol.WaitForFinishResponse, error) {
+					return mgr.WaitForQueuedMessage(ctx, id, "")
+				},
+			}
+			type end struct {
+				name string
+				res  protocol.WaitForFinishResponse
+				err  error
+			}
+			ends := make(chan end, len(waits))
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			for name, wait := range waits {
+				go func() {
+					res, err := wait(ctx, ag.ID)
+					ends <- end{name, res, err}
+				}()
+			}
+			waitFor(t, "the waits to begin", func() bool {
+				la.mu.Lock()
+				defer la.mu.Unlock()
+				return len(la.finishChans) == len(waits)
+			})
+			if err := tc.cut(mgr, ag.ID); err != nil {
+				t.Fatal(err)
+			}
+			for range waits {
+				e := <-ends
+				if e.err != nil || e.res.TimedOut || e.res.Canceled != tc.canceled || (e.res.TurnID == first) != tc.canceled {
+					t.Errorf("%s = canceled %v, timed out %v, turn %q after %q, %v", e.name, e.res.Canceled, e.res.TimedOut, e.res.TurnID, first, e.err)
+				}
+			}
+		})
+	}
+}

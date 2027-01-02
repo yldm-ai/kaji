@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone/navigation"
 	orderui "github.com/yldm-ai/kaji/apps/internal/ui/phone/orders"
@@ -113,6 +114,27 @@ func TestTeamSaysWhatABlockedBotWaitsFor(t *testing.T) {
 	r.WaitFor("id:team-primary >> text:Waiting for Luna to answer", 5*time.Second)
 	r.WaitFor("id:bots-hub-row-milo >> text:Waiting for Luna to answer", 5*time.Second)
 	r.WaitFor("id:bots-hub-row-luna >> text:2 items need you", 5*time.Second)
+}
+
+// The primary bot is in no list below its row, so the row says what its own conversation asks.
+func TestTeamSaysWhatThePrimaryBotAsks(t *testing.T) {
+	r := startPhoneHost(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlWorks)}, func(h *phoneHost) {
+		h.always(protocol.MsgBotListReq, map[string]any{"bots": []protocol.Bot{{ID: "kai", Name: "Kai", Handle: "kai", Provider: "codex", IsPrimary: true, HomeSessionID: "session-a"}}})
+	}, PhoneTeam)
+	r.WaitFor("id:team-primary >> text:"+locales.BotsSettingsPrimaryBot(r.s.Scope), 5*time.Second)
+	set := func(change ...func(*protocol.SessionSnapshot)) {
+		r.Post(func() {
+			a := controlTalk("a", 10, change...)
+			a.WorkspaceID = r.s.Sessions.GetUntracked()[0].WorkspaceID
+			r.s.Sessions.Set([]protocol.SessionSnapshot{a})
+		})
+	}
+	set(func(a *protocol.SessionSnapshot) {
+		a.PendingQuestions = []protocol.SessionQuestionRequest{{ID: "q", SessionID: a.ID, Kind: "question", Questions: []protocol.SessionQuestionItem{{Question: "Which region?"}}, CreatedAt: a.UpdatedAt}}
+	})
+	r.WaitFor("id:team-primary >> text:"+locales.PhWorkWaitsAnswer(r.s.Scope, "Which region?"), 5*time.Second)
+	set()
+	r.WaitFor("id:team-primary >> text:"+locales.BotsSettingsPrimaryBot(r.s.Scope), 5*time.Second)
 }
 
 // The numbers on a project's card and on its page follow the sessions in it, not its workspaces.

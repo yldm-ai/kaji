@@ -19,7 +19,7 @@ type Sheets struct {
 	ArchiveConfirm  func(cx *core.Scope, app *state.AppState, archive func(deleteWorktree bool)) core.Node
 	Arena           func(cx *core.Scope, app *state.AppState, f ArenaForm) core.Node
 	BulkArchive     func(cx *core.Scope, app *state.AppState) core.Node
-	Changelog       func(cx *core.Scope, app *state.AppState, visible func() []changelog.Release, hasMore func() bool, more func()) core.Node
+	Changelog       func(cx *core.Scope, app *state.AppState, visible func() []changelog.Release, hasMore func() bool, more func(), keys func(*core.Scope) core.Node) core.Node
 	ChatSearch      func(cx *core.Scope, app *state.AppState) core.Node
 	Commit          func(cx *core.Scope, app *state.AppState, f CommitForm) core.Node
 	ContentSearch   func(cx *core.Scope, app *state.AppState) core.Node

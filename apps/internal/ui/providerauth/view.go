@@ -1067,7 +1067,7 @@ func AccountsListView(cx *core.Scope, p AccountsListProps) core.Node {
 		},
 	}
 
-	inset := core.Points(4)
+	inset := core.Points(0)
 	if motion.Look.Use(cx) != nil {
 		// The other sections of a settings page on the phone have their titles there.
 		inset = phoneInset
@@ -1090,16 +1090,13 @@ func AccountsListView(cx *core.Scope, p AccountsListProps) core.Node {
 		},
 	)
 
-	section := core.View{
-		Style: core.Style{
-			Width:     core.Pct(100),
-			MaxWidth:  core.Pt(phoneMaxWidth),
-			AlignSelf: core.AlignCenter,
-			Gap:       10,
-		},
-		Children: sectionChildren,
+	style := core.Style{Width: core.Pct(100), Gap: 10}
+	if p.ShowHeader {
+		style.MaxWidth, style.AlignSelf = core.Pt(phoneMaxWidth), core.AlignCenter
 	}
+	section := core.View{Style: style, Children: sectionChildren}
 
+	// Below the title of a settings page it is as wide as the sections beside it.
 	if !p.ShowHeader {
 		return core.View{
 			TestID:   p.TestID,

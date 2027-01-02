@@ -90,7 +90,7 @@ func decisions(app *state.AppState) []overviewRow {
 	}
 	for i := range waiting {
 		r := &waiting[i]
-		out = append(out, overviewRow{id: r.Workspace.ID, title: sessionNamePtr(&r.Top, desktopRowTitle(r.Workspace, "")), host: r.HostID, hostName: names[r.HostID], workspace: r.Workspace.ID, session: r.Top.ID, since: r.Since, kind: r.Kind})
+		out = append(out, overviewRow{id: r.Workspace.ID, title: sessionNamePtr(&r.Top, sidebar.TaskTitle(r.Workspace, "")), host: r.HostID, hostName: names[r.HostID], workspace: r.Workspace.ID, session: r.Top.ID, since: r.Since, kind: r.Kind})
 	}
 	for i := range alerts {
 		a := &alerts[i]

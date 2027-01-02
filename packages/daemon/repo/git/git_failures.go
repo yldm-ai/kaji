@@ -23,6 +23,10 @@ var commitHooks = []string{"pre-commit", "prepare-commit-msg", "commit-msg"}
 var (
 	// gitOwnCommitFailureRe matches commit failures git reports itself, which no hook caused.
 	gitOwnCommitFailureRe = regexp.MustCompile(`(?i)nothing to commit|nothing added to commit|no changes added to commit|please tell me who you are|unable to auto-detect email|index\.lock|unmerged files|you have unmerged paths|aborting commit due to empty commit message|not a git repository`)
+	// nothingToCommitRe matches every way git says that nothing is staged: in a clean checkout, beside untracked files only, and beside changes.
+	nothingToCommitRe = regexp.MustCompile(`(?i)nothing to commit|nothing added to commit|no changes added to commit`)
+	// noIdentityRe matches how git refuses a commit without a name or an email: none at all, one it cannot make up from the computer, and an empty one.
+	noIdentityRe = regexp.MustCompile(`(?i)please tell me who you are|unable to auto-detect email|empty ident name|no email was given and auto-detection is disabled|no name was given and auto-detection is disabled`)
 	// commitHookOutputRe matches hook runners and hook names in commit output (Orca's HOOK_PATTERN), for hooks git cannot see in the hooks directory.
 	commitHookOutputRe = regexp.MustCompile(`(?i)\b(?:pre-commit|precommit|commit-msg|prepare-commit-msg|husky|lint-staged|lefthook)\b`)
 	// pushUnreachableRe matches push failures that are about reaching or authenticating with the remote, which a session cannot fix in the worktree (Orca's REMOTE_PUSH_EXCLUSION_PATTERN, narrowed to connectivity).
@@ -36,7 +40,7 @@ var (
 	behindRemoteRe = regexp.MustCompile(`(?i)non-fast-forward|fetch first|tip of your current branch is behind|remote ref updated since checkout`)
 )
 
-// commitFailure classifies a failed `git commit`: unmerged paths become MERGE_CONFLICT with the paused operation, a failure a commit hook caused becomes COMMIT_HOOK_FAILED with the output tail, one without changes NOTHING_TO_COMMIT, and anything else keeps what git said.
+// commitFailure classifies a failed `git commit`: unmerged paths become MERGE_CONFLICT with the paused operation, a commit without an author NO_IDENTITY, a failure a commit hook caused becomes COMMIT_HOOK_FAILED with the output tail, one without changes NOTHING_TO_COMMIT, and anything else keeps what git said.
 func (s *Service) commitFailure(ctx context.Context, cwd string, err error) error {
 	var ge *gitCmdError
 	if !errors.As(err, &ge) {
@@ -45,11 +49,14 @@ func (s *Service) commitFailure(ctx context.Context, cwd string, err error) erro
 	if op, files := s.conflictState(ctx, cwd); len(files) > 0 {
 		return &protocol.CheckoutError{Code: protocol.CheckoutErrMergeConflict, Message: "Committing is not possible because you have unmerged files", ConflictFiles: files, Operation: op}
 	}
+	if noIdentityRe.MatchString(ge.output()) {
+		return &protocol.CheckoutError{Code: protocol.CheckoutErrNoIdentity, Message: "Git has no name and email for commits on this computer. Set them with: git config --global user.name \"Your Name\" and git config --global user.email \"you@example.com\"", Output: strings.TrimSpace(ge.output())}
+	}
 	if ce := classifyCommitOutput(ge.output(), s.hasCommitHook(ctx, cwd)); ce != nil {
 		return ce
 	}
-	if strings.Contains(ge.output(), "nothing to commit") {
-		return NewCheckoutError(protocol.CheckoutErrNothingToCommit, err.Error())
+	if nothingToCommitRe.MatchString(ge.output()) {
+		return NewCheckoutError(protocol.CheckoutErrNothingToCommit, "There is nothing to commit: no changes are staged")
 	}
 	return err
 }

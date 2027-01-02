@@ -130,6 +130,12 @@ func acpUnknownMethod(err error) bool {
 	return errors.As(err, &rpcErr) && rpcErr.Code == rpcMethodNotFound
 }
 
+// acpNoSuchSession reports that the agent said in so many words that it has no such session, as OpenCode does. Unlike acpLostSession it takes no other failure for that, since the caller gives up the import.
+func acpNoSuchSession(err error) bool {
+	var rpcErr *stdiorpc.Error
+	return errors.As(err, &rpcErr) && strings.Contains(strings.ToLower(rpcErr.Message), "session not found")
+}
+
 // acpLostSession reports that an agent that can reopen sessions answered that it cannot reopen this one. Every agent words that differently (Gemini CLI says only "Internal error"), so any answer counts except a missing login and a failure that passes, which say nothing about the session.
 func acpLostSession(err error) bool {
 	var rpcErr *stdiorpc.Error

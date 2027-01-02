@@ -126,14 +126,26 @@ var ownedByOther = fileOwnedByOther
 // goTempDirRe is the name of a directory in which the go command builds or links, or runs a test. One that was killed leaves it behind.
 var goTempDirRe = regexp.MustCompile(`^go-(?:build|link-)\d+$`)
 
-// othersIn returns whether an entry right in folder is no work of a session. Only in a folder that all users share, such as /tmp, can there be any: the system and other services keep files there that no session made and the daemon may not read, and the go command leaves gigabytes there that it can make again.
+// agentTempFileRe is the name of a file that the agents and the daemon itself keep in the temporary folder whenever they run: the libraries that programs made with Bun unpack, the log of adb, and the tool settings of Claude Code, which have the token of a session in them.
+var agentTempFileRe = regexp.MustCompile(`^(?:\.bun-\d+-[0-9a-f]+\.(?:so|node)|adb\.\d+\.log|kaji-mcp-\d+\.json)$`)
+
+// othersIn returns whether an entry right in folder is no work of a session. Only in a folder that all users share, such as /tmp, can there be any: the system and other services keep files there that no session made and the daemon may not read, the go command leaves gigabytes there that it can make again, and every agent that was only asked for its version leaves something.
 func othersIn(folder string) func(fs.DirEntry) bool {
 	info, err := os.Stat(folder)
 	if err != nil || info.Mode()&fs.ModeSticky == 0 || info.Mode().Perm()&0o002 == 0 {
 		return func(fs.DirEntry) bool { return false }
 	}
 	return func(e fs.DirEntry) bool {
-		if e.IsDir() && goTempDirRe.MatchString(e.Name()) {
+		switch {
+		case e.IsDir():
+			if goTempDirRe.MatchString(e.Name()) {
+				return true
+			}
+			// OpenCode makes one at each start.
+			if inside, err := os.ReadDir(filepath.Join(folder, e.Name())); err == nil && len(inside) == 0 {
+				return true
+			}
+		case e.Type().IsRegular() && agentTempFileRe.MatchString(e.Name()):
 			return true
 		}
 		info, err := e.Info()

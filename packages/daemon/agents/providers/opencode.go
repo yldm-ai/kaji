@@ -401,6 +401,9 @@ func (o *OpenCodeProvider) ReadSessionHistory(ctx context.Context, providerSessi
 		cwd = probeDir()
 	}
 	if _, err := rpc.Call(ctx, "session/load", map[string]any{"sessionId": providerSessionID, "cwd": cwd, "mcpServers": []any{}}); err != nil {
+		if acpNoSuchSession(err) {
+			return nil, ErrNoSuchConversation
+		}
 		return nil, err
 	}
 	mu.Lock()

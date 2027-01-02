@@ -556,6 +556,10 @@ func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, r
 	prompt := strings.TrimSpace(req.InitialPrompt)
 	operation := d.sessions.OperationOf(req.CallerSessionID)
 	hasSession := req.InitialSession != nil || prompt != ""
+	sessionID := ""
+	if hasSession {
+		sessionID = d.newSessionID()
+	}
 	// Resolve private context only on a new attempt, after the receipt check. Memory changes must not invalidate a replay.
 	prepared := false
 	prepare := func() error {
@@ -579,6 +583,7 @@ func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, r
 		kind:            protocol.CreationKindWorkspace,
 		key:             key,
 		request:         intent,
+		sessionID:       sessionID,
 		hasSession:      hasSession,
 		hasPrompt:       prompt != "",
 		workspaceExists: d.workspaceExists,
@@ -655,6 +660,14 @@ func applyBotOptions(cfg *protocol.SessionConfig, requested protocol.SessionConf
 }
 
 func (d *Daemon) applyProjectBotOptions(cfg *protocol.SessionConfig, requested protocol.SessionConfig) {
+	if id := requested.Labels[protocol.LabelTaskID]; id != "" {
+		// The bot works on a task of the board.
+		cfg.Labels = maps.Clone(cfg.Labels)
+		if cfg.Labels == nil {
+			cfg.Labels = map[string]string{}
+		}
+		cfg.Labels[protocol.LabelTaskID] = id
+	}
 	if requested.BotModelOverride && requested.Provider != "" {
 		if b, err := d.bots.GetBot(cfg.Labels["kaji.bot_id"]); err == nil && d.bots.FollowsProviderMode(b) {
 			cfg.Rules = requested.Rules
@@ -669,6 +682,9 @@ func (d *Daemon) applyProjectBotOptions(cfg *protocol.SessionConfig, requested p
 }
 
 func (d *Daemon) createProjectSession(req protocol.CreateSessionRequest) (protocol.SessionSnapshot, error) {
+	if strings.TrimSpace(req.SessionID) == "" {
+		req.SessionID = d.newSessionID()
+	}
 	if req.BotID != "" {
 		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
 		if err != nil {
@@ -687,6 +703,11 @@ func (d *Daemon) createProjectSession(req protocol.CreateSessionRequest) (protoc
 	return d.sessions.Create(req)
 }
 
+// newSessionID names this computer in front of the random part, so that people see where a session is and the fleet entry knows which host to ask first.
+func (d *Daemon) newSessionID() string {
+	return protocol.SessionIDPrefix(d.ownName()) + uuid.NewString()[:8]
+}
+
 // createSessionKeyed runs create_session_request through the creation service: the session, then its initial prompt.
 func (d *Daemon) createSessionKeyed(ctx context.Context, client *wsClient, req protocol.CreateSessionRequest) (protocol.SessionSnapshot, error) {
 	key, err := protocol.NormalizeIdempotencyKey(req.IdempotencyKey)
@@ -694,6 +715,9 @@ func (d *Daemon) createSessionKeyed(ctx context.Context, client *wsClient, req p
 		return protocol.SessionSnapshot{}, err
 	}
 	intent := req
+	if strings.TrimSpace(req.SessionID) == "" {
+		req.SessionID = d.newSessionID()
+	}
 	intent.IdempotencyKey = ""
 	intent.Subscribe = false
 	prompt := strings.TrimSpace(req.Prompt)

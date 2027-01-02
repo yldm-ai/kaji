@@ -662,6 +662,17 @@ func TestControlShowsWhatWaitsForAnotherHost(t *testing.T) {
 	r.wantOrder("under To send", "mini:m")
 }
 
+// A row of another computer names its project as one of this computer does, beside the name of the computer.
+func TestControlRowsOfAnotherHostNameTheirProject(t *testing.T) {
+	r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10)})
+	r.set(func() {
+		r.s.RemoteSessions.Set(map[string]state.RemoteHost{"mini": {ID: "mini", Name: "Mini", Status: state.RemoteOnline, Projects: []protocol.Project{{ID: "shop", Name: "Shop front"}},
+			Workspaces: []protocol.Workspace{{ID: "m", ProjectID: "shop", Title: "Talk m"}}, Sessions: []protocol.SessionSnapshot{controlTalk("m", 20, controlWorks)}}})
+	})
+	r.WaitFor("id:control-row-workspace:mini:m >> text:Shop front", 5*time.Second)
+	r.WaitFor("id:control-row-workspace:mini:m >> text:Mini", 5*time.Second)
+}
+
 func TestControlTabAgainScrollsToTheTop(t *testing.T) {
 	var sessions []protocol.SessionSnapshot
 	for i := range 20 {

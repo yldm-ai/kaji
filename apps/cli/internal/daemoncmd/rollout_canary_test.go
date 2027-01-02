@@ -112,6 +112,14 @@ func TestACanaryIsAskedAgainInTheSameSession(t *testing.T) {
 	if all, err := node.ListSessions(t.Context(), "", true); err != nil || len(all) != 1 || all[0].ID != id {
 		t.Fatalf("sessions %+v, %v", all, err)
 	}
+	// The record is written a moment later.
+	task, err := node.GetTask(t.Context(), id)
+	for end := time.Now().Add(30 * time.Second); err != nil && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		task, err = node.GetTask(t.Context(), id)
+	}
+	if err != nil || task.DispatchedBy.Kind != protocol.TaskByCanary || task.OnBoard() {
+		t.Errorf("its task is %+v, %v", task, err)
+	}
 
 	// Who gives up on a turn that hangs knows its session and can end it.
 	ctx, cancel := context.WithCancel(t.Context())

@@ -38,6 +38,9 @@ func (d *Daemon) ownPlacementStatus(ctx context.Context) protocol.PlacementStatu
 		if stats := d.tiers.Stats(); stats.Total > 0 {
 			st.TierStats = &stats
 		}
+		if jstats := d.tiers.PlacementStats(); jstats.Total > 0 {
+			st.JevStats = &jstats
+		}
 	}
 	if !d.isControl() {
 		_, h, err := d.controlLink()
@@ -74,8 +77,13 @@ func whyNext(st protocol.PlacementStatus) string {
 
 // whyPlaced says in one line why chosen goes before every other host. ready are the hosts that could be asked, chosen among them, with the loads they were ordered by, st has the reasons of the others, and passed says why a host that was asked, or would have been, did not get the work.
 func whyPlaced(chosen placement.Candidate, ready []placement.Candidate, st protocol.PlacementStatus, passed map[string]string, rules protocol.HostRules, tier protocol.TaskTier) string {
+	return whyPlacedWithJev(chosen, ready, st, passed, rules, tier, nil)
+}
+
+func whyPlacedWithJev(chosen placement.Candidate, ready []placement.Candidate, st protocol.PlacementStatus, passed map[string]string, rules protocol.HostRules, tier protocol.TaskTier, jev *protocol.PlacementJevTelemetry) string {
 	parts := []string{chosen.Name + " " + usedWords(&chosen.Load) + slotWords(&chosen.Load)}
 	known := map[string]bool{}
+	jevChose := jev != nil && jev.Source == "jev"
 	for _, c := range ready {
 		known[c.ID] = true
 		if c.ID == chosen.ID {
@@ -90,16 +98,26 @@ func whyPlaced(chosen placement.Candidate, ready []placement.Candidate, st proto
 			parts = append(parts, words+" is only for what the others have no room for")
 			continue
 		}
-		if fit := placement.FitOf(tier, &c.Load); fit > placement.FitOf(tier, &chosen.Load) {
-			if fit == placement.FitTooSmall {
-				words += fmt.Sprintf(" has only %d cores", c.Load.Cores)
-			} else {
-				words += " is kept for larger work"
-			}
-			parts = append(parts, words)
+		if jevChose && chosen.Cloud && !c.Cloud {
+			parts = append(parts, words+" is kept for local work (Jev selected cloud node)")
 			continue
 		}
-		_, by := placement.Compare(&chosen.Load, &c.Load)
+		if !jevChose {
+			if fit := placement.FitOf(tier, &c.Load); fit > placement.FitOf(tier, &chosen.Load) {
+				if fit == placement.FitTooSmall {
+					words += fmt.Sprintf(" has only %d cores", c.Load.Cores)
+				} else {
+					words += " is kept for larger work"
+				}
+				parts = append(parts, words)
+				continue
+			}
+		}
+		cmpOrder, by := placement.Compare(&chosen.Load, &c.Load)
+		if jevChose && cmpOrder > 0 {
+			parts = append(parts, words+" was ranked lower by Jev")
+			continue
+		}
 		switch by {
 		case placement.AdvantageRoom:
 			words += " has no free slot"
@@ -107,12 +125,15 @@ func whyPlaced(chosen placement.Candidate, ready []placement.Candidate, st proto
 			words += fmt.Sprintf(" has only %d cores", c.Load.Cores)
 		case placement.AdvantageLoad:
 			words += " is more loaded"
+			if c.Load.Score <= chosen.Load.Score {
+				words += " with the sessions that just went there"
+			}
 		case placement.AdvantageSlots:
 			words += " is as loaded but has fewer free slots"
 		case placement.AdvantageSessions:
 			words += " is as loaded but runs more sessions"
 		default:
-			words += " is equal but listed later"
+			words += " is equal and has its turn later"
 		}
 		parts = append(parts, words)
 	}
@@ -167,9 +188,17 @@ func slotWords(l *protocol.HostLoad) string {
 
 // passedOver writes the refusals of hosts for whyPlaced.
 func passedOver(st protocol.PlacementStatus, refused map[string]string, noClone map[string]error, rules protocol.HostRules) map[string]string {
+	return passedOverWithConstraints(st, refused, noClone, nil, rules)
+}
+
+func passedOverWithConstraints(st protocol.PlacementStatus, refused map[string]string, noClone map[string]error, constraintExcluded map[string]string, rules protocol.HostRules) map[string]string {
 	out := map[string]string{}
 	for _, h := range st.Hosts {
 		if refused[h.ID] == "" {
+			continue
+		}
+		if refused[h.ID] == protocol.PlacementConstraint && constraintExcluded[h.ID] != "" {
+			out[h.ID] = constraintExcluded[h.ID]
 			continue
 		}
 		out[h.ID] = placementReason(refused[h.ID], h.Load, rules)

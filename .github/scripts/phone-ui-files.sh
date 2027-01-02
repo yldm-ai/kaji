@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reads names of files, one per line, and prints those that the phone's app is made of: its own, what the clients share, the local transport/protocol packages it imports, and the versions of its modules. Tests, the desktop's layout, the store's texts and the acceptance itself are not among them.
+# Reads names of files, one per line, and prints those that the phone's app is made of: its own, what the clients share, the local packages it imports, and the versions of its modules. Tests, the desktop's layout, the store's texts and the acceptance itself are not among them.
 #
 # With --hash and a commit it prints one hash over all of these files in that commit instead. Two commits with the same hash show the same app, also when one of them is the squashed copy of the other.
 set -euo pipefail
@@ -11,6 +11,7 @@ phone_ui() {
     /^apps\/internal\/(uitest|changelog|ui\/desktop)\// { next }
     /^apps\/(companion|internal)\// || /^apps\/go\.(mod|sum)$/ { print }
     /^packages\/(client|protocol|relay|sshtunnel)\// { print }
+    /^packages\/daemon\/(agents\/browserauto|agents\/frontmatter|release\/backendrelease|repo\/gitremote)\// { print }
   '
 }
 

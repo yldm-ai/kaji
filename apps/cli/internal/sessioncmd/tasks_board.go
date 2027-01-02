@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"os/user"
+	"slices"
 	"strings"
 	"time"
 
@@ -48,14 +50,15 @@ func taskActor(ctx context.Context, cl *client.Client, named string) (string, er
 
 func newTasksBoardCmd() *cobra.Command {
 	var hosts taskHostFlag
-	var columns, priorities, labels []string
-	var assignee string
+	var columns, priorities, labels, repos, attention []string
+	var assignee, search string
 	var overdue bool
+	var limit int
 	cmd := &cobra.Command{
 		Use:     "board",
 		Short:   "Show the task board: Backlog, To Do, Doing, In Review and Done",
 		Long:    "Show the task board. Every task that is given to a session enters it by itself and moves with the session: to Doing while it works or waits for an answer, and to In Review when it ended, failed or its pull request was merged. It is done only once somebody accepted it with evidence (kaji tasks move ID done --evidence ...).",
-		Example: "  kaji tasks board\n  kaji tasks board --column doing,review --priority urgent,high --overdue --json",
+		Example: "  kaji tasks board\n  kaji tasks board --column doing,review --priority urgent,high --overdue --json\n  kaji tasks board --repo me/app --attention failed,blocked\n  kaji tasks board --column review --search \"login safari\"",
 		Args:    cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			for i, c := range columns {
@@ -65,7 +68,13 @@ func newTasksBoardCmd() *cobra.Command {
 				}
 				columns[i] = column
 			}
-			req := protocol.TaskBoardRequest{Hosts: hosts.names, Priorities: priorities, Labels: splitTaskLabels(labels), Assignee: assignee, Overdue: overdue}
+			req := protocol.TaskBoardRequest{Hosts: hosts.names, Priorities: priorities, Labels: splitTaskLabels(labels), Assignee: assignee, Overdue: overdue, Search: search, Attention: attention, Repos: repos}
+			if limit > 0 {
+				req.Limits = map[string]int{}
+				for _, c := range protocol.TaskColumns {
+					req.Limits[c] = limit
+				}
+			}
 			if err := req.Normalize(); err != nil {
 				return err
 			}
@@ -100,6 +109,10 @@ func newTasksBoardCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&labels, "label", nil, "Only tasks with this label (repeatable or comma-separated)")
 	cmd.Flags().StringVar(&assignee, "assignee", "", "Only tasks assigned to this owner")
 	cmd.Flags().BoolVar(&overdue, "overdue", false, "Only overdue tasks")
+	cmd.Flags().StringVar(&search, "search", "", "Only tasks with all of these words in the title, the description, the prompt, the ID or a linked #number")
+	cmd.Flags().StringSliceVar(&repos, "repo", nil, "Only tasks with an issue or a pull request in this repository, such as owner/name (repeatable)")
+	cmd.Flags().StringSliceVar(&attention, "attention", nil, "Only tasks that need somebody because they are failed, blocked or needs-input (repeatable)")
+	cmd.Flags().IntVar(&limit, "limit", 0, fmt.Sprintf("How many tasks of a column to show (default %d)", protocol.MaxTaskColumn))
 	return cmd
 }
 
@@ -147,14 +160,9 @@ func splitTaskLabels(raw []string) []string {
 
 func printTaskBoard(b protocol.TaskBoard) {
 	now := time.Now()
+	headers := []string{"TASK", "TITLE", "PRIORITY", "ASSIGNEE", "DUE", "LABELS", "STATE", "HOST", "PROVIDER", "SESSION", "PR"}
+	columns := make([][][]string, len(b.Columns))
 	for i, c := range b.Columns {
-		if i > 0 {
-			fmt.Println()
-		}
-		fmt.Printf("%s (%d)\n", protocol.TaskColumnName(c.Name), c.Total)
-		if len(c.Tasks) == 0 {
-			continue
-		}
 		rows := make([][]string, 0, len(c.Tasks))
 		for _, t := range c.Tasks {
 			pr := "-"
@@ -163,11 +171,18 @@ func printTaskBoard(b protocol.TaskBoard) {
 			}
 			// What needs somebody stands before everything else.
 			state := t.Status
-			if a := t.Attention(); a != "" {
+			if note, rejected := t.Rejection(); rejected {
+				state = "REJECTED"
+				if note != "" {
+					state += ": " + cmdutil.OneLine(note, 60)
+				}
+			} else if a := t.Attention(); a != "" {
 				state = strings.ToUpper(a)
 				if why := t.AttentionText(); why != "" {
 					state += ": " + cmdutil.OneLine(why, 60)
 				}
+			} else if open := t.LeftOpen(); open != "" {
+				state += ", left open: " + cmdutil.OneLine(open, 60)
 			}
 			host := t.HostName
 			priority, assignee, labels := "", "", ""
@@ -187,17 +202,55 @@ func printTaskBoard(b protocol.TaskBoard) {
 				cmdutil.OrDash(taskDue(t, now)),
 				cmdutil.OrDash(cmdutil.OneLine(labels, 30)),
 				state,
-				cmdutil.OrDash(host),
+				cmdutil.OrDash(shortHost(host)),
 				cmdutil.OrDash(t.Provider),
 				cmdutil.OrDash(t.SessionID),
 				pr,
 			})
 		}
-		cmdutil.PrintTable([]string{"TASK", "TITLE", "PRIORITY", "ASSIGNEE", "DUE", "LABELS", "STATE", "HOST", "PROVIDER", "SESSION", "PR"}, rows)
+		columns[i] = rows
+	}
+	headers = dropEmpty(headers, columns)
+	for i, c := range b.Columns {
+		if i > 0 {
+			fmt.Println()
+		}
+		fmt.Printf("%s (%d)\n", protocol.TaskColumnName(c.Name), c.Total)
+		if len(columns[i]) == 0 {
+			continue
+		}
+		cmdutil.PrintTable(headers, columns[i])
 		if n := c.Total - len(c.Tasks); n > 0 {
 			fmt.Printf("%d more\n", n)
 		}
 	}
+}
+
+// shortHost is the first label of a computer's name, or all of an address.
+func shortHost(name string) string {
+	if _, err := netip.ParseAddr(name); err == nil {
+		return name
+	}
+	first, _, _ := strings.Cut(name, ".")
+	return first
+}
+
+// dropEmpty takes the columns without a value in any row out of every table, so that the tables stay alike.
+func dropEmpty(headers []string, tables [][][]string) []string {
+	for col := len(headers) - 1; col >= 0; col-- {
+		if slices.ContainsFunc(tables, func(rows [][]string) bool {
+			return slices.ContainsFunc(rows, func(row []string) bool { return row[col] != "-" })
+		}) {
+			continue
+		}
+		headers = slices.Delete(headers, col, col+1)
+		for _, rows := range tables {
+			for i := range rows {
+				rows[i] = slices.Delete(rows[i], col, col+1)
+			}
+		}
+	}
+	return headers
 }
 
 func newTasksCreateCmd() *cobra.Command {
@@ -224,7 +277,16 @@ func newTasksCreateCmd() *cobra.Command {
 					return err
 				}
 				req.Title = args[0]
+				var old protocol.TaskRecord
+				if req.Key != "" {
+					if old, err = cl.GetTask(ctx, req.Key); err != nil {
+						old = protocol.TaskRecord{} // none has the key yet
+					}
+				}
 				t, err := cl.CreateTask(ctx, req)
+				if err == nil && t.ID == old.ID {
+					fmt.Fprintf(cmdutil.Stderr, "A task with the key %s is already on the board; nothing was changed\n", req.Key)
+				}
 				return printChangedTask(t, err)
 			})
 		},
@@ -251,14 +313,16 @@ func printChangedTask(t protocol.TaskRecord, err error) error {
 	if err != nil {
 		return err
 	}
-	cmdutil.PrintOutputIDs(t, []string{t.ID}, func() {
-		column := protocol.TaskColumnNone
-		if t.Card != nil {
-			column = t.Card.Column
-		}
-		fmt.Printf("%s  %s  %s\n", t.ID, protocol.TaskColumnName(column), cmdutil.PlainText(t.Title))
-	})
+	cmdutil.PrintOutputIDs(t, []string{t.ID}, func() { printTaskPlace(t) })
 	return nil
+}
+
+func printTaskPlace(t protocol.TaskRecord) {
+	column := protocol.TaskColumnNone
+	if t.Card != nil {
+		column = t.Card.Column
+	}
+	fmt.Printf("%s  %s  %s\n", t.ID, protocol.TaskColumnName(column), cmdutil.PlainText(t.Title))
 }
 
 func newTasksEditCmd() *cobra.Command {
@@ -377,17 +441,28 @@ func newTasksMoveCmd() *cobra.Command {
 	var evidence evidenceFlags
 	var by string
 	cmd := &cobra.Command{
-		Use:     "move ID COLUMN",
-		Short:   "Move a task to another column of the board",
-		Long:    "Move a task to backlog, todo, doing, review or done. A task is done only with acceptance evidence: a merge or a rollout leaves it in review. The column none takes it off the board and leaves its record in the ledger.",
-		Example: "  kaji tasks move tk-1a2b todo\n  kaji tasks move tk-1a2b done --evidence \"Signed in on Safari 27\" --evidence-url https://example.com/login.png",
-		Args:    cobra.ExactArgs(2),
+		Use:     "move ID... COLUMN",
+		Short:   "Move tasks to another column of the board",
+		Long:    "Move tasks to backlog, todo, doing, review or done. A task is done only with acceptance evidence: a merge or a rollout leaves it in review. The column none takes it off the board and leaves its record in the ledger. Each task is moved by itself: one that is refused does not stop the others, and the command fails then.",
+		Example: "  kaji tasks move tk-1a2b tk-3c4d todo\n  kaji tasks move tk-1a2b done --evidence \"Signed in on Safari 27\" --evidence-url https://example.com/login.png",
+		Args:    cobra.MinimumNArgs(2),
 		RunE: func(_ *cobra.Command, args []string) error {
-			column, err := protocol.ParseTaskColumn(args[1])
+			last := len(args) - 1
+			column, err := protocol.ParseTaskColumn(args[last])
 			if err != nil {
 				return err
 			}
-			return updateTask(protocol.TaskUpdateRequest{ID: args[0], Column: column, Evidence: evidence.list()}, by)
+			return withTaskBoard(func(ctx context.Context, cl *client.Client) error {
+				who, err := taskActor(ctx, cl, by)
+				if err != nil {
+					return err
+				}
+				return eachTask(taskRefs{ids: args[:last], many: last > 1}, nil, func(id string) (protocol.TaskRecord, error) {
+					ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cmdutil.RequestTimeout)
+					defer cancel()
+					return cl.UpdateTask(ctx, protocol.TaskUpdateRequest{ID: id, Column: column, Evidence: evidence.list(), By: who})
+				}, printTaskPlace, func(protocol.TaskRecord) {})
+			})
 		},
 	}
 	evidence.bind(cmd)
@@ -420,19 +495,94 @@ func newTasksLinkCmd() *cobra.Command {
 	return cmd
 }
 
-// runTaskLabel is the label that has a new session work on the task ref of the board.
-func runTaskLabel(ctx context.Context, cl *client.Client, ref string) (string, error) {
-	if !cl.ServerInfo().Features.TaskBoard {
-		return "", fmt.Errorf("the daemon %s has no task board; update it first", cl.ServerInfo().Version)
-	}
-	t, err := cl.GetTask(ctx, ref)
-	switch {
-	case err != nil:
+// takenTask is what a run takes over from the task of the board it works on.
+type takenTask struct {
+	id, prompt string
+	// server is the serverId of the computer the task is meant for, when that is another one and the user named none.
+	server string
+}
+
+// takeTask reads the task that o names and gives the run what the user left out: the prompt when unsaid is set, the provider, the model and the computer.
+func takeTask(cmd *cobra.Command, o *runOptions, unsaid bool) (taken takenTask, err error) {
+	// Any daemon of the fleet has the board. The one of --on may be "auto".
+	on := cmdutil.FlagOn
+	cmdutil.FlagOn = ""
+	defer func() {
+		if cmdutil.FlagOn = on; taken.server != "" {
+			cmdutil.FlagOn = onAuto
+		}
+	}()
+	err = withTaskBoard(func(ctx context.Context, cl *client.Client) error {
+		t, err := cl.GetTask(ctx, o.task)
+		if err != nil {
+			return err
+		}
+		if err := t.CheckAgain(); err != nil {
+			return err
+		}
+		taken.id = t.ID
+		var took []string
+		if unsaid {
+			if taken.prompt = t.StartPrompt(); taken.prompt == "" {
+				return fmt.Errorf("the task %s says nothing to do; give a prompt", t.ID)
+			}
+			took = append(took, "the prompt")
+		}
+		flags := cmd.Flags()
+		if t.Provider != "" && o.profile == "" && !flags.Changed("provider") {
+			if err := flags.Set("provider", t.Provider); err != nil {
+				return err
+			}
+			took = append(took, "provider "+t.Provider)
+			if t.Model != "" && !flags.Changed("model") {
+				if err := flags.Set("model", t.Model); err != nil {
+					return err
+				}
+				took = append(took, "model "+t.Model)
+			}
+		}
+		if info := cl.ServerInfo(); on == "" && o.workspace == "" && t.SessionID == "" && t.Card != nil && t.Card.Host != "" && t.Card.Host != info.Name && t.Card.Host != info.Hostname && t.Card.Host != info.ServerID {
+			list, err := cl.ListTasks(ctx, protocol.TaskListRequest{Limit: 1})
+			if err != nil {
+				return err
+			}
+			for _, h := range list.Hosts {
+				if t.Card.Host == h.Name || t.Card.Host == h.HostID || t.Card.Host == h.ServerID {
+					taken.server = h.ServerID
+				}
+			}
+			if taken.server == "" {
+				return fmt.Errorf("the task %s is meant for %s, which is not connected; choose another computer with --on or kaji tasks edit --on", t.ID, t.Card.Host)
+			}
+			took = append(took, "host "+t.Card.Host)
+		}
+		if len(took) > 0 && !cmdutil.FlagQuiet {
+			fmt.Fprintf(cmdutil.Stderr, "From the task %s: %s\n", t.ID, strings.Join(took, ", "))
+		}
+		return nil
+	})
+	return taken, err
+}
+
+// runTaskLabel is the label that has a new session work on the task of the board with this ID, which a session that ended may have worked on before.
+func runTaskLabel(ctx context.Context, cl *client.Client, id string) (string, error) {
+	t, err := cl.GetTask(ctx, id)
+	if err != nil {
 		return "", err
-	case t.SessionID != "":
-		return "", fmt.Errorf("the session %s works on the task %s already; write to it with kaji session send", t.SessionID, t.ID)
-	case t.Status == protocol.TaskArchived:
-		return "", fmt.Errorf("the task %s was put away", t.ID)
 	}
-	return t.ID, nil
+	if t.SessionID == "" && t.Status != protocol.TaskArchived {
+		return t.ID, t.CheckAgain()
+	}
+	if !cl.ServerInfo().Features.TaskAgain {
+		return "", fmt.Errorf("the session %s worked on the task %s, and the daemon %s cannot give it to another one; update it first", t.SessionID, t.ID, cl.ServerInfo().Version)
+	}
+	by, err := taskActor(ctx, cl, "")
+	if err != nil {
+		return "", err
+	}
+	again, err := cl.StartTaskAgain(ctx, protocol.TaskAgainRequest{ID: t.ID, By: by})
+	if err == nil && again.ID != t.ID && !cmdutil.FlagQuiet {
+		fmt.Fprintf(cmdutil.Stderr, "The task goes on as %s, as %s keeps the record of %s\n", again.ID, cmp.Or(t.HostName, "the other computer"), t.ID)
+	}
+	return again.ID, err
 }

@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -12,6 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/internal/ui/sidebar"
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -58,11 +60,17 @@ type fleetWSStats struct {
 	attention    int
 	hasCompleted bool
 	rank         int // 0=needsInput, 1=running/initializing, 2=other active session, 3=none
+	// title is that of the newest session that is neither a subagent nor a side chat, as in the sidebar.
+	title   string
+	titleAt time.Time
 }
 
 // add counts a, which is not archived, under the state that the control digest gives it, so one that asks in the middle of its turn counts once, as waiting.
 func (st *fleetWSStats) add(a *protocol.SessionSnapshot) {
 	st.total++
+	if a.ParentSessionID == "" && a.SideChatOf == "" && (st.title == "" || a.UpdatedAt.After(st.titleAt)) {
+		st.title, st.titleAt = a.Title, a.UpdatedAt
+	}
 	switch protocol.SessionHookState(*a) {
 	case protocol.HookStateNeedsInput, protocol.HookStateBlocked:
 		st.attention++
@@ -113,6 +121,16 @@ func BuildFleetSessionStats(sessions []protocol.SessionSnapshot) map[string]flee
 	out := make(map[string]fleetWSStats, len(sessions)/2+1)
 	fillFleetSessionStats(out, sessions)
 	return out
+}
+
+// settleFleetTitles forgets when the sessions behind the titles changed last, so that a session at work does not render its lane again with each update.
+func settleFleetTitles(stats map[string]fleetWSStats) {
+	for id, st := range stats {
+		if !st.titleAt.IsZero() {
+			st.titleAt = time.Time{}
+			stats[id] = st
+		}
+	}
 }
 
 func effectiveBoardStatusFromStat(app *state.AppState, ws protocol.Workspace, st fleetWSStats) protocol.WorkspaceBoardStatus {
@@ -326,6 +344,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 				}
 				fillFleetHostSessionStats(byWS, remotes[i].ID, remotes[i].Sessions)
 			}
+			settleFleetTitles(byWS)
 			prevSnap = fleetStatsSnapshot{rev: 1, byWS: byWS}
 			return prevSnap
 		}
@@ -341,6 +360,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			fillFleetHostSessionStats(statsScratch, remotes[i].ID, remotes[i].Sessions)
 		}
+		settleFleetTitles(statsScratch)
 		if maps.Equal(statsScratch, prevSnap.byWS) {
 			return prevSnap
 		}
@@ -1044,9 +1064,10 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() fleetWor
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap},
 								Children: []core.Node{
 									core.Text{
-										ContentFunc: func() string { return item().Workspace.Title },
+										TestID:      "fleet-title-" + wsKey,
+										ContentFunc: func() string { return sidebar.TaskTitle(item().Workspace, rowStats().title) },
 										MaxLines:    1,
-										Style:       core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold},
+										Style:       core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold, MaxWidth: core.Pct(100), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 										StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 									},
 									core.Show{

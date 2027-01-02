@@ -27,6 +27,7 @@ type recordingOps struct {
 	archived    []string
 	failStart   error
 	capFull     bool
+	reviewFull  bool
 	auto        []string // the cards of started that auto-run started
 	budgetUntil time.Time
 	limits      []time.Duration // how long each StartWorkspace was given
@@ -114,6 +115,12 @@ func (o *recordingOps) AutomationsStoppedUntil() time.Time {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return o.budgetUntil
+}
+
+func (o *recordingOps) ReviewFull(string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.reviewFull
 }
 
 func (o *recordingOps) ScheduleCapReached() bool {

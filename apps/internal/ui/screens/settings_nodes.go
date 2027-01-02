@@ -85,19 +85,14 @@ func nodeCard(cx *core.Scope, app *state.AppState, item func() state.Node, compa
 			}},
 		}},
 		core.Show{When: func() bool { return item().Machine != nil }, Then: func(cx *core.Scope) core.Node {
-			gap := core.Points(24)
-			if compact {
-				gap = 12
+			if !compact {
+				return nodeTiles(cx, id, item)
 			}
 			var metrics []core.Node
 			for _, m := range hostview.Metrics {
-				note := m.Long
-				if compact {
-					note = m.Short
-				}
-				metrics = append(metrics, nodeMetric{Metric: m, Stacked: compact, ID: id + "-" + m.ID, Node: item, Note: func() string { return note(cx, item()) }}.render(cx))
+				metrics = append(metrics, nodeMetric{Metric: m, ID: id + "-" + m.ID, Node: item, Note: func() string { return m.Short(cx, item()) }}.render(cx))
 			}
-			return core.View{Style: core.Style{Direction: core.Row, Gap: gap}, Children: metrics}
+			return core.View{Style: core.Style{Direction: core.Row, Gap: 12}, Children: metrics}
 		}},
 		core.Show{When: func() bool { return item().Status != nil }, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: id + "-runs", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 14, RowGap: 4}, Children: []core.Node{
@@ -121,7 +116,12 @@ func nodeCard(cx *core.Scope, app *state.AppState, item func() state.Node, compa
 					}
 					return ""
 				}),
-				nodeCount(cx, lucide.HardDrive, func() string { return hostview.DiskFree(cx, item()) }),
+				nodeCount(cx, lucide.HardDrive, func() string {
+					if !compact {
+						return ""
+					}
+					return hostview.DiskFree(cx, item())
+				}),
 			}}
 		}},
 		core.Show{When: func() bool { return item().Placement != nil }, Then: func(cx *core.Scope) core.Node {
@@ -197,14 +197,12 @@ func nodeCount(cx *core.Scope, icon func() *core.SVG, text func() string) core.N
 	}}
 }
 
-// nodeMetric is a live reading: its value now, and a chart of the last minute from zero to the top of the reading.
+// nodeMetric is a live reading on a narrow card: its value now, and under it a chart of the last minute from zero to the top of the reading.
 type nodeMetric struct {
 	hostview.Metric
 	ID   string
 	Node func() state.Node
 	Note func() string
-	// Stacked puts the chart under the number, for a narrow card.
-	Stacked bool
 }
 
 func (m nodeMetric) render(cx *core.Scope) core.Node {
@@ -223,33 +221,17 @@ func (m nodeMetric) render(cx *core.Scope) core.Node {
 	value := func() string {
 		return cmp.Or(m.Last(m.Node()), "–")
 	}
-	label := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexGrow: 1, FlexShrink: core.Shrink(1)}, Children: []core.Node{
+	label := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
 		nodeText(func() string { return m.Label(cx) }, colors.Muted, 1, 16),
 		// The colour alone would not tell a high reading.
 		core.Show{When: high, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.TriangleAlert, 12, tone) }},
 	}}
 	number := core.Text{TestID: m.ID + "-value", ContentFunc: value, MaxLines: 1, Style: core.Style{FontSize: 22, LineHeight: 28, FontWeight: ui.Semibold, FontVariant: core.FontTabularNums, FlexShrink: core.NoShrink}, StyleFunc: theme.Colored(colors.Text)}
-	chart := core.Canvas{ElementsHidden: true, Style: core.Style{Height: core.Pt(30)}, Draw: func(d *core.Drawing, size core.Size) {
+	chart := core.Canvas{ElementsHidden: true, Style: core.Style{Width: core.Pct(100), Height: core.Pt(30), Margin: core.Edges{Top: 2, Bottom: 3}}, Draw: func(d *core.Drawing, size core.Size) {
 		r := m.Read(m.Node())
 		drawNodeChart(d, size, r.Values, r.Top, tone(), ui.Alpha(colors.Text(), .12))
 	}}
-	note := nodeText(m.Note, colors.Muted, 1, 16)
-	style := core.Style{Gap: 2, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}
-	if m.Stacked {
-		chart.Style.Width, chart.Style.Margin = core.Pct(100), core.Edges{Top: 2, Bottom: 3}
-		return core.View{TestID: m.ID, Style: style, Children: []core.Node{label, number, chart, note}}
-	}
-	// The number keeps its width as it changes, so the chart beside it stands still.
-	number.Style.Width = core.Pt(62)
-	if m.Metric.ID == "load" {
-		// The one-minute load can reach three digits before the decimal point.
-		number.Style.Width = core.Pt(86)
-	}
-	chart.Style.FlexGrow, chart.Style.FlexBasis, chart.Style.MinWidth = 1, core.Pt(0), core.Pt(0)
-	return core.View{TestID: m.ID, Style: style, Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{label, note}},
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{number, chart}},
-	}}
+	return core.View{TestID: m.ID, Style: core.Style{Gap: 2, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{label, number, chart, nodeText(m.Note, colors.Muted, 1, 16)}}
 }
 
 // drawNodeChart draws the readings as a line over a light fill, the newest at the right edge under a dot. The chart is as wide as NodeHistory readings, so a line that just began grows from the right.

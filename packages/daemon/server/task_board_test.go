@@ -3,6 +3,7 @@
 package server
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -307,6 +308,217 @@ func TestTaskBoardOfRegisteredTasks(t *testing.T) {
 	}
 }
 
+// boardTotals are the numbers of tasks in To Do and In Review.
+func boardTotals(t *testing.T, cl *client.Client) [2]int {
+	t.Helper()
+	b, err := cl.TaskBoard(t.Context(), protocol.TaskBoardRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return [2]int{b.Column(protocol.TaskColumnToDo).Total, b.Column(protocol.TaskColumnReview).Total}
+}
+
+// What is still to be done stays on the board when its session is archived: a rejected task, and one that was stopped. Putting it away by hand takes it off.
+func TestUnfinishedTasksOutliveTheirSession(t *testing.T) {
+	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	cl := dialTestClient(t, t.Context(), client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	start := func() string {
+		t.Helper()
+		snap, err := cl.CreateSession(t.Context(), protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}, Prompt: "hello"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitTask(t, d, snap.ID, "the end", func(r protocol.TaskRecord) bool {
+			return inColumn(protocol.TaskColumnReview)(r) && r.DispatchedBy.Kind == string(protocol.ProvenanceCLI)
+		})
+		return snap.ID
+	}
+	rejected, stopped, written, fine := start(), start(), start(), start()
+	if r, err := cl.AcceptTask(t.Context(), protocol.TaskAcceptRequest{ID: rejected, Status: protocol.TaskRejected, By: "QA"}); err != nil || r.Card.Column != protocol.TaskColumnToDo {
+		t.Fatalf("rejected %+v, %v", r.Card, err)
+	}
+	if _, err := d.sessions.ReportProgress(protocol.SessionProgressReport{SessionID: stopped, Phase: protocol.PhaseTesting, Needs: []protocol.SessionNeed{{Kind: protocol.NeedCredentials, Text: "a key for staging"}}}); err != nil {
+		t.Fatal(err)
+	}
+	waitTask(t, d, stopped, "the need", func(r protocol.TaskRecord) bool { return r.Attention() == protocol.TaskAttentionBlocked })
+	if _, err := cl.UpdateTask(t.Context(), protocol.TaskUpdateRequest{ID: written, Title: new("Say hello")}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{rejected, stopped, written, fine} {
+		if _, err := d.sessions.Archive(id, true); err != nil {
+			t.Fatal(err)
+		}
+		waitTask(t, d, id, "the archive", hasStatus(protocol.TaskArchived))
+	}
+	if got := boardTotals(t, cl); got != [2]int{1, 2} {
+		t.Errorf("To Do and In Review have %v, want the rejected one, and the stopped and the written one", got)
+	}
+	if r := ledgerTask(t, d, stopped); r.Attention() != "" || r.LeftOpen() != "a key for staging" {
+		t.Errorf("the stopped one needs %q and left open %q", r.Attention(), r.LeftOpen())
+	}
+	for _, id := range []string{rejected, stopped, written, fine} {
+		if r, err := cl.ArchiveTask(t.Context(), id); err != nil || r.Status != protocol.TaskArchived || r.OnBoard() {
+			t.Errorf("put away %+v, %v", r.Card, err)
+		}
+	}
+	if got := boardTotals(t, cl); got != [2]int{} {
+		t.Errorf("after they were put away: %v", got)
+	}
+}
+
+// What somebody wrote stays when no host had room for it, and a task that was put away comes back when it is moved.
+func TestWrittenTasksAreNotPutAwayByTheClock(t *testing.T) {
+	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	cl := dialTestClient(t, t.Context(), client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	fail := func(labels map[string]string) string {
+		t.Helper()
+		req := protocol.CreateWorkspaceRequest{InitialSession: &protocol.SessionConfig{Provider: "demo", Labels: labels}, InitialPrompt: "Build it", CreatedBy: protocol.ProvenanceCLI}
+		labelTask(&req, map[string]string{protocol.LabelDispatchedBy: protocol.TaskDispatcher{Kind: string(protocol.ProvenanceCLI)}.Label()})
+		id := d.tasks.dispatch(req)
+		d.tasks.settle(id, protocol.CreateWorkspaceResponse{}, errors.New("no host has room for new work"))
+		return id
+	}
+	task, err := cl.CreateTask(t.Context(), protocol.TaskCreateRequest{Title: "Write the release plan", Body: "All of it", Column: protocol.TaskColumnToDo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id := fail(map[string]string{protocol.LabelTaskID: task.ID}); id != task.ID {
+		t.Fatalf("dispatched as %s", id)
+	}
+	given := fail(map[string]string{protocol.LabelTaskID: "tk-given"})
+	if err := d.tasks.archiveFailedTasks(time.Now().Add(48*time.Hour), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if r := ledgerTask(t, d, task.ID); r.Status != protocol.TaskFailed || !inColumn(protocol.TaskColumnToDo)(r) {
+		t.Errorf("the written one is %+v, %+v", r, r.Card)
+	}
+	if r := ledgerTask(t, d, given); r.Status != protocol.TaskArchived || !inColumn(protocol.TaskColumnToDo)(r) {
+		t.Errorf("the other one is %+v, %+v", r, r.Card)
+	}
+	for _, id := range []string{task.ID, given} {
+		if r, err := cl.ArchiveTask(t.Context(), id); err != nil || r.OnBoard() {
+			t.Errorf("put away %+v, %v", r.Card, err)
+		}
+		if r, err := cl.UpdateTask(t.Context(), protocol.TaskUpdateRequest{ID: id, Column: protocol.TaskColumnToDo}); err != nil || r.Status != protocol.TaskPlanned || !inColumn(protocol.TaskColumnToDo)(r) {
+			t.Errorf("wanted after all: %+v, %+v, %v", r, r.Card, err)
+		}
+	}
+	if got := boardTotals(t, cl); got != [2]int{2, 0} {
+		t.Errorf("To Do and In Review have %v", got)
+	}
+	if _, err := cl.ArchiveTask(t.Context(), given); err != nil {
+		t.Fatal(err)
+	}
+	fail(map[string]string{protocol.LabelTaskID: given})
+	if r := ledgerTask(t, d, given); r.Status != protocol.TaskFailed || !inColumn(protocol.TaskColumnToDo)(r) {
+		t.Errorf("put away and given out again: %+v, %+v", r, r.Card)
+	}
+}
+
+// The sessions in which a rollout tries a version are no work, so they stay off the board like the runs of a clock.
+func TestCanarySessionsStayOffTheBoard(t *testing.T) {
+	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	cl := dialTestClient(t, t.Context(), client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	snap, err := cl.CreateSession(t.Context(), protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo", Labels: map[string]string{protocol.LabelDispatchedBy: protocol.TaskDispatcher{Kind: protocol.TaskByCanary}.Label()}}, Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := waitTask(t, d, snap.ID, "the end", hasStatus(protocol.TaskDone)); r.OnBoard() || r.DispatchedBy.Kind != protocol.TaskByCanary {
+		t.Errorf("the record is %+v, %+v", r.DispatchedBy, r.Card)
+	}
+}
+
+// A chat with a bot is a conversation that nobody accepts. What the bot works on is a task.
+func TestChatsWithBotsStayOffTheBoard(t *testing.T) {
+	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	cl := dialTestClient(t, t.Context(), client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	for _, c := range []struct {
+		name   string
+		labels map[string]string
+		board  bool
+	}{
+		{"a chat", map[string]string{"kaji.bot_role": "home"}, false},
+		{"a group", map[string]string{"kaji.bot_role": "group"}, false},
+		{"a look around", map[string]string{"kaji.bot_role": "look_around"}, false},
+		{"a chat about an item", map[string]string{"kaji.bot_role": "home", "kaji.bot_item_id": "item-1"}, true},
+		{"a worker", map[string]string{"kaji.bot_role": "worker", "kaji.bot_item_id": "item-2"}, true},
+	} {
+		snap, err := cl.CreateSession(t.Context(), protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo", Labels: c.labels}, Prompt: "hello"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := waitTask(t, d, snap.ID, "the end", hasStatus(protocol.TaskDone)); r.OnBoard() != c.board {
+			t.Errorf("%s is on the board: %v (%+v)", c.name, r.OnBoard(), r.DispatchedBy)
+		}
+	}
+}
+
+// A task is worked on until its session ends, whatever was merged before.
+func TestTaskBoardMergeInTheMiddle(t *testing.T) {
+	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	id := runTurn(t, d, "ask me a question")
+	waitTask(t, d, id, "the question", hasStatus(protocol.TaskNeedsInput))
+	link := "https://github.com/acme/widgets/pull/2"
+	ref, _ := protocol.ParseChangeRequestURL(link)
+	if err := d.store.SaveSessionPRRef(protocol.SessionPRRef{SessionID: id, Origin: protocol.SessionPRRefCreated, FirstSeenAt: time.Now(), ChangeRequestRef: ref, Status: &protocol.ChangeRequestStatus{State: protocol.PRChangeMerged}}); err != nil {
+		t.Fatal(err)
+	}
+	d.tasks.touch(id)
+	d.tasks.flush()
+	if r := waitTask(t, d, id, "the merge", func(r protocol.TaskRecord) bool { return r.Merged() }); !inColumn(protocol.TaskColumnDoing)(r) {
+		t.Errorf("merged while it asks, it is in %s", r.Card.Column)
+	}
+	if err := d.sessions.Abort(id); err != nil {
+		t.Fatal(err)
+	}
+	waitTask(t, d, id, "the end", inColumn(protocol.TaskColumnReview))
+}
+
+// What a session reported is cleared with an empty text, and an edit of something else does not do that.
+func TestTaskBoardClearsWhatASessionReported(t *testing.T) {
+	center, cl, _ := startControlCenter(t, "")
+	a := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	addControlHost(t, center, cl, "alpha", a)
+	id := runTurn(t, a, "hello")
+	waitTask(t, center, id, "the end", hasStatus(protocol.TaskDone))
+	if _, err := a.sessions.ReportProgress(protocol.SessionProgressReport{SessionID: id, Phase: protocol.PhaseBlocked, Needs: []protocol.SessionNeed{{Kind: protocol.NeedCredentials, Text: "a key for staging"}}}); err != nil {
+		t.Fatal(err)
+	}
+	r := waitTask(t, center, id, "the need", func(r protocol.TaskRecord) bool { return r.Blocked != "" })
+	// The daemon that gave it out has words of its own, which go along with the next edit.
+	if err := center.tasks.save(protocol.TaskRecord{ID: r.ID, ContinuedOn: a.ServerID(), SessionID: "se-far", Status: protocol.TaskRunning, Card: &protocol.TaskCard{Column: protocol.TaskColumnDoing, Body: "Politely", EditedAt: new(time.Now().UTC())}}); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := cl.UpdateTask(t.Context(), protocol.TaskUpdateRequest{ID: r.ID, Priority: new("high")}); err != nil || r.Blocked == "" || r.Card.Body != "Politely" {
+		t.Errorf("another edit: %q, %+v, %v", r.Blocked, r.Card, err)
+	}
+	if r, err := cl.UpdateTask(t.Context(), protocol.TaskUpdateRequest{ID: r.ID, Blocked: new("")}); err != nil || r.Blocked != "" || r.Attention() == protocol.TaskAttentionBlocked {
+		t.Errorf("settled: %q, %v", r.Blocked, err)
+	}
+}
+
+// Linking a session that ended and was merged brings its task into review, wherever the task stood.
+func TestLinkingAMergedSession(t *testing.T) {
+	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	cl := dialTestClient(t, t.Context(), client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	id := runTurn(t, d, "hello")
+	r := waitTask(t, d, id, "the end", hasStatus(protocol.TaskDone))
+	if _, err := d.tasks.update(r.ID, func(r *protocol.TaskRecord, now time.Time) error {
+		r.PullRequests = []protocol.TaskPullRequest{{URL: "https://github.com/acme/widgets/pull/2", Number: 2, State: "merged"}}
+		r.LeaveBoard(now)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	task, err := cl.CreateTask(t.Context(), protocol.TaskCreateRequest{Title: "Fix the widgets", Column: protocol.TaskColumnToDo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err := cl.LinkTask(t.Context(), protocol.TaskLinkRequest{ID: task.ID, SessionID: id}); err != nil || !inColumn(protocol.TaskColumnReview)(r) || r.Card.EditedAt == nil {
+		t.Errorf("linked %+v, %v", r.Card, err)
+	}
+}
+
 // Ended or failed copies from another or lost host leave Doing with a stable export revision, while one explicitly moved to Doing after ending stays.
 func TestTaskBoardCopiedEndedLeavesDoing(t *testing.T) {
 	d, cl, _ := startControlCenter(t, "")
@@ -392,8 +604,9 @@ func TestTaskBoardEditEndedTaskOnOfflineHost(t *testing.T) {
 	a := startMockDaemon(t, home, "127.0.0.1:0")
 	addr := a.Addr()
 	online := addControlHost(t, center, cl, "alpha", a)
-	done := runTurn(t, a, "hello")
+	done, checked := runTurn(t, a, "hello"), runTurn(t, a, "hello")
 	waits := runTurn(t, a, "ask me a question")
+	checkedRec := waitTask(t, center, checked, "the other one in review", inColumn(protocol.TaskColumnReview))
 	doneRec := waitTask(t, center, done, "done in review", inColumn(protocol.TaskColumnReview))
 	waitsRec := waitTask(t, center, waits, "waiting in doing", inColumn(protocol.TaskColumnDoing))
 
@@ -419,14 +632,21 @@ func TestTaskBoardEditEndedTaskOnOfflineHost(t *testing.T) {
 		t.Fatalf("accept ended offline task: %+v, %v", r, err)
 	}
 
-	// Reconnect alpha and force a resync of its record: the newer Done card and acceptance must stay.
+	// So does a check, which moves the card without an edit of it.
+	if r, err := cl.AcceptTask(t.Context(), protocol.TaskAcceptRequest{ID: checkedRec.ID, Status: protocol.TaskAccepted, By: "QA", Evidence: []protocol.TaskEvidence{{Text: "Verified output"}}}); err != nil || !inColumn(protocol.TaskColumnDone)(r) {
+		t.Fatalf("check an ended offline task: %+v, %v", r, err)
+	}
+
+	// Reconnect alpha and force a resync of its records: the newer Done cards and acceptances must stay.
 	a = startMockDaemon(t, home, addr)
 	waitFor(t, 15*time.Second, "alpha back online", online)
-	if err := center.store.CopyTaskRecords(a.ServerID(), []protocol.TaskRecord{ledgerTask(t, a, doneRec.ID)}, []int64{999}); err != nil {
-		t.Fatal(err)
-	}
-	if r := ledgerTask(t, center, doneRec.ID); !inColumn(protocol.TaskColumnDone)(r) || r.Acceptance == nil || r.Acceptance.Status != protocol.TaskAccepted {
-		t.Errorf("resync overwrote offline board edit: %+v, card=%+v", r, r.Card)
+	for _, id := range []string{doneRec.ID, checkedRec.ID} {
+		if err := center.store.CopyTaskRecords(a.ServerID(), []protocol.TaskRecord{ledgerTask(t, a, id)}, []int64{999}); err != nil {
+			t.Fatal(err)
+		}
+		if r := ledgerTask(t, center, id); !inColumn(protocol.TaskColumnDone)(r) || !r.HasEvidence() || r.Acceptance == nil || r.Acceptance.Status != protocol.TaskAccepted {
+			t.Errorf("resync overwrote offline board edit: %+v, card=%+v", r, r.Card)
+		}
 	}
 }
 
@@ -522,6 +742,10 @@ func TestTaskBoardMetadataFiltersAndFailure(t *testing.T) {
 	byOverdue, err := cl.TaskBoard(t.Context(), protocol.TaskBoardRequest{Overdue: true})
 	if err != nil || byOverdue.Column(protocol.TaskColumnToDo).Total != 1 || byOverdue.Column(protocol.TaskColumnBacklog).Total != 0 || byOverdue.Overdue != 1 {
 		t.Fatalf("byOverdue: %+v, %v", byOverdue, err)
+	}
+	failed, err := cl.TaskBoard(t.Context(), protocol.TaskBoardRequest{Attention: []string{"failed"}, Limits: map[string]int{protocol.TaskColumnToDo: 0}})
+	if c := failed.Column(protocol.TaskColumnToDo); err != nil || c.Total != 1 || len(c.Tasks) != 0 || failed.Column(protocol.TaskColumnBacklog).Total != 0 {
+		t.Fatalf("failed: %+v, %v", failed, err)
 	}
 	if _, err := cl.TaskBoard(t.Context(), protocol.TaskBoardRequest{Priorities: []string{"bogus"}}); err == nil {
 		t.Error("invalid priority filter should fail")
@@ -669,5 +893,83 @@ func TestMergedCardsKeepTheRejection(t *testing.T) {
 	r := protocol.TaskRecord{ID: "tk-1", Card: &protocol.TaskCard{Evidence: []protocol.TaskEvidence{old}, RejectedAt: at}}
 	if mergeCards(&w, &r); w.HasEvidence() {
 		t.Error("the evidence from before the rejection counts again")
+	}
+}
+
+// A task that ended or was rejected goes on with another session, and the first one keeps its own record.
+func TestStartingATaskAgain(t *testing.T) {
+	d, cl, _ := startControlCenter(t, "")
+	start := func(prompt, task string) string {
+		t.Helper()
+		cfg := protocol.SessionConfig{Provider: "demo"}
+		if task != "" {
+			cfg.Labels = map[string]string{protocol.LabelTaskID: task}
+		}
+		snap, err := cl.CreateSession(t.Context(), protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: cfg, Prompt: prompt})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snap.ID
+	}
+	prompt := "Say hello " + strings.Repeat("and mean it ", 60) + "to everybody"
+	first := start(prompt, "")
+	task := waitTask(t, d, first, "the first session", hasStatus(protocol.TaskDone))
+	if _, err := cl.AcceptTask(t.Context(), protocol.TaskAcceptRequest{ID: task.ID, Status: protocol.TaskRejected, By: "Evan", Note: "too loud"}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := cl.StartTaskAgain(t.Context(), protocol.TaskAgainRequest{ID: task.ID, By: "Evan"})
+	if err != nil || r.ID != task.ID || r.SessionID != "" || r.Status != protocol.TaskPlanned || r.Card.Column != protocol.TaskColumnToDo {
+		t.Fatalf("started again %+v, %v", r, err)
+	}
+	// The record had only the beginning of it.
+	if got := r.StartPrompt(); !strings.HasPrefix(got, prompt) || !strings.HasSuffix(got, "rejected: too loud") {
+		t.Errorf("the next session is told %q", got)
+	}
+	if r, err := cl.StartTaskAgain(t.Context(), protocol.TaskAgainRequest{ID: task.ID}); err != nil || r.ID != task.ID {
+		t.Errorf("a second time %+v, %v", r, err)
+	}
+	own := ledgerTask(t, d, first)
+	if own.ID == task.ID || own.OnBoard() {
+		t.Errorf("the first session has %+v", own)
+	}
+
+	second := start("ask me a question", task.ID)
+	waitTask(t, d, task.ID, "the second session", func(r protocol.TaskRecord) bool { return r.SessionID == second && r.Status == protocol.TaskNeedsInput })
+	if _, err := cl.StartTaskAgain(t.Context(), protocol.TaskAgainRequest{ID: task.ID}); err == nil || !strings.Contains(err.Error(), second) {
+		t.Errorf("started while a session works on it: %v", err)
+	}
+	if _, err := cl.SendMessage(t.Context(), protocol.SendSessionMessageRequest{SessionID: first, Text: "once more"}); err != nil {
+		t.Fatal(err)
+	}
+	waitTask(t, d, first, "the first session to go on by itself", func(r protocol.TaskRecord) bool { return r.ID == own.ID && r.OnBoard() })
+	d.tasks.reconcile(nil)
+	if r := ledgerTask(t, d, task.ID); r.SessionID != second || r.Acceptance == nil || r.Acceptance.Note != "too loud" {
+		t.Errorf("the task went on as %+v", r)
+	}
+}
+
+// Another host keeps the record of what it did, and the task goes on with a new one.
+func TestStartingATaskOfAnotherHostAgain(t *testing.T) {
+	center, cl, _ := startControlCenter(t, "")
+	a := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	addControlHost(t, center, cl, "alpha", a)
+	there := dialTestClient(t, t.Context(), client.Options{URL: a.WSURL()}, client.EventHandlers{})
+	snap, err := there.CreateSession(t.Context(), protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}, Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := waitTask(t, center, snap.ID, "the work of alpha", inColumn(protocol.TaskColumnReview))
+	link := "https://github.com/acme/app/pull/3"
+	if _, err := cl.UpdateTask(t.Context(), protocol.TaskUpdateRequest{ID: old.ID, Priority: new("high"), PullRequests: []string{link}}); err != nil {
+		t.Fatal(err)
+	}
+	waitTask(t, center, old.ID, "the edit", func(r protocol.TaskRecord) bool { return len(r.PullRequests) == 1 })
+	r, err := cl.StartTaskAgain(t.Context(), protocol.TaskAgainRequest{ID: old.ID, By: "Evan"})
+	if err != nil || r.ID == old.ID || r.ServerID != center.ServerID() || r.SessionID != "" || r.Card.Column != protocol.TaskColumnToDo || r.Card.Priority != "high" || r.StartPrompt() != "hello\n\nPull request: "+link {
+		t.Fatalf("started again %+v, %+v, %v", r, r.Card, err)
+	}
+	waitTask(t, center, old.ID, "the old card to leave the board", func(r protocol.TaskRecord) bool { return !r.OnBoard() })
+	if r := ledgerTask(t, a, old.ID); r.SessionID != snap.ID || r.Card.Column != protocol.TaskColumnNone {
+		t.Errorf("alpha has %+v, %+v", r, r.Card)
 	}
 }

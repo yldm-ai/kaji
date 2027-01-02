@@ -4,40 +4,62 @@ package server
 
 import (
 	"context"
-	"errors"
+	"crypto/rand"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/google/go-github/v94/github"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/cloud"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
-// installedApp is a GitHub App that guild has installed. It issues no tokens.
-type installedApp struct{ cloud.GitHubTokens }
+// installedApp is a GitHub App that guild has installed, and acme for all of its repositories. live has the repositories of each owner that Git on a node has a token for, after the token itself.
+type installedApp struct {
+	cloud.GitHubTokens
+	mu   sync.Mutex
+	live map[string][]string
+}
 
-func (installedApp) Owners(context.Context, protocol.CloudGitHubApp) ([]string, error) {
+func (*installedApp) Owners(context.Context, protocol.CloudGitHubApp) ([]string, error) {
 	return []string{"Guild"}, nil
 }
 
-func (installedApp) ReadToken(context.Context, protocol.CloudGitHubApp, []string) (cloud.GitHubToken, error) {
-	return cloud.GitHubToken{}, errors.New("not in this test")
+func (*installedApp) FindAccess(_ context.Context, _ protocol.CloudGitHubApp, repos []string) (cloud.GitHubAccess, error) {
+	owner, _, _ := strings.Cut(repos[0], "/")
+	same := slices.DeleteFunc(slices.Clone(repos), func(r string) bool { return !strings.HasPrefix(r, owner+"/") })
+	return cloud.GitHubAccess{Installation: 1, Login: "nodes[bot]", Repos: same, Permissions: &github.InstallationPermissions{Contents: new("write"), PullRequests: new("write")}}, nil
 }
 
-func (installedApp) FindAccess(context.Context, protocol.CloudGitHubApp, []string) (cloud.GitHubAccess, error) {
-	return cloud.GitHubAccess{}, errors.New("no token here")
+func (a *installedApp) IssueToken(_ context.Context, _ protocol.CloudGitHubApp, access cloud.GitHubAccess) (cloud.GitHubToken, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	t := cloud.GitHubToken{GitHubAccess: access, Value: rand.Text(), ExpiresAt: time.Now().Add(time.Hour)}
+	if access.Permissions.PullRequests == nil {
+		owner, _, _ := strings.Cut(access.Repos[0], "/")
+		a.live[owner] = append([]string{t.Value}, access.Repos...)
+	}
+	return t, nil
 }
 
-// newOwnedNode starts a daemon with the checkout and the load of here, and a cloud node of it that is the daemon of there. opened lists the repositories that the node has a deploy key for.
+func (a *installedApp) RevokeToken(_ context.Context, token string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	maps.DeleteFunc(a.live, func(_ string, t []string) bool { return t[0] == token })
+	return nil
+}
+
+// newOwnedNode starts a daemon with the checkout and the load of here, and a cloud node of it that is the daemon of there. opened lists the repositories that the node may push to. No deploy key may come of it.
 func newOwnedNode(t *testing.T, ctx context.Context, here, there *placedHost) (owner *placedHost, node protocol.CloudNode, opened func() []string) {
 	t.Helper()
-	accounts, provider := &credentialAccounts{have: map[string]string{}}, &fakeCloudProvider{}
+	accounts, app, provider := &credentialAccounts{have: map[string]string{}}, &installedApp{live: map[string][]string{}}, &fakeCloudProvider{}
 	home := t.TempDir()
 	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("cloud_pool:\n  github_app:\n    id: 7\n    key_file: "+filepath.ToSlash(filepath.Join(home, "app.pem"))+"\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -49,7 +71,7 @@ func newOwnedNode(t *testing.T, ctx context.Context, here, there *placedHost) (o
 		Install:      func(context.Context, sshtunnel.Target, func(string)) error { return nil },
 		Run:          func(context.Context, sshtunnel.Target, string) (string, error) { return "ssh-ed25519 AAAA node\n", nil },
 		DeployKeys:   accounts,
-		GitHubTokens: installedApp{},
+		GitHubTokens: app,
 		HostURL:      func(string) string { return there.WSURL() },
 	}})
 	if err != nil {
@@ -77,12 +99,14 @@ func newOwnedNode(t *testing.T, ctx context.Context, here, there *placedHost) (o
 		return err == nil && len(st.Nodes) == 1 && st.Nodes[0].Phase == protocol.CloudNodeReady
 	})
 	return owner, node, func() []string {
-		accounts.mu.Lock()
-		defer accounts.mu.Unlock()
+		if n := accounts.count(); n != 0 {
+			t.Errorf("%d deploy keys", n)
+		}
+		app.mu.Lock()
+		defer app.mu.Unlock()
 		var out []string
-		for name := range maps.Keys(accounts.have) {
-			repo, _, _ := strings.Cut(name, " ")
-			out = append(out, repo)
+		for _, token := range app.live {
+			out = append(out, token[1:]...)
 		}
 		slices.Sort(out)
 		return out
@@ -133,7 +157,7 @@ func TestACloudNodeGetsAccessOnlyForWorkThatItTakes(t *testing.T) {
 	}
 }
 
-// TestWorkForACloudNodeOpensTheRepositoriesItNames sends work to a node in every way there is. The node has the key before it has the work, and only for work of somebody who may start some here.
+// TestWorkForACloudNodeOpensTheRepositoriesItNames sends work to a node in every way there is. The node has the access before it has the work, and only for work of somebody who may start some here.
 func TestWorkForACloudNodeOpensTheRepositoriesItNames(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
@@ -201,7 +225,7 @@ func TestWorkForACloudNodeOpensTheRepositoriesItNames(t *testing.T) {
 	}
 	check("an issue names a repository", "acme/b-tool", "acme/c-call", "acme/d-route", "acme/e-placed", "guild/tool")
 
-	// The node refuses both, and neither may leave a key behind.
+	// The node refuses both, and neither may open anything.
 	viewer := owner.phone(t, ctx, protocol.PresetViewer)
 	if err := viewer.RouteCall(ctx, node.HostID, protocol.MsgCreateWorkspaceReq, start("Open acme/f-viewer"), nil); err == nil {
 		t.Fatal("a viewer started work")

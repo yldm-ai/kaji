@@ -111,7 +111,7 @@ func AcceptAutomations(t *testing.T) {
 	app.WaitForGone("id:sched-timezone", 2*time.Second)
 	app.Clear("id:sched-interval")
 	app.Type("id:sched-interval", "45m")
-	pickSelectOption(t, app, "sched-provider", "demo")
+	pickSelectOption(t, app, "sched-provider", "Kaji Demo Agent")
 	app.Type("id:sched-max-runs", "5")
 	app.Type("id:sched-prompt", "Triage new issues and summarize")
 	app.Settle()
@@ -316,7 +316,7 @@ func AcceptAutomations(t *testing.T) {
 	app.Press("id:wf-run-" + pipeline.ID)
 	app.WaitFor("text:Execution History", 5*time.Second)
 	// A step's multi-line output reads as one line.
-	app.WaitFor("text:/^Session Summary \\(session\\): ### Analysis for \\S+ Received prompt/", 15*time.Second)
+	app.WaitFor("text:/^Session Summary \\(session\\): Analysis for \\S+ Received prompt/", 15*time.Second)
 	app.WaitFor("text:/^Completed$/", 15*time.Second)
 	// A run shows when it started on this machine's clock.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

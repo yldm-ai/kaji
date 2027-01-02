@@ -55,6 +55,8 @@ type Node struct {
 	Machine *protocol.MachineStatus
 	// CPU, Memory and Load are the latest readings, oldest first: percent, percent used and the one-minute load average.
 	CPU, Memory, Load []float64
+	// CPUSystem is the part of CPU that the system used, and the others bytes per second. They stay empty with a daemon that does not tell them.
+	CPUSystem, NetworkIn, NetworkOut []float64
 	// NeedsUpdate marks a daemon that predates machine.status.
 	NeedsUpdate bool
 	// Behind is the newer release that another of the computers or this app has, for a daemon that only the Kaji app on its own computer updates. It is "" otherwise.
@@ -76,6 +78,8 @@ type nodeReading struct {
 	// outdated marks a daemon that predates machine.status.
 	outdated          bool
 	cpu, memory, load []float64
+	cpuSystem         []float64
+	netIn, netOut     []float64
 	// failures counts the requests in a row without an answer; err is set once they are nodeFailures.
 	failures int
 	err      string
@@ -99,6 +103,7 @@ func (r nodeReading) follow(prev nodeReading) nodeReading {
 		return prev
 	}
 	r.cpu, r.memory, r.load = prev.cpu, prev.memory, prev.load
+	r.cpuSystem, r.netIn, r.netOut = prev.cpuSystem, prev.netIn, prev.netOut
 	m := r.machine
 	if m == nil {
 		return r
@@ -111,6 +116,12 @@ func (r nodeReading) follow(prev nodeReading) nodeReading {
 	}
 	if m.Load1 != nil {
 		r.load = appendReading(r.load, *m.Load1)
+	}
+	if m.CPUSystemPercent != nil {
+		r.cpuSystem = appendReading(r.cpuSystem, *m.CPUSystemPercent)
+	}
+	if t := m.NetworkTraffic; t != nil {
+		r.netIn, r.netOut = appendReading(r.netIn, t.In), appendReading(r.netOut, t.Out)
 	}
 	return r
 }
@@ -263,6 +274,7 @@ func (n *NodesState) entries() (out []Node, own Node) {
 		if f.reachable {
 			node.Status, node.Machine, node.NeedsUpdate = r.status, r.machine, r.outdated
 			node.CPU, node.Memory, node.Load = r.cpu, r.memory, r.load
+			node.CPUSystem, node.NetworkIn, node.NetworkOut = r.cpuSystem, r.netIn, r.netOut
 			var manage bool
 			if node.Through != "" {
 				manage = n.canManageRemote(node.Through)

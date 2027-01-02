@@ -28,7 +28,7 @@ type NodeCredentialsConfig struct {
 	Enabled *bool `yaml:"enabled,omitempty"`
 	// EveryAPIQuotaUSD is what one node may spend in 30 days; 0 gives nodes no token. UnlimitedEveryAPIQuotaUSD, or no value, sets no limit.
 	EveryAPIQuotaUSD *float64 `yaml:"everyapi_quota_usd,omitempty"`
-	// GitHub is deploy_key, the default, or off.
+	// GitHub is deploy_key, the default, or off. While there is a GitHubApp no key is added: hosts keep those that they have, and get tokens of the app for everything else.
 	GitHub string `yaml:"github,omitempty"`
 	// GitHubApp is an app of the user, installed on the repositories of the nodes. With it each connected host gets an installation token of its own that signs gh in and lets Git push over HTTPS. When left out, cloud_pool.github_app is used if configured.
 	GitHubApp CloudGitHubApp `yaml:"github_app,omitempty"`

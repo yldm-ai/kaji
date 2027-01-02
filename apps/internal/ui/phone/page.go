@@ -264,7 +264,7 @@ type PushHeader struct {
 	// Lined draws a hairline below, over a thread that scrolls.
 	Lined    bool
 	Trailing core.Node
-	// Back leaves the page. A level the page has open (InPage) closes first.
+	// Back leaves the page. A level the page has open (InPage) closes first. Nil is a page with nothing to go back to, and no key for it.
 	Back func()
 }
 
@@ -292,11 +292,14 @@ func (h PushHeader) Render(cx *core.Scope) core.Node {
 			}},
 		}}
 	}
-	back := leading("btn-mobile-back", lucide.ChevronLeft, 27, func() string { return locales.ShellBack(cx) }, waiting, func() {
+	back := core.Node(leading("btn-mobile-back", lucide.ChevronLeft, 27, func() string { return locales.ShellBack(cx) }, waiting, func() {
 		if levels == nil || !levels.Back(cx) {
 			h.Back()
 		}
-	})
+	}))
+	if h.Back == nil {
+		back = nil
+	}
 	one := core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
 	// marked puts the chevron of the target after the line it belongs to.
 	marked := func(line core.Node, icon Icon) core.Node {
@@ -351,7 +354,10 @@ func (h PushHeader) Render(cx *core.Scope) core.Node {
 		bar.put(cx, &barContent{name: h.Title, left: back, middle: title, right: h.Trailing})
 		return nil
 	}
-	kids := []core.Node{Glass(cx, back), title}
+	kids, left := []core.Node{title}, Inset
+	if back != nil {
+		kids, left = []core.Node{Glass(cx, back), title}, 8
+	}
 	if h.Trailing != nil {
 		kids = append(kids, Glass(cx, h.Trailing))
 	}
@@ -360,7 +366,7 @@ func (h PushHeader) Render(cx *core.Scope) core.Node {
 		if h.Lined {
 			line = colors.Line()
 		}
-		return core.Style{Padding: core.Edges{Left: 8 + buttons.Left, Right: 8 + buttons.Right}, BorderColors: core.EdgeColors{Bottom: line}}
+		return core.Style{Padding: core.Edges{Left: left + buttons.Left, Right: 8 + buttons.Right}, BorderColors: core.EdgeColors{Bottom: line}}
 	}, Children: kids}
 }
 

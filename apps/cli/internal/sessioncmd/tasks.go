@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -164,25 +165,29 @@ func newTasksCheckCmd(name, status, short string) *cobra.Command {
 	var by, note string
 	var evidence evidenceFlags
 	cmd := &cobra.Command{
-		Use:   name + " ID",
-		Short: short,
-		Long:  short + ". An accepted task moves to Done on the board once it has evidence, and a rejected one back to To Do. It replaces the outcome of an earlier check; the history keeps both. The host of the task has to be online, unless it is no longer connected at all.",
-		Args:  cobra.ExactArgs(1),
+		Use:     name + " ID|PULL-REQUEST...",
+		Short:   short,
+		Long:    short + ". The address of a pull request stands for every task on the board that links it. An accepted task moves to Done on the board once it has evidence, and a rejected one back to To Do. It replaces the outcome of an earlier check; the history keeps both. The host of a task has to be online, unless the task ended or the host is no longer connected at all. Each task is checked by itself: one that is refused does not stop the others, and the command fails then.",
+		Example: "  kaji tasks " + name + " tk-1a2b tk-3c4d --note \"Signed in on Safari 27\"\n  kaji tasks " + name + " https://github.com/me/app/pull/7 --note \"Signed in on Safari 27\"",
+		Args:    cobra.MinimumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return withTaskLedger(func(ctx context.Context, cl *client.Client) error {
 				by, err := taskActor(ctx, cl, by)
 				if err != nil {
 					return err
 				}
-				t, err := cl.AcceptTask(ctx, protocol.TaskAcceptRequest{ID: args[0], Status: status, By: by, Note: note, Evidence: evidence.list()})
-				if err != nil {
-					return err
-				}
-				cmdutil.PrintOutputIDs(t, []string{t.ID}, func() { fmt.Printf("Task %s is %s by %s.\n", t.ID, t.Acceptance.Status, t.Acceptance.By) })
-				if status == protocol.TaskAccepted && t.Card != nil && !t.HasEvidence() {
-					fmt.Fprintf(os.Stderr, "It is not in Done: that needs evidence. kaji tasks move %s done --evidence \"what was checked and what it showed\"\n", t.ID)
-				}
-				return nil
+				refs, failed := namedTasks(ctx, cl, args, status == protocol.TaskAccepted)
+				return eachTask(refs, failed, func(id string) (protocol.TaskRecord, error) {
+					ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cmdutil.RequestTimeout)
+					defer cancel()
+					return cl.AcceptTask(ctx, protocol.TaskAcceptRequest{ID: id, Status: status, By: by, Note: note, Evidence: evidence.list()})
+				}, func(t protocol.TaskRecord) {
+					fmt.Printf("Task %s is %s by %s.\n", t.ID, t.Acceptance.Status, t.Acceptance.By)
+				}, func(t protocol.TaskRecord) {
+					if status == protocol.TaskAccepted && t.Card != nil && !t.HasEvidence() {
+						fmt.Fprintf(os.Stderr, "%s is not in Done: that needs evidence. kaji tasks move %s done --evidence \"what was checked and what it showed\"\n", t.ID, t.ID)
+					}
+				})
 			})
 		},
 	}
@@ -194,11 +199,110 @@ func newTasksCheckCmd(name, status, short string) *cobra.Command {
 	return cmd
 }
 
+// taskRefs are the tasks that a command was given. many says that the answer is a list, also when one task is in it.
+type taskRefs struct {
+	ids  []string
+	many bool
+}
+
+// namedTasks replaces the addresses of pull requests in args with the tasks on the board that link them, each task once. With open, those that are in Done already are left as they are. The error names the addresses that stand for no task.
+func namedTasks(ctx context.Context, cl *client.Client, args []string, open bool) (taskRefs, error) {
+	refs := taskRefs{many: len(args) > 1}
+	add := func(id string) {
+		if !slices.Contains(refs.ids, id) {
+			refs.ids = append(refs.ids, id)
+		}
+	}
+	var failed error
+	var board *protocol.TaskExport
+	for _, arg := range args {
+		if arg = strings.TrimSpace(arg); !strings.Contains(arg, "://") {
+			add(arg)
+			continue
+		}
+		refs.many = true
+		pr, ok := protocol.ParseChangeRequestURL(arg)
+		if !ok {
+			failed = errors.Join(failed, fmt.Errorf("%s: not the address of a pull request", arg))
+			continue
+		}
+		if board == nil {
+			// The board itself leaves out tasks of a long column.
+			e, err := cl.ExportTasks(ctx)
+			if err != nil {
+				return refs, errors.Join(failed, fmt.Errorf("%s: %w", arg, err))
+			}
+			board = &e
+		}
+		found := false
+		for _, t := range board.Tasks {
+			if !slices.ContainsFunc(t.PullRequests, func(p protocol.ExportedPullRequest) bool {
+				ref, ok := protocol.ParseChangeRequestURL(p.URL)
+				return ok && ref.URL == pr.URL
+			}) {
+				continue
+			}
+			found = true
+			if open && t.State == protocol.TaskStateDone {
+				fmt.Fprintf(os.Stderr, "%s is in Done already and stays as it is.\n", t.ID)
+				continue
+			}
+			add(t.ID)
+			others := 0
+			for _, p := range t.PullRequests {
+				if ref, ok := protocol.ParseChangeRequestURL(p.URL); p.State == "open" && !(ok && ref.URL == pr.URL) {
+					others++
+				}
+			}
+			if others > 0 {
+				fmt.Fprintf(os.Stderr, "%s links %d more open pull requests, which this covers too.\n", t.ID, others)
+			}
+		}
+		if !found {
+			failed = errors.Join(failed, fmt.Errorf("%s: no task on the board links it", arg))
+		}
+	}
+	return refs, failed
+}
+
+// eachTask changes the tasks one after the other and prints what became of each: say for people, and then note beside the answer. The error has failed and every task that was refused.
+func eachTask(refs taskRefs, failed error, change func(id string) (protocol.TaskRecord, error), say, note func(protocol.TaskRecord)) error {
+	done := []protocol.TaskRecord{}
+	var ids []string
+	for _, id := range refs.ids {
+		t, err := change(id)
+		if err != nil {
+			if refs.many {
+				err = fmt.Errorf("%s: %w", id, err)
+			}
+			failed = errors.Join(failed, err)
+			continue
+		}
+		done, ids = append(done, t), append(ids, t.ID)
+	}
+	if len(done) == 0 && failed != nil {
+		return failed
+	}
+	var out any = done
+	if !refs.many {
+		out = done[0]
+	}
+	cmdutil.PrintOutputIDs(out, ids, func() {
+		for _, t := range done {
+			say(t)
+		}
+	})
+	for _, t := range done {
+		note(t)
+	}
+	return failed
+}
+
 func newTasksArchiveCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "archive ID...",
 		Short: "Put away tasks that ended without a session, or whose host is out of reach",
-		Long:  "Put away tasks that ended without a session, such as those that no host had room for. They leave the inbox of the control center, and the ledger keeps their records. A task with a session is archived with it (kaji session archive). A task that has not ended on a host that is offline, and any task of a host that is no longer connected, is put away here with that reason; if the host comes back, the task is again as it is there.",
+		Long:  "Put away tasks that ended without a session, such as those that no host had room for. They leave the task board and the inbox of the control center, and the ledger keeps their records. A task that is archived already, such as one that failed, leaves the board too. What is done stays in Done. A task with a session is archived with it (kaji session archive). A task that has not ended on a host that is offline, and any task of a host that is no longer connected, is put away here with that reason; if the host comes back, the task is again as it is there.",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return withTaskLedger(func(ctx context.Context, cl *client.Client) error {
@@ -313,6 +417,27 @@ func taskAge(seconds int64) string {
 	return waitedFor(protocol.ControlNeedsInput{AgeSeconds: seconds})
 }
 
+// pullRequestFailure says why the state of p is not the one of now, or "".
+func pullRequestFailure(p protocol.TaskPullRequest) string {
+	why := ""
+	switch p.Failure {
+	case "":
+		return ""
+	case protocol.ForgeFailureNotFound:
+		why = "it was not found, or the account of the control computer may not read it"
+	case protocol.ForgeFailureNotAuthenticated:
+		why = "the control computer is not signed in there"
+	case protocol.ForgeFailureCLIMissing:
+		why = "the control computer lacks the command line tool for it"
+	default:
+		why = "it could not be read"
+	}
+	if p.State == "" {
+		return "State unknown: " + why
+	}
+	return "Last known state: " + why
+}
+
 func printTask(t protocol.TaskRecord) {
 	line := func(name, value string) {
 		if strings.TrimSpace(value) != "" {
@@ -343,6 +468,7 @@ func printTask(t protocol.TaskRecord) {
 	if t.Attention() == protocol.TaskAttentionBlocked {
 		line("Blocked", t.AttentionText())
 	}
+	line("Left open", t.LeftOpen())
 	if p := t.Progress; p != nil {
 		done := fmt.Sprint(p.Done)
 		if p.Total > 0 {
@@ -363,6 +489,7 @@ func printTask(t protocol.TaskRecord) {
 	for _, p := range t.PullRequests {
 		line("Pull request", strings.TrimSpace(fmt.Sprintf("#%d %s %s", p.Number, p.State, p.Title)))
 		line("", p.URL)
+		line("", pullRequestFailure(p))
 		line("Merge commit", p.MergeCommit)
 		if p.Rollout != nil {
 			line("Rolled out", p.Rollout.Version+", seen "+taskTime(p.Rollout.SeenAt))

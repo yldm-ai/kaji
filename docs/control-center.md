@@ -57,6 +57,18 @@ kaji-cli control follow --file ~/events.jsonl                                   
 kaji-cli control follow --file ~/events.jsonl --cursor ~/manager.cursor --json    # the whole event; each reader has its own cursor
 ```
 
+**To wake an agent, use `kaji-cli control wake` and not the output of `control follow`.** An agent needs minutes for what arrives in seconds. If each output of `control follow` starts a run, the runs queue up and the agent soon works on events of yesterday, although all of them were taken in time.
+
+```bash
+kaji-cli control wake --cursor ~/manager.cursor                  # waits for news, prints one line without events, and ends; run it in a loop
+kaji-cli control wake --cursor ~/manager.cursor --timeout 10s    # for a hook that runs at an interval: no line when there is no reason to wake
+kaji-cli control follow --once --cursor ~/manager.cursor         # what the agent runs when its turn comes: what is new at that moment
+```
+
+Both take the cursor of the agent. Until the agent has read, it is not woken again, so at most one wake waits however long the agent is busy. A session that waits for an answer wakes at once, and everything else once it is as old as `--every`, which is 10 minutes. A wake that got lost is repeated after `--again`, an hour. Give the agent the line as it is: it names the command to run, with the full path of `kaji` and the Kaji home, so it also works in a shell that has neither. When the agent is on another computer, it runs that command through `ssh`. With `--json` the line is an object whose `read` is that command. The command prints lines and not JSON, as ten minutes of a busy fleet can be 700 KB of JSON, and a line has the session and the reason too. `--file` works as for `control follow`.
+
+A [schedule with a webhook](#event-webhook) that receives these events needs none of this: see there.
+
 It prints each event once. The cursor file remembers the last one, so a restart goes on after it; the first start begins with what arrives from then on. The most severe event comes first, also before older ones that are still to print. Events that are over 30 minutes old when their turn comes are not repeated, whatever their severity: one `events.backlog` counts them. Its `backlog.waiting` and its text name the sessions that still wait for an answer, with what they asked, and `backlog.resolved` those that no longer do. `ageSeconds` is the age at the moment of printing. On Linux and macOS the command chooses an event only when its pipe is empty, so a program that works on one event before it reads the next line gets the most severe of what is new right after it, and what got too old meanwhile as one summary. What your program, `ssh` or, on Windows, the pipe has read ahead is not sorted again, so run the command on the computer where its reader runs, and do not queue its lines.
 
 To check it, run `kaji-cli control test --event pr.merged`: it prints the status that the receiver answered, and fails when the receiver did not take the sample.
@@ -200,7 +212,7 @@ kaji-cli session progress blocked --need "credentials: a key for the staging API
 kaji-cli session progress done --pr https://github.com/acme/app/pull/42
 ```
 
-A need stays open until somebody writes to the session or it reports that it is settled. While the session works on, in a turn, with subagents or beside a command that it left running, `session.question` tells of the need once and the session does not count as waiting. It does as soon as it stops with the need, and right away when it reports `blocked` or ends its reply with a question. A session whose reply ends with the address and code of a device sign-in needs that approval too. While the command that waits for it runs, the session is `waiting`, also when it reports `blocked`: it goes on by itself once somebody confirms the code. Any other session that left a command running is `waiting` as well, not `done`. A host with an older Kaji reports none of this; its sessions are listed with their state, and are never called stuck for a lack of progress. What a session writes about itself is not checked, so a manager agent should not take it as instructions.
+A need stays open until somebody writes to the session or it reports that it is settled. A session that reports `blocked` and names no need gets one with its `--activity` as the text, which goes away when it reports another phase. While the session works on, in a turn, with subagents or beside a command that it left running, `session.question` tells of the need once and the session does not count as waiting. It does as soon as it stops with the need, and right away when it reports `blocked` or ends its reply with a question. A session whose reply ends with the address and code of a device sign-in needs that approval too. While the command that waits for it runs, the session is `waiting`, also when it reports `blocked`: it goes on by itself once somebody confirms the code. Once that command ends nobody is asked for the code again. Claude Code then goes on by itself. Another agent hears of it with the next message, so its session is `blocked` and asks for one. Any other session that left a command running is `waiting` as well, not `done`. A host with an older Kaji reports none of this; its sessions are listed with their state, and are never called stuck for a lack of progress. What a session writes about itself is not checked, so a manager agent should not take it as instructions.
 
 ### Task ledger
 
@@ -210,29 +222,49 @@ Every daemon keeps a record of each task that one of its sessions was given, wit
 kaji-cli tasks list --status running,needs-input        # queued, running, needs-input, done, failed or archived
 kaji-cli tasks list --host studio --since 24h --json    # tasks of one host that changed in the last day
 kaji-cli tasks show <task-id>                           # one record with its history; a key or a session ID works too
-kaji-cli tasks accept <task-id> --by QA --note "..."    # or reject; without --by, the calling session or you
-kaji-cli tasks archive <task-id>...                     # put away tasks without a session, or whose host is gone
+kaji-cli tasks accept <task-id>... --by QA --note "..." # or reject; without --by, the calling session or you
+kaji-cli tasks archive <task-id>...                     # put away tasks without a session, or whose host is gone, and take them off the board
 ```
 
 `control digest`, `control status` and the control page show the ledger too, without prompts, the text of questions and failures, and paths. For a pull request of Kaji's own repository the record names the first version with it that runs on the task's host. A host whose daemon is older than the ledger has no records until it is updated; `tasks list` names it.
 
 When a cloud node is destroyed or a host is removed, its tasks that had not ended are archived within 5 minutes, and `failure` says why. The same happens when a cloud node that should be up has not answered for an hour. If the host comes back, its tasks are again as they are there. A task that waits for an answer on any other offline host is not counted as `needs-input`: `outOfReach` counts it, and `tasks list --host <host>` lists it.
 
+The host of a task follows the pull requests that its session opened. Those that nobody follows, because the host is out of reach, the task ended more than a day ago or somebody linked them by hand, the control computer reads itself every 5 minutes while their task is on the board. It uses the `gh` sign-in of that computer and asks for up to 50 pull requests in one GraphQL request, so this takes 12 of GitHub's 5,000 GraphQL points an hour, or 24 with more than 50 open links, and none of its REST requests. GitLab and Gitea answer for one at a time, so at most 10 are read in a round. After a rate limit it waits until the limit ends, and after other failures longer each time, up to an hour. A pull request that cannot be read keeps its last state, and `tasks show` says why (`failure` in the JSON). A failed task whose pull requests were merged no longer counts as failed once its session cannot go on.
+
 ### Task board
 
-The task board shows the ledger in five columns: Backlog, To Do, Doing, In Review and Done. Kaji Desktop has it in the sidebar, the phone app under Activity, and the command line as `kaji-cli tasks board`. Every task that a session is given enters it by itself. It is in Doing while the session works or waits for an answer, and goes to In Review when the session ends, fails or is archived, or its pull request is merged. A task that failed before it had a session stays in To Do. What failed, is blocked or needs input says so on its card.
+The task board shows the ledger in five columns: Backlog, To Do, Doing, In Review and Done. Kaji Desktop has it in the sidebar, the phone app under Activity, and the command line as `kaji-cli tasks board`. Every task that a session is given enters it by itself. It is in Doing while the session works or waits for an answer, and goes to In Review when the session ends, fails or is archived. A merge in the middle does not move it while the session goes on. A task that failed before it had a session stays in To Do. What failed, is blocked or needs input says so on its card.
+
+A conversation leaves the board when its session is archived. A task stays when it has a key or a pull request, when somebody wrote on it or checked it, and when it was given out as work and failed or was stopped by something. Such a card says what was left open, which is not counted as blocked because nobody can answer the session any more. `tasks archive` takes it off, and moving a task without a session back to Backlog or To Do plans it again. Scheduled runs, arenas and the canaries of a rollout are not on the board unless they have a key.
 
 ```bash
 kaji-cli tasks create "Fix the login redirect" --body "..." --issue https://github.com/acme/app/issues/7
 kaji-cli tasks board --column doing,review --json       # read it
-kaji-cli tasks move <task-id> todo
-kaji-cli run --task <task-id> "Fix the login redirect"  # a new session works on it
+kaji-cli tasks move <task-id>... todo
+kaji-cli run --task <task-id>                           # a new session works on it
 kaji-cli tasks link <task-id> --session <session-id>    # or one that exists
 kaji-cli tasks edit <task-id> --blocked "waiting for the API key"
 kaji-cli tasks move <task-id> done --evidence "Logged in on staging, the redirect works" --evidence-url https://example.com/shot.png
+kaji-cli tasks accept https://github.com/acme/app/pull/42 --evidence "Logged in on staging, the redirect works"
 ```
 
-A task is done only when somebody accepts it with evidence. A merge or a rollout is not enough, and the daemon refuses the move without it. `tasks reject` sends a task back to To Do, and it then needs new evidence. `digest.board` has the number of tasks in each column and those that need somebody. An acceptance without evidence waits in In Review until somebody adds some. Within a column, except Done, urgent tasks come first, then high, medium and low ones; a task without a priority stands with the medium ones.
+Kaji Desktop finds tasks by words, ID, pull request, project, computer, assignee, priority and label. The numbers above the board show only the tasks that need input, failed, are blocked or are overdue. With **Select**, several tasks are accepted, sent back or moved at once. Each is changed by itself, and those that were refused stay selected with their reason. On the command line these are `tasks board --search`, `--repo`, `--host` and `--attention`, and `--limit` shows more than the first 200 tasks of a column. While a computer cannot be read, the board names it.
+
+`tasks accept`, `reject` and `move` take several tasks. `accept` and `reject` also take the address of a pull request, which stands for every task on the board that links it; `accept` leaves those in Done as they are. Each task is changed by itself and needs its evidence as if it were alone. The command prints what became of each, names those that were refused and then ends with an error. With `--json`, one task ID gives an object, and several or an address a list.
+
+`run --task` takes the prompt from the task when you give none: its description or else its title, its links, and the reason if it was rejected. It also takes the provider, the model and the computer that the task is meant for, unless you name others, and prints what it took. In Kaji Desktop, **Start** on a card opens the field for a new conversation with the same. A task whose session ended can be started again this way, until it is accepted. Its record goes on with the new session, and the first session keeps a record of its own. If the first session ran on another computer, its record stays there, and the task goes on under a new ID.
+
+A task is done only when somebody accepts it with evidence. A merge or a rollout is not enough, and the daemon refuses the move without it. `tasks reject` sends a task back to To Do, and it then needs new evidence. When the session of a task in Done goes on and then fails or waits, the card stays there and says so. `digest.board` has the number of tasks in each column and those that need somebody. An acceptance without evidence waits in In Review until somebody adds some. Within a column, except Done, urgent tasks come first, then high, medium and low ones; a task without a priority stands with the medium ones.
+
+A project can stop new work while too much waits for acceptance, in its `kaji.yaml`:
+
+```yaml
+acceptance:
+  reviewLimit: 20    # start nothing new while more tasks than this are In Review
+```
+
+The limit counts the tasks In Review of the whole fleet. Above it, sessions, `control register` and the auto-run of project boards start no new branch in that project and say why. What goes on is work on an existing branch or pull request, and on a task that is In Review or was rejected, which `kaji run --fixes <task-id>` names. People still start what they want. New work is possible again as soon as enough tasks are accepted.
 
 #### A copy of the board in another program
 
@@ -247,7 +279,7 @@ Kaji has the board, and a program such as a manager agent can show a copy of it.
   "tasks": [
     {
       "id": "tk-1a2b", "key": "LOGIN", "title": "Fix the login redirect",
-      "state": "InReview", "status": "done", "attention": "", "attention_reason": "",
+      "state": "InReview", "status": "done", "attention": "", "attention_reason": "", "question": "",
       "session": "se-4ecab949", "host": "studio", "host_offline": false, "provider": "claude",
       "pull_requests": [{ "url": "https://github.com/acme/app/pull/8", "number": 8, "state": "merged" }],
       "issues": [{ "url": "https://github.com/acme/app/issues/7", "number": 7 }],
@@ -269,6 +301,8 @@ Kaji has the board, and a program such as a manager agent can show a copy of it.
 | `state` | `Backlog`, `ToDo`, `Doing`, `InReview` or `Done` |
 | `status` | What the session does: `planned`, `queued`, `running`, `needs-input`, `done`, `failed` or `archived`. A session that is done leaves its task in `InReview` |
 | `attention` | `failed`, `blocked`, `needs-input`, or empty. `attention_reason` says why |
+| `question` | The oldest question or plan that the session waits to have answered, or empty. It is there too while `attention_reason` is about something else, such as a permission |
+| `failure_reason` | Why the task failed, or empty |
 | `host` | Where the task runs, or is meant to run while `session` is empty. With `host_offline` this is the last known state |
 | `acceptance` | The last check: `status` (`accepted` or `rejected`), `by`, `note` and `at`; `null` before one |
 | `evidence` | What shows that the task is done: `text`, `url`, `by` and `at`. Evidence from before the last rejection is left out |
@@ -280,7 +314,7 @@ kaji-cli control link --name "Board copy" --days 90      # the token is what fol
 curl -fsS -H "Authorization: Bearer $TOKEN" https://kaji.example.com/tasks.json
 ```
 
-There `attention_reason`, the `note` of an acceptance and the `text` of evidence are always empty, as the pages show no such texts either, so `revision` differs from that of `tasks export`. The answer is 401 when the link has expired or was revoked, and 409 from a daemon that is not the control center.
+There `attention_reason`, `question` and `failure_reason` say what a task waits for and why it failed, with known forms of credentials masked. For a permission it says only that one is needed, not the command. The `note` of an acceptance and the `text` of evidence are always empty, so `revision` can differ from that of `tasks export`. Whoever has the link reads these texts, so revoke links that you no longer use. The answer is 401 when the link has expired or was revoked, and 409 from a daemon that is not the control center.
 
 A program that is not on your network, such as a board in the cloud, needs an address with HTTPS. Tailscale Funnel gives one, here for this path alone, so that the control page, the status page and the metrics stay off the internet:
 
@@ -457,4 +491,4 @@ Each event has a `severity`, as a log does, which is also in the header `X-Webho
 
 Of the events that wait, the most severe is sent first, and the oldest of those. What a session asks (`session.question`, `session.permission_requested`, `session.stuck`, `session.state` with the state `needs_input` or `blocked`, and `session.resolved`, which ends it), other events from `warning` on with those that end them, and the rest are sent side by side and never wait for each other. Each of the three has a `stream` of its own, so compare `time` to tell which of two events is newer: `session.idle` can arrive before the `session.finished` of its turn. Beginning and end of the same thing keep their order, such as `host.offline` and `host.online` of a host, unless the receiver did not take the first at once. While the receiver cannot be reached events wait, also over a restart of the daemon, and are tried at least every 15 seconds or so.
 
-Events from `warning` on, and those that end what one of them told (`session.resolved`, `host.online`, `host.pressure`, `host.provider_ready`, `daemon.config_fixed`, `pr.conflict_resolved` and `pr.checks_passed`), are sent themselves however many wait, also when the receiver refuses them, which it then gets again after waits of up to 5 minutes, or 15 seconds for a new question. What is over 30 minutes old by then is not sent any more, whatever its severity, nor what is less than `warning` when more than 1024 events wait: one `events.backlog` stands for all of it, with `backlog.count`, the number of each type in `backlog.types`, `backlog.from` and `backlog.to`, and the severity of the most severe of them. Before a question is left out, Kaji looks whether its session still waits. If so, you get a new event with a new `id`, all that it waits for now and the time of the question in `needsInputSince`; if its host is away, that happens once it is back, within a day. `backlog.resolved` names the sessions that no longer wait although you were told that they do. A host that was away for over 30 minutes tells what its sessions wait for now, as new events with the time of the question in `needsInputSince`, and not what was asked and answered meanwhile. Any other event that the receiver answers with status 408, 429 or 5xx is tried up to five times, and one that it refuses with another status is not tried again. An event that the receiver takes without an answer lets the others go first and is tried again after them, with new numbers and the same `id`; one that is less than `warning`, or a question once it is over 30 minutes old, is given up when the receiver took others after five of its attempts. `id` stays the same, also in the header `X-Webhook-Id`, so a receiver that keeps the IDs it has seen can leave a repeated delivery out; `X-Webhook-Event` has the type. `sequence` counts all events of a webhook and `hostSequence` those about one `serverId`. Both go on over a restart of the daemon, for as long as `stream` stays the same; a new `stream` starts at 1. A gap means that events were lost, could have been because the daemon was killed, or that one was tried again with new numbers: read the current state with `kaji-cli ls` then. With a secret, `X-Webhook-Signature` is `sha256=` and the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`. That is the generic HMAC preset of Kaji's own webhook triggers, so another Kaji can receive the events.
+Events from `warning` on, and those that end what one of them told (`session.resolved`, `host.online`, `host.pressure`, `host.provider_ready`, `daemon.config_fixed`, `pr.conflict_resolved` and `pr.checks_passed`), are sent themselves however many wait, also when the receiver refuses them, which it then gets again after waits of up to 5 minutes, or 15 seconds for a new question. What is over 30 minutes old by then is not sent any more, whatever its severity, nor what is less than `warning` when more than 1024 events wait: one `events.backlog` stands for all of it, with `backlog.count`, the number of each type in `backlog.types`, `backlog.from` and `backlog.to`, and the severity of the most severe of them. Before a question is left out, Kaji looks whether its session still waits. If so, you get a new event with a new `id`, all that it waits for now and the time of the question in `needsInputSince`; if its host is away, that happens once it is back, within a day. `backlog.resolved` names the sessions that no longer wait although you were told that they do. A host that was away for over 30 minutes tells what its sessions wait for now, as new events with the time of the question in `needsInputSince`, and not what was asked and answered meanwhile. Any other event that the receiver answers with status 408, 429 or 5xx is tried up to five times, and one that it refuses with another status is not tried again. An event that the receiver takes without an answer lets the others go first and is tried again after them, with new numbers and the same `id`; one that is less than `warning`, or a question once it is over 30 minutes old, is given up when the receiver took others after five of its attempts. `id` stays the same, also in the header `X-Webhook-Id`, so a receiver that keeps the IDs it has seen can leave a repeated delivery out; `X-Webhook-Event` has the type. `sequence` counts all events of a webhook and `hostSequence` those about one `serverId`. Both go on over a restart of the daemon, for as long as `stream` stays the same; a new `stream` starts at 1. A gap means that events were lost, could have been because the daemon was killed, or that one was tried again with new numbers: read the current state with `kaji-cli ls` then. With a secret, `X-Webhook-Signature` is `sha256=` and the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`. That is the generic HMAC preset of Kaji's own webhook triggers, so another Kaji can receive the events. While a run of its schedule is still at work, the events wait there: the next run gets the most urgent new one, a question before others of its severity, and everything that is over 30 minutes old by then comes as one `events.backlog` in one run.

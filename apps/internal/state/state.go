@@ -2083,14 +2083,7 @@ func (s *AppState) replaceHost(host HostEntry, old *client.Client, transport rel
 	var swapMu sync.Mutex
 	var swapped, dropped bool
 	var newSeq uint64
-	dialed := false
-	cl := s.newHostClient(host, dialURL, func(context.Context) (relay.Transport, error) {
-		if dialed {
-			return nil, errors.New("replacement transport already used")
-		}
-		dialed = true
-		return transport, nil
-	}, func(err error) {
+	cl := s.newHostClient(host, dialURL, s.dialerWith(host, transport), func(err error) {
 		swapMu.Lock()
 		if !swapped {
 			dropped = true
@@ -4488,8 +4481,8 @@ func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
 	}
 	if idx >= 0 {
 		prev := &list[idx]
-		prevBadge := !prev.Archived && sessionAttentionPtr(prev) <= AttentionUsageLimited
-		newBadge := !a.Archived && sessionAttentionPtr(&a) <= AttentionUsageLimited
+		prevBadge := !prev.Archived && sessionAttentionPtr(prev) <= AttentionFailed
+		newBadge := !a.Archived && sessionAttentionPtr(&a) <= AttentionFailed
 		var prevRetire, newRetire string
 		if prev.AttentionRequired && !prev.Archived {
 			prevRetire = cmp.Or(protocol.AttentionKind(prev.AttentionReason), prev.AttentionReason)

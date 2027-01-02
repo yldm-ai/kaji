@@ -78,14 +78,16 @@ type Placer struct {
 	// breaks exact ties after that host, so an idle fleet does not keep sending
 	// equal work to the first host in the source list. It is nil before the
 	// first one, as the ID of this daemon's own host is empty.
-	lastChosen       *string
+	lastChosen *string
+	// claims counts, by host, the work that is asking it for room now. See Claim.
+	claims           map[string]int
 	gen              uint64
 	asked            time.Time
 	refreshingActive bool
 }
 
 func NewPlacer(src Source) *Placer {
-	return &Placer{src: src, now: time.Now, readings: map[string]*reading{}}
+	return &Placer{src: src, now: time.Now, readings: map[string]*reading{}, claims: map[string]int{}}
 }
 
 // Run keeps the load of all hosts fresh until ctx ends. A daemon without other hosts has nothing to choose from and is only measured for its history, but not while it still starts.
@@ -259,13 +261,13 @@ type Advantage string
 const (
 	AdvantageRoom     Advantage = "room"     // it has a free slot and the other has none
 	AdvantageCores    Advantage = "cores"    // it has the cores for builds and the other is small
-	AdvantageLoad     Advantage = "load"     // it uses less of its limits
+	AdvantageLoad     Advantage = "load"     // it uses less of its limits, or will with what is about to start
 	AdvantageSlots    Advantage = "slots"    // as loaded, with more free slots
 	AdvantageSessions Advantage = "sessions" // as loaded and as roomy, with fewer sessions
-	AdvantageNone     Advantage = ""         // the hosts are equal, and the one listed first goes first
+	AdvantageNone     Advantage = ""         // the hosts are equal and take turns
 )
 
-// Compare orders two hosts that take work: negative when a goes first. by is what decided. Loads are compared in whole percent, so that noise below that does not outweigh the number of free slots.
+// Compare orders two hosts that take work: negative when a goes first. by is what decided. Loads are compared in whole percent, so that noise below that does not outweigh the number of free slots, and with what the sessions are expected to take that no reading shows yet.
 func Compare(a, b *protocol.HostLoad) (order int, by Advantage) {
 	if a.HasRoom() != b.HasRoom() {
 		if a.HasRoom() {
@@ -279,7 +281,7 @@ func Compare(a, b *protocol.HostLoad) (order int, by Advantage) {
 		}
 		return 1, AdvantageCores
 	}
-	if c := cmp.Compare(math.Round(100*a.Score), math.Round(100*b.Score)); c != 0 {
+	if c := cmp.Compare(math.Round(100*expectedScore(a)), math.Round(100*expectedScore(b))); c != 0 {
 		return c, AdvantageLoad
 	}
 	if c := cmp.Compare(slots(b), slots(a)); c != 0 {
@@ -289,6 +291,15 @@ func Compare(a, b *protocol.HostLoad) (order int, by Advantage) {
 		return c, AdvantageSessions
 	}
 	return 0, AdvantageNone
+}
+
+// expectedScore is the score of a host once the sessions that are about to start there, or just did, keep its cores busy. Its free slots count them in the same way. Without them, a host that is one percent less loaded would get work until its sessions alone outweigh that.
+func expectedScore(l *protocol.HostLoad) float64 {
+	if l.CPUPercent == nil || l.Cores <= 0 || l.Caps.MaxCPUPercent <= 0 {
+		return l.Score
+	}
+	unseen := 100 * float64(l.Reserved+l.Starting) * l.Caps.SessionCores / float64(l.Cores)
+	return max(l.Score, (*l.CPUPercent+unseen)/float64(l.Caps.MaxCPUPercent))
 }
 
 // small reports a host that builds take too long on, so that it gets what the larger ones have no room for. Without a count of cores nothing is known against it.
@@ -327,7 +338,7 @@ func (p *Placer) lockFresh(ctx context.Context) time.Time {
 	return p.now()
 }
 
-// Order lists the hosts that new work with these rules may go to, the least loaded first. See Compare.
+// Order lists the hosts that new work with these rules may go to, the least loaded first, with their loads as they are once the work that is asking them now is there. See Compare and Claim.
 func (p *Placer) Order(ctx context.Context, rules protocol.HostRules) []Candidate {
 	now := p.lockFresh(ctx)
 	defer p.mu.Unlock()
@@ -338,10 +349,9 @@ func (p *Placer) orderLocked(now time.Time, rules protocol.HostRules) []Candidat
 	out := make([]Candidate, 0, len(p.hosts))
 	for i, h := range p.hosts {
 		if r := p.hostReadings[i]; reasonFor(h, r, now, rules) == "" {
-			out = append(out, Candidate{Host: h, Load: r.load})
+			out = append(out, Candidate{Host: h, Load: withClaims(r.load, p.claims[h.ID])})
 		}
 	}
-	// Among equal hosts the order of the list stays, which begins with this daemon.
 	slices.SortStableFunc(out, func(a, b Candidate) int {
 		if a.Overflow != b.Overflow {
 			return overflowLast(a.Overflow)
@@ -392,9 +402,31 @@ func (p *Placer) tieRankLocked(id string) int {
 func (p *Placer) Note(id string, load protocol.HostLoad) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.noteLocked(id, load)
+}
+
+func (p *Placer) noteLocked(id string, load protocol.HostLoad) {
 	if r := p.readings[id]; r != nil {
 		r.load, r.at, r.known = load, p.now(), true
 	}
+}
+
+// Closed reports whether a user had closed the host to placed work when it was last read, which may be long ago for one that is offline.
+func (p *Placer) Closed(id string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	r := p.readings[id]
+	return r != nil && r.known && protocol.PlacementClosed(r.load.Reason)
+}
+
+// Last returns what the host last told of itself, which may be long ago for one that is offline. It is empty for a host that never answered.
+func (p *Placer) Last(id string) protocol.HostLoad {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if r := p.readings[id]; r != nil && r.known {
+		return r.load
+	}
+	return protocol.HostLoad{}
 }
 
 // NoteChosen records a host that accepted a reservation, so exact ties rotate

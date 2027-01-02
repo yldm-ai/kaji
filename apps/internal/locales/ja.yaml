@@ -98,6 +98,8 @@ checkoutForgeRateLimited:
   message: "{forge} へのリクエストが上限に達しました。{time} に再開できます。"
 checkoutNothingToCommit:
   message: "コミットする変更がありません。"
+checkoutNoIdentity:
+  message: "そのコンピューターの Git にコミット用の名前とメールアドレスがありません。そこで実行してください: git config --global user.name \"あなたの名前\" && git config --global user.email \"you@example.com\""
 providerNoModel:
   message: "これを生成できるモデルがありません。プロバイダー設定で準備してください。"
 providerNoAnswer:
@@ -3087,6 +3089,8 @@ boardPausedUntil:
   message: "{time} まで停止中"
 boardBudgetUntil:
   message: "今日の予算を使い切りました。{time} に再開"
+boardReviewFull:
+  message: "レビュー待ちが多いため待機中。承認されると再開"
 boardStopped:
   message: "2 件続けて失敗したため停止中"
 boardDelete:
@@ -10561,7 +10565,7 @@ phSessionsAll:
 phSessionsActive:
   message: "アクティブ"
 phSessionsNeedsInput:
-  message: "要対応"
+  message: "入力待ち"
 phSessionsDone:
   message: "完了"
 phSessionsWaiting:
@@ -10907,6 +10911,8 @@ phSpaceClearProject:
   message: "すべてのプロジェクト"
 phSpaceWaitingCount:
   message: "{count}件待ち"
+phSpaceBlockedCount:
+  message: "{count}件ブロック中"
 phSpaceRunningCount:
   message: "{count}件実行中"
 phSpaceFailedCount:
@@ -11093,6 +11099,24 @@ nodeTerminals:
   message: "ターミナル {count} 件"
 nodeLoadMinute:
   message: "1 分平均"
+nodeMemoryFree:
+  message: "空き"
+nodeCPUSystem:
+  message: "システム"
+nodeSwap:
+  message: "スワップ"
+nodeDiskRead:
+  message: "読み込み"
+nodeDiskWritten:
+  message: "書き込み"
+nodeNetwork:
+  message: "ネットワーク"
+nodeReceived:
+  message: "受信"
+nodeSent:
+  message: "送信"
+nodeRate:
+  message: "{amount}/s"
 homeAutomatic:
   message: "自動"
 homeAutomaticComputer:
@@ -11270,6 +11294,7 @@ github.com/nsgo-dev/nsgo-deployer/deployview/locales:
   running: "稼働中"
   idle: "停止中"
   failing: "異常"
+  unknown: "不明"
   ready: "{ready}/{wanted} 準備完了"
   image: "イメージ"
   release: "リリース"
@@ -12008,6 +12033,8 @@ taskBoardFailed:
   message: "失敗"
 taskBoardBlocked:
   message: "ブロック中"
+taskBoardLeftOpen:
+  message: "未解決"
 taskBoardNeedsInput:
   message: "入力待ち"
 taskBoardUntitled:
@@ -12106,3 +12133,41 @@ taskBoardInvalidDue:
   message: "YYYY-MM-DD、YYYY-MM-DD HH:MM、RFC 3339、または 24h や 3d のような期間で入力してください。"
 taskBoardEvidenceCount:
   message: "{count, plural, other {証拠 # 件}}"
+taskBoardSelect:
+  message: "タスクを選択"
+taskBoardMoveTo:
+  message: "移動先"
+taskBoardAcceptCount:
+  message: "{count, number} 件を受け入れる"
+taskBoardRejectCount:
+  message: "{count, number} 件を差し戻す"
+taskBoardSelectionNote:
+  message: "何を確認してどうだったか、または差し戻す理由"
+taskBoardProgress:
+  message: "{total, number} 件中 {done, number} 件"
+taskBoardManyAccepted:
+  message: "{count, plural, other {# 件のタスクを受け入れました}}"
+taskBoardManyRejected:
+  message: "{count, plural, other {# 件のタスクを差し戻しました}}"
+taskBoardManyMoved:
+  message: "{count, plural, other {# 件のタスクを移動しました}}: {column}"
+taskBoardManyOff:
+  message: "{count, plural, other {# 件のタスクをボードから外しました}}"
+taskBoardSearch:
+  message: "タイトル、プロンプト、#番号、ID を検索"
+taskBoardRepository:
+  message: "リポジトリ"
+taskBoardLabel:
+  message: "ラベル"
+taskBoardNoMatch:
+  message: "条件に合うタスクはありません"
+taskBoardChecksPassed:
+  message: "チェック成功"
+taskBoardPullRequestOpen:
+  message: "オープン"
+taskBoardHostGone:
+  message: "{host} は接続されていません"
+taskBoardDraftReplaced:
+  message: "下書きを置き換えました"
+taskBoardMissing:
+  message: "タスクが欠けているか古い可能性があります: {hosts}"

@@ -45,6 +45,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/agents/usage"
 	"github.com/yldm-ai/kaji/packages/daemon/automation/boards"
 	"github.com/yldm-ai/kaji/packages/daemon/automation/bots"
+	"github.com/yldm-ai/kaji/packages/daemon/automation/eventhooks"
 	"github.com/yldm-ai/kaji/packages/daemon/automation/schedule"
 	"github.com/yldm-ai/kaji/packages/daemon/automation/workflows"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
@@ -532,6 +533,7 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.githubTokens = githubtokens.New(internalSecretStore{svc: d.secrets})
 	d.registry.Store(opts.providerRegistry(cfgMgr.Config(), cfgMgr.HomeDir(), workers))
+	d.providers().OnModels(d.announceProviders)
 	d.gitHost = githost.New(githost.Options{
 		Workspace: d.gitHostWorkspace,
 		Refuse: func() error {
@@ -677,6 +679,7 @@ func Start(opts Options) (*Daemon, error) {
 		return nil, err
 	}
 	d.schedules = sched
+	sched.SetKajiEvents(eventhooks.Next)
 	sched.SetTroubleListener(d.noteScheduleTrouble)
 	sched.SetWorkspaceOps(&scheduleWorkspaceOps{d: d})
 	sched.SetNotifyAvailable(d.scheduleNotifyAvailable)
@@ -738,7 +741,6 @@ func Start(opts Options) (*Daemon, error) {
 		d.watcher = w
 		d.watcher.SetBaseOf(d.storedBaseRef)
 		d.watcher.SetOnDirty(d.checkoutChanged)
-		d.watcher.SetSeverePressure(d.isSevereCPUMemPressure)
 		d.watcher.SetOnTouch(func(root string) {
 			d.touchWorkspaceMirrors(root)
 			d.refreshCheckoutDiffs(root)
@@ -804,6 +806,10 @@ func Start(opts Options) (*Daemon, error) {
 	// It reports merged pull requests as events.
 	d.cr.start()
 	d.startResources()
+	if d.watcher != nil {
+		// Not before the line above: the watcher runs already, and asks the monitor through this.
+		d.watcher.SetSeverePressure(d.isSevereCPUMemPressure)
+	}
 	d.startRemoteDesktop(workerBin)
 	d.startOwnBrowser()
 	d.schedules.SetBotChat(func(ctx context.Context, botID, prompt, source, sentFor, automation string) (string, error) {
@@ -1768,6 +1774,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ControlCenter:            true,
 			TaskLedger:               true,
 			TaskBoard:                true,
+			TaskAgain:                true,
 			ControlPages:             true,
 			RemoteDesktop:            true,
 			RemoteDesktopVideo:       d.remoteVideo != nil,
@@ -2594,6 +2601,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if req.Placement != nil {
 			create = d.placeWorkspace
 		}
+		// The daemon that sends work here has asked already.
+		if !client.viaOwnerLink() {
+			if err := d.holdAgentWork(ctx, req); err != nil {
+				d.sendSessionReply(client, protocol.MsgCreateWorkspaceResp, sm.RequestID, nil, err)
+				return
+			}
+		}
 		resp, err := create(ctx, client, req)
 		d.sendSessionReply(client, protocol.MsgCreateWorkspaceResp, sm.RequestID, resp, err)
 
@@ -2708,6 +2722,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		_ = unmarshalWireJSON(sm.Data, &req)
 		ag, ok := d.sessions.Get(req.SessionID)
 		if !ok {
+			if h, found := d.sessionHost(ctx, client, req.SessionID); found {
+				var routed protocol.SessionSnapshot
+				err := d.callHost(ctx, client, h.ServerID, protocol.MsgFetchSessionReq, req, &routed)
+				routed.ServerID = h.ServerID
+				d.sendSessionReply(client, protocol.MsgFetchSessionResp, sm.RequestID, routed, err)
+				return
+			}
 			d.sendSessionReply(client, protocol.MsgFetchSessionResp, sm.RequestID, nil, errors.New("session not found"))
 			return
 		}
@@ -2742,6 +2763,15 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSendSessionMsgResp, sm.RequestID, nil, err)
 			return
+		}
+		if _, ok := d.sessions.Get(req.SessionID); !ok {
+			if h, found := d.sessionHost(ctx, client, req.SessionID); found {
+				var routed protocol.SessionSnapshot
+				err := d.callHost(ctx, client, h.ServerID, protocol.MsgSendSessionMsgReq, req, &routed)
+				d.sendSessionReply(client, protocol.MsgSendSessionMsgResp, sm.RequestID, routed, err)
+				d.wakeOnUserInput(routed, err, req.Text)
+				return
+			}
 		}
 		ag, err := d.sessions.SendMessage(req)
 		d.sendSessionReply(client, protocol.MsgSendSessionMsgResp, sm.RequestID, ag, err)
@@ -2848,6 +2878,14 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgFetchTimelineReq:
 		var req protocol.FetchTimelineRequest
 		_ = unmarshalWireJSON(sm.Data, &req)
+		if _, ok := d.sessions.Get(req.SessionID); !ok {
+			if h, found := d.sessionHost(ctx, client, req.SessionID); found {
+				var routed protocol.FetchTimelineResponse
+				err := d.callHost(ctx, client, h.ServerID, protocol.MsgFetchTimelineReq, req, &routed)
+				d.sendHistoryPage(client, protocol.MsgFetchTimelineResp, sm.RequestID, routed, err)
+				return
+			}
+		}
 		res, err := d.sessions.FetchTimeline(req)
 		d.sendHistoryPage(client, protocol.MsgFetchTimelineResp, sm.RequestID, res, err)
 
@@ -3437,12 +3475,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
-			passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, entry, approve, apps, toolHooks := c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.TailnetEntry, c.AutoApprove, c.ComputerUseApps, c.ToolHooks
+			passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, entry, approve, apps, toolHooks, wake := c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.TailnetEntry, c.AutoApprove, c.ComputerUseApps, c.ToolHooks, c.WakeHosts
 			// The primary bot has a request of its own, and the host may have made one since the client read the settings.
 			primary := c.Bots.PrimaryBotID
 			config.ApplyChanges(c, current, next)
 			c.Bots.PrimaryBotID = primary
-			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.TailnetEntry, c.AutoApprove, c.ComputerUseApps, c.ToolHooks = passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, entry, approve, apps, toolHooks
+			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.TailnetEntry, c.AutoApprove, c.ComputerUseApps, c.ToolHooks, c.WakeHosts = passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, entry, approve, apps, toolHooks, wake
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
 			d.applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
@@ -3517,6 +3555,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgImportProviderSessionReq:
 		var req protocol.CreateSessionRequest
 		_ = unmarshalWireJSON(sm.Data, &req)
+		if strings.TrimSpace(req.SessionID) == "" {
+			req.SessionID = d.newSessionID()
+		}
 		ag, err := d.sessions.Create(req)
 		d.sendSessionReply(client, protocol.MsgImportProviderSessionResp, sm.RequestID, ag, err)
 
@@ -3619,6 +3660,7 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 		}
 		cfg.StartedBy = cmp.Or(cfg.StartedBy, req.CallerSessionID)
 		ag, err := d.sessions.Create(protocol.CreateSessionRequest{
+			SessionID:   d.newSessionID(),
 			WorkspaceID: savedWS.ID,
 			Cwd:         savedWS.Cwd,
 			Config:      cfg,

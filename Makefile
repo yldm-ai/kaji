@@ -1,4 +1,4 @@
-.PHONY: dev dev-web dev-phone release-desktop build-phone build-phone-store phone-ui phone-pending test test-app catalog check build cli changelog verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy pages-check pages-test vulnerabilities
+.PHONY: dev dev-web dev-phone release-desktop build-phone build-phone-store phone-ui phone-pending test test-app catalog check build cli changelog verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy pages-check pages-test vulnerabilities advisories
 
 # A shell may still point Go at a temporary directory on an unmounted volume.
 ifeq ($(origin GOTMPDIR),environment)
@@ -42,6 +42,7 @@ test: catalog
 	go test ./packages/client/...
 	go test ./packages/daemon/...
 	go test ./apps/cli/...
+	go test ./apps/tools/advisories/...
 	go test -timeout 30m $(CLIENTS:%=./%/...) ./apps ./apps/internal/... ./apps/internal/locales/...
 
 test-app:
@@ -65,9 +66,7 @@ build-phone:
 
 # The phone's interface for the daemon of this computer to hand out: phones that take it from there show this checkout, without a new version of the app. PHONE_UI_HOME is another Kaji home than the usual one.
 phone-ui: cli
-	rm -rf .dev/phone-ui
-	go tool nsgo build -target web -output "$(CURDIR)/.dev/phone-ui" -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" apps/companion
-	bin/kaji daemon phone-ui publish $(if $(PHONE_UI_HOME),--home "$(PHONE_UI_HOME)") .dev/phone-ui/*-web
+	dir=$$(.github/scripts/build-phone-ui.sh "$(DEV_VERSION)") && bin/kaji daemon phone-ui publish $(if $(PHONE_UI_HOME),--home "$(PHONE_UI_HOME)") "$$dir"
 
 # The package for the App Store and TestFlight, for `nsgo publish ios`. It has a version of its own, so it is told which release of the desktop it goes with. It is built only from a commit whose client tests passed on GitHub and whose app was accepted in the iOS simulator.
 build-phone-store: PHONE = $(shell .github/scripts/phone-version.sh)
@@ -135,5 +134,11 @@ pages-test:
 	pnpm --dir apps/pages test
 
 # Known vulnerabilities in every go.mod and pnpm-lock.yaml, from the OSV database. It only reads these files, so it needs no private modules. What it leaves out is in .github/osv-scanner.toml.
+OSV_SCANNER := github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.8.1
 vulnerabilities:
-	go run github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.8.1 scan source --recursive --no-call-analysis=all --config .github/osv-scanner.toml .
+	go run $(OSV_SCANNER) scan source --recursive --no-call-analysis=all --config .github/osv-scanner.toml .
+
+# The advisories that the repositories of the same packages publish on GitHub and the OSV database does not have. It sends about 470 requests to GitHub, which allows 60 an hour without a token: GITHUB_TOKEN=$(gh auth token) make advisories
+advisories:
+	GOBIN="$(CURDIR)/bin" go install $(OSV_SCANNER)
+	GOWORK=off go run -C apps/tools/advisories . "$(CURDIR)" "$(CURDIR)/bin/osv-scanner"

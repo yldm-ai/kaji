@@ -395,6 +395,9 @@ func boardAutoRunLabel(b protocol.Board) string {
 	if b.AutoRun.Stopped {
 		return label + ", stopped after two failures"
 	}
+	if b.AutoRun.ReviewFull {
+		return label + ", waits until fewer tasks are In Review"
+	}
 	if until := b.AutoRun.BudgetUntil; until != nil {
 		return label + ", budget of the day used up, goes on at " + until.Local().Format("15:04")
 	}

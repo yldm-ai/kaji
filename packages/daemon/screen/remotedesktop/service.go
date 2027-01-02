@@ -92,9 +92,10 @@ type Service struct {
 	controllers map[string]*controlState
 	blocked     map[string]bool
 	// controls are what each session read last, by session ID, guarded by sessionMu.
-	controls map[string]*controlSet
-	relockMu sync.Mutex
-	relock   relock
+	controls    map[string]*controlSet
+	relockMu    sync.Mutex
+	relock      relock
+	devicesSeen devicesSeen
 }
 
 type streamKey struct {
@@ -165,7 +166,7 @@ func (s *Service) RequestGrant(grant string) error {
 func (s *Service) Status() protocol.RemoteDesktopStatus {
 	ok, reason := s.opts.Backend.Supported()
 	st := protocol.RemoteDesktopStatus{Supported: ok, Reason: reason, OS: runtime.GOOS, Enabled: s.opts.Enabled(), Sessions: s.Sessions(), KnowsApps: s.CanReadControls(), CanLockAgain: s.CanLockAgain()}
-	st.Displays = s.displays()
+	st.Displays = append(s.ownDisplays(), s.seenDevices()...)
 	if !ok {
 		st.ScreenPermission, st.InputPermission = protocol.RemoteDesktopPermDenied, protocol.RemoteDesktopPermDenied
 		return st
@@ -583,6 +584,10 @@ func (s *Service) run(ctx context.Context, st *stream, first *image.RGBA) {
 		timer.Reset(d)
 	}
 	for {
+		// Nothing below waits while the picture stays the same and each look takes longer than the interval.
+		if ctx.Err() != nil {
+			return
+		}
 		// Wait for the client to take frames before sending more.
 		for seq-acked >= window {
 			resetTimer(stallTimeout)

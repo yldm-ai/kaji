@@ -101,12 +101,24 @@ func TestCLITaskBoard(t *testing.T) {
 	if again := cliJSON[protocol.TaskRecord](t, addr, "tasks", "create", "Say hello", "--key", "HELLO"); again.ID != task.ID {
 		t.Errorf("created again as %s", again.ID)
 	}
+	if note := captureStderr(t, func() {
+		runCLICapture(t, addr, "tasks", "create", "Say goodbye", "--key", "HELLO", "-o", "table")
+	}); !strings.Contains(note, "already on the board; nothing was changed") {
+		t.Errorf("a key that is taken says %q", note)
+	}
 	if got := cliJSON[protocol.TaskRecord](t, addr, "tasks", "edit", "HELLO", "--blocked", "nobody is there", "--pr", "https://github.com/yldm-ai/kaji/pull/9"); got.Attention() != protocol.TaskAttentionBlocked || got.Card.Body != "Politely" || len(got.PullRequests) != 1 {
 		t.Errorf("edited %+v", got)
 	}
-	if out, err := runCLI(t, "--host", addr, "tasks", "board"); err != nil || !strings.Contains(out, "Backlog (1)") || !strings.Contains(out, "In Review (0)") || !strings.Contains(out, "BLOCKED: nobody is there") {
+	if out, err := runCLI(t, "--host", addr, "tasks", "board"); err != nil || !strings.Contains(out, "Backlog (1)") || !strings.Contains(out, "In Review (0)") || !strings.Contains(out, "BLOCKED: nobody is there") || strings.Contains(out, "ASSIGNEE") || strings.Contains(out, "SESSION") {
 		t.Errorf("the board is\n%s%v", out, err)
 	}
+	found := func(filter ...string) int {
+		return cliJSON[protocol.TaskBoard](t, addr, append([]string{"tasks", "board", "--column", "backlog"}, filter...)...).Columns[0].Total
+	}
+	if found("--search", "politely hello") != 1 || found("--search", "#9") != 1 || found("--search", "goodbye") != 0 || found("--repo", "yldm-ai/kaji") != 1 || found("--repo", "acme/app") != 0 || found("--attention", "blocked") != 1 || found("--attention", "failed") != 0 {
+		t.Error("the filters of the board do not find the task")
+	}
+	cliFails(t, addr, "unknown attention", "tasks", "board", "--attention", "tired")
 	cliJSON[protocol.TaskRecord](t, addr, "tasks", "edit", task.ID, "--blocked", "")
 	if got := cliJSON[protocol.TaskRecord](t, addr, "tasks", "move", task.ID, "to-do"); got.Card.Column != protocol.TaskColumnToDo {
 		t.Errorf("moved to %s", got.Card.Column)
@@ -129,7 +141,25 @@ func TestCLITaskBoard(t *testing.T) {
 	if got := review().Tasks[0]; got.ID != task.ID || got.SessionID == "" || got.Title != "Say hello" {
 		t.Errorf("in review %+v", got)
 	}
-	cliFails(t, addr, "works on the task", "run", "--task", "HELLO", "hello")
+	// Rejected, it goes to another session with the words and the provider of the task.
+	first := review().Tasks[0].SessionID
+	cliJSON[protocol.TaskRecord](t, addr, "tasks", "reject", "HELLO", "--note", "too quiet", "--by", "QA")
+	if out, err := runCLI(t, "--host", addr, "tasks", "board", "--column", "todo"); err != nil || !strings.Contains(out, "REJECTED: too quiet") {
+		t.Errorf("the rejected task is\n%s%v", out, err)
+	}
+	if note := captureStderr(t, func() {
+		runCLICapture(t, addr, "run", "--task", "HELLO", "--cwd", t.TempDir(), "-o", "table")
+	}); !strings.Contains(note, "From the task "+task.ID+": the prompt, provider demo") {
+		t.Errorf("the task started again says %q", note)
+	}
+	for deadline := time.Now().Add(30 * time.Second); review().Total != 1; time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("in review again: %+v", review())
+		}
+	}
+	if got := review().Tasks[0]; got.ID != task.ID || got.SessionID == first || got.SessionID == "" {
+		t.Errorf("in review again %+v", got)
+	}
 	cliFails(t, addr, "evidence", "tasks", "move", task.ID, "done")
 	cliFails(t, addr, "not a web address", "tasks", "move", task.ID, "done", "--evidence-url", "shot.png")
 	if got := cliJSON[protocol.TaskRecord](t, addr, "tasks", "accept", task.ID, "--evidence", "It said hello", "--by", "QA"); got.Card.Column != protocol.TaskColumnDone || got.Card.Evidence[0].By != "QA" {
@@ -201,4 +231,96 @@ func TestCLITaskBoard(t *testing.T) {
 	if cleared.Card.Priority != "" || cleared.Card.Assignee != "" || cleared.Card.DueAt != nil || len(cleared.Card.Labels) != 0 {
 		t.Fatalf("cleared fields: %+v", cleared.Card)
 	}
+}
+
+// Several tasks are checked and moved at once, a pull request stands for its tasks, and one that is refused does not stop the others.
+func TestCLITasksAtOnce(t *testing.T) {
+	d := startLoadedCLIDaemon(t, machineAt(10))
+	addr := d.Addr()
+	const pull = "https://github.com/acme/app/pull/7"
+	create := func(title string, args ...string) string {
+		t.Helper()
+		return cliJSON[protocol.TaskRecord](t, addr, append([]string{"tasks", "create", title}, args...)...).ID
+	}
+	first, second := create("First", "--pr", pull), create("Second", "--pr", "https://github.com/Acme/App/pull/7/files", "--pr", "https://github.com/acme/app/pull/8")
+	other := create("Other", "--pr", "https://github.com/acme/app/pull/70")
+	columns := func(want string) {
+		t.Helper()
+		got := ""
+		for _, id := range []string{first, second, other} {
+			got += cliJSON[protocol.TaskRecord](t, addr, "tasks", "show", id).Card.Column + " "
+		}
+		if strings.TrimSpace(got) != want {
+			t.Errorf("the tasks are in %s, want %s", got, want)
+		}
+	}
+	columns("backlog backlog backlog")
+
+	if got := cliJSON[[]protocol.TaskRecord](t, addr, "tasks", "move", first, second, other, "review"); len(got) != 3 {
+		t.Errorf("moved %+v", got)
+	}
+	columns("review review review")
+	out, err := runCLI(t, "--host", addr, "tasks", "move", first, "tk-nosuch", other, "todo")
+	if err == nil || !strings.Contains(err.Error(), "tk-nosuch: no task") || !strings.Contains(out, first) || !strings.Contains(out, other) {
+		t.Errorf("with one that is not there: %v\n%s", err, out)
+	}
+	columns("todo review todo")
+	// Done takes evidence of every one.
+	if out, err := runCLI(t, "--host", addr, "tasks", "move", first, second, "done"); err == nil || !strings.Contains(err.Error(), first+": ") || !strings.Contains(err.Error(), second+": ") {
+		t.Errorf("done without evidence: %v\n%s", err, out)
+	}
+	columns("todo review todo")
+
+	if got := cliJSON[[]protocol.TaskRecord](t, addr, "tasks", "accept", pull, "--by", "QA"); len(got) != 2 || got[0].Acceptance == nil || got[1].Acceptance == nil {
+		t.Errorf("accepted without evidence %+v", got)
+	}
+	columns("todo review todo")
+	if got := cliJSON[[]protocol.TaskRecord](t, addr, "tasks", "accept", first, pull, "--by", "QA", "--evidence", "It works"); len(got) != 2 {
+		t.Errorf("accepted %+v", got)
+	}
+	columns("done done todo")
+	at := cliJSON[protocol.TaskRecord](t, addr, "tasks", "show", first).Acceptance.At
+	if got := cliJSON[[]protocol.TaskRecord](t, addr, "tasks", "accept", pull, "--by", "Somebody", "--evidence", "Again"); len(got) != 0 {
+		t.Errorf("accepted what is done: %+v", got)
+	}
+	if got := cliJSON[protocol.TaskRecord](t, addr, "tasks", "show", first).Acceptance; got.By != "QA" || !got.At.Equal(at) {
+		t.Errorf("the acceptance became %+v", got)
+	}
+	out, err = runCLI(t, "--host", addr, "tasks", "reject", pull, "https://github.com/acme/app/pull/99", "--by", "QA")
+	if err == nil || !strings.Contains(err.Error(), "pull/99: no task on the board links it") || strings.Count(out, "is rejected by QA") != 2 {
+		t.Errorf("rejected: %v\n%s", err, out)
+	}
+	columns("todo todo todo")
+	cliFails(t, addr, "not the address of a pull request", "tasks", "accept", "https://github.com/acme/app/issues/7")
+}
+
+// Tasks that are checked at once make room under the limit of a project at once, so new work is no longer held.
+func TestCLITasksAtOnceMakeRoomForNewWork(t *testing.T) {
+	d := startLoadedCLIDaemon(t, machineAt(10))
+	addr := d.Addr()
+	repo, _ := newGitRepo(t)
+	writeRepoFile(t, repo, "kaji.yaml", "acceptance:\n  reviewLimit: 1\n")
+	const pull = "https://github.com/acme/app/pull/7"
+	var ids []string
+	for _, args := range [][]string{{"First", "--pr", pull}, {"Second", "--pr", pull}, {"Third"}} {
+		ids = append(ids, cliJSON[protocol.TaskRecord](t, addr, append([]string{"tasks", "create"}, args...)...).ID)
+	}
+	held := func(when string, want bool) {
+		t.Helper()
+		_, err := d.cl.CreateWorkspace(d.ctx, protocol.CreateWorkspaceRequest{Cwd: repo, CreateWorktree: true, FromSession: "se-agent"})
+		if want && (err == nil || !strings.Contains(err.Error(), "new work is paused")) || !want && err != nil {
+			t.Errorf("%s: %v", when, err)
+		}
+	}
+	held("nothing is In Review", false)
+	cliJSON[[]protocol.TaskRecord](t, addr, append(append([]string{"tasks", "move"}, ids...), "review")...)
+	held("three are In Review", true)
+	cliJSON[[]protocol.TaskRecord](t, addr, "tasks", "accept", pull, "--by", "QA")
+	held("accepted without evidence", true)
+	cliJSON[[]protocol.TaskRecord](t, addr, "tasks", "accept", pull, "--by", "QA", "--evidence", "It works")
+	held("accepted", false)
+	cliJSON[[]protocol.TaskRecord](t, addr, "tasks", "move", ids[0], ids[1], "review")
+	held("taken out of Done", true)
+	cliJSON[[]protocol.TaskRecord](t, addr, "tasks", "reject", pull, "--by", "QA")
+	held("rejected", false)
 }

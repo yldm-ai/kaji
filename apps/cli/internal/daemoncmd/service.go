@@ -52,6 +52,9 @@ func newDaemonServiceCmd() *cobra.Command {
 				fmt.Printf("Installed %s service: %s\n", st.Manager, st.Path)
 				if runtime.GOOS == "linux" {
 					fmt.Println(service.LingerHint)
+					if cmd := service.ReserveHint(); cmd != "" {
+						fmt.Println("To keep the daemon online when other programs use up the memory, run: " + cmd)
+					}
 				}
 			})
 			return nil

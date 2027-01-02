@@ -179,6 +179,8 @@ type Registry struct {
 
 	snapCacheMu sync.RWMutex
 	snapCache   *registrySnapCache
+	onModels    atomic.Pointer[func()] // set by OnModels
+	announcing  atomic.Bool
 }
 
 type snapBinStamp struct {
@@ -473,7 +475,7 @@ func NewRegistryWithSessions(cfg protocol.DaemonConfig, home string, host Sessio
 func (r *Registry) newProfile(id, kind string, base Provider, conf protocol.ProviderUserConf) *profileProvider {
 	p := newProfileProvider(id, kind, base, conf)
 	p.turns = r.hosted(base)
-	p.ctx = r.ctx
+	p.ctx, p.announce = r.ctx, r.announceModels
 	if tool := everyAPITool(p.launch.Command); everyAPINeedsShim(tool) {
 		p.launch.ShimDir = r.shimDir
 		// OpenCode runs without it too, as long as version 2 comes first.
@@ -482,6 +484,22 @@ func (r *Registry) newProfile(id, kind string, base Provider, conf protocol.Prov
 		}
 	}
 	return p
+}
+
+// OnModels has fn run once providers that were listed without their own models have them, or cannot get them. Each new registry reads the models again, which the list does not wait for, so who reads the list right after a change of the settings needs to hear when to read it again.
+func (r *Registry) OnModels(fn func()) { r.onModels.Store(&fn) }
+
+// announceModels puts the answers that arrive together into one call.
+func (r *Registry) announceModels() {
+	if r.onModels.Load() == nil || r.announcing.Swap(true) {
+		return
+	}
+	time.AfterFunc(200*time.Millisecond, func() {
+		r.announcing.Store(false)
+		if r.ctx.Err() == nil {
+			(*r.onModels.Load())()
+		}
+	})
 }
 
 // hosted returns p with its turns running on the registry's session host, or p itself where there is no host or p has to run in the daemon.

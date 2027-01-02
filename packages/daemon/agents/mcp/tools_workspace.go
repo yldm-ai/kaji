@@ -30,6 +30,7 @@ type createWorkspaceInput struct {
 	CreateWorktree bool   `json:"createWorktree,omitempty" jsonschema:"Isolate the workspace in a new git worktree"`
 	BranchName     string `json:"branchName,omitempty" jsonschema:"Branch for the worktree (new or existing)"`
 	BaseBranch     string `json:"baseBranch,omitempty" jsonschema:"Base branch for a new worktree branch"`
+	FixesTask      string `json:"fixesTask,omitempty" jsonschema:"ID of the task In Review, or rejected, that this work repairs. Needed for a new worktree while the project pauses new work because too much waits for acceptance"`
 	// ParentWorkspaceID and TopLevel place the workspace in the sidebar tree; by default a workspace a session creates in its own project nests under the session's workspace.
 	ParentWorkspaceID string `json:"parentWorkspaceId,omitempty" jsonschema:"Workspace to nest the new one under (same project); defaults to your own workspace when it is in the same project"`
 	TopLevel          bool   `json:"topLevel,omitempty" jsonschema:"Create the workspace at the top level instead of under your own workspace"`
@@ -266,6 +267,7 @@ func (s *Server) registerWorkspaceTools(c *catalog) {
 			CreateWorktree:    in.CreateWorktree || in.BranchName != "",
 			BranchName:        in.BranchName,
 			BaseBranch:        in.BaseBranch,
+			FixesTask:         in.FixesTask,
 			ParentWorkspaceID: parentID,
 			CallerSessionID:   c.caller,
 			CreatedBy:         protocol.ProvenanceMCPSession,

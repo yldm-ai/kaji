@@ -459,6 +459,9 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateTaskRecords(); err != nil {
 		return err
 	}
+	if err := s.migrateTaskPullRequests(); err != nil {
+		return err
+	}
 	if err := s.migratePlacementQueue(); err != nil {
 		return err
 	}
@@ -2577,9 +2580,9 @@ const ScheduleRunLimit = 1000
 
 // SaveScheduleRun saves a run of a schedule that exists and forgets the oldest ones beyond ScheduleRunLimit, but never one that is still running. A run that ends after its schedule was deleted leaves no record, as nothing would ever list or delete it. What a webhook's request body gave to the run's prompt is not kept with it.
 func (s *Store) SaveScheduleRun(r protocol.ScheduleRun) error {
-	if r.Trigger != nil && r.Trigger.Payload != nil {
+	if r.Trigger != nil && (r.Trigger.Payload != nil || r.Trigger.KajiEvent != nil) {
 		trigger := *r.Trigger
-		trigger.Payload = nil
+		trigger.Payload, trigger.KajiEvent = nil, nil
 		r.Trigger = &trigger
 	}
 	s.mu.Lock()

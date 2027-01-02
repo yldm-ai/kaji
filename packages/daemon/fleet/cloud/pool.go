@@ -286,13 +286,13 @@ func (m *Manager) overBudget(n *node) bool {
 	return err == nil && all.of(account.Ref()).ahead(budgetReserve) >= account.DailyCapUSD
 }
 
-// hold stops a ready node of the pool because the budget is used up: one without work or unsaved changes is destroyed, any other is stopped with its disk and goes on later. One that cannot be destroyed now is stopped too, since the budget waits for no reason.
+// hold stops a ready node of the pool because the budget is used up: one without work, unsaved changes or a session that goes on later is destroyed, any other is stopped with its disk and goes on later. One that cannot be destroyed now is stopped too, since the budget waits for no reason.
 func (m *Manager) hold(n *node, a protocol.CloudActivity) {
 	rec := m.record(n)
-	if len(a.Working)+len(a.Unsaved) == 0 {
+	if len(a.Working)+len(a.Unsaved) == 0 && !keptForWaiting(rec.Node, a, time.Now()) {
 		n.quiet.Lock()
 		err := m.quiesce(n.step, n, func(a protocol.CloudActivity) error {
-			if len(a.Working)+len(a.Unsaved) > 0 {
+			if len(a.Working)+len(a.Unsaved) > 0 || keptForWaiting(rec.Node, a, time.Now()) {
 				return errors.New("the node has work again")
 			}
 			return nil

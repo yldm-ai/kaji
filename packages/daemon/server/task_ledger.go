@@ -22,11 +22,11 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-var taskRecordEqualFast = reflect.TypeOf(protocol.TaskRecord{}).NumField() == 31 &&
+var taskRecordEqualFast = reflect.TypeOf(protocol.TaskRecord{}).NumField() == 32 &&
 	reflect.TypeOf(protocol.TaskDispatcher{}).NumField() == 3 &&
 	reflect.TypeOf(protocol.TaskProgress{}).NumField() == 3 &&
 	reflect.TypeOf(protocol.TaskNeed{}).NumField() == 4 &&
-	reflect.TypeOf(protocol.TaskPullRequest{}).NumField() == 7 &&
+	reflect.TypeOf(protocol.TaskPullRequest{}).NumField() == 8 &&
 	reflect.TypeOf(protocol.TaskRollout{}).NumField() == 2 &&
 	reflect.TypeOf(protocol.TaskAcceptance{}).NumField() == 5 &&
 	reflect.TypeOf(protocol.TaskEvent{}).NumField() == 4
@@ -73,6 +73,8 @@ type taskLedger struct {
 	// boardWatchers are the clients that show the task board (task_board.go).
 	boardWatchers map[*wsClient]struct{}
 	hosts         map[string]*taskLedgerHost // by connected host ID
+
+	links taskLinks
 }
 
 // taskChange is what the queue holds for one session.
@@ -121,6 +123,8 @@ func (l *taskLedger) start() {
 			}
 		}
 	}()
+	l.loadLinks()
+	go l.followLinks()
 }
 
 // close writes what is queued. The store has to be open still.
@@ -290,7 +294,6 @@ func (l *taskLedger) record(sessionID string, c taskChange, backfill bool) {
 		now = snap.UpdatedAt.UTC()
 		r.AddEvent(protocol.TaskEvent{At: now, Type: protocol.TaskEventBackfilled})
 	}
-	wasMerged := known && r.Merged()
 	if live {
 		l.describe(&r, snap, key, c, now, backfill)
 	}
@@ -304,9 +307,7 @@ func (l *taskLedger) record(sessionID string, c taskChange, backfill bool) {
 	if boardable(&r) && (!known && !backfill || !protocol.TaskStatusEnded(r.Status)) {
 		r.PutOnBoard(now)
 	}
-	if !wasMerged || protocol.TaskStatusEnded(r.Status) {
-		r.FollowMerge(now)
-	}
+	r.FollowMerge(now)
 	if known {
 		if taskRecordEqualFast {
 			if taskRecordEqual(&beforeRec, &r) {
@@ -336,6 +337,7 @@ func taskRecordEqual(a, b *protocol.TaskRecord) bool {
 		a.Branch != b.Branch ||
 		a.Worktree != b.Worktree ||
 		a.Status != b.Status ||
+		!sameJSONTime(a.StatusAt, b.StatusAt) ||
 		a.Outcome != b.Outcome ||
 		a.Phase != b.Phase ||
 		a.Checkpoint != b.Checkpoint ||
@@ -387,6 +389,7 @@ func taskRecordEqual(a, b *protocol.TaskRecord) bool {
 			ap.State != bp.State ||
 			ap.Checks != bp.Checks ||
 			ap.MergeCommit != bp.MergeCommit ||
+			ap.Failure != bp.Failure ||
 			(ap.Rollout == nil) != (bp.Rollout == nil) {
 			return false
 		}
@@ -453,8 +456,14 @@ func (l *taskLedger) recordFor(snap protocol.SessionSnapshot) (protocol.TaskReco
 		if r.SessionID == "" {
 			return r, nil
 		}
-		// The label was copied from another session.
+		// The label was copied from another session, or the task went on with one.
 		id = protocol.TaskIDOf(protocol.SessionSnapshot{ID: snap.ID})
+		if r, ok, err = l.d.store.TaskRecord(l.serverID, id); err != nil {
+			return r, err
+		}
+		if ok && r.SessionID != "" {
+			id = ownTaskID(snap.ID)
+		}
 	}
 	return protocol.TaskRecord{ID: id, ServerID: l.serverID, CreatedAt: snap.CreatedAt.UTC()}, nil
 }
@@ -469,7 +478,10 @@ func (l *taskLedger) describe(r *protocol.TaskRecord, snap protocol.SessionSnaps
 		r.Title = cmp.Or(r.Card.Title, r.Title)
 	}
 	r.Blocked = ""
-	if p := snap.Progress; p != nil && (p.Phase == protocol.PhaseBlocked || protocol.SessionHookState(snap) == protocol.HookStateBlocked) {
+	// An archived session was stopped by what stopped it before.
+	was := snap
+	was.Archived = false
+	if p := snap.Progress; p != nil && (p.Phase == protocol.PhaseBlocked || protocol.SessionHookState(was) == protocol.HookStateBlocked) {
 		r.Blocked = protocol.TaskSummary(cmp.Or(firstNeed(p), p.Activity, "it says that it cannot go on"))
 	}
 	if r.Prompt == "" {
@@ -552,6 +564,18 @@ func firstNeed(p *protocol.SessionProgress) string {
 // taskGoalStep is TaskProgress.Step of a goal.
 const taskGoalStep = "goal turn"
 
+// botConversation reports whether snap is a chat with a bot, not the work on one of its items.
+func botConversation(snap protocol.SessionSnapshot) bool {
+	if snap.Labels["kaji.bot_item_id"] != "" {
+		return false
+	}
+	switch snap.Labels["kaji.bot_role"] {
+	case "home", "group", "incoming", "look_around":
+		return true
+	}
+	return false
+}
+
 // dispatcher works out who gave the task out: what the dispatching daemon wrote on the session, the session above it, or what created its workspace. created says who created the session itself.
 func (l *taskLedger) dispatcher(snap protocol.SessionSnapshot, ws protocol.Workspace, created *protocol.TaskDispatcher) protocol.TaskDispatcher {
 	switch {
@@ -566,6 +590,8 @@ func (l *taskLedger) dispatcher(snap protocol.SessionSnapshot, ws protocol.Works
 		return protocol.TaskDispatcher{Kind: protocol.TaskBySession, SessionID: snap.ParentSessionID}
 	case snap.Labels[protocol.LabelScheduleID] != "" || snap.Labels[protocol.LabelScheduleRun] != "":
 		return protocol.TaskDispatcher{Kind: string(protocol.ProvenanceSchedule)}
+	case botConversation(snap):
+		return protocol.TaskDispatcher{Kind: protocol.TaskByBot}
 	case ws.BoardCardID != "":
 		return protocol.TaskDispatcher{Kind: protocol.TaskByBoard}
 	case ws.CreatorSessionID != "":
@@ -637,7 +663,7 @@ func (l *taskLedger) follow(r *protocol.TaskRecord, snap protocol.SessionSnapsho
 		r.Phase = taskPhase(snap, state)
 	}
 	if r.Status == protocol.TaskNeedsInput {
-		r.Needs = taskNeeds(snap)
+		r.Needs = l.needs(snap)
 	}
 	if serverID, _, host, moved := protocol.SessionMovedTo(snap); moved && r.ContinuedOn == "" {
 		r.ContinuedOn = serverID
@@ -674,17 +700,23 @@ func taskPhase(snap protocol.SessionSnapshot, state string) string {
 	return string(protocol.SessionActivity(snap))
 }
 
-func taskNeeds(snap protocol.SessionSnapshot) []protocol.TaskNeed {
+func (l *taskLedger) needs(snap protocol.SessionSnapshot) []protocol.TaskNeed {
+	if len(snap.PendingPermissions) == 0 && len(snap.PendingQuestions) == 0 {
+		return nil
+	}
 	var out []protocol.TaskNeed
+	// Masked before it is shortened: half a secret would not be recognized.
+	red := l.d.sessionRedactor(snap)
+	summary := func(text string) string { return protocol.TaskSummary(red.Redact(text)) }
 	for _, p := range snap.PendingPermissions {
-		out = append(out, protocol.TaskNeed{Kind: "permission", Text: protocol.TaskSummary(cmp.Or(protocol.ToolLabel(p.Title), p.Command, p.Description, protocol.ToolLabel(p.ToolName))), Since: p.CreatedAt.UTC()})
+		out = append(out, protocol.TaskNeed{Kind: protocol.TaskNeedPermission, Text: summary(cmp.Or(protocol.ToolLabel(p.Title), p.Command, p.Description, protocol.ToolLabel(p.ToolName))), Since: p.CreatedAt.UTC()})
 	}
 	for _, q := range snap.PendingQuestions {
 		text := q.Title
 		if len(q.Questions) > 0 {
 			text = cmp.Or(q.Questions[0].Question, text)
 		}
-		out = append(out, protocol.TaskNeed{Kind: cmp.Or(q.Kind, "question"), Text: protocol.TaskSummary(text), Since: q.CreatedAt.UTC()})
+		out = append(out, protocol.TaskNeed{Kind: cmp.Or(q.Kind, "question"), Text: summary(text), Since: q.CreatedAt.UTC()})
 	}
 	slices.SortStableFunc(out, func(a, b protocol.TaskNeed) int { return a.Since.Compare(b.Since) })
 	return out
@@ -746,6 +778,12 @@ func (l *taskLedger) dispatch(req protocol.CreateWorkspaceRequest) string {
 	}
 	r.Title, r.Prompt = cmp.Or(title, cfg.Title, req.Title, protocol.DeriveSessionTitle(req.InitialPrompt)), protocol.TaskSummary(req.InitialPrompt)
 	r.Provider, r.Model, r.Branch = cfg.Provider, cfg.Model, req.BranchName
+	if r.Status == protocol.TaskArchived && r.Card != nil && r.Card.Column == protocol.TaskColumnNone {
+		// It was put away, and is given out again.
+		c := *r.Card
+		c.Column = protocol.TaskColumnBacklog
+		r.Card = &c
+	}
 	r.SetStatus(protocol.TaskQueued, protocol.TaskEventDispatched, "", now)
 	if boardable(&r) {
 		r.PutOnBoard(now)
@@ -884,7 +922,7 @@ func (l *taskLedger) update(id string, fn func(r *protocol.TaskRecord, now time.
 	return r, l.save(r)
 }
 
-// archiveFailedTasks archives this daemon's own failed task records that never received a session once they are older than after.
+// archiveFailedTasks archives this daemon's own failed task records that never received a session once they are older than after. What somebody wrote or registered is theirs to put away.
 func (l *taskLedger) archiveFailedTasks(now time.Time, after time.Duration) error {
 	if l == nil || after <= 0 {
 		return nil
@@ -897,7 +935,7 @@ func (l *taskLedger) archiveFailedTasks(now time.Time, after time.Duration) erro
 	}
 	at := now.UTC()
 	for _, r := range records {
-		if r.Status != protocol.TaskFailed || r.SessionID != "" || r.ContinuedOn != "" || r.MergedInto != "" {
+		if r.Status != protocol.TaskFailed || r.SessionID != "" || r.ContinuedOn != "" || r.MergedInto != "" || r.Key != "" || !r.EditedAt().IsZero() {
 			continue
 		}
 		if failedAt := taskFailedAt(r); !failedAt.IsZero() && now.Sub(failedAt) < after {

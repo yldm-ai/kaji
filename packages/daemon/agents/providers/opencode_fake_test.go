@@ -60,8 +60,9 @@ func runFakeOpenCode2() {
 				URL     string              `json:"url"`
 				Headers []map[string]string `json:"headers"`
 			} `json:"mcpServers"`
-			Value  string `json:"value"`
-			Prompt []struct {
+			SessionID string `json:"sessionId"`
+			Value     string `json:"value"`
+			Prompt    []struct {
 				Text string `json:"text"`
 			} `json:"prompt"`
 		}
@@ -112,6 +113,10 @@ func runFakeOpenCode2() {
 		case "session/resume":
 			reply(msg.ID, map[string]any{})
 		case "session/load":
+			if params.SessionID == "nosuch" {
+				_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "error": map[string]any{"code": -32602, "message": "Invalid params: session not found: nosuch"}})
+				continue
+			}
 			say("EARLIER REPLY ")
 			update := func(u map[string]any) {
 				_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": "ses_2", "update": u}})

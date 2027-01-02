@@ -1,9 +1,7 @@
 name: CI
-# Pull requests run the backend, CLI, image and stage checks automatically. The workflow_dispatch entry remains useful for a focused rerun and for main.
+# Starts only by hand: gh workflow run ci.yml --ref <branch>. No push and no pull request starts a workflow of this repository; authors run the tests of what they change on their own computer.
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -85,7 +83,7 @@ jobs:
         run: |
           git config --global user.name 'Kaji CI'
           git config --global user.email 'ci@example.invalid'
-          go list ./packages/{protocol,sshtunnel,relay,client,daemon}/... ./apps/cli/... > "$RUNNER_TEMP/packages"
+          go list ./packages/{protocol,sshtunnel,relay,client,daemon}/... ./apps/cli/... ./apps/tools/advisories/... > "$RUNNER_TEMP/packages"
           case "$PART" in
             server-*) mapfile -t packages < <(grep -E '/daemon/server$' "$RUNNER_TEMP/packages") ;;
             releases) mapfile -t packages < <(grep -E '/daemon/(release/devrelease|release/rollout|repo/git)$' "$RUNNER_TEMP/packages") ;;

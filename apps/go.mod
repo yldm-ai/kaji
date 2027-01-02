@@ -12,7 +12,7 @@ ignore (
 
 require (
 	github.com/beevik/etree v1.8.1
-	github.com/charmbracelet/x/ansi v0.12.0
+	github.com/charmbracelet/x/ansi v0.12.4
 	github.com/clipperhouse/uax29/v2 v2.7.0
 	github.com/coder/websocket v1.8.17
 	github.com/ebitengine/purego v0.11.3
@@ -25,11 +25,11 @@ require (
 	github.com/kardianos/xls v0.1.0
 	github.com/mattn/go-runewidth v0.0.34
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/nsgo-dev/nsgo v0.8.1-nightly.20270101.0.20270101170342-8783500a88e1
-	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261229180742-040da6fcd472
+	github.com/nsgo-dev/nsgo v0.8.1-nightly.20270101.0.20270102121727-b1e027bc5421
+	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20270101235946-eba9bb68923c
 	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261230062601-4bd4d98e91c7
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261230053809-826c42bc8f35
-	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261230013429-c2be567932d4
+	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20270102022157-cacc4ae58502
 	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261230052721-73dca1aa3ce6
 	github.com/nsgo-dev/nsgo-remote v0.0.0-20261230024538-a2a79dbe885d
 	github.com/nsgo-dev/nsgo-rich v0.0.0-20261230011545-cead8e788b31
@@ -41,7 +41,7 @@ require (
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/tdewolff/parse/v2 v2.25.0
 	github.com/tidwall/gjson v1.22.4
-	github.com/xuri/excelize/v2 v2.11.1
+	github.com/xuri/excelize/v2 v2.11.2-0.20270101095401-05060f1b4e7f
 	github.com/xuri/nfp v0.0.2-0.20250530014748-2ddeb826f9a9
 	github.com/yldm-ai/ai-logo/nsgo v1.24.1-0.20261228182117-5b890524c8d1
 	github.com/yldm-ai/kaji-assets/runtime v0.1.3-0.20261227000726-2e3c02f35efa
@@ -165,7 +165,7 @@ require (
 	github.com/disgoorg/snowflake/v2 v2.0.3 // indirect
 	github.com/distribution/reference v0.6.0 // indirect
 	github.com/djherbis/times v1.6.0 // indirect
-	github.com/dlclark/regexp2/v2 v2.14.0 // indirect
+	github.com/dlclark/regexp2/v2 v2.20.0 // indirect
 	github.com/docker/cli v29.7.2+incompatible // indirect
 	github.com/docker/docker-credential-helpers v0.9.5 // indirect
 	github.com/docker/go-connections v0.8.2 // indirect
@@ -240,7 +240,7 @@ require (
 	github.com/kr/fs v0.1.0 // indirect
 	github.com/kylelemons/godebug v1.1.0 // indirect
 	github.com/larksuite/oapi-sdk-go/v3 v3.17.0 // indirect
-	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
+	github.com/lucasb-eyer/go-colorful v1.5.0 // indirect
 	github.com/lufia/plan9stats v0.0.0-20261101121723-be84dd9509a0 // indirect
 	github.com/mailru/easyjson v0.7.7 // indirect
 	github.com/makiuchi-d/gozxing v0.1.1 // indirect
@@ -284,7 +284,7 @@ require (
 	github.com/puzpuzpuz/xsync/v4 v4.5.2 // indirect
 	github.com/remko/go-mkvparse v0.14.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
-	github.com/richardlehane/mscfb v1.0.9 // indirect
+	github.com/richardlehane/mscfb v1.0.10 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/robfig/cron/v3 v3.0.1 // indirect

@@ -3,6 +3,7 @@ package protocol
 import (
 	"regexp"
 	"strings"
+	"time"
 )
 
 // Approvals outside of Kaji: a sign-in of another program, such as gh auth login, shows a short code that somebody confirms on a web page while the program waits.
@@ -43,4 +44,29 @@ func PendingApproval(reply string) (ask, code string) {
 		return "", ""
 	}
 	return oneLine(tail, maxNeedText), code
+}
+
+// signInOver is what a session needs when the sign-in that waited for a code is over and nothing makes the session go on.
+const signInOver = "The sign-in that waited for a code has ended. Write to the session so that it goes on."
+
+// CodesOver returns p without the codes that somebody was asked to confirm until the given time, after the command that waited for them ended: they were confirmed or ran out, and are worth nothing any more.
+func (p *SessionProgress) CodesOver(until time.Time) *SessionProgress {
+	return p.withoutNeeds(func(n SessionNeed) bool { return n.Code != "" && !n.Since.After(until) })
+}
+
+// SignInOver returns p with the need that somebody writes to the session, whose agent does not hear by itself that the sign-in ended.
+func (p *SessionProgress) SignInOver(now time.Time) *SessionProgress {
+	p = p.CodesOver(now)
+	if p.NeedsSince() != nil {
+		// It asks for something else too, whose answer makes it go on.
+		return p
+	}
+	next := *p.Asked(signInOver, false, now)
+	next.Needs[0].Kind = NeedInput
+	return &next
+}
+
+// HeardOfSignIn returns p without the need of SignInOver, after the agent went on by itself.
+func (p *SessionProgress) HeardOfSignIn() *SessionProgress {
+	return p.withoutNeeds(func(n SessionNeed) bool { return n.Text == signInOver })
 }

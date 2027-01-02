@@ -151,6 +151,8 @@ func PhoneNoHost(cx *core.Scope, app *state.AppState) core.Node {
 	colors := phone.ColorsOf(cx)
 	saved := func() bool { return len(app.Hosts.Get()) > 0 }
 	paste := func() { app.AddHostOpen.Set(true) }
+	// On a tablet the keys stand under what they are about in the middle, and not at the far end of the window.
+	middle := func() bool { w := cx.Env().Window(); return !saved() && w.Width >= 600 && w.Height >= 600 }
 	return phone.PushPage(cx, func(cx *core.Scope) core.Node {
 		return core.View{TestID: "campus-pair", Style: phone.Fill, StyleFunc: theme.Filled(colors.Background), Children: []core.Node{
 			core.View{Style: core.Style{MinHeight: core.Pt(58), JustifyContent: core.JustifyCenter, Padding: core.Symmetric(0, phone.Inset), FlexShrink: core.NoShrink}, Children: []core.Node{
@@ -162,14 +164,24 @@ func PhoneNoHost(cx *core.Scope, app *state.AppState) core.Node {
 					return prefsui.SettingsHostRow(cx, app, idx, "connect-"+item().ID, item, true, func() { hostview.Connect(app, item()) })
 				})))
 			}, Else: func(cx *core.Scope) core.Node {
-				return core.View{Style: phone.Fill.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 16, Padding: core.All(32)}), Children: []core.Node{
+				return core.View{Style: phone.Fill.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 16, Padding: core.All(32)}), StyleFunc: func() core.Style {
+					if middle() {
+						return core.Style{JustifyContent: core.JustifyEnd}
+					}
+					return core.Style{}
+				}, Children: []core.Node{
 					theme.Icon(lucide.MonitorSmartphone, 56, colors.Faint),
 					phone.Label(func() string {
 						return locales.PhSettingsWhereCode(cx, strings.Join([]string{locales.NavSettings(cx), locales.SettingsHosts(cx), locales.HostPair(cx)}, " › "))
 					}, phone.TypeBody.Merge(core.Style{TextAlign: core.TextAlignCenter, MaxWidth: core.Pt(300)}), colors.Muted, 0),
 				}}
 			}},
-			core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Top: 12, Left: phone.Inset, Right: phone.Inset, Bottom: 16}, Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), AlignSelf: core.AlignCenter, FlexShrink: core.NoShrink}, Children: []core.Node{
+			core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Top: 12, Left: phone.Inset, Right: phone.Inset, Bottom: 16}, Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), AlignSelf: core.AlignCenter, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
+				if middle() {
+					return core.Style{MaxWidth: core.Pt(360)}
+				}
+				return core.Style{}
+			}, Children: []core.Node{
 				core.Show{When: cx.Env().CanScanCode, Then: func(cx *core.Scope) core.Node {
 					return core.Group{
 						phone.Button{TestID: "campus-scan-host", Kind: phone.Primary, Icon: lucide.QrCode, Text: func() string { return locales.SettingsPairingScan(cx) }, OnPress: app.OpenAddHost},
@@ -182,6 +194,7 @@ func PhoneNoHost(cx *core.Scope, app *state.AppState) core.Node {
 					return phone.Button{TestID: "campus-demo", Kind: phone.Plain, Text: func() string { return locales.PhoneDemoStart(cx) }, OnPress: app.StartDemo}
 				}},
 			}},
+			core.Show{When: middle, Then: func(*core.Scope) core.Node { return core.View{Style: phone.Fill} }},
 		}}
 	})
 }

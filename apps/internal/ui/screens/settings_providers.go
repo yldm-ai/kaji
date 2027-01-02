@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -48,8 +49,38 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 	})
 	isNSGoBot := func() bool { p := entry(); return p != nil && p.IsNSGoBot() }
 	hasFacts := func() bool { p := entry(); return p != nil && usesModelFacts(app, *p) }
-	// editing is the model whose price and context are being entered.
-	editing := core.NewSignal(cx, "")
+	// facts are the price and the context of the model that is being edited.
+	facts := newModelFactsDraft(cx)
+	// models keeps the rows of the provider while the host reads its models again, which it does after each save: without them a field loses the focus in the middle of a word.
+	var known []protocol.AgentModelDefinition
+	knownOf := ""
+	// byHand are the models that were listed by hand since the dialog opened. They need no answer of the service, so one that is added or removed while the host reads shows at once.
+	byHand := map[string]bool{}
+	models := func() []protocol.AgentModelDefinition {
+		p := entry()
+		if p == nil {
+			return nil
+		}
+		if len(known) == 0 || p.Provider != knownOf || !p.CatalogPending || p.CatalogError != "" {
+			known, knownOf = p.Models, p.Provider
+		}
+		conf := app.DaemonConfig.Get().Providers[p.Provider]
+		for _, m := range conf.AdditionalModels {
+			byHand[m.ID] = true
+		}
+		if !p.CatalogPending {
+			return known
+		}
+		rows := slices.DeleteFunc(slices.Clone(known), func(m protocol.AgentModelDefinition) bool {
+			return byHand[m.ID] && !conf.HasAddedModel(m.ID)
+		})
+		for _, m := range p.Models {
+			if conf.HasAddedModel(m.ID) && !slices.ContainsFunc(rows, func(row protocol.AgentModelDefinition) bool { return row.ID == m.ID }) {
+				rows = append(rows, m)
+			}
+		}
+		return rows
+	}
 	needsNoProgram := func() bool { p := entry(); return p != nil && p.NeedsNoProgram() }
 	// report puts the error of an action, or none as it starts, in place of what the last one said.
 	report := func(err string) {
@@ -70,7 +101,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 	reset := func() {
 		opening++
 		busy.Set("")
-		editing.Set("")
+		facts.close()
 		report("")
 		diagnostic.Set("")
 		check.Set(nil)
@@ -100,7 +131,8 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 			return
 		}
 		var next []string
-		for _, m := range p.Models {
+		listed := models()
+		for _, m := range listed {
 			shown := isShown(m.ID)
 			if m.ID == modelID {
 				shown = on
@@ -109,7 +141,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 				next = append(next, m.ID)
 			}
 		}
-		if len(next) == len(p.Models) {
+		if len(next) == len(listed) {
 			next = nil
 		}
 		id := p.Provider
@@ -442,7 +474,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 						},
 					},
 					core.Show{
-						When: func() bool { p := entry(); return p != nil && (len(p.Models) > 0 || takesModels(*p)) },
+						When: func() bool { p := entry(); return p != nil && (len(models()) > 0 || takesModels(*p)) },
 						Then: func(cx *core.Scope) core.Node {
 							return motion.FormSection{
 								TitleFunc: func() string { return locales.ProviderShownModels(cx) },
@@ -451,12 +483,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 										// The form above it is as high as the dialog, which scrolls: the list would give way down to half a row.
 										Style: core.Style{MaxHeight: core.Pt(240), FlexShrink: core.NoShrink},
 										Children: []core.Node{
-											core.Each(func() []protocol.AgentModelDefinition {
-												if p := entry(); p != nil {
-													return p.Models
-												}
-												return nil
-											}, func(m protocol.AgentModelDefinition) string { return m.ID },
+											core.Each(models, func(m protocol.AgentModelDefinition) string { return m.ID },
 												func(cx *core.Scope, item func() protocol.AgentModelDefinition, _ func() int) core.Node {
 													return motion.FormRow{
 														TitleFunc: func() string { return item().Label },
@@ -471,21 +498,17 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 															return item().ID
 														},
 														Below: core.Show{
-															When: func() bool { return hasFacts() && editing.Get() == item().ID },
+															When: func() bool { return hasFacts() && facts.model.Get() == item().ID },
 															Then: func(cx *core.Scope) core.Node {
-																model := core.Untracked(cx, item)
-																return modelFactsForm(cx, app, providerID.GetUntracked(), model, func() {
-																	// The form of another model may be open by then.
-																	if editing.GetUntracked() == model.ID {
-																		editing.Set("")
-																	}
-																})
+																return modelFactsForm(cx, app, providerID.GetUntracked(), core.Untracked(cx, item), facts)
 															},
 														},
 														Control: core.View{
 															Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 															Children: []core.Node{
-																core.Show{When: hasFacts, Then: func(cx *core.Scope) core.Node { return modelFactsButton(cx, editing, item) }},
+																core.Show{When: hasFacts, Then: func(cx *core.Scope) core.Node {
+																	return modelFactsButton(cx, app, providerID.GetUntracked(), facts, item)
+																}},
 																core.Show{
 																	When: func() bool { return app.DaemonConfig.Get().Providers[providerID.Get()].HasAddedModel(item().ID) },
 																	Then: func(cx *core.Scope) core.Node {

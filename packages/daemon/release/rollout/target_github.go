@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -27,11 +28,18 @@ type gitHub struct {
 	owner, repo string
 	// tagCommit is set when the repository has the commits that are built, so that the tags can point to them.
 	tagCommit bool
-	// pause is the wait before a file is sent again that GitHub did not take.
+	// pause is the wait before something is sent again that GitHub did not take.
 	pause time.Duration
 }
 
 const gitHubHost = "github.com"
+
+// gitHubTransport notices a lost connection. All calls share one, and while the files go up over others it can be lost without a word. A call over it then waited 4 minutes for the TCP of the system to give up.
+func gitHubTransport(quiet, answer time.Duration) *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.HTTP2 = &http.HTTP2Config{SendPingTimeout: quiet, PingTimeout: answer}
+	return t
+}
 
 func newGitHub(c protocol.RolloutGitHubConfig, source string) (*gitHub, error) {
 	origin, originErr := repository.Parse(source)
@@ -51,7 +59,7 @@ func newGitHub(c protocol.RolloutGitHubConfig, source string) (*gitHub, error) {
 	if token == "" {
 		return nil, errors.New("no GitHub credentials: run `gh auth login`, or set GH_TOKEN to a token that may write the contents of " + repo.Owner + "/" + repo.Name)
 	}
-	client, err := github.NewClient(github.WithAuthToken(token), github.WithEnvProxy())
+	client, err := github.NewClient(github.WithAuthToken(token), github.WithTransport(gitHubTransport(15*time.Second, 30*time.Second)), github.WithEnvProxy())
 	if err != nil {
 		return nil, err
 	}
@@ -163,11 +171,30 @@ func (t *gitHub) create(ctx context.Context, req github.CreateReleaseRequest, fi
 	if err := g.Wait(); err != nil {
 		return err
 	}
-	_, _, err = t.client.Repositories.UpdateRelease(ctx, t.owner, t.repo, draft.ID, github.UpdateReleaseRequest{Draft: new(false), Prerelease: new(true), MakeLatest: new("false")})
-	return err
+	return t.update(ctx, draft.ID, github.UpdateReleaseRequest{Draft: new(false), Prerelease: new(true), MakeLatest: new("false")})
 }
 
-// attach uploads one file and tries a second time when GitHub has a fault, as it does now and then. Without that, one bad moment costs the files that are there already.
+// update changes a release, and does so again when that may help: otherwise one lost connection costs all files of the release, which then go up again.
+func (t *gitHub) update(ctx context.Context, release int64, req github.UpdateReleaseRequest) error {
+	_, err := backoff.Retry(ctx, func() (struct{}, error) {
+		_, _, err := t.client.Repositories.UpdateRelease(ctx, t.owner, t.repo, release, req)
+		return struct{}{}, permanentUnlessPassing(err)
+	}, backoff.WithBackOff(backoff.NewConstantBackOff(t.pause)), backoff.WithMaxTries(4), backoff.WithMaxElapsedTime(0))
+	return backoff.LastError(err)
+}
+
+// permanentUnlessPassing marks err as not worth another try, unless it is a fault of GitHub or a lost connection.
+func permanentUnlessPassing(err error) error {
+	if fault, ok := errors.AsType[*github.ErrorResponse](err); ok && fault.Response.StatusCode >= http.StatusInternalServerError {
+		return err
+	}
+	if _, ok := errors.AsType[*url.Error](err); ok {
+		return err
+	}
+	return backoff.Permanent(err)
+}
+
+// attach uploads one file and tries a second time when GitHub has a fault, as it does now and then, or the connection is lost. Without that, one bad moment costs the files that are there already.
 func (t *gitHub) attach(ctx context.Context, release int64, path, name string) error {
 	again := false
 	_, err := backoff.Retry(ctx, func() (struct{}, error) {
@@ -177,11 +204,7 @@ func (t *gitHub) attach(ctx context.Context, release int64, path, name string) e
 			}
 		}
 		again = true
-		err := t.send(ctx, release, path, name)
-		if fault, ok := errors.AsType[*github.ErrorResponse](err); !ok || fault.Response.StatusCode < http.StatusInternalServerError {
-			err = backoff.Permanent(err)
-		}
-		return struct{}{}, err
+		return struct{}{}, permanentUnlessPassing(t.send(ctx, release, path, name))
 	}, backoff.WithBackOff(backoff.NewConstantBackOff(t.pause)), backoff.WithMaxTries(2), backoff.WithMaxElapsedTime(0))
 	return backoff.LastError(err)
 }

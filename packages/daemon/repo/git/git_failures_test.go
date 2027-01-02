@@ -117,13 +117,13 @@ func TestCommitHookFailure(t *testing.T) {
 		t.Fatalf("hook output missing: %q", ce.Output)
 	}
 
-	// Without a hook, a failure git reports itself stays untyped.
+	// Without a hook, a commit with nothing staged is no failure of one.
 	if err := os.Remove(filepath.Join(r.dir, ".git", "hooks", "pre-commit")); err != nil {
 		t.Fatal(err)
 	}
 	r.git("reset", "-q")
-	if err := r.svc.Commit(r.ctx, r.dir, "feat: nothing"); err == nil || checkoutCode(err) != "" {
-		t.Fatalf("expected an untyped git error, got %v", err)
+	if err := r.svc.Commit(r.ctx, r.dir, "feat: nothing"); checkoutCode(err) != protocol.CheckoutErrNothingToCommit {
+		t.Fatalf("expected NOTHING_TO_COMMIT, got %v", err)
 	}
 }
 
@@ -252,11 +252,28 @@ func TestCleanupDoesNotTrustAFailedStatus(t *testing.T) {
 func TestCommitSaysWhatIsMissing(t *testing.T) {
 	repo := initMetadataRepo(t)
 	svc := NewService()
+	// Git has words of its own for each of these: only untracked files, as after secrets were left out, and only changes that are not staged.
+	beside := func(file string) func() error {
+		return func() error {
+			repo := initMetadataRepo(t)
+			if err := os.WriteFile(filepath.Join(repo, file), []byte("changed\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			err := svc.Commit(t.Context(), repo, "feat: nothing")
+			if err == nil || strings.Contains(err.Error(), "On branch") {
+				t.Errorf("a commit beside %s says %v", file, err)
+			}
+			return err
+		}
+	}
+	const tracked = "app.go"
 	for name, c := range map[string]struct {
 		run  func() error
 		want protocol.CheckoutErrorCode
 	}{
-		"commit without changes": {func() error { return svc.Commit(t.Context(), repo, "feat: nothing") }, protocol.CheckoutErrNothingToCommit},
+		"commit without changes":        {func() error { return svc.Commit(t.Context(), repo, "feat: nothing") }, protocol.CheckoutErrNothingToCommit},
+		"commit beside untracked files": {beside(".env"), protocol.CheckoutErrNothingToCommit},
+		"commit beside unstaged files":  {beside(tracked), protocol.CheckoutErrNothingToCommit},
 		"message in a folder that is no repository": {func() error {
 			_, err := svc.BranchDiff(t.Context(), t.TempDir(), "main")
 			return err
@@ -265,5 +282,35 @@ func TestCommitSaysWhatIsMissing(t *testing.T) {
 		if refused, _ := errors.AsType[*protocol.CheckoutError](c.run()); refused == nil || refused.Code != c.want {
 			t.Errorf("%s: %+v, want %s", name, refused, c.want)
 		}
+	}
+}
+
+// TestCommitWithoutAnIdentity commits on a computer where nobody told git who they are.
+func TestCommitWithoutAnIdentity(t *testing.T) {
+	r := newTestRepo(t)
+	r.git("config", "--unset", "user.email")
+	r.git("config", "--unset", "user.name")
+	r.git("config", "user.useConfigOnly", "true")
+	empty := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", empty)
+	t.Setenv("GIT_CONFIG_SYSTEM", empty)
+	for _, name := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"} {
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.write("app.txt", "changed\n")
+	r.git("add", "-A")
+	err := r.svc.Commit(r.ctx, r.dir, "feat: change app")
+	var ce *protocol.CheckoutError
+	if !errors.As(err, &ce) || ce.Code != protocol.CheckoutErrNoIdentity {
+		t.Fatalf("expected NO_IDENTITY, got %v", err)
+	}
+	if ce.Output == "" {
+		t.Error("git's own words are missing")
 	}
 }

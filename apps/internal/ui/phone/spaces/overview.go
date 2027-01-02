@@ -27,6 +27,7 @@ type spaceStatus string
 const (
 	spaceStatusAll     spaceStatus = ""
 	spaceStatusWaiting spaceStatus = "waiting"
+	spaceStatusBlocked spaceStatus = "blocked"
 	spaceStatusRunning spaceStatus = "running"
 	spaceStatusFailed  spaceStatus = "failed"
 	spaceStatusUnread  spaceStatus = "unread"
@@ -34,23 +35,32 @@ const (
 	recentTasksMax = 4
 )
 
-// hostStatusOfKind is statusOfKind for a workspace of another host. What waits on one that is away can be given no answer, so it does not count as waiting, as in the control center.
-func hostStatusOfKind(kind state.AttentionKind, away bool) spaceStatus {
-	return answerable(statusOfKind(kind, false, false), away)
+// stuck reports whether a workspace of kind shows as blocked when one of its sessions is. What else waits, failed or is at work in it goes first, as in its row's badge.
+func stuck(kind state.AttentionKind, blocked bool) bool {
+	return blocked && (kind == state.AttentionReady || kind == state.AttentionIdle)
 }
 
-// answerable is st for a workspace of a host that is away or not.
+// hostStatus is statusOfKind for a workspace of another host (tracked).
+func hostStatus(app *state.AppState, hw state.HostWorkspace) spaceStatus {
+	kind, away := app.HostWorkspaceAttention(hw)
+	return answerable(statusOfKind(kind, app.HostWorkspaceBlocked(hw), false, false), away)
+}
+
+// answerable is st for a workspace of a host that is away or not. What waits on one that is away can be given no answer, so it counts as blocked, as in the control center.
 func answerable(st spaceStatus, away bool) spaceStatus {
 	if away && st == spaceStatusWaiting {
-		return spaceStatusAll
+		return spaceStatusBlocked
 	}
 	return st
 }
 
 // statusOfKind is the filter for kind. A turn that a usage limit stopped goes on by itself and counts as running, as in the Control tab.
-func statusOfKind(kind state.AttentionKind, archived, completed bool) spaceStatus {
+func statusOfKind(kind state.AttentionKind, blocked, archived, completed bool) spaceStatus {
 	if archived || completed {
 		return spaceStatusAll
+	}
+	if stuck(kind, blocked) {
+		return spaceStatusBlocked
 	}
 	switch kind {
 	case state.AttentionPermission, state.AttentionQuestion:
@@ -71,37 +81,40 @@ func badgeOfKind(kind state.AttentionKind, archived, completed bool) phone.Badge
 		return phone.NoBadge
 	}
 	switch kind {
-	case state.AttentionPermission, state.AttentionUsageLimited:
+	case state.AttentionPermission:
 		return phone.Approve
 	case state.AttentionQuestion:
 		return phone.Question
 	case state.AttentionFailed:
 		return phone.Failed
-	case state.AttentionWorking:
+	case state.AttentionWorking, state.AttentionUsageLimited:
 		return phone.Working
 	default:
 		return phone.NoBadge
 	}
 }
 
-func statusRank(kind state.AttentionKind) int {
+func statusRank(kind state.AttentionKind, blocked bool) int {
+	if stuck(kind, blocked) {
+		return 2
+	}
 	switch kind {
 	case state.AttentionPermission:
 		return 0
 	case state.AttentionQuestion:
 		return 1
 	case state.AttentionFailed:
-		return 2
-	case state.AttentionUsageLimited:
 		return 3
-	case state.AttentionWorking:
+	case state.AttentionUsageLimited:
 		return 4
-	case state.AttentionReady:
+	case state.AttentionWorking:
 		return 5
-	case state.AttentionSnoozed:
+	case state.AttentionReady:
 		return 6
-	default:
+	case state.AttentionSnoozed:
 		return 7
+	default:
+		return 8
 	}
 }
 
@@ -220,16 +233,18 @@ func projectOverviewRank(c glanceCounts) int {
 	switch {
 	case c.waiting > 0:
 		return 0
-	case c.failed > 0:
+	case c.blocked > 0:
 		return 1
-	case c.running > 0:
+	case c.failed > 0:
 		return 2
-	case c.unread > 0:
+	case c.running > 0:
 		return 3
-	case c.total > 0:
+	case c.unread > 0:
 		return 4
-	default:
+	case c.total > 0:
 		return 5
+	default:
+		return 6
 	}
 }
 
@@ -275,13 +290,14 @@ func hostWorkspaceSession(app *state.AppState, hw state.HostWorkspace) (title, p
 type glanceCounts struct {
 	total   int
 	waiting int
+	blocked int
 	running int
 	failed  int
 	unread  int
 }
 
 func (c glanceCounts) hasActive() bool {
-	return c.waiting > 0 || c.running > 0 || c.failed > 0 || c.unread > 0
+	return c.waiting > 0 || c.blocked > 0 || c.running > 0 || c.failed > 0 || c.unread > 0
 }
 
 func (c *glanceCounts) add(st spaceStatus) {
@@ -289,6 +305,8 @@ func (c *glanceCounts) add(st spaceStatus) {
 	switch st {
 	case spaceStatusWaiting:
 		c.waiting++
+	case spaceStatusBlocked:
+		c.blocked++
 	case spaceStatusRunning:
 		c.running++
 	case spaceStatusFailed:
@@ -302,6 +320,9 @@ func summarizeCounts(cx *core.Scope, c glanceCounts) string {
 	var parts []string
 	if c.waiting > 0 {
 		parts = append(parts, locales.PhSpaceWaitingCount(cx, strconv.Itoa(c.waiting)))
+	}
+	if c.blocked > 0 {
+		parts = append(parts, locales.PhSpaceBlockedCount(cx, strconv.Itoa(c.blocked)))
 	}
 	if c.failed > 0 && len(parts) < 2 {
 		parts = append(parts, locales.PhSpaceFailedCount(cx, strconv.Itoa(c.failed)))
@@ -336,7 +357,7 @@ func countsStatusBadge(c glanceCounts) phone.Badge {
 
 func countsTone(colors phone.Colors, c glanceCounts) core.Color {
 	switch {
-	case c.waiting > 0:
+	case c.waiting > 0, c.blocked > 0:
 		return colors.Waiting()
 	case c.failed > 0:
 		return colors.Danger()
@@ -421,6 +442,7 @@ func phoneStatusGlance(cx *core.Scope, app *state.AppState, counts func() glance
 				core.View{Role: core.RoleTabList, Style: core.Style{Direction: core.Row, Gap: 6, Padding: core.Symmetric(0, phone.Inset)}, Children: []core.Node{
 					pill("all", spaceStatusAll, func() string { return locales.PhSpaceAll(cx) }, func() int { return counts().total }, nil, nil),
 					pill("waiting", spaceStatusWaiting, func() string { return locales.PhControlWaiting(cx) }, func() int { return counts().waiting }, colors.WaitingFill, colors.Waiting),
+					pill("blocked", spaceStatusBlocked, func() string { return locales.TaskBoardBlocked(cx) }, func() int { return counts().blocked }, colors.WaitingFill, colors.Waiting),
 					pill("running", spaceStatusRunning, func() string { return locales.PhControlRunning(cx) }, func() int { return counts().running }, colors.Up, colors.Up),
 					pill("failed", spaceStatusFailed, func() string { return locales.PhControlFailed(cx) }, func() int { return counts().failed }, colors.Danger, colors.Danger),
 					pill("unread", spaceStatusUnread, func() string { return locales.PhSpaceUnread(cx) }, func() int { return counts().unread }, colors.Unread, colors.Unread),
@@ -479,7 +501,7 @@ func phoneProjectsOverview(cx *core.Scope, app *state.AppState, idx *sidebar.Sid
 			}
 			sum := idx.SummaryUntracked(w.ID)
 			kind := sidebar.KindFromSummaryPtr(w, sum, now)
-			out[slot].counts.add(answerable(statusOfKind(kind, false, completed[w.ID]), away))
+			out[slot].counts.add(answerable(statusOfKind(kind, sum.Blocked, false, completed[w.ID]), away))
 			at := w.UpdatedAt
 			if sAt := sum.LatestAt(); sAt.After(at) {
 				at = sAt
@@ -651,6 +673,7 @@ type recentTaskItem struct {
 	hostColor   string
 	kind        state.AttentionKind
 	workingText string
+	blocked     bool
 	unread      bool
 	offline     bool
 	updatedAt   time.Time
@@ -665,7 +688,7 @@ func equalRecentTasks(a, b []recentTaskItem) bool {
 		x, y := a[i], b[i]
 		if x.key != y.key || x.remote != y.remote || x.title != y.title || x.contextName != y.contextName ||
 			x.provider != y.provider || x.hostColor != y.hostColor || x.kind != y.kind ||
-			x.workingText != y.workingText || x.unread != y.unread || x.offline != y.offline ||
+			x.workingText != y.workingText || x.blocked != y.blocked || x.unread != y.unread || x.offline != y.offline ||
 			!x.updatedAt.Equal(y.updatedAt) || x.add != y.add || x.del != y.del {
 			return false
 		}
@@ -712,6 +735,7 @@ func phoneRecentTasks(
 			secOrHost int
 			wsIdx     int
 			kind      state.AttentionKind
+			blocked   bool
 			completed bool
 			offline   bool
 			sum       sidebar.WsSessionSummary
@@ -805,11 +829,12 @@ func phoneRecentTasks(
 				}
 				insertTop(recentCand{
 					remote:    false,
-					rank:      statusRank(kind),
+					rank:      statusRank(kind, sum.Blocked && !completed),
 					updatedAt: at,
 					secOrHost: si,
 					wsIdx:     wi,
 					kind:      kind,
+					blocked:   stuck(kind, sum.Blocked && !completed),
 					completed: completed,
 					sum:       sum,
 				})
@@ -827,6 +852,7 @@ func phoneRecentTasks(
 				for wi := range h.Workspaces {
 					hw := &h.Workspaces[wi]
 					kind, offline := app.HostWorkspaceAttention(*hw)
+					blocked := app.HostWorkspaceBlocked(*hw)
 					at := hw.Workspace.UpdatedAt
 					sessTitle, provider := "", ""
 					if byHost == nil {
@@ -849,11 +875,12 @@ func phoneRecentTasks(
 					}
 					insertTop(recentCand{
 						remote:    true,
-						rank:      statusRank(kind),
+						rank:      statusRank(kind, blocked),
 						updatedAt: at,
 						secOrHost: hi,
 						wsIdx:     wi,
 						kind:      kind,
+						blocked:   stuck(kind, blocked),
 						offline:   offline || h.Offline,
 						remTitle:  sessTitle,
 						remProv:   provider,
@@ -887,7 +914,8 @@ func phoneRecentTasks(
 					provider:    c.sum.RowSessionProvider,
 					kind:        c.kind,
 					workingText: workingText,
-					unread:      c.kind == state.AttentionReady && !c.completed,
+					blocked:     c.blocked,
+					unread:      c.kind == state.AttentionReady && !c.completed && !c.blocked,
 					updatedAt:   c.updatedAt,
 					add:         add,
 					del:         del,
@@ -908,7 +936,8 @@ func phoneRecentTasks(
 					provider:    c.remProv,
 					hostColor:   h.Color,
 					kind:        c.kind,
-					unread:      c.kind == state.AttentionReady,
+					blocked:     c.blocked,
+					unread:      c.kind == state.AttentionReady && !c.blocked,
 					offline:     c.offline,
 					updatedAt:   c.updatedAt,
 					add:         add,
@@ -976,6 +1005,9 @@ func phoneRecentTasks(
 						}
 						statusWord := func() string {
 							it := item()
+							if it.blocked {
+								return locales.TaskBoardBlocked(cx)
+							}
 							if it.kind == state.AttentionWorking {
 								return cmp.Or(it.workingText, theme.AttentionLabel(cx, state.AttentionWorking))
 							}
@@ -989,12 +1021,15 @@ func phoneRecentTasks(
 							return ""
 						}
 						statusTint := func() core.Color {
+							if item().blocked {
+								return colors.Waiting()
+							}
 							switch item().kind {
-							case state.AttentionPermission, state.AttentionQuestion, state.AttentionUsageLimited:
+							case state.AttentionPermission, state.AttentionQuestion:
 								return colors.Waiting()
 							case state.AttentionFailed:
 								return colors.Danger()
-							case state.AttentionWorking:
+							case state.AttentionWorking, state.AttentionUsageLimited:
 								return colors.Up()
 							case state.AttentionReady:
 								return colors.Unread()

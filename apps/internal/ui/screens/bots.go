@@ -305,6 +305,13 @@ func TakeDraft(fields ...*core.Signal[string]) (putBack func()) {
 	}
 }
 
+// Blank reports that one of the fields holds no text, which is when the button that sends their form is off.
+func Blank(fields ...*core.Signal[string]) func() bool {
+	return func() bool {
+		return slices.ContainsFunc(fields, func(f *core.Signal[string]) bool { return strings.TrimSpace(f.Get()) == "" })
+	}
+}
+
 // BotMemoryDrafts are the edits of the soul and memory saved holds, nil until they have been read.
 func BotMemoryDrafts(cx *core.Scope, saved func() *protocol.BotMemorySnapshot) (soulDraft, memDraft *core.Signal[string]) {
 	soulDraft, memDraft = core.NewSignal(cx, ""), core.NewSignal(cx, "")

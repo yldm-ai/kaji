@@ -105,7 +105,7 @@ func ComposerPowerTools(t *testing.T) {
 	app.WaitFor("text:@Background task: list the TODO comments", 3*time.Second)
 	app.Press("text:@Background task: list the TODO comments")
 	app.WaitFor("id:composer-context-attachment-session_ref", 3*time.Second)
-	if !strings.Contains(composerText(), "@session:se-") {
+	if m := protocol.SessionRefTokenPattern.FindStringSubmatch(composerText()); m == nil || !protocol.IsSessionID(m[1]) {
 		t.Fatalf("composer = %q, want the session mention", composerText())
 	}
 	app.Settle()

@@ -134,10 +134,8 @@ func TestRefusedTextsStayWithTheirBotAndGroup(t *testing.T) {
 		r.Type(name, "Mika")
 		after(t, r, protocol.MsgBotAccessAddReq, "id:bot-access-add-btn", func() { r.State.Bots.SelectBot("otto") })
 		empty(t, r, principal, name)
-		r.Press("id:bot-access-add-btn")
-		r.Settle()
-		if got := r.Host.Got(protocol.MsgBotAccessAddReq); len(got) != 1 {
-			t.Errorf("one more press gave otto a rule meant for luna: %s", got[1:])
+		if !r.Find("id:bot-access-add-btn").Props.Disabled {
+			t.Error("one more press would give otto a rule without a name")
 		}
 	})
 	t.Run("access rule not sent", func(t *testing.T) {

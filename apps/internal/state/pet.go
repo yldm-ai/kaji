@@ -190,11 +190,11 @@ func petMood(k AttentionKind) PetMood {
 	switch k {
 	case AttentionPermission, AttentionQuestion:
 		return PetWaiting
-	case AttentionFailed, AttentionUsageLimited:
+	case AttentionFailed:
 		return PetFailed
 	case AttentionReady:
 		return PetDone
-	case AttentionWorking:
+	case AttentionWorking, AttentionUsageLimited:
 		return PetWorking
 	case AttentionSnoozed, AttentionIdle:
 		return PetIdle
@@ -239,6 +239,10 @@ func petSessions(hosts []RemoteHost, now time.Time) []PetSession {
 				continue
 			}
 			k := sessionAttentionPtr(a)
+			if k == AttentionUsageLimited {
+				// It goes on by itself, as work does.
+				k = AttentionWorking
+			}
 			if k > AttentionQuestion && k != AttentionWorking {
 				continue
 			}

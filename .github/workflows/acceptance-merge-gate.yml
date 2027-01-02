@@ -1,11 +1,7 @@
 name: Live acceptance merge gate
 
-# This workflow is deliberately pull_request_target: it only reads GitHub metadata and never runs code from the pull request. Require the commit status "live-acceptance" on main, not the job "Merge gate": the job also succeeds while the acceptance is pending.
+# Starts only by hand, and record-live-acceptance.yml starts it after each record. It only reads GitHub metadata and never runs code from the pull request. Its result is the commit status "live-acceptance", not the job "Merge gate": the job also succeeds while the acceptance is pending.
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
-  issue_comment:
-    types: [created, edited]
   workflow_dispatch:
     inputs:
       pr:
@@ -22,11 +18,6 @@ permissions:
 jobs:
   merge-gate:
     name: Merge gate
-    if: >-
-      github.event_name != 'issue_comment' ||
-      (github.event.issue.pull_request &&
-      (contains(github.event.comment.body, '<!-- live-acceptance:') ||
-      contains(github.event.comment.body, 'acceptance')))
     runs-on: ubuntu-latest
     steps:
       - name: Check out the trusted gate scripts
@@ -38,12 +29,12 @@ jobs:
         id: pr
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT_PR: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+          PR: ${{ inputs.pr }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/pulls/$EVENT_PR" > "$RUNNER_TEMP/pr.json"
-          echo "number=$EVENT_PR" >> "$GITHUB_OUTPUT"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" > "$RUNNER_TEMP/pr.json"
+          echo "number=$PR" >> "$GITHUB_OUTPUT"
           jq -r .head.sha "$RUNNER_TEMP/pr.json" | sed 's/^/head_sha=/' >> "$GITHUB_OUTPUT"
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$EVENT_PR/comments" | jq 'add' > "$RUNNER_TEMP/comments.json"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$PR/comments" | jq 'add' > "$RUNNER_TEMP/comments.json"
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" | jq 'add' > "$RUNNER_TEMP/open-prs.json"
       - name: Count In Review pull requests
         id: review

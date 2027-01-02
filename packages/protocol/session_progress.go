@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -157,6 +158,11 @@ func (p *SessionProgress) Apply(r SessionProgressReport, now time.Time) (*Sessio
 	if p != nil {
 		next = *p
 	}
+	// What Kaji wrote for a session that did not say what it needs follows its phase and activity.
+	var unnamed *time.Time
+	if next.Phase == PhaseBlocked && len(next.Needs) == 1 && next.Needs[0] == next.unnamedNeed(&next.Needs[0].Since) {
+		unnamed, next.Needs = &next.Needs[0].Since, nil
+	}
 	r.Phase = strings.ToLower(strings.TrimSpace(r.Phase))
 	r.Activity = oneLine(r.Activity, maxProgressLine)
 	r.PullRequest = strings.TrimSpace(r.PullRequest)
@@ -203,6 +209,14 @@ func (p *SessionProgress) Apply(r SessionProgressReport, now time.Time) (*Sessio
 			next.Phase, next.Activity = "", r.Activity
 		}
 	}
+	if next.Phase == PhaseBlocked && len(next.Needs) == 0 {
+		if r.Needs != nil && r.Phase == "" {
+			// As in Answered.
+			next.Phase, next.Activity = "", r.Activity
+		} else {
+			next.Needs = []SessionNeed{next.unnamedNeed(cmp.Or(unnamed, &now))}
+		}
+	}
 	if len(next.Needs) == 0 {
 		next.Recheck = nil
 	}
@@ -221,6 +235,11 @@ func (p *SessionProgress) Apply(r SessionProgressReport, now time.Time) (*Sessio
 	}
 	next.ReportedAt = &now
 	return &next, nil
+}
+
+// unnamedNeed is the need of a session that says only that it is blocked. The needs decide whether a session counts as blocked, so without one it would count as done.
+func (p *SessionProgress) unnamedNeed(since *time.Time) SessionNeed {
+	return SessionNeed{Kind: NeedInput, Text: cmp.Or(oneLine(p.Activity, maxNeedText), "It says that it cannot go on, but not what it needs."), Since: *since}
 }
 
 func mergeNeeds(last, given []SessionNeed, now time.Time) ([]SessionNeed, error) {
@@ -284,10 +303,14 @@ func (p *SessionProgress) AwaitsApproval(ask, code string, now time.Time) *Sessi
 
 // Answered returns p after somebody answered what the session needs of the given kinds, or all of it when none is given, while its turn goes on. A session that needs nothing more is no longer blocked.
 func (p *SessionProgress) Answered(kinds ...string) *SessionProgress {
+	return p.withoutNeeds(func(n SessionNeed) bool { return len(kinds) == 0 || slices.Contains(kinds, n.Kind) })
+}
+
+func (p *SessionProgress) withoutNeeds(over func(SessionNeed) bool) *SessionProgress {
 	if p.NeedsSince() == nil {
 		return p
 	}
-	left := slices.DeleteFunc(slices.Clone(p.Needs), func(n SessionNeed) bool { return len(kinds) == 0 || slices.Contains(kinds, n.Kind) })
+	left := slices.DeleteFunc(slices.Clone(p.Needs), over)
 	if len(left) == len(p.Needs) {
 		return p
 	}

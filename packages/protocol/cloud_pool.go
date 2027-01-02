@@ -50,9 +50,9 @@ type CloudPoolConfig struct {
 	OverflowOnly bool `yaml:"overflow_only,omitempty"`
 	// Projects are repositories every node clones, besides the one of the work it is created for.
 	Projects *[]string `yaml:"projects,omitempty"`
-	// GitHub is deploy_key, which gives each node a key of its own for each of its repositories, or off.
+	// GitHub is deploy_key, which gives each node a key of its own for each of its repositories, or off. With GitHubApp nodes get its tokens in place of keys.
 	GitHub string `yaml:"github,omitempty"`
-	// GitHubApp is an app of the user, installed on the repositories of the nodes. With it a node also gets a token that may do what the app may: open pull requests, and with Contents: write merge them and push where a deploy key is refused.
+	// GitHubApp is an app of the user, installed on the repositories of the nodes. With it a node gets tokens that end after an hour and may do what the app may: read, open pull requests, and with Contents: write push and merge. It gets no deploy key then.
 	GitHubApp CloudGitHubApp `yaml:"github_app,omitempty"`
 	// ReadRepos are further GitHub repositories, as owner/repo, that every node may read with a token of GitHubApp, such as private Go modules of the projects.
 	ReadRepos *[]string `yaml:"read_repos,omitempty"`
@@ -70,6 +70,8 @@ type CloudGitHubApp struct {
 const (
 	CloudGitHubDeployKey = "deploy_key"
 	CloudGitHubOff       = "off"
+	// CloudGitHubAppToken is what deploy_key resolves to with cloud_pool.github_app. It is no value of its own in the configuration.
+	CloudGitHubAppToken = "app_token"
 )
 
 // CloudPoolAccount is an account of the pool with the settings that its configuration gives it.
@@ -611,6 +613,9 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 		err = errors.Join(err, fmt.Errorf("cloud_pool.github must be %s or %s", CloudGitHubDeployKey, CloudGitHubOff))
 	}
 	p.GitHubApp = c.GitHubApp
+	if c.GitHubApp != (CloudGitHubApp{}) && p.GitHub == CloudGitHubDeployKey {
+		p.GitHub = CloudGitHubAppToken
+	}
 	app := "none"
 	if c.GitHubApp != (CloudGitHubApp{}) {
 		app = strconv.FormatInt(c.GitHubApp.ID, 10) + ", key in " + c.GitHubApp.KeyFile

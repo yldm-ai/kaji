@@ -105,6 +105,8 @@ checkoutForgeRateLimited:
   message: "{forge} takes no more requests until {time}."
 checkoutNothingToCommit:
   message: "There are no changes to commit."
+checkoutNoIdentity:
+  message: "Git has no name and email for your commits on that computer. Run there: git config --global user.name \"Your Name\" && git config --global user.email \"you@example.com\""
 providerNoModel:
   message: "No model is ready to write this. Set one up under Settings > Providers."
 providerNoAnswer:
@@ -3147,6 +3149,9 @@ boardPausedUntil:
   description: "Beside the auto-run switch while the board is in such hours; time is when they end."
 boardBudgetUntil:
   message: "budget of the day used up, goes on at {time}"
+boardReviewFull:
+  message: "too much is in review, goes on once some is accepted"
+  description: "Beside the auto-run switch while more tasks are In Review than the project allows."
 boardStopped:
   message: "stopped after two failures"
   description: "Beside the auto-run switch once the last cards failed one after the other, until the user starts one or sets auto-run again."
@@ -11186,6 +11191,8 @@ phSpaceClearProject:
   message: "All projects"
 phSpaceWaitingCount:
   message: "{count} waiting"
+phSpaceBlockedCount:
+  message: "{count} blocked"
 phSpaceRunningCount:
   message: "{count} running"
 phSpaceFailedCount:
@@ -11372,6 +11379,24 @@ nodeTerminals:
   message: "{count, plural, one {# terminal} other {# terminals}}"
 nodeLoadMinute:
   message: "1 min avg"
+nodeMemoryFree:
+  message: "Available"
+nodeCPUSystem:
+  message: "System"
+nodeSwap:
+  message: "Swap"
+nodeDiskRead:
+  message: "Read"
+nodeDiskWritten:
+  message: "Written"
+nodeNetwork:
+  message: "Network"
+nodeReceived:
+  message: "Received"
+nodeSent:
+  message: "Sent"
+nodeRate:
+  message: "{amount}/s"
 homeAutomatic:
   message: "Automatic"
 homeAutomaticComputer:
@@ -12230,6 +12255,8 @@ taskBoardFailed:
   message: "Failed"
 taskBoardBlocked:
   message: "Blocked"
+taskBoardLeftOpen:
+  message: "Left open"
 taskBoardNeedsInput:
   message: "Needs input"
 taskBoardUntitled:
@@ -12328,3 +12355,41 @@ taskBoardInvalidDue:
   message: "Use YYYY-MM-DD, YYYY-MM-DD HH:MM, RFC 3339, or a duration like 24h or 3d."
 taskBoardEvidenceCount:
   message: "{count, plural, one {# evidence} other {# evidence}}"
+taskBoardSelect:
+  message: "Select tasks"
+taskBoardMoveTo:
+  message: "Move to"
+taskBoardAcceptCount:
+  message: "Accept {count, number}"
+taskBoardRejectCount:
+  message: "Reject {count, number}"
+taskBoardSelectionNote:
+  message: "What was checked and what it showed, or why it is rejected"
+taskBoardProgress:
+  message: "{done, number} of {total, number}"
+taskBoardManyAccepted:
+  message: "{count, plural, one {Accepted # task} other {Accepted # tasks}}"
+taskBoardManyRejected:
+  message: "{count, plural, one {Rejected # task} other {Rejected # tasks}}"
+taskBoardManyMoved:
+  message: "{count, plural, one {Moved # task} other {Moved # tasks}}: {column}"
+taskBoardManyOff:
+  message: "{count, plural, one {Removed # task from the board} other {Removed # tasks from the board}}"
+taskBoardSearch:
+  message: "Search title, prompt, #number or ID"
+taskBoardRepository:
+  message: "Repository"
+taskBoardLabel:
+  message: "Label"
+taskBoardNoMatch:
+  message: "No tasks match the filters"
+taskBoardChecksPassed:
+  message: "Checks passed"
+taskBoardPullRequestOpen:
+  message: "Open"
+taskBoardHostGone:
+  message: "{host} is no longer connected"
+taskBoardDraftReplaced:
+  message: "Your draft was replaced"
+taskBoardMissing:
+  message: "Tasks may be missing or out of date: {hosts}"

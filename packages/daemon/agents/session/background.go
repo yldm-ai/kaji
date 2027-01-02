@@ -280,14 +280,58 @@ func (m *Manager) publishBackgroundWork(sessionID string) {
 		la.mu.Unlock()
 		return
 	}
+	signInOver := false
+	if runsCommand(la.snap.BackgroundWork) && !runsCommand(items) && la.snap.Progress.PendingCode() != "" {
+		until := time.Now().UTC()
+		if started := la.snap.TurnStartedAt; la.snap.ActiveTurnID != "" && started != nil {
+			// Claude Code may begin to go on before this is heard. A code that it asks for within the turn is a new one.
+			until = *started
+		} else {
+			signInOver = la.checksReadyLocked()
+		}
+		la.snap.Progress = la.snap.Progress.CodesOver(until)
+	}
 	la.snap.BackgroundWork = items
 	saved, err := m.saveLocked(la)
 	if err == nil {
 		la.snap = saved
 	}
-	snap := la.snap
+	snap, turnID := la.snap, la.lastTurnID
 	la.mu.Unlock()
 	m.broadcastUpdate(snap)
+	if signInOver {
+		time.AfterFunc(signInOverGrace, func() { m.noteSignInOver(sessionID, turnID) })
+	}
+}
+
+// signInOverGrace is how long an agent has to go on by itself after its sign-in ended, as Claude Code does, before somebody is asked to write to it. It is shorter than the time after which a session is reported as done.
+const signInOverGrace = 500 * time.Millisecond
+
+func runsCommand(items []protocol.BackgroundWorkItem) bool {
+	return slices.ContainsFunc(items, func(it protocol.BackgroundWorkItem) bool { return !it.Idle })
+}
+
+// noteSignInOver has a session that came to rest with turn turnID ask for a message when nothing went on since its sign-in ended. Without it the session would count as done, although its work waited for the sign-in.
+func (m *Manager) noteSignInOver(sessionID, turnID string) {
+	la, ok := m.lookup(sessionID)
+	if !ok {
+		return
+	}
+	la.mu.Lock()
+	if a := la.snap; la.deleted || a.Archived || la.lastTurnID != turnID || !la.checksReadyLocked() || a.WaitingOn != nil || len(a.LaterMessages) > 0 || a.Progress.NeedsSince() != nil || runsCommand(a.BackgroundWork) {
+		la.mu.Unlock()
+		return
+	}
+	changed := la.snap
+	changed.Progress = changed.Progress.SignInOver(time.Now().UTC())
+	saved, err := m.store.SaveSession(changed)
+	if err != nil {
+		la.mu.Unlock()
+		return
+	}
+	la.snap = saved
+	la.mu.Unlock()
+	m.broadcastUpdate(saved)
 }
 
 // ListBackgroundWork returns a session's live background work inventory.
@@ -451,6 +495,7 @@ func (m *Manager) startAutonomousTurn(sessionID, turnID string) (_ context.Conte
 	la.snap.Status = protocol.SessionStatusRunning
 	la.snap.ActiveTurnID = turnID
 	la.snap.WaitingOn = nil
+	la.snap.Progress = la.snap.Progress.HeardOfSignIn()
 	la.snap.TurnStartedAt = new(time.Now().UTC())
 	la.snap.LastError = ""
 	ctx, cancel := context.WithCancel(context.Background())
@@ -896,6 +941,9 @@ func settleRecoveredRuntime(a *protocol.SessionSnapshot, live bool) bool {
 	changed := len(a.BackgroundWork) > 0
 	if !live {
 		noteEndedWork(a)
+		if runsCommand(a.BackgroundWork) && a.Progress.PendingCode() != "" {
+			a.Progress = a.Progress.SignInOver(time.Now().UTC())
+		}
 	}
 	a.BackgroundWork = nil
 	if live {

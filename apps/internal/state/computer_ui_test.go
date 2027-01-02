@@ -4,6 +4,7 @@ package state
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -107,7 +108,35 @@ func TestPhoneShowsTheInterfaceOfItsComputer(t *testing.T) {
 		t.Errorf("after the update the page is %q", text)
 	}
 
-	// One that fails to start gives way to the app's own, and does not come back until there is another.
+	// One whose process the system ended while the app was away loads again once the app is back, from an address that the web view does not have yet.
+	app.Post(func() { from.PageMessage(pageReady) })
+	seen := core.Environment{Idiom: core.IdiomPhone, HasWebView: true, HasIsolatedWebDataStore: true}
+	away := seen
+	away.Lifecycle = core.LifecycleBackground
+	app.SetEnvironment(away)
+	gone := from.source.GetUntracked()
+	app.Post(func() { from.PageFailed(core.ErrWebProcessGone); from.PageFailed(errors.New("connection refused")) })
+	app.Settle()
+	if from.source.GetUntracked() != gone {
+		t.Error("the page loads while its port is closed")
+	}
+	app.SetEnvironment(seen)
+	app.Settle()
+	if src := from.source.GetUntracked(); src == "" || src == gone {
+		t.Errorf("back in the app the page is at %q, before at %q", src, gone)
+	}
+	page.Jar, _ = cookiejar.New(nil)
+	if text := reads(); !strings.HasSuffix(text, "second") {
+		t.Errorf("after the return the page is %q", text)
+	}
+
+	// One that fails to start gets a second try, gives way to the app's own after that, and does not come back until there is another.
+	gone = from.source.GetUntracked()
+	app.Post(func() { from.PageFailed(core.ErrWebProcessGone) })
+	app.Settle()
+	if src := from.source.GetUntracked(); src == "" || src == gone {
+		t.Errorf("after the first failure the page is at %q, before at %q", src, gone)
+	}
 	app.Post(func() { from.PageFailed(core.ErrWebProcessGone) })
 	app.Settle()
 	if src := from.source.GetUntracked(); src != "" {
@@ -138,6 +167,39 @@ func TestPhoneShowsTheInterfaceOfItsComputer(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.WaitUntil(20*time.Second, func() bool { return from.source.GetUntracked() == "" })
+}
+
+// TestTheComputerIsAskedUntilItAnswers has the computer fail to say what it hands out, as one does that just started and has not reached the control computer.
+func TestTheComputerIsAskedUntilItAnswers(t *testing.T) {
+	home := t.TempDir()
+	// Published before the computer starts, it is nothing new to it that it would tell by itself.
+	first := publishPage(t, home, "first")
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	record := filepath.Join(home, "phone-ui", "published.json")
+	if err := os.Rename(record, record+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(record, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	phone, app := startBrowserPhone(t)
+	from := phone.ComputerUI
+	pairBrowserPhone(t, phone, app, d, protocol.PresetOperator, "Studio")
+	app.WaitUntil(20*time.Second, func() bool { return phone.ConnStatus.GetUntracked() == "connected" })
+	if _, err := phone.Client().PhoneUI(t.Context()); err == nil {
+		t.Fatal("the computer answers although it cannot read what it hands out")
+	}
+	if err := os.Remove(record); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(record+".away", record); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitUntil(20*time.Second, func() bool { return from.offered.GetUntracked() == first.Revision })
 }
 
 // TestEachComputerHasItsOwnChoice turns the interface of one computer on and opens another one, which hands out its own and is not asked for it.
@@ -198,6 +260,75 @@ func TestEachComputerHasItsOwnChoice(t *testing.T) {
 	app.Settle()
 	if _, chosen := from.chosen.GetUntracked()[studio.ID]; chosen || on() || from.source.GetUntracked() != "" {
 		t.Error("another computer at the address of the first has its choice")
+	}
+}
+
+// TestTheComputerOffersItsInterface turns it on and off at the computer, and the phone follows without its settings.
+func TestTheComputerOffersItsInterface(t *testing.T) {
+	home := t.TempDir()
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	store := phoneui.New(home)
+	tell := func(phones string) {
+		t.Helper()
+		if err := store.SetPhones(phones); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := publishPage(t, home, "first")
+	phone, app := startBrowserPhone(t)
+	from := phone.ComputerUI
+	pairBrowserPhone(t, phone, app, d, protocol.PresetOperator, "Studio")
+	app.WaitUntil(20*time.Second, func() bool { return from.offered.GetUntracked() == first.Revision })
+	if from.invited != "" {
+		t.Fatal("it is offered although the computer does not ask for that")
+	}
+
+	tell(protocol.PhoneUIOn)
+	app.WaitUntil(20*time.Second, func() bool { return from.invited == first.Revision })
+	if from.source.GetUntracked() != "" || from.pulling != "" {
+		t.Error("the interface of a computer came without a word of the user")
+	}
+	app.Post(func() { from.SetOn(true) })
+	app.WaitUntil(20*time.Second, func() bool { return from.shown.Revision == first.Revision })
+
+	// The computer takes it from everybody, and gives it back to those who had it.
+	tell(protocol.PhoneUIOff)
+	app.WaitUntil(20*time.Second, func() bool { return from.source.GetUntracked() == "" })
+	tell(protocol.PhoneUIOn)
+	app.WaitUntil(20*time.Second, func() bool { return from.shown.Revision == first.Revision })
+
+	// Whoever went back is not asked again, also not about the next one.
+	app.Post(func() { from.SetOn(false) })
+	second := publishPage(t, home, "second")
+	app.WaitUntil(20*time.Second, func() bool { return from.offered.GetUntracked() == second.Revision })
+	app.Settle()
+	if from.invited == second.Revision || from.source.GetUntracked() != "" {
+		t.Error("it is offered again to somebody who went back")
+	}
+}
+
+// TestALookerOnIsNotOfferedTheInterface keeps the microphone of a phone that may only look on at a computer from its page.
+func TestALookerOnIsNotOfferedTheInterface(t *testing.T) {
+	home := t.TempDir()
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ui := publishPage(t, home, "theirs")
+	if err := phoneui.New(home).SetPhones(protocol.PhoneUIOn); err != nil {
+		t.Fatal(err)
+	}
+	phone, app := startBrowserPhone(t)
+	pairBrowserPhone(t, phone, app, d, protocol.PresetViewer, "Colleague")
+	app.WaitUntil(20*time.Second, func() bool { return phone.ComputerUI.offered.GetUntracked() == ui.Revision })
+	app.Settle()
+	if phone.ComputerUI.invited != "" {
+		t.Error("the interface of a computer is offered to a phone that may only look on there")
 	}
 }
 

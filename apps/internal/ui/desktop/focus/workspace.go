@@ -49,9 +49,9 @@ func Workspaces(cx *core.Scope, a *state.AppState, q *core.Signal[string], choos
 					w := item()
 					var parts []string
 					switch a.WorkspaceAttentionKind(w) {
-					case state.AttentionPermission, state.AttentionQuestion, state.AttentionUsageLimited:
+					case state.AttentionPermission, state.AttentionQuestion:
 						parts = append(parts, locales.FlowAttention(cx))
-					case state.AttentionWorking:
+					case state.AttentionWorking, state.AttentionUsageLimited:
 						parts = append(parts, locales.FocusRunning(cx))
 					case state.AttentionFailed:
 						parts = append(parts, locales.FlowFailed(cx))

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -127,10 +128,11 @@ func TestWhyPlacedGoesByTheTier(t *testing.T) {
 	}
 }
 
-// TestLivePlacementUsesJevForAmbiguousTiersAndFallsBack verifies that live
-// placement runs deterministic rules first, consults Jev only for ambiguous
-// tasks with caching and hard fallback, never leaks prompts/credentials, and
-// never lets Jev override host caps or cordons.
+// TestLivePlacementUsesJevForAmbiguousTiersAndFallsBack verifies that --on auto
+// placement defaults to TypeSafe Jev (jev-latest), evaluates constraints/hosts/
+// tiers with live metrics, falls back to rules with an explicit logged reason
+// on low confidence or errors, never leaks prompts/credentials, and never lets
+// Jev override host caps or cordons.
 func TestLivePlacementUsesJevForAmbiguousTiersAndFallsBack(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
@@ -146,29 +148,63 @@ func TestLivePlacementUsesJevForAmbiguousTiersAndFallsBack(t *testing.T) {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		case "low_conf":
-			_, _ = w.Write([]byte(`{"answers":{"tier":{"type":"choice","choice":"heavy","confidence":0.61}}}`))
+			_, _ = w.Write([]byte(`{"model":"jev-1.14.0","answers":{"constraint":{"type":"choice","choice":"none","confidence":0.95},"host":{"type":"choice","choice":"Small Host","confidence":0.58},"tier":{"type":"choice","choice":"heavy","confidence":0.61}}}`))
 			return
 		}
 		var req struct {
+			Model string `json:"model"`
 			State string `json:"state"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		choice, conf := "standard", 0.91
+		if req.Model != "jev-latest" {
+			t.Errorf("request model = %q, want jev-latest", req.Model)
+		}
+		var state placement.PlacementInput
+		if err := json.Unmarshal([]byte(req.State), &state); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		tierChoice, tierConf := "standard", 0.91
+		hostChoice := state.Hosts[0].Key
+		for _, h := range state.Hosts {
+			if h.Cores >= 8 {
+				hostChoice = h.Key
+			}
+		}
 		switch {
-		case strings.Contains(req.State, "microcopy"):
-			choice, conf = "light", 0.95
-		case strings.Contains(req.State, "20 services"):
-			choice, conf = "heavy", 0.96
+		case strings.Contains(state.Task, "microcopy") || strings.Contains(state.Task, "typo"):
+			tierChoice, tierConf = "light", 0.95
+			for _, h := range state.Hosts {
+				if h.Name == "Small Host" {
+					hostChoice = h.Key
+				}
+			}
+		case strings.Contains(state.Task, "20 services"):
+			tierChoice, tierConf = "heavy", 0.96
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
+			"model": "jev-1.14.0",
 			"answers": map[string]any{
+				"constraint": map[string]any{
+					"type":       "choice",
+					"choice":     "none",
+					"confidence": 0.99,
+				},
+				"host": map[string]any{
+					"type":       "choice",
+					"choice":     hostChoice,
+					"confidence": 0.96,
+					"probabilities": map[string]float64{
+						hostChoice: 0.98,
+					},
+				},
 				"tier": map[string]any{
 					"type":       "choice",
-					"choice":     choice,
-					"confidence": conf,
+					"choice":     tierChoice,
+					"confidence": tierConf,
 				},
 			},
 		})
@@ -183,6 +219,7 @@ func TestLivePlacementUsesJevForAmbiguousTiersAndFallsBack(t *testing.T) {
 	}
 	gitT(t, home, "init", "--quiet", "--bare", "-b", "main", origin)
 
+	var largeHome string
 	startHost := func(name string, cores int, classifier *placement.TierClassifier) *placedHost {
 		h := &placedHost{repo: filepath.Join(home, name, "shop")}
 		gitT(t, home, "clone", "--quiet", origin, h.repo)
@@ -193,6 +230,9 @@ func TestLivePlacementUsesJevForAmbiguousTiersAndFallsBack(t *testing.T) {
 			gitT(t, h.repo, "push", "--quiet", "origin", "main")
 		}
 		f := newFleetDaemon(t)
+		if name == "large" {
+			largeHome = f.home
+		}
 		url := "ws://" + f.addr + "/ws"
 		h.fleetOptions = &FleetOptions{
 			SelfAddresses: func(protocol.ConnectedHost) []string { return []string{url} },
@@ -248,68 +288,78 @@ func TestLivePlacementUsesJevForAmbiguousTiersAndFallsBack(t *testing.T) {
 		return resp
 	}
 
-	// 1. Deterministic rule skips Jev completely.
+	// 1. Even a deterministic-tier prompt routes placement through Jev by default while preserving rule tier.
 	det := place("Fix a typo in the README secret-det-prompt", "")
-	if calls.Load() != 0 {
-		t.Fatalf("deterministic prompt called Jev %d times", calls.Load())
+	if calls.Load() != 1 {
+		t.Fatalf("placement called Jev %d times, want 1", calls.Load())
 	}
-	if !strings.Contains(det.PlacedBecause, "source rules") || strings.Contains(det.PlacedBecause, "secret-det-prompt") || strings.Contains(det.PlacedBecause, secretKey) {
+	if !strings.Contains(det.PlacedBecause, "placement by jev") || !strings.Contains(det.PlacedBecause, "source rules") || strings.Contains(det.PlacedBecause, "secret-det-prompt") || strings.Contains(det.PlacedBecause, secretKey) {
 		t.Errorf("det PlacedBecause = %q", det.PlacedBecause)
 	}
 
-	// 2. Ambiguous light task -> Jev changes standard->light -> routes to 2-core Small Host.
+	// 2. Ambiguous light task -> Jev chooses Small Host and light tier.
 	lightResp := place("Polish the empty-state microcopy secret-light-prompt", "")
 	if lightResp.Host == nil || lightResp.Host.Name != "Small Host" {
 		t.Fatalf("light task placed on %+v (%q), want Small Host", lightResp.Host, lightResp.PlacedBecause)
 	}
-	if !strings.Contains(lightResp.PlacedBecause, "source jev") || !strings.Contains(lightResp.PlacedBecause, "tier light") || !strings.Contains(lightResp.PlacedBecause, "confidence 0.95") || !strings.Contains(lightResp.PlacedBecause, "changed from rules standard") {
+	if !strings.Contains(lightResp.PlacedBecause, "placement by jev") || !strings.Contains(lightResp.PlacedBecause, "source jev") || !strings.Contains(lightResp.PlacedBecause, "tier light") || !strings.Contains(lightResp.PlacedBecause, "confidence 0.95") || !strings.Contains(lightResp.PlacedBecause, "changed from rules standard") {
 		t.Errorf("light PlacedBecause = %q", lightResp.PlacedBecause)
 	}
 	if strings.Contains(lightResp.PlacedBecause, "secret-light-prompt") || strings.Contains(lightResp.PlacedBecause, secretKey) {
 		t.Errorf("light PlacedBecause leaked prompt or secret: %q", lightResp.PlacedBecause)
 	}
 
-	// 3. Repeated identical ambiguous light task hits cache (no second Jev call).
-	cachedResp := place("Polish the empty-state microcopy secret-light-prompt", "")
-	if calls.Load() != 1 || !strings.Contains(cachedResp.PlacedBecause, "source jev, cached") {
-		t.Errorf("calls=%d cached PlacedBecause=%q", calls.Load(), cachedResp.PlacedBecause)
-	}
-
-	// 4. Ambiguous heavy task -> Jev changes standard->heavy -> stays on 8-core large host.
+	// 3. Ambiguous heavy task -> Jev chooses 8-core local host and heavy tier.
 	heavyResp := place("Compile all 20 services and verify integration matrix", "")
 	if heavyResp.Host != nil {
 		t.Fatalf("heavy task placed on %+v (%q), want 8-core local host", heavyResp.Host, heavyResp.PlacedBecause)
 	}
-	if !strings.Contains(heavyResp.PlacedBecause, "source jev") || !strings.Contains(heavyResp.PlacedBecause, "tier heavy") || !strings.Contains(heavyResp.PlacedBecause, "changed from rules standard") {
+	if !strings.Contains(heavyResp.PlacedBecause, "placement by jev") || !strings.Contains(heavyResp.PlacedBecause, "source jev") || !strings.Contains(heavyResp.PlacedBecause, "tier heavy") || !strings.Contains(heavyResp.PlacedBecause, "changed from rules standard") {
 		t.Errorf("heavy PlacedBecause = %q", heavyResp.PlacedBecause)
 	}
 
-	// 5. Ambiguous standard task -> Jev confirms standard.
+	// 4. Ambiguous standard task -> Jev confirms standard.
 	stdResp := place("Add pagination helper to the workspace handler", "")
-	if !strings.Contains(stdResp.PlacedBecause, "source jev") || !strings.Contains(stdResp.PlacedBecause, "tier standard") || !strings.Contains(stdResp.PlacedBecause, "confirmed rules standard") {
+	if !strings.Contains(stdResp.PlacedBecause, "placement by jev") || !strings.Contains(stdResp.PlacedBecause, "source jev") || !strings.Contains(stdResp.PlacedBecause, "tier standard") || !strings.Contains(stdResp.PlacedBecause, "confirmed rules standard") {
 		t.Errorf("standard PlacedBecause = %q", stdResp.PlacedBecause)
 	}
 
-	// 6. Failure fallback (low confidence) -> falls back to rules immediately.
+	// 5. Failure fallback (low confidence) -> falls back to rules immediately with logged reason.
 	mode.Store("low_conf")
 	fbResp := place("Ambiguous task with low confidence", "")
-	if !strings.Contains(fbResp.PlacedBecause, "source rules, fallback low_confidence, confidence 0.61") {
+	if !strings.Contains(fbResp.PlacedBecause, "placement by rules (fallback low_confidence") || !strings.Contains(fbResp.PlacedBecause, "source rules, fallback low_confidence, confidence 0.61") {
 		t.Errorf("fallback PlacedBecause = %q", fbResp.PlacedBecause)
 	}
 
-	// 7. Telemetry in PlacementStatus reflects Last.Tier and TierStats without leaks.
+	// 6. Telemetry in PlacementStatus reflects Last.Jev, Last.Tier, JevStats, and TierStats without leaks.
 	st, err := large.cl.PlacementStatus(ctx)
-	if err != nil || st.Last == nil || st.Last.Tier == nil || st.TierStats == nil {
+	if err != nil || st.Last == nil || st.Last.Tier == nil || st.Last.Jev == nil || st.TierStats == nil || st.JevStats == nil {
 		t.Fatalf("status = %+v, err = %v", st, err)
+	}
+	if st.Last.Jev.Source != "rules" || st.Last.Jev.Fallback != placement.JevFallbackLowConfidence {
+		t.Errorf("last jev telemetry = %+v", st.Last.Jev)
 	}
 	if st.Last.Tier.Source != "rules" || st.Last.Tier.Fallback != placement.JevFallbackLowConfidence {
 		t.Errorf("last tier telemetry = %+v", st.Last.Tier)
 	}
-	if st.TierStats.RulesDirect != 1 || st.TierStats.JevAccepted != 4 || st.TierStats.JevCacheHits != 1 || st.TierStats.JevFallbacks != 1 {
+	if st.JevStats.Total != 5 || st.JevStats.JevAccepted != 4 || st.JevStats.RulesFallbacks != 1 {
+		t.Errorf("jevStats = %+v", st.JevStats)
+	}
+	if st.TierStats.RulesDirect != 1 || st.TierStats.JevAccepted != 3 || st.TierStats.JevFallbacks != 1 {
 		t.Errorf("tierStats = %+v", st.TierStats)
 	}
+	logBytes, err := os.ReadFile(filepath.Join(largeHome, "daemon.log"))
+	if err != nil {
+		t.Fatalf("read daemon.log: %v", err)
+	}
+	logText := string(logBytes)
+	for _, want := range []string{"placement decision", "placement fell back to rules", "placed new work"} {
+		if !strings.Contains(logText, want) {
+			t.Errorf("daemon.log missing %q", want)
+		}
+	}
 
-	// 8. Jev must never override host caps/cordons: cordon the 8-core host, then dispatch heavy work.
+	// 7. Jev must never override host caps/cordons: cordon the 8-core host, then dispatch heavy work.
 	mode.Store("ok")
 	cordon := true
 	if _, err := large.changePlacement(protocol.PlacementChange{Cordon: &cordon}); err != nil {
@@ -323,9 +373,9 @@ func TestLivePlacementUsesJevForAmbiguousTiersAndFallsBack(t *testing.T) {
 }
 
 // TestWorkerPlacementForwardsJevTelemetryToControl verifies that when a worker
-// asks the control computer to place ambiguous work, the worker classifies via
-// Jev once and forwards the tier telemetry so control includes it in the final
-// placement reason and status without re-calling Jev.
+// asks the control computer to place work, control runs the single TypeSafe Jev
+// decision with full fleet metrics (avoiding duplicate worker calls) and records
+// both Jev placement and tier telemetry in the final reason and status.
 func TestWorkerPlacementForwardsJevTelemetryToControl(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
@@ -333,12 +383,38 @@ func TestWorkerPlacementForwardsJevTelemetryToControl(t *testing.T) {
 	var workerCalls, controlCalls atomic.Int32
 	workerJev := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		workerCalls.Add(1)
-		_, _ = w.Write([]byte(`{"answers":{"tier":{"type":"choice","choice":"light","confidence":0.94}}}`))
+		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer workerJev.Close()
 	controlJev := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		controlCalls.Add(1)
-		w.WriteHeader(http.StatusInternalServerError)
+		var req struct {
+			State string `json:"state"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		var state placement.PlacementInput
+		if err := json.Unmarshal([]byte(req.State), &state); err != nil || len(state.Hosts) < 2 {
+			t.Errorf("control Jev request missing fleet hosts: %q", req.State)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		chosen := state.Hosts[0].Key
+		for _, h := range state.Hosts {
+			if h.Name == "Worker" {
+				chosen = h.Key
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"model": "jev-1.14.0",
+			"answers": map[string]any{
+				"constraint": map[string]any{"type": "choice", "choice": "none", "confidence": 0.99},
+				"host":       map[string]any{"type": "choice", "choice": chosen, "confidence": 0.96},
+				"tier":       map[string]any{"type": "choice", "choice": "light", "confidence": 0.94},
+			},
+		})
 	}))
 	defer controlJev.Close()
 
@@ -352,7 +428,6 @@ func TestWorkerPlacementForwardsJevTelemetryToControl(t *testing.T) {
 	})
 
 	control.link(t, ctx, "Worker", worker)
-	// Whoever adds the first host becomes the control computer. The worker adds one too, so it has to know of the other's choice before.
 	waitFor(t, 10*time.Second, "worker knows control", func() bool {
 		return !worker.isControl() && control.isControl()
 	})
@@ -365,17 +440,265 @@ func TestWorkerPlacementForwardsJevTelemetryToControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if workerCalls.Load() != 1 || controlCalls.Load() != 0 {
-		t.Fatalf("calls worker=%d control=%d, want 1 and 0", workerCalls.Load(), controlCalls.Load())
+	if workerCalls.Load() != 0 || controlCalls.Load() != 1 {
+		t.Fatalf("calls worker=%d control=%d, want 0 and 1", workerCalls.Load(), controlCalls.Load())
 	}
-	if !strings.Contains(resp.PlacedBecause, "source jev") || !strings.Contains(resp.PlacedBecause, "tier light") || !strings.Contains(resp.PlacedBecause, "confidence 0.94") {
+	if !strings.Contains(resp.PlacedBecause, "placement by jev") || !strings.Contains(resp.PlacedBecause, "source jev") || !strings.Contains(resp.PlacedBecause, "tier light") || !strings.Contains(resp.PlacedBecause, "confidence 0.94") {
 		t.Errorf("worker PlacedBecause = %q", resp.PlacedBecause)
 	}
 	st, err := control.cl.PlacementStatus(ctx)
-	if err != nil || st.Last == nil || st.Last.Tier == nil || st.Last.Tier.Source != "jev" || st.Last.Tier.Tier != protocol.TaskTierLight {
+	if err != nil || st.Last == nil || st.Last.Jev == nil || st.Last.Jev.Source != "jev" || st.Last.Tier == nil || st.Last.Tier.Source != "jev" || st.Last.Tier.Tier != protocol.TaskTierLight {
 		t.Fatalf("control status last = %+v, err = %v", st.Last, err)
 	}
-	if st.TierStats == nil || st.TierStats.JevAccepted != 1 {
-		t.Fatalf("control tierStats = %+v", st.TierStats)
+	if st.JevStats == nil || st.JevStats.JevAccepted != 1 || st.TierStats == nil || st.TierStats.JevAccepted != 1 {
+		t.Fatalf("control stats jev=%+v tier=%+v", st.JevStats, st.TierStats)
+	}
+}
+
+// TestAutoPlacementRoutesConstraintsAndLogsJevDecision verifies end-to-end
+// --on auto routing across mac-studio (darwin control), pc-win11 (windows), and
+// a cloud node: pure code goes to cloud, bw credentials pin to mac-studio (and
+// never grow cloud nodes), Windows pins to pc-win11, and Jev outages fall back
+// to deterministic rules with explicit logged reasons.
+func TestAutoPlacementRoutesConstraintsAndLogsJevDecision(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+
+	var failJev atomic.Bool
+	var jevCalls atomic.Int64
+	jevServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		jevCalls.Add(1)
+		if failJev.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		var req struct {
+			Model string `json:"model"`
+			State string `json:"state"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		var state placement.PlacementInput
+		if err := json.Unmarshal([]byte(req.State), &state); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		task := strings.ToLower(state.Task)
+		constraint := "none"
+		host := ""
+		switch {
+		case strings.Contains(task, "bitwarden") || strings.Contains(task, "bw "):
+			constraint = "bw_credentials"
+			for _, h := range state.Hosts {
+				if !h.Cloud && h.OS == "darwin" {
+					host = h.Key
+				}
+			}
+		case strings.Contains(task, "windows"):
+			constraint = "windows"
+			for _, h := range state.Hosts {
+				if !h.Cloud && h.OS == "windows" {
+					host = h.Key
+				}
+			}
+		default:
+			constraint = "none"
+			for _, h := range state.Hosts {
+				if h.Cloud {
+					host = h.Key
+				}
+			}
+		}
+		if host == "" && len(state.Hosts) > 0 {
+			host = state.Hosts[0].Key
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"model": "jev-1.14.0",
+			"answers": map[string]any{
+				"constraint": map[string]any{"type": "choice", "choice": constraint, "confidence": 0.99},
+				"host":       map[string]any{"type": "choice", "choice": host, "confidence": 0.97, "probabilities": map[string]float64{host: 0.98}},
+				"tier":       map[string]any{"type": "choice", "choice": "standard", "confidence": 0.90},
+			},
+		})
+	}))
+	defer jevServer.Close()
+
+	all := startPlacedHosts(t, ctx, 4, "repo", "win", "cloudnode")
+	repoHost, winHost, cloudNode := all[0], all[1], all[2]
+	// Label winHost as windows so OS constraints see a Windows physical machine.
+	winCfg, err := winHost.cl.GetDaemonConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	winCfg.Placement.Labels = map[string]string{protocol.HostLabelOS: "windows", protocol.HostLabelArch: "amd64"}
+	if _, err := winHost.cl.SetDaemonConfig(ctx, winCfg); err != nil {
+		t.Fatal(err)
+	}
+
+	home := t.TempDir()
+	config := "placement:\n  max_sessions: 4\n  labels:\n    os: darwin\n    arch: arm64\ncloud:\n  gcp:\n    daily_budget_usd: 500\ncloud_pool:\n  enabled: true\n  accounts: [gcp]\n  types: {e2-standard-4: 0.2, e2-standard-8: 0.4}\n  providers: []\n  github: \"off\"\n"
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mac := &placedHost{repo: repoHost.repo}
+	f := newFleetDaemon(t)
+	url := "ws://" + f.addr + "/ws"
+	mac.fleetOptions = &FleetOptions{
+		SelfAddresses: func(protocol.ConnectedHost) []string { return []string{url} },
+		ShareAddress:  func(to protocol.ConnectedHost) string { return to.URL },
+		SelfEntry:     func() string { return f.addr },
+	}
+	d, err := Start(Options{
+		HomeDir:    home,
+		ListenAddr: f.addr,
+		MachineLoad: func() protocol.MachineStatus {
+			st := mac.load()
+			st.Cores = 8
+			return st
+		},
+		Fleet: mac.fleetOptions,
+		TierClassifier: placement.NewTierClassifier(placement.TierClassifierOptions{
+			Client: placement.JevClient{Endpoint: jevServer.URL, TokenSource: func() (string, error) { return "sk-test", nil }},
+		}),
+		Cloud: &CloudOptions{
+			PollInterval: 50 * time.Millisecond,
+			Open:         func(string, map[string]string) (cloud.Provider, error) { return &fakeCloudProvider{}, nil },
+			Installable:  func(string) error { return nil },
+			Install:      func(context.Context, sshtunnel.Target, func(string)) error { return nil },
+			Run:          func(context.Context, sshtunnel.Target, string) (string, error) { return "", nil },
+			HostURL:      func(string) string { return cloudNode.WSURL() },
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	mac.Daemon = d
+	mac.cl = dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	if mac.project, err = mac.cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: repoHost.repo}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mac.cl.CloudLogin(ctx, protocol.CloudLoginRequest{Provider: "gcp", Credentials: map[string]string{"serviceAccount": "fake-gcp-key"}}); err != nil {
+		t.Fatal(err)
+	}
+	// Spin up one live cloud pool node and link pc-win11 so all 3 host classes are live.
+	q, err := mac.cl.CloudQuote(ctx, protocol.CloudQuoteRequest{Spec: protocol.CloudNodeSpec{Provider: "gcp", Name: "cloud-node", InstanceType: "e2-standard-4"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mac.cl.CloudApprove(ctx, protocol.CloudApproveRequest{QuoteID: q.ID, Hourly: q.Price.Hourly, Currency: q.Price.Currency}); err != nil {
+		t.Fatal(err)
+	}
+	mac.link(t, ctx, "pc-win11", winHost)
+	waitFor(t, 15*time.Second, "cloud node and pc-win11 online", func() bool {
+		mac.conn.placer.Refresh(ctx)
+		st := mac.conn.placer.Status(ctx)
+		var hasCloud, hasWin bool
+		for _, h := range st.Hosts {
+			if strings.HasPrefix(h.ID, "cloud-") && h.Reason == "" {
+				hasCloud = true
+			}
+			if h.Name == "pc-win11" && h.Reason == "" {
+				hasWin = true
+			}
+		}
+		return hasCloud && hasWin
+	})
+
+	place := func(prompt string) protocol.CreateWorkspaceResponse {
+		t.Helper()
+		req := mac.request(prompt)
+		req.InitialSession = nil
+		resp, err := mac.cl.CreateWorkspace(ctx, req)
+		if err != nil {
+			t.Fatalf("place %q: %v", prompt, err)
+		}
+		return resp
+	}
+
+	// 1. Pure code task -> Jev routes to cloud node.
+	codeResp := place("Refactor the retry backoff helper and add unit tests")
+	if codeResp.Host == nil || !strings.HasPrefix(codeResp.Host.ID, "cloud-") {
+		t.Fatalf("pure code went to %+v (%q), want cloud node", codeResp.Host, codeResp.PlacedBecause)
+	}
+	if !strings.Contains(codeResp.PlacedBecause, "placement by jev") || !strings.Contains(codeResp.PlacedBecause, "constraint none") {
+		t.Errorf("code PlacedBecause = %q", codeResp.PlacedBecause)
+	}
+
+	// 2. Credential (bw) task -> Jev pins to mac-studio (control darwin host), off cloud.
+	credResp := place("Use bw CLI to fetch staging API token from Bitwarden and update config")
+	if credResp.Host != nil {
+		t.Fatalf("bw task went to %+v (%q), want local mac-studio", credResp.Host, credResp.PlacedBecause)
+	}
+	if !strings.Contains(credResp.PlacedBecause, "constraint bw_credentials") || !strings.Contains(credResp.PlacedBecause, "excluded by Jev constraint bw_credentials") {
+		t.Errorf("cred PlacedBecause = %q", credResp.PlacedBecause)
+	}
+
+	// 3. Windows task -> Jev pins to pc-win11, off cloud.
+	winResp := place("Build the Windows desktop MSI installer and run PowerShell smoke tests")
+	if winResp.Host == nil || winResp.Host.Name != "pc-win11" {
+		t.Fatalf("windows task went to %+v (%q), want pc-win11", winResp.Host, winResp.PlacedBecause)
+	}
+	if !strings.Contains(winResp.PlacedBecause, "constraint windows") {
+		t.Errorf("win PlacedBecause = %q", winResp.PlacedBecause)
+	}
+
+	// A Windows task that waits for the Windows computer asks Jev once, and an outage meanwhile does not send it elsewhere.
+	full := func(h *placedHost, id string, cpu int64) {
+		t.Helper()
+		h.cpu.Store(cpu)
+		waitFor(t, 20*time.Second, "the load of a host to be known", func() bool {
+			mac.conn.placer.Refresh(ctx)
+			i := slices.IndexFunc(mac.conn.placer.Status(ctx).Hosts, func(x protocol.PlacementHost) bool { return x.ID == id })
+			return i >= 0 && (mac.conn.placer.Status(ctx).Hosts[i].Reason != "") == (cpu > 90)
+		})
+	}
+	full(winHost, winResp.Host.ID, 99)
+	asked := jevCalls.Load()
+	waiting := make(chan protocol.CreateWorkspaceResponse, 1)
+	go func() {
+		req := mac.request("Try the Windows setup program on a real desktop")
+		req.InitialSession = nil
+		resp, err := mac.cl.CreateWorkspace(ctx, req)
+		if err != nil {
+			t.Errorf("the waiting task: %v", err)
+		}
+		waiting <- resp
+	}()
+	waitFor(t, 10*time.Second, "Jev to be asked", func() bool { return jevCalls.Load() > asked })
+	failJev.Store(true)
+	full(mac, "", 99)
+	select {
+	case resp := <-waiting:
+		t.Fatalf("the waiting task went to %+v (%q)", resp.Host, resp.PlacedBecause)
+	case <-time.After(3 * placementRetry):
+	}
+	if n := jevCalls.Load() - asked; n != 1 {
+		t.Errorf("Jev was asked %d times for one waiting task, want 1", n)
+	}
+	full(winHost, winResp.Host.ID, 5)
+	if resp := <-waiting; resp.Host == nil || resp.Host.Name != "pc-win11" {
+		t.Errorf("the waiting task went to %+v (%q), want pc-win11", resp.Host, resp.PlacedBecause)
+	}
+	full(mac, "", 5)
+
+	// 4. Jev outage -> falls back to deterministic rules and logs explicit reason.
+	failJev.Store(true)
+	fbResp := place("Add pagination tests for the list handler")
+	if !strings.Contains(fbResp.PlacedBecause, "placement by rules (fallback http_status: EveryAPI returned HTTP 503") {
+		t.Errorf("fallback PlacedBecause = %q", fbResp.PlacedBecause)
+	}
+
+	logBytes, err := os.ReadFile(filepath.Join(home, "daemon.log"))
+	if err != nil {
+		t.Fatalf("read daemon.log: %v", err)
+	}
+	logText := string(logBytes)
+	for _, want := range []string{"placement decision", "constraint=bw_credentials", "constraint=windows", "placement fell back to rules", "EveryAPI returned HTTP 503", "placed new work"} {
+		if !strings.Contains(logText, want) {
+			t.Errorf("daemon.log missing %q", want)
+		}
 	}
 }

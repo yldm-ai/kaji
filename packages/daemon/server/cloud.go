@@ -287,6 +287,11 @@ func (d *Daemon) cloudActivity(ctx context.Context) (protocol.CloudActivity, err
 	a.OnlyInspecting = turns > 0 && turns == inspecting && len(a.Working) == reasons
 	// Not since the daemon started: each update of Kaji restarts it, and a node that is updated more often than its idle time would never go. Nor by UpdatedAt of the sessions, which changes when somebody only reads one.
 	a.QuietSeconds = max(int64(time.Since(last).Seconds()), 0)
+	for _, s := range d.sessions.List("", false) {
+		if goesOnLater(s) {
+			a.Waiting = append(a.Waiting, cmp.Or(s.Title, s.ID))
+		}
+	}
 	if len(a.Working) > 0 {
 		return a, nil
 	}
@@ -298,6 +303,24 @@ func (d *Daemon) cloudActivity(ctx context.Context) (protocol.CloudActivity, err
 		a.Unsaved = append(a.Unsaved, p.what)
 	}
 	return a, err
+}
+
+// goesOnLater reports whether a session without a turn is still needed: it waits for an answer or for somebody to resume it, for its usage limit to reset, or for the time of a message. A proposal beside work that is done does not count, nor does a session that never had a message.
+func goesOnLater(s protocol.SessionSnapshot) bool {
+	if s.Archived || s.Labels[protocol.InspectionLabel] == "true" {
+		return false
+	}
+	if len(s.LaterMessages) > 0 {
+		return true
+	}
+	s.MoveProposal, s.SkillProposal, s.RuleProposals = nil, nil, nil
+	switch protocol.SessionHookState(s) {
+	case protocol.HookStateNeedsInput, protocol.HookStateBlocked, protocol.HookStateWaitingReset:
+		return true
+	case protocol.HookStateWaitingInput:
+		return s.LastSequence > 0
+	}
+	return false
 }
 
 // freshenRemotes fetches the default branch of the repositories with commits that no remote has, as these may have been merged since the last fetch. It reports whether it fetched any.

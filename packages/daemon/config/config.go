@@ -315,6 +315,7 @@ func cloneDaemonConfig(cfg protocol.DaemonConfig) protocol.DaemonConfig {
 	cfg.BackupModels = slices.Clone(cfg.BackupModels)
 	cfg.QuickReplies = slices.Clone(cfg.QuickReplies)
 	cfg.ComputerUseApps = slices.Clone(cfg.ComputerUseApps)
+	cfg.WakeHosts = maps.Clone(cfg.WakeHosts)
 	return cfg
 }
 

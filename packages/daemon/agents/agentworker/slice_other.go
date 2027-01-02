@@ -12,4 +12,6 @@ func capCPU(int) error { return nil }
 
 func capMemory(int) error { return nil }
 
+func endFirst(int) error { return nil }
+
 func workerEnv() []string { return nil }

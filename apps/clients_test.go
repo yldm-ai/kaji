@@ -152,6 +152,39 @@ func TestClientsLinkOnlyTheirOwn(t *testing.T) {
 	}
 }
 
+// TestPhoneFilesHaveEveryPackageOfTheApp compares what Go links into the phone's app with the files that its acceptance covers. A change of a package that is missing there would go to TestFlight without anybody trying it.
+func TestPhoneFilesHaveEveryPackageOfTheApp(t *testing.T) {
+	cmd := exec.Command("go", "list", "-deps", "./companion")
+	cmd.Env = append(os.Environ(), "GOOS=ios", "GOARCH=arm64", "CGO_ENABLED=1")
+	var problem strings.Builder
+	cmd.Stderr = &problem
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, &problem)
+	}
+	var files []string
+	for pkg := range strings.FieldsSeq(string(out)) {
+		if path, ok := strings.CutPrefix(pkg, "github.com/yldm-ai/kaji/"); ok && path != "apps/internal/changelog" { // The news change with every pull request.
+			files = append(files, path+"/a.go")
+		}
+	}
+	if len(files) < 20 {
+		t.Fatalf("found only the packages %v", files)
+	}
+	script := exec.Command("bash", "../.github/scripts/phone-ui-files.sh")
+	script.Stdin = strings.NewReader(strings.Join(files, "\n") + "\n")
+	covered, err := script.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Fields(string(covered))
+	for _, file := range files {
+		if !slices.Contains(got, file) {
+			t.Errorf("the app links %s, which phone-ui-files.sh leaves out", filepath.Dir(file))
+		}
+	}
+}
+
 // choosesLayout reports whether pkg is the main package or the shell of a client.
 func choosesLayout(pkg string) bool {
 	name, rest, _ := strings.Cut(strings.TrimPrefix(pkg, module+"/"), "/")

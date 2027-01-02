@@ -46,6 +46,7 @@ type connectedHostsState struct {
 
 	placer     *placement.Placer
 	stopPlacer context.CancelFunc
+	waker      hostWaker
 	// lastPlaced is the last decision of placeKeyed.
 	lastPlaced atomic.Pointer[protocol.PlacementDecision]
 
@@ -156,6 +157,9 @@ func (d *Daemon) startConnectedHosts() {
 	d.mcp.SetPlacer(func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
 		req.CreatedBy = protocol.ProvenanceMCPSession
 		req.OpenRepos = !mcp.CallerIsLimited(ctx)
+		if err := d.holdAgentWork(ctx, req); err != nil {
+			return protocol.CreateWorkspaceResponse{}, err
+		}
 		return d.placeWorkspace(ctx, nil, req)
 	})
 	d.sessions.SetRemoteSessions(mcpRemoteHosts{d: d})
@@ -190,6 +194,9 @@ func (m mcpRemoteHosts) call(ctx context.Context, serverID, msgType string, req,
 				return fmt.Errorf("%w: %s", hub.ErrHostNotConnected, serverID)
 			}
 			if perms.mayStartWork() {
+				if err := m.d.wakeForWork(ctx, h, msgType); err != nil {
+					return err
+				}
 				m.d.openReposOf(ctx, h.ID, msgType, req)
 			}
 			if !perms.isOwner() {
@@ -203,6 +210,9 @@ func (m mcpRemoteHosts) call(ctx context.Context, serverID, msgType string, req,
 		return m.d.conn.links.Call(ctx, serverID, msgType, req, out)
 	}
 	if h, ok := m.d.conn.links.Resolve(serverID); ok {
+		if err := m.d.wakeForWork(ctx, h, msgType); err != nil {
+			return err
+		}
 		m.d.openReposOf(ctx, h.ID, msgType, req)
 	}
 	reported := m.d.conn.links.HasReport()

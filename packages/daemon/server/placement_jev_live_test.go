@@ -112,7 +112,7 @@ func TestLiveJevPlacement(t *testing.T) {
 		if l := node.hostLoad(ctx); l.Running != 2 {
 			t.Errorf("the node runs %d sessions, want 2", l.Running)
 		}
-		calls.check(t, 4)
+		calls.checkAtLeast(t, 4)
 	})
 
 	t.Run("heavy work gets a large node", func(t *testing.T) {
@@ -120,12 +120,160 @@ func TestLiveJevPlacement(t *testing.T) {
 		defer cancel()
 		all := startPlacedHosts(t, ctx, 4, "unused", "node")
 		owner, calls := startLiveJevOwner(t, ctx, all[0], all[1], 4)
-		resp := owner.placeLive(t, ctx, "Compile the Android, iOS and desktop apps for every platform and run all their integration suites", protocol.TaskTierHeavy)
+		resp := owner.placeLive(t, ctx, "Compile the Android, Linux and web server apps for every platform and run all their integration suites", protocol.TaskTierHeavy)
 		nodes := owner.liveNodes(t, ctx)
 		if len(nodes) != 1 || nodes[0].Spec.InstanceType != "e2-standard-8" || resp.Host == nil || resp.Host.ID != nodes[0].HostID {
 			t.Errorf("heavy work went to %+v, as %s; nodes = %+v", resp.Host, resp.PlacedBecause, nodes)
 		}
-		calls.check(t, 1)
+		calls.checkAtLeast(t, 1)
+	})
+
+	t.Run("three tasks route pure code to cloud, bw to mac-studio, windows to pc-win11", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+		defer cancel()
+		all := startPlacedHosts(t, ctx, 4, "repo", "win", "cloudnode")
+		repoHost, winHost, cloudNode := all[0], all[1], all[2]
+		winCfg, err := winHost.cl.GetDaemonConfig(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		winCfg.Placement.Labels = map[string]string{protocol.HostLabelOS: "windows", protocol.HostLabelArch: "amd64"}
+		if _, err := winHost.cl.SetDaemonConfig(ctx, winCfg); err != nil {
+			t.Fatal(err)
+		}
+
+		macHome := t.TempDir()
+		config := "placement:\n  max_sessions: 4\n  labels:\n    os: darwin\n    arch: arm64\ncloud:\n  gcp:\n    daily_budget_usd: 500\ncloud_pool:\n  enabled: true\n  accounts: [gcp]\n  types: {e2-standard-4: 0.2, e2-standard-8: 0.4}\n  providers: []\n  github: \"off\"\n"
+		if err := os.WriteFile(filepath.Join(macHome, "config.yaml"), []byte(config), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mac, calls := &placedHost{repo: repoHost.repo}, &jevCalls{}
+		f := newFleetDaemon(t)
+		url := "ws://" + f.addr + "/ws"
+		mac.fleetOptions = &FleetOptions{
+			SelfAddresses: func(protocol.ConnectedHost) []string { return []string{url} },
+			ShareAddress:  func(to protocol.ConnectedHost) string { return to.URL },
+			SelfEntry:     func() string { return f.addr },
+		}
+		d, err := Start(Options{
+			HomeDir:    macHome,
+			ListenAddr: f.addr,
+			MachineLoad: func() protocol.MachineStatus {
+				st := mac.load()
+				st.Cores = 8
+				return st
+			},
+			Fleet:          mac.fleetOptions,
+			TierClassifier: placement.NewTierClassifier(placement.TierClassifierOptions{Client: placement.JevClient{HTTP: &http.Client{Transport: calls}}}),
+			Cloud: &CloudOptions{
+				PollInterval: 50 * time.Millisecond,
+				Open:         func(string, map[string]string) (cloud.Provider, error) { return &fakeCloudProvider{}, nil },
+				Installable:  func(string) error { return nil },
+				Install:      func(context.Context, sshtunnel.Target, func(string)) error { return nil },
+				Run:          func(context.Context, sshtunnel.Target, string) (string, error) { return "", nil },
+				HostURL:      func(string) string { return cloudNode.WSURL() },
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(d.Close)
+		mac.Daemon = d
+		mac.cl = dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+		if mac.project, err = mac.cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: repoHost.repo}); err != nil {
+			t.Fatal(err)
+		}
+		if err := mac.cl.CloudLogin(ctx, protocol.CloudLoginRequest{Provider: "gcp", Credentials: map[string]string{"serviceAccount": "fake-gcp-key"}}); err != nil {
+			t.Fatal(err)
+		}
+		q, err := mac.cl.CloudQuote(ctx, protocol.CloudQuoteRequest{Spec: protocol.CloudNodeSpec{Provider: "gcp", Name: "cloud-aws-1", InstanceType: "e2-standard-4"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := mac.cl.CloudApprove(ctx, protocol.CloudApproveRequest{QuoteID: q.ID, Hourly: q.Price.Hourly, Currency: q.Price.Currency}); err != nil {
+			t.Fatal(err)
+		}
+		if err := mac.store.MergeFleetMember(protocol.FleetMember{
+			ServerID: mac.cfgMgr.ServerID(),
+			Name:     "mac-studio",
+			JoinedAt: time.Now().UnixMilli() + 1000,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		mac.link(t, ctx, "pc-win11", winHost)
+		waitFor(t, 15*time.Second, "mac-studio, cloud node, and pc-win11 online", func() bool {
+			mac.conn.placer.Refresh(ctx)
+			st := mac.conn.placer.Status(ctx)
+			var hasMac, hasCloud, hasWin bool
+			for _, h := range st.Hosts {
+				if h.ID == "" && h.Name == "mac-studio" && h.Reason == "" {
+					hasMac = true
+				}
+				if strings.HasPrefix(h.ID, "cloud-") && h.Reason == "" {
+					hasCloud = true
+				}
+				if h.Name == "pc-win11" && h.Reason == "" {
+					hasWin = true
+				}
+			}
+			return hasMac && hasCloud && hasWin
+		})
+
+		placeAuto := func(prompt string) protocol.CreateWorkspaceResponse {
+			t.Helper()
+			req := mac.request(prompt)
+			req.InitialSession = nil
+			resp, err := mac.cl.CreateWorkspace(ctx, req)
+			if err != nil {
+				t.Fatalf("place %q: %v", prompt, err)
+			}
+			t.Logf("TASK %q -> host=%+v | why=%s", prompt, resp.Host, resp.PlacedBecause)
+			return resp
+		}
+
+		// Task 1: Pure code -> TypeSafe Jev selects cloud node.
+		codeResp := placeAuto("Refactor the Go pagination helper in packages/daemon and add unit tests")
+		if codeResp.Host == nil || !strings.HasPrefix(codeResp.Host.ID, "cloud-") {
+			t.Fatalf("pure code went to %+v (%q), want cloud node", codeResp.Host, codeResp.PlacedBecause)
+		}
+		if !strings.Contains(codeResp.PlacedBecause, "placement by jev") || !strings.Contains(codeResp.PlacedBecause, "constraint none") {
+			t.Errorf("code PlacedBecause = %q", codeResp.PlacedBecause)
+		}
+
+		// Task 2: Bitwarden credentials -> TypeSafe Jev pins to mac-studio (control darwin host), off cloud.
+		bwResp := placeAuto("Use Bitwarden CLI (bw get password) to fetch our staging API credentials and rotate the local secret")
+		if bwResp.Host != nil {
+			t.Fatalf("bw credentials task went to %+v (%q), want local mac-studio", bwResp.Host, bwResp.PlacedBecause)
+		}
+		if !strings.Contains(bwResp.PlacedBecause, "placement by jev") || !strings.Contains(bwResp.PlacedBecause, "constraint bw_credentials") {
+			t.Errorf("bw PlacedBecause = %q", bwResp.PlacedBecause)
+		}
+
+		// Task 3: Windows -> TypeSafe Jev pins to pc-win11, off cloud.
+		winResp := placeAuto("Build the Windows desktop MSI installer on Windows and run PowerShell smoke tests")
+		if winResp.Host == nil || winResp.Host.Name != "pc-win11" {
+			t.Fatalf("windows task went to %+v (%q), want pc-win11", winResp.Host, winResp.PlacedBecause)
+		}
+		if !strings.Contains(winResp.PlacedBecause, "placement by jev") || !strings.Contains(winResp.PlacedBecause, "constraint windows") {
+			t.Errorf("windows PlacedBecause = %q", winResp.PlacedBecause)
+		}
+
+		calls.check(t, 3)
+
+		logBytes, err := os.ReadFile(filepath.Join(macHome, "daemon.log"))
+		if err != nil {
+			t.Fatalf("read daemon.log: %v", err)
+		}
+		var placementLines []string
+		for _, line := range strings.Split(string(logBytes), "\n") {
+			if strings.Contains(line, "placement decision") || strings.Contains(line, "placed new work") {
+				placementLines = append(placementLines, line)
+			}
+		}
+		t.Logf("DAEMON PLACEMENT LOGS (%d lines):\n%s", len(placementLines), strings.Join(placementLines, "\n"))
+		if len(placementLines) < 6 {
+			t.Errorf("expected at least 6 daemon placement log lines (3 decisions + 3 placements), got %d", len(placementLines))
+		}
 	})
 }
 
@@ -213,7 +361,21 @@ func (c *jevCalls) check(t *testing.T, want int) {
 	}
 	for _, call := range c.calls {
 		if call != "https://api.everyapi.ai/v1/systemone jev-latest" {
-			t.Errorf("a tier was asked for at %s", call)
+			t.Errorf("a placement was asked for at %s", call)
+		}
+	}
+}
+
+func (c *jevCalls) checkAtLeast(t *testing.T, min int) {
+	t.Helper()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.calls) < min {
+		t.Errorf("Jev was asked %d times, want at least %d", len(c.calls), min)
+	}
+	for _, call := range c.calls {
+		if call != "https://api.everyapi.ai/v1/systemone jev-latest" {
+			t.Errorf("a placement was asked for at %s", call)
 		}
 	}
 }

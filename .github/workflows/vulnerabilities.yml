@@ -1,12 +1,6 @@
 name: Vulnerabilities
-# Compares the Go modules and pnpm lockfiles with the OSV database. It builds nothing and needs no secrets, so it also covers apps, whose private modules cannot be downloaded here. Locally: `make vulnerabilities`.
+# Compares the Go modules and pnpm lockfiles with the OSV database. It builds nothing and needs no secrets, so it also covers apps, whose private modules cannot be downloaded here. Once a day it also asks the repositories of these packages for the advisories that OSV does not have. Locally: `make vulnerabilities` and `make advisories`.
 on:
-  pull_request:
-    paths:
-      - '**/go.mod'
-      - '**/pnpm-lock.yaml'
-      - .github/osv-scanner.toml
-      - .github/workflows/vulnerabilities.yml
   # An advisory can appear without a change here.
   schedule:
     - cron: '23 5 * * *'
@@ -33,3 +27,19 @@ jobs:
           go-version-file: go.work
           cache: false
       - run: make vulnerabilities
+
+  advisories:
+    name: Advisories of the repositories
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: false
+      - run: make advisories
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

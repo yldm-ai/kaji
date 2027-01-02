@@ -3,6 +3,8 @@ package state
 import (
 	"cmp"
 	"context"
+	"encoding/json"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +21,8 @@ const (
 	// taskBoardAge is how old the board may become while it shows. A daemon tells of its own changes at once, and of those that another host's records bring when it reads them.
 	taskBoardAge     = 30 * time.Second
 	taskBoardTimeout = 20 * time.Second
+	// taskBoardTyping is how long a filter stays as it is before the host is asked for its tasks.
+	taskBoardTyping = 250 * time.Millisecond
 	// taskBoardActor is who moved and accepted a task in the app, which knows no name of its user.
 	taskBoardActor = "Kaji app"
 )
@@ -39,7 +43,24 @@ type TaskBoardState struct {
 	FilterAssignee *core.Signal[string]
 	FilterLabel    *core.Signal[string]
 	FilterOverdue  *core.Signal[bool]
-	Form           *TaskForm
+	// FilterSearch is what was typed into the search field, FilterHost the name of a host, FilterRepo a repository and FilterAttention why a task needs somebody.
+	FilterSearch, FilterHost, FilterRepo, FilterAttention *core.Signal[string]
+	Form                                                  *TaskForm
+	// Selection is the tasks that were picked to be changed together.
+	Selection *TaskSelection
+
+	// OfferUndo has the editor offer to put a task back that it took off the board. The page that shows the editor sets it.
+	OfferUndo bool
+
+	// limits are the columns of which more than the usual number of tasks is read.
+	limits *core.Signal[map[string]int]
+	// wanted is what the filters and the limits ask for, and found the last answer to such a request. Board stays whole beside it.
+	wanted *core.Memo[string]
+	found  *core.Signal[taskFinding]
+	// stopNarrow ends the wait before the board is read for a filter that is still being typed.
+	stopNarrow func() bool
+	// shown counts the pages that show the board.
+	shown int
 
 	seq   int
 	again bool
@@ -47,6 +68,12 @@ type TaskBoardState struct {
 	changing int
 	// sent is closed when the newest change has its answer.
 	sent chan struct{}
+}
+
+// taskFinding is the part of the board that a request with filters or limits got.
+type taskFinding struct {
+	wanted string
+	board  protocol.TaskBoard
 }
 
 // TaskForm is the editor of a task, new while ID is empty. Its fields stay as they are typed while the board changes under them.
@@ -89,6 +116,10 @@ func newTaskBoardState(cx *core.Scope, s *AppState) *TaskBoardState {
 		FilterAssignee: text(),
 		FilterLabel:    text(),
 		FilterOverdue:  core.NewSignal(cx, false),
+		FilterSearch:   text(), FilterHost: text(), FilterRepo: text(), FilterAttention: text(),
+		Selection: newTaskSelection(cx),
+		limits:    core.NewSignalFunc(cx, map[string]int(nil), nil),
+		found:     core.NewSignalFunc(cx, taskFinding{}, nil),
 		Form: &TaskForm{
 			Open: core.NewSignal(cx, false), ID: text(), Column: core.NewSignal(cx, protocol.TaskColumnBacklog),
 			Title: text(), Body: text(), Priority: text(), Labels: text(), Assignee: text(), DueAt: text(),
@@ -98,6 +129,19 @@ func newTaskBoardState(cx *core.Scope, s *AppState) *TaskBoardState {
 			Busy: core.NewSignal(cx, false), Failed: text(), NeedsEvidence: core.NewSignal(cx, false),
 		},
 	}
+	b.wanted = core.NewMemo(cx, func() string {
+		req := b.request()
+		if !req.Filters() && len(req.Hosts) == 0 && len(req.Limits) == 0 {
+			return ""
+		}
+		key, _ := json.Marshal(req)
+		return string(key)
+	})
+	cx.Effect(func() {
+		if b.wanted.Get() != "" {
+			cx.Untrack(b.narrow)
+		}
+	})
 	first := true
 	cx.Effect(func() {
 		s.ActiveHostID.Get()
@@ -119,6 +163,11 @@ func (b *TaskBoardState) forget() {
 		b.Loaded.Set(false)
 		b.Loading.Set(false)
 		b.Failed.Set("")
+		b.found.Set(taskFinding{})
+		b.limits.Set(nil)
+		b.FilterHost.Set("")
+		b.FilterRepo.Set("")
+		b.Select(false)
 		b.Close()
 	})
 }
@@ -128,6 +177,8 @@ func (b *TaskBoardState) Has() bool { return b.app.ServerInfo.Get().Features.Tas
 
 // Follow keeps the board current while cx shows it.
 func (b *TaskBoardState) Follow(cx *core.Scope) {
+	b.shown++
+	cx.Cleanup(func() { b.shown-- })
 	cx.Effect(func() {
 		if b.app.Connected() && b.Has() {
 			cx.Untrack(b.Refresh)
@@ -159,19 +210,37 @@ func (b *TaskBoardState) Refresh() {
 	b.seq++
 	seq := b.seq
 	b.Loading.Set(true)
+	var req protocol.TaskBoardRequest
+	found := taskFinding{}
+	b.app.Scope.Untrack(func() { req, found.wanted = b.request(), b.wanted.Get() })
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), taskBoardTimeout)
 		defer cancel()
 		board, err := cl.TaskBoard(ctx, protocol.TaskBoardRequest{})
+		if err == nil && found.wanted != "" {
+			found.board, err = cl.TaskBoard(ctx, req)
+		}
 		b.app.Scope.Post(func() {
 			if b.seq == seq {
-				b.took(board, err)
+				b.took(board, found, err)
 			}
 		})
 	}()
 }
 
-func (b *TaskBoardState) took(board protocol.TaskBoard, err error) {
+// narrow reads the board for the filters once they stay as they are for a moment. What is here already is filtered at once.
+func (b *TaskBoardState) narrow() {
+	if b.stopNarrow != nil {
+		b.stopNarrow()
+	}
+	b.stopNarrow = b.app.Scope.AfterFunc(taskBoardTyping, func() {
+		if b.Loaded.GetUntracked() {
+			b.Refresh()
+		}
+	})
+}
+
+func (b *TaskBoardState) took(board protocol.TaskBoard, found taskFinding, err error) {
 	b.app.Scope.Batch(func() {
 		b.Loading.Set(false)
 		if err != nil {
@@ -182,6 +251,7 @@ func (b *TaskBoardState) took(board protocol.TaskBoard, err error) {
 		b.Loaded.Set(true)
 		if b.changing == 0 {
 			b.Board.Set(board)
+			b.found.Set(found)
 		} else {
 			b.again = true
 		}
@@ -191,66 +261,102 @@ func (b *TaskBoardState) took(board protocol.TaskBoard, err error) {
 	}
 }
 
-// changed reads the board again after the host told of a change, if anything shows it.
+// changed reads the board again after the host told of a change, if anything shows it. A page that opens later reads it anyway.
 func (b *TaskBoardState) changed() {
-	if b.Loaded.GetUntracked() {
+	if b.shown > 0 && b.Loaded.GetUntracked() {
 		b.Refresh()
 	}
 }
 
-// HasFilters reports whether any client-side filter is active (tracked).
+// HasFilters reports whether any filter is active (tracked).
 func (b *TaskBoardState) HasFilters() bool {
-	return b.FilterPriority.Get() != "" || b.FilterAssignee.Get() != "" || b.FilterLabel.Get() != "" || b.FilterOverdue.Get()
+	req := b.request()
+	return req.Filters() || len(req.Hosts) > 0
 }
 
 // ClearFilters resets all board filters.
 func (b *TaskBoardState) ClearFilters() {
 	b.app.Scope.Batch(func() {
-		b.FilterPriority.Set("")
-		b.FilterAssignee.Set("")
-		b.FilterLabel.Set("")
+		for _, f := range []*core.Signal[string]{b.FilterPriority, b.FilterAssignee, b.FilterLabel, b.FilterSearch, b.FilterHost, b.FilterRepo, b.FilterAttention} {
+			f.Set("")
+		}
 		b.FilterOverdue.Set(false)
 	})
 }
 
-func (b *TaskBoardState) matchesFilters(t protocol.TaskRecord, now time.Time) bool {
+// request is what the filters and the limits ask the host for (tracked).
+func (b *TaskBoardState) request() protocol.TaskBoardRequest {
 	req := protocol.TaskBoardRequest{
 		Assignee: b.FilterAssignee.Get(),
 		Overdue:  b.FilterOverdue.Get(),
+		Search:   strings.TrimSpace(b.FilterSearch.Get()),
+		Limits:   b.limits.Get(),
 	}
-	if p := b.FilterPriority.Get(); p != "" {
-		req.Priorities = []string{p}
+	one := func(to *[]string, f *core.Signal[string]) {
+		if v := f.Get(); v != "" {
+			*to = []string{v}
+		}
 	}
-	if l := b.FilterLabel.Get(); l != "" {
-		req.Labels = []string{l}
+	one(&req.Priorities, b.FilterPriority)
+	one(&req.Labels, b.FilterLabel)
+	one(&req.Hosts, b.FilterHost)
+	one(&req.Repos, b.FilterRepo)
+	one(&req.Attention, b.FilterAttention)
+	return req
+}
+
+// shownColumn is a column as the filters leave it. Until the host has answered, it is made of the tasks that are here (tracked).
+func (b *TaskBoardState) shownColumn(name string) protocol.TaskColumn {
+	board := b.Board.Get()
+	col := board.Column(name)
+	wanted := b.wanted.Get()
+	if wanted == "" {
+		return col
 	}
-	return req.MatchesCard(&t, now)
+	if f := b.found.Get(); f.wanted == wanted {
+		return f.board.Column(name)
+	}
+	req := b.request()
+	if !req.Filters() && len(req.Hosts) == 0 {
+		return col
+	}
+	now := time.Now()
+	tasks := []protocol.TaskRecord{}
+	for _, t := range col.Tasks {
+		if req.MatchesCard(&t, now) && (len(req.Hosts) == 0 || slices.Contains(req.Hosts, t.HostName)) {
+			tasks = append(tasks, t)
+		}
+	}
+	return protocol.TaskColumn{Name: name, Total: len(tasks), Tasks: tasks}
 }
 
 // Tasks are those of a column from top to bottom (tracked).
 func (b *TaskBoardState) Tasks(column string) []protocol.TaskRecord {
-	board := b.Board.Get()
-	tasks := board.Column(column).Tasks
-	if !b.HasFilters() {
-		return tasks
+	return b.shownColumn(column).Tasks
+}
+
+// Count is how many tasks a column has, with those that are not shown (tracked).
+func (b *TaskBoardState) Count(column string) int { return b.shownColumn(column).Total }
+
+// More reads another MaxTaskColumn tasks of a column.
+func (b *TaskBoardState) More(column string) {
+	limits := maps.Clone(b.limits.GetUntracked())
+	if limits == nil {
+		limits = map[string]int{}
 	}
-	now := time.Now()
-	out := make([]protocol.TaskRecord, 0, len(tasks))
-	for _, t := range tasks {
-		if b.matchesFilters(t, now) {
-			out = append(out, t)
+	limits[column] = cmp.Or(limits[column], protocol.MaxTaskColumn) + protocol.MaxTaskColumn
+	b.limits.Set(limits)
+}
+
+// Missing are the hosts whose tasks can be missing or out of date on the board (tracked).
+func (b *TaskBoardState) Missing() []string {
+	var out []string
+	for _, h := range b.Board.Get().Hosts {
+		if !h.Online || h.Error != "" {
+			out = append(out, h.Name)
 		}
 	}
 	return out
-}
-
-// Count is how many tasks a column has (tracked).
-func (b *TaskBoardState) Count(column string) int {
-	if b.HasFilters() {
-		return len(b.Tasks(column))
-	}
-	board := b.Board.Get()
-	return board.Column(column).Total
 }
 
 // Overdue counts the overdue tasks on the board (tracked).
@@ -258,13 +364,15 @@ func (b *TaskBoardState) Overdue() int {
 	return b.Board.Get().Overdue
 }
 
-// AssigneeOptions lists all assignees currently present on the board (tracked).
-func (b *TaskBoardState) AssigneeOptions() []TaskOption {
+// options are the values that the tasks of the board have, sorted (tracked).
+func (b *TaskBoardState) options(of func(protocol.TaskRecord) []string) []TaskOption {
 	var out []TaskOption
 	for _, c := range b.Board.Get().Columns {
 		for _, t := range c.Tasks {
-			if t.Card != nil && t.Card.Assignee != "" && !slices.ContainsFunc(out, func(o TaskOption) bool { return strings.EqualFold(o.Value, t.Card.Assignee) }) {
-				out = append(out, TaskOption{Value: t.Card.Assignee, Label: t.Card.Assignee})
+			for _, v := range of(t) {
+				if v != "" && !slices.ContainsFunc(out, func(o TaskOption) bool { return strings.EqualFold(o.Value, v) }) {
+					out = append(out, TaskOption{Value: v, Label: v})
+				}
 			}
 		}
 	}
@@ -272,23 +380,44 @@ func (b *TaskBoardState) AssigneeOptions() []TaskOption {
 	return out
 }
 
+// AssigneeOptions lists all assignees currently present on the board (tracked).
+func (b *TaskBoardState) AssigneeOptions() []TaskOption {
+	return b.options(func(t protocol.TaskRecord) []string {
+		if t.Card == nil {
+			return nil
+		}
+		return []string{t.Card.Assignee}
+	})
+}
+
 // LabelOptions lists all labels currently present on the board (tracked).
 func (b *TaskBoardState) LabelOptions() []TaskOption {
-	var out []TaskOption
-	for _, c := range b.Board.Get().Columns {
-		for _, t := range c.Tasks {
-			if t.Card == nil {
-				continue
-			}
-			for _, label := range t.Card.Labels {
-				if label != "" && !slices.ContainsFunc(out, func(o TaskOption) bool { return strings.EqualFold(o.Value, label) }) {
-					out = append(out, TaskOption{Value: label, Label: label})
-				}
-			}
+	return b.options(func(t protocol.TaskRecord) []string {
+		if t.Card == nil {
+			return nil
 		}
-	}
-	slices.SortFunc(out, func(a, b TaskOption) int { return strings.Compare(strings.ToLower(a.Label), strings.ToLower(b.Label)) })
-	return out
+		return t.Card.Labels
+	})
+}
+
+// RepoOptions lists the repositories that the tasks of the board link to (tracked).
+func (b *TaskBoardState) RepoOptions() []TaskOption {
+	return b.options(func(t protocol.TaskRecord) []string { return t.Repos() })
+}
+
+// TaskHostOptions lists the hosts that have tasks on the board, also those that are gone (tracked).
+func (b *TaskBoardState) TaskHostOptions() []TaskOption {
+	return b.options(func(t protocol.TaskRecord) []string { return []string{t.HostName} })
+}
+
+// HasPriorities reports whether any task of the board has a priority (tracked).
+func (b *TaskBoardState) HasPriorities() bool {
+	return len(b.options(func(t protocol.TaskRecord) []string {
+		if t.Card == nil {
+			return nil
+		}
+		return []string{t.Card.Priority}
+	})) > 0
 }
 
 // Waiting counts the tasks that failed, are blocked or need an answer (tracked).
@@ -307,10 +436,12 @@ func (b *TaskBoardState) ColumnWaits(column string) bool {
 
 // Task is a task of the board by its ID (tracked).
 func (b *TaskBoardState) Task(id string) (protocol.TaskRecord, bool) {
-	for _, c := range b.Board.Get().Columns {
-		for _, t := range c.Tasks {
-			if t.ID == id {
-				return t, true
+	for _, board := range []protocol.TaskBoard{b.Board.Get(), b.found.Get().board} {
+		for _, c := range board.Columns {
+			for _, t := range c.Tasks {
+				if t.ID == id {
+					return t, true
+				}
 			}
 		}
 	}
@@ -491,7 +622,7 @@ func taskLabels(text string) []string {
 // TaskAttention is why a task needs somebody, or "".
 func TaskAttention(t protocol.TaskRecord) string { return t.Attention() }
 
-// TaskAttentionLabel says in plain words why a task needs somebody, with what stops it; "" when it needs nobody.
+// TaskAttentionLabel says in plain words why a task needs somebody, with what stops it, or what its session left open; "" when there is nothing to say.
 func TaskAttentionLabel(cx *core.Scope, t protocol.TaskRecord) string {
 	label := ""
 	switch t.Attention() {
@@ -502,12 +633,78 @@ func TaskAttentionLabel(cx *core.Scope, t protocol.TaskRecord) string {
 	case protocol.TaskAttentionNeedsInput:
 		label = locales.TaskBoardNeedsInput(cx)
 	default:
+		if open := t.LeftOpen(); open != "" {
+			return locales.TaskBoardLeftOpen(cx) + ": " + open
+		}
 		return ""
 	}
 	if why := t.AttentionText(); why != "" {
 		label += ": " + why
 	}
 	return label
+}
+
+// TaskStateLine is TaskAttentionLabel, and says of a task that was rejected and waits to be done again why it was.
+func TaskStateLine(cx *core.Scope, t protocol.TaskRecord) string {
+	note, rejected := t.Rejection()
+	if !rejected {
+		return TaskAttentionLabel(cx, t)
+	}
+	if note == "" {
+		return locales.TaskBoardRejected(cx)
+	}
+	return locales.TaskBoardRejected(cx) + ": " + note
+}
+
+// TaskHostGone says that the session of a task cannot be opened because its computer is offline or left the fleet, and is empty while it can (tracked).
+func (b *TaskBoardState) TaskHostGone(cx *core.Scope, t protocol.TaskRecord) string {
+	if t.SessionID == "" || !t.HostOffline {
+		return ""
+	}
+	name := cmp.Or(t.HostName, t.ServerID)
+	if slices.ContainsFunc(b.Board.Get().Hosts, func(h protocol.TaskHost) bool { return h.ServerID == t.ServerID }) {
+		return locales.WorkspaceMirrorPauseSourceOffline(cx, name)
+	}
+	return locales.TaskBoardHostGone(cx, name)
+}
+
+// TaskPullRequestLabel names a pull request of a task with its state and that of its checks, as far as they are known.
+func TaskPullRequestLabel(cx *core.Scope, p protocol.TaskPullRequest) string {
+	parts := []string{taskLinkName("PR", p.URL, p.Number)}
+	switch p.State {
+	case "open":
+		parts = append(parts, locales.TaskBoardPullRequestOpen(cx))
+		switch p.Checks {
+		case "failed":
+			parts = append(parts, locales.SessionPRChecksFailed(cx))
+		case "pending":
+			parts = append(parts, locales.PhThreadChecksRunning(cx))
+		case "passed":
+			parts = append(parts, locales.TaskBoardChecksPassed(cx))
+		}
+	case "merged":
+		parts = append(parts, locales.PullsStateMerged(cx))
+	case "closed":
+		parts = append(parts, locales.PullsStateClosed(cx))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// TaskPullRequestFailure is why the state of a pull request is not known, or from before.
+func TaskPullRequestFailure(cx *core.Scope, p protocol.TaskPullRequest) string {
+	link, _ := protocol.ParseChangeRequestURL(p.URL)
+	def := protocol.LookupForgeDefinition(link.Forge)
+	switch p.Failure {
+	case "":
+		return ""
+	case protocol.ForgeFailureCLIMissing:
+		return locales.SessionPRFailureCLIMissing(cx, def.CLI)
+	case protocol.ForgeFailureNotAuthenticated:
+		return locales.SessionPRFailureNotAuthenticated(cx, def.SignInCommand)
+	case protocol.ForgeFailureNotFound:
+		return locales.SessionPRFailureNotFound(cx)
+	}
+	return locales.SessionPRFailureError(cx)
 }
 
 // TaskTitle is what the board calls a task: its title, else the beginning of its prompt.
@@ -774,11 +971,72 @@ func (b *TaskBoardState) MoveCurrent(column string) {
 		}
 		return cl.UpdateTask(ctx, req)
 	}, func(protocol.TaskRecord) {
-		if column != protocol.TaskColumnNone {
+		switch {
+		case column != protocol.TaskColumnNone:
 			b.Column.Set(column)
+		case b.OfferUndo:
+			b.offerBack([]protocol.TaskRecord{now})
 		}
 		b.Close()
 	})
+}
+
+// CanStart reports whether a new session can work on the task, which one that ended may have worked on before (tracked).
+func (b *TaskBoardState) CanStart(t protocol.TaskRecord) bool {
+	return t.ID != "" && t.CheckAgain() == nil && (!needsAgain(t) || b.app.ServerInfo.Get().Features.TaskAgain)
+}
+
+// needsAgain reports whether the task has to be taken from what worked on it first.
+func needsAgain(t protocol.TaskRecord) bool {
+	return t.SessionID != "" || t.Status == protocol.TaskArchived
+}
+
+// taskRejectedToast offers to start the task that was rejected last again.
+const taskRejectedToast = "task-rejected"
+
+// StartCurrent saves the open task and opens what starts a conversation with it.
+func (b *TaskBoardState) StartCurrent() {
+	f := b.Form
+	if f.was.ID == "" {
+		return
+	}
+	if _, err := f.parseDue(); err != nil {
+		f.refuse(locales.TaskBoardInvalidDue(b.app.Scope), false)
+		return
+	}
+	req, edited := f.changes()
+	task := f.was
+	b.app.Scope.Untrack(func() {
+		if t, ok := b.Current(); ok {
+			task = t
+		}
+	})
+	b.send(func(ctx context.Context, cl *client.Client) (t protocol.TaskRecord, err error) {
+		t = task
+		if edited {
+			if t, err = cl.UpdateTask(ctx, req); err != nil {
+				return protocol.TaskRecord{}, err
+			}
+		}
+		if needsAgain(t) {
+			again, err := cl.StartTaskAgain(ctx, protocol.TaskAgainRequest{ID: t.ID, By: taskBoardActor})
+			if err != nil {
+				return t, err
+			}
+			t = again
+		}
+		return t, nil
+	}, func(t protocol.TaskRecord) {
+		b.Close()
+		b.app.Toasts.Dismiss(taskRejectedToast)
+		b.app.Home.StartTask(t)
+	})
+}
+
+// startAgain is StartCurrent for a task that is not open.
+func (b *TaskBoardState) startAgain(t protocol.TaskRecord) {
+	b.Show(t)
+	b.StartCurrent()
 }
 
 // RejectCurrent rejects the open task with the optional rejection note and sends it back to To Do.
@@ -814,9 +1072,12 @@ func (b *TaskBoardState) RejectCurrent() {
 			return t, err
 		}
 		return rejected, nil
-	}, func(protocol.TaskRecord) {
+	}, func(t protocol.TaskRecord) {
 		b.Column.Set(protocol.TaskColumnToDo)
 		b.Close()
+		if b.OfferUndo && core.Untracked(b.app.Scope, func() bool { return b.CanStart(t) }) {
+			b.app.Toasts.Show(ui.ToastContent{ID: taskRejectedToast, Title: locales.TaskBoardManyRejected(b.app.Scope, 1), Action: locales.BoardCardStartAgain(b.app.Scope), OnAction: func() { b.startAgain(t) }})
+		}
 	})
 }
 
@@ -897,7 +1158,13 @@ func (b *TaskBoardState) Move(t protocol.TaskRecord, column string) {
 		b.app.NotifyError(locales.DaemonNotConnected(b.app.Scope))
 		return
 	}
-	b.Board.Set(movedTask(b.Board.GetUntracked(), t.ID, column))
+	b.app.Scope.Batch(func() {
+		b.Board.Set(movedTask(b.Board.GetUntracked(), t.ID, column))
+		if f := b.found.GetUntracked(); f.wanted != "" {
+			f.board = movedTask(f.board, t.ID, column)
+			b.found.Set(f)
+		}
+	})
 	b.change(cl, func(ctx context.Context, cl *client.Client) (protocol.TaskRecord, error) {
 		return cl.UpdateTask(ctx, protocol.TaskUpdateRequest{ID: t.ID, Column: column, By: taskBoardActor})
 	}, func(_ protocol.TaskRecord, err error) {

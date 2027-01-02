@@ -274,3 +274,73 @@ func TestAReportedNeedIsKept(t *testing.T) {
 		t.Fatal("the copy holds more of the report than the need")
 	}
 }
+
+// A project lists the sessions of its clones on computers that are away after a restart too, and one that waits there for its usage limit to reset still counts as at work.
+func TestAProjectKeepsTheSessionsOfAwayComputersAfterARestart(t *testing.T) {
+	d, _ := startPairingDaemon(t)
+	address := strings.TrimPrefix(strings.TrimSuffix(d.WSURL(), "/ws"), "ws://")
+	entry, far, dir := startSwitchedHost(t), startSwitchedHost(t), t.TempDir()
+	entry.target.Store(&address)
+	hosts := []HostEntry{{ID: "entry", Name: "Studio", URL: "ws://" + entry.addr + "/ws"}, {ID: "far", Name: "Laptop", URL: "ws://" + far.addr + "/ws"}}
+	s, app := startKeepingPhone(t, dir, "entry", hosts...)
+	app.WaitUntil(20*time.Second, func() bool {
+		return s.ConnStatus.GetUntracked() == "connected" && s.PhoneCopy.landed["entry"] && s.HubHosts.GetUntracked() != nil
+	})
+	app.Post(func() {
+		s.HubHosts.Set([]protocol.ConnectedHost{{ID: "host-1", Name: "Worker", ServerID: "srv-worker", Status: "offline"}})
+	})
+	app.Settle()
+	reset := time.Now().Add(time.Hour)
+	limited := func(id string) protocol.SessionSnapshot {
+		return protocol.SessionSnapshot{ID: id, WorkspaceID: "w-" + id, Status: protocol.SessionStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError, LastSequence: 3,
+			UsageLimit: &protocol.SessionUsageLimit{RunID: "run", ResetAt: &reset, AutoResume: true}}
+	}
+	const repo = "https://github.com/acme/atlas.git"
+	app.Post(func() {
+		s.Projects.Set([]protocol.Project{{ID: "atlas", Name: "atlas", RemoteURL: "https://somebody:hunter2@github.com/acme/atlas.git"}})
+		s.Workspaces.Set([]protocol.Workspace{{ID: "w-here", ProjectID: "atlas"}})
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "here", WorkspaceID: "w-here", Status: protocol.SessionStatusIdle, LastSequence: 3}})
+		hosts := cloneRemoteHosts(s.RemoteSessions.GetUntracked())
+		for _, h := range []RemoteHost{{ID: "host-1", Name: "Worker", ServerID: "srv-worker", Hub: true}, {ID: "far", Name: "Laptop"}} {
+			h.Status, h.Fetched, h.Lost = RemoteOffline, s.Scope.Now(), s.Scope.Now()
+			h.Projects = []protocol.Project{{ID: "p-" + h.ID, RemoteURL: repo}}
+			h.Workspaces, h.Sessions = []protocol.Workspace{{ID: "w-" + h.ID, ProjectID: "p-" + h.ID}}, []protocol.SessionSnapshot{limited(h.ID)}
+			hosts[h.ID] = h
+		}
+		s.RemoteSessions.Set(hosts)
+		s.PhoneCopy.landed["far"] = true
+		s.PhoneCopy.write()
+	})
+	app.Settle()
+	listed := func() (out []string) {
+		for _, e := range core.Untracked(s.Scope, func() []SessionEntry { return s.ProjectSessions("atlas") }) {
+			out = append(out, string(e.Category())+" "+e.ID)
+		}
+		slices.Sort(out)
+		return out
+	}
+	want := []string{"done here", "running far", "running host-1"}
+	if got := listed(); !slices.Equal(got, want) {
+		t.Fatalf("before the restart the project lists %v, want %v", got, want)
+	}
+	app.WaitUntil(10*time.Second, func() bool {
+		l, ok := s.PhoneCopy.readList("entry")
+		f, also := s.PhoneCopy.readList("far")
+		return ok && also && len(l.Linked) == 1 && len(f.Sessions) == 1
+	})
+	if l, _ := s.PhoneCopy.readList("entry"); len(l.Projects) != 1 || l.Projects[0].RemoteURL != repo {
+		t.Errorf("kept the projects %+v, want the address %s without a sign-in", l.Projects, repo)
+	}
+
+	entry.target.Store(nil)
+	s, app = startKeepingPhone(t, dir, "entry", hosts...)
+	app.WaitUntil(20*time.Second, func() bool {
+		return s.ConnStatus.GetUntracked() == "error" && len(s.RemoteSessions.GetUntracked()["far"].Sessions) == 1
+	})
+	if got := listed(); !slices.Equal(got, want) {
+		t.Errorf("after the restart the project lists %v, want %v", got, want)
+	}
+	if n := CountControl(core.Untracked(s.Scope, s.Control.Rows.Get))[ControlFailed]; n != 0 {
+		t.Errorf("%d sessions that wait for a reset count as failed after the restart", n)
+	}
+}

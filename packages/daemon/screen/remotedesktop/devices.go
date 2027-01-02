@@ -11,6 +11,8 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -161,14 +163,60 @@ func encodeShot(pic image.Image, limit int) (protocol.RemoteDeviceShot, error) {
 
 // displays lists the machine's own displays, when it can show them, and then its devices.
 func (s *Service) displays() []protocol.RemoteDisplay {
-	var out []protocol.RemoteDisplay
-	if ok, _ := s.opts.Backend.Supported(); ok {
-		out = s.opts.Backend.Displays()
-	}
+	out := s.ownDisplays()
 	if s.opts.Devices != nil {
 		out = append(out, s.opts.Devices.Displays()...)
 	}
 	return out
+}
+
+func (s *Service) ownDisplays() []protocol.RemoteDisplay {
+	if ok, _ := s.opts.Backend.Supported(); ok {
+		return s.opts.Backend.Displays()
+	}
+	return nil
+}
+
+// devicesWait is how long the status waits for the list of the attached devices.
+const devicesWait = time.Second
+
+// devicesSeen is what the last look for attached devices found.
+type devicesSeen struct {
+	mu   sync.Mutex
+	list []protocol.RemoteDisplay
+	// looking is open while a look is under way, and nil otherwise.
+	looking chan struct{}
+}
+
+// seenDevices lists the attached devices for the status. adb and simctl take up to half a minute on a busy computer, and then the last list counts until the next one is there. Only one look runs at a time.
+func (s *Service) seenDevices() []protocol.RemoteDisplay {
+	if s.opts.Devices == nil {
+		return nil
+	}
+	seen := &s.devicesSeen
+	seen.mu.Lock()
+	looking := seen.looking
+	if looking == nil {
+		looking = make(chan struct{})
+		seen.looking = looking
+		go func() {
+			list := s.opts.Devices.Displays()
+			seen.mu.Lock()
+			defer seen.mu.Unlock()
+			seen.list, seen.looking = list, nil
+			close(looking)
+		}()
+	}
+	seen.mu.Unlock()
+	wait := time.NewTimer(devicesWait)
+	defer wait.Stop()
+	select {
+	case <-looking:
+	case <-wait.C:
+	}
+	seen.mu.Lock()
+	defer seen.mu.Unlock()
+	return seen.list
 }
 
 // admit picks display id, 0 for the primary, and says why it cannot be looked at now, or nil.

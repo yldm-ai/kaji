@@ -36,6 +36,13 @@ func TestTaskBoardState(t *testing.T) {
 	app.Post(func() { b.Board.Set(taskBoardOf(running, planned)); b.Loaded.Set(true) })
 	app.Settle()
 	app.Find("text:Needs input: Which key?|studio · codex · PR #12")
+	stopped := running
+	stopped.Status, stopped.Needs, stopped.Blocked = protocol.TaskArchived, nil, "no access"
+	app.Post(func() { b.Board.Set(taskBoardOf(stopped, planned)) })
+	app.Settle()
+	app.Find("text:Left open: no access|studio · codex · PR #12")
+	app.Post(func() { b.Board.Set(taskBoardOf(running, planned)) })
+	app.Settle()
 
 	app.Post(func() {
 		if b.Waiting() != 1 || !b.ColumnWaits(protocol.TaskColumnDoing) || b.ColumnWaits(protocol.TaskColumnBacklog) {

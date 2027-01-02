@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -53,6 +54,38 @@ func TestApplyMergesLoginShellEnv(t *testing.T) {
 	}
 	if res.PathAfter == res.PathBefore || filepath.SplitList(res.PathAfter)[0] != "/kaji/test/bin" {
 		t.Fatalf("PATH not merged: %q", res.PathAfter)
+	}
+}
+
+// The sessions' programs get the language of the login shell, and the app keeps that of the session.
+func TestTheSessionsLocaleIsKeptForTheApp(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux names the language by variables")
+	}
+	fake := filepath.Join(t.TempDir(), "fakesh")
+	script := "#!/bin/sh\nfor a; do last=$a; done\nLANG=en_US.UTF-8 exec /bin/sh -c \"$last\"\n"
+	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ session, want string }{{"ja_JP.UTF-8", "ja-JP"}, {"C.UTF-8", ""}, {"", ""}} {
+		sessionLocale.Store(nil)
+		t.Cleanup(func() { sessionLocale.Store(nil) })
+		for _, name := range []string{"LC_ALL", "LC_MESSAGES", "TERM"} {
+			t.Setenv(name, "")
+		}
+		t.Setenv("PATH", os.Getenv("PATH"))
+		t.Setenv("SHELL", fake)
+		t.Setenv(timeoutEnvKey, "10000")
+		t.Setenv("LANG", tc.session)
+		if res := Apply(nil); !res.Applied {
+			t.Fatalf("apply failed: %+v", res)
+		}
+		if got := os.Getenv("LANG"); got != "en_US.UTF-8" {
+			t.Errorf("session %q: LANG = %q, want the login shell's", tc.session, got)
+		}
+		if got := SessionLocale(); got != tc.want {
+			t.Errorf("session %q: SessionLocale = %q, want %q", tc.session, got, tc.want)
+		}
 	}
 }
 

@@ -95,11 +95,15 @@ const (
 	TaskBySession = "session"
 	// TaskByBoard is a task a board card started.
 	TaskByBoard = "board"
+	// TaskByCanary is a session in which a rollout tries a new version. It is no work that anybody waits for.
+	TaskByCanary = "canary"
+	// TaskByBot is a conversation with a bot: a chat with it, a group, a chat service, or its own look around. What it starts as work is a task of its own.
+	TaskByBot = "bot"
 )
 
 // TaskDispatcher is who gave a task out.
 type TaskDispatcher struct {
-	// Kind is TaskBySession, TaskByBoard or a WorkspaceProvenance; empty when it is not known.
+	// Kind is TaskBySession, TaskByBoard, TaskByCanary, TaskByBot or a WorkspaceProvenance; empty when it is not known.
 	Kind string `json:"kind,omitempty"`
 	// SessionID is the session that gave the task out.
 	SessionID string `json:"sessionId,omitempty"`
@@ -146,9 +150,12 @@ type TaskProgress struct {
 	Step string `json:"step,omitempty"`
 }
 
+// TaskNeedPermission is the Kind of a TaskNeed that waits for a permission. Its Text can be the command that the session wants to run.
+const TaskNeedPermission = "permission"
+
 // TaskNeed is one request that waits for an answer.
 type TaskNeed struct {
-	Kind  string    `json:"kind"` // "permission", "question" or "plan"
+	Kind  string    `json:"kind"` // TaskNeedPermission, "question" or "plan"
 	Text  string    `json:"text,omitempty"`
 	Since time.Time `json:"since"`
 	// AgeSeconds is filled in when the record is read.
@@ -165,6 +172,8 @@ type TaskPullRequest struct {
 	// Checks is the state of its checks: pending, passed, failed or neutral.
 	Checks      string `json:"checks,omitempty"`
 	MergeCommit string `json:"mergeCommit,omitempty"`
+	// Failure is why the last look at it failed (ForgeFailure*), so that the rest is from before, or not known. Only links that the control computer looks up itself have one.
+	Failure string `json:"failure,omitempty"`
 	// Rollout is the first Kaji version with the merge commit that reached the task's host. Only pull requests of Kaji's own repository have one.
 	Rollout *TaskRollout `json:"rollout,omitempty"`
 }
@@ -206,6 +215,7 @@ const (
 	TaskEventArchived   = "task.archived"
 	TaskEventCreated    = "task.created"   // it was written on the task board
 	TaskEventMoved      = "task.moved"     // somebody moved it to another column
+	TaskEventEdited     = "task.edited"    // somebody changed what the board says about it
 	TaskEventEvidence   = "task.evidence"  // somebody added evidence for its acceptance
 	TaskEventLinked     = "task.linked"    // a session that existed was given the task
 	TaskEventHostLost   = "task.host_lost" // the task was ended for its host, which is gone or does not answer
@@ -235,6 +245,8 @@ type TaskRecord struct {
 	Branch      string `json:"branch,omitempty"`
 	Worktree    string `json:"worktree,omitempty"`
 	Status      string `json:"status"`
+	// StatusAt is when the task got its status; zero on a record from before the field.
+	StatusAt time.Time `json:"statusAt,omitzero"`
 	// Outcome is TaskDone or TaskFailed once the task ended, and stays when it is archived.
 	Outcome string `json:"outcome,omitempty"`
 	// Phase is what a running task does at the moment: an ActivityKind, or what it waits for.
@@ -267,7 +279,7 @@ func (r *TaskRecord) SetStatus(status, eventType, detail string, at time.Time) b
 	if r.Status == status {
 		return false
 	}
-	r.Status = status
+	r.Status, r.StatusAt = status, at
 	switch status {
 	case TaskDone, TaskFailed:
 		// A session that is taken out of the archive did not finish again.

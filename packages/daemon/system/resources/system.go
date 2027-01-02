@@ -54,14 +54,19 @@ func (hostProvider) cpuTimes(ctx context.Context) (cpu.TimesStat, error) {
 }
 
 type cpuReading struct {
-	idle, stolen, total float64 // seconds
-	at                  time.Time
+	idle, system, stolen, total float64 // seconds
+	at                          time.Time
 }
 
 func newCPUReading(t cpu.TimesStat, at time.Time) cpuReading {
 	// Linux already counts guest time in user and nice; on other systems both are zero.
 	total := t.Total() - t.Guest - t.GuestNice
-	return cpuReading{idle: t.Idle + t.Iowait, stolen: t.Steal, total: total, at: at}
+	system := t.System
+	if runtime.GOOS != "windows" {
+		// Windows counts the time of interrupts in that of the system.
+		system += t.Irq + t.Softirq
+	}
+	return cpuReading{idle: t.Idle + t.Iowait, system: system, stolen: t.Steal, total: total, at: at}
 }
 
 // busyPercentSince returns the share of CPU time that was not idle between two readings.
@@ -76,11 +81,19 @@ func (r cpuReading) busyPercentSince(prev cpuReading) (float64, bool) {
 
 // stolenPercentSince returns the share of CPU time between two readings that programs wanted and the hypervisor gave to others.
 func (r cpuReading) stolenPercentSince(prev cpuReading) float64 {
+	return r.percentSince(prev, r.stolen-prev.stolen)
+}
+
+// percentSince is spent, in seconds, as the share of the CPU time between two readings.
+func (r cpuReading) percentSince(prev cpuReading, spent float64) float64 {
 	if r.total <= prev.total {
 		return 0
 	}
-	return min(100, max(0, 100*(r.stolen-prev.stolen)/(r.total-prev.total)))
+	return min(100, max(0, 100*spent/(r.total-prev.total)))
 }
+
+// cpuShares are percentages of the time of all cores. system and stolen are parts of busy.
+type cpuShares struct{ busy, system, stolen float64 }
 
 // cpuBusy turns cumulative CPU counters into a busy percent without blocking: each reading is compared with a baseline at least cpuMinWindow old, kept from earlier readings. Only when no baseline from the last cpuMaxWindow exists does a reading wait cpuSampleWindow for a second counter reading.
 type cpuBusy struct {
@@ -89,23 +102,23 @@ type cpuBusy struct {
 	older, newer cpuReading
 }
 
-func (c *cpuBusy) read(ctx context.Context, sys provider) (busy, stolen float64, ok bool) {
+func (c *cpuBusy) read(ctx context.Context, sys provider) (shares cpuShares, ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	t, err := sys.cpuTimes(ctx)
 	if err != nil {
-		return 0, 0, false
+		return cpuShares{}, false
 	}
 	now := newCPUReading(t, time.Now())
 	if c.newer.at.IsZero() || now.at.Sub(c.newer.at) > cpuMaxWindow {
 		select {
 		case <-ctx.Done():
-			return 0, 0, false
+			return cpuShares{}, false
 		case <-time.After(cpuSampleWindow):
 		}
 		t, err := sys.cpuTimes(ctx)
 		if err != nil {
-			return 0, 0, false
+			return cpuShares{}, false
 		}
 		c.older, c.newer = now, newCPUReading(t, time.Now())
 		return c.newer.since(c.older)
@@ -116,21 +129,27 @@ func (c *cpuBusy) read(ctx context.Context, sys provider) (busy, stolen float64,
 	return now.since(c.older)
 }
 
-func (r cpuReading) since(prev cpuReading) (busy, stolen float64, ok bool) {
-	busy, ok = r.busyPercentSince(prev)
-	return busy, r.stolenPercentSince(prev), ok
+func (r cpuReading) since(prev cpuReading) (cpuShares, bool) {
+	busy, ok := r.busyPercentSince(prev)
+	return cpuShares{busy: busy, system: min(busy, r.percentSince(prev, r.system-prev.system)), stolen: r.stolenPercentSince(prev)}, ok
 }
 
-// readLoad1 reads the one-minute load average. Windows keeps none: gopsutil emulates one there with a background sampler that reads zero for its first minute, so the pressure rule uses CPU busy instead.
+// readLoad1 reads the one-minute load average.
 func readLoad1(ctx context.Context) (float64, bool) {
+	avg, ok := readLoad(ctx)
+	return avg.Load1, ok
+}
+
+// readLoad reads the load averages. Windows keeps none: gopsutil emulates one there with a background sampler that reads zero for its first minute, so the pressure rule uses CPU busy instead.
+func readLoad(ctx context.Context) (load.AvgStat, bool) {
 	if runtime.GOOS == "windows" {
-		return 0, false
+		return load.AvgStat{}, false
 	}
 	avg, err := load.AvgWithContext(ctx)
 	if err != nil || avg.Load1 < 0 {
-		return 0, false
+		return load.AvgStat{}, false
 	}
-	return avg.Load1, true
+	return *avg, true
 }
 
 // readMemory returns the memory that this process and its programs may use and the bytes available without swapping, which counts reclaimable cache (free plus inactive pages on macOS, MemAvailable and the cache of ZFS on Linux, the standby list on Windows). Where a container, a service or the slice of the user has a limit, that is the total: the rest of the computer's memory is not there for agents.

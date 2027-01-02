@@ -26,7 +26,7 @@ func newHostCredentialsCmd() *cobra.Command {
 		Short: "List the credentials that Kaji issued to connected hosts and cloud nodes",
 		Long: `List the credentials that Kaji issued to connected hosts and cloud nodes.
 
-Every host that joins the fleet gets the EveryAPI CLI, its agents and an EveryAPI token of its own by itself, as long as the control computer is signed in to EveryAPI, and a GitHub App installation token signing gh and Git in when a GitHub App is configured (` + "`node_credentials.github_app`" + ` or ` + "`cloud_pool.github_app`" + `). After ` + "`kaji host credentials enable`" + `, run once there, a host also gets a deploy key for each repository it works on. They are renewed while the host shows up and revoked when it is removed. ` + "`kaji host credentials disable`" + ` ends all of it.
+Every host that joins the fleet gets the EveryAPI CLI, its agents and an EveryAPI token of its own by itself, as long as the control computer is signed in to EveryAPI, and a GitHub App installation token signing gh and Git in when a GitHub App is configured (` + "`node_credentials.github_app`" + ` or ` + "`cloud_pool.github_app`" + `). After ` + "`kaji host credentials enable`" + `, run once there, a host also gets a deploy key for each repository it works on, unless there is a GitHub App. They are renewed while the host shows up and revoked when it is removed. ` + "`kaji host credentials disable`" + ` ends all of it.
 
 The list never shows a credential itself. With --all it also has those that ended.`,
 		Args: cobra.NoArgs,
@@ -138,13 +138,13 @@ func repoLine(s protocol.NodeCredentials) string {
 	if !s.DeployKeys {
 		return "no access"
 	}
-	return "a deploy key for each host and repository: " + strings.Join(append(slices.Clone(s.Repos), "the projects it shares with this computer"), ", ")
+	return "a token of the GitHub App, or without one a deploy key for each host and repository: " + strings.Join(append(slices.Clone(s.Repos), "the projects it shares with this computer"), ", ")
 }
 
 func printNodeCredentials(list protocol.NodeCredentialList) {
 	switch {
 	case list.Automatic:
-		fmt.Println("Every connected host gets an EveryAPI token and (when a GitHub App is configured) a GitHub App token of its own. For deploy keys or custom tools run `kaji host credentials enable`.")
+		fmt.Println("Every connected host gets an EveryAPI token and (when a GitHub App is configured) a GitHub App token of its own. For custom tools, or deploy keys without a GitHub App, run `kaji host credentials enable`.")
 	case list.Enabled:
 		fmt.Println("Every connected host gets credentials of its own.")
 	default:

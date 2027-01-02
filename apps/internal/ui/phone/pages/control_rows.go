@@ -52,12 +52,14 @@ func (r controlRowState) runs() bool {
 	return r.row().Kind == state.AttentionWorking && r.live() && (r.row().Session.ID != "" || r.row().Owner == state.ControlMission)
 }
 
-// project is the project of a session of the active host. That of another host is not known, whose name the status line has.
+// project is the project of the row's session. The status line has the name of its host.
 func (r controlRowState) project() string {
-	if r.row().HostID != "" {
-		return ""
+	row := r.row()
+	id := row.Workspace.ProjectID
+	if row.HostID != "" && id != "" {
+		id = state.RemoteHostKey(row.HostID, id)
 	}
-	return phone.RowPlace(r.app, r.row())
+	return phone.ProjectName(r.app, id)
 }
 
 func (r controlRowState) openMission() bool {

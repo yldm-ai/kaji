@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"bytes"
 	"cmp"
 	"maps"
 	"slices"
@@ -49,7 +50,7 @@ func scheduleResultsTab(cx *core.Scope, app *state.AppState) (actions, body core
 			Else: func(cx *core.Scope) core.Node {
 				return core.Scroll{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{core.View{
 					Style:     core.Style{AlignItems: core.AlignCenter},
-					StyleFunc: compactPadding(compactMemo(cx), core.All(24)),
+					StyleFunc: compactPadding(cx, compactMemo(cx), core.All(24)),
 					Children: []core.Node{core.View{
 						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(720), Gap: 20},
 						Children: []core.Node{
@@ -94,7 +95,8 @@ func equalScheduleRunTriggerPtr(a, b *protocol.ScheduleRunTrigger) bool {
 		a.HeadSha == b.HeadSha &&
 		a.URL == b.URL &&
 		state.EqualTime(a.ReceivedAt, b.ReceivedAt) &&
-		maps.Equal(a.Payload, b.Payload)
+		maps.Equal(a.Payload, b.Payload) &&
+		bytes.Equal(a.KajiEvent, b.KajiEvent)
 }
 
 func equalScheduleRun(a, b protocol.ScheduleRun) bool {

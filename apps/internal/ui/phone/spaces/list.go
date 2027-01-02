@@ -461,8 +461,9 @@ func phoneWorkspaces(
 			var matched []protocol.Workspace
 			for wi := range sec.Workspaces {
 				w := &sec.Workspaces[wi]
-				kind := sidebar.KindFromSummaryPtr(w, idx.SummaryUntracked(w.ID), nowT)
-				if answerable(statusOfKind(kind, w.Archived, completed[w.ID]), away) == sf {
+				sum := idx.SummaryUntracked(w.ID)
+				kind := sidebar.KindFromSummaryPtr(w, sum, nowT)
+				if answerable(statusOfKind(kind, sum.Blocked, w.Archived, completed[w.ID]), away) == sf {
 					matched = append(matched, *w)
 				}
 			}
@@ -506,9 +507,6 @@ func phoneWorkspaces(
 		}
 		return baseHosts()
 	}
-	hostStatusOf := func(hw state.HostWorkspace) spaceStatus {
-		return hostStatusOfKind(app.HostWorkspaceAttention(hw))
-	}
 	hosts := core.NewMemoFunc(cx, func() []state.HostGroup {
 		hs := hostsInProject()
 		sf := statusFilter.Get()
@@ -519,7 +517,7 @@ func phoneWorkspaces(
 		for _, h := range hs {
 			var matched []state.HostWorkspace
 			for _, hw := range h.Workspaces {
-				if hostStatusOf(hw) == sf {
+				if hostStatus(app, hw) == sf {
 					matched = append(matched, hw)
 				}
 			}
@@ -561,13 +559,14 @@ func phoneWorkspaces(
 					}
 					seen[w.ID] = struct{}{}
 				}
-				kind := sidebar.KindFromSummaryPtr(w, idx.SummaryUntracked(w.ID), nowT)
-				c.add(answerable(statusOfKind(kind, w.Archived, completed[w.ID]), away))
+				sum := idx.SummaryUntracked(w.ID)
+				kind := sidebar.KindFromSummaryPtr(w, sum, nowT)
+				c.add(answerable(statusOfKind(kind, sum.Blocked, w.Archived, completed[w.ID]), away))
 			}
 		}
 		for _, h := range hostsInProject() {
 			for wi := range h.Workspaces {
-				c.add(hostStatusOf(h.Workspaces[wi]))
+				c.add(hostStatus(app, h.Workspaces[wi]))
 			}
 		}
 		return c
@@ -714,7 +713,7 @@ func phoneHead(cx *core.Scope, app *state.AppState, item func() state.SidebarSec
 		for _, w := range sidebar.SectionWorkspaces(app, item()) {
 			sum := idx.SummarySnapshot(w.ID)
 			kind := sidebar.KindFromSummaryNow(w, sum)
-			c.add(answerable(statusOfKind(kind, w.Archived, sh.IsCompleted(w.ID)), away))
+			c.add(answerable(statusOfKind(kind, sum.Blocked, w.Archived, sh.IsCompleted(w.ID)), away))
 		}
 		return c
 	}).Get
@@ -723,6 +722,8 @@ func phoneHead(cx *core.Scope, app *state.AppState, item func() state.SidebarSec
 		switch {
 		case c.waiting > 0:
 			return locales.PhSpaceWaitingCount(cx, strconv.Itoa(c.waiting))
+		case c.blocked > 0:
+			return locales.PhSpaceBlockedCount(cx, strconv.Itoa(c.blocked))
 		case c.failed > 0:
 			return locales.PhSpaceFailedCount(cx, strconv.Itoa(c.failed))
 		case c.running > 0:
@@ -837,8 +838,14 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	working := func() bool {
 		return kind() == state.AttentionWorking && !item().Archived && !sh.IsCompleted(id)
 	}
+	blocked := func() bool {
+		return stuck(kind(), summary().Blocked) && !item().Archived && !sh.IsCompleted(id)
+	}
 	shown := core.NewMemo(cx, func() bool { return navigation.Of(sh).PhoneShows(navigation.PhoneThread, id) }).Get
 	stateWord := core.NewMemo(cx, func() string {
+		if blocked() {
+			return locales.TaskBoardBlocked(cx)
+		}
 		if working() {
 			return cmp.Or(sidebar.WorkingLabelFromSummary(cx, summary()), theme.AttentionLabel(cx, state.AttentionWorking))
 		}
@@ -859,7 +866,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 		return sidebar.BranchOrKind(cx, w)
 	}
 	unread := func() bool {
-		return kind() == state.AttentionReady && !item().Archived && !sh.IsCompleted(id)
+		return kind() == state.AttentionReady && !blocked() && !item().Archived && !sh.IsCompleted(id)
 	}
 	urgent := func() bool {
 		if item().Archived || sh.IsCompleted(id) {
@@ -869,7 +876,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 		case state.AttentionPermission, state.AttentionQuestion, state.AttentionUsageLimited, state.AttentionFailed, state.AttentionWorking, state.AttentionReady:
 			return true
 		}
-		return false
+		return blocked()
 	}
 	word := phone.Label(stateWord, core.Style{LineHeight: 20, FlexShrink: core.NoShrink, FontVariant: core.FontTabularNums}, nil, 1)
 	word.StyleFunc = func() core.Style {
@@ -878,11 +885,11 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 		}
 		switch k := kind(); {
 		case sh.IsCompleted(id) || item().Archived:
-		case k == state.AttentionPermission, k == state.AttentionQuestion, k == state.AttentionUsageLimited:
+		case k == state.AttentionPermission, k == state.AttentionQuestion, blocked():
 			return loud(colors.Waiting())
 		case k == state.AttentionFailed:
 			return loud(colors.Danger())
-		case k == state.AttentionWorking:
+		case k == state.AttentionWorking, k == state.AttentionUsageLimited:
 			return loud(colors.Up())
 		case k == state.AttentionReady:
 			return loud(colors.Unread())
@@ -941,7 +948,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 		Selected: picked,
 		LabelFunc: func() string {
 			status := theme.AttentionLabel(cx, kind())
-			if working() {
+			if working() || blocked() {
 				status = stateWord()
 			}
 			parts := []string{title(), status}
@@ -1224,11 +1231,11 @@ func phoneHostHead(cx *core.Scope, app *state.AppState, item func() state.HostGr
 	hostCounts := core.NewMemo(cx, func() glanceCounts {
 		var c glanceCounts
 		for _, hw := range item().Workspaces {
-			c.add(hostStatusOfKind(app.HostWorkspaceAttention(hw)))
+			c.add(hostStatus(app, hw))
 		}
 		return c
 	}).Get
-	hostStatus := func() string {
+	status := func() string {
 		if item().Offline {
 			return locales.HomeHostOffline(cx)
 		}
@@ -1236,6 +1243,8 @@ func phoneHostHead(cx *core.Scope, app *state.AppState, item func() state.HostGr
 		switch {
 		case c.waiting > 0:
 			return locales.PhSpaceWaitingCount(cx, strconv.Itoa(c.waiting))
+		case c.blocked > 0:
+			return locales.PhSpaceBlockedCount(cx, strconv.Itoa(c.blocked))
 		case c.failed > 0:
 			return locales.PhSpaceFailedCount(cx, strconv.Itoa(c.failed))
 		case c.running > 0:
@@ -1263,8 +1272,8 @@ func phoneHostHead(cx *core.Scope, app *state.AppState, item func() state.HostGr
 				core.Show{When: func() bool { return !empty() }, Then: func(cx *core.Scope) core.Node {
 					return core.Group{
 						phone.Label(func() string { return strconv.Itoa(len(item().Workspaces)) }, phone.TypeBody.Merge(core.Style{FontVariant: core.FontTabularNums, FlexShrink: core.NoShrink}), colors.Faint, 1),
-						core.Show{When: func() bool { return hostStatus() != "" }, Then: func(cx *core.Scope) core.Node {
-							return phone.Label(hostStatus, phone.TypeMeta.Merge(core.Style{FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), func() core.Color {
+						core.Show{When: func() bool { return status() != "" }, Then: func(cx *core.Scope) core.Node {
+							return phone.Label(status, phone.TypeMeta.Merge(core.Style{FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), func() core.Color {
 								if item().Offline {
 									return colors.Faint()
 								}
@@ -1312,8 +1321,12 @@ func phoneHostRows(cx *core.Scope, app *state.AppState, host func() state.HostGr
 				w := item().Workspace
 				return cmp.Or(state.WorkTitle(w, sessionInfo().title), w.Branch, w.ID)
 			}
-			unread := func() bool { return kind() == state.AttentionReady }
+			blocked := func() bool { return stuck(kind(), app.HostWorkspaceBlocked(item())) }
+			unread := func() bool { return kind() == state.AttentionReady && !blocked() }
 			statusWord := func() string {
+				if blocked() {
+					return locales.TaskBoardBlocked(cx)
+				}
 				switch k := kind(); k {
 				case state.AttentionPermission, state.AttentionQuestion, state.AttentionUsageLimited, state.AttentionFailed, state.AttentionWorking:
 					return theme.AttentionLabel(cx, k)
@@ -1324,12 +1337,15 @@ func phoneHostRows(cx *core.Scope, app *state.AppState, host func() state.HostGr
 				return ""
 			}
 			statusTint := func() core.Color {
+				if blocked() {
+					return colors.Waiting()
+				}
 				switch kind() {
-				case state.AttentionPermission, state.AttentionQuestion, state.AttentionUsageLimited:
+				case state.AttentionPermission, state.AttentionQuestion:
 					return colors.Waiting()
 				case state.AttentionFailed:
 					return colors.Danger()
-				case state.AttentionWorking:
+				case state.AttentionWorking, state.AttentionUsageLimited:
 					return colors.Up()
 				case state.AttentionReady:
 					return colors.Unread()
@@ -1340,6 +1356,9 @@ func phoneHostRows(cx *core.Scope, app *state.AppState, host func() state.HostGr
 			word := phone.Label(statusWord, core.Style{LineHeight: 20, FlexShrink: core.NoShrink, FontVariant: core.FontTabularNums}, nil, 1)
 			word.StyleFunc = func() core.Style {
 				weight := ui.Regular
+				if blocked() {
+					weight = ui.Semibold
+				}
 				switch kind() {
 				case state.AttentionPermission, state.AttentionQuestion, state.AttentionUsageLimited, state.AttentionFailed, state.AttentionWorking, state.AttentionReady:
 					weight = ui.Semibold

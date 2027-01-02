@@ -91,6 +91,11 @@ type cloudConfig struct {
 	RunCmd        [][]string        `yaml:"runcmd"`
 }
 
+// reserveScript keeps an eighth of the memory, at most 1 GB, for the services of the node's user. The daemon divides it further (service.KeepOnline), but only root may set it here.
+const reserveScript = `kb=$(awk '/^MemTotal:/ { kb = int($2 / 8); print (kb > 1048576 ? 1048576 : kb) }' /proc/meminfo)
+uid=$(id -u ` + nodeUser + `)
+for unit in user.slice "user-$uid.slice" "user@$uid.service"; do systemctl set-property "$unit" "MemoryMin=${kb}K"; done`
+
 // userData is the cloud-init document of a node. It holds no credentials: the setup script goes over SSH, because programs on the machine can read the user data at any time.
 func userData(dir string) (doc, publicKey string, err error) {
 	_, identity, err := readKey(filepath.Join(dir, identityFile))
@@ -109,6 +114,7 @@ func userData(dir string) (doc, publicKey string, err error) {
 		RunCmd: [][]string{
 			// The daemon is a user service and has to go on without a login.
 			{"loginctl", "enable-linger", nodeUser},
+			{"sh", "-c", reserveScript},
 			// Kaji is installed later, into a folder that is on no PATH. This one is on that of sessions, logins and commands over SSH.
 			{"ln", "-sfn", "/home/" + nodeUser + "/.kaji/bin/kaji", "/usr/local/bin/kaji"},
 		},

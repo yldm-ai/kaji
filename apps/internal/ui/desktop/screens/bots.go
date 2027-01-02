@@ -1134,6 +1134,7 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 												TextFunc: func() string { return locales.BotsSendChat(cx) },
 												Variant:  ui.ButtonPrimary,
 												Size:     ui.SizeSmall,
+												Disabled: screens.Blank(chatPrompt),
 												OnPress:  func() { sendChat(false) },
 											},
 										},
@@ -1194,6 +1195,7 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 												Variant:  ui.ButtonPrimary,
 												Size:     ui.SizeSmall,
 												Busy:     app.Bots.WorkerBusy.Get,
+												Disabled: screens.Blank(workerPrompt),
 												OnPress: func() {
 													b := app.Bots.SelectedBot()
 													p := strings.TrimSpace(workerPrompt.GetUntracked())
@@ -1485,6 +1487,7 @@ func botItemsTab(cx *core.Scope, app *state.AppState) core.Node {
 						TextFunc: func() string { return locales.BotsCreateItemAdd(cx) },
 						Variant:  ui.ButtonPrimary,
 						Size:     ui.SizeSmall,
+						Disabled: screens.Blank(newTitle),
 						OnPress: func() {
 							b := app.Bots.SelectedBot()
 							title := strings.TrimSpace(newTitle.GetUntracked())
@@ -1700,6 +1703,7 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 								TextFunc: func() string { return locales.BotsSendReply(cx) },
 								Variant:  ui.ButtonPrimary,
 								Size:     ui.SizeSmall,
+								Disabled: screens.Blank(replyVal),
 								OnPress:  sendReply,
 							},
 						},
@@ -1984,6 +1988,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState, edits botMemoryEdits) cor
 										TextFunc: func() string { return locales.ActionSave(cx) },
 										Variant:  ui.ButtonSecondary,
 										Size:     ui.SizeSmall,
+										Disabled: screens.Blank(topicSlug, topicBody),
 										OnPress: func() {
 											if b := app.Bots.SelectedBot(); b != nil && strings.TrimSpace(topicSlug.GetUntracked()) != "" {
 												slug, body := topicSlug.GetUntracked(), topicBody.GetUntracked()
@@ -2088,6 +2093,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState, edits botMemoryEdits) cor
 										TextFunc: func() string { return locales.ActionSave(cx) },
 										Variant:  ui.ButtonSecondary,
 										Size:     ui.SizeSmall,
+										Disabled: screens.Blank(skillSlug, skillBody),
 										OnPress: func() {
 											if b := app.Bots.SelectedBot(); b != nil && strings.TrimSpace(skillSlug.GetUntracked()) != "" {
 												slug, body := skillSlug.GetUntracked(), skillBody.GetUntracked()
@@ -2378,6 +2384,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 										TextFunc: func() string { return locales.BotsWhoCanAskAdd(cx) },
 										Variant:  ui.ButtonPrimary,
 										Size:     ui.SizeSmall,
+										Disabled: screens.Blank(accessPrincipal),
 										OnPress: func() {
 											b := app.Bots.SelectedBot()
 											p := strings.TrimSpace(accessPrincipal.GetUntracked())

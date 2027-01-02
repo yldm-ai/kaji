@@ -381,7 +381,12 @@ func (t workTeam) primary(cx *core.Scope) core.Node {
 		}
 		return protocol.Bot{}
 	}
+	// Its own conversation is in no list of Team, so what it asks there shows here.
+	line := core.NewMemo(cx, func() teamLine { return t.line(cx, companydata.ControlEmployee{BotID: bot().ID}) }).Get
 	label := func() string {
+		if l := line(); l.Waits || l.Failed {
+			return l.Text
+		}
 		if held, _ := t.botWaits(cx, bot()); held != "" {
 			return held
 		}
@@ -392,8 +397,8 @@ func (t workTeam) primary(cx *core.Scope) core.Node {
 	}
 	return orderui.WorkRow{
 		TestID: "team-primary",
-		Avatar: phone.FaceAvatar{Size: phone.AvatarTeam, Face: func() string { return portraits.BotFace(app, bot()) }},
-		Name:   func() string { return bot().Name }, Detail: label,
+		Avatar: phone.FaceAvatar{Size: phone.AvatarTeam, Face: func() string { return portraits.BotFace(app, bot()) }, Badge: func() phone.Badge { return line().Badge }},
+		Name:   func() string { return bot().Name }, Detail: label, Tint: func() core.Color { return line().tint(phone.ColorsOf(cx)) },
 		Label: func() string { return bot().Name + ", " + label() },
 		End:   theme.IconOf(lucide.MessageCircleMore, 20, phone.ColorsOf(cx).Muted),
 		OnPress: func() {
@@ -608,6 +613,16 @@ type teamLine struct {
 	Waits, Failed bool
 }
 
+func (l teamLine) tint(colors phone.Colors) core.Color {
+	switch {
+	case l.Waits:
+		return colors.Waiting()
+	case l.Failed:
+		return colors.Danger()
+	}
+	return colors.Muted()
+}
+
 // line says what e does now (tracked).
 func (t workTeam) line(cx *core.Scope, e companydata.ControlEmployee) teamLine {
 	r, ok := t.row(e)
@@ -634,6 +649,10 @@ func (t workTeam) line(cx *core.Scope, e companydata.ControlEmployee) teamLine {
 		out.Waits = true
 		out.Text = locales.PhWorkWaitsApprove(cx, work)
 		if len(r.Requests) > 0 {
+			if r.Owner == state.ControlBot {
+				// Its conversation has no work for a name, only the bot's handle.
+				out.Text = locales.PhWorkWaitsApprove(cx, cmp.Or(r.Requests[0].Card.Summary(), work))
+			}
 			switch req := r.Requests[0]; req.Kind {
 			case state.ControlAccept:
 				out.Text = locales.PhWorkWaitsAccept(cx, work)
@@ -645,14 +664,14 @@ func (t workTeam) line(cx *core.Scope, e companydata.ControlEmployee) teamLine {
 				out.Text = locales.PhWorkWaitsAnswer(cx, cmp.Or(ask, work))
 			}
 		}
-	case ok && (r.Kind == state.AttentionFailed || r.Kind == state.AttentionUsageLimited):
+	case ok && r.Kind == state.AttentionFailed:
 		out.Failed, out.Text = true, locales.PhWorkFailedAt(cx, work)
 	case held != "":
 		out.Text, out.Waits = held, owner
 		if owner {
 			out.Badge = phone.Question
 		}
-	case ok && (r.Kind == state.AttentionWorking || r.Kind == state.AttentionReady), open:
+	case ok && (r.Kind == state.AttentionWorking || r.Kind == state.AttentionUsageLimited || r.Kind == state.AttentionReady), open:
 		out.Text = work
 		if !ok && (e.Status == companydata.CtrlWorking || e.Status == companydata.CtrlThinking) {
 			out.Badge = phone.Working
@@ -706,20 +725,12 @@ func (t workTeam) person(cx *core.Scope, id string) core.Node {
 		testID = "bots-hub-row-" + botNamed(t.app, first.BotID).Handle
 	}
 	return orderui.WorkRow{
-		TestID: testID,
-		Avatar: phone.FaceAvatar{Size: phone.AvatarTeam, Face: func() string { return orderui.WorkFace(emp()) }, Badge: func() phone.Badge { return line().Badge }},
-		Name:   func() string { return emp().Name },
-		Detail: func() string { return line().Text },
-		Label:  func() string { return emp().Name + ", " + line().Text },
-		Tint: func() core.Color {
-			switch l := line(); {
-			case l.Waits:
-				return colors.Waiting()
-			case l.Failed:
-				return colors.Danger()
-			}
-			return colors.Muted()
-		},
+		TestID:  testID,
+		Avatar:  phone.FaceAvatar{Size: phone.AvatarTeam, Face: func() string { return orderui.WorkFace(emp()) }, Badge: func() phone.Badge { return line().Badge }},
+		Name:    func() string { return emp().Name },
+		Detail:  func() string { return line().Text },
+		Label:   func() string { return emp().Name + ", " + line().Text },
+		Tint:    func() core.Color { return line().tint(colors) },
 		OnPress: func() { cx.Untrack(func() { t.open(emp()) }) },
 	}
 }

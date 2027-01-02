@@ -7,6 +7,8 @@ import (
 	"io"
 	"maps"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -28,6 +30,8 @@ const (
 	pageStart = 90 * time.Second
 	// pageAway is how long the app has to be out of sight for an update to load as it returns: whoever only copied a code elsewhere goes on where they were.
 	pageAway = 5 * time.Minute
+	// askAgain is how long the app waits to ask the computer once more after the first question without an answer, and askRarely the longest it waits after later ones.
+	askAgain, askRarely = 5 * time.Second, 5 * time.Minute
 
 	computerUIToast = "computer-ui"
 )
@@ -37,8 +41,10 @@ type ComputerUIState struct {
 	app *AppState
 	// chosen has the server ID of each computer whose interface the user turned on, by the ID of its entry. An entry whose address leads to another computer by now is not that choice.
 	chosen *core.Persisted[map[string]string]
-	store  *computerui.Store
-	server *computerui.Server
+	// refused has the server ID of each computer whose interface the user went back from, by the ID of its entry. It is not offered again.
+	refused *core.Persisted[map[string]string]
+	store   *computerui.Store
+	server  *computerui.Server
 
 	// offered is what the connected computer has, and got how much of it has arrived, in percent.
 	offered *core.Signal[string]
@@ -54,7 +60,9 @@ type ComputerUIState struct {
 	shown   protocol.PhoneUI
 	next    protocol.PhoneUI // is on the device and waits for a moment to load
 	broken  map[string]bool  // revisions that did not start
+	invited string           // the revision that was offered last, which is enough for one run of the app
 	loads   int
+	again   bool // the page that is loading has failed once already
 	left    time.Time
 	stop    context.CancelFunc
 	pulling string
@@ -64,6 +72,7 @@ func newComputerUIState(cx *core.Scope, s *AppState) *ComputerUIState {
 	c := &ComputerUIState{
 		app:     s,
 		chosen:  core.NewPersisted(cx, "kaji.computerInterfaces", map[string]string{}, core.PersistOptions{}),
+		refused: core.NewPersisted(cx, "kaji.computerInterfacesLeft", map[string]string{}, core.PersistOptions{}),
 		offered: core.NewSignal(cx, ""),
 		got:     core.NewSignal(cx, 0),
 		source:  core.NewSignal(cx, ""),
@@ -106,7 +115,7 @@ func (c *ComputerUIState) start(cx *core.Scope) {
 	cx.Effect(func() {
 		c.wanted()
 		if c.app.ConnStatus.Get() == "connected" && c.app.ServerInfo.Get().Features.PhoneUI {
-			cx.Untrack(c.ask)
+			cx.Untrack(func() { c.ask(askAgain) })
 		}
 	})
 	cx.Effect(func() {
@@ -139,17 +148,22 @@ func (c *ComputerUIState) wanted() string {
 }
 
 // choose keeps the choice for an entry, and forgets it when server is empty.
-func (c *ComputerUIState) choose(host, server string) {
-	chosen := maps.Clone(c.chosen.GetUntracked())
-	if server == "" {
-		delete(chosen, host)
-	} else {
-		if chosen == nil {
-			chosen = map[string]string{}
-		}
-		chosen[host] = server
+func (c *ComputerUIState) choose(host, server string) { c.keep(c.chosen, host, server) }
+
+func (c *ComputerUIState) keep(in *core.Persisted[map[string]string], host, server string) {
+	all := maps.Clone(in.GetUntracked())
+	if all[host] == server {
+		return
 	}
-	if err := c.chosen.Set(chosen); err != nil {
+	if server == "" {
+		delete(all, host)
+	} else {
+		if all == nil {
+			all = map[string]string{}
+		}
+		all[host] = server
+	}
+	if err := in.Set(all); err != nil {
 		c.app.NotifyError(err.Error())
 	}
 }
@@ -171,13 +185,27 @@ func (c *ComputerUIState) SetOn(on bool) {
 		return
 	}
 	clear(c.broken)
-	server := ""
+	host, chosen, refused := c.app.ActiveHostID.GetUntracked(), "", ""
 	if on {
-		if server = core.Untracked(c.app.Scope, c.connectedTo); server == "" {
+		if chosen = core.Untracked(c.app.Scope, c.connectedTo); chosen == "" {
 			return
 		}
+	} else {
+		refused = c.chosen.GetUntracked()[host]
 	}
-	c.choose(c.app.ActiveHostID.GetUntracked(), server)
+	c.keep(c.refused, host, refused)
+	c.choose(host, chosen)
+}
+
+// invite offers ui, which the computer wants its phones to show. The user says so once for each computer: the page may use the microphone and the camera, and the computer may be a colleague's. Somebody who may only look on there is not asked.
+func (c *ComputerUIState) invite(ui protocol.PhoneUI) {
+	info := c.app.ServerInfo.GetUntracked()
+	if !ui.On || c.invited == ui.Revision || !core.Untracked(c.app.Scope, c.possible) || !info.Access.Allows(protocol.PermWorkspaceManage) || c.refused.GetUntracked()[c.host] == info.ServerID {
+		return
+	}
+	c.invited = ui.Revision
+	s := c.app.Scope
+	c.app.Toasts.Show(updateToast(locales.ComputerUiNew(s), locales.ComputerUiLoad(s), func() { c.SetOn(true) }))
 }
 
 // Progress is how much of the download has arrived in percent, 0 while there is none (tracked).
@@ -207,6 +235,7 @@ func (c *ComputerUIState) Mounted() { postToApp(pageReady) }
 // follow goes over to the entry host, and to the interface of the computer from.
 func (c *ComputerUIState) follow(from, host string) {
 	if host != c.host {
+		c.invited = ""
 		c.offered.Set("")
 	} else if from == c.from {
 		return
@@ -236,7 +265,7 @@ func (c *ComputerUIState) hide() {
 	c.app.Toasts.Dismiss(computerUIToast)
 }
 
-// show loads ui. A page that does not start in time, or whose process ends twice, gives way to the app's own interface.
+// show loads ui. A page that fails to start twice gives way to the app's own interface.
 func (c *ComputerUIState) show(ui protocol.PhoneUI) {
 	if c.broken[ui.Revision] {
 		return
@@ -249,25 +278,36 @@ func (c *ComputerUIState) show(ui protocol.PhoneUI) {
 		}
 		c.server = server
 	}
-	c.shown, c.next = ui, protocol.PhoneUI{}
+	c.shown, c.next, c.again = ui, protocol.PhoneUI{}, false
 	c.app.Toasts.Dismiss(computerUIToast)
 	c.load()
 }
 
+// load opens the page from its start. The address is a new one each time, since a web view that is given the one it has does nothing.
 func (c *ComputerUIState) load() {
 	c.ready.Set(false)
 	c.loads++
 	load := c.loads
 	c.shownOf.Set(computerui.Name(c.from))
-	c.source.Set(c.server.Show(c.shown))
+	c.source.Set(c.server.Show(c.shown) + "&load=" + strconv.Itoa(load))
 	time.AfterFunc(pageStart, func() {
 		c.app.Scope.Post(func() {
 			// A suspended app does not start its page either.
 			if load == c.loads && !c.ready.GetUntracked() && c.left.IsZero() && c.source.GetUntracked() != "" {
-				c.fail(errors.New("it did not start"))
+				c.failed(errors.New("it did not start"))
 			}
 		})
 	})
+}
+
+// failed loads the page once more before it gives up.
+func (c *ComputerUIState) failed(err error) {
+	if c.again {
+		c.fail(err)
+		return
+	}
+	c.again = true
+	c.load()
 }
 
 func (c *ComputerUIState) fail(err error) {
@@ -281,23 +321,24 @@ func (c *ComputerUIState) fail(err error) {
 func (c *ComputerUIState) PageMessage(message string) {
 	switch message {
 	case pageReady:
+		c.again = false
 		c.ready.Set(true)
 	case pageLeaves:
 		c.SetOn(false)
 	}
 }
 
-// PageFailed takes an error of the web view, which loads the page again by itself when its process ended once.
+// PageFailed takes an error of the web view. When the process of a page ended, the web view loads the address again that the page was at, which opens nothing without the key, so the page starts anew here.
 func (c *ComputerUIState) PageFailed(err error) {
 	if c.source.GetUntracked() == "" {
 		return
 	}
-	if errors.Is(err, core.ErrWebProcessGone) && c.ready.GetUntracked() {
+	if !c.ready.GetUntracked() || errors.Is(err, core.ErrWebProcessGone) {
 		c.ready.Set(false)
-		return
-	}
-	if !c.ready.GetUntracked() {
-		c.fail(err)
+		// The system ends the page and closes the port of an app that is out of sight. sight loads it again.
+		if c.left.IsZero() {
+			c.failed(err)
+		}
 	}
 }
 
@@ -321,14 +362,15 @@ func (c *ComputerUIState) sight(seen bool) {
 	case c.source.GetUntracked() == "":
 	case c.next.Revision != "" && time.Since(left) >= pageAway:
 		c.show(c.next)
-	case c.source.GetUntracked() != c.server.Show(c.shown) || !c.ready.GetUntracked():
-		// Another program took the port, or the app was left while the page started.
+	case !strings.HasPrefix(c.source.GetUntracked(), c.server.Show(c.shown)+"&") || !c.ready.GetUntracked():
+		// Another program took the port, or the page ended or was still starting when the app was left.
+		c.again = false
 		c.load()
 	}
 }
 
-// ask asks the computer what it hands out.
-func (c *ComputerUIState) ask() {
+// ask asks the computer what it hands out, and once more after again when there is no answer: a daemon that just started may not have reached the control computer yet, which knows.
+func (c *ComputerUIState) ask(again time.Duration) {
 	cl, host := c.app.Client(), c.host
 	if cl == nil {
 		return
@@ -338,10 +380,14 @@ func (c *ComputerUIState) ask() {
 		defer cancel()
 		ui, err := cl.PhoneUI(ctx)
 		if err != nil {
-			return
+			time.Sleep(again)
 		}
 		c.app.Scope.Post(func() {
-			if c.app.Client() == cl && c.host == host {
+			switch {
+			case c.app.Client() != cl || c.host != host:
+			case err != nil:
+				c.ask(min(2*again, askRarely))
+			default:
 				c.take(ui)
 			}
 		})
@@ -355,6 +401,7 @@ func (c *ComputerUIState) take(ui protocol.PhoneUI) {
 	}
 	c.offered.Set(ui.Revision)
 	if ui.Revision == "" {
+		c.invited = ""
 		c.cancel()
 		if c.from != "" {
 			c.store.Drop(c.from)
@@ -362,7 +409,11 @@ func (c *ComputerUIState) take(ui protocol.PhoneUI) {
 		c.hide()
 		return
 	}
-	if c.from == "" || ui.Revision == c.shown.Revision || ui.Revision == c.next.Revision || ui.Revision == c.pulling || c.broken[ui.Revision] {
+	if c.from == "" {
+		c.invite(ui)
+		return
+	}
+	if ui.Revision == c.shown.Revision || ui.Revision == c.next.Revision || ui.Revision == c.pulling || c.broken[ui.Revision] {
 		return
 	}
 	cl, from := c.app.Client(), c.from
@@ -383,8 +434,13 @@ func (c *ComputerUIState) take(ui protocol.PhoneUI) {
 				if now := int(got * 100 / max(total, 1)); now > told {
 					told = now
 					c.app.Scope.Post(func() {
-						if ctx.Err() == nil {
-							c.got.Set(now)
+						if ctx.Err() != nil {
+							return
+						}
+						c.got.Set(now)
+						if c.source.GetUntracked() == "" {
+							// Nothing else tells of the first download on the page where it was accepted.
+							c.app.Toasts.Show(loadingToast(locales.ComputerUiLoading(c.app.Scope, strconv.Itoa(now))))
 						}
 					})
 				}
@@ -396,6 +452,7 @@ func (c *ComputerUIState) take(ui protocol.PhoneUI) {
 			}
 			c.cancel()
 			if err != nil {
+				c.app.Toasts.Dismiss(computerUIToast)
 				errtrack.Failure("interface of the computer: download", err)
 				if errors.Is(err, computerui.ErrTooNew) {
 					c.app.NotifyError(locales.ComputerUiTooNew(c.app.Scope))
@@ -422,6 +479,10 @@ func (c *ComputerUIState) arrived(ui protocol.PhoneUI) {
 			c.show(c.next)
 		}
 	}))
+}
+
+func loadingToast(title string) ui.ToastContent {
+	return ui.ToastContent{ID: computerUIToast, Title: title, Duration: -1}
 }
 
 func updateToast(title, action string, press func()) ui.ToastContent {

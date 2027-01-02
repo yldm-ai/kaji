@@ -199,7 +199,7 @@ The four tabs are Team, Activity, Workspaces and Hosts. Open Team on a fresh lau
 
 **Changes.** Scope under the title, a strip of files, the diff on the code surface with wrapped lines and folded unchanged runs. Tapping a line comments on it. The dock has one Primary, by state: send the comments, commit and push, create the pull request, merge, fix the checks. The pull request's link stays after delivery.
 
-**Compose.** A full page: recipients (primary bot, recent recipients, other bots and staff, Everyone last), the text, chips for project, branch, verification and options, then plus, microphone and the Primary: Start for an agent, Assign to {name} for a person, Send to all for Everyone, with Meeting beside it. The text is kept until the host has taken it. Offline, the Primary says that it sends once connected and is disabled.
+**Compose.** A full page, or the right one of two columns: recipients (primary bot, recent recipients, other bots and staff, Everyone last), the text, chips for project, branch, verification and options, then plus, microphone and the Primary: Start for an agent, Assign to {name} for a person, Send to all for Everyone, with Meeting beside it. The text is kept until the host has taken it. Offline, the Primary says that it sends once connected and is disabled.
 
 **Contact.** Portrait or tile 96, name, role and place; four actions 64 high (new task, find, later, stop while running); cards for current work, tools, settings and earlier orders. A free agent's page also lists its workspace's agents.
 
@@ -234,4 +234,4 @@ The four tabs are Team, Activity, Workspaces and Hosts. Open Team on a fresh lau
 
 ## Narrow and large
 
-320 wide: nothing is removed. Names keep their width before work and project, filters and chips scroll, two buttons share a row by the length of their labels, the primary button grows to fit its label. Tablets and landscape: lists stay 640 wide in the middle, the tab bar too.
+320 wide: nothing is removed. Names keep their width before work and project, filters and chips scroll, two buttons share a row by the length of their labels, the primary button grows to fit its label. Tablets and landscape: lists stay 640 wide in the middle, the tab bar too. From 670 × 540 the tabs stand on the left and the pages on the right, whatever device the window is on. Until a page is opened the right side lists every session under a header with `square-pen`. A new conversation opens on the right and a press in the list leaves it, with its text kept. A sheet is a card 560 wide, 24 above the lower edge and round at every corner. Pages that the desktop shares keep the phone's tabs, rows and keys.

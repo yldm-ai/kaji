@@ -98,6 +98,8 @@ checkoutForgeRateLimited:
   message: "{forge} 的请求次数已达上限，{time} 恢复。"
 checkoutNothingToCommit:
   message: "没有可提交的改动。"
+checkoutNoIdentity:
+  message: "那台电脑的 Git 还没有设置提交用的姓名和邮箱。请在那里运行：git config --global user.name \"你的名字\" && git config --global user.email \"you@example.com\""
 providerNoModel:
   message: "没有可用来生成内容的模型。请在“设置 > 提供商”中配置。"
 providerNoAnswer:
@@ -3087,6 +3089,8 @@ boardPausedUntil:
   message: "暂停至 {time}"
 boardBudgetUntil:
   message: "今天的预算已用完，{time} 继续"
+boardReviewFull:
+  message: "审核中的任务过多，验收一些后继续"
 boardStopped:
   message: "连续两张失败，已停止"
 boardDelete:
@@ -10561,7 +10565,7 @@ phSessionsAll:
 phSessionsActive:
   message: "活跃"
 phSessionsNeedsInput:
-  message: "需要输入"
+  message: "等待输入"
 phSessionsDone:
   message: "已完成"
 phSessionsWaiting:
@@ -10906,9 +10910,11 @@ phSpaceNoTasks:
 phSpaceClearProject:
   message: "全部项目"
 phSpaceWaitingCount:
-  message: "{count} 待处理"
+  message: "{count} 等待输入"
+phSpaceBlockedCount:
+  message: "{count} 受阻"
 phSpaceRunningCount:
-  message: "{count} 运行中"
+  message: "{count} 进行中"
 phSpaceFailedCount:
   message: "{count} 失败"
 phSpaceUnreadCount:
@@ -11093,6 +11099,24 @@ nodeTerminals:
   message: "{count} 个终端"
 nodeLoadMinute:
   message: "1 分钟平均"
+nodeMemoryFree:
+  message: "可用"
+nodeCPUSystem:
+  message: "系统"
+nodeSwap:
+  message: "交换空间"
+nodeDiskRead:
+  message: "读取"
+nodeDiskWritten:
+  message: "写入"
+nodeNetwork:
+  message: "网络"
+nodeReceived:
+  message: "接收"
+nodeSent:
+  message: "发送"
+nodeRate:
+  message: "{amount}/s"
 homeAutomatic:
   message: "自动"
 homeAutomaticComputer:
@@ -11923,6 +11947,8 @@ taskBoardFailed:
   message: "失败"
 taskBoardBlocked:
   message: "受阻"
+taskBoardLeftOpen:
+  message: "未解决"
 taskBoardNeedsInput:
   message: "等待输入"
 taskBoardUntitled:
@@ -12021,3 +12047,41 @@ taskBoardInvalidDue:
   message: "请使用 YYYY-MM-DD、YYYY-MM-DD HH:MM、RFC 3339 或时长（如 24h、3d）。"
 taskBoardEvidenceCount:
   message: "{count, plural, other {# 条证据}}"
+taskBoardSelect:
+  message: "选择任务"
+taskBoardMoveTo:
+  message: "移动到"
+taskBoardAcceptCount:
+  message: "验收通过 {count, number} 个"
+taskBoardRejectCount:
+  message: "驳回 {count, number} 个"
+taskBoardSelectionNote:
+  message: "检查了什么、结果如何，或驳回原因"
+taskBoardProgress:
+  message: "{done, number}/{total, number}"
+taskBoardManyAccepted:
+  message: "{count, plural, other {已验收 # 个任务}}"
+taskBoardManyRejected:
+  message: "{count, plural, other {已驳回 # 个任务}}"
+taskBoardManyMoved:
+  message: "{count, plural, other {已移动 # 个任务}}：{column}"
+taskBoardManyOff:
+  message: "{count, plural, other {已将 # 个任务移出看板}}"
+taskBoardSearch:
+  message: "搜索标题、任务原文、#编号或 ID"
+taskBoardRepository:
+  message: "仓库"
+taskBoardLabel:
+  message: "标签"
+taskBoardNoMatch:
+  message: "没有符合筛选的任务"
+taskBoardChecksPassed:
+  message: "检查通过"
+taskBoardPullRequestOpen:
+  message: "未合并"
+taskBoardHostGone:
+  message: "{host} 已不再连接"
+taskBoardDraftReplaced:
+  message: "已替换原来的草稿"
+taskBoardMissing:
+  message: "任务可能缺失或过期：{hosts}"

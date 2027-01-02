@@ -97,6 +97,8 @@ const (
 	CheckoutErrForgeRateLimited CheckoutErrorCode = "FORGE_RATE_LIMITED"
 	// CheckoutErrNothingToCommit is a commit, or a message for one, without changes.
 	CheckoutErrNothingToCommit CheckoutErrorCode = "NOTHING_TO_COMMIT"
+	// CheckoutErrNoIdentity is a commit on a computer where git has no name and email to sign it with.
+	CheckoutErrNoIdentity CheckoutErrorCode = "NO_IDENTITY"
 )
 
 // GitOperation names a history operation git pauses on conflicts, detected from MERGE_HEAD, the rebase state directories and CHERRY_PICK_HEAD.

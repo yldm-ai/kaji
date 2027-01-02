@@ -846,6 +846,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgTaskCreateReq,
 		protocol.MsgTaskUpdateReq,
 		protocol.MsgTaskLinkReq,
+		protocol.MsgTaskAgainReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleRemoteDesktopSessionRPC(c, sm)
@@ -905,8 +906,8 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgMirrorStopReq,
 		protocol.MsgMirrorListReq,
 	)
-	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
-		return d.handlePhoneUIRPC(c, sm)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handlePhoneUIRPC(ctx, c, sm)
 	},
 		protocol.MsgPhoneUIReq,
 		protocol.MsgPhoneUIReadReq,

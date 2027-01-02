@@ -271,7 +271,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 													Children: []core.Node{
 														core.View{
 															Style:     core.Style{AlignItems: core.AlignCenter},
-															StyleFunc: compactPadding(isCompact, core.All(24)),
+															StyleFunc: compactPadding(cx, isCompact, core.All(24)),
 															Children: []core.Node{
 																core.View{
 																	Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(720), Gap: 20},

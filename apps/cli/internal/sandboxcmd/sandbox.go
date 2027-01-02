@@ -116,6 +116,12 @@ func newAttachCmd() *cobra.Command {
 	return cmd
 }
 
+// stopWait is how long kaji sandbox stop waits for the end of a command, which is killed at once.
+const stopWait = 5 * time.Second
+
+// behindAll is an offset that no output reaches. A larger one would overflow when the node reads a block there.
+const behindAll = 1 << 62
+
 func newStopCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "stop <host>/<id>",
@@ -132,7 +138,19 @@ func newStopCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutputIDs(job, []string{args[0]}, func() { fmt.Println(stateWords(job)) })
+				if !job.Ended() {
+					// The answer comes before the command is gone. Reading behind all output waits for its end.
+					if res, err := cl.ReadSandbox(ctx, protocol.SandboxReadRequest{ID: id, Offset: behindAll, WaitMs: int(stopWait / time.Millisecond)}); err == nil {
+						job = res.Job
+					}
+				}
+				cmdutil.PrintOutputIDs(job, []string{args[0]}, func() {
+					if !job.Ended() {
+						fmt.Println("stopping; kaji sandbox ls says when it has ended")
+						return
+					}
+					fmt.Println(stateWords(job))
+				})
 				return nil
 			})
 		},

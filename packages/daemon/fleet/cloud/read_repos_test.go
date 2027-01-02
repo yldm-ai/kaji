@@ -117,10 +117,10 @@ func TestGitReadsEachOwnerWithItsToken(t *testing.T) {
 	}
 	// The sign-in for all of github.com answers first unless it is dropped.
 	shell(t, `git config --global credential.https://github.com.helper '!f() { [ "$1" != get ] || printf "username=x\npassword=ghs_push\n"; }; f'`+"\n", env...)
-	setUp := func(byOwner map[string][]string) { shell(t, readScript(byOwner), env...) }
+	setUp := func(byOwner map[string][]string) { shell(t, helperScript("read", byOwner), env...) }
 	setUp(map[string][]string{"tools": {"Tools/Voice"}, "acme": {"acme/lib"}})
 	for _, end := range []string{"1", "2"} {
-		shell(t, tokenFiles(map[string]GitHubToken{"tools": {Value: "ghs_tools" + end}, "acme": {Value: "ghs_acme" + end}}), env...)
+		shell(t, tokenFiles("read", map[string]GitHubToken{"tools": {Value: "ghs_tools" + end}, "acme": {Value: "ghs_acme" + end}}), env...)
 		for path, want := range map[string]string{"Tools/Voice": "ghs_tools" + end, "Tools/Voice.git": "ghs_tools" + end, "acme/lib": "ghs_acme" + end, "acme/app": "ghs_push", "Tools/Voice2": "ghs_push"} {
 			if out := ask(path); !strings.Contains(out, "password="+want+"\n") {
 				t.Errorf("%s: %s, want %s", path, out, want)

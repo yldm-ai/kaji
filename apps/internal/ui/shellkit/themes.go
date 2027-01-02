@@ -38,10 +38,11 @@ func variantLabel(cx *core.Scope, name string) string {
 
 // ThemeModes are the cards for light, dark and the system's choice, each in the colors chosen for it.
 func ThemeModes(cx *core.Scope, app *state.AppState) core.Node {
-	return core.View{TestID: "theme-picker", Children: []core.Node{themeModes(cx, app)}}
+	return core.View{TestID: "theme-picker", Children: []core.Node{themeModes(cx, app, true)}}
 }
 
-func themeModes(cx *core.Scope, app *state.AppState) core.Node {
+// themeModes shares one row among its cards when row is set, for a dialog that is narrower than three swatches.
+func themeModes(cx *core.Scope, app *state.AppState, row bool) core.Node {
 	card := func(appearance string, label func(*core.Scope) string) func() themeCard {
 		return func() themeCard {
 			return themeCard{
@@ -52,7 +53,7 @@ func themeModes(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		}
 	}
-	return themeCards(cx, app, "theme-modes", []func() themeCard{
+	return themeCards(cx, app, "theme-modes", row, []func() themeCard{
 		card("light", locales.SettingsThemeLight), card("dark", locales.SettingsThemeDark), card("system", locales.SettingsThemeSystem),
 	})
 }
@@ -89,7 +90,7 @@ func ThemePicker(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
 			theme.Textf(func() string { return title(cx) }, 12, ui.Medium, colors.Muted),
-			themeCards(cx, app, "theme-schemes-"+appearance, cards),
+			themeCards(cx, app, "theme-schemes-"+appearance, false, cards),
 		}}
 	}
 	light := append([]theme.SchemeChoice{{}}, theme.SchemeChoices(false)...)
@@ -98,14 +99,14 @@ func ThemePicker(cx *core.Scope, app *state.AppState) core.Node {
 		dark = append(dark, theme.SchemeChoice{Name: v.Name})
 	}
 	return core.View{TestID: "theme-picker", Style: core.Style{Gap: 16}, Children: []core.Node{
-		themeModes(cx, app),
+		themeModes(cx, app, false),
 		schemes("light", locales.TerminalLightTheme, app.Shell.LightVariant, light),
 		schemes("dark", locales.TerminalDarkTheme, app.Shell.ThemeVariant, append(dark, theme.SchemeChoices(true)...)),
 	}}
 }
 
 // themeCards lays cards out as a grid. A page with a look of its own, the phone's, has them in two equal columns.
-func themeCards(cx *core.Scope, app *state.AppState, testID string, cards []func() themeCard) core.Node {
+func themeCards(cx *core.Scope, app *state.AppState, testID string, row bool, cards []func() themeCard) core.Node {
 	colors, look := ui.ColorsOf(cx), motion.Look.Use(cx)
 	compact := look != nil && look.Theme != nil
 	page, size := theme.CampusTheme, core.Style{Width: core.Pt(132)}
@@ -114,6 +115,9 @@ func themeCards(cx *core.Scope, app *state.AppState, testID string, cards []func
 	}
 	if compact {
 		page, size = look.Theme, core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}
+	}
+	if row && !compact {
+		size = core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), MaxWidth: core.Pt(132)}
 	}
 	nodes := make([]core.Node, 0, len(cards)+1)
 	for _, card := range cards {

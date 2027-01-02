@@ -3,6 +3,7 @@
 package state
 
 import (
+	"context"
 	"net"
 	"net/url"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -334,5 +336,35 @@ func TestFrozenBackgroundDialRedialsImmediatelyOnReopen(t *testing.T) {
 	}
 	if flashed.Load() {
 		t.Fatal("frozen background dial flashed connecting or offline on reopen")
+	}
+}
+
+// A page, a tunnel and the remote desktop each open a connection beside that of the client. They get one as well when the client itself goes on over a connection that the app dialed beside a dead one.
+func TestAReplacedConnectionLetsOthersBeOpened(t *testing.T) {
+	d, _ := startPairingDaemon(t)
+	shown, other := newSleepyLink(t, d), newSleepyLink(t, d)
+	s, app := startSavedPhone(t, "shown", HostEntry{ID: "shown", Name: "Studio", URL: shown.url}, HostEntry{ID: "other", Name: "Laptop", URL: other.url})
+	connected := func() bool { return s.ConnStatus.GetUntracked() == "connected" && s.answers("other") }
+	app.WaitUntil(20*time.Second, connected)
+	first := map[string]*client.Client{"shown": s.hostClient("shown"), "other": s.hostClient("other")}
+
+	shown.sleep()
+	other.sleep()
+	app.SimulateSystemWake()
+	for id, old := range first {
+		app.WaitUntil(15*time.Second, func() bool { cl := s.hostClient(id); return cl != nil && cl != old && connected() })
+		for range 2 {
+			beside := client.New(client.Options{URL: d.WSURL(), ClientType: protocol.ClientDesktop, Dialer: s.hostClient(id).OpenTransport}, client.EventHandlers{})
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			if err := beside.Connect(ctx); err != nil {
+				t.Errorf("%s: a connection beside the replaced one: %v", id, err)
+			}
+			_ = beside.Close()
+			cancel()
+		}
+		app.Settle()
+		if !connected() {
+			t.Fatalf("%s: closing it took the client's own connection along", id)
+		}
 	}
 }

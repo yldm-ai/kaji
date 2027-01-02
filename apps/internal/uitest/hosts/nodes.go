@@ -65,7 +65,7 @@ func startNodes(t *testing.T, w, h core.Points, idiom core.Idiom, appearance str
 	return app, link.ID, lost.ID
 }
 
-func checkNodes(t *testing.T, app *nsgotest.App, draining, gone, shot string) {
+func checkNodes(t *testing.T, app *nsgotest.App, draining, gone, shot string, metrics ...string) {
 	t.Helper()
 	// The clock of a test in a real window stands still, so each step moves it to the next refresh.
 	says := func(id, want string) {
@@ -78,7 +78,8 @@ func checkNodes(t *testing.T, app *nsgotest.App, draining, gone, shot string) {
 	says("settings-nodes-summary", "1 of 3 active")
 	says("settings-node-"+draining+"-state", "Draining")
 	says("settings-node-"+gone+"-state", "Offline")
-	for _, metric := range []string{"-cpu", "-memory", "-load"} {
+	for _, metric := range append(metrics, "-cpu", "-memory", "-load") {
+		app.WaitFor("id:settings-node-"+draining+metric+"-value", 10*time.Second)
 		app.WaitUntil(10*time.Second, func() bool {
 			app.Advance(time.Second)
 			return strings.ContainsAny(app.Find("id:settings-node-"+draining+metric+"-value").Text, "0123456789")
@@ -114,7 +115,10 @@ func NodesDesktop(t *testing.T) {
 			app.Press("id:nav-settings")
 			app.WaitFor("id:screen-settings", 5*time.Second)
 			fixture.SelectSettingsSection(app, "hosts")
-			checkNodes(t, app, draining, gone, "nodes/desktop-"+appearance)
+			checkNodes(t, app, draining, gone, "nodes/desktop-"+appearance, "-disk", "-network", "-read", "-sent")
+			app.Resize(720, 860)
+			app.Settle()
+			app.Screenshot("nodes/desktop-narrow-" + appearance)
 		})
 	}
 }

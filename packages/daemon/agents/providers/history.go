@@ -17,7 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ErrNoSuchConversation is what a HistoryReader returns for a conversation that the agent has no file of.
+// ErrNoSuchConversation is what a HistoryReader returns for a conversation that the agent does not have.
 var ErrNoSuchConversation = errors.New("the agent has no such conversation on this computer")
 
 // HistoryReader is an optional interface implemented by providers that persist

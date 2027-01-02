@@ -22,6 +22,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/daemon/release/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/release/phoneui"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -89,6 +90,8 @@ type DesktopState struct {
 	GivenWay int `json:"givenWay,omitempty"`
 	// Error is why no client could be built.
 	Error string `json:"error,omitempty"`
+	// PhoneUI is the hash over the files of the user interface that was published for phones last (phone-ui-files.sh).
+	PhoneUI string `json:"phoneUi,omitempty"`
 }
 
 // Failed names what could not be released, or is empty.
@@ -110,6 +113,8 @@ type DesktopRunner struct {
 	Dir, URL, Branch string
 	// Release is where the clients are published, with the key that signs them.
 	Release *Release
+	// PhoneUI gets the phone's user interface of each release while it is on there. It may be nil.
+	PhoneUI *phoneui.Store
 	MinFree int64
 	// Poll is how often it looks for a new release, and Retry the wait before a client that failed is tried again.
 	Poll, Retry time.Duration
@@ -277,7 +282,7 @@ func (r *DesktopRunner) step(ctx context.Context, again bool) error {
 	}
 	switch {
 	case again || r.state.Version != rel.Version:
-		r.state = DesktopState{Version: rel.Version, Commit: rel.Commit, GivenWay: r.state.GivenWay}
+		r.state = DesktopState{Version: rel.Version, Commit: rel.Commit, GivenWay: r.state.GivenWay, PhoneUI: r.state.PhoneUI}
 	case r.state.Settled, r.state.RetryAt != nil && time.Now().Before(*r.state.RetryAt):
 		return nil
 	}
@@ -290,7 +295,43 @@ func (r *DesktopRunner) step(ctx context.Context, again bool) error {
 		return fmt.Errorf("check out %s: %w", short(rel.Commit), err)
 	}
 	defer cleanup()
+	if err := r.publishPhoneUI(ctx, rel, tree); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		r.Log("phones keep the user interface they have, that of %s was not published: %v", rel.Version, err)
+	}
 	return r.release(ctx, rel, tree)
+}
+
+// publishPhoneUI hands the phone's user interface of rel out to phones, when that is on and rel changes it. A phone downloads all of it for each change. One that fails comes with the next release.
+func (r *DesktopRunner) publishPhoneUI(ctx context.Context, rel DesktopRelease, tree string) error {
+	if r.PhoneUI == nil {
+		return nil
+	}
+	if phones, err := r.PhoneUI.Phones(); err != nil || phones != protocol.PhoneUIOn {
+		return err
+	}
+	now, err := r.PhoneUI.Current()
+	if err != nil {
+		return err
+	}
+	files, err := r.script(ctx, tree, "phone-ui-files.sh", nil, "--hash", rel.Commit)
+	if err != nil || now.Revision != "" && files == r.state.PhoneUI {
+		return err
+	}
+	r.Log("building the phone's user interface of %s", rel.Version)
+	dir, err := r.heavy(ctx, tree, "build-phone-ui.sh", nil, rel.Version)
+	if err != nil {
+		return err
+	}
+	ui, err := r.PhoneUI.Publish(dir)
+	if err != nil {
+		return err
+	}
+	r.Log("phones get the user interface of %s (%s)", rel.Version, ui.Revision)
+	r.state.PhoneUI = files
+	return r.save()
 }
 
 // checkout fetches the branch and all tags, by which the clients are numbered, and returns a clone at commit.

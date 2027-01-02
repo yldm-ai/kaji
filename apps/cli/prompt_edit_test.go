@@ -98,7 +98,7 @@ func TestPromptRunTakesTheShortIDOfASession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runCLICapture(t, c.addr, "prompt", "run", "greet", "--session", strings.TrimPrefix(ses.ID, "se-")[:6])
+	runCLICapture(t, c.addr, "prompt", "run", "greet", "--session", protocol.ShortSessionID(ses.ID)[:6])
 	if turn := p.turn(t); !strings.Contains(turn.Prompt, "Say hello") {
 		t.Fatalf("prompt = %q", turn.Prompt)
 	}

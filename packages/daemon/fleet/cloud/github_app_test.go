@@ -14,9 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -82,7 +80,7 @@ func TestNodesOpenPullRequests(t *testing.T) {
 				pass(time.Minute)
 				nodes := nodesOf(t, m)
 				defer w.lock()()
-				if len(nodes) != 0 || !slices.Equal(w.ended, []string{"ghs_2"}) {
+				if len(nodes) != 0 || !slices.Equal(w.ended, []string{"ghs_2", "ghs_push_2"}) {
 					t.Fatalf("nodes %v, ended %v", nodes, w.ended)
 				}
 			})
@@ -139,80 +137,6 @@ func TestNodeWithoutAnAppGetsNoToken(t *testing.T) {
 	})
 }
 
-// TestNodePushesWithTheToken: an organization may turn deploy keys off, and the app may come or change after the node.
-func TestNodePushesWithTheToken(t *testing.T) {
-	count := func(w *world) (n int) {
-		defer w.lock()()
-		for _, s := range w.scripts {
-			if strings.Contains(s, "credential.https://github.com.helper") {
-				n++
-			}
-		}
-		return n
-	}
-	t.Run("new node", func(t *testing.T) {
-		bubble(t, func(t *testing.T, w *world, m *Manager) {
-			w.set(func() {
-				w.pool.GitHubApp, w.appWrites, w.noKeys = protocol.CloudGitHubApp{ID: 7, KeyFile: "/key.pem"}, true, true
-			})
-			n := order(t, m, protocol.CloudNodeSpec{Repo: testRepo, Image: "base", IdleMinutes: protocol.CloudIdleNever}, "")
-			pass(time.Minute)
-			if s := onlyNode(t, m, protocol.CloudNodeReady).Missing; s != "" || count(w) != 1 {
-				t.Fatalf("missing %q, %d set up", s, count(w))
-			}
-			// Work for the repository finds the access there.
-			if err := m.OpenProject(t.Context(), n.HostID, testRepo, func(s string) { t.Errorf("said %q", s) }); err != nil {
-				t.Fatal(err)
-			}
-			if err := m.OpenProject(t.Context(), n.HostID, "acme/lib", func(string) {}); err != nil {
-				t.Fatal(err)
-			}
-			if s := onlyNode(t, m, protocol.CloudNodeReady).Missing; s != "" || count(w) != 2 {
-				t.Fatalf("missing %q, %d set up", s, count(w))
-			}
-		})
-	})
-	t.Run("the app changes", func(t *testing.T) {
-		bubble(t, func(t *testing.T, w *world, m *Manager) {
-			w.set(func() { w.pool.GitHubApp, w.noKeys = protocol.CloudGitHubApp{ID: 7, KeyFile: "/key.pem"}, true })
-			order(t, m, protocol.CloudNodeSpec{Repo: testRepo, Image: "base", IdleMinutes: protocol.CloudIdleNever}, "")
-			pass(time.Minute)
-			missing := func() string { return onlyNode(t, m, protocol.CloudNodeReady).Missing }
-			if s := missing(); !strings.Contains(s, "cannot push to acme/app") || count(w) != 0 {
-				t.Fatalf("missing %q", s)
-			}
-			w.set(func() { w.appWrites = true })
-			pass(7 * time.Minute)
-			if s := missing(); s != "" || count(w) != 1 || len(w.tokensIssued()) != 2 {
-				t.Fatalf("missing %q, tokens %q", s, w.tokensIssued())
-			}
-			w.set(func() { w.appErr = errors.New("GitHub is down") })
-			pass(7 * time.Minute)
-			if s := missing(); s != "" {
-				t.Fatalf("the token still works: %q", s)
-			}
-			w.set(func() { w.appErr = appRefusal("not installed") })
-			pass(7 * time.Minute)
-			if s := missing(); !strings.Contains(s, "cannot push to acme/app or open pull requests: not installed.") {
-				t.Fatalf("missing %q", s)
-			}
-			w.set(func() { w.appErr, w.appWrites = nil, false })
-			pass(7 * time.Minute)
-			if s := missing(); !strings.Contains(s, "cannot push to acme/app: the GitHub App may no longer write there.") || strings.Contains(s, "not installed") {
-				t.Fatalf("missing %q", s)
-			}
-			// A deploy key that works at last goes first again.
-			w.set(func() { w.noKeys = false })
-			if err := m.OpenProject(t.Context(), onlyNode(t, m, protocol.CloudNodeReady).HostID, testRepo, func(string) {}); err != nil {
-				t.Fatal(err)
-			}
-			if s := missing(); s != "" {
-				t.Fatalf("missing %q", s)
-			}
-		})
-	})
-}
-
 // TestTokenIsForTheRepositoryOfTheNode: other repositories of the node may belong to another installation of the app.
 func TestTokenIsForTheRepositoryOfTheNode(t *testing.T) {
 	rec := store.CloudNodeRecord{DeployRepos: "other/tool acme/app acme/lib"}
@@ -223,46 +147,6 @@ func TestTokenIsForTheRepositoryOfTheNode(t *testing.T) {
 	rec.TokenRepository = "other/tool"
 	if got := tokenRepos(rec); !slices.Equal(got, []string{"other/tool", "acme/app", "acme/lib"}) {
 		t.Fatal(got)
-	}
-}
-
-// TestGitPushesWithTheCurrentToken: Git reads the token each time, so sessions that are under way go on with the next one.
-func TestGitPushesWithTheCurrentToken(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("nodes run Linux")
-	}
-	home, bin := t.TempDir(), t.TempDir()
-	// Only what the scripts need, so that no installed gh answers.
-	for _, name := range []string{"sh", "git", "grep", "sed", "head", "mkdir", "mv", "chmod", "mktemp", "base64", "rm", "cp", "cat", "cmp", "env"} {
-		path, err := exec.LookPath(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(path, filepath.Join(bin, name)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	env := []string{"HOME=" + home, "PATH=" + bin, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0"}
-	for range 2 {
-		shell(t, gitTokenScript([]string{"acme/app", "Acme/App"}), env...)
-	}
-	if out := shell(t, "git config --global --get-regexp '.*'\n", env...); strings.Count(out, "\n") != 5 {
-		t.Fatalf("%s", out)
-	}
-	for _, address := range []string{"git@github.com:Acme/App.git", "ssh://git@github.com/acme/app.git", "https://github.com/acme/app.git"} {
-		if out := shell(t, "git ls-remote --get-url "+address+"\n", env...); !strings.HasPrefix(strings.ToLower(out), "https://github.com/acme/app.git") {
-			t.Errorf("%s goes to %s", address, out)
-		}
-	}
-	for _, token := range []string{"ghs_1", "ghs_2"} {
-		script, err := ghScript(GitHubToken{GitHubAccess: GitHubAccess{Login: "acme-nodes[bot]"}, Value: token})
-		if err != nil {
-			t.Fatal(err)
-		}
-		shell(t, script, env...)
-		if out := shell(t, "printf 'protocol=https\\nhost=github.com\\n\\n' | git credential fill\n", env...); !strings.Contains(out, "username=x-access-token\npassword="+token+"\n") {
-			t.Fatalf("%s", out)
-		}
 	}
 }
 

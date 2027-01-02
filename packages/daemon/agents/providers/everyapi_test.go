@@ -162,7 +162,7 @@ func TestEveryAPIRegistrationAndReadiness(t *testing.T) {
 	if err := os.Rename(EveryAPICredentials(), EveryAPICredentials()+".away"); err != nil {
 		t.Fatal(err)
 	}
-	if snap := everyAPISnapshot(t, everyAPIRegistry(t, nil), protocol.EveryAPIClaudeProviderID); snap.Status != protocol.ProviderStatusUnavailable || !strings.Contains(snap.Error, "everyapi auth login") {
+	if snap := everyAPISnapshot(t, everyAPIRegistry(t, nil), protocol.EveryAPIClaudeProviderID); snap.Status != protocol.ProviderStatusUnavailable || !snap.SignedOut || !strings.Contains(snap.Error, "everyapi auth login") {
 		t.Errorf("signed out: %+v", snap)
 	}
 	if err := os.Rename(EveryAPICredentials()+".away", EveryAPICredentials()); err != nil {

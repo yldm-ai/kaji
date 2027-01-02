@@ -3,6 +3,7 @@ go 1.27.5
 use (
 	./apps
 	./apps/cli
+	./apps/tools/advisories
 	./apps/tools/kaji-stage
 	./packages/client
 	./packages/daemon

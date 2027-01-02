@@ -94,6 +94,7 @@ type HookPlacement struct {
 	ChosenHost  string                  `json:"chosenHost,omitempty"`
 	Why         string                  `json:"why,omitempty"`
 	Tier        *PlacementTierTelemetry `json:"tier,omitempty"`
+	Jev         *PlacementJevTelemetry  `json:"jev,omitempty"`
 	SessionID   string                  `json:"sessionId,omitempty"`
 	WorkspaceID string                  `json:"workspaceId,omitempty"`
 	Error       string                  `json:"error,omitempty"`

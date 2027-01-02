@@ -42,11 +42,15 @@ The texts of the clients are the YAML files in `apps/internal/locales`. The Go f
 
 ## Tests and releases
 
-**Pull requests run CI and the live-acceptance merge gate.** A PR cannot merge until CI is green and the exact head commit has been exercised on a real machine after its rollout. The gate publishes the required `live-acceptance` commit status on the PR head: missing or stale evidence is pending, a recorded failure is failed, and a valid bot-signed record is successful. Configure the `live-acceptance` status context as required on `main`; the workflows create the `live-accepted`, `acceptance-failed` and `in-review` labels when needed.
+**No push and no pull request starts a workflow.** Every workflow starts by hand; the only others are the daily checks for vulnerable dependencies and for cloud images. A change is accepted on your own computer before it merges: run the tests that cover it, try it on a real machine, and write both into the pull request. Before you push a change of a workflow, run `go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12`. `gh workflow run pr-conflicts.yml` marks the open pull requests that no longer merge.
 
-After rolling out a PR head, run `gh workflow run record-live-acceptance.yml --ref main -f pr=<number> -f head_sha=<sha> -f result=passed -f evidence='what was checked'`. A later push invalidates that marker. For a failed run, use `result=failed`; the repair workflow removes the acceptance marker, labels the PR, comments the failure and assigns it back to its author. When 20 or more open PRs carry `in-review`, feature PRs are frozen. PR #1835 is explicitly excluded from the merge train.
+The result of a trial on a real machine can be recorded on the exact head commit, as the commit status `live-acceptance`: a valid bot-signed record is successful, a recorded failure is failed, and a head without a record has no status. Do not make this status required on `main`, where no pull request could merge before somebody starts the workflow. The workflows create the `live-accepted`, `acceptance-failed` and `in-review` labels when needed.
 
-Run the tests that cover your change before you merge, on your computer or on GitHub:
+After rolling out a PR head, run `gh workflow run record-live-acceptance.yml --ref main -f pr=<number> -f head_sha=<sha> -f result=passed -f evidence='what was checked'`. A later push invalidates that marker. For a failed run, use `result=failed`; the repair workflow removes the acceptance marker, labels the PR, comments the failure and assigns it back to its author. When 20 or more open PRs carry `in-review`, the gate rejects feature PRs. PR #1835 is explicitly excluded from the merge train.
+
+In Kaji itself, `acceptance.reviewLimit` in `kaji.yaml` is set to 20: while more than 20 tasks are In Review on the task board, sessions, the control center and the auto-run of boards start no new branch here. Accept tasks with `kaji tasks accept <id> --evidence "..."`, or repair one with `kaji run --fixes <id>` or on its pull request. New work goes on by itself after that.
+
+Run the tests on GitHub only when your computer cannot, for example for macOS:
 
 ```sh
 gh workflow run ci.yml --ref <branch>      # backend, CLI, Docker image and stage companion; on main also the desktop app
@@ -66,7 +70,7 @@ Every new version starts as a canary. It becomes the release only when a cloud c
 
 1. **cloud host**: the control computer makes a new cloud computer, within the budget of the pool. One that does not start within minutes is replaced by one in another zone, and then by one of the next account of the pool, Google Cloud first.
 2. **install**: it downloads the canary from GitHub, checks its SHA-256, and its daemon runs that version.
-3. **hosts online**: the new computer is online, and so is every other host that was before, except a cloud computer that the pool destroyed meanwhile because it had no work.
+3. **hosts online**: the new computer is online, and so is every other host that was before, except a cloud computer that the pool destroyed meanwhile because it had no work. In a fleet of at least four, one single computer that went offline meanwhile is only noted.
 4. **providers**: at least one agent is ready, and every one that was ready before the canary.
 5. **modes**: every ready agent gets new sessions as from the app and as from a command line. One that is started in the mode that asks has that mode, and one without a mode has the default of the agent. These sessions get no prompt, so no agent runs.
 6. **session**: an agent answers a real question in a new session.
@@ -127,7 +131,7 @@ It is all of them or none, because the signed list of a release names the packag
 `kaji rollout watch` on a Mac builds the desktop app, Kaji Studio, Muse and Ops from the commit of each signed release, once the canary was promoted. No GitHub runner takes part. For each client it runs the tests (unless they have passed for the commit on GitHub), builds, signs, notarizes, checks and publishes:
 
 - The desktop app has the number of the daemon. It goes into that release and into the latest one, and later releases carry it on.
-- Studio, Muse and Ops have versions and feeds of their own (`studio-feed`, `muse-feed`, `ops-feed`). A client that has never been released is left out until somebody releases it once by hand with `studio-release.yml`: Muse and Ops are not public yet.
+- Studio, Muse and Ops have versions and feeds of their own (`studio-feed`, `muse-feed`, `ops-feed`). A client that has never been released is left out until somebody releases it once by hand with `studio-release.yml`: Muse and Ops are not public yet. Studio is paused since 2027-01-02: `paused` in `standalone-clients.sh` leaves it out, and installed copies stay at their last version.
 
 The desktop app comes first, and a client that fails keeps back no other. Its tests run while the daemon is still built and checked from the same commit, and it is packed while the canary is tried, so that it is out some minutes after the release. They run again after the release when they failed then, because the computer was busy. The clients take no [build slot](#the-phone-app), so neither they nor a new daemon wait for the other. Releases that come meanwhile share the next build: the other clients give way to the desktop app of a newer release, at most three times in a row. A build or an upload that fails is tried three times, a test that fails only for the next release. Installed apps look every ten minutes, and on a Mac they restart into the new version by themselves while nobody is there.
 
@@ -171,7 +175,7 @@ A change that raises `MinProtocolVersion` shuts out the apps, tools and daemons 
 
 ## The phone app
 
-**Every change that the phone shows is tried in the iOS simulator before a build goes to TestFlight.** Merged is not accepted, and TestFlight is not where a change is tried first.
+**Every change that the phone shows is tried in the iOS simulator before a build goes to TestFlight.** Merged is not accepted, and TestFlight is not where a change is tried first. Only the [build of the night](#the-phone-app) goes there without a person, to a group of its own.
 
 **Trying it.** `kaji demo` is a host with sample work and touches none of your own. The app reaches it from the simulator with the link that it prints:
 
@@ -189,9 +193,11 @@ go tool nsgo mcp -target ios_simulator -automation apps/companion     # the app,
 make phone-ui                      # builds apps/companion for the web and hands it out; PHONE_UI_HOME=<home> for another Kaji home
 bin/kaji daemon phone-ui           # what phones get now
 bin/kaji daemon phone-ui withdraw  # phones show their own again
+bin/kaji daemon phone-ui on        # phones offer it by themselves, and `kaji rollout` publishes that of each release
+bin/kaji daemon phone-ui off       # all phones show their own, whatever is published
 ```
 
-On the phone, turn on "Interface from this computer" in the settings once. Connected phones download each new one and offer to load it. This covers what the app shows. The shell around it, permissions, widgets and Siri still need a build for TestFlight.
+Do this on the control computer: the other computers of the fleet hand out what it has, unless they have one of their own. While it is on, a phone asks once for each computer whether to load its interface. Otherwise turn on "Interface from this computer" in the phone's settings. Connected phones download each new one and offer to load it. This covers what the app shows. The shell around it, permissions, widgets and Siri still need a build for TestFlight.
 
 **Before a build for TestFlight.** `make build-phone-store` runs `.github/scripts/phone-accepted.sh`, which refuses a commit unless `apps/companion/acceptance/acceptance.json` accepts it:
 
@@ -220,7 +226,7 @@ On the phone, turn on "Interface from this computer" in the settings once. Conne
 
 4. After the upload, write the number and the commit of the build into `apps/companion/acceptance/last-build`. While that is forgotten, the next acceptance has to cover the older changes again.
 
-A later change of the app makes the acceptance void, since the hash is another one. So does one of `packages/client`, `protocol`, `relay` or `sshtunnel`, which are linked into it. Changes of the daemon do not.
+A later change of the app makes the acceptance void, since the hash is another one. So does one of `packages/client`, `protocol`, `relay` or `sshtunnel`, and of the few packages of the daemon that are linked into it. Other changes of the daemon do not.
 
 **Automatic TestFlight rollout on Studio.** `kaji rollout phone` mirrors `kaji rollout` for the iOS companion app:
 
@@ -233,10 +239,17 @@ kaji rollout phone status                             # show the last phone roll
 `kaji rollout phone` enforces the same rules automatically:
 
 - **Phone changes only, coalesced.** It hashes phone UI files with `.github/scripts/phone-ui-files.sh`, skips commits without new phone changes, and debounces rapid merges (`--quiet-period`, default `2m`, capped by `--max-wait`, default `10m`).
-- **Simulator acceptance first.** Before any store build or TestFlight upload, it runs `.github/scripts/phone-accepted.sh` and live iOS simulator acceptance (`go tool nsgo test -target ios_simulator`, verifying `PASS` and screenshots). Unaccepted UI fails closed and is never uploaded, even under `--dry-run`.
+- **Simulator acceptance first.** Except for the build of the night below, before any store build or TestFlight upload, it runs `.github/scripts/phone-accepted.sh` and live iOS simulator acceptance (`go tool nsgo test -target ios_simulator`, verifying `PASS` and screenshots). Unaccepted UI fails closed and is never uploaded, even under `--dry-run`.
 - **Minor-only build increments.** It computes the build number via `.github/scripts/phone-version.sh`, verifies it strictly exceeds both `apps/companion/acceptance/last-build` and the last uploaded build number, and never bumps the marketing version in `apps/companion/nsgo.yaml`.
 - **TestFlight verification and plain notifications.** After `nsgo publish ios`, it polls `nsgo publish status -store appstore -platform ios -watch -until testflight-ready -json` until the exact build number reaches `VALID` and `IN_BETA_TESTING` (or `READY_FOR_BETA_TESTING`), then records plain-English events in `rollout-log.json`. A watch that is stopped goes on with its commit at the next start, and does not upload a build again that Apple already has.
 - **Shared Studio build concurrency cap.** Both `kaji rollout` and `kaji rollout phone` acquire cross-process OS locks in `$KAJI_HOME/build-slots` (default cap `1`, configurable via `rollout.maxConcurrentBuilds`, `KAJI_MAX_CONCURRENT_BUILDS`, or `--max-builds`) so server rollouts and iOS store builds do not compete on Mac Studio. The simulator run takes no slot, so server rollouts go on beside it.
+
+**The build of the night.** `kaji rollout phone now --nightly` makes a build for TestFlight that nobody tried by hand, for a group of testers that knows this. The computer tries the app itself: it goes through it in the iOS simulator with the demo computer and takes pictures (`TestDemoPhone`), and runs all tests of `apps/companion`. TestFlight shows the changes since the last accepted build. Neither `acceptance.json` nor the tests on GitHub are asked, and `last-build` stays as it is, so the next other build still has to cover these changes. A night without a change of the app uploads nothing. A timer starts it, such as launchd with `StartCalendarInterval`:
+
+```sh
+xcrun simctl create kaji-nightly "iPhone 18 Pro"    # once: a simulator of its own, so it takes nobody's
+kaji rollout phone now --nightly --group Internal --sim-device kaji-nightly --repo https://github.com/yldm-ai/kaji.git
+```
 
 ## Rolling out merges without CI
 

@@ -42,9 +42,11 @@ type Listener struct {
 }
 
 type liveSession struct {
-	mu              sync.Mutex
-	snap            protocol.SessionSnapshot
-	systemPrompt    string
+	mu           sync.Mutex
+	snap         protocol.SessionSnapshot
+	systemPrompt string
+	// toldBuilds is set once a turn told the agent where to build, see whereToBuildLocked. It is not stored: a session that hears it again after a restart loses nothing.
+	toldBuilds      bool
 	pendingHandoff  string
 	lazyForkHandoff *forkHandoffMeta
 	handoffInFlight string
@@ -107,6 +109,8 @@ type liveSession struct {
 	continueGuard pluginContinueGuard
 	// lastTurnCanceled is set when lastTurnID was stopped.
 	lastTurnCanceled bool
+	// lastTurnReplaced is set when lastTurnID was stopped only so that a message could run in its place, which goes on with the work.
+	lastTurnReplaced bool
 	// stoppedTurnID is the turn Abort was called on, and cutTurnID the latest turn that ended before it was done (see turn_end.go).
 	stoppedTurnID, cutTurnID string
 	// newsWhenDone says that the running or last turn began with news, such as a merged pull request, when the session had said that it is done.
@@ -1304,7 +1308,9 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveSession, turnID strin
 	sysPrompt := la.systemPrompt
 	sessionEnv := la.env
 	var ended []string
+	whereToBuild := ""
 	if !strings.HasPrefix(prompt, "/") {
+		whereToBuild = m.whereToBuildLocked(la)
 		// A command of the agent has to stand first, so the turn after it is told. The end of the turn saves that it was.
 		ended, la.snap.EndedWork = la.snap.EndedWork, nil
 	}
@@ -1334,7 +1340,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveSession, turnID strin
 		}
 	}
 
-	effectivePrompt := providers.EndedWorkNote(ended) + prompt
+	effectivePrompt := whereToBuild + providers.EndedWorkNote(ended) + prompt
 	if handoff != "" {
 		effectivePrompt = handoff + effectivePrompt
 	}
@@ -2052,6 +2058,8 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		la.cutTurnID = turnID
 	}
 	stopped := errors.Is(turnErr, context.Canceled) && la.stoppedTurnID == turnID && !la.dispatchAfterCancel && !la.deleted
+	// A plugin that drops a prompt ends the work of that prompt; the message behind it is other work.
+	makesRoom := errors.Is(turnErr, context.Canceled) && !errors.Is(turnErr, errCanceledByPlugin) && la.dispatchAfterCancel
 	// The user stopped a turn that was ending by itself. It keeps its outcome, and nothing follows it, as after any stop.
 	stoppedLate := turnErr == nil && la.abortedTurnID == turnID && la.stalledTurnID != turnID && !la.dispatchAfterCancel
 	startedAt := la.snap.TurnStartedAt
@@ -2160,6 +2168,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		unknownRow = la.costUnknownRowLocked(turnID, res, limitCfg)
 	}
 	nextQueued, heldStop, limitHeld := m.holdNextLocked(la, turnID, queue, nextQueued, heldStop, limitCfg)
+	la.lastTurnReplaced = makesRoom && nextQueued != nil
 	failed := turnErr != nil && !errors.Is(turnErr, context.Canceled)
 	goalFires, goalAchieved := false, (*protocol.TimelineGoal)(nil)
 	if !handedOver {
@@ -2685,7 +2694,7 @@ func (m *Manager) WaitForQueuedMessage(ctx context.Context, sessionID, messageID
 	}
 }
 
-// waitForFinish is WaitForFinish that also names the turn whose end it returned: "" when the wait timed out or that turn was stopped. A turn that overflowed the context window ends once its prompt, sent again after the compaction, is answered, and one whose model failed ends with the backup model that goes on.
+// waitForFinish is WaitForFinish that also names the turn whose end it returned: "" when the wait timed out or that turn was stopped. A turn that overflowed the context window ends once its prompt, sent again after the compaction, is answered, one whose model failed ends with the backup model that goes on, and one that was stopped for a message sent now ends with the turn of that message.
 func (m *Manager) waitForFinish(ctx context.Context, sessionID string, follows bool) (protocol.WaitForFinishResponse, string, error) {
 	m.mu.RLock()
 	la, ok := m.sessions[sessionID]
@@ -2735,7 +2744,7 @@ func (m *Manager) waitForFinish(ctx context.Context, sessionID string, follows b
 			}
 		}
 		la.mu.Lock()
-		if running && (la.compact.resending(la.snap.ActiveTurnID) || la.backup.goingOn || la.relocation != nil) {
+		if running && (la.compact.resending(la.snap.ActiveTurnID) || la.backup.goingOn || la.relocation != nil || la.lastTurnReplaced) {
 			la.mu.Unlock()
 			continue
 		}
@@ -3205,3 +3214,12 @@ func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.S
 const buildsElsewhere = `<kaji-sandbox>
 This computer runs many agents and is not meant for heavy work. Run builds, test suites, linters and other long or CPU-heavy commands on a cloud node: kaji sandbox run -- '<command>'. It takes the files of this Git checkout as they are now, uncommitted changes and new files included, and returns the output and the exit code. Files that Git ignores and files that the command makes are not transferred. Read, search, edit and use Git here as usual. If the connection or your command tool ends first, the command goes on there: read the rest with the kaji sandbox attach line that was printed. If no cloud node can take it, run only what is small here, and say so.
 </kaji-sandbox>`
+
+// whereToBuildLocked is what the next prompt of a session begins with that started before placement.builds_elsewhere was set, or with the conversation of another one, and empty for all others. It goes into the prompt and not into the system prompt: that one belongs to the process of the agent, so a change would start a new process in every session and end what the agent left running. The caller holds la.mu.
+func (m *Manager) whereToBuildLocked(la *liveSession) string {
+	if la.toldBuilds || la.snap.ReadOnly || !m.limitConfig().Placement.BuildsElsewhere || strings.Contains(la.systemPrompt, buildsElsewhere) {
+		return ""
+	}
+	la.toldBuilds = true
+	return buildsElsewhere + "\n\n"
+}

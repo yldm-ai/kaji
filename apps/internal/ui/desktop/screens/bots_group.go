@@ -207,7 +207,7 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, confirm *core.Signal[sc
 											},
 											motion.IconButton{
 												TestID:    "bot-group-clear-btn",
-												Icon:      lucide.RefreshCw,
+												Icon:      lucide.Eraser,
 												LabelFunc: func() string { return locales.BotsGroupClear(cx) },
 												OnPress:   func() { askConfirm("clear") },
 											},
@@ -995,6 +995,7 @@ func botGroupChatTab(
 																		TextFunc: func() string { return locales.BotsSendChat(cx) },
 																		Variant:  ui.ButtonPrimary,
 																		Size:     ui.SizeSmall,
+																		Disabled: screens.Blank(draft),
 																		OnPress:  send,
 																	},
 																},
@@ -1161,6 +1162,7 @@ func botGroupWorkTab(cx *core.Scope, app *state.AppState) core.Node {
 																		TextFunc: func() string { return locales.BotsSendReply(cx) },
 																		Variant:  ui.ButtonPrimary,
 																		Size:     ui.SizeSmall,
+																		Disabled: screens.Blank(replyDraft),
 																		OnPress: func() {
 																			if txt := strings.TrimSpace(replyDraft.GetUntracked()); txt != "" {
 																				app.Bots.ReplyItem(item().ID, txt)
@@ -1386,6 +1388,7 @@ func botGroupMemoryTab(
 								TextFunc: func() string { return locales.ActionSave(cx) },
 								Variant:  ui.ButtonSecondary,
 								Size:     ui.SizeSmall,
+								Disabled: screens.Blank(fileName),
 								OnPress: func() {
 									g := app.Bots.SelectedGroup()
 									name := strings.TrimSpace(fileName.GetUntracked())

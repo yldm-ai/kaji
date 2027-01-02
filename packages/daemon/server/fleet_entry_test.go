@@ -46,6 +46,23 @@ func TestEveryComputerOpensTheWholeFleet(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 		started[h.ServerID()] = resp.Session.ID
+		if want := protocol.SessionIDPrefix(h.ownName()); !strings.HasPrefix(resp.Session.ID, want) {
+			t.Fatalf("%s session ID = %q, want host prefix %q", name, resp.Session.ID, want)
+		}
+	}
+	// A fleet entry can locate a host-prefixed session without --on, including
+	// the history and the write path. An explicitly chosen old-style ID remains
+	// routable too.
+	entry := control.phone(t, ctx, protocol.PresetOperator)
+	remoteID := started[b.ServerID()]
+	if got, err := entry.GetSession(ctx, remoteID); err != nil || got.ID != remoteID || got.ServerID != b.ServerID() {
+		t.Fatalf("entry inspected remote session: %+v / %v", got, err)
+	}
+	if _, err := entry.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: remoteID, Limit: 20}); err != nil {
+		t.Fatalf("entry read remote timeline: %v", err)
+	}
+	if _, err := entry.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: remoteID, Text: "from the fleet entry"}); err != nil {
+		t.Fatalf("entry sent to remote session: %v", err)
 	}
 	for name, entry := range all {
 		phone := entry.phone(t, ctx, protocol.PresetOperator)
@@ -74,6 +91,14 @@ func TestEveryComputerOpensTheWholeFleet(t *testing.T) {
 				t.Errorf("%s let a phone manage %s: %v", name, h.Name, err)
 			}
 		}
+	}
+	legacyClient := b.phone(t, ctx, protocol.PresetOperator)
+	legacy, err := legacyClient.CreateSession(ctx, protocol.CreateSessionRequest{Cwd: t.TempDir(), SessionID: "se-legacy-fleet", Config: protocol.SessionConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := entry.GetSession(ctx, legacy.ID); err != nil || got.ID != legacy.ID {
+		t.Fatalf("entry inspected legacy remote session: %+v / %v", got, err)
 	}
 
 	// An approval on a third host, over a whole session with it.
