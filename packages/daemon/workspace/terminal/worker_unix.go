@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/workerfiles"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -500,9 +501,7 @@ func spawnDetachedWorker(workerBin string, workerBaseArgs []string, stateDir str
 	}
 	cmd := exec.Command(workerBin, cmdArgs...)
 	cmd.Dir = info.Cwd
-	if len(env) > 0 {
-		cmd.Env = append(os.Environ(), env...)
-	}
+	cmd.Env = append(childenv.Environ(), env...)
 	// Detach into its own POSIX session so parent daemon shutdown/restart does not kill the PTY.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {

@@ -16,6 +16,7 @@ import (
 
 	jsonv2 "github.com/go-json-experiment/json"
 	jsonv1 "github.com/go-json-experiment/json/v1"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -140,7 +141,7 @@ func hookShell(command string) (shell string, runArgs, checkArgs []string) {
 
 // hookEnviron is the daemon environment with the workspace environment laid over it.
 func hookEnviron(env map[string]string) []string {
-	out := os.Environ()
+	out := childenv.Environ()
 	keys := make([]string, 0, len(env))
 	for k := range env {
 		keys = append(keys, k)

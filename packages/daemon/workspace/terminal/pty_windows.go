@@ -12,6 +12,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"golang.org/x/sys/windows"
 )
 
@@ -134,7 +135,7 @@ func startPTY(shell string, args []string, cwd string, env []string, rows, cols 
 		}
 	}
 
-	mergedEnv := append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
+	mergedEnv := append(childenv.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
 	// A block may hold each name once, and Windows does not say which of two values counts. Environ keeps the last one, whatever the case of the name.
 	mergedEnv = (&exec.Cmd{Env: append(mergedEnv, env...)}).Environ()
 	envBlock := createWindowsEnvBlock(mergedEnv)

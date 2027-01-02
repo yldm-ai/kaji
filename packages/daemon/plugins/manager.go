@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -785,7 +786,7 @@ func runPluginScript(ctx context.Context, p protocol.PluginManifest, relScript, 
 		cmd.Dir = root
 	}
 	procgroup.KillOnCancel(cmd)
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(childenv.Environ(),
 		"KAJI_PLUGIN_ID="+p.ID,
 		"KAJI_PLUGIN_DIR="+root,
 		"KAJI_HOOK="+hookName,

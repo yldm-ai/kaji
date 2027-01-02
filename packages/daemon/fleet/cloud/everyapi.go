@@ -9,13 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"os/exec"
 	"strconv"
 	"strings"
 	"time"
 
 	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -66,7 +66,7 @@ func NewEveryAPI() EveryAPI {
 func runEveryAPI(ctx context.Context, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "everyapi", args...)
 	// Only a CLI without a language in its settings follows this, so what it prints for people is never read by its words.
-	cmd.Env = append(os.Environ(), "EVERYAPI_LANG=en")
+	cmd.Env = append(childenv.Environ(), "EVERYAPI_LANG=en")
 	cmd.WaitDelay = time.Second
 	var out, problem bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &problem

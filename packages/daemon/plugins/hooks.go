@@ -20,6 +20,7 @@ import (
 	"time"
 
 	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -456,7 +457,7 @@ func (m *Manager) RunLifecycleCommand(ctx context.Context, req CommandRunRequest
 	argv := ApplyLaunchWrap(req.Wrap, LifecycleShellArgv(req.Command))
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = req.Cwd
-	env := os.Environ()
+	env := childenv.Environ()
 	for k, v := range req.Env {
 		env = append(env, k+"="+v)
 	}

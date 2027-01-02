@@ -27,6 +27,7 @@ import (
 	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/cloud"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -471,7 +472,7 @@ func (n *Node) git(ctx context.Context, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"config", "--global"}, args...)...)
-	cmd.Dir, cmd.Env = n.o.Home, append(os.Environ(), "HOME="+n.o.Home)
+	cmd.Dir, cmd.Env = n.o.Home, append(childenv.Environ(), "HOME="+n.o.Home)
 	out, err := cmd.Output()
 	return strings.TrimSpace(string(out)), err
 }
@@ -482,7 +483,7 @@ func checkGHSignInEnded(ctx context.Context, ghDir string) bool {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "gh", "api", "--hostname", "github.com", "rate_limit")
 	var env []string
-	for _, kv := range os.Environ() {
+	for _, kv := range childenv.Environ() {
 		if strings.HasPrefix(kv, "GH_TOKEN=") || strings.HasPrefix(kv, "GITHUB_TOKEN=") || strings.HasPrefix(kv, "GH_CONFIG_DIR=") {
 			continue
 		}
@@ -1106,6 +1107,7 @@ func installProgram(ctx context.Context, program, command string, has func(strin
 		return nil
 	}
 	cmd := exec.CommandContext(ctx, "bash", "-o", "pipefail", "-c", command)
+	cmd.Env = childenv.Environ()
 	procgroup.KillOnCancel(cmd)
 	cmd.WaitDelay = time.Second
 	out := &gitbin.Messages{}

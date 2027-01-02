@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/repo/git"
 )
@@ -543,7 +544,7 @@ func isBlockedGitEnvName(name string) bool {
 
 // environ is the environment of the daemon's git commands for a client, without the variables that would point them at another repository. It asks nothing on a terminal that nobody sees.
 func environ() []string {
-	raw := os.Environ()
+	raw := childenv.Environ()
 	env := make([]string, 0, len(raw)+5)
 	for _, entry := range raw {
 		name, _, _ := strings.Cut(entry, "=")

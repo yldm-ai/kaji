@@ -251,3 +251,12 @@ func TestRunCheckTellsWhyThereIsNoVerdict(t *testing.T) {
 		})
 	}
 }
+
+func TestPreRunDoesNotGetThePasswordOfTheDaemon(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	t.Setenv("KAJI_PASSWORD", "opens-the-daemon")
+	res, reason := runPreRun(context.Background(), protocol.ScheduleHook{Command: `printf '%s' "${KAJI_PASSWORD-none}"`}, hookInput(), t.TempDir(), nil, nil)
+	if res.Decision != protocol.ScheduleHookRun || res.StdoutTail != "none" {
+		t.Fatalf("decision %q (%s), the command sees %q", res.Decision, reason, res.StdoutTail)
+	}
+}

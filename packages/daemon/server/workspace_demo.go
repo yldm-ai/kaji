@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -33,7 +34,7 @@ func seedDemoGitRepo(ctx context.Context, dir string) {
 	run := func(args ...string) {
 		cmd := gitbin.Command(ctx, args...)
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(),
+		cmd.Env = append(childenv.Environ(),
 			"GIT_AUTHOR_NAME=Kaji",
 			"GIT_AUTHOR_EMAIL=kaji@example.com",
 			"GIT_COMMITTER_NAME=Kaji",

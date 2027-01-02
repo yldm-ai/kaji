@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/klauspost/compress/gzip"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/daemon/repo/gitremote"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -87,7 +88,7 @@ func runTool(ctx context.Context, dir string, name string, args ...string) (stri
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = append(childenv.Environ(), "GIT_TERMINAL_PROMPT=0")
 	procgroup.KillOnCancel(cmd)
 	// A process that outlives the command and holds its output must not keep the installation waiting.
 	cmd.WaitDelay = toolExitGrace

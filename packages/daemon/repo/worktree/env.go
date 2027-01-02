@@ -7,13 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
 	"os/exec"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 )
 
@@ -215,7 +215,7 @@ func portFromScript(req PortRequest) (int, error) {
 	script := req.Allocation.PortScript
 	cmd := exec.CommandContext(ctx, script, req.ScriptName, req.WorkspaceID, req.Branch, req.Cwd)
 	cmd.Dir = req.Cwd
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(childenv.Environ(),
 		"PASEO_SCRIPTNAME="+req.ScriptName,
 		"PASEO_WORKSPACE_ID="+req.WorkspaceID,
 		"PASEO_BRANCH_NAME="+req.Branch,
