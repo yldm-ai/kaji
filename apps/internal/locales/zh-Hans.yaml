@@ -3087,6 +3087,8 @@ boardPausedUntil:
   message: "暂停至 {time}"
 boardBudgetUntil:
   message: "今天的预算已用完，{time} 继续"
+boardReviewFull:
+  message: "审核中的任务过多，验收一些后继续"
 boardStopped:
   message: "连续两张失败，已停止"
 boardDelete:

@@ -156,6 +156,9 @@ func (d *Daemon) startConnectedHosts() {
 	d.mcp.SetPlacer(func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
 		req.CreatedBy = protocol.ProvenanceMCPSession
 		req.OpenRepos = !mcp.CallerIsLimited(ctx)
+		if err := d.holdAgentWork(ctx, req); err != nil {
+			return protocol.CreateWorkspaceResponse{}, err
+		}
 		return d.placeWorkspace(ctx, nil, req)
 	})
 	d.sessions.SetRemoteSessions(mcpRemoteHosts{d: d})

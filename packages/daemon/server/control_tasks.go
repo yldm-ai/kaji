@@ -413,6 +413,9 @@ func (c *controlCenter) register(ctx context.Context, client *wsClient, req prot
 			}
 		}
 	case req.Workspace != nil:
+		if err := c.d.holdNewWork(ctx, *req.Workspace); err != nil {
+			return res, err
+		}
 		if !known {
 			t = store.ControlTask{Key: key, RegisteredAt: time.Now().UTC()}
 		}
