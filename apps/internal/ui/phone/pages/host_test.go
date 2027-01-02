@@ -296,7 +296,7 @@ func TestAWorkspacesPageSaysWhatItsSessionsWaitFor(t *testing.T) {
 func startCompose(t *testing.T, to navigation.ComposeTarget) *phoneHostRig {
 	t.Helper()
 	sessions, ready := phoneCompany()
-	r := startPhoneHost(t, sessions, ready, PhoneCompose)
+	r := startPhoneHost(t, sessions, ready, composePage)
 	navigation.Of(r.s.Shell).OpenCompose(to)
 	r.Settle()
 	r.Advance(time.Second)
@@ -339,7 +339,7 @@ func TestComposeNamesWhoGetsTheOrder(t *testing.T) {
 
 // TestComposeLinesUpWhoArrivesLate opens the page before the host has named anyone.
 func TestComposeLinesUpWhoArrivesLate(t *testing.T) {
-	r := startPhoneHost(t, nil, nil, PhoneCompose)
+	r := startPhoneHost(t, nil, nil, composePage)
 	line := func() (keys []string) {
 		r.Settle()
 		var ends []core.Points
@@ -377,7 +377,7 @@ func TestProjectTeamPhone(t *testing.T) {
 		ready(h)
 		h.always(protocol.MsgBotListReq, map[string]any{"bots": bots})
 		h.always(protocol.MsgBotGroupListReq, map[string]any{"groups": teams})
-	}, PhoneCompose)
+	}, composePage)
 	r.s.Projects.Set([]protocol.Project{{ID: id, Name: "Atlas", Path: "/atlas"}, {ID: "books", Name: "Books", Path: "/books"}})
 	info := r.s.ServerInfo.GetUntracked()
 	info.Features.BotSessions, info.Features.ProjectTeams = true, true
@@ -408,7 +408,7 @@ func TestComposeKeepsThePickedAgent(t *testing.T) {
 	r := startPhoneHost(t, sessions, func(h *phoneHost) {
 		ready(h)
 		h.always(protocol.MsgBotListReq, map[string]any{"bots": []protocol.Bot{{ID: "main", Name: "Kaji", IsPrimary: true, Provider: "claude"}, {ID: "luna", Name: "Luna", Provider: "codex"}}})
-	}, PhoneCompose)
+	}, composePage)
 	info := r.s.ServerInfo.GetUntracked()
 	info.Features.BotSessions = true
 	r.s.ServerInfo.Set(info)

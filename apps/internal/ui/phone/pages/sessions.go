@@ -27,6 +27,8 @@ type sessionsPage struct {
 	filter    *core.Signal[state.SessionCategory]
 	rows      *core.Memo[[]sessionRow]
 	workspace func() *protocol.Workspace // nil for the fleet
+	// all is whether the list opens on every session, as that of a workspace does and the one beside the tabs.
+	all bool
 	// last is what the page showed and under which filter. It keeps its order while touched or scrolled, and sort has it put in order again.
 	last              []sessionRow
 	lastFilter        state.SessionCategory
@@ -45,17 +47,30 @@ type sessionRow struct {
 
 // PhoneSessions shows the history of one workspace, or of the fleet when workspace is empty. The fleet starts with the sessions that run or need the user, a history with all.
 func PhoneSessions(cx *core.Scope, app *state.AppState, workspace string) core.Node {
+	return phoneSessions(cx, app, workspace, false)
+}
+
+// PhoneLanding is what stands beside the tabs until a page is opened: every session of every computer, and the key that starts a new one. It keeps a filter of its own, as the tabs open the page of the fleet with theirs.
+func PhoneLanding(cx *core.Scope, app *state.AppState) core.Node {
+	return phoneSessions(cx, app, "", true)
+}
+
+func phoneSessions(cx *core.Scope, app *state.AppState, workspace string, landing bool) core.Node {
+	shown := navigation.PhoneSessions
+	if landing {
+		shown = ""
+	}
 	return phone.ListPage(cx, func(cx *core.Scope) core.Node {
-		p := &sessionsPage{cx: cx, app: app, colors: phone.ColorsOf(cx), clock: usageview.MinuteClock(cx), filter: navigation.Of(app.Shell).SessionsFilter, sort: core.NewSignal(cx, 0)}
-		if workspace != "" {
+		p := &sessionsPage{cx: cx, app: app, colors: phone.ColorsOf(cx), clock: usageview.MinuteClock(cx), filter: navigation.Of(app.Shell).SessionsFilter, sort: core.NewSignal(cx, 0), all: workspace != "" || landing}
+		if p.all {
 			p.filter = core.NewSignal(cx, state.SessionsAll)
 		}
 		// The page stays mounted under the conversation it opens.
 		p.list = state.NewWorkspaceSessionList(cx, app, workspace, func() bool {
-			return navigation.Of(app.Shell).PhoneTop().Page == navigation.PhoneSessions && cx.Env().Lifecycle() != core.LifecycleBackground
+			return navigation.Of(app.Shell).PhoneTop().Page == shown && cx.Env().Lifecycle() != core.LifecycleBackground
 		})
 		title := func() string { return locales.PhSessionsAll(cx) }
-		var files core.Node
+		var trailing core.Node
 		if workspace != "" {
 			p.workspace = core.NewMemo(cx, func() *protocol.Workspace {
 				list := app.Workspaces.Get()
@@ -75,16 +90,26 @@ func PhoneSessions(cx *core.Scope, app *state.AppState, workspace string) core.N
 				}
 				return locales.PhWorkSessions(cx)
 			}
-			files = phone.IconButton{TestID: "workspace-files", Icon: lucide.FolderOpen, Tint: p.colors.Text,
+			trailing = phone.IconButton{TestID: "workspace-files", Icon: lucide.FolderOpen, Tint: p.colors.Text,
 				Label:    func() string { return locales.PaneFiles(cx) },
 				Disabled: func() bool { return !phone.Online(app) || p.workspace() == nil || p.workspace().Archived },
 				OnPress:  func() { app.OpenWorkspacePane(workspace, state.PaneEditor) },
 			}
 		}
 		p.rows = core.NewMemoFunc(cx, p.build, slices.Equal[[]sessionRow])
-		return core.View{TestID: "sessions-page", Style: phone.Fill, Children: []core.Node{
-			phone.PageHeader(cx, title, phone.Back(cx, app), files),
-			phone.OfflineBar(cx, app),
+		id, back, offline := "sessions-page", phone.Back(cx, app), phone.OfflineBar(cx, app)
+		if landing {
+			// The tabs beside it say that the computer is offline.
+			id, back, offline = "sessions-landing", nil, nil
+			trailing = phone.IconButton{TestID: "landing-compose", Icon: lucide.SquarePen, Tint: p.colors.Text,
+				Label:    func() string { return locales.PhoneNewConversation(cx) },
+				Disabled: func() bool { return !phone.Online(app) },
+				OnPress:  func() { navigation.Of(app.Shell).OpenCompose(navigation.ComposeTarget{}) },
+			}
+		}
+		return core.View{TestID: id, Style: phone.Fill, Children: []core.Node{
+			phone.PageHeader(cx, title, back, trailing),
+			offline,
 			p.chips(cx),
 			p.body(cx),
 		}}
@@ -247,8 +272,8 @@ var sessionCategoryNames = map[state.SessionCategory]func(*core.Scope) string{
 
 func (p *sessionsPage) chips(cx *core.Scope) core.Node {
 	categories := state.SessionCategories
-	if p.workspace != nil {
-		// Workspace history opens on All. Keep it in view even on a narrow phone.
+	if p.all {
+		// Keep what the list opens on in view even on a narrow phone.
 		categories = slices.Concat([]state.SessionCategory{state.SessionsAll, state.SessionsActive}, state.SessionGroups)
 	}
 	options := core.NewMemoFunc(cx, func() []phone.Chip {

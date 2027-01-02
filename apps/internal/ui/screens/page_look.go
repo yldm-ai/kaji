@@ -30,8 +30,10 @@ type PageLook struct {
 	BoardCard     core.Style
 	Section       core.Style
 	Inset, Radius core.Points
-	Push          func(*core.Scope, func(*core.Scope) core.Node) core.Node
-	Dismiss       func(func() string, func()) core.Node
+	// Width is how wide the content of a compact page gets in the middle of a wider one.
+	Width   core.Points
+	Push    func(*core.Scope, func(*core.Scope) core.Node) core.Node
+	Dismiss func(func() string, func()) core.Node
 }
 
 var Pages = core.NewKey[*PageLook]("kaji.screens.pages", nil)

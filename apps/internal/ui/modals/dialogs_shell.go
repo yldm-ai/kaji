@@ -1166,7 +1166,7 @@ func changelogDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	more := func() { shown.Update(func(v int) int { return v + 10 }) }
 	if s := sheetViews.Use(cx); s != nil {
-		return s.Changelog(cx, app, visible, func() bool { return shown.Get() < len(releases) }, more)
+		return s.Changelog(cx, app, visible, func() bool { return shown.Get() < len(releases) }, more, func(cx *core.Scope) core.Node { return keymapComparison(cx, app) })
 	}
 	return motion.Dialog{
 		TestID:    "changelog-dialog",

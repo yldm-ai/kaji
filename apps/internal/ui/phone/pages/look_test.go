@@ -48,7 +48,7 @@ func TestComposeLinesUpPeopleBeforeProviders(t *testing.T) {
 
 // Whoever the host names after the page has opened joins the line behind those who are in it.
 func TestComposeTakesInWhoComesLate(t *testing.T) {
-	r := startPhoneHost(t, nil, nil, PhoneCompose)
+	r := startPhoneHost(t, nil, nil, composePage)
 	staff := r.s.Shell.Studio.GetUntracked().Staff
 	r.s.Providers.Set(phoneHostProviders[:1])
 	navigation.Of(r.s.Shell).OpenCompose(navigation.ComposeTarget{Provider: "codex"})
@@ -77,7 +77,7 @@ func TestComposeTakesInWhoComesLate(t *testing.T) {
 
 // Without a provider yet there is nobody to choose, and the default one is chosen as it comes.
 func TestComposeWaitsForTheDefaultSession(t *testing.T) {
-	r := startPhoneHost(t, nil, nil, PhoneCompose)
+	r := startPhoneHost(t, nil, nil, composePage)
 	r.s.Providers.Set(nil)
 	r.Settle()
 	navigation.Of(r.s.Shell).OpenCompose(navigation.ComposeTarget{})
@@ -101,7 +101,7 @@ func TestComposeKeepsWhatWasTypedBeforeTheHostAnswered(t *testing.T) {
 		}
 	}
 	t.Run("projects", func(t *testing.T) {
-		r := startPhoneHost(t, nil, nil, PhoneCompose)
+		r := startPhoneHost(t, nil, nil, composePage)
 		projects := r.s.Projects.Get()
 		if len(projects) == 0 {
 			t.Fatal("the host has no project")
@@ -119,7 +119,7 @@ func TestComposeKeepsWhatWasTypedBeforeTheHostAnswered(t *testing.T) {
 		}
 	})
 	t.Run("staff", func(t *testing.T) {
-		r := startPhoneHost(t, nil, nil, PhoneCompose)
+		r := startPhoneHost(t, nil, nil, composePage)
 		r.s.Home.SetDraft("For a session")
 		navigation.Of(r.s.Shell).OpenCompose(navigation.ComposeTarget{Staff: "ken"})
 		r.Settle()
@@ -148,7 +148,7 @@ func (r *phoneHostRig) inside(what, id string, width float32) {
 
 // The row of a new conversation's agent names the agent beside its model.
 func TestComposeNamesTheAgent(t *testing.T) {
-	r := startPhoneHost(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlWorks)}, nil, PhoneCompose, nsgotest.Size(320, 640))
+	r := startPhoneHost(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlWorks)}, nil, composePage, nsgotest.Size(320, 640))
 	r.Post(func() {
 		r.s.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: "claude", Label: "Claude Code", Enabled: true}, {Provider: "codex", Label: "Codex", Enabled: true}})
 		navigation.Of(r.s.Shell).OpenCompose(navigation.ComposeTarget{})
@@ -167,7 +167,7 @@ func TestComposeNamesTheAgent(t *testing.T) {
 func TestComposeLeadsModelIsARow(t *testing.T) {
 	for _, tag := range phoneLanguages {
 		sessions, ready := phoneCompany()
-		r := startPhoneHost(t, sessions, ready, PhoneCompose, nsgotest.Size(320, 640), nsgotest.Environment(core.Environment{Locale: tag}))
+		r := startPhoneHost(t, sessions, ready, composePage, nsgotest.Size(320, 640), nsgotest.Environment(core.Environment{Locale: tag}))
 		navigation.Of(r.s.Shell).OpenCompose(navigation.ComposeTarget{Staff: "mia"})
 		r.Settle()
 		r.Advance(time.Second)
@@ -292,7 +292,7 @@ func TestComposeSendsAboveTheKeyboard(t *testing.T) {
 				return core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, Locale: "en", KeyboardHeight: keyboard}
 			}
 			sessions, ready := phoneCompany()
-			r := startPhoneHost(t, sessions, ready, PhoneCompose, nsgotest.Size(844, 390), nsgotest.Environment(env(keyboard)))
+			r := startPhoneHost(t, sessions, ready, composePage, nsgotest.Size(844, 390), nsgotest.Environment(env(keyboard)))
 			navigation.Of(r.s.Shell).OpenCompose(to)
 			r.Settle()
 			r.Advance(time.Second)

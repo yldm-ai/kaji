@@ -91,7 +91,7 @@ func projectsCleanup(cx *core.Scope, app *state.AppState) core.Node {
 		Children: []core.Node{
 			core.View{
 				Style:     core.Style{MaxWidth: core.Pt(1240), Width: core.Pct(100), AlignSelf: core.AlignCenter},
-				StyleFunc: compactPadding(compactMemo(cx), core.All(20)),
+				StyleFunc: compactPadding(cx, compactMemo(cx), core.All(20)),
 				Children:  []core.Node{cleanupView(cx, app)},
 			},
 		},
@@ -120,7 +120,7 @@ func projectsArchived(cx *core.Scope, app *state.AppState) core.Node {
 				Children: []core.Node{
 					core.View{
 						Style:     core.Style{AlignItems: core.AlignCenter},
-						StyleFunc: compactPadding(compactMemo(cx), core.All(24)),
+						StyleFunc: compactPadding(cx, compactMemo(cx), core.All(24)),
 						Children: []core.Node{
 							core.View{
 								TestID: "projects-archived",

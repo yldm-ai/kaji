@@ -221,3 +221,87 @@ func TestAnotherComputerHasPagesOfItsOwn(t *testing.T) {
 		t.Errorf("the other computer's list opens %v down", y)
 	}
 }
+
+// Beside the tabs stands a list of the sessions until a page is opened, and then the page alone. An iPad whose trackpad makes a web view call it a desktop has both columns too.
+func TestTabletListsTheSessionsUntilAPageOpens(t *testing.T) {
+	for name, idiom := range map[string]core.Idiom{"tablet": core.IdiomTablet, "a tablet's web view with a trackpad": core.IdiomDesktop} {
+		t.Run(name, func(t *testing.T) {
+			app, s := startRoot(t, nsgotest.Size(744, 1133), nsgotest.Idiom(idiom))
+			app.Post(func() {
+				s.ConnStatus.Set("connected")
+				s.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Talk"}})
+				s.Sessions.Set([]protocol.SessionSnapshot{{ID: "s", WorkspaceID: "w", Title: "Talk", Provider: "codex", UpdatedAt: time.Now()}})
+			})
+			app.WaitFor("id:sessions-landing >> id:sessions-row-s", 3*time.Second)
+			list, page := app.Find("id:phone-tabs-column").WindowFrame(), app.Find("id:sessions-landing").WindowFrame()
+			if page.Origin.X != list.Size.Width || page.Origin.X+page.Size.Width != 744 {
+				t.Fatalf("the list takes %v and the sessions %v", list, page)
+			}
+			if app.Exists("id:btn-mobile-back") || app.Exists("id:phone-list-toggle") {
+				t.Fatal("the sessions have a way back to nothing")
+			}
+			app.Post(func() { s.UsageOpen.Set(true) })
+			app.WaitFor("id:usage-modal", 3*time.Second)
+			app.WaitForGone("id:sessions-landing", 3*time.Second)
+		})
+	}
+}
+
+// A new conversation opens beside the tabs, leaves for a page that opens there, also the one that was open before, and keeps its text.
+func TestTabletStartsAConversationBesideTheList(t *testing.T) {
+	app, s := startRoot(t, nsgotest.Size(1024, 768), nsgotest.Idiom(core.IdiomTablet))
+	app.Post(func() {
+		s.ConnStatus.Set("connected")
+		s.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Talk"}})
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "s", WorkspaceID: "w", Title: "Talk", Provider: "codex"}})
+		s.SelectWorkspace("w")
+	})
+	app.Settle()
+	const text = "id:compose >> id:home-dispatch-input"
+	open := func() {
+		t.Helper()
+		app.Press("id:compose-key")
+		app.WaitFor(text, 3*time.Second)
+		app.Settle()
+	}
+	open()
+	list, page := app.Find("id:phone-tabs-column").WindowFrame(), app.Find("id:compose").WindowFrame()
+	if page.Origin.X != list.Size.Width || page.Origin.X+page.Size.Width != 1024 {
+		t.Fatalf("the list takes %v and the new conversation %v", list, page)
+	}
+	app.Type(text, "Fix the login")
+	app.Post(func() { s.SelectWorkspace("w") })
+	app.WaitForGone("id:compose", 3*time.Second)
+	open()
+	if got := app.Find(text).Text; got != "Fix the login" {
+		t.Fatalf("the text is %q", got)
+	}
+	// In one column it has the window to itself, and the text comes along.
+	app.Resize(390, 844)
+	app.Settle()
+	if w := app.Find("id:compose").WindowFrame().Size.Width; w != 390 {
+		t.Fatalf("on a phone the new conversation is %v wide", w)
+	}
+	if got := app.Find(text).Text; got != "Fix the login" {
+		t.Fatalf("folded, the text is %q", got)
+	}
+	app.Press("id:compose-close")
+	app.WaitForGone("id:compose", 3*time.Second)
+}
+
+// A tablet has the phone's sheets, as a card in the middle of a wide window.
+func TestTabletHasThePhonesSheets(t *testing.T) {
+	app, s := startRoot(t, nsgotest.Size(1024, 768), nsgotest.Idiom(core.IdiomTablet))
+	app.Post(func() { s.AddHostOpen.Set(true) })
+	app.WaitFor("id:add-host-dialog >> id:add-host-submit", 3*time.Second)
+	app.Advance(time.Second)
+	app.Settle()
+	if at := app.Find("id:add-host-dialog").WindowFrame(); at.Size.Width != 560 || at.Origin.X != 232 || at.Origin.Y+at.Size.Height != 744 {
+		t.Fatalf("the sheet stands at %v", at)
+	}
+	app.Resize(390, 844)
+	app.Settle()
+	if at := app.Find("id:add-host-dialog").WindowFrame(); at.Size.Width != 390 || at.Origin.Y+at.Size.Height != 844 {
+		t.Fatalf("on a phone the sheet stands at %v", at)
+	}
+}
