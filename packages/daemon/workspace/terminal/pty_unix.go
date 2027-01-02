@@ -40,6 +40,7 @@ func startPTY(shell string, args []string, cwd string, env []string, rows, cols 
 	}
 	return &ptyProcess{
 		Shell: cmd.Path,
+		Args:  cmd.Args,
 		RW:    queueInput(ptmx),
 		PID:   cmd.Process.Pid,
 		Resize: func(r, c int) error {
