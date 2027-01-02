@@ -17,7 +17,7 @@ On the phone, Team was one list with the cards of all projects above the bots. W
 - **Questions have an end.** Three about one item, and three bots that wait for each other in a row, which also ends a circle. Then the tool refers to `bot_ask_owner`.
 - **A bot that asked a further one has not answered yet.** Its turn end counts only once it waits for nobody. A worker that asked keeps its item in the same way.
 - **Each question gets a session of its own**, so the end of its first turn is the answer and not that of something else the bot was told. Otherwise it is a message between bots as [bots of the owner reach each other](../bug-fix/2027-01-02-bots-of-the-owner-reach-each-other.md) has it.
-- **The daemon keeps what is open in the item**, and looks at it again when it starts.
+- **The daemon keeps what is open in the item**, and looks at it again when it starts. A bot whose turn the restart cut goes on with it by itself, so it has not answered yet: until then its session looks idle, and only `GoesOn` of the session manager tells it from one that is done. The caller hears that there is no answer only if that turn cannot start. The items of workers follow the same rule.
 - **Sessions that answer a chat service or an event cannot attach an item**: they answer once, and a later message would reach nobody.
 - **All bots are told about it** in their prompt.
 - **Team on the phone has two segments, Bots and Projects.** Bots come first, because Workspaces shows every project as well. The choice is remembered. `Bot.waitingOn` lets a row say whom the bot waits for.
@@ -39,4 +39,4 @@ On the phone, Team was one list with the cards of all projects above the bots. W
 
 ## Verification
 
-`help_test.go` in `packages/daemon/automation/bots` has the answer, a row of three bots, the limits, a session that is gone, a worker and a restart. `TestTeamKeepsProjectsAndBotsApart` and `TestTeamSaysWhatABlockedBotWaitsFor` cover the phone. The page was tried in the iOS simulator against `kaji demo`.
+`help_test.go` in `packages/daemon/automation/bots` has the answer, a row of three bots, the limits, a session that is gone, a worker, and a restart after and during the turn that answers. `TestTeamKeepsProjectsAndBotsApart` and `TestTeamSaysWhatABlockedBotWaitsFor` cover the phone. The page was tried in the iOS simulator against `kaji demo`.

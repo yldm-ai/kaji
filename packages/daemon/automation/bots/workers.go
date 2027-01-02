@@ -3,6 +3,7 @@
 package bots
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -186,6 +187,28 @@ func (s *Service) recoverWorkers() {
 		if a.Labels["kaji.bot_item_id"] != it.ID || a.Labels["kaji.bot_id"] != it.BotID || workerBusy(a) {
 			continue
 		}
+		if s.deps.Sessions != nil && s.deps.Sessions.GoesOn(a.ID) {
+			go s.unlessItGoesOn(a.ID, func(why error) {
+				s.finishWorker(it.ID, it.BotID, a.ID, "Worker failed", s.workerText(a.WorkspaceID, why.Error()))
+			})
+			continue
+		}
 		s.handleWorkerTurnSettled(session.TurnSettled{Session: a})
+	}
+}
+
+// unlessItGoesOn calls failed when a session whose turn the restart cut cannot go on with it. One that can reports the end of its next turn as any other.
+func (s *Service) unlessItGoesOn(sessionID string, failed func(why error)) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		select {
+		case <-s.stopCh:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	if err := s.deps.Sessions.WaitForRestart(ctx, sessionID); err != nil && ctx.Err() == nil {
+		failed(err)
 	}
 }

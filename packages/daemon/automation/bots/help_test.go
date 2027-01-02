@@ -293,3 +293,81 @@ func TestAnAnswerSurvivesARestart(t *testing.T) {
 		t.Fatalf("Ann was woken with %q", p)
 	}
 }
+
+// restarted is a daemon that closed while its bots worked, as the next one finds it. The agents of the first one answer nothing any more.
+func restarted(t *testing.T, before helpDesk, home string, answer func(prompt string) string) helpDesk {
+	t.Helper()
+	before.sessions.HoldTurnsForClose()
+	if n := before.sessions.CaptureRunningForRestart(); n != 1 {
+		t.Fatalf("%d sessions were at work, want 1", n)
+	}
+	d := helpDesk{prompts: make(chan string, 64), bots: before.bots}
+	d.groupFixture = newGroupFixtureAt(t, home, func(_ context.Context, prompt string) string {
+		d.prompts <- prompt
+		return answer(prompt)
+	})
+	return d
+}
+
+func deskThatRestarts(t *testing.T, word string) (d helpDesk, home string) {
+	t.Helper()
+	never := make(chan struct{})
+	home = t.TempDir()
+	d = helpDesk{prompts: make(chan string, 64)}
+	d.groupFixture = newGroupFixtureAt(t, home, func(_ context.Context, p string) string {
+		d.prompts <- p
+		if strings.Contains(p, word) {
+			<-never
+		}
+		return "ok"
+	})
+	t.Cleanup(func() { close(never) })
+	_, d.bots = d.group(t, "Ann", "Ben")
+	return d, home
+}
+
+// A restart cuts the turn of the asked bot, which goes on with it in the next daemon. Its answer is what comes then, and not that there was none.
+func TestABotThatGoesOnAfterARestartAnswers(t *testing.T) {
+	before, home := deskThatRestarts(t, "which port")
+	ann, ben := before.bots[0], before.bots[1]
+	asking, item := before.blocked(t, ann)
+	if _, _, err := before.svc.AskForHelp(t.Context(), ann.ID, asking, item.ID, ben.ID, "which port?"); err != nil {
+		t.Fatal(err)
+	}
+	receive(t, before.prompts, "the question")
+	d := restarted(t, before, home, func(p string) string {
+		if strings.Contains(p, "is blocked on its item") {
+			return "Use port 8080"
+		}
+		return "ok"
+	})
+	d.svc.recoverHelp()
+	if it := d.item(t, item.ID); !it.HelpOpen() || it.Status != protocol.BotItemWaiting {
+		t.Fatalf("the question ended although Ben goes on with it: %+v", it)
+	}
+	d.sessions.ResumeRecoveredSessions("")
+	it := d.until(t, item.ID, "in progress", func(it protocol.BotItem) bool { return it.Status == protocol.BotItemInProgress })
+	if body := it.Comments[len(it.Comments)-1].Body; !strings.Contains(body, "Use port 8080") {
+		t.Errorf("the answer is %q", body)
+	}
+}
+
+// A worker whose turn a restart cut is not finished either.
+func TestAWorkerThatGoesOnAfterARestartKeepsItsItem(t *testing.T) {
+	before, home := deskThatRestarts(t, "fix-the-link")
+	w, err := before.svc.SpawnWorker(t.Context(), protocol.BotWorkerSpawnRequest{BotID: before.bots[0].ID, Prompt: "fix-the-link"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receive(t, before.prompts, "the work")
+	d := restarted(t, before, home, func(string) string { return "fixed" })
+	d.svc.recoverWorkers()
+	if it := d.item(t, w.Item.ID); it.SessionID != w.Session.ID || it.Status != protocol.BotItemInProgress {
+		t.Fatalf("the worker lost its item: %+v", it)
+	}
+	d.sessions.ResumeRecoveredSessions("")
+	it := d.until(t, w.Item.ID, "ready for review", func(it protocol.BotItem) bool { return it.Status == protocol.BotItemNeedsYou })
+	if body := it.Comments[len(it.Comments)-1].Body; !strings.Contains(body, "fixed") {
+		t.Errorf("the result is %q", body)
+	}
+}
