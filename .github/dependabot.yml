@@ -8,6 +8,7 @@ updates:
   - package-ecosystem: gomod
     directories:
       - /apps/cli
+      - /apps/tools/advisories
       - /apps/tools/kaji-stage
       - /packages/*
     schedule:

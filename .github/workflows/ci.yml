@@ -85,7 +85,7 @@ jobs:
         run: |
           git config --global user.name 'Kaji CI'
           git config --global user.email 'ci@example.invalid'
-          go list ./packages/{protocol,sshtunnel,relay,client,daemon}/... ./apps/cli/... > "$RUNNER_TEMP/packages"
+          go list ./packages/{protocol,sshtunnel,relay,client,daemon}/... ./apps/cli/... ./apps/tools/advisories/... > "$RUNNER_TEMP/packages"
           case "$PART" in
             server-*) mapfile -t packages < <(grep -E '/daemon/server$' "$RUNNER_TEMP/packages") ;;
             releases) mapfile -t packages < <(grep -E '/daemon/(release/devrelease|release/rollout|repo/git)$' "$RUNNER_TEMP/packages") ;;
