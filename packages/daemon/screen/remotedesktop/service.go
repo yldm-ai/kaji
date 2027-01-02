@@ -584,6 +584,10 @@ func (s *Service) run(ctx context.Context, st *stream, first *image.RGBA) {
 		timer.Reset(d)
 	}
 	for {
+		// Nothing below waits while the picture stays the same and each look takes longer than the interval.
+		if ctx.Err() != nil {
+			return
+		}
 		// Wait for the client to take frames before sending more.
 		for seq-acked >= window {
 			resetTimer(stallTimeout)
