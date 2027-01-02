@@ -2,6 +2,7 @@ package screens
 
 import (
 	"maps"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -43,64 +44,97 @@ func modelFactsText(cx *core.Scope, m protocol.AgentModelDefinition) string {
 
 func factNumber(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 
-// modelFactsForm edits the context and the price of model, and whether it takes pictures, which the provider does not know or has wrong. Fields left empty leave both to the provider.
-func modelFactsForm(cx *core.Scope, app *state.AppState, providerID string, model protocol.AgentModelDefinition, done func()) core.Node {
-	facts := core.Untracked(cx, func() protocol.ModelFacts { return app.DaemonConfig.Get().Providers[providerID].ModelFacts[model.ID] })
-	context, input, output, cached := core.NewSignal(cx, ""), core.NewSignal(cx, ""), core.NewSignal(cx, ""), core.NewSignal(cx, "")
-	pictures := core.NewSignal(cx, "")
+// modelFactsDraft is what is typed in the form of the one model that is open, "" for none. It outlives the row of the model, which goes away while the host reads the models again after a save.
+type modelFactsDraft struct {
+	model                                    *core.Signal[string]
+	context, input, output, cached, pictures *core.Signal[string]
+}
+
+func newModelFactsDraft(cx *core.Scope) *modelFactsDraft {
+	field := func() *core.Signal[string] { return core.NewSignal(cx, "") }
+	return &modelFactsDraft{model: field(), context: field(), input: field(), output: field(), cached: field(), pictures: field()}
+}
+
+// open shows the form of a model with the facts that are saved for it.
+func (d *modelFactsDraft) open(model string, facts protocol.ModelFacts) {
+	var context, input, output, cached, pictures string
 	if facts.Pictures != nil {
-		pictures.Set(strconv.FormatBool(*facts.Pictures))
+		pictures = strconv.FormatBool(*facts.Pictures)
 	}
 	if facts.ContextWindow > 0 {
-		context.Set(strconv.Itoa(facts.ContextWindow))
+		context = strconv.Itoa(facts.ContextWindow)
 	}
 	if p := facts.Price; p != nil {
-		input.Set(factNumber(p.Input))
-		output.Set(factNumber(p.Output))
+		input, output = factNumber(p.Input), factNumber(p.Output)
 		if p.CachedInput > 0 {
-			cached.Set(factNumber(p.CachedInput))
+			cached = factNumber(p.CachedInput)
 		}
 	}
-	entered := func() (f protocol.ModelFacts, ok bool) {
-		if takes, err := strconv.ParseBool(pictures.Get()); err == nil {
-			f.Pictures = &takes
-		}
-		size := strings.TrimSpace(context.Get())
-		in, out, hit := strings.TrimSpace(input.Get()), strings.TrimSpace(output.Get()), strings.TrimSpace(cached.Get())
-		if size != "" {
-			n, err := strconv.Atoi(strings.ReplaceAll(size, ",", ""))
-			if err != nil || n <= 0 {
-				return f, false
-			}
-			f.ContextWindow = n
-		}
-		if in == "" && out == "" && hit == "" {
-			return f, true
-		}
-		var price protocol.ModelPrice
-		var err error
-		if price.Input, err = strconv.ParseFloat(in, 64); err != nil {
-			return f, false
-		}
-		if price.Output, err = strconv.ParseFloat(out, 64); err != nil {
-			return f, false
-		}
-		if hit != "" {
-			if price.CachedInput, err = strconv.ParseFloat(hit, 64); err != nil {
-				return f, false
-			}
-		}
-		f.Price = &price
-		return f, price.Validate() == nil
+	d.context.Set(context)
+	d.input.Set(input)
+	d.output.Set(output)
+	d.cached.Set(cached)
+	d.pictures.Set(pictures)
+	d.model.Set(model)
+}
+
+func (d *modelFactsDraft) close() { d.model.Set("") }
+
+// entered is what the fields say, and whether all of it can be saved (tracked).
+func (d *modelFactsDraft) entered() (f protocol.ModelFacts, ok bool) {
+	if takes, err := strconv.ParseBool(d.pictures.Get()); err == nil {
+		f.Pictures = &takes
 	}
+	size := strings.TrimSpace(d.context.Get())
+	in, out, hit := strings.TrimSpace(d.input.Get()), strings.TrimSpace(d.output.Get()), strings.TrimSpace(d.cached.Get())
+	if size != "" {
+		n, err := strconv.Atoi(strings.ReplaceAll(size, ",", ""))
+		if err != nil || n <= 0 {
+			return f, false
+		}
+		f.ContextWindow = n
+	}
+	if in == "" && out == "" && hit == "" {
+		return f, true
+	}
+	var price protocol.ModelPrice
+	var err error
+	if price.Input, err = strconv.ParseFloat(in, 64); err != nil {
+		return f, false
+	}
+	if price.Output, err = strconv.ParseFloat(out, 64); err != nil {
+		return f, false
+	}
+	if hit != "" {
+		if price.CachedInput, err = strconv.ParseFloat(hit, 64); err != nil {
+			return f, false
+		}
+	}
+	f.Price = &price
+	return f, price.Validate() == nil
+}
+
+// modelFactsForm edits the context and the price of model, and whether it takes pictures, which the provider does not know or has wrong. Fields left empty leave both to the provider.
+func modelFactsForm(cx *core.Scope, app *state.AppState, providerID string, model protocol.AgentModelDefinition, draft *modelFactsDraft) core.Node {
+	facts := core.Untracked(cx, func() protocol.ModelFacts { return app.DaemonConfig.Get().Providers[providerID].ModelFacts[model.ID] })
 	save := func() {
 		var f protocol.ModelFacts
 		var ok bool
-		cx.Untrack(func() { f, ok = entered() })
+		cx.Untrack(func() { f, ok = draft.entered() })
 		if !ok {
 			return
 		}
-		app.SaveProviderConfThen(providerID, func(c *protocol.ProviderUserConf) { c.SetModelFacts(model.ID, f) }, done)
+		app.SaveProviderConfThen(providerID, func(c *protocol.ProviderUserConf) { c.SetModelFacts(model.ID, f) }, func() {
+			// The form of another model may be open by then, or this one may say something else.
+			if draft.model.GetUntracked() != model.ID {
+				return
+			}
+			app.Scope.Untrack(func() {
+				if now, ok := draft.entered(); ok && reflect.DeepEqual(now, f) {
+					draft.close()
+				}
+			})
+		})
 	}
 	colors := ui.ColorsOf(cx)
 	field := func(id string, value *core.Signal[string], known string, label func() string) core.Node {
@@ -124,10 +158,10 @@ func modelFactsForm(cx *core.Scope, app *state.AppState, providerID string, mode
 		TestID: "model-facts",
 		Style:  core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignEnd, Gap: 8, Padding: core.Edges{Top: 6, Bottom: 4}},
 		Children: []core.Node{
-			field("context", context, size, func() string { return locales.ModelContextTokens(cx) }),
-			field("input", input, in, func() string { return locales.ModelPriceInput(cx) }),
-			field("output", output, out, func() string { return locales.ModelPriceOutput(cx) }),
-			field("cached", cached, hit, func() string { return locales.ModelPriceCached(cx) }),
+			field("context", draft.context, size, func() string { return locales.ModelContextTokens(cx) }),
+			field("input", draft.input, in, func() string { return locales.ModelPriceInput(cx) }),
+			field("output", draft.output, out, func() string { return locales.ModelPriceOutput(cx) }),
+			field("cached", draft.cached, hit, func() string { return locales.ModelPriceCached(cx) }),
 			core.Show{
 				When: func() bool { return app.ServerInfo.Get().Features.ModelPictures },
 				Then: func(cx *core.Scope) core.Node {
@@ -138,8 +172,8 @@ func modelFactsForm(cx *core.Scope, app *state.AppState, providerID string, mode
 							motion.Select[string]{
 								TestID:    "model-facts-pictures",
 								LabelFunc: func() string { return locales.ModelPictures(cx) },
-								Value:     pictures.Get,
-								OnChange:  pictures.Set,
+								Value:     draft.pictures.Get,
+								OnChange:  draft.pictures.Set,
 								OptionsFunc: func() []ui.Option[string] {
 									return []ui.Option[string]{
 										{TestID: "model-facts-pictures-listed", Value: "", Label: locales.ModelPicturesListed(cx)},
@@ -157,7 +191,7 @@ func modelFactsForm(cx *core.Scope, app *state.AppState, providerID string, mode
 				TextFunc: func() string { return locales.ActionSave(cx) },
 				Variant:  ui.ButtonOutline,
 				Size:     ui.SizeSmall,
-				Disabled: func() bool { _, ok := entered(); return !ok },
+				Disabled: func() bool { _, ok := draft.entered(); return !ok },
 				OnPress:  save,
 			},
 		},
@@ -165,7 +199,7 @@ func modelFactsForm(cx *core.Scope, app *state.AppState, providerID string, mode
 }
 
 // modelFactsButton opens and closes the form of a model.
-func modelFactsButton(cx *core.Scope, editing *core.Signal[string], item func() protocol.AgentModelDefinition) core.Node {
+func modelFactsButton(cx *core.Scope, app *state.AppState, providerID string, draft *modelFactsDraft, item func() protocol.AgentModelDefinition) core.Node {
 	return motion.IconButton{
 		TestID:    "provider-model-facts-" + core.Untracked(cx, item).ID,
 		Icon:      lucide.Pencil,
@@ -173,10 +207,11 @@ func modelFactsButton(cx *core.Scope, editing *core.Signal[string], item func() 
 		LabelFunc: func() string { return locales.ModelFactsEdit(cx, item().Label) },
 		OnPress: func() {
 			id := core.Untracked(cx, item).ID
-			if editing.GetUntracked() == id {
-				id = ""
+			if draft.model.GetUntracked() == id {
+				draft.close()
+				return
 			}
-			editing.Set(id)
+			draft.open(id, app.DaemonConfig.GetUntracked().Providers[providerID].ModelFacts[id])
 		},
 	}
 }
