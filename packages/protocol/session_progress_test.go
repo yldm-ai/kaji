@@ -129,6 +129,39 @@ func TestSessionProgressFollowsTheNewerOfReportAndTodos(t *testing.T) {
 	}
 }
 
+// A session that only says that it is blocked was listed as done, and nobody heard of it.
+func TestABlockedSessionAlwaysHasANeed(t *testing.T) {
+	start := time.Now().UTC()
+	later := start.Add(time.Minute)
+	stopped := func(p *SessionProgress) string {
+		return SessionHookState(SessionSnapshot{Status: SessionStatusIdle, LastUserText: "x", Progress: p})
+	}
+	p := applied(t, nil, SessionProgressReport{Phase: PhaseBlocked}, start)
+	if len(p.Needs) != 1 || p.Needs[0].Text == "" || stopped(p) != HookStateBlocked {
+		t.Fatalf("blocked without a word is %q with %+v", stopped(p), p.Needs)
+	}
+	p = applied(t, p, SessionProgressReport{Activity: "No key for staging"}, later)
+	if len(p.Needs) != 1 || p.Needs[0].Text != "No key for staging" || !p.Needs[0].Since.Equal(start) {
+		t.Errorf("the need does not follow the activity: %+v", p.Needs)
+	}
+	if got := applied(t, p, SessionProgressReport{Phase: PhaseTesting}, later); len(got.Needs) != 0 || stopped(got) == HookStateBlocked {
+		t.Errorf("it goes on and still needs %+v", got.Needs)
+	}
+	if got := applied(t, p, SessionProgressReport{Needs: []SessionNeed{}}, later); got.Phase != "" || len(got.Needs) != 0 || stopped(got) == HookStateBlocked {
+		t.Errorf("it needs nothing any more, and is %q with %+v", got.Phase, got.Needs)
+	}
+	if got := p.Resumed(true); got != nil && (got.Phase != "" || len(got.Needs) != 0) {
+		t.Errorf("after an answer: %+v", got)
+	}
+	got := applied(t, p, SessionProgressReport{Needs: []SessionNeed{{Kind: NeedCredentials, Text: "a key"}}}, later)
+	if len(got.Needs) != 1 || got.Needs[0].Kind != NeedCredentials {
+		t.Errorf("a named need does not take its place: %+v", got.Needs)
+	}
+	if got = applied(t, got, SessionProgressReport{Phase: PhaseTesting}, later); len(got.Needs) != 1 {
+		t.Errorf("a named need is gone with the phase: %+v", got.Needs)
+	}
+}
+
 func TestSessionThatStoppedWithNeedsIsBlocked(t *testing.T) {
 	since := time.Now().Add(-time.Hour).UTC()
 	a := SessionSnapshot{Status: SessionStatusIdle, Progress: &SessionProgress{Phase: PhaseBlocked, Needs: []SessionNeed{{Kind: NeedInput, Text: "x", Since: since}}}}
