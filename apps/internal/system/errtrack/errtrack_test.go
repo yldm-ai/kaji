@@ -87,6 +87,18 @@ func started(t *testing.T, f *fakeSentry) *reporter {
 	return r
 }
 
+// ends waits for the report that s is sending: a report notes Sentry's answer in what app has seen, which a test may only clear afterwards.
+func ends(t *testing.T, s *session) {
+	t.Helper()
+	waitFor(t, "the report to end", func() bool {
+		if !s.mu.TryLock() {
+			return false
+		}
+		s.mu.Unlock()
+		return true
+	})
+}
+
 func crashEvent(t *testing.T, kind, trace string) *sentry.Event {
 	t.Helper()
 	e, ok := parseCrash(kind, trace)
@@ -265,7 +277,8 @@ func TestTraceLineParsersParityWithRegexp(t *testing.T) {
 func TestFailure(t *testing.T) {
 	f := newFakeSentry(t)
 	app.start(f.dsn, "0.1.0.12", 1, nil)
-	defer func() { app.stop(); app.seen = nil }()
+	s := app.session
+	defer func() { app.stop(); ends(t, s); app.seen = nil }()
 	for _, err := range []error{context.Canceled, fmt.Errorf("start: %w", &fs.PathError{Err: syscall.ENOSPC}), &fs.PathError{Err: fs.ErrPermission}} {
 		Failure("ignored", err)
 	}
@@ -413,6 +426,7 @@ func TestStartSendsCrashesSinceTurnedOn(t *testing.T) {
 
 	set(true)
 	waitFor(t, "the crash", func() bool { return len(f.reports()) == 1 })
+	ends(t, app.session)
 	report := f.reports()[0]
 	if !strings.Contains(report, `"release":"kaji@0.1.0.9"`) || !strings.Contains(report, `"function":"after"`) {
 		t.Errorf("not the crash since: %s", report)
