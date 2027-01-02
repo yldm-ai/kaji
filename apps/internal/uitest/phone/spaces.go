@@ -3,6 +3,7 @@
 package phone
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // startSpaces opens the phone on the Spaces page of a computer named name with the workspaces of fixture.SeedSpaces on it.
@@ -95,17 +97,31 @@ func MobileSpaces(t *testing.T) {
 	app.WaitFor("id:sidebar-section-project:billing >> text:2", 2*time.Second)
 	app.Press("id:sidebar-section-project:billing")
 	app.WaitFor(row("pages"), 2*time.Second)
-	// A folded parent says what waits under it, and its project goes on counting that.
+	// A folded parent says what waits for the user under it, and so does its project. A session that goes on by itself when its usage limit resets waits for nobody.
 	app.Press("id:ws-tree-toggle-search")
 	app.WaitForGone(row("search-ui"), 2*time.Second)
 	app.WaitFor(row("search"), 2*time.Second)
+	app.Settle()
+	if app.Exists("id:ws-tree-waits-search") {
+		t.Error("the folded parent asks for the user, but the session under it goes on by itself")
+	}
+	app.Post(func() {
+		sessions := slices.Clone(st.Sessions.GetUntracked())
+		for i := range sessions {
+			if sessions[i].WorkspaceID == "search-perf" {
+				sessions[i].Status, sessions[i].UsageLimit = protocol.SessionStatusIdle, nil
+				sessions[i].PendingQuestions = []protocol.SessionQuestionRequest{{ID: "q-search-perf"}}
+			}
+		}
+		st.Sessions.Set(sessions)
+	})
 	app.WaitFor("id:ws-tree-waits-search", 2*time.Second)
-	if label := app.Find("id:ws-tree-toggle-search").Props.Label; !strings.HasSuffix(label, ", Waiting for usage limit reset") {
+	if label := app.Find("id:ws-tree-toggle-search").Props.Label; !strings.HasSuffix(label, ", Has a question") {
 		t.Errorf("the folded parent says %q, want what waits under it", label)
 	}
 	app.Settle()
 	app.Screenshot("spaces/folded")
-	if label := app.Find("id:sidebar-section-project:kaji").Props.Label; !strings.HasSuffix(label, ", 3 running") {
+	if label := app.Find("id:sidebar-section-project:kaji").Props.Label; !strings.HasSuffix(label, ", 1 waiting") {
 		t.Errorf("with a folded parent the project says %q, want what waits under it", label)
 	}
 	app.Press("id:ws-tree-toggle-search")
