@@ -205,7 +205,9 @@ type held struct {
 	Repos     []string            `json:"repos,omitempty"`
 	PushRepos []string            `json:"pushRepos,omitempty"`
 	ReadRepos map[string][]string `json:"readRepos,omitempty"`
-	Files     map[string]string   `json:"files,omitempty"`
+	// OwnerRepos are the repositories that the token of each further owner may write to.
+	OwnerRepos map[string][]string `json:"ownerRepos,omitempty"`
+	Files      map[string]string   `json:"files,omitempty"`
 	// QuotaUsedUSD is what the token could spend, once that is used up.
 	QuotaUsedUSD float64 `json:"quotaUsedUsd,omitempty"`
 	// Writing has the hash of a file, or of the key at everyAPIEntry / ghHostsEntry, that is about to be written. After a stop it tells that the file is Kaji's.
@@ -242,6 +244,7 @@ func NewNode(o NodeOptions) *Node {
 		if len(h.ReadRepos) > 0 {
 			n.maskReadTokens(h)
 		}
+		n.maskOwnerTokens(h)
 		if len(h.Files) > 0 {
 			n.maskFiles(h)
 		}
@@ -455,7 +458,7 @@ func (n *Node) endReadTokens(ctx context.Context, h *held, over func(owner strin
 	return n.save(now)
 }
 
-// EndReadTokens deletes the read-only tokens that expired, which their issuer replaces before that while it can reach this computer.
+// EndReadTokens deletes the tokens beside the sign-in of gh that expired, which their issuer replaces before that while it can reach this computer.
 func (n *Node) EndReadTokens(ctx context.Context) error {
 	if !n.mu.TryLock() {
 		return nil // the round after it is free
@@ -465,7 +468,7 @@ func (n *Node) EndReadTokens(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return n.endReadTokens(ctx, &h, n.readTokenOver)
+	return errors.Join(n.endReadTokens(ctx, &h, n.readTokenOver), n.endOwnerTokens(ctx, &h, n.ownerTokenOver))
 }
 
 func (n *Node) git(ctx context.Context, args ...string) (string, error) {
@@ -565,7 +568,7 @@ func (n *Node) Prepare(ctx context.Context, req protocol.NodePrepareRequest) (pr
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	var resp protocol.NodePrepareResponse
-	resp.SupportsGitHubToken, resp.EndsReadTokens = true, true
+	resp.SupportsGitHubToken, resp.EndsReadTokens, resp.SupportsOwnerTokens = true, true, ownerTokensWork()
 	h, err := n.load()
 	if err == nil {
 		h, err = n.follow(ctx, h, req.Issuer)
@@ -596,6 +599,10 @@ func (n *Node) Prepare(ctx context.Context, req protocol.NodePrepareRequest) (pr
 		}
 	}
 	slices.Sort(resp.HasReadOwners)
+	if err := n.endOwnerTokens(ctx, &h, func(owner string) bool { return ownGH || n.ownerTokenOver(owner) }); err != nil {
+		return resp, err
+	}
+	resp.HasOwnerTokens = slices.Sorted(maps.Keys(h.OwnerRepos))
 	resp.Projects = n.o.Projects(ctx)
 	for path, sum := range h.Files {
 		if b, err := os.ReadFile(n.path(path)); err == nil && hash(string(b)) == sum {
@@ -812,6 +819,15 @@ func (n *Node) Install(ctx context.Context, req protocol.NodeInstallRequest) err
 	if err := n.endReadTokens(ctx, &h, func(owner string) bool { return slices.Contains(req.EndReadOwners, owner) }); err != nil {
 		return err
 	}
+	if err := n.endOwnerTokens(ctx, &h, func(owner string) bool { return slices.Contains(req.EndOwners, owner) }); err != nil {
+		return err
+	}
+	if len(req.OwnerTokens) > 0 {
+		if err := n.takeOwnerTokens(&h, req.OwnerTokens); err != nil {
+			return err
+		}
+		gitDirty = true
+	}
 	if len(req.ReadTokens) > 0 {
 		if h.ReadRepos == nil {
 			h.ReadRepos = map[string][]string{}
@@ -931,6 +947,23 @@ func (n *Node) syncGitConfig(ctx context.Context, h held) error {
 			}
 		}
 	}
+	if len(h.OwnerRepos) > 0 {
+		if err := config.WriteFileAtomic(n.ownerCredentialFile(), fmt.Appendf(nil, gitReadScript, shellQuote(filepath.ToSlash(filepath.Join(n.o.Dir, "owner")))), 0o700); err != nil {
+			return err
+		}
+		helper := "!" + shellQuote(filepath.ToSlash(n.ownerCredentialFile()))
+		for _, owner := range slices.Sorted(maps.Keys(h.OwnerRepos)) {
+			for _, repo := range h.OwnerRepos[owner] {
+				if hasRepo(h.Repos, repo) {
+					continue
+				}
+				fmt.Fprintf(&b, "[url \"https://github.com/%s\"]\n\tinsteadOf = git@github.com:%s\n\tinsteadOf = ssh://git@github.com/%s\n", repo, repo, repo)
+				for _, suffix := range []string{"", ".git"} {
+					fmt.Fprintf(&b, "[credential \"https://github.com/%s%s\"]\n\thelper =\n\thelper = %q\n", repo, suffix, helper+" "+owner)
+				}
+			}
+		}
+	}
 	if len(h.ReadRepos) > 0 {
 		readDir := filepath.Join(n.o.Dir, "read")
 		script := fmt.Sprintf(gitReadScript, shellQuote(filepath.ToSlash(readDir)))
@@ -940,7 +973,7 @@ func (n *Node) syncGitConfig(ctx context.Context, h held) error {
 		helper := "!" + shellQuote(filepath.ToSlash(n.readCredentialFile()))
 		for _, owner := range slices.Sorted(maps.Keys(h.ReadRepos)) {
 			for _, repo := range h.ReadRepos[owner] {
-				if hasRepo(h.Repos, repo) || hasRepo(h.PushRepos, repo) {
+				if hasRepo(h.Repos, repo) || hasRepo(h.PushRepos, repo) || hasRepo(h.OwnerRepos[owner], repo) {
 					continue
 				}
 				for _, suffix := range []string{"", ".git"} {
@@ -975,8 +1008,8 @@ func (n *Node) removeGitInclude(ctx context.Context) error {
 }
 
 func (n *Node) dropGitHub(ctx context.Context) error {
-	err := n.removeGitInclude(ctx)
-	for _, path := range []string{filepath.Join(n.o.Dir, "keys"), filepath.Join(n.o.Dir, "read"), n.sshFile(), n.credentialFile(), n.readCredentialFile()} {
+	err := errors.Join(n.removeGitInclude(ctx), n.removeGHWrapper())
+	for _, path := range []string{filepath.Join(n.o.Dir, "keys"), filepath.Join(n.o.Dir, "read"), filepath.Join(n.o.Dir, "owner"), n.ownerCredentialFile(), n.sshFile(), n.credentialFile(), n.readCredentialFile()} {
 		err = errors.Join(err, os.RemoveAll(path))
 	}
 	return err

@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -56,12 +58,18 @@ func (d *Daemon) newNodeCredentials() *nodecreds.Manager {
 		Control: func() string { return d.conn.fleet.Control() }, QuotaUsed: providers.SetEveryAPIQuotaUsed,
 		Verify: d.everyAPIReady, Has: providers.HasProgram,
 	}
+	if runtime.GOOS != "windows" && !testing.Testing() {
+		// Sessions inherit it. Until this computer has tokens of several owners the folder is empty, and gh is found as before.
+		if dir := nodecreds.GHBinDir(node.Dir); !slices.Contains(filepath.SplitList(os.Getenv("PATH")), dir) {
+			_ = os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		}
+	}
 	account := cloud.NewEveryAPI()
 	o := nodecreds.Options{
 		Store: d.store, Tokens: account, DeployKeys: cloud.NewGitHub(), GitHubTokens: cloud.GitHubApp{}, GitIdentity: cloud.GitIdentity,
 		PoolProjects: func() []string { return d.cloudPool().Projects },
 		RunTool:      runNodeTool, Hosts: credentialHosts{d}, Projects: d.projectRemotes,
-		Self: d.cfgMgr.ServerID(), Logger: d.logger(), OnCredential: d.hostEvents.nodeCredential, OnQuota: d.hostEvents.nodeQuota,
+		Self: d.cfgMgr.ServerID(), Logger: d.logger(), OnCredential: d.hostEvents.nodeCredential, OnQuota: d.hostEvents.nodeQuota, OnReduced: d.hostEvents.nodeReduced,
 		Quotas: account, Account: account.Account,
 		RestoreCloud: func(ctx context.Context, node string) error {
 			if d.cloud == nil {

@@ -114,6 +114,8 @@ type Options struct {
 	Left func() bool
 	// Paused reports whether another computer looks after the hosts now. Nothing is issued or renewed then, and what was issued ends when it expires or its node is removed; it may be nil.
 	Paused func() bool
+	// OnReduced hears that a node can no longer change something in a repository that it could, with the permissions of GitHub it lost; it may be nil.
+	OnReduced func(c protocol.NodeCredential, lost []string)
 	// OnCredential hears that a node got a credential, once it exists, or that it was taken back; it may be nil.
 	OnCredential func(issued bool, c protocol.NodeCredential)
 	Logger       *slog.Logger
@@ -162,6 +164,14 @@ type nodeState struct {
 	extraRepos    []string
 	reads         map[string]cloud.GitHubToken
 	ownGH         bool
+	// owners are the tokens of further owners, beside the one that gh is signed in with. ownersFor has the repositories that each was looked up for and ownersChecked when. remembered is whether the record was read for those from before a restart.
+	owners        map[string]cloud.GitHubToken
+	ownersFor     map[string]string
+	ownersChecked map[string]time.Time
+	remembered    bool
+	// could is what the node was able to change in each repository, and told what of it was reported as lost.
+	could map[string][]string
+	told  map[string]string
 }
 
 func NewManager(o Options) *Manager {
@@ -381,7 +391,7 @@ func (m *Manager) sweep(hosts []protocol.ConnectedHost, s protocol.NodeCredentia
 	m.mu.Unlock()
 	for _, n := range removed {
 		if n.busy.TryLock() {
-			n.tokenRepo, n.extraRepos, n.ownGH = "", nil, false
+			n.tokenRepo, n.extraRepos, n.ownGH, n.could, n.told = "", nil, false, nil, nil
 			n.busy.Unlock()
 		}
 	}
@@ -445,6 +455,12 @@ func (m *Manager) end(ctx context.Context, c protocol.NodeCredential) error {
 			if n.gitHub.Value != "" && (len(n.gitHub.Repos) == 0 || hasRepo(n.gitHub.Repos, c.Scope) || c.Scope == n.gitHub.Login) {
 				err = errors.Join(err, m.o.GitHubTokens.RevokeToken(ctx, n.gitHub.Value))
 				n.gitHub, n.gitHubFor, n.gitHubPushSet = cloud.GitHubToken{}, "", ""
+			}
+			for owner, t := range n.owners {
+				if hasRepo(t.Repos, c.Scope) {
+					err = errors.Join(err, m.o.GitHubTokens.RevokeToken(ctx, t.Value))
+					delete(n.owners, owner)
+				}
 			}
 			for owner, rt := range n.reads {
 				if rt.Value != "" && hasRepo(rt.Repos, c.Scope) {
@@ -644,7 +660,7 @@ func (m *Manager) Prepare(ctx context.Context, host, address string) error {
 	n.busy.Lock()
 	defer n.busy.Unlock()
 	low := strings.ToLower(repo)
-	if !s.DeployKeys && hasApp && !n.ownGH && n.gitHub.Value != "" && n.gitHubApp == s.GitHubApp && hasRepo(n.gitHub.Repos, low) && time.Until(n.gitHub.ExpiresAt) > ghTokenRenew {
+	if !s.DeployKeys && hasApp && !n.ownGH && n.gitHubApp == s.GitHubApp && n.opens(low) {
 		return nil
 	}
 	n.tokenRepo = repo
@@ -976,6 +992,9 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 	var pendingGH *cloud.GitHubToken
 	var pendingGHFor, pendingGHPushSet string
 	var pendingReads map[string]cloud.GitHubToken
+	pendingOwners := map[string]cloud.GitHubToken{}
+	var ownersWanted map[string][]string
+	var appRepos []string
 	byOwner := map[string][]string{}
 	if useGitHubApp {
 		switch {
@@ -999,7 +1018,14 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 					deployRepos = addRepo(deployRepos, r)
 				}
 			}
-			appRepos, spelled := m.gitHubAppRepos(repo, n, s, have.Projects, mine)
+			if have.SupportsOwnerTokens {
+				n.rememberOwners(list, s.ReadRepos, have.HasOwnerTokens)
+			}
+			var spelled map[string]string
+			appRepos, spelled = m.gitHubAppRepos(repo, n, s, have.Projects, mine)
+			if have.SupportsOwnerTokens {
+				appRepos = n.keepOwner(appRepos, have.HasOwnerTokens)
+			}
 			sortedApp := slices.Clone(appRepos)
 			slices.Sort(sortedApp)
 			wanted := strings.Join(sortedApp, " ")
@@ -1045,7 +1071,12 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 				} else {
 					n.gitHubChecked = time.Now()
 					needIssue := !have.HasGitHubToken || n.gitHub.Value == "" || n.gitHubApp != s.GitHubApp || curPushKey != n.gitHubPushSet || time.Until(n.gitHub.ExpiresAt) <= ghTokenRenew || !sameGitHubAccess(access, n.gitHub.GitHubAccess)
-					if needIssue {
+					weaker := reduced(n.gitHub.GitHubAccess, access, appRepos)
+					if len(weaker) > 0 && have.SupportsOwnerTokens && have.HasGitHubToken && n.gitHubApp == s.GitHubApp && time.Until(n.gitHub.ExpiresAt) > keepStronger {
+						// It comes when the one before is about to end: the app may have its permission back by then.
+						n.retryShort = true
+						m.o.Logger.Warn("a node keeps its GitHub App token, as the next one could write less", "host", h.Name, "repos", weaker, "until", n.gitHub.ExpiresAt)
+					} else if needIssue {
 						tokCtx, cancel := context.WithTimeout(ctx, issueTimeout)
 						token, tokErr := m.o.GitHubTokens.IssueToken(tokCtx, s.GitHubApp, access)
 						cancel()
@@ -1072,6 +1103,28 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 					}
 				}
 			}
+			if have.SupportsOwnerTokens {
+				signedIn := n.gitHub
+				if pendingGH != nil {
+					signedIn = *pendingGH
+				}
+				ownersWanted = n.ownerRepos(signedIn)
+				for _, owner := range slices.Sorted(maps.Keys(ownersWanted)) {
+					token, tokErr := m.ownerToken(ctx, n, s.GitHubApp, owner, ownersWanted[owner], slices.Contains(have.HasOwnerTokens, owner))
+					if tokErr != nil {
+						n.retryShort = true
+						if !time.Now().Before(n.owners[owner].ExpiresAt) {
+							lacks("GitHub "+owner, tokErr)
+						}
+					}
+					if token.Value == "" {
+						continue
+					}
+					push, _ := pushKey(token)
+					install.OwnerTokens = append(install.OwnerTokens, protocol.NodeGitHubReadToken{Owner: owner, Token: token.Value, Repos: push})
+					secrets, pendingOwners[owner] = append(secrets, token.Value), token
+				}
+			}
 			// Read-only tokens for private dependencies (read_repos).
 			if len(s.ReadRepos) > 0 {
 				covered := slices.Clone(deployRepos)
@@ -1081,6 +1134,17 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 				}
 				for _, r := range activeTok.Repos {
 					covered = addRepo(covered, r)
+				}
+				for owner := range ownersWanted {
+					t, ok := pendingOwners[owner]
+					if !ok {
+						t = n.owners[owner]
+					}
+					for _, r := range t.Repos {
+						if t.Pushes(r) && time.Now().Before(t.ExpiresAt) {
+							covered = addRepo(covered, r)
+						}
+					}
 				}
 				for _, r := range s.ReadRepos {
 					if hasRepo(covered, r) {
@@ -1138,7 +1202,16 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 			}
 		}
 	}
-	if len(fresh) == 0 && install.EveryAPI == nil && install.GitHubToken == nil && len(install.ReadTokens) == 0 && len(install.EndReadOwners) == 0 && install.GitIdentity == nil {
+	for _, owner := range have.HasOwnerTokens {
+		if len(ownersWanted[owner]) == 0 {
+			install.EndOwners = append(install.EndOwners, owner)
+		}
+	}
+	if useGitHubApp && !have.OwnGH {
+		// At the end, when it is known which tokens the node took.
+		defer func() { st.Missing = append(st.Missing, m.watchAccess(n, base, appRepos)...) }()
+	}
+	if len(fresh) == 0 && install.EveryAPI == nil && install.GitHubToken == nil && len(install.OwnerTokens) == 0 && len(install.EndOwners) == 0 && len(install.ReadTokens) == 0 && len(install.EndReadOwners) == 0 && install.GitIdentity == nil {
 		if useGitHubApp && !have.OwnGH && have.HasGitHubToken && time.Now().Before(n.gitHub.ExpiresAt) {
 			st.GitHubReady = true
 		}
@@ -1160,7 +1233,7 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 			_ = m.o.GitHubTokens.RevokeToken(revokeCtx, pendingGH.Value)
 			cancelRevoke()
 		}
-		for _, rt := range pendingReads {
+		for _, rt := range slices.Concat(slices.Collect(maps.Values(pendingReads)), slices.Collect(maps.Values(pendingOwners))) {
 			revokeCtx, cancelRevoke := context.WithTimeout(context.WithoutCancel(ctx), issueTimeout)
 			_ = m.o.GitHubTokens.RevokeToken(revokeCtx, rt.Value)
 			cancelRevoke()
@@ -1220,6 +1293,23 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 		recordGHToken(scopes, pendingGH.ExpiresAt)
 		m.o.Logger.Info("a node has its GitHub App token", "host", h.Name, "login", pendingGH.Login, "repos", pendingGH.Repos)
 	}
+	for _, owner := range install.EndOwners {
+		// Where gh is signed in for that owner now, a command may still be under way with this one, which ends by itself.
+		if t := n.owners[owner]; t.Value != "" && pendingGH == nil {
+			if e := m.o.GitHubTokens.RevokeToken(ctx, t.Value); e != nil {
+				m.o.Logger.Warn("a GitHub token of a node ends by itself", "node", key, "owner", owner, "error", e)
+			}
+		}
+		delete(n.owners, owner)
+	}
+	for owner, t := range pendingOwners {
+		if n.owners == nil {
+			n.owners = map[string]cloud.GitHubToken{}
+		}
+		n.owners[owner] = t
+		recordGHToken(t.Repos, t.ExpiresAt)
+		m.o.Logger.Info("a node has its GitHub App token for one more owner", "host", h.Name, "owner", owner, "repos", t.Repos)
+	}
 	for _, owner := range install.EndReadOwners {
 		if rt := n.reads[owner]; rt.Value != "" {
 			if e := m.o.GitHubTokens.RevokeToken(ctx, rt.Value); e != nil {
@@ -1229,7 +1319,7 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 		}
 		for _, c := range list {
 			// The token of gh may cover the repository now, and keeps its record.
-			if c.Kind == protocol.NodeCredentialGitHubToken && strings.HasPrefix(c.Scope, owner+"/") && !hasRepo(n.gitHub.Repos, c.Scope) {
+			if c.Kind == protocol.NodeCredentialGitHubToken && strings.HasPrefix(c.Scope, owner+"/") && !hasRepo(n.gitHub.Repos, c.Scope) && !hasRepo(n.owners[owner].Repos, c.Scope) {
 				err = errors.Join(err, m.revoked(c, "the node has no use for it any more"))
 			}
 		}
