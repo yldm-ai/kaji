@@ -87,3 +87,16 @@ cat >/dev/null
 		t.Error("grok was started for an account without a sign-in")
 	}
 }
+
+func TestGrokAccountStaysTheSameWithSeveralServices(t *testing.T) {
+	dir := t.TempDir()
+	auth := `{"https://b.example":{"key":"kb","user_id":"second"},"https://a.example":{"key":"ka","user_id":"first"},"https://0.example":{"key":""}}`
+	if err := os.WriteFile(filepath.Join(dir, "auth.json"), []byte(auth), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 50 {
+		if got := grokAccount(dir); got != "first" {
+			t.Fatalf("account = %q, want the first service that is signed in", got)
+		}
+	}
+}

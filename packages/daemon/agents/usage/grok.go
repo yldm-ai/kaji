@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,8 +36,9 @@ func grokAccount(dir string) string {
 	if json.Unmarshal(b, &entries) != nil {
 		return ""
 	}
-	for _, e := range entries {
-		if e.Key != "" {
+	// In a fixed order, or a folder with several entries would seem to change its account between two readings.
+	for _, service := range slices.Sorted(maps.Keys(entries)) {
+		if e := entries[service]; e.Key != "" {
 			// The key is renewed every few hours; the user stays.
 			return cmp.Or(e.UserID, e.Key)
 		}
