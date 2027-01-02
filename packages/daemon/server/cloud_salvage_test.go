@@ -297,11 +297,17 @@ func TestCloudSalvageOfASharedFolder(t *testing.T) {
 	if err := errors.Join(os.WriteFile(filepath.Join(shared, "system-lock"), nil, 0o600), os.Chmod(locked, 0), os.Chmod(shared, 0o777|fs.ModeSticky)); err != nil {
 		t.Fatal(err)
 	}
+	for _, name := range []string{"go-build3922945816", "go-link-3713355159"} {
+		dir := filepath.Join(shared, name, "b001")
+		if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, "a.out"), []byte("built"), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := there.cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: shared}); err != nil {
 		t.Fatal(err)
 	}
 	if places, err := there.unsavedPlaces(ctx); err != nil || len(places) != 0 {
-		t.Fatalf("what others keep in a shared folder counts as work: %+v, %v", places, err)
+		t.Fatalf("what others and the go command keep in a shared folder counts as work: %+v, %v", places, err)
 	}
 
 	// The file after the others in the order of names shows that skipping them does not end the walk.
@@ -327,6 +333,9 @@ func TestCloudSalvageOfASharedFolder(t *testing.T) {
 	for name := range files {
 		if strings.Contains(name, "system-") {
 			t.Errorf("the copy has %s of another user", name)
+		}
+		if strings.Contains(name, "/go-") {
+			t.Errorf("the copy has %s, which a build left behind", name)
 		}
 	}
 
