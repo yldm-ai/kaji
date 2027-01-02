@@ -492,6 +492,7 @@ func EqualSessionSnapshotPtr(a, b *protocol.SessionSnapshot) bool {
 
 func EqualSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 	return a.ID == b.ID &&
+		a.ServerID == b.ServerID &&
 		a.WorkspaceID == b.WorkspaceID &&
 		a.ProjectID == b.ProjectID &&
 		a.Cwd == b.Cwd &&
