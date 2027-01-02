@@ -92,3 +92,18 @@ func TestControlDigestLeavesOutAWaitWithNothingToAnswer(t *testing.T) {
 		check("a watch")
 	}
 }
+
+func TestControlBlockedListKeepsBlockedStateWithoutTimestamp(t *testing.T) {
+	b := newFilterBench(t, "[session.question]")
+	b.c.mu.Lock()
+	b.h.sessions["se-877ac84c"] = protocol.ControlSession{
+		HookSession: protocol.HookSession{ID: "se-877ac84c"},
+		State:       protocol.HookStateBlocked,
+	}
+	b.c.mu.Unlock()
+
+	blocked := b.c.asksLocked(protocol.HookStateBlocked, time.Now().UTC())
+	if len(blocked) != 1 || blocked[0].Session.ID != "se-877ac84c" {
+		t.Fatalf("blocked = %+v, want the blocked session", blocked)
+	}
+}

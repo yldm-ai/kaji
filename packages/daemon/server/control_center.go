@@ -1524,7 +1524,25 @@ func (c *controlCenter) asksLocked(state string, now time.Time) []protocol.Contr
 		}
 		for _, s := range h.sessions {
 			since := s.NeedsInputSince
-			if s.State != state || since == nil {
+			if s.State != state {
+				continue
+			}
+			// A blocked state is authoritative even when an older or
+			// out-of-order state update did not carry its wait timestamp.
+			// Keep it in the blocked list; the timestamp is only used for
+			// ordering and age.
+			if since == nil && state == protocol.HookStateBlocked {
+				if s.Progress != nil {
+					since = s.Progress.NeedsSince()
+				}
+				if since == nil {
+					since = s.ProgressAt
+				}
+				if since == nil {
+					since = &now
+				}
+			}
+			if since == nil {
 				continue
 			}
 			// The clock of a host can be ahead.
