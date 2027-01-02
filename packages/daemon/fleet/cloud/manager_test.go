@@ -1235,6 +1235,14 @@ func TestUserData(t *testing.T) {
 	}) {
 		t.Errorf("kaji is not on the PATH: %q", conf.RunCmd)
 	}
+	// Root keeps memory for everything above the systemd of the node's user.
+	if !slices.ContainsFunc(conf.RunCmd, func(cmd []string) bool { return slices.Equal(cmd, []string{"sh", "-c", reserveScript}) }) {
+		t.Errorf("the node keeps no memory for its daemon: %q", conf.RunCmd)
+	}
+	out, err := exec.Command("sh", "-c", "awk() { echo 1048576; }; id() { echo 1000; }; systemctl() { echo \"$*\"; }\n"+reserveScript).Output()
+	if want := "set-property user.slice MemoryMin=1048576K\nset-property user-1000.slice MemoryMin=1048576K\nset-property user@1000.service MemoryMin=1048576K\n"; err != nil || string(out) != want {
+		t.Errorf("it runs %q, %v, want %q", out, err, want)
+	}
 	identity, err := os.ReadFile(filepath.Join(dir, identityFile))
 	if err != nil {
 		t.Fatal(err)

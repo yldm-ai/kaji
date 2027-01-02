@@ -19,7 +19,7 @@ A Windows computer whose daemon runs in WSL2 went offline on 2027-01-01 for ten 
 ## Alternatives considered
 
 - **Set `XDG_RUNTIME_DIR=/run/user/0` for the service**: the systemd of root's user runs only while root has a session or lingers, and each computer would have to be set up by hand.
-- **Give every computer the limit**: the earlier notes decided against it. Elsewhere the kernel ends one program and the computer goes on.
+- **Give every computer the limit**: the earlier notes decided against it. Elsewhere the kernel ends one program and the computer goes on. A day later it turned out that it goes on only after minutes without an answer, and [every computer has the limit](2027-01-02-the-daemon-keeps-its-memory.md).
 - **Fewer sessions on such a host**: placement looks at the memory before a build begins, not at what it takes later.
 
 ## Consequences

@@ -97,6 +97,14 @@ func RunDaemon(listen string, serviceManaged bool, web WebUI) error {
 			slog.Warn("give the installed service normal priority", "err", err)
 		}
 	}
+	if os.Getenv(devrelease.TrialEnv) != "1" {
+		// A busy systemd takes seconds to answer, and the daemon is to hear of a signal meanwhile.
+		go func() {
+			if err := service.KeepOnline(home); err != nil {
+				slog.Warn("keep memory for the daemon", "err", err)
+			}
+		}()
+	}
 	return r.run(d, sigs)
 }
 

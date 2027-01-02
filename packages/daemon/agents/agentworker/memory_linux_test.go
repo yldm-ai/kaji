@@ -4,11 +4,15 @@ package agentworker
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"os/exec"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"github.com/yldm-ai/kaji/packages/daemon/internal/memlimit"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/systemd"
 )
 
 func TestAgentsLeaveMemoryToTheDaemon(t *testing.T) {
@@ -33,16 +37,8 @@ func TestLimitSliceFollowsTheLimitAboveIt(t *testing.T) {
 	})
 }
 
-func TestOnlyWSLHasTheKernelOfMicrosoft(t *testing.T) {
-	for release, want := range map[string]bool{"6.18.58.1-microsoft-standard-WSL2\n": true, "4.4.0-19041-Microsoft": true, "6.12.57+deb13-amd64": false, "": false} {
-		if got := isWSL(release); got != want {
-			t.Errorf("%q: %v, want %v", release, got, want)
-		}
-	}
-}
-
 func testLimitSlice(t *testing.T) {
-	if !hasSystemd() {
+	if !systemd.Available() {
 		t.Skip("no systemd takes programs from this user")
 	}
 	newSlice := func() string {
@@ -54,7 +50,7 @@ func testLimitSlice(t *testing.T) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), sliceTimeout)
 		defer cancel()
-		conn, err := systemdConn(ctx)
+		conn, err := systemd.Connect(ctx)
 		if err != nil {
 			t.Skipf("systemd does not answer here: %v", err)
 		}
@@ -90,5 +86,36 @@ func testLimitSlice(t *testing.T) {
 		if got := read(slice); got != before {
 			t.Errorf("%s of the administrator: MemoryMax is %d, was %d", set, got, before)
 		}
+	}
+}
+
+func TestTheKernelEndsAgentsBeforeTheDaemon(t *testing.T) {
+	own, err := os.ReadFile("/proc/self/oom_score_adj")
+	if err != nil {
+		t.Skip(err)
+	}
+	cmd := exec.Command("sleep", "60")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	if err := endFirst(cmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	var daemon, agent int
+	got, err := os.ReadFile(fmt.Sprintf("/proc/%d/oom_score_adj", cmd.Process.Pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Sscan(string(own), &daemon)
+	fmt.Sscan(string(got), &agent)
+	if want := max(daemon, agentsEndScore); agent != want {
+		t.Fatalf("the agent has %d, want %d", agent, want)
+	}
+	if after, _ := os.ReadFile("/proc/self/oom_score_adj"); string(after) != string(own) {
+		t.Fatalf("the daemon has %q now, had %q", after, own)
 	}
 }

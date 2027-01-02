@@ -14,9 +14,11 @@ import (
 	"strconv"
 	"strings"
 
-	systemd "github.com/coreos/go-systemd/v22/dbus"
+	sdbus "github.com/coreos/go-systemd/v22/dbus"
 	"github.com/godbus/dbus/v5"
 	"golang.org/x/sys/unix"
+
+	"github.com/yldm-ai/kaji/packages/daemon/internal/systemd"
 )
 
 const (
@@ -61,7 +63,7 @@ func controlsCPU(group cgroup) bool {
 func capSlice() error {
 	ctx, cancel := context.WithTimeout(context.Background(), sliceTimeout)
 	defer cancel()
-	conn, err := systemdConn(ctx)
+	conn, err := systemd.Connect(ctx)
 	if err != nil {
 		return err
 	}
@@ -80,7 +82,7 @@ func capSlice() error {
 		if v, ok := now.Value.Value().(uint64); !ok || v != unsetProperty {
 			continue
 		}
-		if err := conn.SetUnitPropertiesContext(ctx, p.unit, true, systemd.Property{Name: p.name, Value: dbus.MakeVariant(p.value)}); err != nil {
+		if err := conn.SetUnitPropertiesContext(ctx, p.unit, true, sdbus.Property{Name: p.name, Value: dbus.MakeVariant(p.value)}); err != nil {
 			return fmt.Errorf("set %s of %s: %w", p.name, p.unit, err)
 		}
 	}
