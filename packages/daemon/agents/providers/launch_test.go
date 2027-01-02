@@ -135,6 +135,23 @@ func TestAgentsDoNotGetTheDaemonsPassword(t *testing.T) {
 		}
 		check(t, srv.request(t, 1).text("tool"))
 	})
+	// An agent in a folder of the PATH needs no other PATH, so nothing else sets its environment.
+	t.Run("version", func(t *testing.T) {
+		out := filepath.Join(t.TempDir(), "env")
+		bin := scriptedAgent(t, "env > '"+out+"'\necho 1.2.3\n")
+		t.Setenv("PATH", filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
+		if v := readVersion(t.Context(), bin, []string{"--version"}); v != "1.2.3" {
+			t.Fatalf("version %q", v)
+		}
+		check(t, seen(t, out))
+	})
+	t.Run("version in the background", func(t *testing.T) {
+		out := filepath.Join(t.TempDir(), "env")
+		bin := scriptedAgent(t, "env > '"+out+"'\necho 1.2.3\n")
+		t.Setenv("PATH", filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
+		eventually(t, "the version", func() bool { return probeBinaryVersion(t.Context(), bin) == "1.2.3" })
+		check(t, seen(t, out))
+	})
 	t.Run("package manager", func(t *testing.T) {
 		root := t.TempDir()
 		if err := os.MkdirAll(filepath.Join(root, "bin"), 0o755); err != nil {

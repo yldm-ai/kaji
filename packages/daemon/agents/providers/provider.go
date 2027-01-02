@@ -1100,6 +1100,7 @@ func probeBinaryVersion(_ context.Context, bin string) string {
 				defer cancel()
 				ver := ""
 				cmd := exec.CommandContext(tctx, path, "--version")
+				cmd.Env = childenv.Environ()
 				addBinaryDirs(cmd)
 				// What it started may hold its output after it was stopped.
 				cmd.WaitDelay = time.Second
