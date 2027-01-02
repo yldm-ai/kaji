@@ -13,7 +13,11 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
+	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+	"github.com/alibabacloud-go/tea/tea"
 	"github.com/aws/smithy-go"
+	tencent "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common/errors"
+	"github.com/volcengine/volcengine-go-sdk/volcengine/volcengineerr"
 )
 
 func TestARefusalSaysOnlyWhatWasRefused(t *testing.T) {
@@ -36,7 +40,31 @@ func TestARefusalSaysOnlyWhatWasRefused(t *testing.T) {
 			azure(`{"error":{"code":"InvalidTemplateDeployment","message":"The template deployment 'kaji' is not valid.","details":[{"code":"SkuNotAvailable","message":"Standard_D8s_v5 is currently not available in\n location 'eastus'."}]}}`),
 			"Standard_D8s_v5 is currently not available in location 'eastus'. (SkuNotAvailable)",
 		},
-		"azure":          {azure(`{"error":{"code":"AuthorizationFailed","message":"The client has no authorization."}}`), "The client has no authorization. (AuthorizationFailed)"},
+		"azure": {azure(`{"error":{"code":"AuthorizationFailed","message":"The client has no authorization."}}`), "The client has no authorization. (AuthorizationFailed)"},
+		"azure sign-in": {
+			&azidentity.AuthenticationFailedError{RawResponse: &http.Response{
+				Status: "400 Bad Request", StatusCode: http.StatusBadRequest,
+				Body:    io.NopCloser(strings.NewReader(`{"error":"invalid_tenant","error_description":"AADSTS90002: Tenant 't' not found. Trace ID: 1 Correlation ID: 2 Timestamp: 2027-01-02 01:19:15Z","error_codes":[90002]}`)),
+				Request: &http.Request{Method: http.MethodGet, URL: &url.URL{Scheme: "https", Host: "login.microsoftonline.com"}},
+			}},
+			"AADSTS90002: Tenant 't' not found. (invalid_tenant)",
+		},
+		"alibaba cloud": {
+			tea.NewSDKError(map[string]any{"code": "InvalidAccessKeyId.NotFound", "statusCode": 404, "message": "code: 404, Specified access key is not found. request id: 01A2", "data": map[string]any{"HostId": "ecs"}}),
+			"Specified access key is not found. (InvalidAccessKeyId.NotFound)",
+		},
+		"tencent cloud": {
+			tencent.NewTencentCloudSDKError("AuthFailure.SecretIdNotFound", "The SecretId is not found.", "1"),
+			"The SecretId is not found. (AuthFailure.SecretIdNotFound)",
+		},
+		"volcengine": {
+			volcengineerr.NewRequestFailure(volcengineerr.New("InvalidAccessKey", "The security token is invalid.", nil), http.StatusUnauthorized, "1"),
+			"The security token is invalid. (InvalidAccessKey)",
+		},
+		"volcengine out of reach": {
+			volcengineerr.New("RequestError", "send request failed", errors.New("no route")),
+			volcengineerr.New("RequestError", "send request failed", errors.New("no route")).Error(),
+		},
 		"other provider": {plain, plain.Error()},
 		"no sentence":    {&smithy.GenericAPIError{Code: "Throttled"}, "api error Throttled: "},
 	} {
