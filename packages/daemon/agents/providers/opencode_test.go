@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -146,6 +147,17 @@ func TestOpenCodeListsAndReadsSessions(t *testing.T) {
 	}
 	if tool := items[2]; tool.Type != protocol.TimelineToolCall || tool.ToolStatus != protocol.ToolCallCompleted || tool.Detail == nil || tool.Detail.Output != "# Kaji" {
 		t.Fatalf("tool = %+v", tool)
+	}
+}
+
+// An import of a conversation that OpenCode does not have is refused, and any other failure is not taken for that.
+func TestOpenCodeHistoryOfAConversationThatThereIsNot(t *testing.T) {
+	p := NewOpenCodeProvider(protocol.ProviderUserConf{BinaryPath: writeHelperWrapper(t, "opencode-v2")})
+	if _, err := p.ReadSessionHistory(t.Context(), "nosuch", t.TempDir()); !errors.Is(err, ErrNoSuchConversation) {
+		t.Errorf("err = %v, want ErrNoSuchConversation", err)
+	}
+	if acpNoSuchSession(&stdiorpc.Error{Code: -32603, Message: "Internal error"}) {
+		t.Error("an internal error counts as a missing conversation")
 	}
 }
 
