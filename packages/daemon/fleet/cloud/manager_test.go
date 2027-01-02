@@ -123,9 +123,12 @@ type world struct {
 	// appOwners are the accounts that the app is installed on, and ownersAsked how often they were listed.
 	appOwners   []string
 	ownersAsked int
-	// appWrites is whether the app may write contents, and noKeys whether the organization turned deploy keys off.
-	appWrites, noKeys bool
-	identity          [2]string
+	// appReads has the app read contents only.
+	appReads bool
+	// pushes are the tokens of Git in order, as issued has those of gh, and keysAdded counts the deploy keys so far.
+	pushes    []string
+	keysAdded int
+	identity  [2]string
 }
 
 func newWorld() *world {
@@ -400,9 +403,7 @@ func (w *world) AddKey(ctx context.Context, repo, title, publicKey string) error
 		w.addingKey(ctx)
 	}
 	defer w.lock()()
-	if w.noKeys {
-		return errors.New("gh: Validation Failed (HTTP 422)")
-	}
+	w.keysAdded++
 	if w.gitHubErr == nil {
 		w.deployKeys[repo+" "+title] = publicKey
 	}
@@ -448,17 +449,28 @@ func (w *world) FindAccess(_ context.Context, app protocol.CloudGitHubApp, repos
 	if w.appErr != nil {
 		return GitHubAccess{}, w.appErr
 	}
-	contents := "read"
-	if w.appWrites {
-		contents = "write"
+	if len(repos) == 1 {
+		w.looked = append(w.looked, repos[0])
+		if slices.Contains(w.foreign, repos[0]) {
+			return GitHubAccess{}, appRefusal("the GitHub App is not installed on " + repos[0])
+		}
+	}
+	contents, write := "write", "write"
+	if w.appReads {
+		contents = "read"
 	}
 	repos = slices.DeleteFunc(slices.Clone(repos), func(r string) bool { return r == w.appLacks || !sameGitHubOwner(r, repos[0]) })
-	return GitHubAccess{Installation: 1, Login: fmt.Sprintf("app-%d[bot]", app.ID), Repos: repos, Permissions: &github.InstallationPermissions{Contents: &contents}}, nil
+	return GitHubAccess{Installation: 1, Login: fmt.Sprintf("app-%d[bot]", app.ID), Repos: repos, Permissions: &github.InstallationPermissions{Contents: &contents, PullRequests: &write}}, nil
 }
 
 func (w *world) IssueToken(_ context.Context, _ protocol.CloudGitHubApp, access GitHubAccess) (GitHubToken, error) {
 	defer w.lock()()
 	t := GitHubToken{GitHubAccess: access, Value: fmt.Sprintf("ghs_%d", len(w.issued)), ExpiresAt: time.Now().Add(time.Hour)}
+	if access.Permissions.PullRequests == nil {
+		t.Value = fmt.Sprintf("ghs_push_%d", len(w.pushes))
+		w.pushes = append(w.pushes, strings.Join(access.Repos, " "))
+		return t, nil
+	}
 	w.issued = append(w.issued, strings.Join(access.Repos, " "))
 	return t, nil
 }

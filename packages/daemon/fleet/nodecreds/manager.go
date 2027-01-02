@@ -786,10 +786,13 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 	// Before work goes to a repository nobody waits for that.
 	req.Verify = req.EveryAPI && repo == ""
 	if !isCloud && s.DeployKeys {
-		for _, r := range s.Repos {
-			req.Repos = addRepo(req.Repos, r)
+		// With a GitHub App a host keeps the keys that it has, and gets tokens for everything else: GitHub mails the owner of a repository for each key that is added.
+		if !useGitHubApp {
+			for _, r := range s.Repos {
+				req.Repos = addRepo(req.Repos, r)
+			}
+			req.Repos = addRepo(req.Repos, repo)
 		}
-		req.Repos = addRepo(req.Repos, repo)
 		for _, c := range list {
 			if c.Kind == protocol.NodeCredentialGitHub {
 				req.Repos = addRepo(req.Repos, c.Scope)
@@ -819,7 +822,7 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 	if !isCloud && (s.DeployKeys && !have.OwnGitHub || useGitHubApp) {
 		mine = m.o.Projects(ctx)
 	}
-	if !isCloud && s.DeployKeys && !have.OwnGitHub {
+	if !isCloud && s.DeployKeys && !useGitHubApp && !have.OwnGitHub {
 		// Only what both have: a node does not get access by naming a repository.
 		asked := len(req.Repos)
 		for _, p := range have.Projects {
@@ -941,7 +944,7 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 					stale = true
 				}
 			}
-			if stale {
+			if stale || useGitHubApp {
 				continue
 			}
 			c := base

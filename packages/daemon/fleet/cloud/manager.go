@@ -140,9 +140,9 @@ type Options struct {
 	Fetch func(ctx context.Context, t sshtunnel.Target, path string, w io.Writer) error
 	// Tokens gives each node an EveryAPI token of its own; without it nodes get none.
 	Tokens Tokens
-	// DeployKeys gives each node access to its GitHub repositories; without it nodes get none.
+	// DeployKeys gives each node access to its GitHub repositories while cloud_pool.github_app names no app, and removes the keys that are left.
 	DeployKeys DeployKeys
-	// GitHubTokens lets nodes open and merge pull requests, and push where they get no deploy key, when cloud_pool.github_app names an app; it may be nil.
+	// GitHubTokens lets nodes read, push, and open and merge pull requests when cloud_pool.github_app names an app; it may be nil.
 	GitHubTokens GitHubTokens
 	// GitIdentity returns the author of commits on nodes; it may be nil.
 	GitIdentity func(ctx context.Context) (name, email string)
@@ -220,6 +220,9 @@ type node struct {
 	// reads has the token of each owner for the repositories of cloud_pool.read_repos, readFor lists these, and readSet those that Git on the node asks the tokens for.
 	reads            map[string]GitHubToken
 	readFor, readSet string
+	// pushes has the token of each owner that Git uses for the repositories the node opens, and pushSet lists those that Git on the node asks the tokens for.
+	pushes  map[string]pushToken
+	pushSet string
 	// gitHubChecked is when the permissions of the app were last looked at, and ownGitHub whether somebody signed in to GitHub on the node.
 	gitHubChecked time.Time
 	ownGitHub     bool
@@ -1143,7 +1146,7 @@ func (m *Manager) bringUp(n *node) error {
 	m.equip(ctx, n, target)
 	n.prepare.Unlock()
 	if !rec.Prepared {
-		// The token may have opened what got no deploy key.
+		// With a GitHub App the tokens decided that just now.
 		lacks("open the repositories", strings.FieldsFunc(m.record(n).NoAccess, func(r rune) bool { return r == '\n' })...)
 	}
 	if note := m.record(n).AccessNote; note != "" && ctx.Err() == nil {

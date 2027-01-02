@@ -56,14 +56,16 @@ func TestWorkOpensTheRepositoriesItNames(t *testing.T) {
 		}
 		open("acme/secret", "acme/web")
 		check("named", func() bool {
-			return w.deployKeys["acme/web "+tokenName(n.ID)] != "" && len(w.deployKeys) == 1 && slices.Equal(w.issued, []string{"acme/web"})
+			return w.keysAdded == 0 && slices.Equal(w.issued, []string{"acme/web"}) && slices.Equal(w.pushes, []string{"acme/web"})
 		})
 		if s := onlyNode(t, m, protocol.CloudNodeReady).Missing; s != "" {
 			t.Fatalf("missing %q", s)
 		}
 		// What is settled asks nobody again.
 		open("acme/secret", "acme/web")
-		check("named again", func() bool { return len(w.looked) == 2 && len(w.issued) == 1 })
+		check("named again", func() bool {
+			return !slices.Contains(w.looked[1:], "acme/secret") && len(w.issued) == 1 && len(w.pushes) == 1
+		})
 		pass(35 * time.Minute)
 		check("renewal", func() bool { return slices.Equal(w.issued, []string{"acme/web", "acme/web"}) })
 		if err := m.OpenRepos(t.Context(), "host-1", []string{"acme/web"}); err != nil {
@@ -76,7 +78,7 @@ func TestWorkOpensTheRepositoriesItNames(t *testing.T) {
 		if left := nodesOf(t, m); len(left) != 0 {
 			t.Fatalf("nodes %v", left)
 		}
-		check("gone", func() bool { return len(w.deployKeys) == 0 && slices.Equal(w.ended, []string{"ghs_1"}) })
+		check("gone", func() bool { return w.keysAdded == 0 && slices.Equal(w.ended, []string{"ghs_1", "ghs_push_1"}) })
 	})
 }
 
@@ -176,7 +178,7 @@ func TestLongWorkKeepsItsToken(t *testing.T) {
 			}
 		}
 		defer w.lock()()
-		if len(w.issued) < 5 || len(w.issued) > 8 || len(w.ended) != 0 {
+		if len(w.issued) < 5 || len(w.issued) > 8 || len(w.pushes) != len(w.issued) || len(w.ended) != 0 {
 			t.Fatalf("%d tokens in three hours, ended early: %q", len(w.issued), w.ended)
 		}
 	})
