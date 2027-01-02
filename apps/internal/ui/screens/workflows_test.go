@@ -127,3 +127,13 @@ func TestSavingAWorkflowSaysThatItIsSaved(t *testing.T) {
 	r.Press("text:Save YAML")
 	r.WaitFor("text:Saved Release", 5*time.Second)
 }
+
+// TestAStepShowsItsReplyWithoutMarkdown sums up a reply in one line, and leaves the stars of a command alone.
+func TestAStepShowsItsReplyWithoutMarkdown(t *testing.T) {
+	r := startWorkflows(t, []protocol.WorkflowRun{{ID: "r1", WorkflowID: "release", Name: "Release", Status: "completed", StartedAt: time.Now(), Steps: []protocol.WorkflowStepRun{
+		{StepID: "sum", Name: "Sum up", Kind: "session", Status: "completed", Output: "### Result\n\n**All** tests pass"},
+		{StepID: "list", Name: "List", Kind: "shell", Status: "completed", Output: "**/*.go"},
+	}}}, nil)
+	r.WaitFor("text:Sum up (session): Result All tests pass", 5*time.Second)
+	r.WaitFor("text:List (shell): **/*.go", 5*time.Second)
+}

@@ -239,3 +239,27 @@ func TestRefusedMessageGoesBackToItsPage(t *testing.T) {
 		expect("the other page afterwards", "")
 	}
 }
+
+// TestNothingIsSentFromAnEmptyField turns a button off while its field is empty, so that none looks as if it worked.
+func TestNothingIsSentFromAnEmptyField(t *testing.T) {
+	r, _ := startBotPages(t)
+	check := func(field, button string) {
+		t.Helper()
+		for _, text := range []string{"", "notes"} {
+			r.Type("id:"+field, text)
+			r.Settle()
+			if got := r.Find("id:" + button).Props.Disabled; got != (text == "") {
+				t.Errorf("%s with %q in its field is off: %v", button, text, got)
+			}
+		}
+	}
+	openGroup(t, r, "docs", state.BotGroupTabChat)
+	check("bot-group-composer", "bot-group-send-btn")
+	r.State.Bots.SelectBot("luna")
+	r.State.Bots.ActiveTab.Set(state.BotTabHome)
+	r.WaitFor("id:bot-chat-input", 3*time.Second)
+	check("bot-chat-input", "bot-chat-send-btn")
+	r.State.Bots.ActiveTab.Set(state.BotTabItems)
+	r.WaitFor("id:bot-item-new-title", 3*time.Second)
+	check("bot-item-new-title", "bot-item-create-btn")
+}

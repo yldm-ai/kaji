@@ -101,7 +101,9 @@ func AcceptBots(t *testing.T) {
 	app.Press("id:new-bot-tab-scratch")
 	app.WaitFor("id:new-bot-name", 5*time.Second)
 	// An empty name must not create anything.
-	app.Press("id:new-bot-create-submit")
+	if !app.Find("id:new-bot-create-submit").Props.Disabled {
+		t.Error("a bot without a name can be created")
+	}
 	app.Settle()
 	app.WaitFor("id:new-bot-dialog", time.Second)
 	// The provider picker shows once the daemon's providers have loaded.

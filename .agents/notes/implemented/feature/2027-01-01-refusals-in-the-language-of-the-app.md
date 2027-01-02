@@ -17,7 +17,7 @@ The daemon sends a code and values beside its English text. The app words the co
 
 | What was refused | Type on the wire | Codes |
 | --- | --- | --- |
-| Git, GitHub and other forges | `CheckoutError`, with `forge`, `host` and `retryAt` | `NOT_GIT_REPO`, `FOLDER_GONE`, `NO_FORGE`, `FORGE_UNKNOWN_HOST`, `FORGE_CLI_MISSING`, `FORGE_SIGNED_OUT`, `FORGE_RATE_LIMITED`, `NOTHING_TO_COMMIT` |
+| Git, GitHub and other forges | `CheckoutError`, with `forge`, `host` and `retryAt` | `NOT_GIT_REPO`, `FOLDER_GONE`, `NO_FORGE`, `FORGE_UNKNOWN_HOST`, `FORGE_CLI_MISSING`, `FORGE_SIGNED_OUT`, `FORGE_RATE_LIMITED`, `NOTHING_TO_COMMIT`, `NO_IDENTITY` |
 | Generated texts | `ProviderError`, with `detail` | `provider_no_model`, `provider_no_answer`, `provider_timeout` |
 | The Tailscale node | `TailnetError` | `tailnet_demo`, `tailnet_elsewhere` |
 
@@ -26,6 +26,7 @@ The daemon sends a code and values beside its English text. The app words the co
 - A failure that is kept rather than answered keeps its code too: `BoardIssues.Cause` and `BoardProject.Cause` beside `Error`, and `CreationSnapshot.Cause` for a creation with an idempotency key, whose answer is made from its receipt. The app sends a key with nearly every workspace and chat it starts.
 - A command line that is signed out names its server in `host`: the one whose 401 it printed, else that of origin. `SignInCommandFor` then gives the command for a GitLab or GitHub Enterprise of one's own.
 - `DaemonRollout.Busy` counts the work that a rollout waits for, and the app words the counts as it does before a restart. The titles of the sessions are left out, because the record is a file.
+- `NO_IDENTITY` is a commit on a computer where git knows no name and email. Its text holds the two commands that set them, because Kaji does not make up an author. The title bar has room for a few words, so its failure opens in the dialog with the output, which says the reason first.
 - The output of `gh`, `glab` and `tea` is read in one place, `forgeRefusal` in the daemon. What it does not recognise stays as the program said it.
 - A caller that has the error must pass it to `UserError`. `NotifyError(err.Error())` loses the code.
 
@@ -46,4 +47,4 @@ The daemon sends a code and values beside its English text. The app words the co
 
 ## Verification
 
-`TestForgeCLIFailureNamesWhatIsMissing`, `TestCommitSaysWhatIsMissing` and `TestAWaitingRolloutCountsTheWorkInTheWay` cover the codes in the daemon, and `TestASignedOutForgeNamesItsHost` the server. `TestRefusalsKeepTheirCodeOverTheWire` and `TestAKeyedCreationSaysWithACodeWhyItWasRefused` cover the way to a client, `TestAReplyKeepsTheWholeTextOfAWrappedRefusal`, `TestBoardIssuesCLI` and `TestBoardProjectCLI` the whole text of a wrapped one. `TestWhatADaemonRefusesToCreateIsToldInTheUsersLanguage` starts work with a daemon that refuses it, and `TestRefusalsOfTheDaemonAreToldInTheUsersLanguage` and `TestAWaitingRolloutNamesItsReasonInTheUsersLanguage` cover the words, an unknown code and an older daemon.
+`TestForgeCLIFailureNamesWhatIsMissing`, `TestCommitSaysWhatIsMissing`, `TestCommitWithoutAnIdentity` and `TestAWaitingRolloutCountsTheWorkInTheWay` cover the codes in the daemon, and `TestASignedOutForgeNamesItsHost` the server. `TestRefusalsKeepTheirCodeOverTheWire` and `TestAKeyedCreationSaysWithACodeWhyItWasRefused` cover the way to a client, `TestAReplyKeepsTheWholeTextOfAWrappedRefusal`, `TestBoardIssuesCLI` and `TestBoardProjectCLI` the whole text of a wrapped one. `TestWhatADaemonRefusesToCreateIsToldInTheUsersLanguage` starts work with a daemon that refuses it, and `TestRefusalsOfTheDaemonAreToldInTheUsersLanguage` and `TestAWaitingRolloutNamesItsReasonInTheUsersLanguage` cover the words, an unknown code and an older daemon.

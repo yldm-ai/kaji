@@ -284,3 +284,33 @@ func TestCommitSaysWhatIsMissing(t *testing.T) {
 		}
 	}
 }
+
+// TestCommitWithoutAnIdentity commits on a computer where nobody told git who they are.
+func TestCommitWithoutAnIdentity(t *testing.T) {
+	r := newTestRepo(t)
+	r.git("config", "--unset", "user.email")
+	r.git("config", "--unset", "user.name")
+	r.git("config", "user.useConfigOnly", "true")
+	empty := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", empty)
+	t.Setenv("GIT_CONFIG_SYSTEM", empty)
+	for _, name := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"} {
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.write("app.txt", "changed\n")
+	r.git("add", "-A")
+	err := r.svc.Commit(r.ctx, r.dir, "feat: change app")
+	var ce *protocol.CheckoutError
+	if !errors.As(err, &ce) || ce.Code != protocol.CheckoutErrNoIdentity {
+		t.Fatalf("expected NO_IDENTITY, got %v", err)
+	}
+	if ce.Output == "" {
+		t.Error("git's own words are missing")
+	}
+}

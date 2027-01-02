@@ -558,6 +558,18 @@ func firstNeed(p *protocol.SessionProgress) string {
 // taskGoalStep is TaskProgress.Step of a goal.
 const taskGoalStep = "goal turn"
 
+// botConversation reports whether snap is a chat with a bot, not the work on one of its items.
+func botConversation(snap protocol.SessionSnapshot) bool {
+	if snap.Labels["kaji.bot_item_id"] != "" {
+		return false
+	}
+	switch snap.Labels["kaji.bot_role"] {
+	case "home", "group", "incoming", "look_around":
+		return true
+	}
+	return false
+}
+
 // dispatcher works out who gave the task out: what the dispatching daemon wrote on the session, the session above it, or what created its workspace. created says who created the session itself.
 func (l *taskLedger) dispatcher(snap protocol.SessionSnapshot, ws protocol.Workspace, created *protocol.TaskDispatcher) protocol.TaskDispatcher {
 	switch {
@@ -572,6 +584,8 @@ func (l *taskLedger) dispatcher(snap protocol.SessionSnapshot, ws protocol.Works
 		return protocol.TaskDispatcher{Kind: protocol.TaskBySession, SessionID: snap.ParentSessionID}
 	case snap.Labels[protocol.LabelScheduleID] != "" || snap.Labels[protocol.LabelScheduleRun] != "":
 		return protocol.TaskDispatcher{Kind: string(protocol.ProvenanceSchedule)}
+	case botConversation(snap):
+		return protocol.TaskDispatcher{Kind: protocol.TaskByBot}
 	case ws.BoardCardID != "":
 		return protocol.TaskDispatcher{Kind: protocol.TaskByBoard}
 	case ws.CreatorSessionID != "":

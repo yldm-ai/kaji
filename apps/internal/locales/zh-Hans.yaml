@@ -98,6 +98,8 @@ checkoutForgeRateLimited:
   message: "{forge} 的请求次数已达上限，{time} 恢复。"
 checkoutNothingToCommit:
   message: "没有可提交的改动。"
+checkoutNoIdentity:
+  message: "那台电脑的 Git 还没有设置提交用的姓名和邮箱。请在那里运行：git config --global user.name \"你的名字\" && git config --global user.email \"you@example.com\""
 providerNoModel:
   message: "没有可用来生成内容的模型。请在“设置 > 提供商”中配置。"
 providerNoAnswer:
