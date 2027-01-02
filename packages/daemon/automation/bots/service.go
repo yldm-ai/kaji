@@ -68,6 +68,8 @@ type Deps struct {
 	Admit func(key string) bool
 	// Transcribe turns a voice message into text. Nil when the daemon has no speech to text.
 	Transcribe func(ctx context.Context, audio []byte, mimeType string) (string, error)
+	// TakesTools reports whether the agent of provider can be given Kaji's tools. Nil stands for all.
+	TakesTools func(provider string) bool
 	// Models are the models of a provider.
 	Models func(ctx context.Context, provider string) []protocol.AgentModelDefinition
 	// StartAgent is the agent the host starts new work with, with the model saved for it. Both are empty while none is ready.
@@ -700,7 +702,7 @@ func (s *Service) ProjectSession(id, projectID string) (protocol.SessionConfig, 
 	if err != nil {
 		return protocol.SessionConfig{}, err
 	}
-	prompt := BuildBotSystemPrompt(b, snap)
+	prompt := s.systemPrompt(b, snap)
 	if b.IsPrimary {
 		all, _ := s.ListBots()
 		groups, _ := s.ListGroups()
@@ -1273,6 +1275,9 @@ func (s *Service) chatFor(ctx context.Context, req protocol.BotChatRequest, outs
 		return protocol.BotChatResponse{}, err
 	}
 	sysPrompt := BuildBotSystemPrompt(b, snap)
+	if !others && !req.UntrustedInput {
+		sysPrompt = s.systemPrompt(b, snap)
+	}
 	setup := chatSetup{dir: b.Dir}
 	if outside != nil {
 		if setup, err = s.chatSetup(outside.chat, "", b); err != nil {
@@ -2334,7 +2339,7 @@ func (s *Service) runLLMLookAround(ctx context.Context, b protocol.Bot, automati
 			Mode:            "plan",
 			Title:           fmt.Sprintf("[Look Around] %s", b.Name),
 			TitleSource:     protocol.TitleSourceUser,
-			SystemPrompt:    BuildBotSystemPrompt(b, snap),
+			SystemPrompt:    s.systemPrompt(b, snap),
 			InjectKajiTools: true,
 			Labels: map[string]string{
 				"kaji.bot_id":     b.ID,

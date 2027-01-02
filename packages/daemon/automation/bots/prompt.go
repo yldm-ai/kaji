@@ -118,6 +118,24 @@ func BuildBotSystemPrompt(bot protocol.Bot, snap protocol.BotMemorySnapshot) str
 	return strings.TrimSpace(b.String())
 }
 
+// systemPrompt is BuildBotSystemPrompt for work of the owner. A bot whose agent cannot be given Kaji's tools, such as Pi, learns how to do the same on the command line: else it tells the owner to turn on tools that it can never have.
+func (s *Service) systemPrompt(bot protocol.Bot, snap protocol.BotMemorySnapshot) string {
+	prompt := BuildBotSystemPrompt(bot, snap)
+	if s.deps.TakesTools == nil || s.deps.TakesTools(bot.Provider) {
+		return prompt
+	}
+	return prompt + "\n\n" + strings.ReplaceAll(commandLinePrompt, "@BOT", bot.Handle)
+}
+
+const commandLinePrompt = `## Kaji's Command Line
+The agent you run on takes no tools from Kaji, so bot_list, bot_ask_owner and the other Kaji tools named in these instructions are missing, and nobody can turn them on. Where you can run commands, do the same work with the "kaji" command in your shell. Add --json to read the output, and --help to see what else a command does.
+- Sessions: "kaji ls", "kaji inspect ID", "kaji logs ID". What they wait for: "kaji permit ls" and "kaji question ls". Write to one: "kaji send ID TEXT". On all computers: "kaji control sessions" and "kaji tasks board".
+- Your items (bot_list_items, bot_create_item): "kaji bot item ls @BOT", "kaji bot item create @BOT TITLE --status in_progress", "kaji bot item close".
+- Ask the owner (bot_ask_owner): "kaji bot item create @BOT QUESTION --status needs_you --wait-reason REASON --reply-option ANSWER". Then end your turn.
+- Delegate (bot_spawn_worker): "kaji bot worker @BOT --cwd REPOSITORY --prompt TASK --item ITEM_ID".
+- Other bots and groups: "kaji bot ls", "kaji bot chat HANDLE TEXT", "kaji bot group ls", "kaji bot group send".
+The rules on approvals, secrets and what needs the owner's leave stay the same.`
+
 // Keep the live snapshot bounded. A focused conversation always gets its own item, even when it is closed or outside the first page.
 func (s *Service) workContext(bot protocol.Bot, req protocol.BotChatRequest) (string, error) {
 	if req.UntrustedInput || req.Source != "" && !strings.HasPrefix(req.Source, "schedule:") {
