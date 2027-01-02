@@ -33,6 +33,8 @@ var ErrGone = errors.New("the phone's user interface has changed meanwhile")
 type published struct {
 	Current  protocol.PhoneUI `json:"current"`
 	Previous protocol.PhoneUI `json:"previous"`
+	// Phones is protocol.PhoneUIOn or protocol.PhoneUIOff. Without it whoever wants the user interface turns it on in the settings of a phone.
+	Phones string `json:"phones,omitempty"`
 }
 
 // Store is the folder phone-ui in a Kaji home. Its files are named by their hash. The command publishes into it from another process.
@@ -56,10 +58,33 @@ func (s *Store) read() (published, error) {
 	return p, json.Unmarshal(data, &p)
 }
 
-// Current is what phones get, without a Revision when nothing is published.
+// Current is what phones get, without a Revision when nothing is published or it is off.
 func (s *Store) Current() (protocol.PhoneUI, error) {
 	p, err := s.read()
+	if p.Phones == protocol.PhoneUIOff {
+		return protocol.PhoneUI{}, err
+	}
+	p.Current.On = p.Phones == protocol.PhoneUIOn && p.Current.Revision != ""
 	return p.Current, err
+}
+
+// Phones is what the phones do with it: protocol.PhoneUIOn, protocol.PhoneUIOff or nothing by themselves.
+func (s *Store) Phones() (string, error) {
+	p, err := s.read()
+	return p.Phones, err
+}
+
+// SetPhones has all phones of this computer show what is published, or what they were installed with.
+func (s *Store) SetPhones(phones string) error {
+	p, err := s.read()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(s.dir, 0o700); err != nil {
+		return err
+	}
+	p.Phones = phones
+	return devrelease.WriteJSON(s.record(), p)
 }
 
 // ReadChunk reads up to protocol.PhoneUIChunkBytes of a published file.
@@ -253,7 +278,7 @@ func (s *Store) Watch(ctx context.Context, log *slog.Logger, changed func(protoc
 					log.Warn("read the phone's user interface", "error", err)
 					continue
 				}
-				if now.Revision != last.Revision {
+				if now.Revision != last.Revision || now.On != last.On {
 					last = now
 					changed(now)
 				}

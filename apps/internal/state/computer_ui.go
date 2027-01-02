@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -37,8 +38,10 @@ type ComputerUIState struct {
 	app *AppState
 	// chosen has the server ID of each computer whose interface the user turned on, by the ID of its entry. An entry whose address leads to another computer by now is not that choice.
 	chosen *core.Persisted[map[string]string]
-	store  *computerui.Store
-	server *computerui.Server
+	// refused has the server ID of each computer whose interface the user went back from, by the ID of its entry. It is not offered again.
+	refused *core.Persisted[map[string]string]
+	store   *computerui.Store
+	server  *computerui.Server
 
 	// offered is what the connected computer has, and got how much of it has arrived, in percent.
 	offered *core.Signal[string]
@@ -54,6 +57,7 @@ type ComputerUIState struct {
 	shown   protocol.PhoneUI
 	next    protocol.PhoneUI // is on the device and waits for a moment to load
 	broken  map[string]bool  // revisions that did not start
+	invited string           // the revision that was offered last, which is enough for one run of the app
 	loads   int
 	left    time.Time
 	stop    context.CancelFunc
@@ -64,6 +68,7 @@ func newComputerUIState(cx *core.Scope, s *AppState) *ComputerUIState {
 	c := &ComputerUIState{
 		app:     s,
 		chosen:  core.NewPersisted(cx, "kaji.computerInterfaces", map[string]string{}, core.PersistOptions{}),
+		refused: core.NewPersisted(cx, "kaji.computerInterfacesLeft", map[string]string{}, core.PersistOptions{}),
 		offered: core.NewSignal(cx, ""),
 		got:     core.NewSignal(cx, 0),
 		source:  core.NewSignal(cx, ""),
@@ -139,17 +144,22 @@ func (c *ComputerUIState) wanted() string {
 }
 
 // choose keeps the choice for an entry, and forgets it when server is empty.
-func (c *ComputerUIState) choose(host, server string) {
-	chosen := maps.Clone(c.chosen.GetUntracked())
-	if server == "" {
-		delete(chosen, host)
-	} else {
-		if chosen == nil {
-			chosen = map[string]string{}
-		}
-		chosen[host] = server
+func (c *ComputerUIState) choose(host, server string) { c.keep(c.chosen, host, server) }
+
+func (c *ComputerUIState) keep(in *core.Persisted[map[string]string], host, server string) {
+	all := maps.Clone(in.GetUntracked())
+	if all[host] == server {
+		return
 	}
-	if err := c.chosen.Set(chosen); err != nil {
+	if server == "" {
+		delete(all, host)
+	} else {
+		if all == nil {
+			all = map[string]string{}
+		}
+		all[host] = server
+	}
+	if err := in.Set(all); err != nil {
 		c.app.NotifyError(err.Error())
 	}
 }
@@ -171,13 +181,27 @@ func (c *ComputerUIState) SetOn(on bool) {
 		return
 	}
 	clear(c.broken)
-	server := ""
+	host, chosen, refused := c.app.ActiveHostID.GetUntracked(), "", ""
 	if on {
-		if server = core.Untracked(c.app.Scope, c.connectedTo); server == "" {
+		if chosen = core.Untracked(c.app.Scope, c.connectedTo); chosen == "" {
 			return
 		}
+	} else {
+		refused = c.chosen.GetUntracked()[host]
 	}
-	c.choose(c.app.ActiveHostID.GetUntracked(), server)
+	c.keep(c.refused, host, refused)
+	c.choose(host, chosen)
+}
+
+// invite offers ui, which the computer wants its phones to show. The user says so once for each computer: the page may use the microphone and the camera, and the computer may be a colleague's. Somebody who may only look on there is not asked.
+func (c *ComputerUIState) invite(ui protocol.PhoneUI) {
+	info := c.app.ServerInfo.GetUntracked()
+	if !ui.On || c.invited == ui.Revision || !core.Untracked(c.app.Scope, c.possible) || !info.Access.Allows(protocol.PermWorkspaceManage) || c.refused.GetUntracked()[c.host] == info.ServerID {
+		return
+	}
+	c.invited = ui.Revision
+	s := c.app.Scope
+	c.app.Toasts.Show(updateToast(locales.ComputerUiNew(s), locales.ComputerUiLoad(s), func() { c.SetOn(true) }))
 }
 
 // Progress is how much of the download has arrived in percent, 0 while there is none (tracked).
@@ -207,6 +231,7 @@ func (c *ComputerUIState) Mounted() { postToApp(pageReady) }
 // follow goes over to the entry host, and to the interface of the computer from.
 func (c *ComputerUIState) follow(from, host string) {
 	if host != c.host {
+		c.invited = ""
 		c.offered.Set("")
 	} else if from == c.from {
 		return
@@ -355,6 +380,7 @@ func (c *ComputerUIState) take(ui protocol.PhoneUI) {
 	}
 	c.offered.Set(ui.Revision)
 	if ui.Revision == "" {
+		c.invited = ""
 		c.cancel()
 		if c.from != "" {
 			c.store.Drop(c.from)
@@ -362,7 +388,11 @@ func (c *ComputerUIState) take(ui protocol.PhoneUI) {
 		c.hide()
 		return
 	}
-	if c.from == "" || ui.Revision == c.shown.Revision || ui.Revision == c.next.Revision || ui.Revision == c.pulling || c.broken[ui.Revision] {
+	if c.from == "" {
+		c.invite(ui)
+		return
+	}
+	if ui.Revision == c.shown.Revision || ui.Revision == c.next.Revision || ui.Revision == c.pulling || c.broken[ui.Revision] {
 		return
 	}
 	cl, from := c.app.Client(), c.from
@@ -383,8 +413,13 @@ func (c *ComputerUIState) take(ui protocol.PhoneUI) {
 				if now := int(got * 100 / max(total, 1)); now > told {
 					told = now
 					c.app.Scope.Post(func() {
-						if ctx.Err() == nil {
-							c.got.Set(now)
+						if ctx.Err() != nil {
+							return
+						}
+						c.got.Set(now)
+						if c.source.GetUntracked() == "" {
+							// Nothing else tells of the first download on the page where it was accepted.
+							c.app.Toasts.Show(loadingToast(locales.ComputerUiLoading(c.app.Scope, strconv.Itoa(now))))
 						}
 					})
 				}
@@ -396,6 +431,7 @@ func (c *ComputerUIState) take(ui protocol.PhoneUI) {
 			}
 			c.cancel()
 			if err != nil {
+				c.app.Toasts.Dismiss(computerUIToast)
 				errtrack.Failure("interface of the computer: download", err)
 				if errors.Is(err, computerui.ErrTooNew) {
 					c.app.NotifyError(locales.ComputerUiTooNew(c.app.Scope))
@@ -422,6 +458,10 @@ func (c *ComputerUIState) arrived(ui protocol.PhoneUI) {
 			c.show(c.next)
 		}
 	}))
+}
+
+func loadingToast(title string) ui.ToastContent {
+	return ui.ToastContent{ID: computerUIToast, Title: title, Duration: -1}
 }
 
 func updateToast(title, action string, press func()) ui.ToastContent {

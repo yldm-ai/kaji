@@ -201,6 +201,75 @@ func TestEachComputerHasItsOwnChoice(t *testing.T) {
 	}
 }
 
+// TestTheComputerOffersItsInterface turns it on and off at the computer, and the phone follows without its settings.
+func TestTheComputerOffersItsInterface(t *testing.T) {
+	home := t.TempDir()
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	store := phoneui.New(home)
+	tell := func(phones string) {
+		t.Helper()
+		if err := store.SetPhones(phones); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := publishPage(t, home, "first")
+	phone, app := startBrowserPhone(t)
+	from := phone.ComputerUI
+	pairBrowserPhone(t, phone, app, d, protocol.PresetOperator, "Studio")
+	app.WaitUntil(20*time.Second, func() bool { return from.offered.GetUntracked() == first.Revision })
+	if from.invited != "" {
+		t.Fatal("it is offered although the computer does not ask for that")
+	}
+
+	tell(protocol.PhoneUIOn)
+	app.WaitUntil(20*time.Second, func() bool { return from.invited == first.Revision })
+	if from.source.GetUntracked() != "" || from.pulling != "" {
+		t.Error("the interface of a computer came without a word of the user")
+	}
+	app.Post(func() { from.SetOn(true) })
+	app.WaitUntil(20*time.Second, func() bool { return from.shown.Revision == first.Revision })
+
+	// The computer takes it from everybody, and gives it back to those who had it.
+	tell(protocol.PhoneUIOff)
+	app.WaitUntil(20*time.Second, func() bool { return from.source.GetUntracked() == "" })
+	tell(protocol.PhoneUIOn)
+	app.WaitUntil(20*time.Second, func() bool { return from.shown.Revision == first.Revision })
+
+	// Whoever went back is not asked again, also not about the next one.
+	app.Post(func() { from.SetOn(false) })
+	second := publishPage(t, home, "second")
+	app.WaitUntil(20*time.Second, func() bool { return from.offered.GetUntracked() == second.Revision })
+	app.Settle()
+	if from.invited == second.Revision || from.source.GetUntracked() != "" {
+		t.Error("it is offered again to somebody who went back")
+	}
+}
+
+// TestALookerOnIsNotOfferedTheInterface keeps the microphone of a phone that may only look on at a computer from its page.
+func TestALookerOnIsNotOfferedTheInterface(t *testing.T) {
+	home := t.TempDir()
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ui := publishPage(t, home, "theirs")
+	if err := phoneui.New(home).SetPhones(protocol.PhoneUIOn); err != nil {
+		t.Fatal(err)
+	}
+	phone, app := startBrowserPhone(t)
+	pairBrowserPhone(t, phone, app, d, protocol.PresetViewer, "Colleague")
+	app.WaitUntil(20*time.Second, func() bool { return phone.ComputerUI.offered.GetUntracked() == ui.Revision })
+	app.Settle()
+	if phone.ComputerUI.invited != "" {
+		t.Error("the interface of a computer is offered to a phone that may only look on there")
+	}
+}
+
 func TestNoComputerInterfaceWhereWebViewsShareTheirStore(t *testing.T) {
 	var phone *AppState
 	nsgotest.Start(t, func(cx *core.Scope) core.Node {

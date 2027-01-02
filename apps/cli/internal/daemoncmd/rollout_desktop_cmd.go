@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/release/phoneui"
 	"github.com/yldm-ai/kaji/packages/daemon/release/rollout"
 	"github.com/yldm-ai/kaji/packages/daemon/release/rolloutlog"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -139,7 +140,7 @@ func withDesktopRunner(ctx context.Context, command string, f rolloutDesktopFlag
 
 func desktopRunner(release *rollout.Release, src rollout.Source, home string, log func(string, ...any)) *rollout.DesktopRunner {
 	return &rollout.DesktopRunner{
-		Dir: src.Dir, URL: src.URL, Branch: src.Branch, Release: release, MinFree: src.MinFree,
+		Dir: src.Dir, URL: src.URL, Branch: src.Branch, Release: release, PhoneUI: phoneui.New(home), MinFree: src.MinFree,
 		Poll: rollout.DefaultDesktopPoll, Retry: rollout.DefaultDesktopRetry, Log: log,
 		Tell: func(eventType string, r protocol.HookRollout) {
 			if err := rolloutlog.Append(home, eventType, r); err != nil {

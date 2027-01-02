@@ -65,9 +65,7 @@ build-phone:
 
 # The phone's interface for the daemon of this computer to hand out: phones that take it from there show this checkout, without a new version of the app. PHONE_UI_HOME is another Kaji home than the usual one.
 phone-ui: cli
-	rm -rf .dev/phone-ui
-	go tool nsgo build -target web -output "$(CURDIR)/.dev/phone-ui" -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" apps/companion
-	bin/kaji daemon phone-ui publish $(if $(PHONE_UI_HOME),--home "$(PHONE_UI_HOME)") .dev/phone-ui/*-web
+	dir=$$(.github/scripts/build-phone-ui.sh "$(DEV_VERSION)") && bin/kaji daemon phone-ui publish $(if $(PHONE_UI_HOME),--home "$(PHONE_UI_HOME)") "$$dir"
 
 # The package for the App Store and TestFlight, for `nsgo publish ios`. It has a version of its own, so it is told which release of the desktop it goes with. It is built only from a commit whose client tests passed on GitHub and whose app was accepted in the iOS simulator.
 build-phone-store: PHONE = $(shell .github/scripts/phone-version.sh)

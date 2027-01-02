@@ -521,6 +521,10 @@ func (d *Daemon) handleLinkEvent(hostID string, sm protocol.SessionMessage) {
 		d.tasks.hostTasksChanged(hostID)
 		return
 	}
+	if sm.Type == protocol.MsgPhoneUIChanged {
+		d.controlPhoneUIChanged(hostID, sm.Data)
+		return
+	}
 	if sm.Type == protocol.MsgProjectRemovedEvent {
 		// The apps here read the projects of a connected host only now and then. What that host was told by another one is not passed on.
 		var ev protocol.ProjectRemovedEvent

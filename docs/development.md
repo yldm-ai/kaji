@@ -189,9 +189,11 @@ go tool nsgo mcp -target ios_simulator -automation apps/companion     # the app,
 make phone-ui                      # builds apps/companion for the web and hands it out; PHONE_UI_HOME=<home> for another Kaji home
 bin/kaji daemon phone-ui           # what phones get now
 bin/kaji daemon phone-ui withdraw  # phones show their own again
+bin/kaji daemon phone-ui on        # phones offer it by themselves, and `kaji rollout` publishes that of each release
+bin/kaji daemon phone-ui off       # all phones show their own, whatever is published
 ```
 
-On the phone, turn on "Interface from this computer" in the settings once. Connected phones download each new one and offer to load it. This covers what the app shows. The shell around it, permissions, widgets and Siri still need a build for TestFlight.
+Do this on the control computer: the other computers of the fleet hand out what it has, unless they have one of their own. While it is on, a phone asks once for each computer whether to load its interface. Otherwise turn on "Interface from this computer" in the phone's settings. Connected phones download each new one and offer to load it. This covers what the app shows. The shell around it, permissions, widgets and Siri still need a build for TestFlight.
 
 **Before a build for TestFlight.** `make build-phone-store` runs `.github/scripts/phone-accepted.sh`, which refuses a commit unless `apps/companion/acceptance/acceptance.json` accepts it:
 
