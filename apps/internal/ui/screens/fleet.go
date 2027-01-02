@@ -1067,7 +1067,7 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() fleetWor
 										TestID:      "fleet-title-" + wsKey,
 										ContentFunc: func() string { return sidebar.TaskTitle(item().Workspace, rowStats().title) },
 										MaxLines:    1,
-										Style:       core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold},
+										Style:       core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold, MaxWidth: core.Pct(100), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 										StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 									},
 									core.Show{

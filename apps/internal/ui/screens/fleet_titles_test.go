@@ -8,6 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fakehost"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -46,5 +47,23 @@ func TestFleetTellsWorkspacesOfOneBranchApart(t *testing.T) {
 				t.Errorf("%s%s is not called %q", place, id, want)
 			}
 		}
+	}
+}
+
+// TestALongTitleStaysInItsLane has a window as narrow as the desktop app allows beside its sidebar.
+func TestALongTitleStaysInItsLane(t *testing.T) {
+	r := fakehost.Start(t, nil, func(cx *core.Scope, s *state.AppState) core.Node {
+		item := func() fleetWorkspace {
+			return fleetWorkspace{Workspace: protocol.Workspace{ID: "w1", Title: "main", Branch: "main"}}
+		}
+		stats := func() fleetWSStats {
+			return fleetWSStats{total: 1, title: "Fix the login redirect that loses the query string when a session has expired on a slow network"}
+		}
+		return fleetWorkspaceRow(cx, s, item, func(*core.Scope, string) func() fleetWSStats { return stats }, func() bool { return false })
+	}, nsgotest.Size(520, 400))
+	r.Settle()
+	lane, title := r.Find("id:fleet-lane-w1").WindowFrame(), r.Find("id:fleet-title-w1").WindowFrame()
+	if end, edge := title.Origin.X+title.Size.Width, lane.Origin.X+lane.Size.Width; end > edge {
+		t.Errorf("the title ends at %v, past the lane at %v", end, edge)
 	}
 }
