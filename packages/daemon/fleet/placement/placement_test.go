@@ -268,6 +268,19 @@ func newFake(c *clock, ids ...string) (*fakeSource, *Placer) {
 	return f, p
 }
 
+// A host that was just added is there for the next command, which names it, and not only after the next round.
+func TestStatusHasAHostThatWasJustAdded(t *testing.T) {
+	f, p := newFake(&clock{time.Unix(1000, 0)}, "")
+	f.set("", .5, "")
+	p.Status(t.Context())
+	f.set("bee", .1, "")
+	f.hosts = append(slices.Clone(f.hosts), Host{ID: "bee", Name: "Bee", Online: true})
+	st := p.Status(t.Context()).Hosts
+	if len(st) != 2 || st[1].Name != "Bee" || st[1].Load == nil || !st[1].Next {
+		t.Errorf("right after the host was added the status has %+v", st)
+	}
+}
+
 func TestPlacerFollowsTheLoad(t *testing.T) {
 	c := &clock{time.Unix(1000, 0)}
 	f, p := newFake(c, "", "a", "b")
