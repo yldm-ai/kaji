@@ -16,7 +16,7 @@ A worker owns the PTY of a terminal. When it dies, the kernel hangs up the PTY a
 
 Only the shell is killed, never its process group or session, so jobs started with `nohup` or `disown` go on. After `exec nohup program` the shell's process is that program, and it goes on too. Its executable can be the shell's own, as with `exec nohup bash job.sh` or where BusyBox is every command, but its command line differs from the recorded one. A shell that itself ignores SIGHUP, as with `trap '' HUP`, is ended.
 
-The recorded executable is the path the shell was started from. Reading it from the new process can still give the worker's own path, which would make every later check fail.
+The recorded executable is the path the shell was started from. Reading it from the new process can still give the worker's own path, which would make every later check fail. On macOS `/bin/sh` replaces itself with the shell that `/private/var/select/sh` names, so a shell recorded as `/bin/sh` is compared with that one.
 
 The start time and the state of a process come from `proctable`, as [the process list never waits on a Mac](2026-12-31-the-process-list-never-waits-on-a-mac.md) asks for: a daemon that starts checks each record before it goes on.
 
