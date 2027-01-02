@@ -39,7 +39,7 @@ func (worker) RunTurn(ctx context.Context, req providers.TurnRequest, sink provi
 }
 
 // strainedHosts has a session at work on the host that then gets overloaded.
-func strainedHosts(t *testing.T, ctx context.Context) (here, there *placedHost, a protocol.SessionSnapshot) {
+func strainedHosts(t *testing.T, ctx context.Context, change ...func(*protocol.CreateWorkspaceRequest)) (here, there *placedHost, a protocol.SessionSnapshot) {
 	t.Helper()
 	minTurn, hold := relieveMinTurn, balanceHold
 	relieveMinTurn, balanceHold = 0, time.Minute
@@ -54,6 +54,9 @@ func strainedHosts(t *testing.T, ctx context.Context) (here, there *placedHost, 
 	here.conn.placer.Refresh(ctx)
 	req := here.request("Write the report")
 	req.InitialSession.Provider, req.InitialSession.Mode = "worker", protocol.SessionModeFullAccess
+	for _, f := range change {
+		f(&req)
+	}
 	resp, err := here.cl.CreateWorkspace(ctx, req)
 	if err != nil {
 		t.Fatal(err)
@@ -79,6 +82,21 @@ func strainedHosts(t *testing.T, ctx context.Context) (here, there *placedHost, 
 		return placement.Overloaded(&st.Hosts[0]) && len(here.conn.placer.Order(ctx, protocol.HostRules{})) == 1
 	})
 	return here, there, a
+}
+
+// The brain follows its sessions where it started them.
+func TestSessionsOfTheBrainStayOnAnOverloadedHost(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	here, _, a := strainedHosts(t, ctx, func(req *protocol.CreateWorkspaceRequest) {
+		req.InitialSession.Labels = map[string]string{protocol.LabelDispatchedBy: protocol.TaskDispatcher{Kind: protocol.TaskByBrain}.Label()}
+	})
+	if by := protocol.ParseTaskDispatcher(a.Labels[protocol.LabelDispatchedBy]); by.Kind != protocol.TaskByBrain {
+		t.Fatalf("given out by %+v", by)
+	}
+	if ids := here.sessions.Relocatable(0); len(ids) != 0 {
+		t.Errorf("these would move: %v", ids)
+	}
 }
 
 func TestWorkLeavesAnOverloadedHost(t *testing.T) {

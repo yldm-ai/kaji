@@ -393,7 +393,7 @@ func (d *Daemon) placeWorkspace(ctx context.Context, client *wsClient, req proto
 }
 
 func sameRules(a, b protocol.HostRules) bool {
-	return maps.Equal(a.NodeSelector, b.NodeSelector) && slices.Equal(a.Tolerations, b.Tolerations)
+	return maps.Equal(a.NodeSelector, b.NodeSelector) && slices.Equal(a.Tolerations, b.Tolerations) && slices.Equal(a.AvoidHosts, b.AvoidHosts)
 }
 
 // placeKeyed finds the host and creates the workspace there. tell gets the news for whoever waits. While the daemon stops, the record of the task is left as it is: the next daemon goes on with it or says that it was lost.

@@ -44,7 +44,7 @@ var (
 	errNoControlWebhook = errors.New("the control center has no webhook; set control_center.webhook_url in its config.yaml")
 )
 
-// controlCenter merges the events of this daemon and of its connected hosts, keeps the state they add up to and the register of tasks (control_tasks.go), and posts to the configured webhook. It changes nothing about where work goes, and all it does to a session is to have its daemon answer routine asks (control_answers.go). While the role is off it follows this daemon only, which costs nothing and sends nothing.
+// controlCenter merges the events of this daemon and of its connected hosts, keeps the state they add up to and the register of tasks (control_tasks.go), and posts to the configured webhook. It changes nothing about where work goes, and all it does to a session is to have its daemon answer routine asks (control_answers.go), unless its brain is on (brain.go). While the role is off it follows this daemon only, which costs nothing and sends nothing.
 type controlCenter struct {
 	d       *Daemon
 	sender  *eventhooks.Sender
@@ -97,6 +97,8 @@ type controlCenter struct {
 	// rollouts follows the versions of the hosts, and following waits for its goroutine.
 	rollouts  *controlRollouts
 	following sync.WaitGroup
+	// brain acts on what the center sees (brain.go).
+	brain *fleetBrain
 }
 
 type sentProgress struct {
@@ -204,6 +206,7 @@ func newControlCenter(d *Daemon, sessions []protocol.ControlSession) *controlCen
 	c.stopped, c.stop = context.WithCancel(context.Background())
 	c.wanted = c.config().Enabled
 	c.rollouts = newControlRollouts(c)
+	c.brain = newFleetBrain(c)
 	tasks, err := d.store.ListControlTasks()
 	if err != nil {
 		d.logger().Error("control center: read tasks", "error", err)
@@ -221,6 +224,7 @@ func newControlCenter(d *Daemon, sessions []protocol.ControlSession) *controlCen
 func (c *controlCenter) start() {
 	c.hostsChanged()
 	c.following.Go(func() { c.rollouts.run(c.stopped) })
+	c.following.Go(func() { c.brain.run(c.stopped) })
 	go func() {
 		t := time.NewTicker(controlTick)
 		defer t.Stop()
@@ -1602,7 +1606,7 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 	if resp := map[string]string{
 		protocol.MsgControlStatusReq: protocol.MsgControlStatusResp, protocol.MsgControlTaskRegisterReq: protocol.MsgControlTaskRegisterResp,
 		protocol.MsgControlDigestReq: protocol.MsgControlDigestResp, protocol.MsgControlTestReq: protocol.MsgControlTestResp,
-		protocol.MsgControlEventsReq: protocol.MsgControlEventsResp,
+		protocol.MsgControlEventsReq: protocol.MsgControlEventsResp, protocol.MsgControlBrainReq: protocol.MsgControlBrainResp,
 	}[sm.Type]; resp != "" && d.passToControl(ctx, client, sm, resp) {
 		return true
 	}
@@ -1675,6 +1679,20 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 			}
 		}
 		d.sendSessionReply(client, protocol.MsgControlEventsResp, sm.RequestID, res, err)
+	case protocol.MsgControlBrainReq:
+		var req protocol.ControlBrainRequest
+		var res protocol.ControlBrainStatus
+		err := cmp.Or(center(), unmarshalWireJSON(sm.Data, &req))
+		if err == nil && req.Look && !client.permissions().has(protocol.PermDaemonManage) {
+			err = errors.New("having the brain look around needs the daemon.manage permission")
+		}
+		if err == nil {
+			res, err = d.control.brain.status(req.Look)
+			if !client.permissions().has(protocol.PermWorkspaceRead) {
+				res.Persons, res.Workers, res.Log = nil, nil, nil
+			}
+		}
+		d.sendSessionReply(client, protocol.MsgControlBrainResp, sm.RequestID, res, err)
 	case protocol.MsgControlTestReq:
 		var req protocol.ControlTestRequest
 		var res protocol.ControlTestResponse

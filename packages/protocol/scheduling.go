@@ -51,6 +51,8 @@ type HostRules struct {
 	NodeSelector map[string]string `json:"nodeSelector,omitempty"`
 	// Tolerations accept taints: "key" any taint with that key, "key=value" that one only, and "*" all of them.
 	Tolerations []string `json:"tolerations,omitempty"`
+	// AvoidHosts has the serverIds of hosts that may not take the work, such as the one that could not do it. A daemon from before this ignores it.
+	AvoidHosts []string `json:"avoidHosts,omitempty"`
 }
 
 // Mismatch returns why a host with these labels and taints may not take the work, as PlacementLabels or PlacementTaint with the label or taint concerned. The reason is empty when it may.
@@ -59,6 +61,9 @@ func (r HostRules) Mismatch(labels map[string]string, taints []string) (reason, 
 		if v, ok := labels[k]; !ok || v != r.NodeSelector[k] {
 			return PlacementLabels, k + "=" + r.NodeSelector[k]
 		}
+	}
+	if id := labels[HostLabelHost]; id != "" && slices.Contains(r.AvoidHosts, id) {
+		return PlacementLabels, "another host than this one"
 	}
 	for _, t := range taints {
 		if !r.tolerates(t) {

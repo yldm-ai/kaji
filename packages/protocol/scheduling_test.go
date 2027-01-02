@@ -48,3 +48,15 @@ func TestSchedulingInputIsChecked(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestAvoidedHostsTakeNoWork(t *testing.T) {
+	r := HostRules{AvoidHosts: []string{"a"}}
+	if reason, _ := r.Mismatch(map[string]string{HostLabelHost: "a"}, nil); reason != PlacementLabels {
+		t.Errorf("the avoided host: %q", reason)
+	}
+	for _, labels := range []map[string]string{{HostLabelHost: "b"}, nil} {
+		if reason, _ := r.Mismatch(labels, nil); reason != "" {
+			t.Errorf("%v: %q", labels, reason)
+		}
+	}
+}

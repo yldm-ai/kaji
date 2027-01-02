@@ -122,6 +122,15 @@ func TaskIDOf(a SessionSnapshot) string {
 	return "tk-" + strings.TrimPrefix(a.ID, "se-")
 }
 
+// TaskBySessionOf is who gave out a task when the session caller did. What a session of the brain starts is the brain's as well, or its helpers would be tasks that the brain checks in turn.
+func TaskBySessionOf(caller SessionSnapshot) TaskDispatcher {
+	by := TaskDispatcher{Kind: TaskBySession, SessionID: caller.ID}
+	if ParseTaskDispatcher(caller.Labels[LabelDispatchedBy]).Kind == TaskByBrain {
+		by.Kind = TaskByBrain
+	}
+	return by
+}
+
 // ParseTaskDispatcher reads what Label wrote.
 func ParseTaskDispatcher(label string) TaskDispatcher {
 	kind, rest, _ := strings.Cut(label, "|")

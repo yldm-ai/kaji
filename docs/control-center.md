@@ -150,6 +150,43 @@ A session that was given its work, by another session, `kaji-cli`, a board, a sc
 
 Only a question about pushing, opening a pull request or going on with the next step counts. Everything else waits for you and is sent as `session.question`, and as `session.stuck` after `needs_input_after`: a choice about the product, money, deleting or force-pushing, a merge, a deployment, a permission request that is [not low-risk](#requests-that-wait-for-you), and any question that Kaji does not fully understand. So is a session that was answered three times within an hour. A question that such a session writes at the end of its reply counts too, and the session is `needs_input` then instead of `done`. The digest repeats every session that waits, with its question and how long it has waited. Sessions that you start in the app are never answered for you.
 
+### The brain
+
+The brain keeps the work going while nobody watches. It is off at first, and runs only on the control computer. Every two minutes it looks at all sessions, the task board, the pull requests, the rollout and the load of the hosts, and acts:
+
+| It sees | It does |
+|---|---|
+| a session that is `blocked` or `needs_input` for more than 2 minutes, and that somebody gave its work | has a model read the task and the question, and answers in the same session. A question that the [policy](#routine-questions) answers gets 10 minutes |
+| a session that another computer has to go on with | has the first push what it has, and starts one on another host. The first is archived once the other one runs, unless it has files that are not committed, and its card waits for the other one |
+| a session that a restart cut off, that ended halfway, or that shows no progress for long | tells it once how to go on |
+| a session that failed | tells it how to go on. When the same error comes again, another agent goes on in the same directory, with what is not committed, and the failed session is archived |
+| a pull request with conflicts | tells its session, and starts one that repairs it when that does not help |
+| a rollout that failed on a host, or a rejected task | has it repaired |
+| tasks In Review | starts sessions that try up to four of them each on a real machine, and accepts or rejects them by what these found. Tasks for a Mac have a session of their own. What was merged is checked once it is rolled out |
+| a failed session or an old card whose work was given out again | archives it |
+| two sessions at work on the very same prompt in one repository | stops and archives the one that has no changes, commits or pull request |
+| no host with room | asks the [cloud pool](cloud-nodes.md) for a node, within its budget |
+
+It never answers a request for a permission, a credential or a sign-in, and never agrees to new spending or a deletion: these are listed under "Left to you". It does not wake a session that somebody stopped, and does not write into one that a person started in the app. Failed CI checks are not its business. What does not get better after a few tries is left to you as well.
+
+```bash
+kaji-cli daemon config set control_center.brain.dry_run true          # first only write down what it would do
+kaji-cli daemon config set control_center.brain.repos '[owner/name]'  # where it may start sessions; without it, it only answers
+kaji-cli daemon config set control_center.brain.enabled true
+kaji-cli control brain                                                # what it did, its sessions and what it leaves to you
+kaji-cli control brain --look                                         # have it look around now
+```
+
+| Setting below `control_center.brain` | Meaning |
+|---|---|
+| `interval` | the time between two looks, at least 30s; 2m without it |
+| `max_workers` | how many sessions of its own may be open at a time; 3 without it |
+| `merge` | merges a pull request that passed its check on a real machine, at exactly the commit that was checked. Without it, the task stays In Review, and the pull request is listed once under "Left to you" and checked again when it has other commits |
+| `provider`, `model` | the agent of its sessions; the default one without it |
+| `judges` | the models that answer, the first that works; those of `metadata_generation` without it |
+
+Its sessions are not cards of the task board. What it tried is in `brain.json` in the Kaji home, so a restart repeats nothing.
+
 ### Events of hosts, swarms and cloud nodes
 
 | Event | Sent when |

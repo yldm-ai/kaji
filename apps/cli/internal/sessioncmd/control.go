@@ -26,7 +26,7 @@ func NewControlCmd() *cobra.Command {
 		Short: "Follow the sessions of all connected hosts from one control center",
 		Long:  "One computer of a fleet is the control computer: it places new work and follows the others, which ask it. It is the first one that added a host, and `kaji control promote` gives the role to another one, also when the old one is gone. As a control center, its daemon follows the sessions and the machines of its connected hosts (kaji hub), keeps a register of the tasks given out, and reports to a webhook: what matters at once, and a digest from time to time. Make a daemon one with kaji daemon config set control_center.enabled true and control_center.webhook_url. Hosts need no configuration, and where work runs stays as it is.",
 	}
-	cmd.AddCommand(newControlStatusCmd(), newControlSessionsCmd(), newControlRegisterCmd(), newControlDigestCmd(), newControlTestCmd(), newControlReceiveCmd(), newControlFollowCmd(), newControlWakeCmd(), newControlLinkCmd(), newControlPromoteCmd())
+	cmd.AddCommand(newControlStatusCmd(), newControlSessionsCmd(), newControlRegisterCmd(), newControlDigestCmd(), newControlTestCmd(), newControlReceiveCmd(), newControlFollowCmd(), newControlWakeCmd(), newControlLinkCmd(), newControlPromoteCmd(), newControlBrainCmd())
 	return cmd
 }
 

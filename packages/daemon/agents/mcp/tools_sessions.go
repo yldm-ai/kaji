@@ -355,7 +355,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 			if workspaceID == "" || provider == "" {
 				return nil, nil, errors.New("remote session creation needs workspaceId and provider on the destination host")
 			}
-			createReq.Config.Labels = withDispatcher(labels, c.caller)
+			createReq.Config.Labels = s.withDispatcher(labels, c.caller)
 			if c.caller == "" {
 				res, _, err := s.remote.forward(ctx, in.ServerID, protocol.MsgCreateSessionReq, createReq)
 				return res, nil, err
@@ -864,7 +864,7 @@ func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.Crea
 		ws.ProjectID, ws.Cwd = w.ProjectID, w.Cwd
 	}
 	if c.caller != "" {
-		req.Config.Labels, req.Config.StartedBy = withDispatcher(req.Config.Labels, c.caller), s.sessions.SelfRef(c.caller)
+		req.Config.Labels, req.Config.StartedBy = s.withDispatcher(req.Config.Labels, c.caller), s.sessions.SelfRef(c.caller)
 	}
 	// Placing it can take longer than the caller works on this.
 	operation := s.sessions.OperationOf(c.caller)
@@ -915,7 +915,7 @@ func sanitizeCreateLabels(in map[string]string) map[string]string {
 }
 
 // withDispatcher adds to the labels of a session on another host which session of this one gave it its task: that is no parent it knows.
-func withDispatcher(labels map[string]string, caller string) map[string]string {
+func (s *Server) withDispatcher(labels map[string]string, caller string) map[string]string {
 	out := maps.Clone(labels)
 	if out == nil {
 		out = map[string]string{}
@@ -923,7 +923,10 @@ func withDispatcher(labels map[string]string, caller string) map[string]string {
 	host, _ := os.Hostname()
 	by := protocol.TaskDispatcher{Kind: string(protocol.ProvenanceMCPSession), HostName: host}
 	if caller != "" {
-		by.Kind, by.SessionID = protocol.TaskBySession, caller
+		snap, _ := s.sessions.Get(caller)
+		snap.ID = caller
+		by = protocol.TaskBySessionOf(snap)
+		by.HostName = host
 	}
 	out[protocol.LabelDispatchedBy] = by.Label()
 	return out

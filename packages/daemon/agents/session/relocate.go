@@ -78,7 +78,8 @@ func (m *Manager) relocatableLocked(la *liveSession) bool {
 			return false
 		}
 	}
-	if protocol.ParseTaskDispatcher(s.Labels[protocol.LabelDispatchedBy]).Kind == protocol.TaskBySession {
+	// Whoever gave it its work follows it where it is.
+	if by := protocol.ParseTaskDispatcher(s.Labels[protocol.LabelDispatchedBy]).Kind; by == protocol.TaskBySession || by == protocol.TaskByBrain {
 		return false
 	}
 	// Whoever waits for the end of the turn would get none, unless the wait goes along.

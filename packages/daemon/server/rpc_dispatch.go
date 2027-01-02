@@ -830,6 +830,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgControlSeenReq,
 		protocol.MsgControlTestReq,
 		protocol.MsgControlEventsReq,
+		protocol.MsgControlBrainReq,
 		protocol.MsgControlPagesReq,
 		protocol.MsgControlLinkCreateReq,
 	)

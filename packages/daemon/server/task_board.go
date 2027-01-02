@@ -29,6 +29,8 @@ func boardable(r *protocol.TaskRecord) bool {
 		return r.Key != ""
 	case protocol.TaskByBot:
 		return r.Key != "" || len(r.PullRequests) > 0
+	case protocol.TaskByBrain:
+		return false
 	}
 	return r.MergedInto == ""
 }
