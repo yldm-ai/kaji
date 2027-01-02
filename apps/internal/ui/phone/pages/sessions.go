@@ -387,30 +387,72 @@ func (p *sessionsPage) body(cx *core.Scope) core.Node {
 }
 
 func (p *sessionsPage) row(cx *core.Scope, item func() state.SessionEntry) core.Node {
-	colors := p.colors
 	id := func() string { return item().ID }
+	return sessionLine{
+		app: p.app, item: item, clock: p.clock, prefix: "sessions-row-", hostless: p.workspace != nil,
+		open: func() bool { return p.list.Open(core.Untracked(cx, item)) },
+		below: core.View{Style: core.Style{Direction: core.Row, Padding: core.Edges{Bottom: 9}}, Children: []core.Node{
+			phone.MarkFunc(cx, func() string { return "sessions-copy-" + id() }, func() string { return locales.PhSessionsCopy(cx, id()) }, nil, func() {
+				cur := core.Untracked(cx, id)
+				cx.SetClipboard(cur)
+				cx.PlayHaptic(core.HapticLight)
+				p.app.NotifyInfo(locales.PhSessionsCopied(cx))
+			}, phone.Label(id, phone.TypeMonoName.Merge(core.Style{FlexShrink: core.Shrink(1)}), p.colors.Muted, 1), theme.Icon(lucide.Copy, 14, p.colors.Muted)),
+		}},
+	}.render(cx)
+}
+
+// sessionLine is one session of a list: what it is about, what it does and the computer it is on.
+type sessionLine struct {
+	app    *state.AppState
+	item   func() state.SessionEntry
+	clock  *core.Signal[time.Time]
+	prefix string // of the test ID
+	// hostless leaves out the computer while it answers, where the whole list is of one.
+	hostless bool
+	// grouped is for a row that always stands under the name of its category: it leads with the computer, whose dot says whether it answers, and says the state only where that is more than the category.
+	grouped bool
+	open    func() bool
+	below   core.Node
+}
+
+func (l sessionLine) says(cx *core.Scope) string {
+	e := l.item()
+	s := sessionStateText(cx, e.State)
+	if l.grouped {
+		host := e.HostName
+		if e.Offline {
+			host += " · " + locales.HomeHostOffline(cx)
+		}
+		if s == sessionCategoryNames[e.Category()](cx) {
+			return host
+		}
+		return host + " · " + s
+	}
+	if e.Offline {
+		return s + " · " + e.HostName + " · " + locales.HomeHostOffline(cx)
+	}
+	if l.hostless {
+		return s
+	}
+	return s + " · " + e.HostName
+}
+
+func (l sessionLine) render(cx *core.Scope) core.Node {
+	colors, item := phone.ColorsOf(cx), l.item
 	title := func() string {
 		e := item()
 		return cmp.Or(e.Title, e.ID)
 	}
-	when := func() string { return controlWhen(cx, item().Updated, p.clock.Get()) }
-	says := func() string {
-		e := item()
-		s := sessionStateText(cx, e.State)
-		if e.Offline {
-			return s + " · " + e.HostName + " · " + locales.HomeHostOffline(cx)
-		}
-		if p.workspace != nil {
-			return s
-		}
-		return s + " · " + e.HostName
-	}
+	when := func() string { return controlWhen(cx, item().Updated, l.clock.Get()) }
+	says := func() string { return l.says(cx) }
 	provider := func() string { return item().Provider }
 	row := phone.Row{
-		TestIDFunc: func() string { return "sessions-row-" + id() },
+		TestIDFunc: func() string { return l.prefix + item().ID },
 		LabelFunc:  func() string { return phone.Spoken(title(), says(), when()) },
-		Avatar:     phone.TileAvatar{Project: func() string { return item().ServerID }, Provider: provider, Extends: func() string { return p.app.ProviderExtends(provider()) }},
+		Avatar:     phone.TileAvatar{Project: func() string { return item().ServerID }, Provider: provider, Extends: func() string { return l.app.ProviderExtends(provider()) }},
 		Title:      title,
+		TitleLines: 2,
 		Place:      when,
 		Detail:     says,
 		DetailTint: func() core.Color {
@@ -428,19 +470,26 @@ func (p *sessionsPage) row(cx *core.Scope, item func() state.SessionEntry) core.
 			}
 			return colors.Muted()
 		},
-		Below: core.View{Style: core.Style{Direction: core.Row, Padding: core.Edges{Bottom: 9}}, Children: []core.Node{
-			phone.MarkFunc(cx, func() string { return "sessions-copy-" + id() }, func() string { return locales.PhSessionsCopy(cx, id()) }, nil, func() {
-				cur := core.Untracked(cx, id)
-				cx.SetClipboard(cur)
-				cx.PlayHaptic(core.HapticLight)
-				p.app.NotifyInfo(locales.PhSessionsCopied(cx))
-			}, phone.Label(id, phone.TypeMonoName.Merge(core.Style{FlexShrink: core.Shrink(1)}), colors.Muted, 1), theme.Icon(lucide.Copy, 14, colors.Muted)),
-		}},
+		Below: l.below,
 		OnPress: func() {
-			if !p.list.Open(core.Untracked(cx, item)) {
-				p.app.NotifyInfo(locales.PhSessionsAway(cx))
+			if !l.open() {
+				l.app.NotifyInfo(locales.PhSessionsAway(cx))
 			}
 		},
+	}
+	if l.grouped {
+		row.DetailTint = func() core.Color {
+			if e := item(); !e.Offline && e.NeedsSomebody() {
+				return colors.Waiting()
+			}
+			return colors.Muted()
+		}
+		row.Lead = core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 3.5, FlexShrink: core.NoShrink, Margin: core.Edges{Right: -4}}, StyleFunc: theme.Filled(func() core.Color {
+			if item().Offline {
+				return colors.Disabled()
+			}
+			return colors.Up()
+		})}
 	}
 	// Each row is alone in its cell of the list, where a Hairline takes itself for the last one and hides.
 	return core.View{Children: []core.Node{row, core.View{Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Left: phone.TextEdge}}, StyleFunc: theme.Filled(colors.Line)}}}
