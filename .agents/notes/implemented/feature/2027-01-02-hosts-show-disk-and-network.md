@@ -16,7 +16,7 @@ The card on computers has four tiles of the same shape, as the health page of Sp
 - **Interfaces**: only those of the hardware count, because bridges, tunnels and virtual switches carry the same bytes again. A container has only virtual ones, so all but loopback count there.
 - **Older daemons**: a daemon that tells none of the new figures counts no network, and its card has three tiles. Figures it does not tell are left out.
 
-The card on phones and the phone's own host page keep their three readings.
+On a phone the card of a computer keeps its three readings, and the computer's own page has the network as a fourth chart, received and sent together, with what the disks read and write under how full they are.
 
 ## Alternatives considered
 
@@ -31,4 +31,4 @@ The card on phones and the phone's own host page keep their three readings.
 
 ## Verification
 
-`TestTrafficMeter`, `TestPreferredInterfaces` and `TestMachineStatusTellsTraffic` cover the daemon, `TestNodeReadingFollow` the history, and `TestKajiNodesDesktop` in `apps/ade` the card against real daemons.
+`TestTrafficMeter`, `TestPreferredInterfaces` and `TestMachineStatusTellsTraffic` cover the daemon, `TestNodeReadingFollow` the history, and `TestKajiNodesDesktop` in `apps/ade` the card against real daemons, and `TestKajiMobileHostsTab` and `TestHostPageTraffic` in `apps/companion` the page on a phone.

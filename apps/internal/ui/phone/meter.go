@@ -195,6 +195,7 @@ func (c LoadChart) Render(cx *core.Scope) core.Node {
 		}
 		return colors.Text()
 	}, 1)
+	fitted(&number)
 	words := []core.Node{loadLabel(cx, loadName(cx, c.Label), tone), number}
 	if c.Note != nil {
 		words = append(words, Label(c.Note, core.Style{FontSize: 12, LineHeight: 16, FontVariant: core.FontTabularNums}, colors.Faint, 2))

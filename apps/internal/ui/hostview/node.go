@@ -2,6 +2,7 @@ package hostview
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -66,6 +67,22 @@ func (r Reading) Level() Level {
 		return High
 	}
 	return Fine
+}
+
+// Rate is an amount of bytes per second in words.
+func Rate(cx *core.Scope, perSecond float64) string {
+	return locales.NodeRate(cx, state.FormatBytes(uint64(max(perSecond, 0))))
+}
+
+// TrafficTop is the top of a chart that holds all values, which the noise of a quiet minute does not fill.
+func TrafficTop(values ...[]float64) float64 {
+	top := float64(64 << 10)
+	for _, v := range values {
+		if len(v) > 0 {
+			top = max(top, slices.Max(v)*1.1)
+		}
+	}
+	return top
 }
 
 // Metric is one live number of a machine, as every layout shows it.
