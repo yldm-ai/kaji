@@ -146,3 +146,44 @@ func TestWakeWatchesTheControlComputer(t *testing.T) {
 		t.Fatalf("read %q, %v", out.String(), err)
 	}
 }
+
+// A pull request with a conflict waits for somebody as a session with a question does, so its news does not get old first.
+func TestAConflictWakesAtOnce(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	w := &waker{path: path, cursor: path + ".cursor", every: time.Hour, again: time.Hour}
+	add := func(id, typ string) {
+		t.Helper()
+		file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		if _, err := fmt.Fprintf(file, "{\"ts\":1,\"body\":%q}\n", fmt.Sprintf(`{"id":%q,"type":%q,"time":%q,"serverId":"b","pullRequest":{"number":7,"url":"https://github.com/o/r/pull/7"}}`, id, typ, time.Now().UTC().Format(time.RFC3339Nano))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const look = 600 * time.Millisecond
+	if woken(t, w, look) {
+		t.Fatal("woken for nothing")
+	}
+	add("opened", protocol.HookPROpened)
+	add("behind", protocol.HookPRBehind)
+	if woken(t, w, look) {
+		t.Fatal("woken at once for what can wait")
+	}
+	add("conflict", protocol.HookPRConflict)
+	if !woken(t, w, 5*time.Second) {
+		t.Fatal("not woken for a conflict")
+	}
+	add("again", protocol.HookPRConflict)
+	if woken(t, w, look) {
+		t.Fatal("woken again before it read")
+	}
+	var out strings.Builder
+	if err := followOnce(t.Context(), path, w.cursor, true, &out, io.Discard); err != nil || !strings.Contains(out.String(), protocol.HookPRConflict) {
+		t.Fatalf("read %q, %v", out.String(), err)
+	}
+	if woken(t, w, look) {
+		t.Fatal("woken although all is read")
+	}
+}

@@ -38,6 +38,35 @@ func TestNextOfAQueueOfYesterday(t *testing.T) {
 	}
 }
 
+// A conflict of a pull request is news that cannot wait until it is solved or the pull request is gone, each pull request by itself.
+func TestNewsOfAConflict(t *testing.T) {
+	now := time.Now().UTC()
+	event := func(typ, url string) waitingEvent {
+		return waitingEvent{ev: FollowedEvent{Event: protocol.HookEvent{Type: typ, Time: now, PullRequest: &protocol.HookPullRequest{URL: url}}}}
+	}
+	conflict := event(protocol.HookPRConflict, "a")
+	for _, c := range []struct {
+		name string
+		then []waitingEvent
+		want bool
+	}{
+		{"alone", nil, true},
+		{"solved", []waitingEvent{event(protocol.HookPRConflictSolved, "a")}, false},
+		{"merged", []waitingEvent{event(protocol.HookPRMerged, "a")}, false},
+		{"closed", []waitingEvent{event(protocol.HookPRClosed, "a")}, false},
+		{"another solved", []waitingEvent{event(protocol.HookPRConflictSolved, "b")}, true},
+		{"back again", []waitingEvent{event(protocol.HookPRConflictSolved, "a"), conflict}, true},
+		{"behind", []waitingEvent{event(protocol.HookPRBehind, "a")}, true},
+	} {
+		path := filepath.Join(t.TempDir(), "events.jsonl")
+		f := openFollower(t, path)
+		f.waiting = append([]waitingEvent{conflict}, c.then...)
+		if n, err := f.News(); err != nil || n.Conflict != c.want || n.Asks {
+			t.Errorf("%s: %+v, %v", c.name, n, err)
+		}
+	}
+}
+
 // A peek says what the reader of a cursor has not read, and leaves that to the reader.
 func TestPeekLeavesTheNewsToTheReader(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.jsonl")
