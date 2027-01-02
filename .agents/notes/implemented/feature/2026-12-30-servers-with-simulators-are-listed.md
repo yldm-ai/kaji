@@ -10,7 +10,7 @@ The [list of computers](2026-12-29-the-remote-desktop-lists-the-fleet.md) left o
 
 - **`RemoteDesktopStatus.Simulators` says that a computer without a screen has a simulator or emulator it can run.** It is told while remote desktop is off as well, so that the list can offer such a computer with the words that it is off, and its page turns it on.
 - **The app lists it as `RemoteComputerSimulators`**, with "Simulators" in place of "Ready". A server without one stands [below the others](../bug-fix/2026-12-30-the-remote-desktop-tells-away-from-screenless.md).
-- **The daemon remembers the answer for a minute.** A list asks every ten seconds, and looking for simulators can run programs such as `adb`. The status is answered beside the client's other messages for the same reason.
+- **The daemon remembers the answer for a minute.** A list asks every ten seconds, and looking for simulators can run programs such as `adb`. The status is answered beside the client's other messages for the same reason. It waits at most a second for the first look and never for a later one: `simctl` took 24 seconds on a Mac on which several simulators ran, and `kaji daemon computer-apps`, which needs the same status, gave up after five.
 - An older daemon does not send the field. There, a device that is attached and shown among the displays counts.
 
 ## Alternatives considered
@@ -20,9 +20,9 @@ The [list of computers](2026-12-29-the-remote-desktop-lists-the-fleet.md) left o
 
 ## Consequences
 
-- A server on which Tinydroid was just installed appears within about a minute.
+- A server on which Tinydroid was just installed appears within about a minute, and one whose programs are slow to answer with the first question after they did.
 - The remote desktop of a cloud node stays off until somebody turns it on.
 
 ## Verification
 
-`TestStatusOfAComputerWithoutAScreenNamesItsSimulators` and `TestRemoteComputerState`. Not run: a real cloud node with a phone.
+`TestStatusOfAComputerWithoutAScreenNamesItsSimulators`, `TestStatusDoesNotWaitForSimulatorsThatTakeLong` and `TestRemoteComputerState`. Not run: a real cloud node with a phone.

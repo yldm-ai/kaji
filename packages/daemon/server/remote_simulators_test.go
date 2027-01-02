@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/release/devrelease"
@@ -314,5 +316,51 @@ func TestStatusOfAComputerWithoutAScreenNamesItsSimulators(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// slowSimulators names its simulator only once it may, as Xcode does while several of them run.
+type slowSimulators struct {
+	oneSimulator
+	answer chan struct{}
+}
+
+func (s *slowSimulators) List(ctx context.Context) []protocol.RemoteSimulator {
+	<-s.answer
+	return s.oneSimulator.List(ctx)
+}
+
+// The status of a computer without a screen is there although its simulators take long to name, and has them once they are known.
+func TestStatusDoesNotWaitForSimulatorsThatTakeLong(t *testing.T) {
+	sims := &slowSimulators{answer: make(chan struct{})}
+	answer := sync.OnceFunc(func() { close(sims.answer) })
+	defer answer()
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: &headless{}, RemoteSimulators: sims})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	status := func() protocol.RemoteDesktopStatus {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		st, err := cl.RemoteDesktopStatus(ctx)
+		if err != nil {
+			t.Fatalf("status: %v", err)
+		}
+		return st
+	}
+	if status().Simulators {
+		t.Fatal("the status names simulators that nobody has found yet")
+	}
+	answer()
+	for deadline := time.Now().Add(10 * time.Second); !status().Simulators; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the status does not name the simulators that were found")
+		}
 	}
 }

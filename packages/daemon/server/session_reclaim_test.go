@@ -717,8 +717,10 @@ func TestFailedSessionWithClosedOrMergedWatchedPRReclaims(t *testing.T) {
 	d := b.d
 	bin := t.TempDir()
 	gh := `#!/bin/sh
+state=CLOSED
+case " $* " in *" number=101 "*) state=OPEN ;; esac
 case "$1 $2" in
-"api graphql") printf 'HTTP/2.0 200 OK\r\n\r\n{"data":{"repository":{"pullRequest":{"state":"CLOSED","headRefOid":"abc","reviewDecision":null,"statusCheckRollup":null,"comments":{"nodes":[]},"reviews":{"nodes":[]},"reviewThreads":{"nodes":[]}}}}}\n' ;;
+"api graphql") printf 'HTTP/2.0 200 OK\r\n\r\n{"data":{"repository":{"pullRequest":{"state":"'$state'","headRefOid":"abc","reviewDecision":null,"statusCheckRollup":null,"comments":{"nodes":[]},"reviews":{"nodes":[]},"reviewThreads":{"nodes":[]}}}}}\n' ;;
 *) echo "unsupported: $*" >&2; exit 1 ;;
 esac
 `

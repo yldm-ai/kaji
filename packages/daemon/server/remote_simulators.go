@@ -25,14 +25,19 @@ type RemoteSimulators interface {
 // simulatorsKnownFor is how long the daemon remembers whether there is a simulator to run. Phones ask every ten seconds while they list the computers.
 const simulatorsKnownFor = time.Minute
 
+// simulatorsFirstWait is how long the status of a computer waits for the first look for simulators.
+const simulatorsFirstWait = time.Second
+
 // simulatorsKnown is what canSimulate found last.
 type simulatorsKnown struct {
 	mu  sync.Mutex
 	at  time.Time
 	any bool
+	// looking is open while a look is under way, and nil otherwise.
+	looking chan struct{}
 }
 
-// canSimulate reports whether this computer has a simulator or emulator that it can run.
+// canSimulate reports whether this computer has a simulator or emulator that it can run. Xcode takes half a minute to name its simulators while several run, so the last answer counts until the next one is there.
 func (d *Daemon) canSimulate() bool {
 	if d.simulators == nil {
 		return false
@@ -40,13 +45,31 @@ func (d *Daemon) canSimulate() bool {
 	k := &d.simulatorsKnown
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if k.at.IsZero() || time.Since(k.at) > simulatorsKnownFor {
-		k.any = slices.ContainsFunc(d.simulators.List(context.Background()), func(s protocol.RemoteSimulator) bool {
-			return s.State != protocol.RemoteSimulatorUnsupported
-		})
-		k.at = time.Now()
+	if k.looking == nil && (k.at.IsZero() || time.Since(k.at) > simulatorsKnownFor) {
+		k.looking = make(chan struct{})
+		go d.lookForSimulators(k.looking)
+	}
+	if k.at.IsZero() {
+		looking := k.looking
+		k.mu.Unlock()
+		select {
+		case <-looking:
+		case <-time.After(simulatorsFirstWait):
+		}
+		k.mu.Lock()
 	}
 	return k.any
+}
+
+func (d *Daemon) lookForSimulators(done chan struct{}) {
+	found := slices.ContainsFunc(d.simulators.List(context.Background()), func(s protocol.RemoteSimulator) bool {
+		return s.State != protocol.RemoteSimulatorUnsupported
+	})
+	k := &d.simulatorsKnown
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.any, k.at, k.looking = found, time.Now(), nil
+	close(done)
 }
 
 // handleRemoteSimulatorRPC serves the requests for simulators. They run programs on this computer for the remote desktop, so its switch counts for them too.
