@@ -378,12 +378,18 @@ func (d *Daemon) replaceProviders() {
 	reg := d.opts.providerRegistry(cfg, d.cfgMgr.HomeDir(), d.agentWorkers)
 	d.plugins.SyncProviders(reg, cfg)
 	d.registerOptionProviders(reg)
+	reg.OnModels(d.announceProviders)
 	d.registry.Store(reg)
 	d.sessions.SetProviders(reg)
 	if old != nil {
 		old.Retire()
 		d.retiredProviders = append(d.retiredProviders, old)
 	}
+	d.announceProviders()
+}
+
+// announceProviders has every client read the settings and the models of the providers again.
+func (d *Daemon) announceProviders() {
 	d.broadcastSessionEvent(protocol.MsgProviderSettingsChanged, struct{}{})
 }
 

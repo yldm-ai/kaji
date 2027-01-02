@@ -533,6 +533,7 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.githubTokens = githubtokens.New(internalSecretStore{svc: d.secrets})
 	d.registry.Store(opts.providerRegistry(cfgMgr.Config(), cfgMgr.HomeDir(), workers))
+	d.providers().OnModels(d.announceProviders)
 	d.gitHost = githost.New(githost.Options{
 		Workspace: d.gitHostWorkspace,
 		Refuse: func() error {

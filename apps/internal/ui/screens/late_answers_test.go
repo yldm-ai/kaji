@@ -336,6 +336,97 @@ func TestModelFactsStayUntilTheyAreSaved(t *testing.T) {
 	r.WaitForGone("id:model-facts-context", 5*time.Second)
 }
 
+// startModelFacts shows the models "small" and "large" of Kaji's own agent, whose settings the host saves only once answer is closed. It reads the models again then, as the daemon does, and names none until somebody says so. startModelFacts returns what the host says of the agent with its models.
+func startModelFacts(t *testing.T, answer <-chan struct{}) (*fakehost.App, protocol.ProviderSnapshotEntry) {
+	t.Helper()
+	agent := protocol.ProviderSnapshotEntry{Provider: protocol.KajiAgentProviderID, Label: "Kaji", Enabled: true, Status: protocol.ProviderStatusReady, Models: []protocol.AgentModelDefinition{{ID: "small", Label: "Small"}, {ID: "large", Label: "Large"}}}
+	reading := agent
+	reading.Models, reading.CatalogPending = nil, true
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		saveLater(h, answer)
+		h.Answer(protocol.MsgProvidersListReq, func(json.RawMessage) (any, string) {
+			if len(h.Got(protocol.MsgDaemonConfigSetReq)) == 0 {
+				return []protocol.ProviderSnapshotEntry{agent}, ""
+			}
+			return []protocol.ProviderSnapshotEntry{reading}, ""
+		})
+	}, settingsProviders)
+	r.State.Providers.Set([]protocol.ProviderSnapshotEntry{agent})
+	info := r.State.ServerInfo.GetUntracked()
+	info.Features.ModelFacts = true
+	r.State.ServerInfo.Set(info)
+	r.State.ProviderDetails.Set(protocol.KajiAgentProviderID)
+	r.WaitFor("id:provider-model-facts-small", 5*time.Second)
+	r.Press("id:provider-model-facts-large")
+	r.WaitFor("id:model-facts-context", 5*time.Second)
+	r.Type("id:model-facts-context", "64000")
+	r.Press("id:model-facts-save")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgDaemonConfigSetReq)) == 1 })
+	return r, agent
+}
+
+// readsModels waits until the app shows that the host reads the models again.
+func readsModels(r *fakehost.App) {
+	r.WaitUntil(5*time.Second, func() bool {
+		list := r.State.Providers.GetUntracked()
+		return len(list) == 1 && list[0].CatalogPending
+	})
+}
+
+// TestModelFactsOfTheNextModelStayTyped saves the facts of one model and types those of the next. The host reads the models again after a save and names none until then, or says that it could not.
+func TestModelFactsOfTheNextModelStayTyped(t *testing.T) {
+	answer := make(chan struct{})
+	r, agent := startModelFacts(t, answer)
+	r.Press("id:provider-model-facts-small")
+	r.WaitUntil(5*time.Second, func() bool { return r.Find("id:model-facts-context").Text == "" })
+	r.Type("id:model-facts-context", "32000")
+	typed := func(when string) {
+		t.Helper()
+		r.Settle()
+		if !r.Exists("id:model-facts-context") {
+			t.Fatalf("the form of the next model is closed %s", when)
+		}
+		if got := r.Find("id:model-facts-context").Text; got != "32000" {
+			t.Fatalf("the field holds %q %s", got, when)
+		}
+	}
+	close(answer)
+	r.WaitUntil(5*time.Second, func() bool {
+		return r.State.DaemonConfig.GetUntracked().Providers[protocol.KajiAgentProviderID].ModelFacts["large"].ContextWindow == 64000
+	})
+	readsModels(r)
+	typed("while the host reads the models")
+	failed := agent
+	failed.Models, failed.CatalogPending, failed.CatalogError = nil, true, "offline"
+	r.State.Providers.Set([]protocol.ProviderSnapshotEntry{failed})
+	r.WaitForGone("id:provider-model-facts-small", 5*time.Second)
+	r.State.Providers.Set([]protocol.ProviderSnapshotEntry{agent})
+	r.WaitFor("id:provider-model-facts-small", 5*time.Second)
+	typed("after the host read the models again")
+}
+
+// TestModelFactsChangedWhileTheyAreSavedStay types another number before the host has saved the first.
+func TestModelFactsChangedWhileTheyAreSavedStay(t *testing.T) {
+	answer := make(chan struct{})
+	r, _ := startModelFacts(t, answer)
+	r.Clear("id:model-facts-context")
+	r.Type("id:model-facts-context", "48000")
+	close(answer)
+	r.WaitUntil(5*time.Second, func() bool {
+		return r.State.DaemonConfig.GetUntracked().Providers[protocol.KajiAgentProviderID].ModelFacts["large"].ContextWindow == 64000
+	})
+	readsModels(r)
+	r.Settle()
+	if !r.Exists("id:model-facts-context") {
+		t.Fatal("the form is closed though it says something else than what was saved")
+	}
+	if got := r.Find("id:model-facts-context").Text; got != "48000" {
+		t.Errorf("the field holds %q", got)
+	}
+	r.Press("id:model-facts-save")
+	r.WaitForGone("id:model-facts-context", 5*time.Second)
+}
+
 // TestIntervalsOfferWhatIsSet: the command line takes any number of hours, which the list has to show too.
 func TestIntervalsOfferWhatIsSet(t *testing.T) {
 	r := fakehost.Start(t, func(h *fakehost.Host) {

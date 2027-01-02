@@ -44,7 +44,9 @@ type profileProvider struct {
 	everyAPIExtends string
 
 	// ctx is the owning registry's lifetime; probes stop when it is canceled.
-	ctx        context.Context
+	ctx context.Context
+	// announce tells the registry that the first answer about the models is there. Nil for a profile without a registry.
+	announce   func()
 	mu         sync.Mutex
 	catalog    *ProviderCatalog
 	catalogAt  time.Time
@@ -461,6 +463,9 @@ func (p *profileProvider) startRefreshLocked() chan struct{} {
 		}
 		p.mu.Lock()
 		defer p.mu.Unlock()
+		if p.announce != nil && p.catalog == nil && p.catalogErr == nil {
+			defer p.announce()
+		}
 		if routed != p.catalogRouted {
 			p.catalog = nil // the models of the other account
 		}

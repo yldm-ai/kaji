@@ -5,6 +5,8 @@ package server_test
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -208,4 +210,73 @@ func TestAddProviderAccount(t *testing.T) {
 	if len(dirs) != 2 || dirs["claude-work"] != "~/.claude-work" || dirs["claude-work-2"] != "~/.claude-work-2" {
 		t.Errorf("accounts = %v", dirs)
 	}
+}
+
+// TestModelsComeBackAfterASave saves a setting of an agent, whose models the host then reads again from a slow service. The list read right after the save has none, and nothing but an event tells an app that they are there.
+func TestModelsComeBackAfterASave(t *testing.T) {
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "")
+	wait := make(chan struct{}, 8)
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		<-wait
+		_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"studio-large"}]}`))
+	}))
+	defer service.Close()
+	defer close(wait)
+	home := t.TempDir()
+	conf := "providers:\n  kaji:\n    options:\n      baseUrl: " + service.URL + "/v1\n    env:\n      OPENAI_API_KEY: x\n"
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte(conf), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	told := make(chan struct{}, 64)
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{OnEvent: func(sm protocol.SessionMessage) {
+		if sm.Type == protocol.MsgProviderSettingsChanged {
+			told <- struct{}{}
+		}
+	}})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	kaji := func() protocol.ProviderSnapshotEntry {
+		t.Helper()
+		list, err := cl.ListProviders(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list[slices.IndexFunc(list, func(p protocol.ProviderSnapshotEntry) bool { return p.Provider == protocol.KajiAgentProviderID })]
+	}
+	arrive := func(when string) {
+		t.Helper()
+		if p := kaji(); !p.CatalogPending || len(p.Models) != 0 {
+			t.Fatalf("%s the list has %d models, pending %v", when, len(p.Models), p.CatalogPending)
+		}
+		wait <- struct{}{}
+		// Other agents of this computer can have news too.
+		for len(kaji().Models) == 0 {
+			select {
+			case <-told:
+			case <-ctx.Done():
+				t.Fatalf("%s nobody said that the models are there", when)
+			}
+		}
+	}
+	arrive("after the start")
+	cfg, err := cl.GetDaemonConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := cfg.Providers[protocol.KajiAgentProviderID]
+	p.ShownModels = []string{"studio-large"}
+	cfg.Providers[protocol.KajiAgentProviderID] = p
+	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	arrive("after the save")
 }
