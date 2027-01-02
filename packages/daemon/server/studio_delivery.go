@@ -19,6 +19,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -176,7 +177,7 @@ func DeliverStudio(ctx context.Context, o StudioDelivery, logf func(string, ...a
 	}
 	launch := subscriptionLaunch()
 	login := exec.CommandContext(ctx, launch.Command[0], append(launch.Command[1:], "login", "status")...)
-	login.Env = os.Environ()
+	login.Env = childenv.Environ()
 	for k := range launch.Env {
 		login.Env = append(login.Env, k+"=")
 	}

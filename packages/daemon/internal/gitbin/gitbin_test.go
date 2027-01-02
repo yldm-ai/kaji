@@ -52,3 +52,11 @@ func TestGitIsFoundOnceItIsInstalled(t *testing.T) {
 		t.Fatal("git is not missed after it was removed")
 	}
 }
+
+func TestGitDoesNotGetThePasswordOfTheDaemon(t *testing.T) {
+	t.Setenv("KAJI_PASSWORD", "opens-the-daemon")
+	out, err := Command(t.Context(), "-c", `alias.seen=!printf '%s' "${KAJI_PASSWORD-none}"`, "seen").Output()
+	if err != nil || string(out) != "none" {
+		t.Fatalf("a command of the repository sees %q, %v", out, err)
+	}
+}

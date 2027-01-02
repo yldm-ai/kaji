@@ -22,6 +22,7 @@ import (
 	"time"
 
 	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/daemon/repo/worktree"
 	"github.com/yldm-ai/kaji/packages/daemon/system/secrets"
@@ -619,7 +620,7 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 	if target.Cwd != "" {
 		cmd.Dir = filepath.Join(cwd, target.Cwd)
 	}
-	env := append(os.Environ(), fmt.Sprintf("PORT=%d", port), fmt.Sprintf("KAJI_PORT=%d", port))
+	env := append(childenv.Environ(), fmt.Sprintf("PORT=%d", port), fmt.Sprintf("KAJI_PORT=%d", port))
 	for _, k := range sortedKeys(serviceEnv) {
 		env = append(env, k+"="+serviceEnv[k])
 	}

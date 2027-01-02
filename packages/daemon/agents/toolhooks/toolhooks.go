@@ -21,6 +21,7 @@ import (
 	jsonv2 "github.com/go-json-experiment/json"
 	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/toolaction"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -294,7 +295,7 @@ func filesOf(act toolaction.Action) []string {
 var errNoAnswer = errors.New("it gave no answer")
 
 func run(ctx context.Context, h protocol.ToolHook, call Call, act toolaction.Action, input []byte) (code int, message string, err error) {
-	env, err := environment(runtime.GOOS, os.Environ(), call.Env, act)
+	env, err := environment(runtime.GOOS, childenv.Environ(), call.Env, act)
 	if err != nil && h.When == protocol.ToolHookBefore {
 		return -1, "", fmt.Errorf("%w: %w", errNoAnswer, err)
 	}

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log"
 	"maps"
-	"os"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -21,6 +20,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/robfig/cron/v3"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/cronwake"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/daemon/repo/worktree"
@@ -1405,9 +1405,7 @@ func (e *Engine) runStep(
 func shellCommand(ctx context.Context, command, cwd string, env []string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "sh", "-c", command)
 	cmd.Dir = cwd
-	if len(env) > 0 {
-		cmd.Env = append(os.Environ(), env...)
-	}
+	cmd.Env = append(childenv.Environ(), env...)
 	procgroup.KillOnCancel(cmd)
 	// A process the command left running may hold its output open.
 	cmd.WaitDelay = 2 * time.Second

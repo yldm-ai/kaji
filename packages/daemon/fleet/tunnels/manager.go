@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -523,6 +524,7 @@ func (m *Manager) start(id string, p Provider, target protocol.TunnelExposureTar
 	localURL := "http://" + urlHost + ":" + strconv.Itoa(target.Port)
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, bin, p.Args(localURL, target)...)
+	cmd.Env = childenv.Environ()
 	// Wait then returns once everything the command said was read, and a process that the command leaves behind holds it up no longer than this.
 	cmd.WaitDelay = outputGrace
 	stdout, stdoutW := io.Pipe()

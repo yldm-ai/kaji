@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"sync/atomic"
 	"time"
+
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 )
 
 // ErrMissing is why a command of Command fails on a computer without git.
@@ -46,6 +48,8 @@ func Missing() bool {
 // Command is exec.CommandContext for git. Without git the command fails with ErrMissing before anything starts.
 func Command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "git", args...)
+	// A repository's hooks, filters and credential helpers run with it.
+	cmd.Env = childenv.Environ()
 	if Missing() {
 		cmd.Err = ErrMissing
 	}

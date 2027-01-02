@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/system/power"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/mod/semver"
@@ -188,6 +189,7 @@ func checkOMPUpdate(ctx context.Context, bin string, prefix []string, launch Lau
 	tctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(tctx, bin, append(append([]string(nil), prefix...), "update", "--check")...)
+	cmd.Env = childenv.Environ()
 	launch.apply(cmd)
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
@@ -400,6 +402,7 @@ func (r *Registry) UpdateProvider(ctx context.Context, providerID string) (proto
 	var cmd *exec.Cmd
 	if hasSpec {
 		cmd = exec.CommandContext(tctx, bin, append(append([]string(nil), prefix...), spec.args...)...)
+		cmd.Env = childenv.Environ()
 		pp.launch.apply(cmd)
 	} else {
 		var err error

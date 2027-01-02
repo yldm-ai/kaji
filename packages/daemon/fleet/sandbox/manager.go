@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/repo/git"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -381,7 +382,7 @@ func (m *Manager) run(id string) {
 		return
 	}
 	cmd := launch(r.Command, filepath.Join(dir, "exit"))
-	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = filepath.Join(tree, r.Dir), environment(os.Environ(), r.Env), out, out
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = filepath.Join(tree, r.Dir), environment(childenv.Environ(), r.Env), out, out
 	err = cmd.Start()
 	_ = out.Close()
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/gitbin"
 )
 
@@ -146,7 +147,7 @@ func readGitStates(absRoot string) gitStates {
 
 	ctx, cancel := context.WithTimeout(context.Background(), gitStatusTimeout)
 	defer cancel()
-	env := append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
+	env := append(childenv.Environ(), "GIT_OPTIONAL_LOCKS=0")
 	git := func(args ...string) ([]byte, bool) {
 		cmd := gitbin.Command(ctx, args...)
 		cmd.Dir = absRoot

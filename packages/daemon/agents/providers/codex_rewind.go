@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -37,6 +38,7 @@ func (c *CodexProvider) RewindConversation(ctx context.Context, req RewindReques
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, append(prefix, "app-server")...)
+	cmd.Env = childenv.Environ()
 	cmd.Dir = req.Cwd
 	req.Launch.apply(cmd)
 	stdin, err := cmd.StdinPipe()

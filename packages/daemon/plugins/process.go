@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -22,6 +21,7 @@ import (
 	"github.com/go-json-experiment/json/jsontext"
 	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/tidwall/gjson"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -202,7 +202,7 @@ func startPluginProcess(ctx context.Context, mgr *Manager, p protocol.PluginMani
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = root
 	dataDir := mgr.pluginDataDir(p.ID)
-	env := append(os.Environ(),
+	env := append(childenv.Environ(),
 		"KAJI_PLUGIN_ID="+p.ID,
 		"KAJI_PLUGIN_DIR="+root,
 		"KAJI_PLUGIN_DATA_DIR="+dataDir,

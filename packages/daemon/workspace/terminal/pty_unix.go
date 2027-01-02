@@ -7,6 +7,7 @@ import (
 	"os/exec"
 
 	"github.com/creack/pty"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 )
 
 // resolveDefaultShell returns the shell a terminal without a profile shell runs: $SHELL, else zsh, else sh.
@@ -30,7 +31,7 @@ func startPTY(shell string, args []string, cwd string, env []string, rows, cols 
 	cmd := exec.Command(shell, args...)
 	cmd.Dir = cwd
 	// TERM and COLORTERM come before the caller's env so a profile can still override them.
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
+	cmd.Env = append(childenv.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
 	cmd.Env = append(cmd.Env, env...)
 	winSize := &pty.Winsize{Rows: uint16(max(rows, 24)), Cols: uint16(max(cols, 80))}
 	ptmx, err := pty.StartWithSize(cmd, winSize)

@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -1100,7 +1101,7 @@ func GitIgnoredPaths(absRoot string) (map[string]bool, error) {
 	defer cancel()
 	cmd := gitbin.Command(ctx, "ls-files", "-o", "-i", "--directory", "--exclude-standard", "-z")
 	cmd.Dir = absRoot
-	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
+	cmd.Env = append(childenv.Environ(), "GIT_OPTIONAL_LOCKS=0")
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	if err := cmd.Run(); err != nil {

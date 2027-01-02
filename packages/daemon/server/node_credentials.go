@@ -20,6 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/cloud"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/nodecreds"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/repo/gitremote"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -194,7 +195,7 @@ const maxCredential = 1 << 20
 
 func runNodeTool(ctx context.Context, command string, env []string) (string, error) {
 	cmd := exec.CommandContext(ctx, "sh", "-c", command)
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = append(childenv.Environ(), env...)
 	cmd.WaitDelay = time.Second
 	out, problem := gitbin.NewAnswer(maxCredential), &gitbin.Messages{}
 	cmd.Stdout, cmd.Stderr = out, problem

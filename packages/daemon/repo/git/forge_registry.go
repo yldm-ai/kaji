@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/daemon/repo/githubtokens"
@@ -237,7 +238,7 @@ func runGitHubCLI(ctx context.Context, cwd string, args ...string) (stdout []byt
 	err = withGitHubTokensFor(ctx, ghCommandResource(args), func(env []string) (string, error) {
 		cmd := forgeCommand(ctx, path, args...)
 		cmd.Dir = cwd
-		cmd.Env = append(append(os.Environ(), "GH_PROMPT_DISABLED=1"), env...)
+		cmd.Env = append(append(childenv.Environ(), "GH_PROMPT_DISABLED=1"), env...)
 		out, messages := gitbin.NewAnswer(maxForgeAnswer), &gitbin.Messages{}
 		cmd.Stdout, cmd.Stderr = out, messages
 		err := out.Err(runForgeCommand(ctx, cmd))
@@ -306,7 +307,7 @@ func runForgeCLIInput(ctx context.Context, cwd, bin string, stdin []byte, args .
 	run := func(env []string) (string, error) {
 		cmd := forgeCommand(ctx, path, args...)
 		cmd.Dir = cwd
-		cmd.Env = append(append(os.Environ(), forgeCLIEnv...), env...)
+		cmd.Env = append(append(childenv.Environ(), forgeCLIEnv...), env...)
 		if stdin != nil {
 			cmd.Stdin = bytes.NewReader(stdin)
 		}

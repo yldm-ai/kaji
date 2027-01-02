@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 )
 
@@ -21,6 +22,7 @@ const harnessExitGrace = 2 * time.Second
 func harnessCommand(ctx context.Context, bin string, args ...string) (cmd *exec.Cmd, end context.CancelFunc) {
 	ctx, end = context.WithCancel(ctx)
 	cmd = exec.CommandContext(ctx, bin, args...)
+	cmd.Env = childenv.Environ()
 	cmd.Cancel = func() error { return nil }
 	cmd.WaitDelay = harnessExitGrace
 	return cmd, end
@@ -29,6 +31,7 @@ func harnessCommand(ctx context.Context, bin string, args ...string) (cmd *exec.
 // oneShotCommand is the command of a turn that is one process, which ends with ctx together with what it started: the agent itself may be a child of a launcher such as npx, and would go on and keep the output open.
 func oneShotCommand(ctx context.Context, bin string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Env = childenv.Environ()
 	procgroup.KillOnCancel(cmd)
 	cmd.WaitDelay = harnessExitGrace
 	return cmd

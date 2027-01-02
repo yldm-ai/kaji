@@ -5,7 +5,6 @@ package worktree
 import (
 	"context"
 	"errors"
-	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -78,7 +78,7 @@ func (e *CommandError) Error() string {
 // Run executes commands one by one in Cwd through the platform shell and stops at the first failure, like Paseo's runWorktreeSetupCommands. Cancelling ctx kills the running command's process group.
 func Run(ctx context.Context, opts RunOptions) ([]CommandResult, error) {
 	var results []CommandResult
-	env := os.Environ()
+	env := childenv.Environ()
 	for k, v := range opts.Env {
 		if k != "" {
 			env = append(env, k+"="+v)
