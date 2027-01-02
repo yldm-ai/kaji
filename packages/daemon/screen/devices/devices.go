@@ -4,6 +4,7 @@
 package devices
 
 import (
+	"os"
 	"runtime"
 	"sync"
 	"time"
@@ -41,8 +42,16 @@ type Attached struct {
 	listed   time.Time
 }
 
+// OffEnv, set to "off", keeps a daemon from looking for devices. The daemons of tests have it: a run starts hundreds, and each would ask the simulators of the computer, which answer one caller at a time.
+const OffEnv = "KAJI_ATTACHED_DEVICES"
+
 // New returns the Android devices and emulators adb knows, Tinydroid (Linux x86-64; reported as unsupported elsewhere), and, on a Mac, the booted iOS simulators, which kaji, the command line program, operates.
 func New(kaji, home string) *Attached {
+	if os.Getenv(OffEnv) == "off" {
+		a := newAttached(func() []device { return nil })
+		a.Simulators = newSimulators(a)
+		return a
+	}
 	android := newADB()
 	avds := namedMaker{"avd:", newAVDs(android, home)}
 	td := namedMaker{"tinydroid:", newTinydroid(android, home)}
