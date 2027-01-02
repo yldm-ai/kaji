@@ -65,7 +65,7 @@ func (m *Manager) OpenSwarm(sw store.Swarm, tasks []store.SwarmTask) (store.Swar
 	}
 	m.orch.mu.Lock()
 	m.orch.swarms[sw.ID] = sw
-	added, err := m.queueSwarmTasksLocked(sw, tasks)
+	queued, err := m.queueSwarmTasksLocked(sw, tasks)
 	if err != nil {
 		delete(m.orch.swarms, sw.ID)
 		m.orch.mu.Unlock()
@@ -73,34 +73,33 @@ func (m *Manager) OpenSwarm(sw store.Swarm, tasks []store.SwarmTask) (store.Swar
 		return sw, err
 	}
 	m.orch.mu.Unlock()
-	for _, sub := range added {
-		m.NoteSwarmTask(sub, protocol.SwarmTaskQueued, "It waits for a worker.")
-	}
 	go m.watchSwarmBudget(sw.ID)
+	for _, ev := range queued {
+		m.broadcastSwarm(ev, nil)
+	}
 	return sw, nil
 }
 
 // AddSwarmTasks queues more tasks for a swarm that is still at work.
 func (m *Manager) AddSwarmTasks(swarmID string, tasks []store.SwarmTask) error {
+	queued, err := m.addSwarmTasks(swarmID, tasks)
+	for _, ev := range queued {
+		m.broadcastSwarm(ev, nil)
+	}
+	return err
+}
+
+func (m *Manager) addSwarmTasks(swarmID string, tasks []store.SwarmTask) ([]protocol.SwarmEvent, error) {
 	m.orch.mu.Lock()
+	defer m.orch.mu.Unlock()
 	sw, ok := m.orch.swarms[swarmID]
 	if !ok || !m.swarmAtWorkLocked(swarmID) {
-		m.orch.mu.Unlock()
-		return ErrNoSwarm
+		return nil, ErrNoSwarm
 	}
 	if sw.Stop != nil {
-		m.orch.mu.Unlock()
-		return fmt.Errorf("%s; it takes no more tasks", sw.Stop.Text())
+		return nil, fmt.Errorf("%s; it takes no more tasks", sw.Stop.Text())
 	}
-	added, err := m.queueSwarmTasksLocked(sw, tasks)
-	m.orch.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	for _, sub := range added {
-		m.NoteSwarmTask(sub, protocol.SwarmTaskQueued, "It waits for a worker.")
-	}
-	return nil
+	return m.queueSwarmTasksLocked(sw, tasks)
 }
 
 // isSwarmWorker reports whether childID is currently an active (queued or running) worker of any swarm owned by callerID.
@@ -122,10 +121,10 @@ func (m *Manager) isSwarmWorker(callerID, childID string) bool {
 	return false
 }
 
-// queueSwarmTasksLocked saves all tasks or none. A task that is not saved would be lost with a restart, so that is an error.
-func (m *Manager) queueSwarmTasksLocked(sw store.Swarm, tasks []store.SwarmTask) ([]store.FinishSubscription, error) {
+// queueSwarmTasksLocked saves all tasks or none, and returns what the caller tells the listeners after the lock. A task that is not saved would be lost with a restart, so that is an error.
+func (m *Manager) queueSwarmTasksLocked(sw store.Swarm, tasks []store.SwarmTask) ([]protocol.SwarmEvent, error) {
 	now := time.Now().UTC()
-	var added []store.FinishSubscription
+	var added []string
 	for i, t := range tasks {
 		sub := store.FinishSubscription{
 			ID:              "fs-" + uuid.NewString()[:8],
@@ -136,16 +135,22 @@ func (m *Manager) queueSwarmTasksLocked(sw store.Swarm, tasks []store.SwarmTask)
 			CreatedAt:       now.Add(time.Duration(i)), // keeps the order of the tasks
 		}
 		if err := m.store.SaveFinishSubscription(sub); err != nil {
-			for _, prev := range added {
-				m.orch.deleteSubLocked(prev.ID)
-				_ = m.store.DeleteFinishSubscription(prev.ID)
+			for _, id := range added {
+				m.orch.deleteSubLocked(id)
+				_ = m.store.DeleteFinishSubscription(id)
 			}
 			return nil, err
 		}
 		m.orch.putSubLocked(sub)
-		added = append(added, sub)
+		added = append(added, sub.ID)
 	}
-	return added, nil
+	queued := make([]protocol.SwarmEvent, 0, len(added))
+	for _, id := range added {
+		if ev, ok := m.logSwarmTask(m.orch.subs[id], protocol.SwarmTaskQueued, "It waits for a worker."); ok {
+			queued = append(queued, ev)
+		}
+	}
+	return queued, nil
 }
 
 func (m *Manager) swarmAtWorkLocked(swarmID string) bool {
@@ -229,28 +234,27 @@ func (m *Manager) SwarmState(swarmID string) (sw store.Swarm, queued, running []
 // SetSwarmMaxWorkers changes how many workers of a swarm run at once; running ones go on.
 func (m *Manager) SetSwarmMaxWorkers(swarmID string, n int) error {
 	m.orch.mu.Lock()
-	defer m.orch.mu.Unlock()
 	sw, ok := m.orch.swarms[swarmID]
 	if !ok {
+		m.orch.mu.Unlock()
 		return ErrNoSwarm
 	}
 	sw.MaxWorkers = n
 	m.orch.swarms[swarmID] = sw
-	return m.store.SaveSwarm(sw)
+	err := m.store.SaveSwarm(sw)
+	m.orch.mu.Unlock()
+	m.swarmEdited(sw)
+	return err
 }
 
 // CancelSwarmTasks drops queued tasks and returns how many. A task whose worker is just starting is not queued any more.
 func (m *Manager) CancelSwarmTasks(queued []store.FinishSubscription) int {
 	n := 0
 	for _, sub := range queued {
-		// Without its task PlaceSwarmTask refuses it, so none is dropped and started at once.
-		if m.editSwarmTask(sub.ID, func(s *store.FinishSubscription) bool {
-			ok := s.Queued != nil && !s.Queued.Starting
-			s.Queued = nil
-			return ok
+		// PlaceSwarmTask finds it no more, so none is dropped and started at once.
+		if m.dropSwarmTask(sub, protocol.SwarmTaskCanceled, "It was taken out of the queue.", func(s store.FinishSubscription) bool {
+			return !s.Done && s.Queued != nil && !s.Queued.Starting
 		}) {
-			m.NoteSwarmTask(sub, protocol.SwarmTaskCanceled, "It was taken out of the queue.")
-			m.dropSubscription(sub.ID)
 			n++
 		}
 	}
@@ -259,8 +263,28 @@ func (m *Manager) CancelSwarmTasks(queued []store.FinishSubscription) int {
 
 // DropSwarmTask forgets a task that got no worker, for a caller that learns why some other way.
 func (m *Manager) DropSwarmTask(sub store.FinishSubscription, reason string) {
-	m.NoteSwarmTask(sub, protocol.SwarmTaskFailed, sentence("It could not be started: "+reason))
-	m.dropSubscription(sub.ID)
+	m.dropSwarmTask(sub, protocol.SwarmTaskFailed, sentence("It could not be started: "+reason), nil)
+}
+
+// dropSwarmTask writes the end of a task into the swarm log and drops its subscription, unless ok refuses it as it is now. The listeners hear of it once the task is gone: they read the swarm again, and no later event would correct what they read before.
+func (m *Manager) dropSwarmTask(sub store.FinishSubscription, kind protocol.SwarmEventKind, detail string, ok func(store.FinishSubscription) bool) bool {
+	m.orch.mu.Lock()
+	cur, known := m.orch.subs[sub.ID]
+	if !known || (ok != nil && !ok(cur)) {
+		m.orch.mu.Unlock()
+		return false
+	}
+	ev, logged := m.logSwarmTask(sub, kind, detail)
+	m.forgetSubscriptionLocked(cur.ID)
+	m.orch.mu.Unlock()
+	m.subscriptionForgotten(cur)
+	if logged {
+		m.broadcastSwarm(ev, nil)
+	}
+	if cur.GroupID != "" {
+		m.deliverGathered(cur.GroupID)
+	}
+	return true
 }
 
 func (m *Manager) editSwarmTask(subID string, edit func(*store.FinishSubscription) bool) bool {
