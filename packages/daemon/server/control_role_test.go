@@ -229,8 +229,17 @@ func TestQueuedWorkOfAWorkerOutlivesItsClient(t *testing.T) {
 
 // Work that waits at the control computer goes on with the next one, whether the former one answers or is gone, and starts once.
 func TestWaitingWorkFollowsTheControlComputer(t *testing.T) {
-	defer func(d time.Duration) { hostRelink = d }(hostRelink)
-	for name, gone := range map[string]bool{"handed over": false, "gone": true} {
+	defer func(d, wait time.Duration) { hostRelink, placementWait = d, wait }(hostRelink, placementWait)
+	// A standby takes longer than work waits for a host that is not busy.
+	placementWait = time.Second
+	for name, c := range map[string]struct{ gone, closed, late bool }{
+		"handed over": {},
+		"gone":        {gone: true},
+		// The computer that was asked takes no automatic work itself.
+		"gone, asked on a closed computer":                  {gone: true, closed: true},
+		"gone, asked on a closed computer, taken over late": {gone: true, closed: true, late: true},
+	} {
+		gone := c.gone
 		t.Run(name, func(t *testing.T) {
 			hostRelink = 2 * time.Second
 			if !gone {
@@ -241,6 +250,9 @@ func TestWaitingWorkFollowsTheControlComputer(t *testing.T) {
 			control, a, b := newControlledHosts(t, ctx)
 			for _, h := range []*placedHost{control, a, b} {
 				h.cpu.Store(95)
+			}
+			if c.closed {
+				a.setPlacement(t, ctx, func(c *protocol.PlacementConfig) { c.Disabled = true })
 			}
 			control.conn.placer.Refresh(ctx)
 			type answer struct {
@@ -259,6 +271,14 @@ func TestWaitingWorkFollowsTheControlComputer(t *testing.T) {
 			})
 			if gone {
 				control.Close()
+			}
+			if c.late {
+				// Longer than the computer that was asked waits for the link.
+				select {
+				case got := <-done:
+					t.Fatalf("the work ended before another computer took over: %+v, %v", got.resp.Host, got.err)
+				case <-time.After(2 * hostRelink):
+				}
 			}
 			if _, err := b.cl.ControlPromote(ctx); err != nil {
 				t.Fatal(err)

@@ -406,6 +406,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(pro
 	req.Placement, req.Reservation = nil, ""
 	var task string
 	var labels map[string]string
+	lost := false
 	defer func() {
 		if err == nil || !d.stopping() {
 			d.tasks.settle(task, resp, err)
@@ -442,7 +443,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(pro
 				return resp, err
 			}
 			// It goes on below like work that is new.
-			ok, want.Tier = false, ""
+			ok, want.Tier, lost = false, "", true
 		}
 		if ok {
 			d.describeHead(ctx, &req)
@@ -470,18 +471,22 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(pro
 		labels[protocol.LabelPlaced] = "true"
 		labelTask(&req, labels)
 	}
-	job := &placeJob{movable: movable, tier: tierTel, key: key, task: task, fleeting: req.InitialSession != nil && len(req.InitialSession.Env) > 0, labels: labels, news: d.placementNews(tell)}
+	job := &placeJob{movable: movable, tier: tierTel, key: key, task: task, fleeting: req.InitialSession != nil && len(req.InitialSession.Env) > 0, labels: labels, news: d.placementNews(tell), lost: lost}
 	job.want, job.pushed = want, func() bool { return d.isPushed(ctx, req, want) }
 	for {
 		away := ""
 		if job.movable && !d.isControl() {
 			control := d.conn.fleet.Control()
 			resp, err := d.placeByControl(ctx, client, req, job)
-			if !errors.Is(err, errControlAway) && !d.notPlaced(ctx, err, control, key) {
-				return resp, err
-			}
-			if controlMoved(err) && d.controlAfter(ctx, control) {
-				continue
+			if !errors.Is(err, errControlAway) {
+				if !d.notPlaced(ctx, err, control, key) {
+					return resp, err
+				}
+				job.lost = true
+				// One that is gone may have been replaced while this daemon waited for its link.
+				if d.conn.fleet.Control() != control || controlMoved(err) && d.controlAfter(ctx, control) {
+					continue
+				}
 			}
 			_, h, _ := d.controlLink()
 			away = ", as " + h.Name + ", which places new work, does not answer"
@@ -569,9 +574,11 @@ type placeJob struct {
 	task string
 	// fleeting says that the work is lost with this daemon, because its environment is never written to disk.
 	fleeting bool
-	labels   map[string]string
-	news     *placementNews
-	work     *placementWork
+	// lost says that the work has waited at a control computer which is gone or handed it back.
+	lost   bool
+	labels map[string]string
+	news   *placementNews
+	work   *placementWork
 }
 
 // tellPlacement returns a function that tells the client what work waits for, if that wants to know.
@@ -817,8 +824,10 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 			d.conn.placer.Refresh(ctx)
 			continue
 		}
+		// Work that waited at a control computer which is gone goes on waiting for the next one, also when this computer never takes it. A standby takes over only after this daemon gave up the link.
+		waits = waits || job.lost && !d.isControl()
 		limit := placementWait
-		if busy {
+		if busy || job.lost {
 			limit = max(limit, placementBusyWait)
 		}
 		// Only this daemon can reach a new cloud node.
