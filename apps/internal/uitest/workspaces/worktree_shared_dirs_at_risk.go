@@ -150,7 +150,8 @@ func WorktreeSharedDirsAtRiskVisual(t *testing.T) {
 	app.Press("id:bulk-archive-confirm")
 	app.WaitForGone(riskyRow, 5*time.Second)
 	app.WaitForGone(cleanRow, 5*time.Second)
-	// The worktrees go once the undo window, the archive toast's lifetime on the app's clock, has passed.
+	// The worktrees go once the undo window, the archive toast's lifetime on the app's clock, has passed. The clock moves only once the toast is there: its lifetime starts with it, and the rows can go before.
+	app.WaitFor("text:Undo", 10*time.Second)
 	app.Advance(7 * time.Second)
 	if !fixture.PollSettle(app, 20*time.Second, func() bool {
 		_, errA := os.Stat(risky.Workspace.Cwd)
