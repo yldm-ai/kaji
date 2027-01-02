@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -488,6 +490,138 @@ func TestGitHubUploadsAFileAgainAfterAFault(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// patches answers the changes of a release: a draft is made and its files are taken, then the n-th change gets the n-th status, and 0 is a lost connection.
+type patches struct {
+	status      []int
+	n, uploaded int
+}
+
+func (p *patches) RoundTrip(r *http.Request) (*http.Response, error) {
+	code := http.StatusCreated
+	switch {
+	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/assets"):
+		p.uploaded++
+	case r.Method == http.MethodPatch:
+		code = p.status[p.n]
+		p.n++
+	}
+	if code == 0 {
+		return nil, errors.New("read: operation timed out")
+	}
+	return &http.Response{StatusCode: code, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"id": 7}`)), Request: r}, nil
+}
+
+// Files that are up already stay there when the call that publishes them is lost.
+func TestGitHubPublishesAgainWithoutNewUploads(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "kaji")
+	if err := os.WriteFile(file, []byte("kaji"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		status []int
+		fails  bool
+	}{
+		"published":              {status: []int{200}},
+		"lost connections":       {status: []int{0, 0, 200}},
+		"a fault":                {status: []int{502, 200}},
+		"refused":                {status: []int{403}, fails: true},
+		"no connection for long": {status: []int{0, 0, 0, 0}, fails: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// One change too many is out of range and panics.
+				got := &patches{status: tc.status}
+				client, err := github.NewClient(github.WithTransport(got))
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = (&gitHub{client: client, owner: "o", repo: "r", pause: 5 * time.Second}).create(t.Context(), github.CreateReleaseRequest{TagName: "v1"}, map[string]string{"kaji": file})
+				if (err != nil) != tc.fails || got.n != len(tc.status) || got.uploaded != 1 {
+					t.Errorf("error %v after %d changes and %d uploads, want %d and 1", err, got.n, got.uploaded, len(tc.status))
+				}
+			})
+		})
+	}
+}
+
+// A connection that is lost without a word ends the call over it soon.
+func TestGitHubNoticesALostConnection(t *testing.T) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	proxy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = proxy.Close() })
+	var lost atomic.Bool
+	pass := func(to, from net.Conn) {
+		buf := make([]byte, 32<<10)
+		for {
+			n, err := from.Read(buf)
+			if err != nil {
+				_ = to.Close()
+				return
+			}
+			if !lost.Load() {
+				_, _ = to.Write(buf[:n])
+			}
+		}
+	}
+	go func() {
+		for {
+			in, err := proxy.Accept()
+			if err != nil {
+				return
+			}
+			out, err := net.Dial("tcp", srv.Listener.Addr().String())
+			if err != nil {
+				_ = in.Close()
+				return
+			}
+			go pass(out, in)
+			go pass(in, out)
+		}
+	}()
+
+	tr := gitHubTransport(100*time.Millisecond, 200*time.Millisecond)
+	t.Cleanup(tr.CloseIdleConnections)
+	tr.Proxy = nil
+	tr.TLSClientConfig = srv.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	tr.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, proxy.Addr().String())
+	}
+	get := func() error {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
+		if err != nil {
+			return err
+		}
+		resp, err := tr.RoundTrip(req)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if resp.ProtoMajor != 2 {
+			t.Errorf("HTTP/%d, want 2", resp.ProtoMajor)
+		}
+		return nil
+	}
+	if err := get(); err != nil {
+		t.Fatal(err)
+	}
+	lost.Store(true)
+	if err := get(); err == nil || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error %v, want the loss of the connection", err)
+	}
+	lost.Store(false)
+	if err := get(); err != nil {
+		t.Errorf("the next call, which needs a new connection: %v", err)
 	}
 }
 
