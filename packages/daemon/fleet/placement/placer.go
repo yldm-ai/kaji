@@ -411,6 +411,24 @@ func (p *Placer) noteLocked(id string, load protocol.HostLoad) {
 	}
 }
 
+// Closed reports whether a user had closed the host to placed work when it was last read, which may be long ago for one that is offline.
+func (p *Placer) Closed(id string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	r := p.readings[id]
+	return r != nil && r.known && protocol.PlacementClosed(r.load.Reason)
+}
+
+// Last returns what the host last told of itself, which may be long ago for one that is offline. It is empty for a host that never answered.
+func (p *Placer) Last(id string) protocol.HostLoad {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if r := p.readings[id]; r != nil && r.known {
+		return r.load
+	}
+	return protocol.HostLoad{}
+}
+
 // NoteChosen records a host that accepted a reservation, so exact ties rotate
 // after real placements rather than after capability or repository refusals.
 func (p *Placer) NoteChosen(id string) {

@@ -43,6 +43,22 @@ kaji cluster load                                           # load and free slot
 - A host that stays overloaded for 3 minutes gives a session away, while another host has clear room and no work is queued: its CPU or memory is at the cap. The turn is cut, the session [moves](#roles-cordon-and-drain) with its uncommitted files, and goes on by itself. Only sessions that were placed automatically without rules for the host leave, one at a time and each once, and none that waits for you, is waited for, has subagents or background commands, or would lose full access on the other host. `kaji daemon config set placement.keep_sessions true` on a host keeps its sessions there.
 - A host without the project clones it first, with its own access to the repository. If it cannot, the work goes to the next host.
 
+### Hosts that pause while they are idle
+
+Some cloud machines pause by themselves when nothing uses them, such as those of InstaBox. Kaji lets them, and wakes one when work waits for it. Say how in `config.yaml` on the control computer, by the name or ID of the host, and run `kaji daemon reload`:
+
+```yaml
+wake_hosts:
+  instabox-free: instabox wake my-machine
+```
+
+- The command names the machine as the provider does (`instabox ls`), which may differ from the name of the host in Kaji. `instabox wake` resumes only a machine that paused by itself, not one that you paused.
+- The command runs on the control computer, so that one needs the provider's CLI and a sign-in. For InstaBox, `instabox login --agent --scope machines:read,machines:write` is enough. It has to end once the machine runs, within 2 minutes. Clients neither see nor change it.
+- It runs when new work with `--on auto` finds no other host with room, before a cloud node is made for it, or when a session of Kaji or the app's control center starts work on that host or writes to a session there. Heavy work asks for a cloud node first. Looking at the host does not wake it, and neither does `kaji run --on <host>`; send work to just that host with `--on auto --node-selector kaji/host=<serverId>`.
+- Kaji never runs it on a timer and does nothing to keep the machine awake. The free plan of InstaBox [forbids that](https://instabox.sh/terms).
+- Connect the host so that Kaji's standing link does not count as use. For InstaBox that is a background SSH token (`instabox ssh-token --background`), which does not wake the machine either. With an ordinary token the link itself would keep the machine from pausing.
+- When the command fails, for example in the cooldown after the longest run, the work says why, goes to another host if one gets room, and the command is tried again after a minute at the earliest.
+
 One agent can also split a task among many hosts at once: [Swarms](swarm.md) says how many workers run and how to limit them. How a host is chosen and when the cloud pool grows, step by step, is in [How placement and autoscaling decide](placement-autoscaling.md).
 
 ## Roles, cordon and drain
