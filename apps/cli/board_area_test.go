@@ -183,6 +183,8 @@ func TestBoardEditCLI(t *testing.T) {
 	c.refused("is a board, not a card", "board", "edit", b.ID, "--title", "x")
 	c.refused("is a board, not a card", "board", "move", b.ID, "done")
 	c.refused("is a board, not a card", "board", "move", b.ID, "todo", "--top")
+	c.refused("is a board, not a card", "board", "move", b.ID, "done", "--project", project)
+	c.refused("is a board, not a card", "board", "edit", b.ID, "--board", b.ID, "--title", "x")
 	c.refused("not found", "board", "move", "nosuch", "done")
 	for _, flag := range []string{"--project", "--board"} {
 		c.refused(flag, "board", "show", "nosuch")

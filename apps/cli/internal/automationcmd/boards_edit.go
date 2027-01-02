@@ -255,6 +255,14 @@ func (e isBoardError) Error() string {
 	return fmt.Sprintf("%s is a board, not a card; `kaji board cards --board %[1]s` lists its cards and `kaji board set --board %[1]s` changes it", e.board.ID)
 }
 
+// missingCard is the error for an ID that is no card of the boards looked at, which may be that of a board.
+func missingCard(ctx context.Context, cl *client.Client, id string) error {
+	if res, err := cl.ListBoardCards(ctx, id); err == nil {
+		return isBoardError{res.Board}
+	}
+	return fmt.Errorf("card %s is not on this project's boards; pass the --project or --board it belongs to", id)
+}
+
 // card finds a card on --board or on any board of --project, and without either wherever it is.
 func (t boardTarget) card(ctx context.Context, cl *client.Client, cardID string) (protocol.Board, protocol.BoardCard, []protocol.BoardCard, error) {
 	if t == (boardTarget{}) {
@@ -286,7 +294,7 @@ func (t boardTarget) card(ctx context.Context, cl *client.Client, cardID string)
 		}
 	}
 	if len(boardIDs) == 0 {
-		return protocol.Board{}, protocol.BoardCard{}, nil, fmt.Errorf("card %s is not on this project's boards; pass the --project or --board it belongs to", cardID)
+		return protocol.Board{}, protocol.BoardCard{}, nil, missingCard(ctx, cl, cardID)
 	}
 	if len(boardIDs) == 1 {
 		res, err := cl.ListBoardCards(ctx, boardIDs[0])
@@ -298,7 +306,7 @@ func (t boardTarget) card(ctx context.Context, cl *client.Client, cardID string)
 				return res.Board, c, res.Cards, nil
 			}
 		}
-		return protocol.Board{}, protocol.BoardCard{}, nil, fmt.Errorf("card %s is not on this project's boards; pass the --project or --board it belongs to", cardID)
+		return protocol.Board{}, protocol.BoardCard{}, nil, missingCard(ctx, cl, cardID)
 	}
 	type boardResult struct {
 		res protocol.BoardCardListResponse
@@ -333,7 +341,7 @@ func (t boardTarget) card(ctx context.Context, cl *client.Client, cardID string)
 			}
 		}
 	}
-	return protocol.Board{}, protocol.BoardCard{}, nil, fmt.Errorf("card %s is not on this project's boards; pass the --project or --board it belongs to", cardID)
+	return protocol.Board{}, protocol.BoardCard{}, nil, missingCard(ctx, cl, cardID)
 }
 
 func newBoardShowCmd() *cobra.Command {
