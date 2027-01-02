@@ -152,7 +152,7 @@ var ErrTaskEvidence = errors.New("a task is done only with acceptance evidence: 
 // TaskCard is what the board knows of a task besides its record. It is replaced, never changed in place.
 type TaskCard struct {
 	Column string `json:"column"`
-	// Order sorts a column, the lowest first. A task that enters a column gets the lowest.
+	// Order sorts the tasks of a column that are equally urgent (SortTasks), the lowest first. A task that enters a column gets the lowest.
 	Order float64 `json:"order"`
 	// Title is what a person called the task; empty while the title of its session stands.
 	Title string `json:"title,omitempty"`
@@ -732,6 +732,8 @@ func (r *TaskRecord) Apply(req TaskUpdateRequest, at time.Time) error {
 		}
 	}
 	r.PutOnBoard(at)
+	// Somebody accepted the task already, and only evidence was missing.
+	proves := req.Column == "" && r.Card.Column == TaskColumnReview && r.Acceptance != nil && r.Acceptance.Status == TaskAccepted && !r.HasEvidence()
 	r.AddEvidence(req.Evidence, req.By, at)
 	c := *r.Card
 	c.EditedAt = &at
@@ -784,12 +786,45 @@ func (r *TaskRecord) Apply(req TaskUpdateRequest, at time.Time) error {
 		r.moveCard(req.Column, at)
 		r.AddEvent(TaskEvent{At: at, Type: TaskEventMoved, Detail: detail})
 	}
+	if proves {
+		r.FollowAcceptance(at)
+	}
 	if req.Order != nil {
 		c := *r.Card
 		c.Order = *req.Order
 		r.Card = &c
 	}
 	return nil
+}
+
+// CheckKept reports an error when the card lacks a field that the request gave it: a daemon from before these fields leaves them out without a word.
+func (r *TaskUpdateRequest) CheckKept(c *TaskCard) error {
+	if c == nil {
+		c = &TaskCard{}
+	}
+	lost := func(want *string, have string) bool { return want != nil && *want != have }
+	if lost(r.Priority, c.Priority) || lost(r.Assignee, c.Assignee) || lost(r.FailureReason, c.FailureReason) ||
+		r.Labels != nil && !slices.Equal(*r.Labels, c.Labels) || r.DueAt != nil && !r.ClearDueAt && (c.DueAt == nil || !c.DueAt.Equal(*r.DueAt)) {
+		return errors.New("the daemon of this task's host is too old to keep a priority, labels, an assignee, a due date or a failure reason; update it first")
+	}
+	return nil
+}
+
+// SortTasks puts the tasks of a column in their order: the most urgent first and then by TaskCard.Order, except in Done, where what was accepted last is first. A task without a priority stands with the medium ones.
+func SortTasks(column string, tasks []TaskRecord) {
+	rank := func(t *TaskRecord) int {
+		if i := slices.Index(TaskPriorities, t.Card.Priority); i >= 0 {
+			return i
+		}
+		return slices.Index(TaskPriorities, TaskPriorityMedium)
+	}
+	slices.SortFunc(tasks, func(a, b TaskRecord) int {
+		urgent := 0
+		if column != TaskColumnDone {
+			urgent = cmp.Compare(rank(&a), rank(&b))
+		}
+		return cmp.Or(urgent, cmp.Compare(a.Card.Order, b.Card.Order), cmp.Compare(a.ID, b.ID), cmp.Compare(a.ServerID, b.ServerID))
+	})
 }
 
 // TaskLinkRequest has a session work on a task of the board. The record of the session goes on under the ID of the task.
@@ -954,9 +989,7 @@ func sortTaskColumns(records []TaskRecord) []TaskColumn {
 	}
 	for i := range columns {
 		c := &columns[i]
-		slices.SortFunc(c.Tasks, func(a, b TaskRecord) int {
-			return cmp.Or(cmp.Compare(a.Card.Order, b.Card.Order), cmp.Compare(a.ID, b.ID), cmp.Compare(a.ServerID, b.ServerID))
-		})
+		SortTasks(c.Name, c.Tasks)
 		c.Total = len(c.Tasks)
 	}
 	return columns
