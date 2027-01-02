@@ -13,6 +13,7 @@ import (
 	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -140,7 +141,7 @@ func TestRuntimeToolsPointAtListenAddress(t *testing.T) {
 		":6767":          "127.0.0.1:6767",
 	}
 	for in, want := range cases {
-		if got := loopbackAddr(in); got != want {
+		if got := config.LoopbackAddr(in); got != want {
 			t.Errorf("%s: got %s want %s", in, got, want)
 		}
 	}

@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/daemon/agents/mcp"
 	"github.com/yldm-ai/kaji/packages/daemon/agents/session"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -54,7 +54,7 @@ func streamsUntil(ctx context.Context, h http.Handler) http.Handler {
 // configureSessionTools points launched sessions at this daemon's MCP endpoint once the listen address is known.
 func (d *Daemon) configureSessionTools() {
 	d.sessions.SetRuntimeTools(session.RuntimeTools{
-		MCPURL: "http://" + loopbackAddr(d.listenAddr) + session.KajiMCPPath,
+		MCPURL: "http://" + config.LoopbackAddr(d.listenAddr) + session.KajiMCPPath,
 		Enabled: func(providerID string, sessionOptIn bool) bool {
 			cfg := d.cfgMgr.Config()
 			if !cfg.InjectKajiTools && !sessionOptIn {
@@ -80,22 +80,6 @@ func (d *Daemon) scheduleNotifyAvailable(providerID, sessionID string) bool {
 	return cfg.KajiToolGroupEnabled(protocol.KajiToolGroupSchedules) &&
 		cfg.KajiToolsPolicyFor(providerID).ToolEnabled("schedule_notify") &&
 		d.sessions.KajiToolsOffered(providerID, sessionID)
-}
-
-// loopbackAddr rewrites a wildcard listen address to the loopback address of the same family, which sessions on this machine can always reach.
-func loopbackAddr(addr string) string {
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return addr
-	}
-	ip := net.ParseIP(host)
-	switch {
-	case host == "" || (ip != nil && ip.IsUnspecified() && ip.To4() != nil):
-		host = "127.0.0.1"
-	case ip != nil && ip.IsUnspecified():
-		host = "::1"
-	}
-	return net.JoinHostPort(host, port)
 }
 
 // daemonOps adapts the daemon's subsystems to the session MCP tools.

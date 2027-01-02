@@ -248,3 +248,22 @@ func normalizeLoopbackTarget(target string) string {
 	}
 	return strings.ToLower(host) + ":" + port
 }
+
+// LoopbackAddr returns the address at which a daemon that listens on addr is reached from its own computer. A wildcard is no address to call: the daemon takes a request for such a host for one that was passed on, and refuses what only its own computer may do.
+func LoopbackAddr(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+	ip := net.ParseIP(host)
+	switch {
+	case host == "" || (ip != nil && ip.IsUnspecified() && ip.To4() != nil):
+		host = "127.0.0.1"
+	case ip != nil && ip.IsUnspecified():
+		host = "::1"
+	}
+	return net.JoinHostPort(host, port)
+}
+
+// LocalWSURL is the WebSocket address of a daemon that listens on addr, for programs on its computer.
+func LocalWSURL(addr string) string { return "ws://" + LoopbackAddr(addr) + "/ws" }

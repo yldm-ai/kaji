@@ -396,7 +396,7 @@ func NewOnboardCmd() *cobra.Command {
 			if started != nil {
 				ctx, cancel := context.WithTimeout(cmd.Context(), cmdutil.RequestTimeout)
 				defer cancel()
-				target := "ws://" + started.Instance.ListenAddr + "/ws"
+				target := config.LocalWSURL(started.Instance.ListenAddr)
 				cl := client.New(client.Options{URL: target, AuthToken: config.ReadLocalCredentialForTarget(mgr.HomeDir(), target), ClientType: protocol.ClientCLI}, client.EventHandlers{})
 				if err := cl.Connect(ctx); err != nil {
 					return err
