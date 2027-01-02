@@ -751,6 +751,7 @@ func (s *AppState) swapHostLists(id string) {
 		// Its background session is about to be dialed, and a connection that was just lost has its time to come back there.
 		left.Status, left.Lost = RemoteStale, s.Scope.Now()
 	}
+	left.Projects = slices.Clone(s.Projects.GetUntracked())
 	left.Workspaces = slices.DeleteFunc(slices.Clone(s.Workspaces.GetUntracked()), func(w protocol.Workspace) bool { return w.Archived })
 	left.Sessions = slices.DeleteFunc(slices.Clone(s.Sessions.GetUntracked()), func(a protocol.SessionSnapshot) bool { return a.Archived })
 	left.Bots = slices.Clone(s.Bots.Bots.GetUntracked())
