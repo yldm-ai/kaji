@@ -748,7 +748,7 @@ const (
 	SourceStdin InstallSource = "stdin"
 	// SourceURL downloads it on the host from remote_install.url_template.
 	SourceURL InstallSource = "url"
-	// SourceRelease has this machine download and verify the official release for the host's platform; Bootstrap then streams it like SourceStdin.
+	// SourceRelease has this machine download and verify the official release for the host's platform; Bootstrap then streams it like SourceStdin. It can be a newer one than asked for, when that is no longer published.
 	SourceRelease InstallSource = "release"
 	// SourceNone keeps the binary already installed for the version.
 	SourceNone InstallSource = "none"

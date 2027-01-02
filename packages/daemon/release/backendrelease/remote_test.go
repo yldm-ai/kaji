@@ -52,6 +52,46 @@ func TestDevelopmentVersionHasNoRelease(t *testing.T) {
 	}
 }
 
+// TestARemovedReleaseLeadsToTheNewest: only the newest few releases stay on GitHub, and a computer that has not updated since still sets up hosts.
+func TestARemovedReleaseLeadsToTheNewest(t *testing.T) {
+	real := latestHTTP.Transport
+	t.Cleanup(func() { latestHTTP.Transport = real })
+	newest := "https://github.com/yldm-ai/kaji/releases/tag/v0.3.0.105"
+	latestHTTP.Transport = roundTrip(func(*http.Request) (*http.Response, error) {
+		if newest == "" {
+			return nil, errors.New("no connection")
+		}
+		return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": {newest}}, Body: http.NoBody}, nil
+	})
+	get := func(version string) (Release, error) {
+		switch version {
+		case "0.3.0.105", "0.3.0.104":
+			return Release{Tag: "v" + version}, nil
+		case "0.3.0.103":
+			return Release{}, errors.New("timeout")
+		}
+		return Release{}, notPublished{version}
+	}
+	for version, want := range map[string]string{
+		"0.3.0.104": "0.3.0.104",
+		"0.2.6.107": "0.3.0.105",
+		// Not out yet.
+		"0.3.0.106": "",
+		// An error that says nothing about whether it is there.
+		"0.3.0.103": "",
+	} {
+		r, err := published(t.Context(), version, get)
+		if want == "" && err == nil || want != "" && (err != nil || r.Version() != want) {
+			t.Errorf("%s led to %q, %v; want %q", version, r.Tag, err, want)
+		}
+	}
+	newest = ""
+	var missing notPublished
+	if _, err := published(t.Context(), "0.2.6.107", get); !errors.As(err, &missing) || missing.version != "0.2.6.107" {
+		t.Errorf("without an answer about the newest release: %v", err)
+	}
+}
+
 func TestFetchForAnotherPlatform(t *testing.T) {
 	home := t.TempDir()
 	payload := []byte("linux CLI")

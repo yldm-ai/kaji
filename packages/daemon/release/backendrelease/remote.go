@@ -105,7 +105,20 @@ func latest(ctx context.Context, page string) (string, error) {
 	return tag[1:], nil
 }
 
-// ForHost returns the release source of SSH host setup: it fetches the signed CLI of version for the host's platform into home's cache. It is nil for a development version, which has no release.
+// published returns what get finds for version, or for the newest release when version is no longer on GitHub, where only the newest few releases stay. A version that is newer than every release is not out yet, and keeps its error: another one in its place would take the host back.
+func published(ctx context.Context, version string, get func(version string) (Release, error)) (Release, error) {
+	r, err := get(version)
+	if missing := (notPublished{}); !errors.As(err, &missing) {
+		return r, err
+	}
+	newest, latestErr := Latest(ctx)
+	if latestErr != nil || !older(version, newest) {
+		return Release{}, err
+	}
+	return get(newest)
+}
+
+// ForHost returns the release source of SSH host setup: it fetches the signed CLI of version for the host's platform into home's cache, or that of the newest release when version is no longer published. It is nil for a development version, which has no release.
 func ForHost(home, version string) func(context.Context, sshtunnel.Platform) (*sshtunnel.LocalBinary, error) {
 	if Version("v"+version) == "" {
 		return nil
@@ -115,7 +128,7 @@ func ForHost(home, version string) func(context.Context, sshtunnel.Platform) (*s
 		if err != nil {
 			return nil, err
 		}
-		r, err := check(ctx, key, version, p.String())
+		r, err := published(ctx, version, func(version string) (Release, error) { return check(ctx, key, version, p.String()) })
 		if err != nil {
 			return nil, err
 		}

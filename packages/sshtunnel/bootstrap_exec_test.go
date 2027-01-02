@@ -124,6 +124,24 @@ func TestBootstrapStreamsLocalBinaryAndStartsDaemon(t *testing.T) {
 	}
 }
 
+// TestBootstrapInstallsANewerReleaseInPlaceOfOneThatIsGone: the host has to be asked for the version that it got.
+func TestBootstrapInstallsANewerReleaseInPlaceOfOneThatIsGone(t *testing.T) {
+	home, kaji := setupFakeSSH(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	opts := BootstrapOptions{Target: Target{Host: "build-box", DaemonPort: 7000}, Version: "0.8.0", Release: func(context.Context, Platform) (*LocalBinary, error) { return LocalCLI(kaji, "0.9.0") }}
+	var last BootstrapEvent
+	if _, err := Bootstrap(ctx, opts, func(ev BootstrapEvent) { last = ev }); err != nil {
+		t.Fatal(err)
+	}
+	if last.Kind != "ready" || last.Message != "0.9.0" {
+		t.Fatalf("last event %+v", last)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".kaji", "server", "0.9.0", "kaji")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestBootstrapStreamsReleaseToAnotherPlatform(t *testing.T) {
 	home, kaji := setupFakeSSH(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
