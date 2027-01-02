@@ -171,6 +171,7 @@ func TestAccountPoolMidTurnExhaustionSwitchesAccountThenEveryAPI(t *testing.T) {
 		{"claude", protocol.EveryAPIClaudeProviderID},
 		{"codex", protocol.EveryAPICodexProviderID},
 		{"antigravity", protocol.EveryAPIAntigravityProviderID},
+		{"grok", protocol.EveryAPIGrokProviderID},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			futureReset := time.Now().Add(time.Hour).UTC()

@@ -53,9 +53,9 @@ The command is called `kaji-cli` in the downloads. `kaji-cli daemon link-cli` ma
 
 | | |
 | --- | --- |
-| Built in | Claude Code, Codex, OpenCode 2, Cursor, Gemini CLI, Kimi CLI, Pi, Oh My Pi |
+| Built in | Claude Code, Codex, OpenCode 2, Cursor, Gemini CLI, Grok, Kimi CLI, Pi, Oh My Pi |
 | As a plugin | Antigravity, Goose, Hermes, Muse Code, FX, Hoplite |
-| From the catalog | Amp, Cline, Devin CLI, Grok and [many more](https://kaji.yldm.ai/agents) |
+| From the catalog | Amp, Cline, Devin CLI, Qwen Code and [many more](https://kaji.yldm.ai/agents) |
 | Your own | Any agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com) |
 
 ## Documentation

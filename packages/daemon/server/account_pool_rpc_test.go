@@ -44,13 +44,14 @@ func TestProviderAccountPoolRPCAndLocalCredentials(t *testing.T) {
 		t.Fatal("default DaemonConfig.AccountPool = false, want true")
 	}
 
-	// Add local subscription accounts for all three provider families: Claude, Codex, Antigravity.
+	// Add local subscription accounts for all four provider families: Claude, Codex, Antigravity, Grok.
 	for _, tc := range []struct {
 		kind, name, wantID, wantEnv string
 	}{
 		{"claude", "Work", "claude-work", "CLAUDE_CONFIG_DIR"},
 		{"codex", "Team", "codex-team", "CODEX_HOME"},
 		{"antigravity", "Personal", "antigravity-personal", protocol.AntigravityAccountEnv},
+		{"grok", "Work", "grok-work", "GROK_HOME"},
 	} {
 		res, err := cl.AddProviderAccount(ctx, tc.kind, tc.name)
 		if err != nil {
@@ -78,18 +79,19 @@ func TestProviderAccountPoolRPCAndLocalCredentials(t *testing.T) {
 		t.Fatal("antigravity-provider plugin was not enabled when adding an antigravity account")
 	}
 
-	// Pool status RPC returns all three pools with both base and added accounts plus EveryAPI overflow entries.
+	// Pool status RPC returns all four pools with both base and added accounts plus EveryAPI overflow entries.
 	status, err := cl.ProviderPoolStatus(ctx, "", false)
 	if err != nil {
 		t.Fatalf("ProviderPoolStatus: %v", err)
 	}
-	if !status.Enabled || len(status.Pools) != 3 {
-		t.Fatalf("status = %+v, want enabled with 3 pools", status)
+	if !status.Enabled || len(status.Pools) != 4 {
+		t.Fatalf("status = %+v, want enabled with 4 pools", status)
 	}
 	wantAccounts := map[string][]string{
 		"claude":      {"claude", "claude-work"},
 		"codex":       {"codex", "codex-team"},
 		"antigravity": {"antigravity", "antigravity-personal"},
+		"grok":        {"grok", "grok-work"},
 	}
 	for _, pool := range status.Pools {
 		var got []string

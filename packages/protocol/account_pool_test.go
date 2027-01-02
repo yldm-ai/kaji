@@ -3,7 +3,7 @@ package protocol
 import "testing"
 
 func TestAccountPoolKindsAndEnv(t *testing.T) {
-	for _, kind := range []string{"claude", "codex", "antigravity"} {
+	for _, kind := range []string{"claude", "codex", "antigravity", "grok"} {
 		if !IsAccountPoolKind(kind) {
 			t.Errorf("IsAccountPoolKind(%q) = false, want true", kind)
 		}

@@ -11,7 +11,7 @@ export const zhHans: Messages = {
     agents: {
       title: "支持的编程智能体 | Kaji",
       description:
-        "Kaji 对 Claude Code、Codex、OpenCode、Cursor、Gemini CLI、Kimi、Pi 和 Oh My Pi 分别支持哪些功能，以及还能添加哪些智能体。",
+        "Kaji 对 Claude Code、Codex、OpenCode、Cursor、Gemini CLI、Grok、Kimi、Pi 和 Oh My Pi 分别支持哪些功能，以及还能添加哪些智能体。",
     },
     skyport: {
       title: "星港：Kaji Studio 的 3D 园区",

@@ -30,10 +30,14 @@ func TestSignIns(t *testing.T) {
 		{"antigravity empty token", ".antigravity-empty/antigravity-cli/antigravity-oauth-token", "   \n", false},
 		{"opencode subscription", ".local/share/opencode/auth.json", `{"everyapi":{"type":"api"},"anthropic":{"type":"oauth"}}`, true},
 		{"opencode key", ".local/share/opencode/auth.json", `{"everyapi":{"type":"api"}}`, false},
+		{"grok account", ".grok/auth.json", `{"https://auth.x.ai::1":{"key":"x","auth_mode":"oidc"}}`, true},
+		{"grok further account", ".grok-work/auth.json", `{"https://auth.x.ai::1":{"key":"x","auth_mode":"oidc"}}`, true},
+		{"grok signed out", ".grok/auth.json", `{}`, false},
+		{"grok through everyapi", ".config/everyapi/grok-home/auth.json", `{"a":{"key":"x","auth_mode":"oidc"}}`, false},
 		{"broken file", ".codex/auth.json", `{`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, name := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "ANTIGRAVITY_GEMINI_DIR", "CLAUDE_CODE_OAUTH_TOKEN"} {
+			for _, name := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_HOME", "ANTIGRAVITY_GEMINI_DIR", "CLAUDE_CODE_OAUTH_TOKEN"} {
 				t.Setenv(name, "")
 			}
 			home := t.TempDir()

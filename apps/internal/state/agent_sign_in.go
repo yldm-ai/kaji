@@ -50,8 +50,10 @@ func AgentLoginCommand(id string) (login, status []string) {
 		return []string{"codex", "login"}, []string{"codex", "login", "status"}
 	case "antigravity":
 		return []string{"agy", "login"}, []string{"agy", "login", "--status"}
-	case protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID, protocol.EveryAPIPiProviderID, protocol.EveryAPIOpenCodeProviderID:
+	case protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID, protocol.EveryAPIPiProviderID, protocol.EveryAPIOpenCodeProviderID, protocol.EveryAPIGrokProviderID:
 		return []string{"everyapi", "auth", "login"}, []string{"everyapi", "auth", "status"}
+	case "grok":
+		return []string{"grok", "login"}, []string{"grok", "models"}
 	case "cursor":
 		return []string{"cursor-agent", "login"}, nil
 	case "opencode":
@@ -208,7 +210,7 @@ func (s *AppState) setSignIn(id string, c signInCheck) {
 }
 
 func askSignIn(ctx context.Context, status, env []string) SignIn {
-	extra := []string{"DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "AGY_CLI_DISABLE_AUTO_UPDATE=true"}
+	extra := []string{"DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "AGY_CLI_DISABLE_AUTO_UPDATE=true", "GROK_DISABLE_AUTOUPDATER=1"}
 	if status[0] == "agy" {
 		if dir := envValue(env, protocol.AntigravityAccountEnv); dir != "" {
 			shimHome, err := os.MkdirTemp("", "kaji-agy-signin-*")
@@ -292,6 +294,16 @@ func readSignIn(program, out string, err error) SignIn {
 			return SignedIn
 		}
 		return SignedOut
+	}
+	if program == "grok" {
+		// It lists its models either way and ends with 0.
+		switch {
+		case strings.Contains(out, "You are not authenticated"):
+			return SignedOut
+		case strings.Contains(out, "You are logged in"):
+			return SignedIn
+		}
+		return SignInUnknown
 	}
 	switch {
 	case err == nil:

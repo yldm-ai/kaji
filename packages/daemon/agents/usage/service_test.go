@@ -62,13 +62,6 @@ func TestUsageCollectorsRealHTTPParsing(t *testing.T) {
 			"data": map[string]any{"label": "team", "usage": 10.0, "usage_daily": 2.0, "usage_weekly": 5.0, "usage_monthly": 10.0, "limit": lim},
 		})
 	})
-	mux.HandleFunc("/grok", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-XAI-Token-Auth") != "xai-grok-cli" {
-			http.Error(w, "missing header", 400)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"plan": "pro", "used_credits": 30, "total_credits": 100})
-	})
 	mux.HandleFunc("/minimax", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"model_remains": []map[string]any{{"model_name": "M2.5", "current_interval_total_count": 100, "current_interval_usage_count": 70}},
@@ -90,7 +83,6 @@ func TestUsageCollectorsRealHTTPParsing(t *testing.T) {
 	t.Setenv("KIMI_TOKEN", "kimi-tok")
 	t.Setenv("OPENCODE_API_KEY", "oc-tok")
 	t.Setenv("OPENROUTER_API_KEY", "or-tok")
-	t.Setenv("GROK_API_KEY", "grok-tok")
 	t.Setenv("MINIMAX_API_KEY", "mm-tok")
 	t.Setenv("ZAI_API_KEY", "zai-tok")
 
@@ -107,13 +99,14 @@ func TestUsageCollectorsRealHTTPParsing(t *testing.T) {
 		Kimi:       srv.URL + "/kimi",
 		OpenCodeGo: srv.URL + "/opencode",
 		OpenRouter: srv.URL + "/openrouter",
-		Grok:       srv.URL + "/grok",
 		MiniMax:    srv.URL + "/minimax",
 		ZAI:        srv.URL + "/zai",
 	}
 
-	// Muse and Antigravity start local CLIs; they are covered by muse_test.go.
-	svc.SetPluginFilter(func(pluginID string) bool { return strings.HasSuffix(pluginID, "-usage-source") })
+	// Muse, Antigravity and Grok start local CLIs; they are covered by muse_test.go and grok_test.go.
+	svc.SetPluginFilter(func(pluginID string) bool {
+		return strings.HasSuffix(pluginID, "-usage-source") && pluginID != "grok-usage-source"
+	})
 	snaps := svc.Snapshot(context.Background(), true)
 	byID := make(map[string]float64)
 	for _, s := range snaps {
@@ -135,7 +128,6 @@ func TestUsageCollectorsRealHTTPParsing(t *testing.T) {
 		"kimi":       25.0,
 		"opencode":   15.0,
 		"openrouter": 20.0,
-		"grok":       30.0,
 		"minimax":    30.0,
 		"zai":        45.0,
 	}

@@ -4,6 +4,7 @@ package providers
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -427,21 +428,38 @@ func acpThinkingCall(st *acpSessionState, label, providerSessionID, level string
 	return &acpCall{method: "session/set_config_option", params: map[string]any{"sessionId": providerSessionID, "configId": opt.ID, "value": level}}, nil
 }
 
+// acpSessionTitle is a title that an agent gave its session, "" for one that only repeats the instructions Kaji puts before the first prompt, as Grok's does until it has a summary.
+func acpSessionTitle(title string) string {
+	title = strings.TrimSpace(title)
+	if strings.HasPrefix(title, "<system-instructions>") {
+		return ""
+	}
+	return title
+}
+
 // parseACPPromptUsage reads the token counts in the answer to a prompt. The protocol counts cached input within inputTokens, so that inputTokens and outputTokens add up to totalTokens, as Gemini CLI does; OpenCode and older adapters send it beside them and add it to the total.
 func parseACPPromptUsage(raw json.RawMessage) *protocol.SessionUsage {
-	var resp struct {
-		Usage *struct {
-			TotalTokens       int `json:"totalTokens"`
-			InputTokens       int `json:"inputTokens"`
-			OutputTokens      int `json:"outputTokens"`
-			CachedReadTokens  int `json:"cachedReadTokens"`
-			CachedWriteTokens int `json:"cachedWriteTokens"`
-		} `json:"usage"`
+	type counts struct {
+		TotalTokens       int `json:"totalTokens"`
+		InputTokens       int `json:"inputTokens"`
+		OutputTokens      int `json:"outputTokens"`
+		CachedReadTokens  int `json:"cachedReadTokens"`
+		CachedWriteTokens int `json:"cachedWriteTokens"`
 	}
-	if jsonv2.Unmarshal(raw, &resp, jsonv2Compat) != nil || resp.Usage == nil {
+	var resp struct {
+		Usage *counts `json:"usage"`
+		// Grok sends the sum of the prompt's requests here.
+		Meta struct {
+			Usage *counts `json:"usage"`
+		} `json:"_meta"`
+	}
+	if jsonv2.Unmarshal(raw, &resp, jsonv2Compat) != nil {
 		return nil
 	}
-	u := resp.Usage
+	u := cmp.Or(resp.Usage, resp.Meta.Usage)
+	if u == nil {
+		return nil
+	}
 	usage := &protocol.SessionUsage{InputTokens: u.InputTokens + u.CachedWriteTokens, OutputTokens: u.OutputTokens, CachedInputTokens: u.CachedReadTokens}
 	if cached := u.CachedReadTokens + u.CachedWriteTokens; cached <= u.InputTokens && (u.TotalTokens == 0 || u.TotalTokens == u.InputTokens+u.OutputTokens) {
 		usage.InputTokens = u.InputTokens - u.CachedReadTokens
@@ -497,8 +515,10 @@ func (p *ACPProvider) handleACPSessionUpdate(raw json.RawMessage, sink EventSink
 		mu.Unlock()
 		sink.OnUsage(snapshot)
 	case "session_info_update":
-		if u.Title != nil && strings.TrimSpace(*u.Title) != "" {
-			reportSessionInfo(sink, SessionInfo{Title: strings.TrimSpace(*u.Title)})
+		if u.Title != nil {
+			if title := acpSessionTitle(*u.Title); title != "" {
+				reportSessionInfo(sink, SessionInfo{Title: title})
+			}
 		}
 	}
 }

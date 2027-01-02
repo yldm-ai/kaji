@@ -35,6 +35,9 @@ func TestReadSignIn(t *testing.T) {
 		{"agy", "Error: not signed in; run 'agy login' to sign in", refused, SignedOut},
 		{"agy", "unknown flag", refused, SignInUnknown},
 		{"codex", "", errors.New("exec format error"), SignInUnknown},
+		{"grok", "You are not authenticated.\nDefault model: grok-4.6\n", nil, SignedOut},
+		{"grok", "You are logged in with grok.com.\n", nil, SignedIn},
+		{"grok", "something else", nil, SignInUnknown},
 	} {
 		if got := readSignIn(c.program, c.out, c.err); got != c.want {
 			t.Errorf("%s %q: %v, want %v", c.program, c.out, got, c.want)

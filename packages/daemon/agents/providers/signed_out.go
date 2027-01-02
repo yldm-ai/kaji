@@ -120,12 +120,23 @@ func (p *PiRPCProvider) signedOut(ctx context.Context, launch LaunchOverride) bo
 	return json.Unmarshal(raw, &data) == nil && data.Models != nil && len(*data.Models) == 0
 }
 
-// signedOut asks `agy login --status` whether the Antigravity account has a sign-in.
-// Isolated Antigravity account profiles use a temporary shim HOME with `.gemini -> <accountDir>` and file-backed token storage so `agy login --status` checks that account's credentials without touching the user's real HOME or keyring.
+// signedOut asks the program of an agent that can tell, which are Antigravity and Grok.
 func (p *ACPProvider) signedOut(ctx context.Context, launch LaunchOverride) bool {
-	if p.spec.Vendor != "antigravity" || everyAPITool(launch.Command) != "" {
+	if everyAPITool(launch.Command) != "" {
 		return false
 	}
+	switch p.spec.Vendor {
+	case "grok":
+		return p.grokSignedOut(ctx, launch)
+	case "antigravity":
+		return p.antigravitySignedOut(ctx, launch)
+	}
+	return false
+}
+
+// antigravitySignedOut asks `agy login --status` whether the Antigravity account has a sign-in.
+// Isolated Antigravity account profiles use a temporary shim HOME with `.gemini -> <accountDir>` and file-backed token storage so `agy login --status` checks that account's credentials without touching the user's real HOME or keyring.
+func (p *ACPProvider) antigravitySignedOut(ctx context.Context, launch LaunchOverride) bool {
 	var bin string
 	var ok bool
 	if len(launch.Command) > 0 {

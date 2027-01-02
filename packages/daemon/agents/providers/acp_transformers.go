@@ -39,6 +39,7 @@ type acpVendor struct {
 
 var acpVendors = map[string]acpVendor{
 	"antigravity": {toolCall: AntigravityToolCall, mcpCall: antigravityMCPRequest},
+	"grok":        {toolCall: GrokToolCall, mcpCall: grokMCPRequest},
 	"hermes":      {toolCall: HermesToolCall},
 	"hoplite":     {notification: HopliteRunPhase},
 }

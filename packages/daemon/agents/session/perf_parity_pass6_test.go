@@ -8,8 +8,8 @@ import (
 )
 
 func TestUsageLimitMatcherParity(t *testing.T) {
-	refUsage := regexp.MustCompile(`(?i)you(?:'|’)ve hit your (?:(?:session|weekly|5[- ]hour|usage) )?limit|usage[ _-]?limit|usagelimitexceeded|rate[ _-]?limit|too many requests`)
-	refBilling := regexp.MustCompile(`(?i)insufficient_quota|billing_error|exceeded your current quota|credit balance (?:is )?too low|credits? (?:depleted|exhausted)|out of credits`)
+	refUsage := regexp.MustCompile(`(?i)you(?:'|’)ve hit your (?:(?:session|weekly|5[- ]hour|usage) )?limit|usage[ _-]?limit|usagelimitexceeded|rate[ _-]?limit|too many requests|you hit your weekly limit`)
+	refBilling := regexp.MustCompile(`(?i)insufficient_quota|billing_error|exceeded your current quota|credit balance (?:is )?too low|credits? (?:depleted|exhausted)|out of credits|usage balance exhausted|spending[ -]limit|hit the credit limit`)
 	refAccount := regexp.MustCompile(`(?i)usage[ _-]?limit|hit your`)
 
 	cases := []string{
@@ -41,6 +41,11 @@ func TestUsageLimitMatcherParity(t *testing.T) {
 		"credit exhausted",
 		"credits exhausted",
 		"out of credits",
+		"Usage balance exhausted",
+		"over your spending limit",
+		"spending-limit",
+		"You've hit the credit limit for your plan.",
+		"You hit your weekly limit.",
 		"credit card declined",
 		"normal error message",
 		"you hit your target",

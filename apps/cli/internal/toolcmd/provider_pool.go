@@ -17,9 +17,9 @@ import (
 func newProviderPoolCmd() *cobra.Command {
 	var refresh bool
 	cmd := &cobra.Command{
-		Use:   "pool [claude|codex|antigravity]",
+		Use:   "pool [claude|codex|antigravity|grok]",
 		Short: "Show local multi-account subscription pools, quota order, and EveryAPI overflow status",
-		Long: `Show the local subscription accounts configured for Claude Code, Codex, and Antigravity,
+		Long: `Show the local subscription accounts configured for Claude Code, Codex, Antigravity, and Grok,
 their remaining quota order, exhaustion cooldowns, and EveryAPI overflow readiness.
 All subscription credentials remain strictly local on this host.`,
 		Args: cobra.MaximumNArgs(1),

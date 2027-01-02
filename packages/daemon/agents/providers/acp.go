@@ -746,7 +746,7 @@ func (p *ACPProvider) handleACPSessionNotification(
 		}
 	case "session_info_update":
 		if title := upd.Get("title"); title.Type == gjson.String {
-			if trimmed := strings.TrimSpace(title.Str); trimmed != "" {
+			if trimmed := acpSessionTitle(title.Str); trimmed != "" {
 				reportSessionInfo(sink, SessionInfo{Title: strings.Clone(trimmed)})
 			}
 		}

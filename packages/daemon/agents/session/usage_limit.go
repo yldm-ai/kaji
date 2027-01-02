@@ -519,12 +519,16 @@ func hasPrefixFoldASCII(s, lower string) bool {
 	return true
 }
 
-// isBillingDepletionText matches (?i)insufficient_quota|billing_error|exceeded your current quota|credit balance (?:is )?too low|credits? (?:depleted|exhausted)|out of credits
+// isBillingDepletionText matches (?i)insufficient_quota|billing_error|exceeded your current quota|credit balance (?:is )?too low|credits? (?:depleted|exhausted)|out of credits|usage balance exhausted|spending[ -]limit|hit the credit limit
 func isBillingDepletionText(s string) bool {
 	if containsFoldASCII(s, "insufficient_quota") ||
 		containsFoldASCII(s, "billing_error") ||
 		containsFoldASCII(s, "exceeded your current quota") ||
-		containsFoldASCII(s, "out of credits") {
+		containsFoldASCII(s, "out of credits") ||
+		containsFoldASCII(s, "usage balance exhausted") ||
+		containsFoldASCII(s, "spending limit") ||
+		containsFoldASCII(s, "spending-limit") ||
+		containsFoldASCII(s, "hit the credit limit") {
 		return true
 	}
 	for off := 0; off < len(s); {
@@ -547,9 +551,9 @@ func isBillingDepletionText(s string) bool {
 	return false
 }
 
-// isUsageLimitText matches (?i)you(?:'|’)ve hit your (?:(?:session|weekly|5[- ]hour|usage) )?limit|usage[ _-]?limit|usagelimitexceeded|rate[ _-]?limit|too many requests
+// isUsageLimitText matches (?i)you(?:'|’)ve hit your (?:(?:session|weekly|5[- ]hour|usage) )?limit|you hit your weekly limit|usage[ _-]?limit|usagelimitexceeded|rate[ _-]?limit|too many requests
 func isUsageLimitText(s string) bool {
-	if containsFoldASCII(s, "too many requests") || containsFoldASCII(s, "usagelimitexceeded") {
+	if containsFoldASCII(s, "too many requests") || containsFoldASCII(s, "usagelimitexceeded") || containsFoldASCII(s, "you hit your weekly limit") {
 		return true
 	}
 	for off := 0; off < len(s); {

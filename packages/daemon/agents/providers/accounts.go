@@ -81,5 +81,6 @@ var accountAgents = map[string]string{
 	"claude":                     "Claude Code",
 	"codex":                      "Codex",
 	"antigravity":                "Antigravity",
+	"grok":                       "Grok",
 	protocol.KajiAgentProviderID: "Kaji",
 }

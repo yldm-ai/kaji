@@ -12,7 +12,7 @@ const (
 )
 
 // AccountPoolKinds lists the local subscription provider families managed by the multi-account pool.
-var AccountPoolKinds = []string{"claude", "codex", "antigravity"}
+var AccountPoolKinds = []string{"claude", "codex", "antigravity", "grok"}
 
 // IsAccountPoolKind reports whether kind is one of the local subscription provider families managed by the account pool.
 func IsAccountPoolKind(kind string) bool {
