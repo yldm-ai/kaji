@@ -241,3 +241,17 @@ func TestOverviewOpensTheChosenSessionOfAnotherHost(t *testing.T) {
 		})
 	}
 }
+
+// TestAComputerOutOfReachIsOffline has a computer that does not answer in the list of machines, which has nothing to do with Tailscale.
+func TestAComputerOutOfReachIsOffline(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Hosts.Set([]state.HostEntry{{ID: "mill", Name: "Mill", URL: "ws://127.0.0.1:2/ws"}})
+		return dragdrop.Area{Children: []core.Node{View{App: s}}}
+	}, nsgotest.Size(310, 900), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	app.Settle()
+	if got := app.Find("id:overview-machine-status-mill").Text; got != "Offline" {
+		t.Errorf("a computer out of reach reads %q", got)
+	}
+}
