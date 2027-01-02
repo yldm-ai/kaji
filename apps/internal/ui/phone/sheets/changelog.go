@@ -15,13 +15,14 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 )
 
-// ChangelogSheet is changelogDialog on a phone, which has no keys and so no notice of changed ones.
-func ChangelogSheet(cx *core.Scope, app *state.AppState, visible func() []changelog.Release, hasMore func() bool, more func()) core.Node {
+// ChangelogSheet is changelogDialog on a phone or a tablet. keys compares the changed default keys, for a tablet with a keyboard.
+func ChangelogSheet(cx *core.Scope, app *state.AppState, visible func() []changelog.Release, hasMore func() bool, more func(), keys func(*core.Scope) core.Node) core.Node {
 	sh, colors := app.Shell, phone.ColorsOf(cx)
 	text := func(markdown string) core.Node {
 		return ui.TextView{Markdown: markdown, Selectable: true, Styles: textview.Styles{textview.PartRoot: phone.TypeReading}}
 	}
 	return phone.Sheet{TestID: "changelog-dialog", Open: sh.ChangelogOpen.Get, OnClose: func() { sh.CloseChangelog(changelog.Latest()) }, Title: func() string { return locales.ShellWhatsNew(cx) }, Children: []core.Node{phone.Pad(20,
+		core.Show{When: sh.KeymapNotice.Get, Then: keys},
 		core.Each(visible, func(r changelog.Release) string { return r.Version }, func(cx *core.Scope, item func() changelog.Release, _ func() int) core.Node {
 			r := core.Untracked(cx, item)
 			kids := []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8}, Children: []core.Node{

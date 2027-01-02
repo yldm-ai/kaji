@@ -576,6 +576,10 @@ func (sh *Stack) OpenCompose(to ComposeTarget) {
 
 // LeaveOverlays closes what lies over the page ActiveNav shows, for one that is about to open.
 func (sh *Stack) LeaveOverlays() {
+	if sh.PhoneColumns.GetUntracked() {
+		// There the page of a new conversation is in the place of the one that opens. It keeps its text.
+		sh.CloseCompose()
+	}
 	if !sh.app.SinglePane.GetUntracked() {
 		sh.MoreOpen.Set(false)
 		return

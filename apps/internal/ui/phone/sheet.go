@@ -9,6 +9,18 @@ import (
 // sheetCorners is a sheet's top.
 var sheetCorners = core.Style{CornerRadii: core.Corners{TopLeft: RadiusSheet, TopRight: RadiusSheet}, BorderCurve: core.BorderCurveContinuous}
 
+// A sheet in a window wider than this is a card in the middle above its lower edge, as rows across a tablet would leave their text and their keys far apart.
+const sheetWidth core.Points = 560
+
+// sheetShape is the shape of a sheet in the window there is (tracked).
+func sheetShape(env *core.Env) core.Style {
+	if env.Window().Width <= sheetWidth+2*Inset {
+		return sheetCorners
+	}
+	side := (env.Window().Width - sheetWidth) / 2
+	return core.Style{Margin: core.Edges{Left: side, Right: side, Bottom: 24}, CornerRadius: RadiusSheet, BorderCurve: core.BorderCurveContinuous}
+}
+
 // Sheet is a bottom sheet whose content brings its own side padding, as a page's does. Title names it for assistive technology and shows as its first row unless NoTitle.
 type Sheet struct {
 	TestID  string
@@ -40,7 +52,7 @@ func (s Sheet) Render(cx *core.Scope) core.Node {
 		}
 		kids = append([]core.Node{core.View{Style: title, Children: row}}, kids...)
 	}
-	style := core.Style{Gap: 4, MaxHeight: core.Pct(90)}.Merge(sheetCorners)
+	style := core.Style{Gap: 4, MaxHeight: core.Pct(90)}
 	// The sheet's own side padding would keep rows from its edges.
 	content := core.Node(core.View{Style: Fill.Merge(core.Style{Margin: core.Symmetric(0, -Inset)}), Children: kids})
 	if s.Fill {
@@ -52,7 +64,7 @@ func (s Sheet) Render(cx *core.Scope) core.Node {
 	if s.Foot != nil {
 		parts = append(parts, core.View{Style: core.Style{FlexShrink: core.NoShrink, Margin: core.Symmetric(0, -Inset)}, Children: []core.Node{s.Foot}})
 	}
-	return ui.Sheet{TestID: s.TestID, Open: s.Open, OnClose: s.OnClose, CloseOnSwipe: true, LabelFunc: s.Title, Style: style, StyleFunc: func() core.Style { return SheetStyle(cx, colors) }, Children: parts}
+	return ui.Sheet{TestID: s.TestID, Open: s.Open, OnClose: s.OnClose, CloseOnSwipe: true, LabelFunc: s.Title, Style: style, StyleFunc: func() core.Style { return SheetStyle(cx, colors).Merge(sheetShape(cx.Env())) }, Children: parts}
 }
 
 // sheetScroll scrolls what a sheet holds once that is higher than the sheet. While all of it fits, nothing in it moves. With last it runs on to the sheet's lower edge and ends clear of the home indicator, in place of being cut off above it.

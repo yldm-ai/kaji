@@ -12,8 +12,8 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 )
 
-// PhoneCompose is what the compose key opens over any page (ShellUIState.ComposeOpen), for the person, session or project ShellUIState.ComposeTo names. It keeps its text until the host has taken it.
-func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) core.Node {
+// PhoneCompose is what the compose key opens over any page (ShellUIState.ComposeOpen), for the person, session or project ShellUIState.ComposeTo names. It keeps its text until the host has taken it. over covers the window in one column. beside takes the place of the pages in two, where the tabs stay in reach.
+func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) (over, beside core.Node) {
 	sh, h := navigation.Of(app.Shell), app.Home
 	closed := func() *core.Signal[bool] { return core.NewSignal(cx, false) }
 	w := &orderui.WorkCompose{
@@ -129,17 +129,26 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) c
 		})
 	})
 	cx.Cleanup(w.Close)
-	return core.Show{When: sh.ComposeOpen.Get, Then: func(cx *core.Scope) core.Node {
+	// dismiss is the system's way back: it leaves the search before the page.
+	dismiss := func() {
+		if w.Finding.GetUntracked() {
+			w.Finding.Set(false)
+			return
+		}
+		w.Close()
+	}
+	over = core.Show{When: func() bool { return sh.ComposeOpen.Get() && !sh.PhoneColumns.Get() }, Then: func(cx *core.Scope) core.Node {
 		return core.Modal{TestID: "compose", Animation: core.ModalSlide, Presentation: core.ModalFullScreen, LabelFunc: func() string { return locales.PhoneNewConversation(cx) },
-			OnRequestClose: func(string) {
-				if w.Finding.GetUntracked() {
-					w.Finding.Set(false)
-					return
-				}
-				w.Close()
-			},
-			Style: core.Style{FlexGrow: 1}, StyleFunc: theme.Filled(phone.ColorsOf(cx).Background),
+			OnRequestClose: func(string) { dismiss() },
+			Style:          core.Style{FlexGrow: 1}, StyleFunc: theme.Filled(phone.ColorsOf(cx).Background),
 			Children: []core.Node{phone.PushPage(cx, w.Page), w.Sheets(cx)},
 		}
 	}}
+	beside = core.Show{When: func() bool { return sh.ComposeOpen.Get() && sh.PhoneColumns.Get() }, Then: func(cx *core.Scope) core.Node {
+		cx.OnBackPress(func() bool { dismiss(); return true })
+		return core.View{TestID: "compose", LabelFunc: func() string { return locales.PhoneNewConversation(cx) }, Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0)}, StyleFunc: theme.Filled(phone.ColorsOf(cx).Background),
+			Children: []core.Node{phone.PushPage(cx, w.Page), w.Sheets(cx)},
+		}
+	}}
+	return over, beside
 }

@@ -311,7 +311,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 					core.View{
 						Ref:       content,
 						Style:     core.Style{AlignItems: core.AlignCenter},
-						StyleFunc: compactPadding(compact, core.All(24)),
+						StyleFunc: compactPadding(cx, compact, core.All(24)),
 						Children: []core.Node{
 							core.View{
 								Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(800), Gap: 20},

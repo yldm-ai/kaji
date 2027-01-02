@@ -12,19 +12,19 @@ import (
 	"github.com/yldm-ai/kaji/apps/internal/ui/screens"
 	companydata "github.com/yldm-ai/kaji/apps/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/internal/ui/screens/settingsdata"
-	"github.com/yldm-ai/kaji/apps/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 var destinationLook = screens.PageLook{
-	Compact: func(cx *core.Scope) bool { w := cx.Env().Window().Width; return w > 0 && w < theme.CompactBreakpoint },
+	// Also on a tablet: there the page has one of two columns, and its tabs, rows and keys are those of the pages around it. What only the window's width tells would also change under a page that is built once.
+	Compact: func(*core.Scope) bool { return true },
 	Touch: func(cx *core.Scope) bool {
 		idiom := cx.Env().Idiom()
 		return idiom == core.IdiomPhone || idiom == core.IdiomTablet
 	},
 	Line:   phoneLine,
 	Pushed: phone.Pushed, Push: phone.PushPage, Header: phone.PageHeader, Back: phone.Back,
-	Section: phone.TypeSection, Inset: phone.Inset, Radius: phone.RadiusCard,
+	Section: phone.TypeSection, Inset: phone.Inset, Radius: phone.RadiusCard, Width: phone.MaxWidth,
 	BoardCard: phone.Rounded(phone.RadiusCard),
 	Settings: func(cx *core.Scope, app *state.AppState) core.Node {
 		return prefsui.SettingsList(cx, app, screens.SettingsSectionInfo)
@@ -68,7 +68,7 @@ var destinationLook = screens.PageLook{
 		if trailing != nil {
 			children = append(children, core.View{Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{trailing}})
 		}
-		return core.View{Style: core.Style{Gap: 12, Padding: core.Symmetric(8, phone.Inset), FlexShrink: core.NoShrink}, Children: children}
+		return core.View{Style: core.Style{Gap: 12, Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), AlignSelf: core.AlignCenter, Padding: core.Symmetric(8, phone.Inset), FlexShrink: core.NoShrink}, Children: children}
 	},
 	Empty: func(cx *core.Scope, text func() string, action core.Node) core.Node {
 		children := []core.Node{phone.Label(text, phone.TypeBody.Merge(core.Style{TextAlign: core.TextAlignCenter}), phone.ColorsOf(cx).Muted, 0)}

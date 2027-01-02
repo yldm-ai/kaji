@@ -14,10 +14,15 @@ func compactMemo(cx *core.Scope) *core.Memo[bool] {
 }
 
 // compactPadding is a screen's content inset on a compact layout, where the desktop's 24 points waste a phone's width.
-func compactPadding(compact *core.Memo[bool], wide core.Edges) func() core.Style {
+func compactPadding(cx *core.Scope, compact *core.Memo[bool], wide core.Edges) func() core.Style {
+	layout := Pages.Use(cx)
 	return func() core.Style {
 		if compact.Get() {
-			return core.Style{Padding: core.Edges{Top: 12, Right: 16, Bottom: wide.Bottom, Left: 16}, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}}
+			s := core.Style{Padding: core.Edges{Top: 12, Right: 16, Bottom: wide.Bottom, Left: 16}, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}}
+			if layout.Width > 0 {
+				s.Width, s.MaxWidth, s.AlignSelf = core.Pct(100), core.Pt(layout.Width), core.AlignCenter
+			}
+			return s
 		}
 		return core.Style{Padding: wide}
 	}

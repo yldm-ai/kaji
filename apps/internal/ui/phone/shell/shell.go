@@ -4,7 +4,6 @@ package shell
 import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone"
@@ -89,7 +88,7 @@ func hostShell(cx *core.Scope, client Client, app *state.AppState) core.Node {
 		if r.Page == "" {
 			phone.UseSystemBar(cx, &p)
 			// The tabs are under the pages, or beside them. Going from one to the other builds the tabs anew and leaves every page as it is, with its draft and its place.
-			p.Children = []core.Node{core.Show{When: columns, Then: noPage, Else: root}}
+			p.Children = []core.Node{core.Show{When: columns, Then: func(cx *core.Scope) core.Node { return noPage(cx, app) }, Else: root}}
 			return p
 		}
 		phone.UseSystemBar(cx, &p)
@@ -116,6 +115,7 @@ func hostShell(cx *core.Scope, client Client, app *state.AppState) core.Node {
 		return p
 	})
 	// Named by the computer, so that another one's pages start at their top and with nothing focused.
+	compose, composeBeside := pages.PhoneCompose(cx, app, company)
 	return core.View{TestID: "phone-host-" + core.Untracked(cx, app.ActiveHostID.Get), Style: phone.Fill, StyleFunc: theme.Filled(colors.Background), Children: []core.Node{
 		pages.PhoneCall(cx, app, core.View{Style: phone.Fill.Merge(core.Style{Direction: core.Row}), Children: []core.Node{
 			core.Show{When: columns, Then: func(cx *core.Scope) core.Node {
@@ -135,21 +135,21 @@ func hostShell(cx *core.Scope, client Client, app *state.AppState) core.Node {
 					}},
 				}
 			}},
-			stack,
+			core.View{Style: phone.Fill, Children: []core.Node{stack, composeBeside}},
 		}}),
-		pages.PhoneCompose(cx, app, company),
+		compose,
 	}}
 }
 
-// The window from which the tabs stand beside the pages they push: an unfolded phone or a tablet, whichever way it is held. A phone on its side is as wide, and too low for a list and a keyboard.
+// The window from which the tabs stand beside the pages they push: an unfolded phone or a tablet, whichever way it is held. Only the size counts: the interface that a computer serves runs in a web view, which takes an iPad with a trackpad for a desktop. A phone on its side is as wide, and too low for a list and a keyboard.
 const (
 	columnsWidth  core.Points = 670
 	columnsHeight core.Points = 540
 )
 
 func twoColumns(env *core.Env) bool {
-	w, idiom := env.Window(), env.Idiom()
-	return (idiom == core.IdiomPhone || idiom == core.IdiomTablet) && w.Width >= columnsWidth && w.Height >= columnsHeight
+	w := env.Window()
+	return w.Width >= columnsWidth && w.Height >= columnsHeight
 }
 
 // How narrow and how wide the tabs can be made, and what they always leave for the page beside them.
@@ -197,8 +197,8 @@ func tabsHandle(cx *core.Scope, window, width func() core.Points, set func(core.
 }
 
 // noPage stands beside the tabs until a page is opened.
-func noPage(cx *core.Scope) core.Node {
-	return core.View{TestID: "phone-no-page", Style: phone.Fill.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}), Children: []core.Node{theme.Icon(lucide.MessagesSquare, 40, phone.ColorsOf(cx).Faint)}}
+func noPage(cx *core.Scope, app *state.AppState) core.Node {
+	return core.View{TestID: "phone-no-page", Style: phone.Fill, Children: []core.Node{pages.PhoneLanding(cx, app)}}
 }
 
 // page is the page of route r, the client's own where it has one. Each brings its header and its insets.

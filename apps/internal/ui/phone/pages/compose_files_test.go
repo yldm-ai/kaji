@@ -10,7 +10,9 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/ui/phone/navigation"
+	orderui "github.com/yldm-ai/kaji/apps/internal/ui/phone/orders"
 )
 
 // TestComposeTakesFilesWithoutAPath picks a file for new work in a browser, which names no path.
@@ -33,7 +35,7 @@ func TestComposeTakesFilesWithoutAPath(t *testing.T) {
 func startDictating(t *testing.T) *phoneHostRig {
 	t.Helper()
 	sessions, ready := phoneCompany()
-	r := startPhoneHost(t, sessions, ready, PhoneCompose, nsgotest.Environment(core.Environment{Locale: "en", Speech: true}))
+	r := startPhoneHost(t, sessions, ready, composePage, nsgotest.Environment(core.Environment{Locale: "en", Speech: true}))
 	navigation.Of(r.s.Shell).OpenCompose(navigation.ComposeTarget{Provider: "codex"})
 	r.Settle()
 	r.Advance(time.Second)
@@ -93,4 +95,10 @@ func TestComposeKeepsWhatIsTypedWhileItListens(t *testing.T) {
 	if got := r.Find(field).Text; got != "Rebuild this page and test it" {
 		t.Errorf("the page has %q", got)
 	}
+}
+
+// composePage is the page of a new conversation in either of its places.
+func composePage(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) core.Node {
+	over, beside := PhoneCompose(cx, app, s)
+	return core.Group{over, beside}
 }

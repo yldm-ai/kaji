@@ -22,7 +22,7 @@ func TestComposeOpensWithWhatWasNotSent(t *testing.T) {
 		t.Run(to, func(t *testing.T) {
 			storage := map[string]string{}
 			open := func() *phoneHostRig {
-				r := startPhoneHost(t, nil, func(h *phoneHost) { h.always(protocol.MsgStudioStaffReq, staff) }, PhoneCompose, nsgotest.Storage(maps.Clone(storage)))
+				r := startPhoneHost(t, nil, func(h *phoneHost) { h.always(protocol.MsgStudioStaffReq, staff) }, composePage, nsgotest.Storage(maps.Clone(storage)))
 				r.WaitUntil(5*time.Second, func() bool { return len(r.s.Shell.Studio.GetUntracked().Staff.GetUntracked()) == 1 })
 				navigation.Of(r.s.Shell).OpenCompose(navigation.ComposeTarget{})
 				r.Settle()
