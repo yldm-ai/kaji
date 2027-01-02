@@ -85,3 +85,10 @@ reason = "xmlbuilder2 is loaded only to write a sitemap, which apps/site turns o
 id = "GHSA-4cm8-f57v-mqm6"
 ignoreUntil = 2027-03-31
 reason = "prettier 3.10.2 has the fix of 3.9.10; the range of the advisory cannot be read"
+
+# This is about the overlay network driver of the Docker server, github.com/moby/moby/v2, which loses its iptables rules when firewalld reloads. nsgo-deployer, which the daemon uses, brings only Docker's API client and its types (github.com/moby/moby/client and github.com/moby/moby/api), never the server.
+
+[[IgnoredVulns]]
+id = "GHSA-6jhp-7446-hf7f"
+ignoreUntil = 2027-03-31
+reason = "Docker server only; Kaji has only the API client and its types"
