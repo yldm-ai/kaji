@@ -11270,6 +11270,7 @@ github.com/nsgo-dev/nsgo-deployer/deployview/locales:
   running: "稼働中"
   idle: "停止中"
   failing: "異常"
+  unknown: "不明"
   ready: "{ready}/{wanted} 準備完了"
   image: "イメージ"
   release: "リリース"

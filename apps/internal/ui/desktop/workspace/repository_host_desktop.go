@@ -39,7 +39,7 @@ type daemonHost struct {
 	// hostID is the computer the daemon runs on. The app may turn to another one while a write of the view is under way.
 	hostID string
 	os     string
-	// language is the app's, for the host's own errors. The view calls the host from goroutines of its own, which must not read the app's signals.
+	// language is the one the app shows, for the host's own errors. The view calls the host from goroutines of its own, which must not read the app's signals.
 	language atomic.Pointer[string]
 	// hold waits until a change of the checkout at dir, or of the workspace's own when dir is empty, may be made, and returns why it may not. waited is set when the user was asked first.
 	hold func(ctx context.Context, dir string) (waited bool, err error)
@@ -67,9 +67,9 @@ type repositoryWrite struct {
 	stashed, lost bool
 }
 
-func newDaemonHost(app *state.AppState, workspaceID string, hold func(context.Context, string) (bool, error)) *daemonHost {
+func newDaemonHost(app *state.AppState, workspaceID, language string, hold func(context.Context, string) (bool, error)) *daemonHost {
 	h := &daemonHost{app: app, workspaceID: workspaceID, hostID: app.ActiveHostID.GetUntracked(), os: app.ServerInfo.GetUntracked().OS, hold: hold}
-	h.setLanguage(app.LanguagePref.GetUntracked())
+	h.setLanguage(language)
 	if h.os == "" {
 		h.os = runtime.GOOS
 	}

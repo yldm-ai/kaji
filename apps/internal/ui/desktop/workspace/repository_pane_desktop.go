@@ -17,6 +17,7 @@ import (
 	"github.com/nsgo-dev/nsgo-onegit/gitview/host"
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/internal/locales"
@@ -93,14 +94,15 @@ func (p *repositoryPane) keeper() core.Node {
 func (p *repositoryPane) start(cx *core.Scope, ws protocol.Workspace) {
 	app := p.app
 	r := &openRepository{workspace: ws}
-	r.host = newDaemonHost(app, ws.ID, func(ctx context.Context, dir string) (bool, error) { return p.hold(ctx, r, dir) })
+	language := core.Untracked(cx, func() string { return i18n.Language(cx) })
+	r.host = newDaemonHost(app, ws.ID, language, func(ctx context.Context, dir string) (bool, error) { return p.hold(ctx, r, dir) })
 	var remembered gitview.State
 	_ = jsonv2.Unmarshal([]byte(p.layout.GetUntracked()), &remembered, jsonv1.DefaultOptionsV1())
 	r.view = gitview.New(gitview.Options{
 		// A write goes on when the tab closes, and its end is still to be told.
 		Dispatch: app.Scope.Post,
 		Host:     r.host,
-		Language: app.LanguagePref.GetUntracked(),
+		Language: language,
 		State:    remembered,
 		OnState: func(s gitview.State) {
 			if data, err := jsonv2.Marshal(s, jsonv1.DefaultOptionsV1()); err == nil {
@@ -146,7 +148,7 @@ func (p *repositoryPane) start(cx *core.Scope, ws protocol.Workspace) {
 	}()
 
 	cx.Effect(func() {
-		language := app.LanguagePref.Get()
+		language := i18n.Language(cx)
 		r.view.SetLanguage(language)
 		r.host.setLanguage(language)
 	})

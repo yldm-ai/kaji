@@ -613,12 +613,16 @@ github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227205923-c62fe247f2ba h1:vqYv+85hPX
 github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227205923-c62fe247f2ba/go.mod h1:IgUWxi87zi+OC8j4ReUpA/bKaET9eUV7qmdSbwrlwcw=
 github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261229180742-040da6fcd472 h1:6U4IcIEp1ESvJGy61D42qmnN7pPvlRw2jgdU44oVAsI=
 github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261229180742-040da6fcd472/go.mod h1:SxAFBP7ZFXYpB9f0QE1rRWWwG+r5HeffajGY3iCwmnY=
+github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20270101235946-eba9bb68923c h1:v5y6weWvrrkXPTWPNGSdUbJi10yop0Lh3OL3GOf+ZZU=
+github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20270101235946-eba9bb68923c/go.mod h1:SxAFBP7ZFXYpB9f0QE1rRWWwG+r5HeffajGY3iCwmnY=
 github.com/nsgo-dev/nsgo-game v0.7.1-0.20261230062601-4bd4d98e91c7 h1:dMgFkPbJ3yz9/0z+ubZzFeW8e2f0OXpi8pwCfKZUQzM=
 github.com/nsgo-dev/nsgo-game v0.7.1-0.20261230062601-4bd4d98e91c7/go.mod h1:eHFgeZAS7x/P0D1L/XhvzgxntJlTkGDP36slJBFZehc=
 github.com/nsgo-dev/nsgo-media v0.2.1-0.20261230053809-826c42bc8f35 h1:Y9/Ndm3gvLntUDruym+VqbLixhDT4lo6tX5hWcWEhbA=
 github.com/nsgo-dev/nsgo-media v0.2.1-0.20261230053809-826c42bc8f35/go.mod h1:6LvIazVPcTHsbo7/rt7To7kytnyTnZ6FixuDJs5VKUc=
 github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261230013429-c2be567932d4 h1:HAHGI8JapRdNCvBIxmzYEipXsvny99XKFPv+GshCGHE=
 github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261230013429-c2be567932d4/go.mod h1:ilm6NNsJgStVUQzi4bp3gBioAsy7jAncZRcapLQH1Ko=
+github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20270102022157-cacc4ae58502 h1:oXlIkObrlkPNpFFrujaTVvvyHw0sk7uqJTZc4P1c3ds=
+github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20270102022157-cacc4ae58502/go.mod h1:ilm6NNsJgStVUQzi4bp3gBioAsy7jAncZRcapLQH1Ko=
 github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261230052721-73dca1aa3ce6 h1:5/36Itv7wwBbrsZLy1RZjQRo+US9gIOiL9LZCXEIRNE=
 github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261230052721-73dca1aa3ce6/go.mod h1:zjJqn0FCpe8qZHnoR+xsIDNbrPGZtzzQ1BQ96t5pE0M=
 github.com/nsgo-dev/nsgo-remote v0.0.0-20261230024538-a2a79dbe885d h1:UitbuMSyKO9n5xcxRWY/D3l72COam0CXFxqyGVOIKXs=
