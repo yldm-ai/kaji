@@ -108,7 +108,7 @@ func (m *Manager) OpenRepos(ctx context.Context, host string, repos []string) er
 			continue
 		}
 		rec := m.record(n)
-		target, err := nodeTarget(m.dir(rec.Node.ID), rec.Node.Address)
+		target, err := m.target(rec)
 		if err != nil {
 			return err
 		}

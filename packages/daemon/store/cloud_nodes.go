@@ -61,6 +61,8 @@ type CloudNodeRecord struct {
 	TokenRepos      string `json:"tokenRepos,omitempty"`
 	TokenRepository string `json:"tokenRepository,omitempty"` // repository whose installation the next token should use
 	AccessNote      string `json:"accessNote,omitempty"`
+	// OnTailnet is saved before the node may become a device of the tailnet and cleared once that is removed.
+	OnTailnet bool `json:"onTailnet,omitempty"`
 	// Failure is why the node did not come up or was lost; it stays when the machine is gone.
 	Failure string `json:"failure,omitempty"`
 	// FailedAt is when its machine was gone after that.

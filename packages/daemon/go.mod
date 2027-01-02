@@ -105,6 +105,7 @@ require (
 	modernc.org/sqlite v1.64.0
 	mvdan.cc/sh/v3 v3.15.0
 	tailscale.com v1.106.8
+	tailscale.com/client/tailscale/v2 v2.13.0
 )
 
 require (

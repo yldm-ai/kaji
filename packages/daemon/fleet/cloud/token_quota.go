@@ -94,7 +94,7 @@ func (m *Manager) RestoreToken(ctx context.Context, host string, key func(ctx co
 	if rec.Node.Phase != protocol.CloudNodeReady {
 		return errors.New("the cloud node is not ready")
 	}
-	target, err := nodeTarget(m.dir(rec.Node.ID), rec.Node.Address)
+	target, err := m.target(rec)
 	if err != nil {
 		return err
 	}

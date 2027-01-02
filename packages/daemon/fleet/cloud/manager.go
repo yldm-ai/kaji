@@ -144,6 +144,10 @@ type Options struct {
 	DeployKeys DeployKeys
 	// GitHubTokens lets nodes read, push, and open and merge pull requests when cloud_pool.github_app names an app; it may be nil.
 	GitHubTokens GitHubTokens
+	// Tailnet lets nodes join the user's tailnet when cloud_pool.tailscale names it; it may be nil.
+	Tailnet Tailnet
+	// OnTailnet reports whether this computer is in a tailnet, so that it can reach nodes there; nil takes that for granted.
+	OnTailnet func() bool
 	// GitIdentity returns the author of commits on nodes; it may be nil.
 	GitIdentity func(ctx context.Context) (name, email string)
 	// Ledger keeps the record of what nodes were given; it may be nil.
@@ -1101,8 +1105,12 @@ func (m *Manager) bringUp(n *node) error {
 			return m.elsewhere(ctx, n, p, "start the machine", err)
 		}
 	}
+	// Before everything else, so that the tools, the repositories and later the builds go over it.
+	if err := m.join(ctx, n); err != nil {
+		return failedStep("join the tailnet", fmt.Errorf("the node did not join the tailnet: %w", err))
+	}
 	rec = m.record(n)
-	target, err := nodeTarget(m.dir(id), rec.Node.Address)
+	target, err := m.target(rec)
 	if err != nil {
 		return err
 	}
@@ -1324,6 +1332,9 @@ func (m *Manager) create(ctx context.Context, n *node, p Provider) error {
 		if err := e.checkAccount(ctx, p, c); err != nil {
 			return err
 		}
+		if err := m.checkTailnet(ctx, rec); err != nil {
+			return err
+		}
 		// Saved first, so that a machine from a request whose answer is lost is looked for and destroyed.
 		if err := m.change(n, func(rec *store.CloudNodeRecord) { rec.RequestedAt = time.Now().UTC() }); err != nil {
 			return err
@@ -1362,7 +1373,7 @@ func (m *Manager) nextZone(n *node, bad string) error {
 		rec.Node.Spec.Zone, rec.Zones, _ = strings.Cut(rec.Zones, " ")
 		rec.Node.Phase, rec.Node.Detail = protocol.CloudNodeCreating, left+why+", so zone "+rec.Node.Spec.Zone+" is tried"
 		// The next machine was not listed yet and has another address.
-		rec.Seen, rec.Node.Address = false, ""
+		rec.Seen, rec.Node.Address, rec.Node.TailnetAddress = false, "", ""
 		rec.ProvisionAt, rec.Node.InstallingTools = time.Time{}, false
 		m.o.Logger.Info("cloud node goes to another zone", "node", rec.Node.ID, "left", left, "badMachine", bad, "next", rec.Node.Spec.Zone)
 	})
@@ -1473,7 +1484,8 @@ func (m *Manager) boot(ctx context.Context, n *node, p Provider) error {
 		return err
 	}
 	if err := m.change(n, func(rec *store.CloudNodeRecord) {
-		rec.Node.Address, rec.Node.Detail = address, "Waiting for the machine to start"
+		// One that was stopped may have lost its place in the tailnet, and joins again.
+		rec.Node.Address, rec.Node.TailnetAddress, rec.Node.Detail = address, "", "Waiting for the machine to start"
 	}); err != nil {
 		return err
 	}
@@ -2031,8 +2043,8 @@ func (m *Manager) destroy(n *node) {
 	}
 	tries := 0
 	for delay := destroyRetry; ; delay = min(delay*2, destroyRetryMax) {
-		// Before the machine, but a token or key that cannot be revoked does not keep the machine and its cost.
-		tokenErr := errors.Join(m.revokeToken(n), m.removeDeployKeys(n))
+		// Before the machine, but a token, key or device that cannot be revoked does not keep the machine and its cost.
+		tokenErr := errors.Join(m.revokeToken(n), m.removeDeployKeys(n), m.leaveTailnet(n))
 		gone, err := m.destroyOnce(rec)
 		if m.ctx.Err() != nil {
 			return

@@ -58,13 +58,13 @@ func readKey(path string) (private, public string, err error) {
 	return string(b), strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey()))), nil
 }
 
-// writeKnownHosts pins the node's host key to its address.
-func writeKnownHosts(dir, address string) error {
+// writeKnownHosts pins the node's host key to its addresses.
+func writeKnownHosts(dir string, addresses ...string) error {
 	_, public, err := readKey(filepath.Join(dir, hostKeyFile))
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, knownHostsFile), []byte(address+" "+public+"\n"), 0o600)
+	return os.WriteFile(filepath.Join(dir, knownHostsFile), []byte(strings.Join(addresses, ",")+" "+public+"\n"), 0o600)
 }
 
 func nodeTarget(dir, address string) (sshtunnel.Target, error) {

@@ -313,7 +313,7 @@ func (m *Manager) Prepare(ctx context.Context, host, repo string, say func(strin
 		if err != nil || layer == "" {
 			return err
 		}
-		target, err := nodeTarget(m.dir(rec.Node.ID), rec.Node.Address)
+		target, err := m.target(rec)
 		if err != nil {
 			return err
 		}
@@ -335,7 +335,7 @@ func (m *Manager) OpenProject(ctx context.Context, host, repo string, say func(s
 		if !m.lacksRepo(n, name) {
 			return m.tokenFor(ctx, n, name)
 		}
-		target, err := nodeTarget(m.dir(rec.Node.ID), rec.Node.Address)
+		target, err := m.target(rec)
 		if err != nil {
 			return err
 		}

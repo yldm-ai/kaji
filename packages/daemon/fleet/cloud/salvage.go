@@ -130,7 +130,7 @@ func (m *Manager) fetchSalvage(ctx context.Context, rec store.CloudNodeRecord, p
 	if packed.Path == "" || packed.Size <= 0 || packed.Size > protocol.MaxCloudSalvageBytes {
 		return "", fmt.Errorf("the node packed %d bytes, which cannot be right", packed.Size)
 	}
-	target, err := nodeTarget(m.dir(rec.Node.ID), rec.Node.Address)
+	target, err := m.target(rec)
 	if err != nil {
 		return "", err
 	}
