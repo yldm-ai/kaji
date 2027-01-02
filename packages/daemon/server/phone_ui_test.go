@@ -5,11 +5,13 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/release/phoneui"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -78,4 +80,56 @@ func TestPhonesGetTheInterfaceOfTheControlComputer(t *testing.T) {
 	if ui, err := phone.PhoneUI(ctx); err == nil {
 		t.Errorf("without the control computer the phone is told %+v", ui)
 	}
+}
+
+// TestPhonesOfAHostHearWhatTheyGetNow switches a host that passes on what the control computer hands out, while a phone is connected to it.
+func TestPhonesOfAHostHearWhatTheyGetNow(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	control, host, _ := newControlledHosts(t, ctx)
+	inv, err := host.CreateInvitation(protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
+	if err != nil {
+		t.Fatal(err)
+	}
+	heard := make(chan protocol.PhoneUI, 16)
+	dialTestClient(t, ctx, client.Options{URL: host.WSURL(), ClientType: protocol.ClientMobile, AuthToken: inv.Offer.AuthToken}, client.EventHandlers{OnEvent: func(sm protocol.SessionMessage) {
+		var ui protocol.PhoneUI
+		if sm.Type == protocol.MsgPhoneUIChanged && json.Unmarshal(sm.Data, &ui) == nil {
+			heard <- ui
+		}
+	}})
+	hears := func(when, revision string, on bool) {
+		t.Helper()
+		select {
+		case ui := <-heard:
+			if ui.Revision != revision || ui.On != on {
+				t.Fatalf("%s the phone hears of %q (on: %v), want %q (on: %v)", when, ui.Revision, ui.On, revision, on)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatalf("%s the phone hears nothing", when)
+		}
+	}
+	set := func(h *placedHost, phones string) {
+		t.Helper()
+		if err := h.phoneUI.SetPhones(phones); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	set(control, protocol.PhoneUIOn)
+	hears("turned on with nothing published,", "", false)
+	shared := publishPhoneUI(t, control.Daemon, "the app").Revision
+	hears("published at the control computer,", shared, true)
+
+	set(host, protocol.PhoneUIOff)
+	hears("turned off at the host,", "", false)
+	set(host, "")
+	hears("no longer turned off at the host,", shared, true)
+
+	own := publishPhoneUI(t, host.Daemon, "its own").Revision
+	hears("with one of its own,", own, false)
+	if err := host.phoneUI.Withdraw(); err != nil {
+		t.Fatal(err)
+	}
+	hears("after the host withdrew its own,", shared, true)
 }
