@@ -33,11 +33,11 @@ type ProviderPoolStatus struct {
 
 // AccountPoolSummary describes one subscription provider family's local account pool and EveryAPI overflow target.
 type AccountPoolSummary struct {
-	Kind            string               `json:"kind"`
-	ActiveAccount   string               `json:"activeAccount,omitempty"`
-	OverflowActive  bool                 `json:"overflowActive,omitempty"`
-	Accounts        []AccountPoolEntry   `json:"accounts"`
-	Overflow        *AccountPoolOverflow `json:"overflow,omitempty"`
+	Kind           string               `json:"kind"`
+	ActiveAccount  string               `json:"activeAccount,omitempty"`
+	OverflowActive bool                 `json:"overflowActive,omitempty"`
+	Accounts       []AccountPoolEntry   `json:"accounts"`
+	Overflow       *AccountPoolOverflow `json:"overflow,omitempty"`
 }
 
 // AccountPoolEntry describes one local subscription account in a pool. Only metadata and quota status are reported; credentials stay strictly local.

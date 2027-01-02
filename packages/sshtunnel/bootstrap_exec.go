@@ -300,6 +300,10 @@ func Bootstrap(ctx context.Context, opts BootstrapOptions, onEvent func(Bootstra
 		if err != nil {
 			return probe, &BootstrapError{Code: ErrReleaseUnavailable, Detail: err.Error()}
 		}
+		if v := opts.Local.Version; v != "" && v != opts.Version {
+			progress("Kaji %s is no longer available, so the host gets %s", opts.Version, v)
+			opts.Version = v
+		}
 		plan.Source = SourceStdin
 	}
 	if plan.OutOfReach != "" {

@@ -51,7 +51,7 @@ func check(ctx context.Context, key updatekey.PublicKey, version, platform strin
 	return verify(data, tag, platform, key)
 }
 
-// notPublished is the error for a file that release version does not have, normally because the release is not out yet.
+// notPublished is the error for a file that release version does not have, because the release is not out yet or was removed again.
 type notPublished struct{ version string }
 
 func (e notPublished) Error() string {
