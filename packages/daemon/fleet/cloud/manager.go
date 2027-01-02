@@ -1196,6 +1196,10 @@ func (m *Manager) bringUp(n *node) error {
 		if !strings.Contains(rec.Node.Missing, rec.AccessNote) {
 			rec.Node.Missing = joinNotes(rec.Node.Missing, rec.AccessNote)
 		}
+		if rec.Node.WaitingSince != nil {
+			// Nobody could answer while the node was stopped.
+			rec.Node.WaitingSince = new(rec.Node.WaitingSince.Add(now.Sub(rec.CheckedAt)))
+		}
 		rec.Node.Phase, rec.Node.Detail, rec.Node.ReadyAt, rec.Node.IdleSince, rec.CheckedAt = protocol.CloudNodeReady, "", &now, &now, now
 	})
 	if err == nil {
@@ -1888,6 +1892,14 @@ const diskFull = "its disk is full, so it takes no new work"
 // notDestroyed comes before the reason why an idle node is still there.
 const notDestroyed = "it is idle for too long, but could not be destroyed: "
 
+// waitingIdle is how long a node is kept for a session that goes on later. Its history exists only on the node, so this is enough for somebody who answers the next day.
+const waitingIdle = 24 * time.Hour
+
+// keptForWaiting reports whether a node is still kept for the sessions on it that go on later.
+func keptForWaiting(node protocol.CloudNode, a protocol.CloudActivity, now time.Time) bool {
+	return len(a.Waiting) > 0 && (node.WaitingSince == nil || now.Sub(*node.WaitingSince) < waitingIdle)
+}
+
 // refusalsToTell is after how many failed attempts in a row, one per check, a node that is idle for too long is an event. A single one can meet work that just begins.
 const refusalsToTell = 3
 
@@ -1903,7 +1915,7 @@ func (m *Manager) observe(n *node, a protocol.CloudActivity) {
 			rec.Node.Detail = "Only looked at, which does not count as work: " + strings.Join(a.Working, ", ")
 		} else if len(a.Working) > 0 {
 			ran = true
-			rec.Node.IdleSince, rec.Node.Detail = nil, "Working: "+strings.Join(a.Working, ", ")
+			rec.Node.IdleSince, rec.Node.WaitingSince, rec.Node.Detail = nil, nil, "Working: "+strings.Join(a.Working, ", ")
 			if a.DiskFull {
 				rec.Node.Detail += "; " + diskFull
 			}
@@ -1920,6 +1932,15 @@ func (m *Manager) observe(n *node, a protocol.CloudActivity) {
 				since, ran = last, true // something ran between two checks
 			}
 			rec.Node.IdleSince = &since
+			if rec.Node.WaitingSince != nil && gap > staleCheck {
+				rec.Node.WaitingSince = new(rec.Node.WaitingSince.Add(gap))
+			}
+		}
+		if ran || len(a.Waiting) == 0 {
+			rec.Node.WaitingSince = nil
+		}
+		if rec.Node.WaitingSince == nil && len(a.Waiting) > 0 {
+			rec.Node.WaitingSince = new(*rec.Node.IdleSince)
 		}
 		limit := time.Duration(rec.Node.Spec.IdleMinutes) * time.Minute
 		if unsaved {
@@ -1930,6 +1951,12 @@ func (m *Manager) observe(n *node, a protocol.CloudActivity) {
 			rec.Node.Detail = "Kept for work that exists nowhere else: " + strings.Join(a.Unsaved, ", ")
 			if n.salvageErr != "" {
 				rec.Node.Detail += "; it could not be copied here: " + n.salvageErr
+			}
+		}
+		if len(a.Waiting) > 0 {
+			limit = max(limit, rec.Node.WaitingSince.Add(waitingIdle).Sub(*rec.Node.IdleSince))
+			if keptForWaiting(rec.Node, a, now) {
+				rec.Node.Detail = strings.TrimSuffix("Kept for up to a day for sessions that wait: "+strings.Join(a.Waiting, ", ")+"; "+rec.Node.Detail, "; ")
 			}
 		}
 		if a.DiskFull {
@@ -1974,7 +2001,7 @@ func (m *Manager) observe(n *node, a protocol.CloudActivity) {
 	n.quiet.Lock()
 	defer n.quiet.Unlock()
 	err = m.quiesce(n.step, n, func(a protocol.CloudActivity) error {
-		if len(a.Working)+len(a.Unsaved) > 0 {
+		if len(a.Working)+len(a.Unsaved) > 0 || keptForWaiting(m.record(n).Node, a, time.Now()) {
 			return errors.New("the node has work again")
 		}
 		return nil

@@ -4448,6 +4448,7 @@ func cloneCloudNodeRecord(rec CloudNodeRecord) CloudNodeRecord {
 	rec.Node.ReadyAt = cloneTimePtr(rec.Node.ReadyAt)
 	rec.Node.IdleSince = cloneTimePtr(rec.Node.IdleSince)
 	rec.Node.OverdueSince = cloneTimePtr(rec.Node.OverdueSince)
+	rec.Node.WaitingSince = cloneTimePtr(rec.Node.WaitingSince)
 	return rec
 }
 

@@ -630,3 +630,29 @@ func TestCloudHostsRemoveIsIdempotent(t *testing.T) {
 		t.Fatalf("connected hosts = %+v %v, want empty", list, err)
 	}
 }
+
+// TestGoesOnLater: what keeps a cloud node is a session that somebody or the clock brings back, and not one that is done.
+func TestGoesOnLater(t *testing.T) {
+	soon := time.Now().Add(time.Hour)
+	for name, c := range map[string]struct {
+		snap protocol.SessionSnapshot
+		want bool
+	}{
+		"done":        {protocol.SessionSnapshot{LastSequence: 9}, false},
+		"failed":      {protocol.SessionSnapshot{LastSequence: 9, Status: protocol.SessionStatusError}, false},
+		"empty":       {protocol.SessionSnapshot{}, false},
+		"question":    {protocol.SessionSnapshot{LastSequence: 9, PendingQuestions: []protocol.SessionQuestionRequest{{}}}, true},
+		"blocked":     {protocol.SessionSnapshot{LastSequence: 9, Progress: &protocol.SessionProgress{Needs: []protocol.SessionNeed{{Since: soon}}}}, true},
+		"archived":    {protocol.SessionSnapshot{LastSequence: 9, Archived: true, PendingQuestions: []protocol.SessionQuestionRequest{{}}}, false},
+		"inspection":  {protocol.SessionSnapshot{LastSequence: 9, Labels: map[string]string{protocol.InspectionLabel: "true"}, PendingQuestions: []protocol.SessionQuestionRequest{{}}}, false},
+		"cut off":     {protocol.SessionSnapshot{LastSequence: 9, LastError: "the daemon stopped"}, true},
+		"paused goal": {protocol.SessionSnapshot{LastSequence: 9, Goal: &protocol.SessionGoal{Status: protocol.GoalPaused}}, true},
+		"usage limit": {protocol.SessionSnapshot{LastSequence: 9, Status: protocol.SessionStatusError, UsageLimit: &protocol.SessionUsageLimit{AutoResume: true, ResetAt: &soon}}, true},
+		"later":       {protocol.SessionSnapshot{LastSequence: 9, LaterMessages: []protocol.LaterMessage{{SendAt: soon}}}, true},
+		"proposal":    {protocol.SessionSnapshot{LastSequence: 9, MoveProposal: &protocol.SessionMoveProposal{}}, false},
+	} {
+		if got := goesOnLater(c.snap); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}
