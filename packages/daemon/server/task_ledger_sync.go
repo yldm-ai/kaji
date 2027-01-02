@@ -248,8 +248,17 @@ func (l *taskLedger) hostList() []protocol.TaskHost {
 	return out
 }
 
-// all returns the records of the fleet, one for each task, the last changed first.
+// all returns the records of the fleet, one for each task, the last changed first, with what this daemon read about their pull requests itself.
 func (l *taskLedger) all() ([]protocol.TaskRecord, []protocol.TaskHost, error) {
+	records, hosts, err := l.reported()
+	if err == nil {
+		l.links.describe(records, time.Now())
+	}
+	return records, hosts, err
+}
+
+// reported returns the records as their daemons wrote them.
+func (l *taskLedger) reported() ([]protocol.TaskRecord, []protocol.TaskHost, error) {
 	records, err := l.d.store.TaskRecords()
 	if err != nil {
 		return nil, nil, err

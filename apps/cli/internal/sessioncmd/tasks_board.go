@@ -253,14 +253,16 @@ func printChangedTask(t protocol.TaskRecord, err error) error {
 	if err != nil {
 		return err
 	}
-	cmdutil.PrintOutputIDs(t, []string{t.ID}, func() {
-		column := protocol.TaskColumnNone
-		if t.Card != nil {
-			column = t.Card.Column
-		}
-		fmt.Printf("%s  %s  %s\n", t.ID, protocol.TaskColumnName(column), cmdutil.PlainText(t.Title))
-	})
+	cmdutil.PrintOutputIDs(t, []string{t.ID}, func() { printTaskPlace(t) })
 	return nil
+}
+
+func printTaskPlace(t protocol.TaskRecord) {
+	column := protocol.TaskColumnNone
+	if t.Card != nil {
+		column = t.Card.Column
+	}
+	fmt.Printf("%s  %s  %s\n", t.ID, protocol.TaskColumnName(column), cmdutil.PlainText(t.Title))
 }
 
 func newTasksEditCmd() *cobra.Command {
@@ -379,17 +381,28 @@ func newTasksMoveCmd() *cobra.Command {
 	var evidence evidenceFlags
 	var by string
 	cmd := &cobra.Command{
-		Use:     "move ID COLUMN",
-		Short:   "Move a task to another column of the board",
-		Long:    "Move a task to backlog, todo, doing, review or done. A task is done only with acceptance evidence: a merge or a rollout leaves it in review. The column none takes it off the board and leaves its record in the ledger.",
-		Example: "  kaji tasks move tk-1a2b todo\n  kaji tasks move tk-1a2b done --evidence \"Signed in on Safari 27\" --evidence-url https://example.com/login.png",
-		Args:    cobra.ExactArgs(2),
+		Use:     "move ID... COLUMN",
+		Short:   "Move tasks to another column of the board",
+		Long:    "Move tasks to backlog, todo, doing, review or done. A task is done only with acceptance evidence: a merge or a rollout leaves it in review. The column none takes it off the board and leaves its record in the ledger. Each task is moved by itself: one that is refused does not stop the others, and the command fails then.",
+		Example: "  kaji tasks move tk-1a2b tk-3c4d todo\n  kaji tasks move tk-1a2b done --evidence \"Signed in on Safari 27\" --evidence-url https://example.com/login.png",
+		Args:    cobra.MinimumNArgs(2),
 		RunE: func(_ *cobra.Command, args []string) error {
-			column, err := protocol.ParseTaskColumn(args[1])
+			last := len(args) - 1
+			column, err := protocol.ParseTaskColumn(args[last])
 			if err != nil {
 				return err
 			}
-			return updateTask(protocol.TaskUpdateRequest{ID: args[0], Column: column, Evidence: evidence.list()}, by)
+			return withTaskBoard(func(ctx context.Context, cl *client.Client) error {
+				who, err := taskActor(ctx, cl, by)
+				if err != nil {
+					return err
+				}
+				return eachTask(taskRefs{ids: args[:last], many: last > 1}, nil, func(id string) (protocol.TaskRecord, error) {
+					ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cmdutil.RequestTimeout)
+					defer cancel()
+					return cl.UpdateTask(ctx, protocol.TaskUpdateRequest{ID: id, Column: column, Evidence: evidence.list(), By: who})
+				}, printTaskPlace, func(protocol.TaskRecord) {})
+			})
 		},
 	}
 	evidence.bind(cmd)

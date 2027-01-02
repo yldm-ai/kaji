@@ -367,7 +367,7 @@ func (r *TaskRecord) IsOverdue(now time.Time) bool {
 	return now.After(*r.Card.DueAt)
 }
 
-// Attention says why the task needs somebody, or "" when it does not. One that was accepted does again when its session went on since and failed or waits.
+// Attention says why the task needs somebody, or "" when it does not. One that was accepted does again when its session went on since and failed or waits. A failure whose work was merged needs nobody once its session cannot go on.
 func (r *TaskRecord) Attention() string {
 	switch {
 	case r.Card != nil && r.Card.Column == TaskColumnDone:
@@ -379,7 +379,7 @@ func (r *TaskRecord) Attention() string {
 			return TaskAttentionNeedsInput
 		}
 		return ""
-	case r.Status == TaskFailed, r.Status == TaskArchived && r.Outcome == TaskFailed && !r.Merged(), r.Card != nil && r.Card.FailureReason != "":
+	case r.Status == TaskFailed && !(r.HostOffline && r.Merged()), r.Status == TaskArchived && r.Outcome == TaskFailed && !r.Merged(), r.Card != nil && r.Card.FailureReason != "":
 		return TaskAttentionFailed
 	case r.Card != nil && r.Card.Blocked != "", r.Blocked != "" && !TaskStatusEnded(r.Status):
 		return TaskAttentionBlocked

@@ -26,7 +26,7 @@ var taskRecordEqualFast = reflect.TypeOf(protocol.TaskRecord{}).NumField() == 32
 	reflect.TypeOf(protocol.TaskDispatcher{}).NumField() == 3 &&
 	reflect.TypeOf(protocol.TaskProgress{}).NumField() == 3 &&
 	reflect.TypeOf(protocol.TaskNeed{}).NumField() == 4 &&
-	reflect.TypeOf(protocol.TaskPullRequest{}).NumField() == 7 &&
+	reflect.TypeOf(protocol.TaskPullRequest{}).NumField() == 8 &&
 	reflect.TypeOf(protocol.TaskRollout{}).NumField() == 2 &&
 	reflect.TypeOf(protocol.TaskAcceptance{}).NumField() == 5 &&
 	reflect.TypeOf(protocol.TaskEvent{}).NumField() == 4
@@ -73,6 +73,8 @@ type taskLedger struct {
 	// boardWatchers are the clients that show the task board (task_board.go).
 	boardWatchers map[*wsClient]struct{}
 	hosts         map[string]*taskLedgerHost // by connected host ID
+
+	links taskLinks
 }
 
 // taskChange is what the queue holds for one session.
@@ -121,6 +123,8 @@ func (l *taskLedger) start() {
 			}
 		}
 	}()
+	l.loadLinks()
+	go l.followLinks()
 }
 
 // close writes what is queued. The store has to be open still.
@@ -385,6 +389,7 @@ func taskRecordEqual(a, b *protocol.TaskRecord) bool {
 			ap.State != bp.State ||
 			ap.Checks != bp.Checks ||
 			ap.MergeCommit != bp.MergeCommit ||
+			ap.Failure != bp.Failure ||
 			(ap.Rollout == nil) != (bp.Rollout == nil) {
 			return false
 		}

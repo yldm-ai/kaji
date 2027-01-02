@@ -170,6 +170,8 @@ type TaskPullRequest struct {
 	// Checks is the state of its checks: pending, passed, failed or neutral.
 	Checks      string `json:"checks,omitempty"`
 	MergeCommit string `json:"mergeCommit,omitempty"`
+	// Failure is why the last look at it failed (ForgeFailure*), so that the rest is from before, or not known. Only links that the control computer looks up itself have one.
+	Failure string `json:"failure,omitempty"`
 	// Rollout is the first Kaji version with the merge commit that reached the task's host. Only pull requests of Kaji's own repository have one.
 	Rollout *TaskRollout `json:"rollout,omitempty"`
 }
