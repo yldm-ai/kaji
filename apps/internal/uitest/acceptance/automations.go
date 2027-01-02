@@ -111,7 +111,7 @@ func AcceptAutomations(t *testing.T) {
 	app.WaitForGone("id:sched-timezone", 2*time.Second)
 	app.Clear("id:sched-interval")
 	app.Type("id:sched-interval", "45m")
-	pickSelectOption(t, app, "sched-provider", "demo")
+	pickSelectOption(t, app, "sched-provider", "Kaji Demo Agent")
 	app.Type("id:sched-max-runs", "5")
 	app.Type("id:sched-prompt", "Triage new issues and summarize")
 	app.Settle()
