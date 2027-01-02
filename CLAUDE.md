@@ -60,6 +60,10 @@ Imports go one way: `protocol` and `sshtunnel` import nothing else of Kaji, `rel
 - No push and no pull request starts a workflow on GitHub, and it stays so: give no workflow a `push`, `pull_request`, `pull_request_target` or `issue_comment` trigger. Run the tests of your change on your computer and write what you ran into the pull request.
 - Name a test file after what it tests (`pull_requests.go` has `pull_requests_test.go`), and its benchmarks `perf_bench_test.go`, never after the round of work that adds them (`perf_pass21_test.go`). `packages/daemon/release/devrelease` refuses such a name.
 
+## Review Limit
+
+- While more than 20 tasks are In Review on the task board, start no new features: check, accept or repair those. Kaji holds new branches by itself (`acceptance.reviewLimit` in `kaji.yaml`). Use `--fixes <task-id>` or `fixesTask` to repair a task In Review or rejected.
+
 ## Phone UI
 
 - Every change that the phone shows is run in the iOS simulator, tapped through and photographed before a build goes to TestFlight. Headless tests and a merge are no acceptance, and TestFlight is not where a change is tried first.

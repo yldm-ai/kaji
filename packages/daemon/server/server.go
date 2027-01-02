@@ -2596,6 +2596,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if req.Placement != nil {
 			create = d.placeWorkspace
 		}
+		// The daemon that sends work here has asked already.
+		if !client.viaOwnerLink() {
+			if err := d.holdAgentWork(ctx, req); err != nil {
+				d.sendSessionReply(client, protocol.MsgCreateWorkspaceResp, sm.RequestID, nil, err)
+				return
+			}
+		}
 		resp, err := create(ctx, client, req)
 		d.sendSessionReply(client, protocol.MsgCreateWorkspaceResp, sm.RequestID, resp, err)
 

@@ -418,6 +418,16 @@ func (o boardOps) ScheduleCapReached() bool {
 
 func (o boardOps) AutomationsStoppedUntil() time.Time { return o.d.sessions.AutomationsStoppedUntil() }
 
+// ReviewFull has auto-run wait too while the backlog cannot be counted: it looks again within a minute.
+func (o boardOps) ReviewFull(projectID string) bool {
+	waiting, limit, err := o.d.reviewBacklog(context.Background(), o.d.workspaceRequestDir(protocol.CreateWorkspaceRequest{ProjectID: projectID}))
+	if err != nil {
+		o.d.logger().Warn("board: count the tasks in review", "project", projectID, "error", err)
+		return true
+	}
+	return limit > 0 && waiting > limit
+}
+
 func (o boardOps) Changed(ev protocol.BoardChanged) {
 	o.d.broadcastSessionEvent(protocol.MsgBoardChangedEvent, ev)
 }

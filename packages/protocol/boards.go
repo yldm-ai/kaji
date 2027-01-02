@@ -82,6 +82,8 @@ type BoardAutoRun struct {
 	Stopped bool `json:"stopped,omitempty"`
 	// BudgetUntil is when auto-run goes on after the budget of the day for automations was used up. The daemon derives it as it sends the board.
 	BudgetUntil *time.Time `json:"budgetUntil,omitempty"`
+	// ReviewFull means that more tasks are In Review than the project allows (acceptance.reviewLimit in its kaji.yaml), so auto-run starts no more until enough of them are accepted. The daemon derives it as it sends the board.
+	ReviewFull bool `json:"reviewFull,omitempty"`
 }
 
 // EffectiveConcurrency is Concurrency within its bounds, DefaultBoardAutoRunConcurrency when unset.

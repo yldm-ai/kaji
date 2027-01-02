@@ -419,6 +419,11 @@ func (r *TaskRecord) EvidenceCounts(e TaskEvidence) bool {
 	return rejected.IsZero() || e.At.After(rejected)
 }
 
+// AwaitsAcceptance reports whether the task was done and is not accepted: it is In Review, or was rejected and is to be repaired.
+func (r *TaskRecord) AwaitsAcceptance() bool {
+	return r.OnBoard() && (r.Card.Column == TaskColumnReview || r.Card.Column != TaskColumnDone && r.Acceptance != nil && r.Acceptance.Status == TaskRejected)
+}
+
 // lastRejected is when the task was last rejected, also if it was accepted or taken out of Done since; zero if it never was.
 func (r *TaskRecord) lastRejected() time.Time {
 	var at time.Time

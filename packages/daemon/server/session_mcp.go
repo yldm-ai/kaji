@@ -88,6 +88,9 @@ type daemonOps struct{ d *Daemon }
 var _ mcp.DaemonOps = daemonOps{}
 
 func (o daemonOps) CreateWorkspace(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
+	if err := o.d.holdAgentWork(ctx, req); err != nil {
+		return protocol.CreateWorkspaceResponse{}, err
+	}
 	return o.d.createWorkspace(ctx, req)
 }
 

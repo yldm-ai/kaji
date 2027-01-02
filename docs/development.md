@@ -48,6 +48,8 @@ The result of a trial on a real machine can be recorded on the exact head commit
 
 After rolling out a PR head, run `gh workflow run record-live-acceptance.yml --ref main -f pr=<number> -f head_sha=<sha> -f result=passed -f evidence='what was checked'`. A later push invalidates that marker. For a failed run, use `result=failed`; the repair workflow removes the acceptance marker, labels the PR, comments the failure and assigns it back to its author. When 20 or more open PRs carry `in-review`, the gate rejects feature PRs. PR #1835 is explicitly excluded from the merge train.
 
+In Kaji itself, `acceptance.reviewLimit` in `kaji.yaml` is set to 20: while more than 20 tasks are In Review on the task board, sessions, the control center and the auto-run of boards start no new branch here. Accept tasks with `kaji tasks accept <id> --evidence "..."`, or repair one with `kaji run --fixes <id>` or on its pull request. New work goes on by itself after that.
+
 Run the tests on GitHub only when your computer cannot, for example for macOS:
 
 ```sh

@@ -3087,6 +3087,8 @@ boardPausedUntil:
   message: "{time} まで停止中"
 boardBudgetUntil:
   message: "今日の予算を使い切りました。{time} に再開"
+boardReviewFull:
+  message: "レビュー待ちが多いため待機中。承認されると再開"
 boardStopped:
   message: "2 件続けて失敗したため停止中"
 boardDelete:

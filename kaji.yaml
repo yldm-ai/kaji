@@ -1,0 +1,3 @@
+# What Kaji asks for in this project. docs/control-center.md says how.
+acceptance:
+  reviewLimit: 20
