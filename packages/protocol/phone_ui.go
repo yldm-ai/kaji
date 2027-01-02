@@ -20,6 +20,14 @@ const (
 	MaxPhoneUIBytes = 256 << 20
 )
 
+// What a computer has its phones do with the user interface that it hands out.
+const (
+	// PhoneUIOn has phones offer it by themselves, and `kaji rollout` publish that of each release.
+	PhoneUIOn = "on"
+	// PhoneUIOff has phones show the one they were installed with, whatever is published.
+	PhoneUIOff = "off"
+)
+
 // PhoneUI is a build of the phone's app for the web, which the phone downloads from its computer and shows in place of the one it was installed with. Without a Revision the daemon has none.
 type PhoneUI struct {
 	// Revision is a hash over the names and the contents of Files.
@@ -27,6 +35,8 @@ type PhoneUI struct {
 	Version  string        `json:"version,omitempty"`
 	Contract int           `json:"contract,omitempty"`
 	Files    []PhoneUIFile `json:"files,omitempty"`
+	// On says that this computer wants its phones to show it (PhoneUIOn), so they offer it by themselves.
+	On bool `json:"on,omitempty"`
 }
 
 // PhoneUIFile is one file, with a relative path that has forward slashes.

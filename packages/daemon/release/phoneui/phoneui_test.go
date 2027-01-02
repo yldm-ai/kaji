@@ -153,3 +153,54 @@ func TestWatchHearsOfAnotherProcess(t *testing.T) {
 		t.Errorf("heard of %q after it was withdrawn", got.Revision)
 	}
 }
+
+func TestTheComputerSaysWhatItsPhonesShow(t *testing.T) {
+	s := New(t.TempDir())
+	if err := s.SetPhones(protocol.PhoneUIOn); err != nil {
+		t.Fatal(err)
+	}
+	if ui, err := s.Current(); err != nil || ui.On {
+		t.Errorf("with nothing published phones are told %+v, %v", ui, err)
+	}
+	changes := make(chan protocol.PhoneUI, 8)
+	if err := s.Watch(t.Context(), slog.Default(), func(ui protocol.PhoneUI) { changes <- ui }); err != nil {
+		t.Fatal(err)
+	}
+	next := func() protocol.PhoneUI {
+		t.Helper()
+		select {
+		case ui := <-changes:
+			return ui
+		case <-time.After(10 * time.Second):
+			t.Fatal("phones were not told")
+			return protocol.PhoneUI{}
+		}
+	}
+	first, err := s.Publish(webBuild(t, "one"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ui := next(); !ui.On || ui.Revision != first.Revision {
+		t.Errorf("after it was published: %+v", ui)
+	}
+	if err := s.SetPhones(protocol.PhoneUIOff); err != nil {
+		t.Fatal(err)
+	}
+	if ui := next(); ui.On || ui.Revision != "" {
+		t.Errorf("while it is off: %+v", ui)
+	}
+	// What is published meanwhile waits.
+	second, err := s.Publish(webBuild(t, "two"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ui, err := s.Current(); err != nil || ui.Revision != "" {
+		t.Errorf("published while it is off: %+v, %v", ui, err)
+	}
+	if err := s.SetPhones(protocol.PhoneUIOn); err != nil {
+		t.Fatal(err)
+	}
+	if ui := next(); !ui.On || ui.Revision != second.Revision {
+		t.Errorf("on again: %+v", ui)
+	}
+}

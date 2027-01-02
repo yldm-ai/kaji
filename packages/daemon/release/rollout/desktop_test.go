@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/release/backendrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/release/phoneui"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -266,4 +267,49 @@ func TestTheScriptsOfTheCommitRun(t *testing.T) {
 	if _, err := r.script(t.Context(), tree, "say.sh", nil, "bad"); err == nil || !strings.Contains(err.Error(), "why") {
 		t.Errorf("error %v", err)
 	}
+}
+
+func TestPhonesGetTheInterfaceOfEachRelease(t *testing.T) {
+	w := newDesktopWorld(t)
+	w.r.PhoneUI = phoneui.New(t.TempDir())
+	files, builds := "one", 0
+	run := w.r.run
+	w.r.run = func(ctx context.Context, tree, script string, env []string, args ...string) (string, error) {
+		switch script {
+		case "phone-ui-files.sh":
+			return files, nil
+		case "build-phone-ui.sh":
+			builds++
+			if w.fail[script] > 0 {
+				w.fail[script]--
+				return "", errors.New("broken")
+			}
+			dir := t.TempDir()
+			for name, text := range map[string]string{"index.html": "<head></head>", "nsgo.json": `{"version":"` + args[0] + `","wasm":"app.wasm"}`, "app.wasm.gzip": files} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+					return "", err
+				}
+			}
+			return dir, nil
+		}
+		return run(ctx, tree, script, env, args...)
+	}
+	release := func(version string, wantBuilds int, wantVersion string) {
+		t.Helper()
+		w.rel.Version, w.rel.HasApp = version, true
+		w.step()
+		if ui, err := w.r.PhoneUI.Current(); err != nil || builds != wantBuilds || ui.Version != wantVersion {
+			t.Errorf("after %s: %d builds, phones get %q (%v), want %d and %q", version, builds, ui.Version, err, wantBuilds, wantVersion)
+		}
+	}
+	release("0.2.0.8", 0, "")
+	if err := w.r.PhoneUI.SetPhones(protocol.PhoneUIOn); err != nil {
+		t.Fatal(err)
+	}
+	release("0.2.0.9", 1, "0.2.0.9")
+	release("0.2.0.10", 1, "0.2.0.9") // nothing changed for phones
+	files = "two"
+	w.fail["build-phone-ui.sh"] = 1
+	release("0.2.0.11", 2, "0.2.0.9")
+	release("0.2.0.12", 3, "0.2.0.12")
 }
