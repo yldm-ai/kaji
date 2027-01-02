@@ -203,7 +203,9 @@ The four tabs are Team, Activity, Workspaces and Hosts. Open Team on a fresh lau
 
 **Contact.** Portrait or tile 96, name, role and place; four actions 64 high (new task, find, later, stop while running); cards for current work, tools, settings and earlier orders. A free agent's page also lists its workspace's agents.
 
-**Team.** The primary bot opens its conversation in one tap. Below it are three tiles 82 high (orders, groups, operations), then people and bots by department, rows of 64 with a 46 avatar. A row opens the conversation, or the contact page when there is none.
+**Team.** Two segments under the header, Bots and Projects, each a list of its own. The one chosen last stays, Bots at first. Search and the header's plus belong to the list that shows, and switching ends a search.
+- Bots: the primary bot opens its conversation in one tap. Below it are three tiles 82 high (orders, groups, operations), then people and bots by department, rows of 64 with a 46 avatar. A row opens the conversation, or the contact page when there is none. Its second line says what blocks a bot: orange for items that need the owner, muted for the bot whose answer it waits for.
+- Projects: a card for each, with its icon, name, folder and the counts that are not zero. Those with sessions come first.
 
 **Project in Team.** Header: icon, name, number of sessions, and the plus that starts a task. Then the sessions of every computer that has the repository, under what they do: Running, Needs input, Blocked, Done, Failed, each with its count, and only those that have one. A row has a title of up to two lines and the time, then the computer behind a 7 dot, green while it answers and grey with "Offline" while it does not. The state is in the row only where it says more than the group. Done and Failed show five, the rest behind one action; what runs or waits is never folded. Tasks, the group and schedules follow as cards and take no room while there are none. A project with nothing at all shows Empty with New task.
 

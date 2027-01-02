@@ -460,6 +460,17 @@ func TestMCPPrimaryBotOrchestrationTools(t *testing.T) {
 	if selfRes := call("bot_message_bot", map[string]any{"botId": "@chief", "prompt": "hi"}); !selfRes.IsError {
 		t.Fatalf("expected bot_message_bot to reject self-messaging, got %s", textOf(selfRes))
 	}
+	// With an item, the item waits and the answer comes later.
+	blocked, err := bs.UpsertItem(protocol.BotItem{BotID: chief.ID, Title: "Release notes", Status: protocol.BotItemInProgress})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := call("bot_message_bot", map[string]any{"botId": "@reviewer", "prompt": "Is the build green?", "itemId": blocked.ID}); res.IsError || !strings.Contains(textOf(res), "End your turn") || !strings.Contains(textOf(res), blocked.ID) {
+		t.Fatalf("bot_message_bot with an item: %s", textOf(res))
+	}
+	if res := call("bot_message_bot", map[string]any{"botId": "@reviewer", "prompt": "And this?", "itemId": "missing"}); !res.IsError {
+		t.Fatalf("an unknown item was accepted: %s", textOf(res))
+	}
 
 	// 4. Read-only look_around role receives bot_group_list but NOT mutating orchestration tools.
 	laSession, err := am.Create(protocol.CreateSessionRequest{

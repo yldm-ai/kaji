@@ -10798,6 +10798,12 @@ phWorkOptions:
   message: "选项"
 phWorkFind:
   message: "查找人或会话"
+phTeamFindProject:
+  message: "查找项目"
+phTeamNeedsYou:
+  message: "{count} 件事等你处理"
+phTeamWaitsForBot:
+  message: "等 {name} 回答"
 phWorkNewTask:
   message: "新任务"
 phWorkFindIn:

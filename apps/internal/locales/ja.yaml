@@ -10798,6 +10798,12 @@ phWorkOptions:
   message: "オプション"
 phWorkFind:
   message: "人やセッションを検索"
+phTeamFindProject:
+  message: "プロジェクトを検索"
+phTeamNeedsYou:
+  message: "{count} 件があなたを待っています"
+phTeamWaitsForBot:
+  message: "{name} の回答待ち"
 phWorkNewTask:
   message: "新しいタスク"
 phWorkFindIn:

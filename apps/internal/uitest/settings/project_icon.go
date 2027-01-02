@@ -199,6 +199,8 @@ func PhoneTeamShowsEachProjectsOwnIcon(t *testing.T) {
 		return fixture.Phone.Of(cx, st)
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(nil))
 
+	app.WaitFor("id:team-show-projects", 10*time.Second)
+	app.Press("id:team-show-projects")
 	app.WaitFor("id:team-projects", 10*time.Second)
 	for _, name := range []string{"acme-web", "acme-mobile", "acme-brand", "acme-admin"} {
 		app.WaitFor("id:team-project-icon-"+projects[name], 5*time.Second)

@@ -53,7 +53,7 @@ type teamRoom struct {
 	People    []string
 }
 
-// PhoneTeam is the Team tab: the company's orders, groups and operations, and its people and bots by department.
+// PhoneTeam is the Team tab: the company's bots and people, and its projects.
 func PhoneTeam(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) core.Node {
 	t := workTeam{app: app, desk: s.Control, orders: s.Orders}
 	return phone.TabPage(cx, t.page)
@@ -112,8 +112,8 @@ func (t workTeam) projectSummaries() []projectTeamSummary {
 	return out
 }
 
-// projects are the cards of the company's projects, which lead to the work in each.
-func (t workTeam) projects(cx *core.Scope) core.Node {
+// projects are the cards of the company's projects, which lead to the work in each, narrowed to those with words in their name or folder.
+func (t workTeam) projects(cx *core.Scope, words func() string) core.Node {
 	app := t.app
 	colors := phone.ColorsOf(cx)
 	cx.Effect(func() {
@@ -123,7 +123,7 @@ func (t workTeam) projects(cx *core.Scope) core.Node {
 			}
 		}
 	})
-	projects := core.NewMemoFunc(cx, t.projectSummaries, func(a, b []projectTeamSummary) bool {
+	all := core.NewMemoFunc(cx, t.projectSummaries, func(a, b []projectTeamSummary) bool {
 		if len(a) != len(b) {
 			return false
 		}
@@ -134,13 +134,26 @@ func (t workTeam) projects(cx *core.Scope) core.Node {
 		}
 		return true
 	}).Get
+	projects := func() []projectTeamSummary {
+		find := words()
+		if find == "" {
+			return all()
+		}
+		var out []projectTeamSummary
+		for _, p := range all() {
+			if strings.Contains(strings.ToLower(p.Project.Name), find) || strings.Contains(strings.ToLower(p.Project.Path), find) {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
 	openProject := func(id string) {
 		app.Home.SetProject(id)
 		navigation.Of(app.Shell).OpenPhoneDetail(navigation.PhoneTeamDetail, teamProjectPrefix+id)
 	}
 	return core.Group{
 		core.Show{
-			When: func() bool { return len(projects()) == 0 && phone.Online(app) },
+			When: func() bool { return len(all()) == 0 && phone.Online(app) },
 			Then: func(cx *core.Scope) core.Node {
 				return phone.EmptyList(cx, lucide.FolderGit2,
 					func() string { return locales.ProjectsEmpty(cx) },
@@ -148,6 +161,8 @@ func (t workTeam) projects(cx *core.Scope) core.Node {
 					phone.Button{TestID: "team-projects-add", Kind: phone.Primary, Icon: lucide.GitBranch, Text: func() string { return locales.TeamImport(cx) }, OnPress: t.importOrganization})
 			},
 		},
+		core.Show{When: func() bool { return len(all()) == 0 && !phone.Online(app) }, Then: func(cx *core.Scope) core.Node { return phone.Unreached(cx, app) }},
+		core.Show{When: func() bool { return len(all()) > 0 && len(projects()) == 0 }, Then: teamNoMatch},
 		core.Show{
 			When: func() bool { return len(projects()) > 0 },
 			Then: func(cx *core.Scope) core.Node {
@@ -155,14 +170,11 @@ func (t workTeam) projects(cx *core.Scope) core.Node {
 					TestID: "team-projects",
 					Style:  core.Style{Gap: 12, Padding: core.Edges{Top: 8, Left: phone.Inset, Right: phone.Inset, Bottom: 24}},
 					Children: []core.Node{
-						core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8}, Children: []core.Node{
-							phone.Label(func() string { return locales.NavProjects(cx) }, phone.TypeSection, colors.Text, 1),
-							// Opening a session of another computer makes that one the active one, and its projects show here.
-							core.Show{When: func() bool { return len(app.Computers()) > 1 }, Then: func(cx *core.Scope) core.Node {
-								computer := phone.Label(app.ActiveHostName, phone.TypeMeta, colors.Muted, 1)
-								computer.TestID = "team-projects-computer"
-								return computer
-							}},
+						// Opening a session of another computer makes that one the active one, and its projects show here.
+						core.Show{When: func() bool { return len(app.Computers()) > 1 }, Then: func(cx *core.Scope) core.Node {
+							computer := phone.Label(app.ActiveHostName, phone.TypeMeta, colors.Muted, 1)
+							computer.TestID = "team-projects-computer"
+							return computer
 						}},
 						core.EachFunc(projects, func(p projectTeamSummary) string { return p.Project.ID }, func(a, b projectTeamSummary) bool {
 							return a.Project.ID == b.Project.ID && a.Project.Name == b.Project.Name && a.Project.Path == b.Project.Path && a.Sessions == b.Sessions && a.Tasks == b.Tasks && a.Chat == b.Chat && a.Operations == b.Operations
@@ -252,27 +264,84 @@ func projectMetric(id string, icon phone.Icon, count func() int, text func(*core
 	}}
 }
 
-// page has the projects first, and below them the company: its orders, groups and operations, and its people and bots by department, which nothing else on the phone leads to.
+// The two lists of the Team tab.
+const (
+	teamListBots     = "bots"
+	teamListProjects = "projects"
+)
+
+// page has two lists that the user switches between: the bots and people of the company with its orders, groups and operations, and its projects. Search and the header's plus belong to the list that shows.
 func (t workTeam) page(cx *core.Scope) core.Node {
-	app := t.app
+	app, colors := t.app, phone.ColorsOf(cx)
+	shown := core.NewPersisted(cx, "kaji.phoneTeamList", teamListBots, core.PersistOptions{})
+	onProjects := func() bool { return shown.Get() == teamListProjects }
 	searching, query := core.NewSignal(cx, false), core.NewSignal(cx, "")
 	search := func(on bool) {
 		searching.Set(on)
 		query.Set("")
 	}
 	phone.InPage(cx, searching.Get, func() { search(false) })
-	find := func() string { return locales.PhWorkFind(cx) }
-	rooms := core.NewMemoFunc(cx, func() []teamRoom { return t.rooms(cx, strings.ToLower(strings.TrimSpace(query.Get()))) }, func(a, b []teamRoom) bool {
+	words := func() string { return strings.ToLower(strings.TrimSpace(query.Get())) }
+	find := func() string {
+		if onProjects() {
+			return locales.PhTeamFindProject(cx)
+		}
+		return locales.PhWorkFind(cx)
+	}
+	// The segments always stand between the header and the list.
+	between := func() bool { return true }
+	refresh := func() {
+		app.RefreshAll()
+		app.Bots.Refresh()
+		t.desk.Deps.Game.Refresh()
+	}
+	return core.View{TestID: "team-surface", Style: phone.Fill, Children: []core.Node{
+		phone.TabHeader(cx, app, func() string { return locales.PhoneTeam(cx) },
+			phone.IconButton{TestID: "team-search", Icon: lucide.Search, Tint: colors.Text, Label: find, OnPress: func() { search(!searching.GetUntracked()) }},
+			core.Show{When: onProjects, Then: func(cx *core.Scope) core.Node {
+				return phone.IconButton{TestID: "team-projects-add-header", Icon: lucide.GitBranch, Tint: colors.Text, Label: func() string { return locales.TeamImport(cx) }, OnPress: t.importOrganization}
+			}, Else: t.add}),
+		core.View{TestID: "team-lists", Style: core.Style{Padding: core.Edges{Left: phone.Inset, Right: phone.Inset, Bottom: 8}, FlexShrink: core.NoShrink}, Children: []core.Node{
+			phone.Segments(cx, "team-show-", []string{teamListBots, teamListProjects}, func(v string) string {
+				if v == teamListProjects {
+					return locales.NavProjects(cx)
+				}
+				return locales.BotsSectionTitle(cx)
+			}, func(v string) string { return v }, shown.Get, func(v string) {
+				if v != shown.GetUntracked() {
+					search(false)
+					shown.Set(v)
+				}
+			}),
+		}},
+		core.Show{When: searching.Get, Then: func(cx *core.Scope) core.Node {
+			return phone.FilterField(cx, "team-search-field", query.Get, query.Set, find, func() { search(false) })
+		}},
+		core.Show{When: onProjects, Then: func(cx *core.Scope) core.Node {
+			list := phone.KeepOffset(cx, phone.Column("team-project-cards", t.projects(cx, words)))
+			list.OnRefresh = refresh
+			return phone.UnderBar(cx, list, between)
+		}, Else: func(cx *core.Scope) core.Node {
+			list := phone.KeepOffset(cx, t.bots(cx, searching.Get, words))
+			list.OnRefresh = refresh
+			return phone.UnderBar(cx, list, between)
+		}},
+	}}
+}
+
+// bots are who works for the company: the primary bot, what belongs to all of them, and everybody else by department.
+func (t workTeam) bots(cx *core.Scope, searching func() bool, words func() string) core.Scroll {
+	app := t.app
+	rooms := core.NewMemoFunc(cx, func() []teamRoom { return t.rooms(cx, words()) }, func(a, b []teamRoom) bool {
 		return slices.EqualFunc(a, b, func(a, b teamRoom) bool {
 			return a.Key == b.Key && a.Name == b.Name && slices.Equal(a.People, b.People)
 		})
 	}).Get
-	list := phone.KeepOffset(cx, phone.Column("team-list",
-		core.Show{When: func() bool { return !searching.Get() }, Then: t.projects},
-		core.Show{When: func() bool { return !searching.Get() && app.Bots.PrimaryBot() != nil }, Then: t.primary},
-		core.Show{When: func() bool { return !searching.Get() }, Then: t.tiles},
+	return phone.Column("team-list",
+		core.Show{When: func() bool { return !searching() && app.Bots.PrimaryBot() != nil }, Then: t.primary},
+		core.Show{When: func() bool { return !searching() }, Then: t.tiles},
 		core.Show{When: func() bool {
-			return !searching.Get() && phone.Online(app) && app.Bots.Enabled() && app.Bots.PrimaryBot() != nil && app.Bots.Alone() && len(rooms()) == 0
+			return !searching() && phone.Online(app) && app.Bots.Enabled() && app.Bots.PrimaryBot() != nil && app.Bots.Alone() && len(rooms()) == 0
 		}, Then: t.firstTeam},
 		core.EachFunc(rooms, func(r teamRoom) string { return r.Key }, equalTeamRoom, func(cx *core.Scope, room func() teamRoom, _ func() int) core.Node {
 			return core.View{Children: []core.Node{
@@ -282,27 +351,26 @@ func (t workTeam) page(cx *core.Scope) core.Node {
 				}),
 			}}
 		}),
-		core.Show{When: func() bool { return len(rooms()) == 0 && (searching.Get() || app.Bots.PrimaryBot() == nil) }, Then: func(cx *core.Scope) core.Node {
-			return core.Show{When: searching.Get, Then: func(cx *core.Scope) core.Node {
-				return phone.Pad(0, phone.Label(func() string { return locales.TerminalFindNoMatches(cx) }, phone.TypeBody.Merge(core.Style{Padding: core.Symmetric(28, 0), TextAlign: core.TextAlignCenter}), phone.ColorsOf(cx).Muted, 2))
-			}, Else: func(cx *core.Scope) core.Node { return t.nobody(cx) }}
+		core.Show{When: func() bool { return len(rooms()) == 0 && (searching() || app.Bots.PrimaryBot() == nil) }, Then: func(cx *core.Scope) core.Node {
+			return core.Show{When: searching, Then: teamNoMatch, Else: func(cx *core.Scope) core.Node { return t.nobody(cx) }}
 		}},
-	))
-	list.OnRefresh = func() {
-		app.RefreshAll()
-		app.Bots.Refresh()
-		t.desk.Deps.Game.Refresh()
+	)
+}
+
+func teamNoMatch(cx *core.Scope) core.Node {
+	return phone.Pad(0, phone.Label(func() string { return locales.TerminalFindNoMatches(cx) }, phone.TypeBody.Merge(core.Style{Padding: core.Symmetric(28, 0), TextAlign: core.TextAlignCenter}), phone.ColorsOf(cx).Muted, 2))
+}
+
+// botWaits says what an item of b waits for, the owner first, and whether that is the owner. It is empty when none waits (tracked).
+func (t workTeam) botWaits(cx *core.Scope, b protocol.Bot) (text string, owner bool) {
+	switch {
+	case b.NeedsYouCount > 0:
+		return locales.PhTeamNeedsYou(cx, b.NeedsYouCount), true
+	case b.WaitingOn != "":
+		on := botNamed(t.app, b.WaitingOn)
+		return locales.PhTeamWaitsForBot(cx, cmp.Or(on.Name, on.ID)), false
 	}
-	return core.View{TestID: "team-surface", Style: phone.Fill, Children: []core.Node{
-		phone.TabHeader(cx, app, func() string { return locales.PhoneTeam(cx) },
-			phone.IconButton{TestID: "team-search", Icon: lucide.Search, Tint: phone.ColorsOf(cx).Text, Label: find, OnPress: func() { search(!searching.GetUntracked()) }},
-			phone.IconButton{TestID: "team-projects-add-header", Icon: lucide.GitBranch, Tint: phone.ColorsOf(cx).Text, Label: func() string { return locales.TeamImport(cx) }, OnPress: t.importOrganization},
-			t.add(cx)),
-		core.Show{When: searching.Get, Then: func(cx *core.Scope) core.Node {
-			return phone.FilterField(cx, "team-search-field", query.Get, query.Set, find, func() { search(false) })
-		}},
-		phone.UnderBar(cx, list, phone.Barred(app), searching.Get),
-	}}
+	return "", false
 }
 
 func (t workTeam) primary(cx *core.Scope) core.Node {
@@ -314,6 +382,9 @@ func (t workTeam) primary(cx *core.Scope) core.Node {
 		return protocol.Bot{}
 	}
 	label := func() string {
+		if held, _ := t.botWaits(cx, bot()); held != "" {
+			return held
+		}
 		if bot().Paused {
 			return locales.BotsPausedBadge(cx)
 		}
@@ -548,6 +619,12 @@ func (t workTeam) line(cx *core.Scope, e companydata.ControlEmployee) teamLine {
 	if ok {
 		work = cmp.Or(phone.RowWork(r), work)
 	}
+	var held string
+	var owner bool
+	// The bots of another computer are not known here by their names.
+	if e.HostID == "" {
+		held, owner = t.botWaits(cx, botNamed(t.app, e.BotID))
+	}
 	out := teamLine{Badge: phone.RowBadge(r)}
 	if !ok {
 		out.Badge = phone.NoBadge
@@ -570,6 +647,11 @@ func (t workTeam) line(cx *core.Scope, e companydata.ControlEmployee) teamLine {
 		}
 	case ok && (r.Kind == state.AttentionFailed || r.Kind == state.AttentionUsageLimited):
 		out.Failed, out.Text = true, locales.PhWorkFailedAt(cx, work)
+	case held != "":
+		out.Text, out.Waits = held, owner
+		if owner {
+			out.Badge = phone.Question
+		}
 	case ok && (r.Kind == state.AttentionWorking || r.Kind == state.AttentionReady), open:
 		out.Text = work
 		if !ok && (e.Status == companydata.CtrlWorking || e.Status == companydata.CtrlThinking) {

@@ -28,6 +28,7 @@ func TestTeamProjectIconsOnDemo(t *testing.T) {
 	app.Post(st.StartDemo)
 	app.WaitFor("id:tab-team", wait)
 	app.Press("id:tab-team")
+	app.Press("id:team-show-projects")
 	app.WaitFor("id:team-projects", wait)
 	app.WaitFor("id:team-project-icon-calendar", wait)
 	app.WaitFor("id:team-project-icon-shop", wait)

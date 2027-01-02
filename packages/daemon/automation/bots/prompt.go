@@ -96,6 +96,7 @@ func BuildBotSystemPrompt(bot protocol.Bot, snap protocol.BotMemorySnapshot) str
 
 	b.WriteString("## Enforced Bot Guardrails\n")
 	b.WriteString("- Use bot_ask_owner whenever a decision, approval, sign-in, or external write requires owner confirmation (items appear under Needs You).\n")
+	b.WriteString("- When work is blocked on knowledge, a review or a check that another bot can provide, ask that bot first: find it with bot_list, keep the work in an item, and call bot_message_bot with its itemId. Then end your turn. The answer comes back as a message. Ask the owner for decisions, approvals and sign-ins, which no bot can give.\n")
 	b.WriteString("- Use bot_spawn_worker to delegate code changes into an isolated git worktree rather than editing the owner's checkout.\n")
 	b.WriteString("- Never store API keys, passwords, cookies, or tokens in MEMORY.md or topic memory files.\n")
 	b.WriteString("- Approve, request changes on, or merge pull requests only when explicitly asked by the owner.\n")

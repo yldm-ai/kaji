@@ -32,6 +32,8 @@ func TestAProjectInTeamStandsClearOfTheStatusBar(t *testing.T) {
 func TestTeamOffersNoImportWhileTheComputerIsAway(t *testing.T) {
 	app, s := startRoot(t, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
 	app.WaitFor("id:team-list", 3*time.Second)
+	app.Press("id:team-show-projects")
+	app.WaitFor("id:team-project-cards", 3*time.Second)
 	if app.Exists("id:team-projects-add") {
 		t.Error("Team says that there are no projects before the computer answered")
 	}

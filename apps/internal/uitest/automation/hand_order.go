@@ -100,8 +100,6 @@ func HandOrder(t *testing.T) {
 	hub := func(name string) string { return "id:bots-hub-row-" + handles[name] }
 	phone.WaitFor(hub("Cid"), 10*time.Second)
 	inOrder(phone, hub("Cid"), hub("Bea"), hub("Ada"))
-	// The projects stand above the bots, and the last one would lie under the tab bar.
-	phone.Scroll("id:team-list", 400)
 	phone.LongPress(hub("Ada"))
 	phone.WaitFor("id:team-bots-first", 3*time.Second)
 	phone.Settle()
