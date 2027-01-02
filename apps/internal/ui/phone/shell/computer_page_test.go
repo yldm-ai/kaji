@@ -58,8 +58,9 @@ func TestEachComputerHasItsOwnWebView(t *testing.T) {
 	}
 	_, first := open("Studio")
 	home, second := open("Colleague")
-	if first.ID == second.ID || first.Web.DataStore == second.Web.DataStore || first.Web.DataStore == "" || second.Web.DataStore == "" {
-		t.Errorf("the pages are in view %v with store %q and view %v with store %q", first.ID, first.Web.DataStore, second.ID, second.Web.DataStore)
+	// The first page was gone before the second came, so the second has a view of its own, which may have the ID of the first again.
+	if first.Web.DataStore == second.Web.DataStore || first.Web.DataStore == "" || second.Web.DataStore == "" {
+		t.Errorf("the stores of the pages are %q and %q", first.Web.DataStore, second.Web.DataStore)
 	}
 
 	// An update of the same computer keeps what its page stored.
