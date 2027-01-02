@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -387,15 +388,14 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 
 		case "mcpServer/elicitation/request":
 			serverName := firstString(params, "serverName")
-			// Auto-accept Kaji's verified own MCP server (which enforces its own mode/read-only boundaries) or unrestricted full-access turns (never read-only side chats and never a user server merely named "kaji").
-			if codexAutoAcceptElicitation(req, serverName) {
+			if codexAutoAcceptElicitation(req) {
 				reply(map[string]any{"action": "accept", "content": map[string]any{}, "_meta": nil})
 				return
 			}
 			permReq := protocol.SessionPermissionRequest{
 				ID:          fmt.Sprintf("codex-mcp-%d", nextID.Add(1)),
 				SessionID:   req.SessionID,
-				ToolName:    "CodexMcpElicitation",
+				ToolName:    codexElicitationTool(serverName, params),
 				Title:       "MCP request: " + serverName,
 				Description: firstString(params, "message"),
 				Input:       params,
@@ -1257,12 +1257,23 @@ func withoutExtendedPrefix(dir string) string {
 	return strings.TrimPrefix(dir, `\\?\`)
 }
 
-// codexAutoAcceptElicitation reports whether Codex may accept an MCP server elicitation without prompting the user.
-func codexAutoAcceptElicitation(req TurnRequest, serverName string) bool {
-	if serverName == "kaji" && req.OwnKajiMCP {
-		return true
-	}
+// codexAutoAcceptElicitation reports whether Codex may accept an MCP server elicitation without prompting the user. Kaji's own server is no exception: its tools reach terminals, other sessions and pull requests, so the session manager decides about each by its name.
+func codexAutoAcceptElicitation(req TurnRequest) bool {
 	return !req.ReadOnly && IsFullAccessMode(req.heldMode())
+}
+
+// codexToolQuestion is how Codex asks whether an MCP server may run a tool. The tool has no field of its own there.
+var codexToolQuestion = regexp.MustCompile(`^Allow the .+ MCP server to run tool "([A-Za-z0-9_-]+)"\?$`)
+
+// codexElicitationTool names what an MCP server asks for. A tool of the server "kaji" gets the name it has with other agents, which the rules for Kaji's own tools go by; they check that the server really is the daemon's.
+func codexElicitationTool(serverName string, params map[string]any) string {
+	meta, _ := params["_meta"].(map[string]any)
+	if serverName == "kaji" && firstString(meta, "codex_approval_kind") == "mcp_tool_call" {
+		if m := codexToolQuestion.FindStringSubmatch(firstString(params, "message")); m != nil {
+			return "mcp__kaji__" + m[1]
+		}
+	}
+	return "CodexMcpElicitation"
 }
 
 // isCodexApprovalQuestionID reports whether a Codex requestUserInput question ID is an MCP or tool call approval prompt rather than a normal user question.
