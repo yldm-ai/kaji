@@ -16,6 +16,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/yldm-ai/kaji/apps/internal/system/demohost"
+	"github.com/yldm-ai/kaji/packages/daemon/repo/gitremote"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -48,6 +49,7 @@ type copiedLinked struct {
 	Name       string                     `json:"name"`
 	ServerID   string                     `json:"serverId"`
 	At         time.Time                  `json:"at"`
+	Projects   []protocol.Project         `json:"projects,omitempty"`
 	Workspaces []protocol.Workspace       `json:"workspaces,omitempty"`
 	Sessions   []protocol.SessionSnapshot `json:"sessions,omitempty"`
 }
@@ -247,7 +249,7 @@ func (k *PhoneCopyState) showList(l copiedList) {
 			if hosts == nil {
 				hosts = map[string]RemoteHost{}
 			}
-			hosts[l.Host] = RemoteHost{ID: saved.ID, Name: cmp.Or(ReadableHostName(saved.Name, saved.URL), saved.ID), Color: saved.Color, ServerID: saved.server(), Status: RemoteOffline, Workspaces: l.Workspaces, Sessions: l.Sessions, Lost: l.At}
+			hosts[l.Host] = RemoteHost{ID: saved.ID, Name: cmp.Or(ReadableHostName(saved.Name, saved.URL), saved.ID), Color: saved.Color, ServerID: saved.server(), Status: RemoteOffline, Projects: l.Projects, Workspaces: l.Workspaces, Sessions: l.Sessions, Lost: l.At}
 			s.RemoteSessions.Set(hosts)
 		case len(s.Workspaces.GetUntracked()) > 0 || len(s.Sessions.GetUntracked()) > 0:
 			return
@@ -274,7 +276,7 @@ func (k *PhoneCopyState) showLinked(list []copiedLinked) {
 	}
 	hosts, links := cloneRemoteHosts(s.RemoteSessions.GetUntracked()), make([]linkedHost, 0, len(list))
 	for _, l := range list {
-		hosts[l.ID] = RemoteHost{ID: l.ID, Name: l.Name, ServerID: l.ServerID, Hub: true, Status: RemoteOffline, Workspaces: l.Workspaces, Sessions: l.Sessions, Lost: l.At}
+		hosts[l.ID] = RemoteHost{ID: l.ID, Name: l.Name, ServerID: l.ServerID, Hub: true, Status: RemoteOffline, Projects: l.Projects, Workspaces: l.Workspaces, Sessions: l.Sessions, Lost: l.At}
 		links = append(links, linkedHost{ConnectedHost: protocol.ConnectedHost{ID: l.ID, Name: l.Name, ServerID: l.ServerID, Status: "connecting"}})
 	}
 	s.RemoteSessions.Set(hosts)
@@ -287,7 +289,7 @@ func (k *PhoneCopyState) unshowLinked() {
 	hosts := cloneRemoteHosts(s.RemoteSessions.GetUntracked())
 	for id, h := range hosts {
 		if h.Hub && h.Fetched.IsZero() {
-			h.Workspaces, h.Sessions = nil, nil
+			h.Projects, h.Workspaces, h.Sessions = nil, nil, nil
 			hosts[id] = h
 		}
 	}
@@ -307,7 +309,7 @@ func (k *PhoneCopyState) keepLinked(now time.Time) (out []copiedLinked) {
 				at = h.Lost
 			}
 		}
-		l := copiedLinked{ID: id, Name: h.Name, ServerID: h.ServerID, At: at}
+		l := copiedLinked{ID: id, Name: h.Name, ServerID: h.ServerID, At: at, Projects: keepProjects(h.Projects)}
 		l.Workspaces, l.Sessions = keepLists(h.Workspaces, h.Sessions)
 		out = append(out, l)
 	}
@@ -329,7 +331,7 @@ func (k *PhoneCopyState) keepBehind(now time.Time) string {
 		if at.IsZero() {
 			at = now
 		}
-		l := copiedLinked{ID: active, Name: s.dialed.GetUntracked().Name, ServerID: own, At: at}
+		l := copiedLinked{ID: active, Name: s.dialed.GetUntracked().Name, ServerID: own, At: at, Projects: keepProjects(s.Projects.GetUntracked())}
 		l.Workspaces, l.Sessions = keepLists(ws, s.Sessions.GetUntracked())
 		list = append(list, l)
 	}
@@ -519,10 +521,7 @@ func (k *PhoneCopyState) write() {
 		} else {
 			delete(k.parted, host)
 		}
-		w, listed := copiedWrite{list: copiedList{Version: copiedVersion, Host: host, At: at}}, make(map[string]bool, len(sessions))
-		for _, p := range projects {
-			w.list.Projects = append(w.list.Projects, keepProject(p))
-		}
+		w, listed := copiedWrite{list: copiedList{Version: copiedVersion, Host: host, At: at, Projects: keepProjects(projects)}}, make(map[string]bool, len(sessions))
 		w.list.Workspaces, w.list.Sessions = keepLists(workspaces, sessions)
 		for i := range w.list.Sessions {
 			id := w.list.Sessions[i].ID
@@ -550,7 +549,7 @@ func (k *PhoneCopyState) write() {
 	}
 	for id, h := range s.RemoteSessions.GetUntracked() {
 		if !h.Hub && (h.Status == RemoteOnline || !h.Lost.IsZero()) {
-			add(id, h.Lost, nil, h.Workspaces, h.Sessions, false)
+			add(id, h.Lost, h.Projects, h.Workspaces, h.Sessions, false)
 		}
 	}
 	if lead != "" && !slices.ContainsFunc(out, func(w copiedWrite) bool { return w.list.Host == lead }) {
@@ -664,7 +663,7 @@ func (k *PhoneCopyState) store(w copiedWrite) {
 		return
 	}
 	if len(w.list.Projects) == 0 {
-		// Another computer than the active one lists no projects, and the active one none before it has answered.
+		// A computer lists its projects after its workspaces, and has none here before that.
 		var old copiedList
 		if data, err := os.ReadFile(filepath.Join(dir, "list.json")); err == nil && unmarshalJSON(data, &old) == nil {
 			w.list.Projects = old.Projects
@@ -808,8 +807,16 @@ func keepLists(workspaces []protocol.Workspace, sessions []protocol.SessionSnaps
 	return ws, as
 }
 
+func keepProjects(list []protocol.Project) (out []protocol.Project) {
+	for _, p := range list {
+		out = append(out, keepProject(p))
+	}
+	return out
+}
+
+// keepProject is a project with the address of its repository, by which the clones on other computers are found, and without a sign-in in that.
 func keepProject(p protocol.Project) protocol.Project {
-	return protocol.Project{ID: p.ID, Name: p.Name, Path: p.Path, IsGitRepo: p.IsGitRepo, IconColor: p.IconColor, Sequence: p.Sequence, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
+	return protocol.Project{ID: p.ID, Name: p.Name, Path: p.Path, IsGitRepo: p.IsGitRepo, RemoteURL: gitremote.WithoutLogin(p.RemoteURL), IconColor: p.IconColor, Sequence: p.Sequence, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
 }
 
 func keepWorkspace(w protocol.Workspace) protocol.Workspace {
@@ -821,7 +828,7 @@ func keepWorkspace(w protocol.Workspace) protocol.Workspace {
 	}
 }
 
-// keepSession is a session as a copy shows it: it says that the session waited for the user, whose notification and place in the counts stay that way, and never that it runs. Of an open question or permission it does not say what it asks. What a session reported to need is a sentence like its last one, and is kept while the session waits for it.
+// keepSession is a session as a copy shows it: it says that the session waited for the user, whose notification and place in the counts stay that way, and never that it runs. Of an open question or permission it does not say what it asks. What a session reported to need is a sentence like its last one, and is kept while the session waits for it. A wait for a usage limit to reset is kept as well, as without it the session would have failed.
 func keepSession(a *protocol.SessionSnapshot) protocol.SessionSnapshot {
 	status := a.Status
 	if status == protocol.SessionStatusRunning || status == protocol.SessionStatusInitializing {
@@ -834,12 +841,16 @@ func keepSession(a *protocol.SessionSnapshot) protocol.SessionSnapshot {
 			progress.Needs = append(progress.Needs, protocol.SessionNeed{Kind: n.Kind, Text: n.Text, Since: n.Since})
 		}
 	}
+	var limit *protocol.SessionUsageLimit
+	if a.UsageLimit.WaitingForReset() {
+		limit = new(*a.UsageLimit)
+	}
 	return protocol.SessionSnapshot{
 		ID: a.ID, WorkspaceID: a.WorkspaceID, ProjectID: a.ProjectID, Cwd: a.Cwd, Title: a.Title, TitleSource: a.TitleSource,
 		Provider: a.Provider, Model: a.Model, Status: status, ParentSessionID: a.ParentSessionID, SideChatOf: a.SideChatOf, ReadOnly: a.ReadOnly,
 		AttentionRequired: a.AttentionRequired, AttentionReason: a.AttentionReason, AttentionTimestamp: a.AttentionTimestamp,
 		Epoch: a.Epoch, LastSequence: a.LastSequence, Sequence: a.Sequence, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
-		LastUserText: a.LastUserText, LastAssistantText: a.LastAssistantText, Muted: a.Muted, MutedUntil: a.MutedUntil, Progress: progress,
+		LastUserText: a.LastUserText, LastAssistantText: a.LastAssistantText, Muted: a.Muted, MutedUntil: a.MutedUntil, Progress: progress, UsageLimit: limit,
 	}
 }
 
