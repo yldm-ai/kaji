@@ -239,6 +239,10 @@ func petSessions(hosts []RemoteHost, now time.Time) []PetSession {
 				continue
 			}
 			k := sessionAttentionPtr(a)
+			if k == AttentionUsageLimited {
+				// It goes on by itself, as work does.
+				k = AttentionWorking
+			}
 			if k > AttentionQuestion && k != AttentionWorking {
 				continue
 			}

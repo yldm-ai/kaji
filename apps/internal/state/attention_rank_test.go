@@ -165,8 +165,8 @@ func TestBadgeCount(t *testing.T) {
 		{ID: "a5", WorkspaceID: "snoozed", Status: protocol.SessionStatusRunning, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p"}}},
 		{ID: "a6", WorkspaceID: "archived", Status: protocol.SessionStatusRunning, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p"}}},
 	}
-	if got := BadgeCount(workspaces, sessions, now); got != 2 {
-		t.Fatalf("BadgeCount = %d, want 2 (the permission prompt and the usage limit)", got)
+	if got := BadgeCount(workspaces, sessions, now); got != 1 {
+		t.Fatalf("BadgeCount = %d, want 1 (the permission prompt; the usage limit resets by itself)", got)
 	}
 }
 
