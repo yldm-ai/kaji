@@ -30,6 +30,8 @@ const (
 	entryDirectTimeout = 4 * time.Second
 	// entryDetour is how long the way through the control computer goes first after a host did not answer this daemon.
 	entryDetour = 5 * time.Minute
+	// entrySearchTimeout is how long the hosts have to say whether a session is theirs. It is below the 15 seconds that a command waits for its answer.
+	entrySearchTimeout = 10 * time.Second
 	// limitedIdle is how long a session with a device's rights stays open after its last request.
 	limitedIdle = 5 * time.Minute
 )
@@ -186,6 +188,68 @@ func (d *Daemon) callHost(ctx context.Context, c *wsClient, ref, msgType string,
 	}, func(ctx context.Context, cli *client.Client) error {
 		return cli.RouteCall(ctx, h.ServerID, msgType, req, out)
 	})
+}
+
+// sessionHost finds the other host that has a session. The host that the ID names is asked first. An ID without one, or one of a host that was renamed since, goes to all hosts at once, so that one that does not answer holds nobody up.
+func (d *Daemon) sessionHost(ctx context.Context, c *wsClient, sessionID string) (protocol.ConnectedHost, bool) {
+	// A request that came over a link is where its sender wanted it. Asking on from here could go round in a circle. What is no ID is a title or the start of an ID, which only this daemon's own sessions are searched for.
+	if c.viaLink() || !protocol.IsSessionID(sessionID) {
+		return protocol.ConnectedHost{}, false
+	}
+	if _, ok := d.sessions.Get(sessionID); ok {
+		return protocol.ConnectedHost{}, false
+	}
+	hosts, err := d.fleetHosts()
+	if err != nil {
+		return protocol.ConnectedHost{}, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, entrySearchTimeout)
+	defer cancel()
+	var named, others []protocol.ConnectedHost
+	for _, h := range hosts {
+		switch {
+		case h.ServerID == "" || h.ServerID == d.cfgMgr.ServerID() || h.Disabled:
+		case strings.HasPrefix(sessionID, protocol.SessionIDPrefix(h.Name)):
+			named = append(named, h)
+		default:
+			others = append(others, h)
+		}
+	}
+	for _, group := range [][]protocol.ConnectedHost{named, others} {
+		if h, ok := d.askForSession(ctx, c, group, sessionID); ok {
+			return h, true
+		}
+	}
+	return protocol.ConnectedHost{}, false
+}
+
+// askForSession asks all hosts at once for a session and returns the first that has it.
+func (d *Daemon) askForSession(ctx context.Context, c *wsClient, hosts []protocol.ConnectedHost, sessionID string) (protocol.ConnectedHost, bool) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	found := make(chan *protocol.ConnectedHost, len(hosts))
+	for _, h := range hosts {
+		go func() {
+			var snap protocol.SessionSnapshot
+			err := d.callHost(ctx, c, h.ServerID, protocol.MsgFetchSessionReq, map[string]string{"sessionId": sessionID}, &snap)
+			if err != nil || snap.ID != sessionID {
+				found <- nil
+				return
+			}
+			found <- &h
+		}()
+	}
+	for range hosts {
+		select {
+		case h := <-found:
+			if h != nil {
+				return *h, true
+			}
+		case <-ctx.Done():
+			return protocol.ConnectedHost{}, false
+		}
+	}
+	return protocol.ConnectedHost{}, false
 }
 
 // limitedSession returns a session with h that has the rights perms and no more.

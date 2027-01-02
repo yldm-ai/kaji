@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/sessioncmd"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestSessionCommandsHaveNoAgentNames(t *testing.T) {
@@ -59,7 +60,7 @@ func TestCLISessionNamesAgainstADaemon(t *testing.T) {
 	}
 	var res sessioncmd.RunResult
 	out := run("-o", "json", "session", "run", "--provider", "demo", "--cwd", t.TempDir(), "--wait-timeout", "30s", "hello")
-	if err := json.Unmarshal([]byte(out), &res); err != nil || !strings.HasPrefix(res.SessionID, "se-") {
+	if err := json.Unmarshal([]byte(out), &res); err != nil || !protocol.IsSessionID(res.SessionID) {
 		t.Fatalf("no session ID: %v %s", err, out)
 	}
 	if out := run("-o", "table", "session", "ls"); !strings.Contains(out, "SESSION ID") || !strings.Contains(out, res.SessionID) {

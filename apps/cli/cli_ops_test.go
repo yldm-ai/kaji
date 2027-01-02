@@ -100,7 +100,7 @@ func TestCLISessionOpsEndToEnd(t *testing.T) {
 		t.Fatalf("ls -q = %q %v", out, err)
 	}
 
-	out, err = runCLI(t, "--host", host, "-o", "yaml", "inspect", strings.TrimPrefix(sessionID, "se-")[:4])
+	out, err = runCLI(t, "--host", host, "-o", "yaml", "inspect", protocol.ShortSessionID(sessionID)[:4])
 	if err != nil || !strings.Contains(out, "id: "+sessionID) || !strings.Contains(out, "team: core") {
 		t.Fatalf("inspect yaml = %q %v", out, err)
 	}

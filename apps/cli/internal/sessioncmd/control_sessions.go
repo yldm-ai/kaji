@@ -34,7 +34,7 @@ func newControlSessionsCmd() *cobra.Command {
 			}
 			// A filter can leave out a session that is there.
 			filtered := req.Host != "" || len(req.States) > 0 || req.Stuck || req.NeedsInput
-			// The daemon compares beginnings of whole IDs, while other commands also take an ID without its "se-".
+			// A daemon of an earlier version compares only the beginnings of whole IDs, while other commands also take an ID without its "se-".
 			req.SessionIDs = nil
 			for _, id := range args {
 				req.SessionIDs = append(req.SessionIDs, id, "se-"+id)
@@ -85,7 +85,7 @@ func newControlSessionsCmd() *cobra.Command {
 func missingSessions(args []string, found []protocol.ControlSessionReport) error {
 	missing := slices.DeleteFunc(slices.Clone(args), func(id string) bool {
 		return slices.ContainsFunc(found, func(r protocol.ControlSessionReport) bool {
-			return strings.HasPrefix(r.SessionID, id) || strings.HasPrefix(r.SessionID, "se-"+id)
+			return protocol.SessionIDMatches(r.SessionID, id)
 		})
 	})
 	if len(missing) == 0 {
