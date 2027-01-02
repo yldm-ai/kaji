@@ -19,6 +19,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/fleet/placement"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"golang.org/x/sync/errgroup"
 )
 
 // placedHost is a daemon with a checkout of the shared origin and a machine load that the test sets.
@@ -191,6 +192,32 @@ func TestPlacementGoesToTheLeastLoadedHost(t *testing.T) {
 	st, err := here.cl.PlacementStatus(ctx)
 	if err != nil || len(st.Hosts) != 2 || st.Hosts[0].ID != "" || st.Hosts[1].Load == nil || st.Hosts[1].Load.Running != 1 || !st.Hosts[0].Next || !strings.Contains(st.Why, "; Build Server at ") || st.Last == nil || st.Last.Host != "Build Server" || st.Last.Why != resp.PlacedBecause {
 		t.Errorf("status %+v, %v", st, err)
+	}
+}
+
+func TestPlacementSpreadsWorkThatComesAtOnce(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	hosts := startPlacedHosts(t, ctx, 4, "here", "there", "yonder")
+	here := hosts[0]
+	here.link(t, ctx, "Build Server", hosts[1])
+	here.link(t, ctx, "Test Server", hosts[2])
+	here.conn.placer.Refresh(ctx)
+
+	var work errgroup.Group
+	for range 6 {
+		work.Go(func() error {
+			_, err := here.cl.CreateWorkspace(ctx, here.request(waitsForever))
+			return err
+		})
+	}
+	if err := work.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	for i, h := range hosts {
+		if list, _ := h.store.ListWorkspaces(true); len(list) != 2 {
+			t.Errorf("host %d got %d of 6 tasks, want 2", i, len(list))
+		}
 	}
 }
 
