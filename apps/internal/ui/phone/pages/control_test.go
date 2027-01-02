@@ -1060,6 +1060,27 @@ func TestGhostBotHomeNotShownAsWaitingInput(t *testing.T) {
 	}
 }
 
+// The ID of a session starts with the name of its computer. The line names the computer already, so it draws only the rest of the ID, and the name has its room.
+func TestRowShowsTheSessionIDWithoutItsComputer(t *testing.T) {
+	const host, id = "Design studio in the attic", "design-studio-in-the-attic-se-0a1b2c3d"
+	r := startControl(t, []protocol.SessionSnapshot{controlTalk("long", 5, func(a *protocol.SessionSnapshot) { a.ID = id })})
+	r.set(func() {
+		r.s.Hosts.Set([]state.HostEntry{{ID: r.s.ActiveHostID.Get(), Name: host}})
+	})
+	r.Press("id:control-chips-all")
+	r.Settle()
+	line := "id:control-status-workspace:long"
+	if !r.Exists(line+" >> text:se-0a1b2c3d") || r.Exists(line+" >> text:"+id) {
+		t.Error("the line does not show the ID without the name of its computer")
+	}
+	if !r.Exists(line + " >> text:" + host) {
+		t.Errorf("the line does not show the host %q", host)
+	}
+	if label := r.Find("id:control-row-workspace:long").Props.Label; !strings.Contains(label, id) {
+		t.Errorf("the row reads %q, want the full ID %q", label, id)
+	}
+}
+
 // Waiting cards and rows must show the plain question or task title, readable host, and age—never only a hash/session ID as the main body—and tapping opens the conversation.
 func TestWaitingCardsShowPlainQuestionHostAgeAndOpenConversation(t *testing.T) {
 	askedAt := time.Now().Add(-15 * time.Minute)

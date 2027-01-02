@@ -56,6 +56,14 @@ type StatusLine struct {
 	ShowStatus func() bool
 }
 
+// rowSessionID is id without the name of its computer, which stands beside it in the line: a long name would leave no room for the host and the status.
+func rowSessionID(id string) string {
+	if !protocol.IsSessionID(id) {
+		return id
+	}
+	return "se-" + protocol.ShortSessionID(id)
+}
+
 // Spoken is the line for assistive technology.
 func (l StatusLine) Spoken(cx *core.Scope) string {
 	var status string
@@ -88,7 +96,7 @@ func (l StatusLine) Render(cx *core.Scope) core.Node {
 		}},
 		Label(l.Host, TypeMeta.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Muted, 1),
 		core.Show{When: func() bool { return l.ID() != "" }, Then: func(*core.Scope) core.Node {
-			return Label(l.ID, TypeMonoLine.Merge(core.Style{LineHeight: 18, FlexShrink: core.NoShrink}), colors.Faint, 1)
+			return Label(func() string { return rowSessionID(l.ID()) }, TypeMonoLine.Merge(core.Style{LineHeight: 18, FlexShrink: core.NoShrink}), colors.Faint, 1)
 		}},
 	}}
 }
