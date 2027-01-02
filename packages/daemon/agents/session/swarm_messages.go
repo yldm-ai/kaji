@@ -271,12 +271,13 @@ func (m *Manager) swarmListeners(swarmID string, from swarmSpeaker, to []string)
 			continue
 		}
 		all := strings.EqualFold(name, protocol.SwarmAll)
-		found, done := false, false
+		found, done := false, ""
 		for _, sub := range others {
 			switch {
 			case !all && !strings.EqualFold(name, swarmTaskTitle(sub)) && name != sub.ID:
 			case sub.Done:
-				done = true
+				// The app names a task by its ID, which says nothing to the user.
+				done = cmp.Or(swarmTaskTitle(sub), name)
 			default:
 				found = true
 				add(sub)
@@ -286,8 +287,8 @@ func (m *Manager) swarmListeners(swarmID string, from swarmSpeaker, to []string)
 		case found:
 		case all:
 			return sw, false, nil, errors.New("no other worker is at work or waits")
-		case done:
-			return sw, false, nil, fmt.Errorf("%q is done already, so nobody works on it any more", name)
+		case done != "":
+			return sw, false, nil, fmt.Errorf("%q is done already, so nobody works on it any more", done)
 		default:
 			names := make([]string, len(others))
 			for i, sub := range others {
