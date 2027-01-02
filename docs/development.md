@@ -175,7 +175,7 @@ A change that raises `MinProtocolVersion` shuts out the apps, tools and daemons 
 
 ## The phone app
 
-**Every change that the phone shows is tried in the iOS simulator before a build goes to TestFlight.** Merged is not accepted, and TestFlight is not where a change is tried first.
+**Every change that the phone shows is tried in the iOS simulator before a build goes to TestFlight.** Merged is not accepted, and TestFlight is not where a change is tried first. Only the [build of the night](#the-phone-app) goes there without a person, to a group of its own.
 
 **Trying it.** `kaji demo` is a host with sample work and touches none of your own. The app reaches it from the simulator with the link that it prints:
 
@@ -239,10 +239,17 @@ kaji rollout phone status                             # show the last phone roll
 `kaji rollout phone` enforces the same rules automatically:
 
 - **Phone changes only, coalesced.** It hashes phone UI files with `.github/scripts/phone-ui-files.sh`, skips commits without new phone changes, and debounces rapid merges (`--quiet-period`, default `2m`, capped by `--max-wait`, default `10m`).
-- **Simulator acceptance first.** Before any store build or TestFlight upload, it runs `.github/scripts/phone-accepted.sh` and live iOS simulator acceptance (`go tool nsgo test -target ios_simulator`, verifying `PASS` and screenshots). Unaccepted UI fails closed and is never uploaded, even under `--dry-run`.
+- **Simulator acceptance first.** Except for the build of the night below, before any store build or TestFlight upload, it runs `.github/scripts/phone-accepted.sh` and live iOS simulator acceptance (`go tool nsgo test -target ios_simulator`, verifying `PASS` and screenshots). Unaccepted UI fails closed and is never uploaded, even under `--dry-run`.
 - **Minor-only build increments.** It computes the build number via `.github/scripts/phone-version.sh`, verifies it strictly exceeds both `apps/companion/acceptance/last-build` and the last uploaded build number, and never bumps the marketing version in `apps/companion/nsgo.yaml`.
 - **TestFlight verification and plain notifications.** After `nsgo publish ios`, it polls `nsgo publish status -store appstore -platform ios -watch -until testflight-ready -json` until the exact build number reaches `VALID` and `IN_BETA_TESTING` (or `READY_FOR_BETA_TESTING`), then records plain-English events in `rollout-log.json`. A watch that is stopped goes on with its commit at the next start, and does not upload a build again that Apple already has.
 - **Shared Studio build concurrency cap.** Both `kaji rollout` and `kaji rollout phone` acquire cross-process OS locks in `$KAJI_HOME/build-slots` (default cap `1`, configurable via `rollout.maxConcurrentBuilds`, `KAJI_MAX_CONCURRENT_BUILDS`, or `--max-builds`) so server rollouts and iOS store builds do not compete on Mac Studio. The simulator run takes no slot, so server rollouts go on beside it.
+
+**The build of the night.** `kaji rollout phone now --nightly` makes a build for TestFlight that nobody tried by hand, for a group of testers that knows this. The computer tries the app itself: it goes through it in the iOS simulator with the demo computer and takes pictures (`TestDemoPhone`), and runs all tests of `apps/companion`. TestFlight shows the changes since the last accepted build. Neither `acceptance.json` nor the tests on GitHub are asked, and `last-build` stays as it is, so the next other build still has to cover these changes. A night without a change of the app uploads nothing. A timer starts it, such as launchd with `StartCalendarInterval`:
+
+```sh
+xcrun simctl create kaji-nightly "iPhone 18 Pro"    # once: a simulator of its own, so it takes nobody's
+kaji rollout phone now --nightly --group Internal --sim-device kaji-nightly --repo https://github.com/yldm-ai/kaji.git
+```
 
 ## Rolling out merges without CI
 

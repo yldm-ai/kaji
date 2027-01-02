@@ -24,7 +24,13 @@ Server merges roll out automatically through `kaji rollout` without waiting for 
 - **A stopped watch did not fail.** Its commit stays pending, and the next start does it again, or goes on waiting for TestFlight when the build was uploaded. A dry run leaves `head` and `pending` as it found them, so the watch still uploads what the dry run looked at.
 - **Nothing holds the build slot forever.** The store build ends after 90 minutes, the upload, which waits for Apple to process the build, after two hours and each script after 10 minutes, because `codesign` and `gh` can wait for an answer that nobody gives, and with the default cap of 1 that also stops every rollout of the server.
 
+- **A build of the night needs no person.** The owner asked on 2027-01-02 for a build in TestFlight every night. The recorded acceptance is void after each change of the app, so with it nearly every night would be refused. `now --nightly` therefore leaves out `acceptance.json` and the tests on GitHub, which no merge starts any more, and tries the app itself: `TestUnpairedPhone` and `TestDemoPhone` in the simulator, the second through every tab, a conversation and the settings with the demo computer inside the app, and then all tests of `apps/companion`, twice at most. Any failure means no upload. The build goes only to the groups that `--group` names, and its text in TestFlight lists the changes. `last-build` stays, so these changes still wait for an acceptance before a build for others. The time is up to launchd, as Kaji has no reason to run all day for it.
+- **The simulator can be named.** Without `--sim-device` the run takes the booted simulator, which on a shared computer is that of another session.
+
 ## Alternatives considered
+
+- **Let the nightly run write `acceptance.json`**: one gate for all builds. Rejected because the file says what a person saw, and a run that only reaches the main pages would accept changes that it never showed.
+- **Build each night from the newest accepted commit**: keeps the gate. Rejected because days pass between acceptances, so most nights would bring nothing.
 
 - **Record an upload only when TestFlight is ready**: one place writes the state. Rejected because a timeout, an error of the network or a restart during the up to 45 minutes of waiting forgets a build that Apple has.
 
@@ -43,6 +49,7 @@ Server merges roll out automatically through `kaji rollout` without waiting for 
 
 ## Verification
 
+- `TestPhoneNightlyIsTriedWithoutARecordedAcceptance` and `TestWhatToTestFitsTestFlight` cover the order of the steps, a failing test, the text for testers and a night without a change. `TestDemoPhone` runs on the host with the other tests and in the simulator.
 - `packages/daemon/release/devrelease/build_slot_test.go` verifies cross-pool build slot capping (`limit=1` and `limit=2`), wait notifications, cancellation, and environment/config precedence.
 - `packages/daemon/release/rollout/phone_test.go` covers a late or refused TestFlight answer, a stop in the simulator and during the wait, a dry run before a watch, missing space, and a store build that hangs. It also exercises real git repositories and `.github/scripts/phone-{ui-files,accepted,version}.sh` for non-phone skip, rapid merge coalescing, fail-closed refusal of unaccepted UI (live and `--dry-run`), simulator/screenshot gate blocking, minor-only build number monotonicity, simulator acceptance beside a server rollout, Studio build slot serialization of the store build, end-to-end TestFlight `VALID`/`IN_BETA_TESTING` reporting, and `ParseTestFlightStatus`.
 - `packages/protocol/rollout_events_test.go`, `packages/daemon/config/rollout_test.go`, and `apps/cli/internal/daemoncmd/rollout_phone_test.go` verify plain client rollout summaries, `rollout.maxConcurrentBuilds`, and CLI flag validation.

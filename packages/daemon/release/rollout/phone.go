@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
@@ -54,7 +55,7 @@ const (
 	phoneUploadTimeout           = 2 * time.Hour
 	phoneScriptTimeout           = 10 * time.Minute
 	DefaultPhoneTestFlightPoll   = 30 * time.Second
-	DefaultPhoneSimulatorPattern = "TestUnpairedPhone"
+	DefaultPhoneSimulatorPattern = "^(TestUnpairedPhone|TestDemoPhone)$"
 	minScreenshotBytes           = 1000
 	// phoneWorkPrefix starts the name of the directory with the clone of a rollout.
 	phoneWorkPrefix = ".phone-work-"
@@ -131,17 +132,23 @@ type PhoneChangeReport struct {
 
 // PhoneSource manages git fetching, worktree creation, acceptance gating, building, uploading, and TestFlight verification for the iOS companion app.
 type PhoneSource struct {
-	URL, Branch, Dir  string
-	MinFree           int64
-	BuildSlots        *devrelease.BuildSlotPool
-	BuildJobs         int
-	SimulatorPattern  string
+	URL, Branch, Dir string
+	MinFree          int64
+	BuildSlots       *devrelease.BuildSlotPool
+	BuildJobs        int
+	SimulatorPattern string
+	// SimulatorDevice is the name or UDID of the simulator to use. Without it the run takes the one that is booted, which may be somebody's.
+	SimulatorDevice   string
 	SimulatorTimeout  time.Duration
 	TestFlightTimeout time.Duration
 	TestFlightPoll    time.Duration
 	// RequireCI checks .github/scripts/clients-passed.sh before building a store package.
 	RequireCI bool
-	Log       func(format string, args ...any)
+	// Nightly makes the build of the night: this computer tries the app itself, in the simulator and with the tests of the phone's client, in place of the acceptance that a person records and of the tests on GitHub.
+	Nightly bool
+	// Groups are the TestFlight groups that get the build, by name or ID and separated by commas. Without them only those with access to all builds do.
+	Groups string
+	Log    func(format string, args ...any)
 
 	// Optional overrides for testing without macOS/Xcode/App Store Connect.
 	RunSimulator     func(ctx context.Context, worktree, commit string, jobs int) (PhoneSimulatorResult, error)
@@ -484,8 +491,11 @@ func (s *PhoneSource) defaultRunSimulator(ctx context.Context, worktree, _ strin
 		"-screenshots", relShots,
 		"-run", pattern,
 		"-v",
-		"apps/companion",
 	}
+	if s.SimulatorDevice != "" {
+		args = append(args, "-device", s.SimulatorDevice)
+	}
+	args = append(args, "apps/companion")
 	started := time.Now()
 	cmd := exec.CommandContext(sctx, "go", args...)
 	cmd.Dir = worktree
@@ -548,17 +558,38 @@ func collectScreenshots(dir string) ([]string, error) {
 }
 
 func (s *PhoneSource) checkClients(ctx context.Context, worktree, commit string) error {
-	if !s.RequireCI {
+	if !s.RequireCI && !s.Nightly {
 		return nil
 	}
 	if s.CheckClients != nil {
 		return s.CheckClients(ctx, worktree, commit)
+	}
+	if s.Nightly {
+		return s.testClient(ctx, worktree)
 	}
 	_, err := runRepoScript(ctx, worktree, ".github/scripts/clients-passed.sh", commit, "others", "shared")
 	if err != nil {
 		return fmt.Errorf("client test gate failed: %w", err)
 	}
 	return nil
+}
+
+// testClient runs the tests of the phone's client here, and once more when they fail: on a busy computer one of hundreds may run out of time, which fails only twice when the app is broken.
+func (s *PhoneSource) testClient(ctx context.Context, worktree string) error {
+	var err error
+	for range 2 {
+		var out bytes.Buffer
+		cmd := exec.CommandContext(ctx, "go", "tool", "nsgo", "test", "-timeout", "30m", "apps/companion")
+		cmd.Dir = worktree
+		cmd.Env = withBuildJobsEnv(os.Environ(), devrelease.HeavyBuildJobs(s.BuildJobs))
+		cmd.Stdout, cmd.Stderr = &out, &out
+		if err = runPhoneTool(cmd); err == nil || ctx.Err() != nil {
+			return err
+		}
+		err = fmt.Errorf("the tests of the phone's client failed: %w: %s", err, tailOutput(out.String(), 1500))
+		s.log("%v", err)
+	}
+	return err
 }
 
 func (s *PhoneSource) buildStorePackage(ctx context.Context, worktree string, v PhoneVersion, commit string) (string, error) {
@@ -655,18 +686,43 @@ func findBuiltIPA(appDir string) (string, error) {
 	return best, nil
 }
 
+// whatToTest is the longest text that TestFlight shows for a build.
+const whatToTest = 4000
+
+// writeWhatToTest tells testers what ro brings, in every language of the store's listing, since TestFlight shows only that of the device.
+func writeWhatToTest(worktree string, ro *PhoneRollout) error {
+	text := fmt.Sprintf("Commit %s, with %d changes that nobody tried by hand yet.\n", short(ro.Commit), len(ro.PendingChanges))
+	for _, change := range slices.Backward(ro.PendingChanges) {
+		_, subject, _ := strings.Cut(change, "  ")
+		line := "\n- " + cmp.Or(strings.TrimSpace(strings.ReplaceAll(subject, "[skip ci]", "")), change)
+		if utf8.RuneCountInString(text)+utf8.RuneCountInString(line) > whatToTest {
+			break
+		}
+		text += line
+	}
+	listings, err := filepath.Glob(filepath.Join(worktree, "apps", "companion", "store", "*", "listing.yaml"))
+	if err != nil {
+		return err
+	}
+	for _, listing := range listings {
+		if err := os.WriteFile(filepath.Join(filepath.Dir(listing), "what_to_test.md"), []byte(text+"\n"), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *PhoneSource) uploadToTestFlight(ctx context.Context, worktree, ipaPath string) error {
 	if s.UploadTestFlight != nil {
 		return s.UploadTestFlight(ctx, worktree, ipaPath)
 	}
 	ctx, cancel := context.WithTimeout(ctx, phoneUploadTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", "tool", "nsgo", "publish", "ios",
-		"-listings", "apps/companion/store",
-		"-uses-non-exempt-encryption=false",
-		"-json",
-		ipaPath,
-	)
+	args := []string{"tool", "nsgo", "publish", "ios", "-listings", "apps/companion/store", "-uses-non-exempt-encryption=false", "-json"}
+	if s.Groups != "" {
+		args = append(args, "-group", s.Groups)
+	}
+	cmd := exec.CommandContext(ctx, "go", append(args, ipaPath)...)
 	cmd.Dir = worktree
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
@@ -1122,13 +1178,18 @@ func (r *PhoneRunner) process(ctx context.Context, commit string) error {
 	r.log("starting iOS phone rollout for %s %s (%d), ui %s (%d pending changes)", short(commit), ver.Version, ver.BuildNumber, short(changes.UIHash), len(changes.PendingChanges))
 	r.tell(protocol.HookRolloutBuildStarted, ro)
 
-	// Gate 1: recorded simulator acceptance in apps/companion/acceptance/acceptance.json (merged is not accepted).
-	summary, err := r.Source.CheckAccepted(ctx, worktree, commit)
-	if err != nil {
-		return r.fail(ctx, ro, protocol.HookRolloutBuildFailed, err.Error())
+	if r.Source.Nightly {
+		// The changes stay pending for the acceptance of the next build that is no nightly one.
+		ro.AcceptanceSummary = fmt.Sprintf("nightly build, tried by this computer alone; %d changes wait for an acceptance", len(changes.PendingChanges))
+	} else {
+		// Gate 1: recorded simulator acceptance in apps/companion/acceptance/acceptance.json (merged is not accepted).
+		summary, err := r.Source.CheckAccepted(ctx, worktree, commit)
+		if err != nil {
+			return r.fail(ctx, ro, protocol.HookRolloutBuildFailed, err.Error())
+		}
+		ro.AcceptanceSummary = summary
+		r.log("recorded acceptance check passed: %s", summary)
 	}
-	ro.AcceptanceSummary = summary
-	r.log("recorded acceptance check passed: %s", summary)
 
 	// Gate 2: live iOS simulator acceptance gate (run/tap/screenshot), beside server rollouts.
 	simRes, err := r.Source.runSimulatorGate(ctx, worktree, commit)
@@ -1174,6 +1235,11 @@ func (r *PhoneRunner) process(ctx context.Context, commit string) error {
 		return err
 	}
 	r.log("uploading iOS phone build %s (%d) to TestFlight", ver.Version, ver.BuildNumber)
+	if r.Source.Nightly {
+		if err := writeWhatToTest(worktree, ro); err != nil {
+			return err
+		}
+	}
 	if err := r.Source.uploadToTestFlight(ctx, worktree, ipaPath); err != nil {
 		return r.fail(ctx, ro, protocol.HookRolloutFailed, err.Error())
 	}
