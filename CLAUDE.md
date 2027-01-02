@@ -67,7 +67,7 @@ Imports go one way: `protocol` and `sshtunnel` import nothing else of Kaji, `rel
 ## Phone UI
 
 - Every change that the phone shows is run in the iOS simulator, tapped through and photographed before a build goes to TestFlight. Headless tests and a merge are no acceptance, and TestFlight is not where a change is tried first.
-- `make build-phone-store` refuses a commit without an acceptance in `apps/companion/acceptance`. Do not go around it with `nsgo build` or `nsgo publish`, and never write PASS for something that did not run in a simulator. How to try and record it is in `docs/development.md` under "The phone app".
+- `make build-phone-store` refuses a commit without an acceptance in `apps/companion/acceptance`. The one exception is the build of the night, `kaji rollout phone now --nightly`, which tries the app by itself and goes only to the group "Internal". Do not go around it with `nsgo build` or `nsgo publish`, and never write PASS for something that did not run in a simulator. How to try and record it is in `docs/development.md` under "The phone app".
 
 ## Decision Notes
 

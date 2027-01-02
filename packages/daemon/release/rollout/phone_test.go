@@ -962,3 +962,81 @@ func TestPhoneSimulatorFindsItsScreenshots(t *testing.T) {
 		t.Errorf("passed %v with screenshots %v, want the one that was taken", res.Passed, res.Screenshots)
 	}
 }
+
+// The build of the night needs no acceptance that a person recorded, but the app is tried all the same, and a night that brought nothing new makes no build.
+func TestPhoneNightlyIsTriedWithoutARecordedAcceptance(t *testing.T) {
+	r := newPhoneTestRepo(t)
+	r.writeFile("apps/companion/main.go", "package main\nfunc main() { println(\"new\") }\n")
+	r.commit("fix(phone): the list keeps its place (#41) [skip ci]")
+	r.push()
+	runner, done := r.phoneRunner(t.TempDir())
+	if ro := phoneNow(t, runner); ro.Phase != PhonePhaseFailed || slices.Contains(*done, "upload") {
+		t.Fatalf("without the night it ended as %s after %q", ro.Phase, *done)
+	}
+
+	runner, done = r.phoneRunner(t.TempDir())
+	runner.Source.Nightly = true
+	failing := true
+	runner.Source.CheckClients = func(context.Context, string, string) error {
+		*done = append(*done, "tests")
+		if failing {
+			return errors.New("a test failed")
+		}
+		return nil
+	}
+	if ro := phoneNow(t, runner); ro.Phase != PhonePhaseFailed || !strings.Contains(ro.Error, "a test failed") || slices.Contains(*done, "upload") {
+		t.Fatalf("with a failing test it ended as %s (%s) after %q", ro.Phase, ro.Error, *done)
+	}
+
+	failing = false
+	*done = nil
+	told := ""
+	runner.Source.UploadTestFlight = func(_ context.Context, worktree, _ string) error {
+		*done = append(*done, "upload")
+		data, err := os.ReadFile(filepath.Join(worktree, "apps", "companion", "store", "ja", "what_to_test.md"))
+		told = string(data)
+		return err
+	}
+	r.writeFile("apps/companion/store/en-US/listing.yaml", "name: Kaji\n")
+	r.writeFile("apps/companion/store/ja/listing.yaml", "name: Kaji\n")
+	r.commit("Add the store's listing")
+	r.push()
+	ro := phoneNow(t, runner)
+	want := []string{protocol.HookRolloutBuildStarted, "simulator", "tests", "build", "upload", "verify", protocol.HookRolloutDone}
+	if ro.Phase != PhonePhaseDone || !slices.Equal(*done, want) {
+		t.Fatalf("it ended as %s (%s) after %q, want %q", ro.Phase, ro.Error, *done, want)
+	}
+	if !strings.Contains(told, "- fix(phone): the list keeps its place (#41)") || strings.Contains(told, "skip ci") {
+		t.Errorf("testers read %q", told)
+	}
+
+	*done = nil
+	if ro := phoneNow(t, runner); ro.Phase != PhonePhaseSkipped || len(*done) != 0 {
+		t.Errorf("a night without a change ended as %s after %q", ro.Phase, *done)
+	}
+}
+
+func TestWhatToTestFitsTestFlight(t *testing.T) {
+	worktree := t.TempDir()
+	store := filepath.Join(worktree, "apps", "companion", "store", "en-US")
+	if err := os.MkdirAll(store, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(store, "listing.yaml"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ro := &PhoneRollout{Commit: "0123456789abcdef"}
+	for i := range 300 {
+		ro.PendingChanges = append(ro.PendingChanges, fmt.Sprintf("#%d  fix(phone): change %d of the app", i, i))
+	}
+	if err := writeWhatToTest(worktree, ro); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(store, "what_to_test.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := strings.TrimSpace(string(data)); len(text) > whatToTest || !strings.Contains(text, "change 299 of") || strings.Contains(text, "change 1 of") {
+		t.Errorf("%d characters: %.300s", len(text), text)
+	}
+}

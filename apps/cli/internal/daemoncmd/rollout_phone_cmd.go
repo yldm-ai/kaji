@@ -31,7 +31,10 @@ type rolloutPhoneFlags struct {
 	buildJobs         int
 	dryRun            bool
 	requireCI         bool
+	nightly           bool
+	groups            string
 	simTest           string
+	simDevice         string
 	simTimeout        time.Duration
 	testFlightTimeout time.Duration
 }
@@ -52,7 +55,9 @@ func newRolloutPhoneCmd(parentDir *string) *cobra.Command {
 		c.Flags().IntVar(&f.buildJobs, "build-jobs", 0, "Maximum parallel build jobs for simulator and iOS store builds (0 uses a bounded Studio default)")
 		c.Flags().BoolVar(&f.dryRun, "dry-run", false, "Run change detection, version checks, and acceptance gates, then stop before building or uploading to TestFlight")
 		c.Flags().BoolVar(&f.requireCI, "require-ci", true, "Require GitHub client tests (clients-passed.sh) before building a TestFlight package")
+		c.Flags().StringVar(&f.groups, "group", "", "TestFlight groups that get the build, by name or ID and separated by commas (default: only groups with access to all builds)")
 		c.Flags().StringVar(&f.simTest, "sim-test", rollout.DefaultPhoneSimulatorPattern, "Go test pattern to run on ios_simulator for live run/tap/screenshot acceptance")
+		c.Flags().StringVar(&f.simDevice, "sim-device", "", "Name or UDID of the iOS simulator to use (default: the one that is booted)")
 		c.Flags().DurationVar(&f.simTimeout, "sim-timeout", rollout.DefaultPhoneSimulatorTimeout, "Timeout for the live iOS simulator acceptance run")
 		c.Flags().DurationVar(&f.testFlightTimeout, "testflight-timeout", rollout.DefaultPhoneTestFlightTimeout, "Timeout for App Store Connect processing and TestFlight VALID/IN_BETA_TESTING verification")
 		return c
@@ -78,6 +83,7 @@ func newRolloutPhoneCmd(parentDir *string) *cobra.Command {
 	now := addCommon(&cobra.Command{
 		Use:   "now",
 		Short: "Run the phone acceptance gate and TestFlight pipeline once on the newest commit",
+		Long:  "Run the phone acceptance gate and TestFlight pipeline once on the newest commit.\n\nWith --nightly it makes the build of the night, for a timer such as launchd to start: this computer tries the app in the iOS simulator and runs the tests of the phone's client, in place of the acceptance that a person records and of the tests on GitHub. A night without a change of the app uploads nothing.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := validatePhoneCommonFlags(f); err != nil {
@@ -108,6 +114,9 @@ func newRolloutPhoneCmd(parentDir *string) *cobra.Command {
 			return nil
 		},
 	})
+
+	now.Flags().BoolVar(&f.nightly, "nightly", false, "Make the build of the night, which this computer tries by itself, for a group of testers that knows what it gets")
+	now.Example = "kaji rollout phone now --nightly --group Internal --sim-device kaji-nightly --repo https://github.com/yldm-ai/kaji.git"
 
 	status := &cobra.Command{
 		Use:     "status",
@@ -229,9 +238,12 @@ func withPhoneRunner(ctx context.Context, command string, f rolloutPhoneFlags, f
 		BuildSlots:        slots,
 		BuildJobs:         f.buildJobs,
 		SimulatorPattern:  f.simTest,
+		SimulatorDevice:   f.simDevice,
 		SimulatorTimeout:  f.simTimeout,
 		TestFlightTimeout: f.testFlightTimeout,
 		RequireCI:         f.requireCI,
+		Nightly:           f.nightly,
+		Groups:            f.groups,
 		Log:               log,
 	}
 	runner := &rollout.PhoneRunner{
