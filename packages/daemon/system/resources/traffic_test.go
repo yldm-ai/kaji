@@ -46,9 +46,13 @@ func TestPreferredInterfaces(t *testing.T) {
 func TestMachineStatusTellsTraffic(t *testing.T) {
 	m := New(Sources{}, Options{})
 	m.MachineStatus(t.Context())
-	m.machineAt = time.Time{}
-	time.Sleep(20 * time.Millisecond)
-	st := m.MachineStatus(t.Context())
+	// The system may take a while to count the time that its processors were in use.
+	var st protocol.MachineStatus
+	for end := time.Now().Add(5 * time.Second); st.CPUBusyPercent == nil && time.Now().Before(end); {
+		time.Sleep(50 * time.Millisecond)
+		m.machineAt = time.Time{}
+		st = m.MachineStatus(t.Context())
+	}
 	if st.NetworkTraffic == nil || st.NetworkTraffic.In < 0 || st.NetworkTraffic.Out < 0 {
 		t.Errorf("network traffic %+v", st.NetworkTraffic)
 	}
