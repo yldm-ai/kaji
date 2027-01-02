@@ -33,6 +33,7 @@ type savedControlState struct {
 // savedControlHost is the lasting part of a controlHost. This daemon has the empty host ID.
 type savedControlHost struct {
 	ServerID        string                             `json:"serverId,omitempty"`
+	Name            string                             `json:"name,omitempty"`
 	Epoch           string                             `json:"epoch,omitempty"`
 	Sequence        int64                              `json:"sequence,omitempty"`
 	Sessions        map[string]protocol.ControlSession `json:"sessions,omitempty"`
@@ -158,7 +159,7 @@ func (c *controlCenter) saveState() {
 	}
 	for _, h := range c.hostsLocked() {
 		s := savedControlHost{
-			ServerID: h.serverID, Epoch: h.epoch, Sequence: h.seq, Sessions: h.sessions, Load: h.load,
+			ServerID: h.serverID, Name: h.name, Epoch: h.epoch, Sequence: h.seq, Sessions: h.sessions, Load: h.load,
 			ReportedOffline: h.reportedOffline, Stopped: h.stopped, Escalated: h.escalated, Told: h.told, Stalled: h.stalled, UnderPressure: h.underPressure, DiskLow: h.diskLow, Severe: h.severe,
 		}
 		if h == c.local && c.resume != nil {

@@ -1013,12 +1013,19 @@ func (c *controlCenter) hostsChanged() {
 			h.cli = nil
 			delete(c.hosts, id)
 			c.stateRev++
+			if c.enabled {
+				c.removedLocked(h)
+			}
 		}
 	}
 	if c.enabled {
 		// What is left is of hosts that were removed.
 		if len(c.saved) > 0 {
 			c.stateRev++
+		}
+		for _, id := range slices.Sorted(maps.Keys(c.saved)) {
+			old := c.saved[id]
+			c.removedLocked(&controlHost{id: id, serverID: old.ServerID, name: cmp.Or(old.Name, id), sessions: old.Sessions, told: old.Told})
 		}
 		c.saved = nil
 	}

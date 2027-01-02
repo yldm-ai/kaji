@@ -4,6 +4,10 @@ package server
 
 import (
 	"cmp"
+	"encoding/json"
+	"os"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -248,4 +252,73 @@ func TestAnOldQuestionIsToldAsItStands(t *testing.T) {
 	gone := old
 	gone.ServerID = "srv-removed"
 	stands("of a removed host", gone, eventhooks.StandingOver)
+}
+
+// A host that is removed, such as a cloud node that is destroyed, sends no more events, so the center ends the waits there. They would stay open forever for everyone who reads the events.
+func TestRemovedHostEndsItsWaits(t *testing.T) {
+	since := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	asked := func(t *testing.T) *filterBench {
+		b := newFilterBench(t, "[session.question]")
+		b.host(protocol.HookEvent{Type: protocol.HookSessionState, Session: &protocol.HookSession{ID: "a", Title: "Move the database"}, State: protocol.HookStateNeedsInput, NeedsInputSince: &since, Needs: []protocol.ControlNeed{ask("q1", "Which database?", since)}})
+		b.want("the question", "session.question a")
+		return b
+	}
+	ended := func(t *testing.T, b *filterBench) {
+		t.Helper()
+		ev := b.want("the host is gone", "session.resolved a")[0]
+		if ev.ServerID != "srv-h" || ev.HostName != "alpha" || ev.State != protocol.HookStateArchived || ev.Session.Title != "Move the database" || ev.NeedsInputSince == nil || !ev.NeedsInputSince.Equal(since) {
+			t.Errorf("end = %+v of %+v", ev, ev.Session)
+		}
+		b.c.hostsChanged()
+		b.want("once")
+	}
+	t.Run("while the center runs", func(t *testing.T) {
+		b := asked(t)
+		b.c.hostsChanged()
+		ended(t, b)
+	})
+	t.Run("while the center is down", func(t *testing.T) {
+		b := asked(t)
+		b.c.saveState()
+		raw, err := os.ReadFile(b.c.stateFile())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var st savedControlState
+		if err := json.Unmarshal(raw, &st); err != nil {
+			t.Fatal(err)
+		}
+		delete(st.Hosts, "")
+		b.c.mu.Lock()
+		delete(b.c.hosts, b.h.id)
+		b.c.saved = st.Hosts
+		b.c.mu.Unlock()
+		b.c.hostsChanged()
+		ended(t, b)
+	})
+	t.Run("not when it has another address", func(t *testing.T) {
+		b := asked(t)
+		if _, err := b.d.hub.AddHost(protocol.ConnectedHost{ID: "h2", ServerID: "srv-h", Name: "alpha", URL: "ws://127.0.0.1:1/ws"}); err != nil {
+			t.Fatal(err)
+		}
+		b.c.hostsChanged()
+		b.want("the other address")
+		b.c.mu.Lock()
+		defer b.c.mu.Unlock()
+		if h := b.c.hosts["h2"]; h == nil || !h.told["a"].Since.Equal(since) {
+			t.Errorf("host = %+v", h)
+		}
+	})
+	t.Run("not when the setting is turned off", func(t *testing.T) {
+		b := asked(t)
+		b.set("enabled", false)
+		b.c.hostsChanged()
+		at := b.c.journal.Read(t.Context(), protocol.ControlEventsRequest{}, 0)
+		kept := b.c.journal.Read(t.Context(), protocol.ControlEventsRequest{Stream: at.Stream}, 0).Events
+		if len(kept) == 0 || slices.ContainsFunc(kept, func(e protocol.ControlJournalEvent) bool {
+			return strings.Contains(string(e.Event), protocol.HookSessionResolved)
+		}) {
+			t.Errorf("events = %+v", kept)
+		}
+	})
 }

@@ -109,6 +109,32 @@ func (c *controlCenter) resolvedMeanwhileLocked(h *controlHost) {
 	}
 }
 
+// removedLocked ends the waits of h, which was removed, such as a cloud node that is destroyed: nobody can answer there any more, and no event of its sessions will say so. Whoever reads the events would otherwise take them for open. When the same daemon is followed under another address, they go on there.
+func (c *controlCenter) removedLocked(h *controlHost) {
+	for _, o := range c.hostsLocked() {
+		if h.serverID == "" || o.serverID != h.serverID {
+			continue
+		}
+		for id, w := range h.told {
+			if _, ok := o.told[id]; !ok {
+				if o.told == nil {
+					o.told = map[string]toldWait{}
+				}
+				o.told[id] = w
+			}
+		}
+		return
+	}
+	for _, id := range slices.Sorted(maps.Keys(h.told)) {
+		session := protocol.HookSession{ID: id}
+		if s, ok := h.sessions[id]; ok {
+			session = s.HookSession
+			delete(h.sessions, id)
+		}
+		c.resolvedLocked(h, session)
+	}
+}
+
 // askedMoreLocked sends session.question for what a session asks for since last although it waited already. A permission has an event of its own, if that is sent.
 func (c *controlCenter) askedMoreLocked(h *controlHost, last protocol.ControlSession, ev protocol.HookEvent) {
 	if !protocol.StateAsks(ev.State) || last.State != ev.State {
