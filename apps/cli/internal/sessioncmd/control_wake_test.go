@@ -95,6 +95,20 @@ func TestWakesDoNotQueueUp(t *testing.T) {
 	}
 }
 
+// The agent runs the command in a shell that knows neither the PATH nor the Kaji home of the hook.
+func TestTheReadCommandWorksInAnyShell(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "my kaji")
+	t.Setenv("KAJI_HOME", home)
+	kaji, err := filepath.Abs(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := readCommand("", "/work/manager.cursor")
+	if want := kaji + " control follow --once --cursor /work/manager.cursor --home '" + home + "'"; err != nil || got != want {
+		t.Fatalf("got %s, %v\nwant %s", got, err, want)
+	}
+}
+
 // Without a file the news is that of the control computer, and a first wake begins with what happens after it.
 func TestWakeWatchesTheControlComputer(t *testing.T) {
 	home := t.TempDir()

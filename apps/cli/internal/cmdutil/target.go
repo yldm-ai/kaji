@@ -107,7 +107,7 @@ func targetFromHost(host, token string) (client.Options, error) {
 
 // daemonHome is the home whose daemon a command talks to: the chosen one, else that of this computer's daemon, which the desktop app shows too. "" stands for the default home.
 func daemonHome() string {
-	if chosenHome() != "" || FlagHome != "" {
+	if ChosenHome() != "" || FlagHome != "" {
 		return FlagHome
 	}
 	if home, running := service.HostHome(); running {
@@ -165,7 +165,7 @@ func resolveDaemonTarget() (client.Options, error) {
 		}
 		return client.Options{URL: config.LocalWSURL(inst.ListenAddr), ClientType: protocol.ClientCLI, AuthToken: FlagToken}, nil
 	}
-	if home := chosenHome(); home != "" {
+	if home := ChosenHome(); home != "" {
 		// The configured port says nothing about whose daemon answers there: a new home is configured with the default port, which the user's main daemon has.
 		inst, ok, err := control.Find(FlagHome)
 		if err != nil {
@@ -187,8 +187,8 @@ func resolveDaemonTarget() (client.Options, error) {
 	return client.Options{URL: url, ClientType: protocol.ClientCLI, AuthToken: FlagToken}, nil
 }
 
-// chosenHome returns the Kaji home named by --home, $KAJI_HOME or $PASEO_HOME, as config.ResolveHomeDir reads them, or "" when the CLI uses the default one.
-func chosenHome() string {
+// ChosenHome returns the Kaji home named by --home, $KAJI_HOME or $PASEO_HOME, as config.ResolveHomeDir reads them, or "" when the CLI uses the default one.
+func ChosenHome() string {
 	if globalFlagChanged("home") {
 		return FlagHome
 	}
@@ -197,7 +197,7 @@ func chosenHome() string {
 
 // DaemonChosen reports whether a flag or the environment names the daemon, rather than leaving it to the default home.
 func DaemonChosen() bool {
-	return globalFlagChanged("host") || chosenHome() != "" || strings.TrimSpace(os.Getenv("KAJI_HOST")) != ""
+	return globalFlagChanged("host") || ChosenHome() != "" || strings.TrimSpace(os.Getenv("KAJI_HOST")) != ""
 }
 
 func dialTarget(ctx context.Context, opts client.Options, handlers client.EventHandlers) (*client.Client, error) {
