@@ -14,7 +14,7 @@ Nothing in Kaji can see or shorten that queue. The cursor has moved on as soon a
 
 **What wakes an agent says only that there is news, and the agent reads the news when its turn comes.** `docs/control-center.md` describes it for everybody who builds such a hook:
 
-- Two cursors: one for the watcher, one for the agent.
+- The watcher hands on no event and leaves the cursor of the agent alone.
 - No second wake while the first was not handled. The agent's reading is what handles it.
 - A question wakes at once, other events after an interval.
 
@@ -24,7 +24,7 @@ Then at most one wake waits, whatever the number of events, and its content is a
 
 - **Another order, or a shorter age for old events, in Kaji**: was done four times. It works before the cursor and the queue is behind it.
 - **Only filter by severity**: fewer wakes, but a busy hour still makes more than can be handled, and the queue never gets shorter by itself.
-- **A command of Kaji that wakes agents**: every runtime has its own way to wake, and the rule needs a file and two lines of shell.
+- **Leave the rule to those who write hooks**: this note first said so, as the rule needs a file and two lines of shell. The reports went on, so [Kaji has a command for it](2027-01-02-old-events-do-not-wait-in-front-of-an-agent.md).
 
 ## Consequences
 

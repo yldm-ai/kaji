@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 	"time"
@@ -122,6 +123,8 @@ type ScheduleRunTrigger struct {
 	ReceivedAt time.Time `json:"receivedAt"`
 	// Payload has what the placeholders of the schedule's prompt ask for of the request body, by path ("" is all of it). It waits with the event in the queue and is dropped from the run once that has started.
 	Payload map[string]string `json:"payload,omitempty"`
+	// KajiEvent is the request body when that is a HookEvent of a Kaji. Such events are not worked off one by one: what got too old in the queue comes as one summary. It is dropped with Payload.
+	KajiEvent json.RawMessage `json:"kajiEvent,omitempty"`
 }
 
 // Name is the event as filters name it: "event" or "event.action".

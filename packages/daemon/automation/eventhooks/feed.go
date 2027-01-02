@@ -26,6 +26,8 @@ type Feed struct {
 	at protocol.ControlEventsRequest
 	// more says that the control computer has later events already.
 	more bool
+	// caughtUp says that an answer had all there was.
+	caughtUp bool
 }
 
 // Run reads until ctx ends.
@@ -64,6 +66,7 @@ func (f *Feed) take(res protocol.ControlEventsResponse) {
 		f.lines = append(f.lines, followedLine{head: head, body: e.Event, at: &at})
 	}
 	f.at, f.more = protocol.ControlEventsRequest{Stream: res.Stream, After: res.After, Since: res.At}, res.More
+	f.caughtUp = f.caughtUp || !res.More
 }
 
 // read returns the events since the last call, the position after them, and whether there are later ones already.
