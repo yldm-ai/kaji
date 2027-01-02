@@ -79,10 +79,25 @@ cat "$dir/keys/`+file+`.pub"`))
 	}
 	m.credential(true, m.record(n).Node, protocol.NodeCredential{Kind: protocol.NodeCredentialGitHub, Scope: repo})
 	_, err = m.o.Run(ctx, target, `for r in `+repo+` `+spelled+`; do git config --global --remove-section url."https://github.com/$r" 2>/dev/null; done; git config --global core.sshCommand "$HOME/.config/kaji-node/git-ssh" && git config --global --replace-all url."git@github.com:`+repo+`".insteadOf "https://github.com/`+repo+`" && { [ `+spelled+` = `+repo+` ] || git config --global --add url."git@github.com:`+repo+`".insteadOf "https://github.com/`+spelled+`"; }`+"\n")
-	if err != nil {
-		return err
+	return err
+}
+
+// openedRepos lists the repositories that a node was given access to, whatever it opens them with.
+func openedRepos(rec store.CloudNodeRecord) []string {
+	repos := strings.Fields(rec.DeployRepos)
+	for _, repo := range strings.Fields(rec.AppRepos) {
+		if !hasRepo(rec.DeployRepos, repo) {
+			repos = append(repos, repo)
+		}
 	}
-	return m.change(n, func(rec *store.CloudNodeRecord) { rec.TokenPush = withoutRepo(rec.TokenPush, repo) })
+	return repos
+}
+
+// openWithApp has the next tokens of a node open repo.
+func openWithApp(rec *store.CloudNodeRecord, repo string) {
+	if !slices.Contains(openedRepos(*rec), repo) {
+		rec.AppRepos = strings.TrimSpace(rec.AppRepos + " " + repo)
+	}
 }
 
 func hasRepo(repos, repo string) bool {
@@ -130,8 +145,20 @@ func noteAccess(rec *store.CloudNodeRecord, repo, note string) {
 	setAccessNote(rec, repo, note)
 }
 
-// openRepos gives a node deploy keys for those of repos that are on GitHub, and notes in NoAccess which it has none for. They may still be public.
+// openRepos gives a node access to those of repos that are on GitHub, and notes in NoAccess which it has none to. They may still be public. What the GitHub App opens is for equip, which has to follow.
 func (m *Manager) openRepos(ctx context.Context, n *node, target sshtunnel.Target, pool protocol.CloudPool, repos []string) {
+	if m.usesApp(pool) {
+		if err := m.change(n, func(rec *store.CloudNodeRecord) {
+			for _, address := range repos {
+				if repo := gitHubRepo(address); repo != "" {
+					openWithApp(rec, repo)
+				}
+			}
+		}); err != nil {
+			m.o.Logger.Warn("cloud node access not saved", "node", m.record(n).Node.ID, "error", err)
+		}
+		return
+	}
 	if pool.GitHub != protocol.CloudGitHubDeployKey || m.o.DeployKeys == nil {
 		return
 	}
@@ -317,14 +344,10 @@ func (m *Manager) OpenProject(ctx context.Context, host, repo string, say func(s
 	})
 }
 
-// ReadsAfterOpening reports whether Git on a node can read repo only after OpenProject: the node has no access yet, or uses its token there while that is for another owner.
+// ReadsAfterOpening reports whether Git on a node can read repo only after OpenProject, because the node has no access yet.
 func (m *Manager) ReadsAfterOpening(host, repo string) bool {
 	n, name := m.byHost(host), gitHubRepo(repo)
-	if n == nil || name == "" {
-		return false
-	}
-	rec := m.record(n)
-	return m.lacksRepo(n, name) || hasRepo(rec.TokenPush, name) && !sameGitHubOwner(tokenRepos(rec)[0], name)
+	return n != nil && name != "" && m.lacksRepo(n, name)
 }
 
 // withReady calls do for a cloud node that is ready, one call at a time. Another host needs nothing. The context of do ends with the node's step too.
@@ -347,13 +370,30 @@ func (m *Manager) withReady(ctx context.Context, host string, do func(context.Co
 
 // lacksRepo reports whether a ready node has no access to repo, named owner/repo, and may get it.
 func (m *Manager) lacksRepo(n *node, repo string) bool {
-	rec := m.record(n)
-	return rec.Node.Phase == protocol.CloudNodeReady && m.o.Pool().GitHub == protocol.CloudGitHubDeployKey && m.o.DeployKeys != nil && (!hasRepo(rec.DeployRepos, repo) || accessNote(rec, repo) != "")
+	rec, pool := m.record(n), m.o.Pool()
+	if rec.Node.Phase != protocol.CloudNodeReady {
+		return false
+	}
+	if m.usesApp(pool) {
+		return !slices.Contains(openedRepos(rec), repo) || accessNote(rec, repo) != ""
+	}
+	return pool.GitHub == protocol.CloudGitHubDeployKey && m.o.DeployKeys != nil && (!hasRepo(rec.DeployRepos, repo) || accessNote(rec, repo) != "")
 }
 
 // giveRepo gives a ready node access to the GitHub repository at address, to Git and to gh. What fails is noted at the node and is no error: the repository may be public, so a clone can still work. The caller holds n.prepare.
 func (m *Manager) giveRepo(ctx context.Context, n *node, target sshtunnel.Target, address string) error {
 	name, note := gitHubRepo(address), ""
+	if m.usesApp(m.o.Pool()) {
+		if err := m.change(n, func(rec *store.CloudNodeRecord) {
+			openWithApp(rec, name)
+			rec.TokenRepository = name
+		}); err != nil {
+			return err
+		}
+		n.accessRetry = time.Time{}
+		m.equip(ctx, n, target)
+		return nil
+	}
 	if err := m.openRepo(ctx, n, target, address); err != nil {
 		m.o.Logger.Warn("cloud node without access to a repository", "node", m.record(n).Node.ID, "repo", name, "error", err)
 		note = noAccess(name, err)

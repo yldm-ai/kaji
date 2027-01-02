@@ -66,7 +66,7 @@ func readRepos(pool protocol.CloudPool, rec store.CloudNodeRecord) map[string][]
 	for _, repo := range pool.ReadRepos {
 		owner, _, _ := strings.Cut(strings.ToLower(repo), "/")
 		same := func(have string) bool { return strings.EqualFold(have, repo) }
-		if !hasRepo(rec.DeployRepos, strings.ToLower(repo)) && !slices.ContainsFunc(out[owner], same) {
+		if !slices.Contains(openedRepos(rec), strings.ToLower(repo)) && !slices.ContainsFunc(out[owner], same) {
 			out[owner] = append(out[owner], repo)
 		}
 	}
@@ -120,24 +120,14 @@ func (m *Manager) renewReads(ctx context.Context, n *node, target sshtunnel.Targ
 	if !setUp && len(fresh) == 0 {
 		return errors.Join(problems...)
 	}
-	err := m.recordReads(n, fresh)
-	if err == nil {
-		script := tokenFiles(fresh)
-		if setUp {
-			script = readScript(byOwner) + script
-		}
-		_, err = m.o.Run(ctx, target, script)
+	script := tokenFiles("read", fresh)
+	if setUp {
+		// It takes the section of a repository that was opened since out of Git's settings, where the token to push may stand by now.
+		n.pushSet = ""
+		script = helperScript("read", byOwner) + script
 	}
-	if err != nil {
-		text := err.Error()
-		for _, t := range fresh {
-			// Nobody has it, or it cannot be told.
-			revokeCtx, cancelRevoke := context.WithTimeout(context.WithoutCancel(ctx), revokeTimeout)
-			_ = m.o.GitHubTokens.RevokeToken(revokeCtx, t.Value)
-			cancelRevoke()
-			text = strings.ReplaceAll(text, t.Value, "[token]")
-		}
-		return errors.Join(append(problems, errors.New(text))...)
+	if err := m.deliver(ctx, n, target, fresh, script); err != nil {
+		return errors.Join(append(problems, err)...)
 	}
 	n.readSet = n.readFor
 	reads := map[string]GitHubToken{}
@@ -152,8 +142,28 @@ func (m *Manager) renewReads(ctx context.Context, n *node, target sshtunnel.Targ
 	return errors.Join(problems...)
 }
 
-// recordReads notes the credentials before the node gets them, as renewGitHub does.
-func (m *Manager) recordReads(n *node, fresh map[string]GitHubToken) error {
+// deliver records tokens by their owner and runs the script that hands them to the node. Those that it may not have got end at once.
+func (m *Manager) deliver(ctx context.Context, n *node, target sshtunnel.Target, tokens map[string]GitHubToken, script string) error {
+	err := m.recordTokens(n, tokens)
+	if err == nil {
+		_, err = m.o.Run(ctx, target, script)
+	}
+	if err == nil {
+		return nil
+	}
+	text := err.Error()
+	for _, t := range tokens {
+		// Nobody has it, or it cannot be told.
+		revokeCtx, cancelRevoke := context.WithTimeout(context.WithoutCancel(ctx), revokeTimeout)
+		_ = m.o.GitHubTokens.RevokeToken(revokeCtx, t.Value)
+		cancelRevoke()
+		text = strings.ReplaceAll(text, t.Value, "[token]")
+	}
+	return errors.New(text)
+}
+
+// recordTokens notes the credentials before the node gets them, as renewGitHub does.
+func (m *Manager) recordTokens(n *node, fresh map[string]GitHubToken) error {
 	rec := m.record(n)
 	before := rec.TokenRepos
 	for _, t := range fresh {
@@ -176,42 +186,43 @@ func (m *Manager) recordReads(n *node, fresh map[string]GitHubToken) error {
 	return m.change(n, func(r *store.CloudNodeRecord) { r.TokenRepos = rec.TokenRepos })
 }
 
-// gitReadCredential answers Git with the token of the owner that it is called with. Git asks it each time, so a build that is under way gets the next token too.
-const gitReadCredential = `#!/bin/sh
+// gitOwnerCredential answers Git with the token that it is called with, such as read/acme. Git asks it each time, so a build that is under way gets the next token too.
+const gitOwnerCredential = `#!/bin/sh
 [ "$2" = get ] || exit 0
-token=$(cat "$HOME/.config/kaji-node/read/$1") && [ -n "$token" ] && printf 'username=x-access-token\npassword=%s\n' "$token"
+token=$(cat "$HOME/.config/kaji-node/$1") && [ -n "$token" ] && printf 'username=x-access-token\npassword=%s\n' "$token"
 `
 
-// readScript has Git, and with it the go command, read the repositories of each owner over https with the token of that owner. What an earlier run set up goes first. An empty helper drops the ones for all of github.com, whose token does not open these repositories.
-func readScript(byOwner map[string][]string) string {
+// helperScript has Git, and with it the go command, open the repositories of each owner over https with the token of that owner. kind is read or push. What an earlier run set up goes first. An empty helper drops the ones for all of github.com, whose token does not open these repositories.
+func helperScript(kind string, byOwner map[string][]string) string {
 	var b strings.Builder
 	b.WriteString(`set -e
 dir=$HOME/.config/kaji-node
-mkdir -p "$dir/read"
-mv "$f" "$dir/git-read"
-chmod 700 "$dir/git-read"
-touch "$dir/read-repos"
-while read -r address; do git config --global --remove-section "credential.$address" 2>/dev/null || :; done <"$dir/read-repos"
-: >"$dir/read-repos"
+list=$dir/` + kind + `-repos
+mkdir -p "$dir"
+mv "$f" "$dir/git-token"
+chmod 700 "$dir/git-token"
+touch "$list"
+while read -r address; do git config --global --remove-section "credential.$address" 2>/dev/null || :; done <"$list"
+: >"$list"
 `)
 	for _, owner := range slices.Sorted(maps.Keys(byOwner)) {
 		for _, repo := range byOwner[owner] {
 			for _, end := range []string{"", ".git"} {
 				address := "https://github.com/" + repo + end
-				b.WriteString("echo '" + address + `' >>"$dir/read-repos"
+				b.WriteString("echo '" + address + `' >>"$list"
 git config --global --add credential.'` + address + `'.helper ''
-git config --global --add credential.'` + address + `'.helper "!'$dir/git-read' ` + owner + "\"\n")
+git config --global --add credential.'` + address + `'.helper "!'$dir/git-token' ` + kind + "/" + owner + "\"\n")
 			}
 		}
 	}
-	return fileScript(gitReadCredential, "{\n"+b.String()+"}")
+	return fileScript(gitOwnerCredential, "{\n"+b.String()+"}")
 }
 
-// tokenFiles puts the token of each owner where git-read looks for it, whole at once, because a build may ask at any time.
-func tokenFiles(tokens map[string]GitHubToken) string {
+// tokenFiles puts the token of each owner where git-token looks for it, whole at once, because a build may ask at any time.
+func tokenFiles(kind string, tokens map[string]GitHubToken) string {
 	var b strings.Builder
 	for _, owner := range slices.Sorted(maps.Keys(tokens)) {
-		b.WriteString(`(umask 077 && mkdir -p "$HOME/.config/kaji-node/read" && cd "$HOME/.config/kaji-node/read" && printf %s ` + tokens[owner].Value + " >'." + owner + ".new' && mv '." + owner + ".new' '" + owner + "') || exit 1\n")
+		b.WriteString(`(umask 077 && mkdir -p "$HOME/.config/kaji-node/` + kind + `" && cd "$HOME/.config/kaji-node/` + kind + `" && printf %s ` + tokens[owner].Value + " >'." + owner + ".new' && mv '." + owner + ".new' '" + owner + "') || exit 1\n")
 	}
 	return b.String()
 }

@@ -80,7 +80,7 @@ func (m *Manager) AppOwners(ctx context.Context) []string {
 	return owners
 }
 
-// OpenRepos gives a ready node access to repositories that work for it names, as owner/repo. It says nothing about those that the account of this computer does not administer: a text may name anything. The node's token is for the owner of the first one that it opens.
+// OpenRepos gives a ready node access to repositories that work for it names, as owner/repo. It says nothing about those that the GitHub App, or without one the account of this computer, has no say in: a text may name anything. The node's token is for the owner of the first one that it opens.
 func (m *Manager) OpenRepos(ctx context.Context, host string, repos []string) error {
 	n := m.byHost(host)
 	if n == nil {
@@ -95,7 +95,7 @@ func (m *Manager) OpenRepos(ctx context.Context, host string, repos []string) er
 		if !m.lacksRepo(n, repo) || time.Now().Before(n.refused[repo]) {
 			continue
 		}
-		ok, err := m.o.DeployKeys.Administers(ctx, repo)
+		ok, err := m.mayOpen(ctx, repo)
 		if err != nil {
 			return err
 		}
@@ -104,7 +104,7 @@ func (m *Manager) OpenRepos(ctx context.Context, host string, repos []string) er
 				n.refused = map[string]time.Time{}
 			}
 			n.refused[repo] = time.Now().Add(refusedAgain)
-			m.o.Logger.Info("a cloud node gets no access to a repository that this computer's GitHub account does not administer", "node", m.record(n).Node.ID, "repo", repo)
+			m.o.Logger.Info("a cloud node gets no access to a repository that neither the GitHub App nor this computer's GitHub account opens", "node", m.record(n).Node.ID, "repo", repo)
 			continue
 		}
 		rec := m.record(n)
@@ -117,9 +117,22 @@ func (m *Manager) OpenRepos(ctx context.Context, host string, repos []string) er
 		}
 	}
 	for _, repo := range repos {
-		if hasRepo(m.record(n).DeployRepos, repo) {
+		if slices.Contains(openedRepos(m.record(n)), repo) {
 			return m.tokenFor(ctx, n, repo)
 		}
 	}
 	return nil
+}
+
+// mayOpen reports whether nodes may have access to repo: the user installed the GitHub App there, or without an app administers it.
+func (m *Manager) mayOpen(ctx context.Context, repo string) (bool, error) {
+	pool := m.o.Pool()
+	if !m.usesApp(pool) {
+		return m.o.DeployKeys.Administers(ctx, repo)
+	}
+	_, err := m.o.GitHubTokens.FindAccess(ctx, pool.GitHubApp, []string{repo})
+	if IsAppRefusal(err) {
+		return false, nil
+	}
+	return err == nil, err
 }

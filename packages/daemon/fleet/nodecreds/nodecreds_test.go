@@ -1222,14 +1222,18 @@ func TestHostGitHubAppDeployKeyReadReposAndOpenRepos(t *testing.T) {
 		DeployKeys:    true,
 		InstallAgents: false,
 		Repos:         []string{"acme/app"},
-		GitHubApp:     protocol.CloudGitHubApp{ID: 42, KeyFile: "/key.pem"},
 		ReadRepos:     []string{"priv/mod"},
 	}
 	w.mine = []string{"https://github.com/acme/lib.git"}
 	w.theirs = []string{"https://github.com/acme/lib.git"}
 
 	w.round()
-	// Deploy key was installed for acme/app and acme/lib, plus GitHub App token and read token for priv/mod.
+	if len(w.keys) != 2 {
+		t.Fatalf("keys without an app: %v", w.keys)
+	}
+	// The host keeps its deploy keys for acme/app and acme/lib, and gets a GitHub App token and a read token for priv/mod.
+	w.settings.GitHubApp = protocol.CloudGitHubApp{ID: 42, KeyFile: "/key.pem"}
+	w.round()
 	if len(app.issued) != 1 || len(app.reads) != 1 {
 		t.Fatalf("issued %d, reads %d", len(app.issued), len(app.reads))
 	}
@@ -1255,11 +1259,18 @@ func TestHostGitHubAppDeployKeyReadReposAndOpenRepos(t *testing.T) {
 	if len(app.issued) != 2 || !slices.Equal(app.issued[1].Repos, []string{"other/tool"}) {
 		t.Fatalf("OpenRepos issued %+v", app.issued)
 	}
+	// Neither that nor a project that comes later adds a key, which GitHub would mail about.
+	w.mine = append(w.mine, "https://github.com/acme/web.git")
+	w.theirs = w.mine
+	w.round()
+	if len(w.keys) != 2 || w.keys["acme/app kaji-node-n1"] == "" || w.keys["acme/lib kaji-node-n1"] == "" {
+		t.Fatalf("keys with an app: %v", w.keys)
+	}
 	// Setting github: off revokes both the GitHub App token and the read token.
 	w.settings.GitHubOff = true
 	w.settings.DeployKeys = false
 	w.round()
-	if !slices.Contains(app.revoked, "ghs_token_3") || !slices.Contains(app.revoked, "ghs_read_2") {
+	if !slices.Contains(app.revoked, app.issued[len(app.issued)-1].Value) || !slices.Contains(app.revoked, "ghs_read_2") {
 		t.Fatalf("github: off did not revoke tokens: %v", app.revoked)
 	}
 }

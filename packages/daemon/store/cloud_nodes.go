@@ -48,6 +48,8 @@ type CloudNodeRecord struct {
 	TokenDone      bool    `json:"tokenDone,omitempty"`
 	// DeployRepos lists, separated by spaces, the GitHub repositories that may hold a deploy key of the node; until they are removed the record stays. AddedLayers lists in the same way the image layers whose tools were installed for later work.
 	DeployRepos string `json:"deployRepos,omitempty"`
+	// AppRepos lists in the same way those that the node opens with tokens of the GitHub App alone.
+	AppRepos    string `json:"appRepos,omitempty"`
 	AddedLayers string `json:"addedLayers,omitempty"`
 	// Android is the revision of the script that last put Tinydroid and adb on the node.
 	Android string `json:"android,omitempty"`
@@ -59,8 +61,6 @@ type CloudNodeRecord struct {
 	TokenRepos      string `json:"tokenRepos,omitempty"`
 	TokenRepository string `json:"tokenRepository,omitempty"` // repository whose installation the next token should use
 	AccessNote      string `json:"accessNote,omitempty"`
-	// TokenPush lists, separated by spaces, the repositories that Git pushes to with that token, because the node got no deploy key for them.
-	TokenPush string `json:"tokenPush,omitempty"`
 	// Failure is why the node did not come up or was lost; it stays when the machine is gone.
 	Failure string `json:"failure,omitempty"`
 	// FailedAt is when its machine was gone after that.
