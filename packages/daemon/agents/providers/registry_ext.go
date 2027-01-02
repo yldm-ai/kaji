@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/agents/usage"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/childenv"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -283,6 +284,7 @@ func readVersion(ctx context.Context, bin string, args []string) string {
 	tctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(tctx, bin, args...)
+	cmd.Env = childenv.Environ()
 	addBinaryDirs(cmd)
 	out, err := versionOutput(cmd)
 	if line := firstLine(out); line != "" || err == nil {
