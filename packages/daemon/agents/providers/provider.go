@@ -203,7 +203,7 @@ type registrySnapCache struct {
 }
 
 // builtinKinds lists the built-in provider adapters in display order.
-var builtinKinds = []string{"claude", "codex", "opencode", "cursor", "kimi", "pi", "omp", "gemini", protocol.KajiAgentProviderID}
+var builtinKinds = []string{"claude", "codex", "opencode", "cursor", "kimi", "pi", "omp", "gemini", "grok", protocol.KajiAgentProviderID}
 
 // IsBuiltinProvider reports whether id names a built-in provider adapter.
 func IsBuiltinProvider(id string) bool {
@@ -312,6 +312,8 @@ func builtinProvider(kind string, conf protocol.ProviderUserConf, home string) P
 				{Provider: "gemini", ID: "gemini-2.5-flash", Label: "Gemini 2.5 Flash", IsSelectable: true},
 			},
 		}, conf)
+	case "grok":
+		return NewACPProvider(grokSpec(), conf)
 	}
 	return nil
 }
@@ -379,7 +381,7 @@ func NewPracticeRegistry() *Registry {
 	return &Registry{practiceOnly: true, ctx: ctx, cancel: cancel, providers: map[string]Provider{"demo": mock}, order: []string{"demo"}, provsCache: []Provider{mock}, versionCache: make(map[string]string)}
 }
 
-// NewRegistry creates the provider registry: built-in providers (Claude, Codex, OpenCode, Cursor, Kimi, Pi, OMP, Gemini, Kaji) with their providers.<id> overrides, legacy custom ACP entries, provider profiles declared with `extends`, and the Demo provider.
+// NewRegistry creates the provider registry: built-in providers (Claude, Codex, OpenCode, Cursor, Kimi, Pi, OMP, Gemini, Grok, Kaji) with their providers.<id> overrides, legacy custom ACP entries, provider profiles declared with `extends`, and the Demo provider.
 func NewRegistry(cfg protocol.DaemonConfig) *Registry {
 	return NewRegistryWithSessions(cfg, "", nil)
 }
@@ -396,6 +398,9 @@ func NewRegistryWithSessions(cfg protocol.DaemonConfig, home string, host Sessio
 	r.shimDir, r.shimErr = everyAPIShims(home)
 	for _, kind := range builtinKinds {
 		conf := cfg.Providers[kind]
+		if kind == "grok" {
+			conf = withoutGrokPreset(conf)
+		}
 		r.Register(r.newProfile(kind, kind, builtinProvider(kind, conf, home), conf))
 	}
 	for _, e := range everyAPIProfiles {

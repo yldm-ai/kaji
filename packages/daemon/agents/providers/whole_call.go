@@ -14,7 +14,7 @@ var wholeCalls = map[string][]string{
 	"WebSearch": {"query", "allowed_domains", "blocked_domains"},
 	// The IDs and times say nothing about the command, and Codex reads the actions out of it. An answer that allows it once takes up none of the proposed rules and other decisions.
 	"CodexBash":  {"threadId", "turnId", "itemId", "approvalId", "startedAtMs", "command", "cwd", "reason", "commandActions", "proposedExecpolicyAmendment", "availableDecisions"},
-	acpShellTool: {"command", "CommandLine", "cmd", "cwd", "Cwd", "description", "timeout", "WaitMsBeforeAsync"},
+	acpShellTool: {"command", "CommandLine", "cmd", "cwd", "Cwd", "description", "timeout", "WaitMsBeforeAsync", "variant", "is_background"},
 }
 
 // wholeCall reports whether input tells all that a call of tool does.

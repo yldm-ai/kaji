@@ -787,7 +787,7 @@ type DaemonConfig struct {
 	BackupModels []BackupModel `json:"backupModels" yaml:"backup_models,omitempty"`
 	// ProviderFallback automatically rotates across Codex, Claude Code and Antigravity (and their EveryAPI equivalents) when a turn hits a rate limit (429) or cannot connect to the model after retries; on by default.
 	ProviderFallback bool `json:"providerFallback" yaml:"provider_fallback"`
-	// AccountPool rotates local subscription accounts of the same provider family (Claude Code, Codex, Antigravity) by remaining quota, switches to the next local account when one runs out, and overflows to EveryAPI once all local accounts are exhausted; on by default.
+	// AccountPool rotates local subscription accounts of the same provider family (Claude Code, Codex, Antigravity, Grok) by remaining quota, switches to the next local account when one runs out, and overflows to EveryAPI once all local accounts are exhausted; on by default.
 	AccountPool bool `json:"accountPool" yaml:"account_pool"`
 	// QuickReplies are the short replies the apps offer to put into the message box; none means the built-in ones in the language of the app.
 	QuickReplies []string `json:"quickReplies" yaml:"quick_replies,omitempty"`

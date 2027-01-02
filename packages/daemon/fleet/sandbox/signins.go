@@ -6,10 +6,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
-// SignIns lists the files and variables in which an agent keeps a sign-in to a subscription on this host: Claude Code, Codex, the Google account of Gemini and Antigravity, and OpenCode. A key or token of EveryAPI is none: it is made for the one node, and revoked with it. Keychains are not read, as only macOS has them, which no cloud node runs.
+// SignIns lists the files and variables in which an agent keeps a sign-in to a subscription on this host: Claude Code, Codex, the Google account of Gemini and Antigravity, Grok, and OpenCode. A key or token of EveryAPI is none: it is made for the one node, and revoked with it. Keychains are not read, as only macOS has them, which no cloud node runs.
 func SignIns(home string) []string {
 	var found []string
 	for _, dir := range append(glob(home, ".claude*"), os.Getenv("CLAUDE_CONFIG_DIR")) {
@@ -55,6 +56,18 @@ func SignIns(home string) []string {
 			}
 			if raw, err := os.ReadFile(tokenFile); err == nil && strings.TrimSpace(string(raw)) != "" {
 				found = append(found, tokenFile)
+			}
+		}
+	}
+	for _, dir := range append(glob(home, ".grok*"), os.Getenv("GROK_HOME")) {
+		file := filepath.Join(dir, "auth.json")
+		for _, entry := range read(dir, file) {
+			var account struct {
+				Key  string `json:"key"`
+				Mode string `json:"auth_mode"`
+			}
+			if json.Unmarshal(entry, &account) == nil && account.Key != "" && account.Mode != "api_key" && !slices.Contains(found, file) {
+				found = append(found, file)
 			}
 		}
 	}

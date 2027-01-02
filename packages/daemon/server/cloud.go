@@ -359,7 +359,7 @@ func (d *Daemon) freshenRemotes(ctx context.Context, places []unsavedPlace) bool
 }
 
 // toolDirs are where agents and tools keep their own settings and caches, which a new machine makes again.
-var toolDirs = map[string]bool{".claude": true, ".codex": true, ".config": true, ".kaji": true, ".cache": true, ".local": true, ".npm": true, ".gemini": true, ".antigravity": true, ".git-credentials": true, ".gitconfig": true}
+var toolDirs = map[string]bool{".claude": true, ".codex": true, ".config": true, ".kaji": true, ".cache": true, ".local": true, ".npm": true, ".gemini": true, ".grok": true, ".antigravity": true, ".git-credentials": true, ".gitconfig": true}
 
 // homeDepth is how many folders below a home folder may lie between it and a repository that an agent cloned there.
 const homeDepth = 3

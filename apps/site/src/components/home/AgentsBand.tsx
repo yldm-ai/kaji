@@ -4,7 +4,7 @@ import { PageLink } from "../layout/PageLink";
 import { useSite } from "../layout/SiteContext";
 import { ArrowIcon } from "../ui/icons";
 
-const FEATURED = ["antigravity", "goose", "amp-acp", "grok", "qwen-code", "cline"];
+const FEATURED = ["antigravity", "goose", "amp-acp", "qwen-code", "cline"];
 const OPTIONAL_BY_ID = new Map([...PLUGIN_AGENTS, ...PRESET_AGENTS].map((agent) => [agent.id, agent]));
 const HOME_AGENTS = [
   // The band is about agents that people have already.

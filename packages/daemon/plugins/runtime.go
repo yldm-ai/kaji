@@ -112,7 +112,7 @@ func BuiltinCatalog() []protocol.PluginManifest {
 		{ID: "kimi-usage-source", Name: "Kimi Usage", Version: "1.0.0", Description: "Quota & rate limits for Moonshot Kimi CLI", Source: "builtin", Enabled: true, Metadata: map[string]string{"kind": "usage"}},
 		{ID: "opencode-go-usage-source", Name: "OpenCode Go Usage", Version: "1.0.0", Description: "Rolling/weekly/monthly usage for OpenCode Go", Source: "builtin", Enabled: true, Metadata: map[string]string{"kind": "usage"}},
 		{ID: "openrouter-host-usage-source", Name: "OpenRouter Usage", Version: "1.0.0", Description: "Daily/weekly/monthly USD spend & credit balance for OpenRouter", Source: "builtin", Enabled: true, Metadata: map[string]string{"kind": "usage"}},
-		{ID: "grok-usage-source", Name: "Grok Usage", Version: "1.0.0", Description: "Monthly credit utilization for Grok CLI", Source: "builtin", Enabled: false, Metadata: map[string]string{"kind": "usage"}},
+		{ID: "grok-usage-source", Name: "Grok Usage", Version: "2.0.0", Description: "Weekly or monthly usage of the plan for Grok CLI", Source: "builtin", Enabled: true, Metadata: map[string]string{"kind": "usage"}},
 		{ID: "minimax-usage-source", Name: "MiniMax Usage", Version: "1.0.0", Description: "Per-model token plan usage for MiniMax", Source: "builtin", Enabled: false, Metadata: map[string]string{"kind": "usage"}},
 		{ID: "zai-usage-source", Name: "ZAI / GLM Usage", Version: "1.0.0", Description: "Subscription status & quota for ZAI / GLM", Source: "builtin", Enabled: false, Metadata: map[string]string{"kind": "usage"}},
 	}
@@ -123,6 +123,10 @@ func (m *Manager) SeedBuiltins() {
 	existing, _ := m.listPlugins()
 	seen := make(map[string]bool, len(existing))
 	for _, p := range existing {
+		// The first version asked an address that never answered and was off. The account pool needs what the second one reads.
+		if p.ID == "grok-usage-source" && p.Source == "builtin" && p.Version == "1.0.0" {
+			continue
+		}
 		seen[p.ID] = true
 	}
 	added := false

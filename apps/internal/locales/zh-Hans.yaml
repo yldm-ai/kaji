@@ -4800,7 +4800,7 @@ backupModelsAdd:
 accountPoolTitle:
   message: "本地订阅多账号池"
 accountPoolDetail:
-  message: "按剩余额度轮换本地 Claude Code、Codex 和 Antigravity 订阅账号；一个账号额度用完自动切换到下一个，全部用完后切换到 EveryAPI。凭据仅保存在本地。"
+  message: "按剩余额度轮换本地 Claude Code、Codex、Antigravity 和 Grok 订阅账号；一个账号额度用完自动切换到下一个，全部用完后切换到 EveryAPI。凭据仅保存在本地。"
 providerFallbackTitle:
   message: "自动提供商回退"
 providerFallbackDetail:

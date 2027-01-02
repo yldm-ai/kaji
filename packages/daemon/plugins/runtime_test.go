@@ -906,3 +906,27 @@ func TestACommandThatDoesNothingIsAnError(t *testing.T) {
 		t.Fatalf("a command without a template or a script: %v", err)
 	}
 }
+
+// The first Grok source never worked and was off, so what a daemon kept of it says nothing about the second one. A choice about that one stays.
+func TestSeedBuiltinsReplacesTheFirstGrokUsageSource(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.SavePlugin(protocol.PluginManifest{ID: "grok-usage-source", Name: "Grok Usage", Version: "1.0.0", Source: "builtin"}); err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(st)
+	m.SeedBuiltins()
+	if !m.IsEnabled("grok-usage-source") {
+		t.Error("the quota of Grok is not read after an update")
+	}
+	if _, err := m.SetEnabled("grok-usage-source", false); err != nil {
+		t.Fatal(err)
+	}
+	m.SeedBuiltins()
+	if m.IsEnabled("grok-usage-source") {
+		t.Error("a source that was turned off is on again")
+	}
+}

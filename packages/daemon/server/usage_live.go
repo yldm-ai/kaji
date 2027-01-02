@@ -18,7 +18,7 @@ func nonSubscriptionProfile(providerID string, conf protocol.ProviderUserConf) b
 	if strings.HasPrefix(providerID, "everyapi-") || strings.HasPrefix(providerID, "magpie-") {
 		return true
 	}
-	for _, k := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY"} {
+	for _, k := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "XAI_API_KEY"} {
 		if strings.TrimSpace(conf.Env[k]) != "" {
 			return true
 		}
@@ -26,9 +26,9 @@ func nonSubscriptionProfile(providerID string, conf protocol.ProviderUserConf) b
 	return false
 }
 
-// wireLiveUsage points the usage sources that start local CLIs (Muse, Antigravity) at the configured executables, and merges account usage that running sessions observe into the usage cache and pushes the updated snapshot to every client, so the Usage view and sidebar summary refresh without polling the vendor endpoints. The session manager reads the cached windows back to find when a usage limit resets, and the auto-compact setting to decide when a session compacts its context.
+// wireLiveUsage points the usage sources that start local CLIs (Muse, Antigravity, Grok) at the configured executables, and merges account usage that running sessions observe into the usage cache and pushes the updated snapshot to every client, so the Usage view and sidebar summary refresh without polling the vendor endpoints. The session manager reads the cached windows back to find when a usage limit resets, and the auto-compact setting to decide when a session compacts its context.
 func (d *Daemon) wireLiveUsage() {
-	providerByCommand := map[string]string{"muse": "muse", "agy": "antigravity"}
+	providerByCommand := map[string]string{"muse": "muse", "agy": "antigravity", "grok": "grok"}
 	d.usage.SetBinaryLookup(func(name string) string {
 		return d.cfgMgr.Config().Providers[providerByCommand[name]].BinaryPath
 	})

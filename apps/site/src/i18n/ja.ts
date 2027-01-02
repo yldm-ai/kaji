@@ -11,7 +11,7 @@ export const ja: Messages = {
     agents: {
       title: "対応コーディングエージェント | Kaji",
       description:
-        "Claude Code、Codex、OpenCode、Cursor、Gemini CLI、Kimi、Pi、Oh My Pi で使える Kaji の機能と、追加できるほかのエージェントを紹介します。",
+        "Claude Code、Codex、OpenCode、Cursor、Gemini CLI、Grok、Kimi、Pi、Oh My Pi で使える Kaji の機能と、追加できるほかのエージェントを紹介します。",
     },
     skyport: {
       title: "星港（Skyport）: Kaji Studio の 3D キャンパス",

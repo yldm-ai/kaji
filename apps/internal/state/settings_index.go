@@ -188,7 +188,7 @@ var SettingsIndex = []SettingEntry{
 	{"voice.assistant-provider", SettingsVoice, locales.Messages.VoiceAssistantProvider, []string{"voice", "provider"}},
 
 	{"auto-review.model", SettingsModels, locales.Messages.AutoReviewModel, []string{"auto review", "reviewer", "permission", "auto mode"}},
-	{"backup-models.account-pool", SettingsModels, locales.Messages.AccountPoolTitle, []string{"account pool", "multi-account", "quota", "rotation", "everyapi", "claude", "codex", "antigravity"}},
+	{"backup-models.account-pool", SettingsModels, locales.Messages.AccountPoolTitle, []string{"account pool", "multi-account", "quota", "rotation", "everyapi", "claude", "codex", "antigravity", "grok"}},
 	{"backup-models.provider-fallback", SettingsModels, locales.Messages.ProviderFallbackTitle, []string{"fallback", "rate limit", "429", "provider", "rotation", "codex", "claude", "antigravity"}},
 	{"backup-models.add", SettingsModels, locales.Messages.BackupModelsTitle, []string{"fallback", "backup", "usage limit", "quota", "outage"}},
 	{"limits.turn-time", SettingsModels, locales.Messages.SettingsLimitsTurnTime, []string{"turn limit", "timeout", "minutes"}},

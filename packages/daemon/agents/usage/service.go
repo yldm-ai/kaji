@@ -35,7 +35,6 @@ type Endpoints struct {
 	Kimi       string
 	OpenCodeGo string
 	OpenRouter string
-	Grok       string
 	MiniMax    string
 	ZAI        string
 }
@@ -48,7 +47,6 @@ func defaultEndpoints() Endpoints {
 		Kimi:       "https://api.kimi.com/coding/v1/usages",
 		OpenCodeGo: "https://opencode.ai/zen/go/v1/usage",
 		OpenRouter: "https://openrouter.ai/api/v1/key",
-		Grok:       "https://cli-chat-proxy.grok.com/v1/billing?format=credits",
 		MiniMax:    "https://api.minimax.io/v1/api/openplatform/coding_plan/remains",
 		ZAI:        "https://api.z.ai/api/biz/subscription/list",
 	}
@@ -112,7 +110,7 @@ func (s *Service) SetPluginFilter(fn func(pluginID string) bool) {
 // Account is a further account of an agent, whose quota is read beside that of the agent's default one.
 type Account struct {
 	Provider string // the profile that signs in to it
-	Agent    string // "claude", "codex", or "antigravity"
+	Agent    string // "claude", "codex", "antigravity", or "grok"
 	Label    string
 	Dir      string // where the agent keeps the account
 }
@@ -294,7 +292,9 @@ func (s *Service) collect(ctx context.Context, forceRefresh bool) []protocol.Usa
 		{pluginID: "kimi-usage-source", fn: func(c context.Context) reading { return s.probeKimi(c, localByProv["kimi"]) }},
 		{pluginID: "opencode-go-usage-source", fn: func(c context.Context) reading { return s.probeOpenCodeGo(c, localByProv["opencode"]) }},
 		{pluginID: "openrouter-host-usage-source", fn: func(c context.Context) reading { return s.probeOpenRouter(c, localByProv["openrouter"]) }},
-		{pluginID: "grok-usage-source", fn: func(c context.Context) reading { return s.probeGrok(c, localByProv["grok"]) }},
+		{pluginID: "grok-usage-source", fn: func(c context.Context) reading {
+			return s.probeGrok(c, Account{Provider: "grok", Agent: "grok", Label: "Grok"}, localByProv["grok"], forceRefresh)
+		}, timeout: 10 * time.Second},
 		{pluginID: "minimax-usage-source", fn: func(c context.Context) reading { return s.probeMiniMax(c, localByProv["minimax"]) }},
 		{pluginID: "zai-usage-source", fn: func(c context.Context) reading { return s.probeZAI(c, localByProv["zai"]) }},
 		{pluginID: "muse-provider", fn: func(c context.Context) reading { return s.probeMuse(c, localByProv["muse"]) }, timeout: 10 * time.Second},
@@ -318,6 +318,8 @@ func (s *Service) collect(ctx context.Context, forceRefresh bool) []protocol.Usa
 				collectors = append(collectors, collector{pluginID: "antigravity-provider", fn: func(c context.Context) reading {
 					return s.probeAntigravity(c, a, localByProv[a.Provider], forceRefresh)
 				}, timeout: 10 * time.Second})
+			case "grok":
+				collectors = append(collectors, collector{pluginID: "grok-usage-source", fn: func(c context.Context) reading { return s.probeGrok(c, a, localByProv[a.Provider], forceRefresh) }, timeout: 10 * time.Second})
 			}
 		}
 	}
@@ -966,43 +968,6 @@ func (s *Service) probeOpenRouter(ctx context.Context, agg localAgg) reading {
 			{ID: "daily_spend", Label: "Daily spend", Used: body.Data.UsageDaily, Unit: "usd"},
 			{ID: "weekly_spend", Label: "Weekly spend", Used: body.Data.UsageWeekly, Unit: "usd"},
 			{ID: "monthly_spend", Label: "Monthly spend", Used: body.Data.UsageMonthly, Unit: "usd"},
-		}
-	}
-	return snap
-}
-
-func (s *Service) probeGrok(ctx context.Context, agg localAgg) reading {
-	snap := baseSnap("grok", "Grok", agg)
-	token := firstEnv("GROK_API_KEY", "XAI_API_KEY")
-	if token == "" {
-		home, _ := os.UserHomeDir()
-		token = readJSONTokenField(filepath.Join(home, ".grok", "auth.json"), "access_token", "token")
-	}
-	if token == "" {
-		return fallbackLocal(snap, agg, protocol.UsageErrorNoCredentials, "No Grok credentials found")
-	}
-	snap.account = accountOf(token)
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.Grok, nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("X-XAI-Token-Auth", "xai-grok-cli")
-	var raw struct {
-		UsedCredits  float64 `json:"used_credits"`
-		TotalCredits float64 `json:"total_credits"`
-		Plan         string  `json:"plan"`
-	}
-	if s.request(req, &snap, agg, &raw) {
-		snap.Status = "ok"
-		snap.Plan = raw.Plan
-		if raw.TotalCredits > 0 {
-			snap.UsedPercent = clampPct(100 * raw.UsedCredits / raw.TotalCredits)
-			snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
-				ID:          "monthly_credits",
-				Label:       "Monthly credits",
-				Used:        raw.UsedCredits,
-				Limit:       raw.TotalCredits,
-				UsedPercent: snap.UsedPercent,
-				Unit:        "credits",
-			})
 		}
 	}
 	return snap

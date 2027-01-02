@@ -159,7 +159,7 @@ func TestCommandSeesTheFilesAsTheyAre(t *testing.T) {
 		t.Fatal(err)
 	}
 	status := gitT(t, b.repo, "status", "--porcelain")
-	line := `cat ../a.txt ../new.txt b.txt; ls -A ..; echo "[$KAJI_TEST_SECRET][$GREETING]"; git status --porcelain; echo oops >&2; exit 7`
+	line := `cat ../a.txt ../new.txt b.txt; LC_ALL=C ls -A ..; echo "[$KAJI_TEST_SECRET][$GREETING]"; git status --porcelain; echo oops >&2; exit 7`
 	out, job := finish(t, m, b.start(t, m, line, func(r *protocol.SandboxStartRequest) {
 		r.Dir, r.Env = "sub", map[string]string{"GREETING": "hello there"}
 	}), 0)

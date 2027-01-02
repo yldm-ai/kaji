@@ -356,6 +356,8 @@ func ProviderAccountEnv(provider string) string {
 		return "CODEX_HOME"
 	case "antigravity":
 		return AntigravityAccountEnv
+	case "grok":
+		return "GROK_HOME"
 	}
 	return ""
 }
@@ -477,6 +479,7 @@ const (
 	EveryAPIAntigravityProviderID = "everyapi-antigravity"
 	EveryAPIPiProviderID          = "everyapi-pi"
 	EveryAPIOpenCodeProviderID    = "everyapi-opencode"
+	EveryAPIGrokProviderID        = "everyapi-grok"
 )
 
 // OverflowProvider is the agent that does the work of provider where nobody is signed in to a subscription: the same one through EveryAPI. Any other provider stays.
@@ -492,6 +495,8 @@ func OverflowProvider(provider string) string {
 		return EveryAPIPiProviderID
 	case "opencode":
 		return EveryAPIOpenCodeProviderID
+	case "grok":
+		return EveryAPIGrokProviderID
 	}
 	return provider
 }

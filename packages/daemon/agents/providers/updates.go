@@ -40,6 +40,7 @@ var updateSpecs = map[string]updateSpec{
 	"codex":  {args: []string{"update"}, check: checkByLatestRelease(latestCodexRelease)},
 	"pi":     {args: []string{"update", "--self"}, check: checkByLatestRelease(latestPiRelease)},
 	"omp":    {args: []string{"update"}, check: checkOMPUpdate},
+	"grok":   {args: []string{"update"}, check: checkByLatestRelease(latestGrokRelease)},
 	// OpenCode's update source depends on its channel and install method, which only the binary knows, so it has no check.
 	"opencode": {args: []string{"upgrade"}},
 }

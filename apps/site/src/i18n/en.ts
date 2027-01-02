@@ -9,7 +9,7 @@ export const en = {
     agents: {
       title: "Supported coding agents | Kaji",
       description:
-        "What Kaji can do with Claude Code, Codex, OpenCode, Cursor, Gemini CLI, Kimi, Pi and Oh My Pi, and which other agents you can add.",
+        "What Kaji can do with Claude Code, Codex, OpenCode, Cursor, Gemini CLI, Grok, Kimi, Pi and Oh My Pi, and which other agents you can add.",
     },
     skyport: {
       title: "Skyport, the 3D campus of Kaji Studio",

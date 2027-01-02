@@ -232,6 +232,9 @@ func TestEveryAPICommandPrecedence(t *testing.T) {
 	if got := command(protocol.EveryAPIAntigravityProviderID); !slices.Equal(got, []string{"everyapi", "use", "antigravity", "--", "acp"}) {
 		t.Errorf("antigravity = %v", got)
 	}
+	if got := command(protocol.EveryAPIGrokProviderID); strings.Join(got, " ") != "everyapi use grok -- --permission-mode default agent stdio" {
+		t.Errorf("grok = %v", got)
+	}
 }
 
 func TestEveryAPIClaudeTurn(t *testing.T) {
@@ -515,6 +518,7 @@ func TestEveryAPIToolArgs(t *testing.T) {
 		{"--profile p --dangerously-bypass-approvals-and-sandbox exec --json --dangerously-bypass-approvals-and-sandbox hi", "--profile p exec --json --dangerously-bypass-approvals-and-sandbox hi"},
 		{"debug models --bundled", "debug models --bundled"},
 		{"--version", "--version"},
+		{"--always-approve --permission-mode default agent stdio", "--permission-mode default agent stdio"},
 	} {
 		got, err := everyAPIToolArgs(strings.Fields(c[0]), "")
 		if err != nil || strings.Join(got, " ") != c[1] {
@@ -587,7 +591,7 @@ func TestEveryAPIStartsTheCodexThatIsCodex(t *testing.T) {
 
 func TestEveryAPISessionsDoNotAskByDefault(t *testing.T) {
 	useEveryAPI(t, true)
-	ids := []string{protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID, protocol.EveryAPIPiProviderID, protocol.EveryAPIOpenCodeProviderID}
+	ids := []string{protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID, protocol.EveryAPIPiProviderID, protocol.EveryAPIOpenCodeProviderID, protocol.EveryAPIGrokProviderID}
 	check := func(what string, conf map[string]protocol.ProviderUserConf, want string, ids ...string) {
 		t.Helper()
 		r := everyAPIRegistry(t, conf)

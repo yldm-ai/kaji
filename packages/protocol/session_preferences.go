@@ -38,7 +38,7 @@ func (p SessionPreferences) DropUnchosenModes() SessionPreferences {
 	if p.AllModesChosen {
 		return p
 	}
-	everyAPI := []string{EveryAPIClaudeProviderID, EveryAPICodexProviderID, EveryAPIAntigravityProviderID, EveryAPIPiProviderID, EveryAPIOpenCodeProviderID}
+	everyAPI := []string{EveryAPIClaudeProviderID, EveryAPICodexProviderID, EveryAPIAntigravityProviderID, EveryAPIPiProviderID, EveryAPIOpenCodeProviderID, EveryAPIGrokProviderID}
 	p.ProviderPreferences = maps.Clone(p.ProviderPreferences)
 	for id, pref := range p.ProviderPreferences {
 		if p.ModesChosen && slices.Contains(everyAPI, id) || !slices.Contains(SessionModeAliases(SessionModeDefault), pref.Mode) {

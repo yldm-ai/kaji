@@ -27,7 +27,7 @@ func Augment() error {
 
 // folders lists where the installers of provider CLIs and the package managers they come from put programs, apart from the folders of login.ExtendPath. The shims of version managers come last: they start the version that the working directory selects, and fail for a program without one.
 func folders(home string) []string {
-	dirs := []string{"bin", ".bun/bin", ".opencode/bin", ".npm-global/bin", ".volta/bin", ".cargo/bin", "go/bin", ".local/share/mise/shims", ".asdf/shims"}
+	dirs := []string{"bin", ".bun/bin", ".opencode/bin", ".grok/bin", ".npm-global/bin", ".volta/bin", ".cargo/bin", "go/bin", ".local/share/mise/shims", ".asdf/shims"}
 	for i, dir := range dirs {
 		dirs[i] = filepath.Join(home, filepath.FromSlash(dir))
 	}

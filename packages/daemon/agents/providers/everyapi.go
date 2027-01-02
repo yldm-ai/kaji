@@ -35,7 +35,7 @@ const (
 const EveryAPIShimCommand = "_everyapi-shim"
 
 // everyAPIPrograms maps the tools of `everyapi use` that Kaji runs to the programs EveryAPI starts for them.
-var everyAPIPrograms = map[string]string{"claude": "claude", "codex": "codex", "antigravity": "agy", "pi": "pi", "opencode": "opencode"}
+var everyAPIPrograms = map[string]string{"claude": "claude", "codex": "codex", "antigravity": "agy", "pi": "pi", "opencode": "opencode", "grok": "grok"}
 
 var (
 	errEveryAPICLINotFound = errors.New("everyapi CLI not found on PATH")
@@ -46,6 +46,7 @@ var (
 		"antigravity": errors.New("agy CLI not found on PATH; EveryAPI starts the installed one"),
 		"pi":          errors.New("pi CLI not found on PATH; EveryAPI starts the installed one"),
 		"opencode":    errors.New("opencode CLI not found on PATH; EveryAPI starts the installed one"),
+		"grok":        errors.New("grok CLI not found on PATH; EveryAPI starts the installed one"),
 	}
 )
 
@@ -64,6 +65,7 @@ var everyAPIProfiles = []everyAPIProfile{
 	{id: protocol.EveryAPIAntigravityProviderID, extends: "antigravity", tool: "antigravity", args: []string{"acp"}, label: "Antigravity (EveryAPI)"},
 	{id: protocol.EveryAPIPiProviderID, extends: "pi", tool: "pi", label: "Pi (EveryAPI)"},
 	{id: protocol.EveryAPIOpenCodeProviderID, extends: "opencode", tool: "opencode", label: "OpenCode (EveryAPI)"},
+	{id: protocol.EveryAPIGrokProviderID, extends: "grok", tool: "grok", args: grokACPArgs, label: "Grok (EveryAPI)"},
 }
 
 // newEveryAPIProfile makes the profile that starts an agent through EveryAPI. agentPath is the binary path that is set for the agent itself, if any.
@@ -265,7 +267,7 @@ func everyAPITool(command []string) string {
 // For OpenCode the shim passes over a version 1 that comes first on the PATH.
 // Claude needs none: EveryAPI leaves its permissions alone when --permission-mode is given. Pi has no such flags.
 func everyAPINeedsShim(tool string) bool {
-	return tool == "codex" || tool == "antigravity" || tool == "opencode"
+	return tool == "codex" || tool == "antigravity" || tool == "opencode" || tool == "grok"
 }
 
 var everyAPIShimLauncher []string
@@ -416,7 +418,7 @@ func (p *profileProvider) explainCodexLaunch(err error, path string) error {
 
 // everyAPIToolArgs undoes what EveryAPI's flags would change about a Kaji launch. Only flags before the subcommand are EveryAPI's; Kaji puts its own after it.
 func everyAPIToolArgs(args []string, codexHome string) ([]string, error) {
-	sub := slices.IndexFunc(args, func(a string) bool { return a == "app-server" || a == "exec" || a == "acp" })
+	sub := slices.IndexFunc(args, func(a string) bool { return a == "app-server" || a == "exec" || a == "acp" || a == "agent" })
 	if sub < 0 {
 		return args, nil
 	}
@@ -424,7 +426,7 @@ func everyAPIToolArgs(args []string, codexHome string) ([]string, error) {
 	profile := ""
 	for i := 0; i < sub; i++ {
 		switch a := args[i]; {
-		case a == "--dangerously-bypass-approvals-and-sandbox", a == "--dangerously-bypass-hook-trust", a == "--dangerously-skip-permissions":
+		case a == "--dangerously-bypass-approvals-and-sandbox", a == "--dangerously-bypass-hook-trust", a == "--dangerously-skip-permissions", a == "--always-approve":
 		case a == "--profile" && i+1 < sub && args[sub] == "app-server":
 			i++
 			profile = args[i]

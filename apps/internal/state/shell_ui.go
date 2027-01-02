@@ -1416,6 +1416,10 @@ func ResumeCommand(a protocol.SessionSnapshot) string {
 		return "everyapi use claude -- --resume " + sid
 	case protocol.EveryAPICodexProviderID:
 		return "everyapi use codex -- resume " + sid
+	case "grok":
+		return "grok --resume " + sid
+	case protocol.EveryAPIGrokProviderID:
+		return "everyapi use grok -- --resume " + sid
 	case "hermes":
 		return "hermes --resume " + sid
 	case "pi":

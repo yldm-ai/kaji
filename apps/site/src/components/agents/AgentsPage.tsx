@@ -150,7 +150,7 @@ export function AgentsPage() {
             <h2 className="text-3xl font-semibold">{t.agents.presets}</h2>
             <p className="mt-3 text-lg text-ink-soft">{t.agents.presetsText}</p>
             <OptionalAgents agents={PRESET_AGENTS} />
-            <Command command="kaji provider acp add grok" className="mt-6 max-w-lg" />
+            <Command command="kaji provider acp add qwen-code" className="mt-6 max-w-lg" />
           </div>
           <div className="max-w-2xl">
             <h2 className="text-3xl font-semibold">{t.agents.custom}</h2>

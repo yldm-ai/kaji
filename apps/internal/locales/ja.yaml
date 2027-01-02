@@ -4800,7 +4800,7 @@ backupModelsAdd:
 accountPoolTitle:
   message: "ローカル契約アカウントプール"
 accountPoolDetail:
-  message: "ローカルの Claude Code・Codex・Antigravity アカウントを残量に応じてローテーションし、使い切ったら次のアカウントへ、すべて尽きたら EveryAPI へ切り替えます。認証情報はローカルのみに保持されます。"
+  message: "ローカルの Claude Code・Codex・Antigravity・Grok アカウントを残量に応じてローテーションし、使い切ったら次のアカウントへ、すべて尽きたら EveryAPI へ切り替えます。認証情報はローカルのみに保持されます。"
 providerFallbackTitle:
   message: "プロバイダーの自動フォールバック"
 providerFallbackDetail:
