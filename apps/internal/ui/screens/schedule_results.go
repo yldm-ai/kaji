@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"bytes"
 	"cmp"
 	"maps"
 	"slices"
@@ -94,7 +95,8 @@ func equalScheduleRunTriggerPtr(a, b *protocol.ScheduleRunTrigger) bool {
 		a.HeadSha == b.HeadSha &&
 		a.URL == b.URL &&
 		state.EqualTime(a.ReceivedAt, b.ReceivedAt) &&
-		maps.Equal(a.Payload, b.Payload)
+		maps.Equal(a.Payload, b.Payload) &&
+		bytes.Equal(a.KajiEvent, b.KajiEvent)
 }
 
 func equalScheduleRun(a, b protocol.ScheduleRun) bool {

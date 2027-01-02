@@ -13,6 +13,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -36,7 +37,7 @@ func newControlWakeCmd() *cobra.Command {
 		Long:  "Wait until there is news for the agent that reads with kaji control follow --once and this cursor, print one line, and end. The line has no events, only the command that reads them: an agent works on a wake long after it came, and then gets what is new at that moment instead of what was new when it was woken. Until it has read, it is not woken again, so wakes never queue up. A session that waits for an answer wakes at once, everything else when it is as old as --every. Run it in a loop, or from a hook at an interval with --timeout, which ends it without a line when there is no reason to wake.",
 		Example: "  kaji control wake --cursor ~/manager.cursor\n" +
 			"  kaji control wake --cursor ~/manager.cursor --timeout 10s\n" +
-			"  kaji control follow --once --json --cursor ~/manager.cursor   # what the agent runs when it was woken",
+			"  kaji control follow --once --cursor ~/manager.cursor   # what the agent runs when it was woken",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if every < 0 || again <= 0 || timeout < 0 {
@@ -79,14 +80,25 @@ func newControlWakeCmd() *cobra.Command {
 	return cmd
 }
 
-// readCommand is what the agent runs to read its news.
+// readCommand is what the agent runs to read its news, often in a shell without the PATH and KAJI_HOME of this one. It reads lines and not JSON: ten minutes of events are up to 700 KB of JSON, and the lines name the sessions and reasons too.
 func readCommand(path, cursor string) (string, error) {
-	args := []string{"kaji", "control", "follow", "--once", "--json", "--cursor", cursor}
+	// Started by name, it is found in PATH, which has the link that updates keep. os.Executable would name the build, which an update removes.
+	kaji, err := exec.LookPath(os.Args[0])
+	if err != nil {
+		return "", err
+	}
+	if kaji, err = filepath.Abs(kaji); err != nil {
+		return "", err
+	}
+	args := []string{kaji, "control", "follow", "--once", "--cursor", cursor}
 	if path != "" {
 		args = append(args, "--file", path)
 	}
-	if cmdutil.FlagHome != "" {
-		args = append(args, "--home", cmdutil.FlagHome)
+	if home := cmdutil.ChosenHome(); home != "" {
+		if home, err = config.ResolveHomeDir(home); err != nil {
+			return "", err
+		}
+		args = append(args, "--home", home)
 	}
 	for i, a := range args {
 		q, err := syntax.Quote(a, syntax.LangPOSIX)

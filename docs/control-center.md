@@ -62,10 +62,10 @@ kaji-cli control follow --file ~/events.jsonl --cursor ~/manager.cursor --json  
 ```bash
 kaji-cli control wake --cursor ~/manager.cursor                  # waits for news, prints one line without events, and ends; run it in a loop
 kaji-cli control wake --cursor ~/manager.cursor --timeout 10s    # for a hook that runs at an interval: no line when there is no reason to wake
-kaji-cli control follow --once --json --cursor ~/manager.cursor  # what the agent runs when its turn comes: what is new at that moment
+kaji-cli control follow --once --cursor ~/manager.cursor         # what the agent runs when its turn comes: what is new at that moment
 ```
 
-Both take the cursor of the agent. Until the agent has read, it is not woken again, so at most one wake waits however long the agent is busy. A session that waits for an answer wakes at once, and everything else once it is as old as `--every`, which is 10 minutes. A wake that got lost is repeated after `--again`, an hour. Give the agent the line as it is: it names the command to run. With `--json` the line is an object whose `read` is that command. `--file` works as for `control follow`.
+Both take the cursor of the agent. Until the agent has read, it is not woken again, so at most one wake waits however long the agent is busy. A session that waits for an answer wakes at once, and everything else once it is as old as `--every`, which is 10 minutes. A wake that got lost is repeated after `--again`, an hour. Give the agent the line as it is: it names the command to run, with the full path of `kaji` and the Kaji home, so it also works in a shell that has neither. When the agent is on another computer, it runs that command through `ssh`. With `--json` the line is an object whose `read` is that command. The command prints lines and not JSON, as ten minutes of a busy fleet can be 700 KB of JSON, and a line has the session and the reason too. `--file` works as for `control follow`.
 
 A [schedule with a webhook](#event-webhook) that receives these events needs none of this: see there.
 
