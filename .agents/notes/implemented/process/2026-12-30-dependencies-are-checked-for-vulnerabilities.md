@@ -10,10 +10,10 @@ Many maintainers publish an advisory only in the repository of the package (`GET
 
 ## Decision
 
-- `.github/workflows/vulnerabilities.yml` runs `make vulnerabilities` every day, and on pull requests that change a `go.mod`, a `pnpm-lock.yaml` or the check itself. It is no test and stops no release.
-- The check is OSV-Scanner over all `go.mod` and `pnpm-lock.yaml` files, without call analysis. It builds nothing and must never need a secret, so it covers `apps` with its private modules and runs for forks.
+- `.github/workflows/vulnerabilities.yml` runs `make vulnerabilities` every day and by hand. Since 2027-01-02 pull requests do not start it, as they [start no workflow](2026-12-26-releases-start-by-hand.md); whoever changes a `go.mod` or a `pnpm-lock.yaml` runs the command. It is no test and stops no release.
+- The check is OSV-Scanner over all `go.mod` and `pnpm-lock.yaml` files, without call analysis. It builds nothing and must never need a secret, so it covers `apps` with its private modules.
 - An advisory that does not apply is listed in `.github/osv-scanner.toml` by its ID, with a reason and an `ignoreUntil` date. A whole package is never ignored, so that a new advisory about it is still reported. The first entries are nine advisories about the Ollama server without a fixed version; the daemon imports only Ollama's client and types.
-- A second job, `make advisories`, asks the repositories themselves. It runs every day and by hand, never on a pull request, because such an advisory can be unreviewed and says nothing about the change. It has the workflow's own token with `contents: read` and no secret.
+- A second job, `make advisories`, asks the repositories themselves. It runs every day and by hand. It has the workflow's own token with `contents: read` and no secret.
 - `.github/dependabot.yml` proposes minor and patch updates every week, in one group each for Go, npm and GitHub Actions. Major updates of Go modules and npm packages are left to people. Each major update of an action gets a pull request of its own, because the workflows pin actions to commits and nothing else tells that a pin falls behind. `apps/go.mod` is not in it, because Dependabot cannot read the private modules of other organizations.
 
 ### Advisories of the repositories

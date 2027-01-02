@@ -22,12 +22,17 @@ The workflow and a rollout must not publish side by side. Both count their versi
 
 A pushed `v*` tag starts nothing either. A GitHub release made by hand creates such a tag, and the workflow would build for it and then fail, because the release exists.
 
-No test decides whether the workflow publishes the commands and the daemon. The clients are different since 2026-12-30: they [ship only after their tests](2026-12-30-clients-ship-only-after-their-tests.md), and a release whose desktop app fails them has the installers of the one before. `.github/workflows/ci.yml` holds the tests and starts only by hand: `gh workflow run ci.yml --ref <branch>`. Authors run the tests of what they change before they merge. `kaji rollout` does run tests before it publishes a release, because `rollout watch` releases without anybody choosing the commit.
+No test decides whether the workflow publishes the commands and the daemon. The clients are different since 2026-12-30: they [ship only after their tests](2026-12-30-clients-ship-only-after-their-tests.md), and a release whose desktop app fails them has the installers of the one before. `.github/workflows/ci.yml` holds the tests and starts only by hand: `gh workflow run ci.yml --ref <branch>`. Authors run the tests of what they change before they merge.
+
+The same holds for every workflow: none has `push`, `pull_request`, `pull_request_target` or `issue_comment` as a trigger. On 2027-01-01 `ci.yml` and the [acceptance gate](2027-01-01-live-acceptance-merge-gate.md) got such triggers, and the label for conflicts and the scan for vulnerabilities had them before. The maintainer wants no CI that starts by itself, so all four lost them on 2027-01-02, and the acceptance on the author's computer takes their place. Only the daily schedules of `vulnerabilities.yml` and `cloud-images.yml` are left, which no change starts.
+
+`kaji rollout` does run tests before it publishes a release, because `rollout watch` releases without anybody choosing the commit.
 
 What still stops a release are checks of the release itself: the secrets are set, the version is new and is raised when `MinProtocolVersion` is, the macOS signature and notarization are valid, the command reports its version, and the update manifest is signed. An installed app or daemon could not update to a release that fails one of these, or older ones would be cut off by it.
 
 ## Alternatives considered
 
+- **Keep the triggers and write `[skip ci]` into every title**: it needs no change of a workflow. Everybody has to remember it, and GitHub ignores it for `pull_request_target` and `issue_comment`, so the gate and the label ran anyway.
 - **Release every merge**: users get each fix within the hour and nobody has to remember to release. It takes a macOS runner for every merge, and the developers' daemons no longer need it.
 - **Keep the trigger on `v*` tags**: pushing a tag is a deliberate act, and it is one command less. It collides with releases made by hand, and starting the workflow on the tag does the same.
 - **Keep the test of `packages/daemon/release/backendrelease` in the release job**: that package reads the update manifest, so a bug in it can keep daemons from updating, and the test is small. It is still a test that can hold a release back, and the manifest itself is checked after it is signed.
@@ -41,6 +46,7 @@ What still stops a release are checks of the release itself: the secrets are set
 - Users who do not run `kaji rollout` get fixes only when somebody starts a release or rolls out a signed one. Nothing reminds anybody to do so.
 - A local build is a development build unless the target is `github` or `release`: it is not signed as a release, and a daemon that runs it does not update itself to releases. Desktop apps and hosts without SSH are only reached by a release.
 - Nobody is told that main fails its tests until somebody runs them.
+- The `conflict` label is only as new as the last `gh workflow run pr-conflicts.yml`.
 
 ## Verification
 

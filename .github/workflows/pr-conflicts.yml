@@ -1,18 +1,15 @@
 name: PR conflicts
 
-# Runs on every pull request, as no tests do: keeps the `conflict` label on every open pull request that no longer merges into its base branch, and takes it off once it does again. A push to main can make any open pull request conflict, so it checks all of them.
+# Starts only by hand: gh workflow run pr-conflicts.yml. Puts the `conflict` label on every open pull request that no longer merges into its base branch, and takes it off where it does again.
 #
-# pull_request_target gives pull requests from forks a token that may set labels. Nothing here checks out or runs code of a pull request: the action only reads through the API whether GitHub can merge it.
+# Nothing here checks out or runs code of a pull request: the action only reads through the API whether GitHub can merge it.
 on:
-  push:
-    branches: [main]
-  pull_request_target:
-    types: [opened, synchronize, reopened, edited]
+  workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
