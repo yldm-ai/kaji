@@ -412,7 +412,7 @@ func profileModelDefinition(m protocol.ProviderProfileModel, known *protocol.Age
 	return md
 }
 
-// cachedCatalog returns the last discovered catalog and starts a background refresh when it is missing or older than catalogTTL. An agent without an account is asked again after signedOutTTL, also when its catalog could not be read.
+// cachedCatalog returns the last discovered catalog and starts a background refresh when it is missing or older than catalogTTL. An agent without an account is asked again after signedOutTTL, also when its catalog could not be read, and an OpenCode that was too old after versionProbeRetry.
 func (p *profileProvider) cachedCatalog(canRefresh bool) (*ProviderCatalog, error) {
 	if _, ok := p.base.(CatalogProvider); !ok {
 		return nil, nil
@@ -422,6 +422,10 @@ func (p *profileProvider) cachedCatalog(canRefresh bool) (*ProviderCatalog, erro
 	ttl := catalogTTL
 	if p.signedOut && !p.catalogRouted {
 		ttl = signedOutTTL
+	}
+	// With the program ready otherwise, a newer OpenCode behind the old one was only too slow to say its version as the catalog was read.
+	if _, old := errors.AsType[*openCodeOutdatedError](p.catalogErr); old {
+		ttl = versionProbeRetry
 	}
 	stale := time.Since(p.catalogAt) > ttl || p.catalog == nil && p.catalogErr == nil
 	if stale && canRefresh && autoRefreshEnabled() && !p.refreshing {
