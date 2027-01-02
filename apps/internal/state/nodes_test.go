@@ -152,6 +152,14 @@ func TestNodeReadingFollow(t *testing.T) {
 	if len(r.cpu) != NodeHistory || len(r.memory) != NodeHistory || r.memory[0] != 75 || len(r.load) != 0 {
 		t.Fatalf("history: %d cpu, %d memory, %d load", len(r.cpu), len(r.memory), len(r.load))
 	}
+	if len(r.cpuSystem) != 0 || len(r.netIn) != 0 {
+		t.Fatalf("a daemon that tells neither the system nor the network has %v and %v", r.cpuSystem, r.netIn)
+	}
+	system := 10.0
+	good.machine.CPUSystemPercent, good.machine.NetworkTraffic = &system, &protocol.Traffic{In: 2, Out: 1}
+	if r = good.follow(r); len(r.cpuSystem) != 1 || r.cpuSystem[0] != 10 || len(r.netIn) != 1 || r.netIn[0] != 2 || r.netOut[0] != 1 {
+		t.Fatalf("system %v, received %v, sent %v", r.cpuSystem, r.netIn, r.netOut)
+	}
 	bad := nodeReading{err: "timeout"}
 	if r = bad.follow(r); r.err != "" || r.status == nil {
 		t.Fatalf("one failure already shows: %+v", r)

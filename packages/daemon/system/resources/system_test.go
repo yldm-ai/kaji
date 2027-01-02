@@ -53,8 +53,8 @@ func TestCPUReadingBusyPercent(t *testing.T) {
 func TestCPUReadingStolenPercent(t *testing.T) {
 	a := newCPUReading(cpu.TimesStat{User: 100, Idle: 100, Steal: 50}, time.Now())
 	b := newCPUReading(cpu.TimesStat{User: 130, Idle: 100, Steal: 120}, time.Now())
-	if busy, stolen, ok := b.since(a); !ok || busy != 100 || stolen != 70 {
-		t.Fatalf("busy %v, stolen %v, %v, want 100 and 70", busy, stolen, ok)
+	if got, ok := b.since(a); !ok || got.busy != 100 || got.stolen != 70 {
+		t.Fatalf("busy %v, stolen %v, %v, want 100 and 70", got.busy, got.stolen, ok)
 	}
 }
 
@@ -69,16 +69,16 @@ func TestCPUBusyKeepsBaselineAtLeastMinWindowOld(t *testing.T) {
 	ctx := context.Background()
 
 	start := time.Now()
-	if busy, _, ok := c.read(ctx, f); !ok || busy != 50 {
-		t.Fatalf("first reading = %v %v, want 50 over the sample window", busy, ok)
+	if got, ok := c.read(ctx, f); !ok || got.busy != 50 {
+		t.Fatalf("first reading = %v %v, want 50 over the sample window", got.busy, ok)
 	}
 	if waited := time.Since(start); waited < cpuSampleWindow {
 		t.Fatalf("first reading returned after %v, want a %v sample window", waited, cpuSampleWindow)
 	}
 
 	start = time.Now()
-	if busy, _, ok := c.read(ctx, f); !ok || busy != 75 {
-		t.Fatalf("second reading = %v %v, want 75 against the first baseline", busy, ok)
+	if got, ok := c.read(ctx, f); !ok || got.busy != 75 {
+		t.Fatalf("second reading = %v %v, want 75 against the first baseline", got.busy, ok)
 	}
 	if waited := time.Since(start); waited >= cpuSampleWindow {
 		t.Fatalf("reading with a baseline blocked for %v", waited)
@@ -86,8 +86,8 @@ func TestCPUBusyKeepsBaselineAtLeastMinWindowOld(t *testing.T) {
 
 	// Age the newer baseline past the minimum window: it becomes the comparison point.
 	c.newer.at = c.newer.at.Add(-cpuMinWindow)
-	if busy, _, ok := c.read(ctx, f); !ok || busy != 100 {
-		t.Fatalf("third reading = %v %v, want 100 against the second reading", busy, ok)
+	if got, ok := c.read(ctx, f); !ok || got.busy != 100 {
+		t.Fatalf("third reading = %v %v, want 100 against the second reading", got.busy, ok)
 	}
 }
 
@@ -100,13 +100,13 @@ func TestCPUBusyResamplesAfterStaleBaseline(t *testing.T) {
 	}}
 	var c cpuBusy
 	ctx := context.Background()
-	if _, _, ok := c.read(ctx, f); !ok {
+	if _, ok := c.read(ctx, f); !ok {
 		t.Fatal("first reading failed")
 	}
 	c.older.at = c.older.at.Add(-2 * cpuMaxWindow)
 	c.newer.at = c.newer.at.Add(-2 * cpuMaxWindow)
-	if busy, _, ok := c.read(ctx, f); !ok || busy != 0 {
-		t.Fatalf("reading after a stale baseline = %v %v, want 0 from a fresh sample window", busy, ok)
+	if got, ok := c.read(ctx, f); !ok || got.busy != 0 {
+		t.Fatalf("reading after a stale baseline = %v %v, want 0 from a fresh sample window", got.busy, ok)
 	}
 }
 

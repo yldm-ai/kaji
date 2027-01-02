@@ -11099,6 +11099,24 @@ nodeTerminals:
   message: "{count} 个终端"
 nodeLoadMinute:
   message: "1 分钟平均"
+nodeMemoryFree:
+  message: "可用"
+nodeCPUSystem:
+  message: "系统"
+nodeSwap:
+  message: "交换空间"
+nodeDiskRead:
+  message: "读取"
+nodeDiskWritten:
+  message: "写入"
+nodeNetwork:
+  message: "网络"
+nodeReceived:
+  message: "接收"
+nodeSent:
+  message: "发送"
+nodeRate:
+  message: "{amount}/s"
 homeAutomatic:
   message: "自动"
 homeAutomaticComputer:

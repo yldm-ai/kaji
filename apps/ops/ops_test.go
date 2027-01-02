@@ -26,8 +26,8 @@ func TestFocusedOps(t *testing.T) {
 	const load = "id:settings-node-local-load-value"
 	a.WaitFor(load, wait)
 	a.Settle()
-	if width := a.Find(load).WindowFrame().Size.Width; width < 80 {
-		t.Fatalf("load width %v cannot fit three digits and two decimals", width)
+	if figure, tile := a.Find(load).WindowFrame(), a.Find("id:settings-node-local-cpu").WindowFrame(); figure.Origin.X < tile.Origin.X || figure.Origin.X+figure.Size.Width > tile.Origin.X+tile.Size.Width {
+		t.Fatalf("the load %+v leaves its tile %+v", figure, tile)
 	}
 	a.Screenshot("ops")
 	a.Type("id:focus-search", "unmatched-search")
