@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
@@ -778,13 +779,24 @@ func writeAndClose(ctx context.Context, t relay.Transport, frame []byte, reason 
 	_ = t.Close(websocket.StatusPolicyViolation, reason)
 }
 
-// maxPairingName is how long the name of a computer may be in a pairing link. With a longer one and the addresses beside it, the QR code is wider than the 80 columns of a terminal.
-const maxPairingName = 32
+// maxPairingName is how many bytes the name of a computer may have in a pairing link. With a longer one and two addresses beside it, the QR code is wider than the 80 columns of a terminal.
+const maxPairingName = 24
 
-// pairingName is what a pairing link calls a computer. A name that is too long, such as the full one of a cloud machine, goes without its domain.
+// pairingName is what a pairing link calls a computer. A name that is too long, such as the full one of a cloud machine, goes without its domain, and what is still too long is cut. It is only for people: a device tells computers apart by their server ID.
 func pairingName(name string) string {
-	if label, _, _ := strings.Cut(name, "."); len(name) > maxPairingName && label != "" {
-		return label
+	if len(name) <= maxPairingName {
+		return name
 	}
-	return name
+	if label, _, _ := strings.Cut(name, "."); label != "" {
+		name = label
+	}
+	if len(name) <= maxPairingName {
+		return name
+	}
+	const more = "…"
+	end := maxPairingName - len(more)
+	for end > 0 && !utf8.RuneStart(name[end]) {
+		end--
+	}
+	return strings.TrimRight(name[:end], " -_.") + more
 }
